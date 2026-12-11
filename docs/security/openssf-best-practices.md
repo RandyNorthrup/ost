@@ -233,8 +233,8 @@ rather than stretched.
 | `build_reproducible` | MUST | Yes | As `build_repeatable`: [reproducible-builds.md](reproducible-builds.md), checked weekly by [reproducible.yml](../../.github/workflows/reproducible.yml) |
 | `test_invocation` | MUST | Yes | `cargo test` and `node --test`, the standard runners: https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#test |
 | `test_continuous_integration` | MUST | Yes | [ci.yml](../../.github/workflows/ci.yml) |
-| `test_statement_coverage90` | MUST | **No** | 87.92% of the lines that can run in CI, 75.27% of all (2026-12-05) |
-| `test_branch_coverage80` | MUST | **No** | Not measured (cargo-llvm-cov's branch coverage needs nightly Rust) |
+| `test_statement_coverage90` | MUST | **No** | 87.55% of the lines with the files in [coverage.md](../testing/coverage.md) left out, 75.01% with nothing left out (2026-12-10, Coverage run 48456006372); TASK-0657 adds tests toward 90% |
+| `test_branch_coverage80` | MUST | **No** | Measured every night with nightly Rust: 72.02% of branches with the same files left out, 60.19% with nothing left out (2026-12-10, Coverage run 48456006372) |
 | `crypto_used_network` | MUST | Yes | As silver: no plain-text protocol remains (TASK-0467 removed the `ws://` fallback) |
 | `crypto_tls12` | MUST | Yes | As silver |
 | `hardened_site` | MUST | Yes | The site is github.com (repository, releases, wiki): it sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options: deny` (re-checked 2026-12-08 on https://github.com/RandyNorthrup/ost) |
@@ -347,7 +347,7 @@ blocked. Only the repository owner can bypass them.
 | A human security review (`security_review`) | Gold | A person reviews the security requirements and boundaries (the December 2026 review was done by an AI tool) |
 | Copyright and SPDX lines in every source file | Gold | A repository change (mechanical, best done when no other work is in flight) |
 | "Good first issue" labels (`small_tasks`) | Gold | Done 2026-12-08: #321, #322, #323 |
-| 90% statement and 80% branch coverage | Gold | Contributors: 87.66% of lines with the listed files left out on 2026-12-09 (Coverage run 48202917239); branch coverage isn't measured yet |
+| 90% statement and 80% branch coverage | Gold | Contributors (TASK-0657): 87.55% of lines with the files in docs/testing/coverage.md left out and 75.01% with nothing left out; 72.02% and 60.19% of branches (2026-12-10, Coverage run 48456006372) |
 | Fuzzing as a release gate (`dynamic_analysis`) | Gold | Done 2026-12-09: release.yml needs a fuzzing run on the tagged commit |
 
 ## OpenSSF Scorecard

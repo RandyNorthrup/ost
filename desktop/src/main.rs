@@ -28,6 +28,7 @@ mod loopback_ws;
 mod mem_trim;
 #[cfg(feature = "test-harness")]
 mod net_guard_test;
+mod net_state;
 mod notify_bus;
 mod open_timing;
 mod presence_watch;
@@ -584,6 +585,10 @@ const QT_OPTIONS: &[(&str, bool)] = &[
     ("-reverse", false),
 ];
 
+/// The flag Auto-start OST's entry starts OST with: Teams' "Open
+/// application in background" then keeps the window in the tray.
+const AUTOSTART_FLAG: &str = "--autostart";
+
 /// Why a build without the test harness won't start with these arguments
 /// (None: it will). Only OST's own options,
 /// Qt's and one Teams link are taken; the harness's flags and positional
@@ -602,7 +607,8 @@ fn release_argument_error(args: &[String]) -> Option<String> {
             | "--version"
             | "--room"
             | "--print-policy"
-            | "--sign-in-without-passkeys" => {}
+            | "--sign-in-without-passkeys"
+            | AUTOSTART_FLAG => {}
             _ if teams_link::parse(a).is_some() && links == 0 => links += 1,
             _ => match QT_OPTIONS.iter().find(|(o, _)| *o == a) {
                 Some((_, true)) if i + 1 < args.len() => i += 1,
@@ -702,6 +708,8 @@ fn single_instance(args: &[String]) -> bool {
         match QT_OPTIONS.iter().find(|(o, _)| *o == args[i]) {
             Some((_, true)) => i += 2,
             Some((_, false)) => i += 1,
+            // (An auto-started launch is a plain one.)
+            None if args[i] == AUTOSTART_FLAG => i += 1,
             None => {
                 rest.push(args[i].clone());
                 i += 1;
@@ -1056,16 +1064,20 @@ fn main() {
     // tearing down a signed-in session's QML first can crash in libQt6Qml
     // before the restart happens (seen on sign-out, 2026-11-25).
     if backend::restart_requested()
-        && let Ok(exe) = std::env::current_exe()
+        && let Ok(exe) = std::env::current_exe().map(|e| backend::installed_path(&e))
     {
         use std::os::unix::process::CommandExt;
         if single {
             release_instance_socket();
         }
         // The same arguments, but not the link: it was opened already.
-        let err = std::process::Command::new(exe)
-            .args(args.iter().filter(|a| Some(a.as_str()) != link.as_deref()))
-            .exec();
+        let err =
+            std::process::Command::new(exe)
+                // (Nor --autostart: a restart you asked for shows the window.)
+                .args(args.iter().filter(|a| {
+                    Some(a.as_str()) != link.as_deref() && a.as_str() != AUTOSTART_FLAG
+                }))
+                .exec();
         tracing::warn!("restart failed: {err}");
     }
     // Tear down our own Qt objects while the application still exists: the
@@ -1226,6 +1238,7 @@ mod tests {
             &["--help"],
             &["--print-policy"],
             &["--sign-in-without-passkeys"],
+            &["--autostart"],
             &["-V"],
             &["-platform", "xcb"],
             &["-session", "1234_5678", "-reverse"],
@@ -1326,6 +1339,12 @@ mod tests {
             "msteams:/l/meetup-join/19%3ameeting_abc%40thread.v2/0"
         ])));
         assert!(!single_instance(&args(&["https://example.com/"])));
+        // Auto-start's launch is a plain one (a test-harness build runs its
+        // own instance for any argument).
+        assert_eq!(
+            single_instance(&args(&["--autostart"])),
+            !cfg!(feature = "test-harness")
+        );
         assert!(!single_instance(&args(&[
             "--nav-test",
             "msteams:/l/chat/19:a@thread.v2/x"

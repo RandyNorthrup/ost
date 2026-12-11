@@ -261,7 +261,20 @@ Rectangle {
     // The chat's compose editor.
     readonly property Item input: compose.editor
     readonly property Item composeBox: compose
+    /// The header (Teams' Ctrl+F6 section after the list) and its first
+    /// button.
+    readonly property Item headerItem: header
+    function focusHeader() { (root.isChannel ? channelAvatar : headerAvatar).forceActiveFocus(Qt.TabFocusReason) }
+    // (Theme through one property: qmllint's baseline counts each bare use.)
+    readonly property var th: theme
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
+    /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
+    function focusMessages() {
+        root.tab = ""
+        // (A Posts-layout channel's pane is its posts.)
+        if (root.postsLayout) { channelPosts.toEnd(); channelPosts.forceActiveFocus(Qt.ShortcutFocusReason); return }
+        list.positionViewAtBeginning(); list.forceActiveFocus(Qt.ShortcutFocusReason)
+    }
     function openFind() { finding = true; tab = "" }
     function jumpToNewest() { tab = ""; list.positionViewAtBeginning(); channelPosts.toEnd() }
     // Teams' "React to the last message" (Ctrl+Alt+R; 74041 ca): the
@@ -1835,8 +1848,12 @@ Rectangle {
         visible: !root.pane
         anchors.fill: parent
         Avatar {
+            id: headerAvatar
             visible: !root.isChannel
             x: 20; anchors.verticalCenter: parent.verticalCenter; size: 32
+            // Teams' header starts with the picture (Ctrl+F6 lands there;
+            // Enter opens a person's card).
+            Keys.onReturnPressed: if (opensProfile) backend.requestProfile(photoId)
             name: root.chatName; presence: root.chatPresence
             // A group chat: Teams' merged picture of its members (32 px).
             photoId: root.chatPhotoId || (root.isGroup && !root.isMeetingChat && root.chatId.indexOf("19:") === 0 ? "chat:" + root.chatId : "")
@@ -1848,12 +1865,21 @@ Rectangle {
             meetingIcon: root.backroom ? "calendar-lock-20" : "meeting-chat-20"
         }
         Avatar {
+            id: channelAvatar
             visible: root.isChannel
             x: 20; anchors.verticalCenter: parent.verticalCenter
             size: 32; square: true; squareRadius: 2
             name: root.teamName
             initialsText: root.teamName.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
             photoId: root.teamId ? "team:" + root.teamId : ""
+        }
+        // The keyboard ring on the header's picture (2 px, outside it).
+        Rectangle {
+            readonly property Item on: headerAvatar.activeFocus ? headerAvatar : channelAvatar.activeFocus ? channelAvatar : null
+            visible: !!on
+            x: 20 - 4; anchors.verticalCenter: parent.verticalCenter
+            width: 40; height: 40; radius: on === channelAvatar ? 4 : 20
+            color: "transparent"; border.width: 2; border.color: root.th.text
         }
         // Title, tabs and actions at Teams desktop's measured positions.
         Text {
@@ -1879,7 +1905,7 @@ Rectangle {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.chatName
-            font.family: theme.font; font.pixelSize: root.narrowTitle ? 14 : theme.title; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: root.narrowTitle ? 14 : root.th.title; font.weight: Font.Bold
             color: root.hdrText
             // A 1:1 chat's title opens the person's card on hover, as their
             // picture does (Teams).

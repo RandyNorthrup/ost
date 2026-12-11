@@ -14,6 +14,7 @@ pub mod audio_codec;
 pub mod audio_test;
 pub mod breakout;
 pub mod call_health;
+pub mod call_monitor;
 pub mod call_request;
 pub mod call_test;
 #[cfg(feature = "video")]
@@ -93,6 +94,7 @@ pub mod sdp;
 pub mod sdp_compress;
 pub mod send_bwe;
 pub mod share_gate;
+pub mod shared_window;
 pub mod sign_detection;
 pub mod signaling;
 pub mod spatial;

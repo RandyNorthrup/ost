@@ -11678,6 +11678,7 @@ icons/picture-in-picture-exit-20.svg: 1.1.347 assets/Expand Up Right/SVG/ic_flue
 icons/pill-20.svg: 1.1.347 assets/Pill/SVG/ic_fluent_pill_20_regular.svg
 icons/pin-16-filled.svg: 1.1.347 assets/Pin/SVG/ic_fluent_pin_16_filled.svg
 icons/pin-16.svg: 1.1.347 assets/Pin/SVG/ic_fluent_pin_16_regular.svg
+icons/pin-20-filled.svg: 1.1.347 assets/Pin/SVG/ic_fluent_pin_20_filled.svg
 icons/pin-20.svg: 1.1.347 assets/Pin/SVG/ic_fluent_pin_20_regular.svg
 icons/pin-off-20.svg: 1.1.347 assets/Pin Off/SVG/ic_fluent_pin_off_20_regular.svg
 icons/play-20-filled.svg: 1.1.347 assets/Play/SVG/ic_fluent_play_20_filled.svg
@@ -11992,6 +11993,8 @@ icons/weather-fog-20.svg: 1.1.347 assets/Weather Fog/SVG/ic_fluent_weather_fog_2
 icons/weather-thunderstorm-20.svg: 1.1.347 assets/Weather Thunderstorm/SVG/ic_fluent_weather_thunderstorm_20_regular.svg
 icons/weather-drizzle-20.svg: 1.1.347 assets/Weather Drizzle/SVG/ic_fluent_weather_drizzle_20_regular.svg
 icons/drop-16.svg: 1.1.347 assets/Drop/SVG/ic_fluent_drop_16_regular.svg
+icons/stack-20.svg: 1.1.347 assets/Stack/SVG/ic_fluent_stack_20_regular.svg
+icons/stack-off-20-filled.svg: 1.1.347 assets/Stack Off/SVG/ic_fluent_stack_off_20_filled.svg
 ````
 
 ### Fluent UI System Icons (icons/LICENSE)

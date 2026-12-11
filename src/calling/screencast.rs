@@ -56,6 +56,10 @@ pub struct ScreenCapture {
     _camera: Option<super::camera::CameraCapture>,
     /// Content from camera after its dialog: the processed camera.
     _content: Option<super::content_camera::ContentCamera>,
+    /// A window share's restore token (asked for only to name the window):
+    /// its restore data is forgotten again once the portal session has
+    /// closed, as closing it saves the data once more.
+    forget: Option<String>,
 }
 
 impl ScreenCapture {
@@ -86,11 +90,23 @@ impl ScreenCapture {
                     .set_cursor_mode(CursorMode::EMBEDDED)
                     .set_sources(sources)
                     .set_multiple(false)
-                    .set_persist_mode(if restore.is_some() {
-                        PersistMode::ExplicitlyRevoked
-                    } else {
-                        PersistMode::DoNot
-                    })
+                    // A window's share asks the portal to keep it too: its
+                    // restore data is what names the window (for Teams'
+                    // sharer border); it's read and forgotten at once
+                    // (`restored_window`), so the picker still asks every
+                    // time. (KDE's picker shows its "Allow the application
+                    // to do this without asking next time" box either way.)
+                    // Not in the Flatpak: it can't reach the permission
+                    // store to read or forget it (nor KWin to follow).
+                    .set_persist_mode(
+                        if restore.is_some()
+                            || (sources.contains(SourceType::WINDOW) && !in_flatpak())
+                        {
+                            PersistMode::ExplicitlyRevoked
+                        } else {
+                            PersistMode::DoNot
+                        },
+                    )
                     .set_restore_token(token.as_deref()),
             )
             .await?
@@ -103,6 +119,20 @@ impl ScreenCapture {
             .context("Sharing was cancelled")?;
         if let Some(file) = &restore {
             file.keep(streams.restore_token());
+        }
+        set_shared_window(None);
+        let mut forget = None;
+        if restore.is_none()
+            && sources.contains(SourceType::WINDOW)
+            && let Some(token) = streams.restore_token()
+        {
+            forget = Some(token.to_string());
+            let window = restored_window(token).await;
+            tracing::info!(
+                named = window.is_some(),
+                "the shared window, from the portal's restore data"
+            );
+            set_shared_window(window);
         }
         let first = streams
             .streams()
@@ -138,6 +168,7 @@ impl ScreenCapture {
                 runtime: Some(tokio::runtime::Handle::current()),
                 _camera: None,
                 _content: None,
+                forget,
             },
             rx,
         ))
@@ -155,6 +186,7 @@ impl ScreenCapture {
                 runtime: None,
                 _camera: Some(camera),
                 _content: None,
+                forget: None,
             },
             frames,
         ))
@@ -169,6 +201,7 @@ impl ScreenCapture {
         let (frames, ended) = camera.share();
         tracing::info!(device = camera.device(), "content from camera shared");
         set_shared_source(None);
+        set_shared_window(None);
         (
             Self {
                 stop: ended,
@@ -176,6 +209,7 @@ impl ScreenCapture {
                 runtime: None,
                 _camera: None,
                 _content: Some(camera.clone()),
+                forget: None,
             },
             frames,
         )
@@ -263,6 +297,88 @@ pub fn shared_geometry() -> Option<StreamGeometry> {
     *SHARED_GEOMETRY.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The window being shared now, as the portal's restore data names it
+/// (KDE), for Teams' sharer border around it.
+static SHARED_WINDOW: std::sync::Mutex<Option<super::shared_window::SharedWindow>> =
+    std::sync::Mutex::new(None);
+
+fn set_shared_window(w: Option<super::shared_window::SharedWindow>) {
+    *SHARED_WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = w;
+}
+
+/// The window a portal share shows, when the portal named it.
+pub fn shared_window() -> Option<super::shared_window::SharedWindow> {
+    SHARED_WINDOW
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+/// The window a persisted share's restore data names (the frontend keeps
+/// it in the permission store's "screencast" table under the token), then
+/// the entry deleted at once: nothing stays restorable, and the picker asks
+/// again next time, as Teams' share tray does.
+async fn restored_window(token: &str) -> Option<super::shared_window::SharedWindow> {
+    use ashpd::zbus;
+    let conn = zbus::Connection::session().await.ok()?;
+    let store = zbus::Proxy::new(
+        &conn,
+        "org.freedesktop.impl.portal.PermissionStore",
+        "/org/freedesktop/impl/portal/PermissionStore",
+        "org.freedesktop.impl.portal.PermissionStore",
+    )
+    .await
+    .ok()?;
+    let found: Result<
+        (
+            std::collections::HashMap<String, Vec<String>>,
+            zbus::OwnedVariant,
+        ),
+        _,
+    > = store.call("Lookup", &("screencast", token)).await;
+    delete_restore_data(&store, token).await;
+    let (_, data) = found.ok()?;
+    // (Its payload is an opaque blob inside the variant: searched in the
+    // variant's D-Bus encoding, which carries the blob's bytes as they are.)
+    let ctx = zbus::wire::serialized::Context::new(zbus::wire::LE, 0);
+    let bytes = zbus::wire::to_bytes(ctx, &*data).ok()?;
+    super::shared_window::kde_restore_windows(&bytes)
+        .into_iter()
+        .next()
+}
+
+async fn delete_restore_data(store: &ashpd::zbus::Proxy<'_>, token: &str) {
+    let deleted: Result<(), _> = store.call("Delete", &("screencast", token)).await;
+    if let Err(e) = deleted {
+        tracing::debug!("forgetting the share's restore data: {e}");
+    }
+}
+
+/// Forget a share's restore data in the permission store (its "screencast"
+/// entry under `token`).
+async fn forget_restore_data(token: &str) {
+    use ashpd::zbus;
+    let Ok(conn) = zbus::Connection::session().await else {
+        return;
+    };
+    let Ok(store) = zbus::Proxy::new(
+        &conn,
+        "org.freedesktop.impl.portal.PermissionStore",
+        "/org/freedesktop/impl/portal/PermissionStore",
+        "org.freedesktop.impl.portal.PermissionStore",
+    )
+    .await
+    else {
+        return;
+    };
+    delete_restore_data(&store, token).await;
+}
+
+/// OST runs in the Flatpak sandbox.
+fn in_flatpak() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
+}
+
 /// What the portal says the running share is: "screen" or "window".
 static SHARED_SOURCE: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
 
@@ -284,11 +400,18 @@ impl Drop for ScreenCapture {
         if self.session.is_some() {
             set_shared_geometry(None);
             set_shared_source(None);
+            set_shared_window(None);
         }
+        let forget = self.forget.take();
         if let Some(session) = self.session.take() {
             close_on(self.runtime.as_ref(), async move {
                 if let Err(e) = session.close().await {
                     tracing::debug!("screen-share portal session close: {e}");
+                }
+                // (xdg-desktop-portal saves the restore data again as the
+                // session closes: forgotten after it.)
+                if let Some(token) = forget {
+                    forget_restore_data(&token).await;
                 }
             });
         }

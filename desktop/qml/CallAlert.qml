@@ -16,6 +16,12 @@ Item {
     property string title: ""
     /// An action button under the text ("Take back").
     property string actionText: ""
+    /// A glyph before the action's text, and the action as Fluent's
+    /// primary button (brand fill, white text; the floating UFD's).
+    property string actionIcon: ""
+    property bool actionPrimary: false
+    /// The app's theme, read once for the action button's colours.
+    readonly property var th: theme
     /// The text is Teams' HTML (rich text: styled spans, <a href>).
     property bool richText: false
     signal dismissed()
@@ -74,16 +80,40 @@ Item {
         id: actionButton
         visible: root.actionText.length > 0
         x: body.x; y: body.y + body.height + 8
-        width: actionLabel.implicitWidth + 24; height: 32; radius: 4
-        color: actionHover.pressed ? theme.pick("#E0E0E0", "#1F1F1F", "#000000") : actionHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#000000") : theme.surface
-        border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-        Text {
-            id: actionLabel
+        width: actionRow.implicitWidth + 24; height: 32; radius: 4
+        color: root.actionPrimary ? (actionHover.pressed ? root.th.pick("#444791", "#383966", "#1AEBFF") : actionHover.hovered ? root.th.brandHover : root.th.brandFill)
+             : actionHover.pressed ? root.th.pick("#E0E0E0", "#1F1F1F", "#000000") : actionHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#000000") : root.th.surface
+        border.width: root.actionPrimary ? 0 : 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+        // Keyboard: Tab reaches it, Enter or Space acts, Escape dismisses.
+        activeFocusOnTab: visible
+        Keys.onReturnPressed: root.action()
+        Keys.onEnterPressed: root.action()
+        Keys.onSpacePressed: root.action()
+        Keys.onEscapePressed: root.dismissed()
+        Accessible.onPressAction: root.action()
+        Rectangle {
+            visible: actionButton.activeFocus
+            anchors.fill: parent; anchors.margins: -3; radius: 6
+            color: "transparent"; border.width: 2; border.color: root.th.text
+        }
+        Row {
+            id: actionRow
             anchors.centerIn: parent
-            textFormat: Text.PlainText
-            text: root.actionText
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.text
+            spacing: 6
+            FluentIcon {
+                visible: root.actionIcon.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                name: root.actionIcon; size: 20
+                color: root.actionPrimary ? root.th.pick("#FFFFFF", "#FFFFFF", "#000000") : root.th.text
+            }
+            Text {
+                id: actionLabel
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: root.actionText
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.actionPrimary ? root.th.pick("#FFFFFF", "#FFFFFF", "#000000") : root.th.text
+            }
         }
         HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor; property bool pressed: actionTap.pressed }
         TapHandler { id: actionTap; onTapped: root.action() }
@@ -99,9 +129,23 @@ Item {
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textSecondary) }
         HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.dismissed() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: root.dismissed()
+        Keys.onEnterPressed: root.dismissed()
+        Keys.onSpacePressed: root.dismissed()
+        Keys.onEscapePressed: root.dismissed()
+        Accessible.onPressAction: root.dismissed()
+        Rectangle {
+            visible: hcFill1.activeFocus
+            anchors.fill: parent; anchors.margins: -2; radius: 6
+            color: "transparent"; border.width: 2; border.color: root.th.text
+        }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Dismiss")
     }
     Accessible.role: Accessible.AlertMessage
     Accessible.name: root.title ? root.title + " " + root.text : root.text
+    /// Keyboard focus on the action (else Dismiss), as Teams focuses its
+    /// alert's primary button.
+    function focusAction() { if (actionButton.visible) actionButton.forceActiveFocus(); else hcFill1.forceActiveFocus() }
 }

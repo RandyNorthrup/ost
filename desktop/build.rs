@@ -125,6 +125,7 @@ fn main() {
         "qml/DownloadsFlyout.qml",
         "qml/MutedNotice.qml",
         "qml/CompactCallWindow.qml",
+        "qml/CallMonitorSuggestion.qml",
         "qml/AdmitSuspectedDialog.qml",
         "qml/PeoplePane.qml",
         "qml/ConfirmDialog.qml",

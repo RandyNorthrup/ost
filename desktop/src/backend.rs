@@ -235,6 +235,8 @@ pub mod qobject {
         #[qml_element]
         #[qproperty(bool, busy)]
         #[qproperty(bool, signed_in)]
+        /// The machine is offline (NetworkManager): Teams' offline banner.
+        #[qproperty(bool, network_offline)]
         #[qproperty(QString, user_name)]
         #[qproperty(QString, user_mail)]
         #[qproperty(QString, org_name)]
@@ -645,6 +647,10 @@ pub mod qobject {
         /// again, which reads your licence and organisations afresh.
         #[qinvokable]
         fn restart_app(self: Pin<&mut Backend>);
+        /// A newer OST is installed over the running one (its package was
+        /// upgraded): Teams' "Update and restart" applies it.
+        #[qinvokable]
+        fn update_staged(self: &Backend) -> bool;
         /// Teams' Save and restart / Restart: keep the choices and start
         /// OST again.
         #[qinvokable]
@@ -737,6 +743,12 @@ pub mod qobject {
         /// A notification was clicked: bring the window forward.
         #[qsignal]
         fn activate_requested(self: Pin<&mut Backend>);
+
+        /// The shared window's frame (logical pixels, the desktop's
+        /// coordinates) and whether it shows; JSON {x, y, width, height,
+        /// shown}, or {} when it isn't known.
+        #[qsignal]
+        fn shared_window_moved(self: Pin<&mut Backend>, json: QString);
 
         /// Another account's hub asked this window to open a chat.
         #[qsignal]
@@ -894,6 +906,15 @@ pub mod qobject {
         /// settings are added here). Returns JSON {disabled, tip}.
         #[qinvokable]
         fn share_gate(self: &Backend, facts: &QString) -> QString;
+        /// A click of the compact view's Minimize (Teams' call monitor):
+        /// counts it as Teams does (call_monitor.rs) and says whether "Don't
+        /// need the floating window?" shows now. The count is this
+        /// account's on this device (desktop.json).
+        #[qinvokable]
+        fn call_monitor_minimized(self: &Backend, sharing: bool, lightweight: bool) -> bool;
+        /// The suggestion showed: it never shows again.
+        #[qinvokable]
+        fn call_monitor_suggestion_handled(self: &Backend);
         /// A picker category's icon (Teams' 20 x 40 single-colour sprite):
         /// a file URL, or "" until it has downloaded.
         #[qinvokable]
@@ -1165,6 +1186,13 @@ pub mod qobject {
         /// "window", or "" (not known).
         #[qinvokable]
         fn shared_source_type(self: &Backend) -> QString;
+        /// Follow the window being shared (named by the portal's restore
+        /// data, found and followed through KWin's scripting): its frame
+        /// comes as shared_window_moved, until untrack_shared_window.
+        #[qinvokable]
+        fn track_shared_window(self: Pin<&mut Backend>);
+        #[qinvokable]
+        fn untrack_shared_window(self: Pin<&mut Backend>);
         /// Keep OST's own caption-less surface at (x, y, width, height)
         /// out of screen shares (KWin's excludeFromCapture): a layer-shell
         /// surface has no title for exclude_window_from_capture to match.
@@ -1429,6 +1457,7 @@ fn place_download(
 pub struct BackendRust {
     busy: bool,
     signed_in: bool,
+    network_offline: bool,
     user_name: QString,
     user_mail: QString,
     org_name: QString,
@@ -5608,6 +5637,42 @@ const RECORDING_DOWNLOAD_NAME: &str = "Recording.mp4";
 /// The name Teams gives a downloaded clip ("MicrosoftTeams-video", an MP4).
 const CLIP_DOWNLOAD_NAME: &str = "MicrosoftTeams-video.mp4";
 
+/// Where OST keeps Teams' `callMonitorMinimizeClickCount` (its device
+/// clientPreferences, per account): desktop.json's
+/// "callMonitorMinimizeClickCount", a JSON object by account MRI.
+const CALL_MONITOR_CLICKS: &str = "callMonitorMinimizeClickCount";
+
+fn call_monitor_clicks_all(
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Map<String, serde_json::Value> {
+    map.get(CALL_MONITOR_CLICKS)
+        .and_then(|v| v.as_str())
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_default()
+}
+
+/// This account's call monitor Minimize count.
+pub(crate) fn call_monitor_clicks(user: &str) -> u32 {
+    call_monitor_clicks_all(&load_settings())
+        .get(user)
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(0)
+}
+
+pub(crate) fn save_call_monitor_clicks(user: &str, count: u32) {
+    if let Err(e) = update_settings(|map| {
+        let mut all = call_monitor_clicks_all(map);
+        all.insert(user.to_string(), json!(count));
+        map.insert(
+            CALL_MONITOR_CLICKS.into(),
+            serde_json::Value::String(serde_json::Value::Object(all).to_string()),
+        );
+    }) {
+        tracing::warn!("saving settings failed: {}", short_error(&e));
+    }
+}
+
 /// Where OST keeps Teams Premium's entry marks (Teams' localStorage
 /// TeamsPremiumUser…GlobalEntryPoint keys, per account on the device):
 /// desktop.json's "premiumEntryMarks", a JSON object by account id.
@@ -6246,6 +6311,39 @@ fn my_presence_json(p: &teams_cli::api::presence::UserPresence) -> String {
         "lastActive": p.last_active,
     })
     .to_string()
+}
+
+/// The running binary was replaced on disk (a package upgrade): its
+/// `/proc/self/exe` link names a deleted file, or the file there now
+/// isn't the one that started (another inode).
+fn binary_replaced() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(link) = std::fs::read_link("/proc/self/exe") else {
+        return false;
+    };
+    let on_disk_path = installed_path(&link);
+    // (`/proc/self/exe` itself is always the running file.)
+    let running = std::fs::metadata("/proc/self/exe")
+        .ok()
+        .map(|m| (m.dev(), m.ino()));
+    // A new file where the binary was (a deleted one with nothing in its
+    // place was uninstalled: nothing to restart into).
+    let on_disk = std::fs::metadata(&on_disk_path)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| (m.dev(), m.ino()));
+    matches!((running, on_disk), (Some(a), Some(b)) if a != b)
+}
+
+/// The path the running binary was started from, without the kernel's
+/// " (deleted)" once a package upgrade replaced it (exec that path to
+/// start the new one).
+pub(crate) fn installed_path(exe: &std::path::Path) -> std::path::PathBuf {
+    let s = exe.to_string_lossy();
+    match s.strip_suffix(" (deleted)") {
+        Some(p) => std::path::PathBuf::from(p),
+        None => exe.to_path_buf(),
+    }
 }
 
 /// Longest message text shown in a notification.
@@ -13471,7 +13569,7 @@ fn set_autostart(on: bool) -> anyhow::Result<()> {
     let exec = desktop_exec_arg(&exe)?;
     std::fs::create_dir_all(&dir)?;
     let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=OST\nComment=Teams client\nExec={exec}\nIcon=io.github.RandyNorthrup.ost\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=OST\nComment=Teams client\nExec={exec} --autostart\nIcon=io.github.RandyNorthrup.ost\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
     );
     std::fs::write(&file, entry)?;
     Ok(())
@@ -14521,6 +14619,21 @@ mod toast_tests {
             false
         ));
     }
+
+    #[test]
+    fn a_running_binary_left_in_place_is_no_staged_update() {
+        // (The test binary hasn't been replaced while it runs.)
+        assert!(!binary_replaced());
+        // A replaced binary restarts from where it was installed.
+        assert_eq!(
+            installed_path(std::path::Path::new("/opt/ost/ost-desktop (deleted)")),
+            std::path::PathBuf::from("/opt/ost/ost-desktop")
+        );
+        assert_eq!(
+            installed_path(std::path::Path::new("/opt/ost/ost-desktop")),
+            std::path::PathBuf::from("/opt/ost/ost-desktop")
+        );
+    }
 }
 
 #[cfg(test)]
@@ -14979,6 +15092,177 @@ async fn run_kwin_script_once(kind: &str, script: &str) -> anyhow::Result<()> {
     ran
 }
 
+/// The shared window's follower's generation: each start and stop moves it
+/// on, and a frame from an earlier one (queued before it stopped) is
+/// dropped.
+pub(crate) static SHARED_WINDOW_GEN: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+/// The shared window's follower (Teams' sharer border on a window share):
+/// stop it by dropping or notifying.
+pub(crate) static SHARED_WINDOW_FOLLOW: std::sync::Mutex<
+    Option<std::sync::Arc<tokio::sync::Notify>>,
+> = std::sync::Mutex::new(None);
+
+/// What KWin's scripts tell OST over D-Bus (callDBus to this connection's
+/// unique name): the windows listed, then the followed window's frame.
+struct ShareBorderBus {
+    windows: std::sync::Arc<std::sync::Mutex<Vec<teams_cli::calling::shared_window::KWinWindow>>>,
+    listed: std::sync::Arc<tokio::sync::Notify>,
+    frames: tokio::sync::mpsc::UnboundedSender<serde_json::Value>,
+}
+
+#[zbus::interface(name = "org.ost.ShareBorder")]
+impl ShareBorderBus {
+    fn window(
+        &self,
+        id: String,
+        desktop_file_name: String,
+        resource_class: String,
+        caption: String,
+        active: bool,
+    ) {
+        if let Ok(mut w) = self.windows.lock() {
+            w.push(teams_cli::calling::shared_window::KWinWindow {
+                id,
+                desktop_file_name,
+                resource_class,
+                caption,
+                active,
+            });
+        }
+    }
+    fn listed(&self) {
+        self.listed.notify_one();
+    }
+    /// The frame as JSON {x, y, width, height, shown}: KWin's callDBus
+    /// sends a whole number as an int and a fraction as a double, so
+    /// numbers can't have a fixed D-Bus type.
+    fn geometry(&self, json: String) {
+        let _ = self.frames.send(share_border_frame(&json));
+    }
+}
+
+/// A frame KWin's follower script reported, as the call window takes it
+/// ({x, y, width, height, shown}; not shown when it isn't one).
+fn share_border_frame(json: &str) -> serde_json::Value {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let n = |k: &str| v.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    serde_json::json!({
+        "x": n("x"), "y": n("y"), "width": n("width"), "height": n("height"),
+        "shown": v.get("shown").and_then(serde_json::Value::as_bool).unwrap_or(false),
+    })
+}
+
+/// Load `script` into KWin as `name` and run it; KWin keeps it until it is
+/// unloaded. The file is OST's own (its private runtime folder).
+async fn kwin_run_script(conn: &zbus::Connection, name: &str, script: &str) -> anyhow::Result<()> {
+    let path = teams_cli::private_files::write_new(&format!("{name}.js"), script.as_bytes())?;
+    let scripting =
+        zbus::Proxy::new(conn, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting").await?;
+    let _: Result<bool, _> = scripting.call("unloadScript", &(name,)).await;
+    // (KWin reads the file when the script runs, a moment after `run`
+    // returns: it goes only after that, error or not.)
+    let ran = async {
+        let id: i32 = scripting
+            .call("loadScript", &(path.to_string_lossy().as_ref(), name))
+            .await?;
+        anyhow::ensure!(id >= 0, "KWin didn't load the script");
+        let script_path = format!("/Scripting/Script{id}");
+        let s = zbus::Proxy::new(
+            conn,
+            "org.kde.KWin",
+            script_path.as_str(),
+            "org.kde.kwin.Script",
+        )
+        .await?;
+        let () = s.call("run", &()).await?;
+        anyhow::Ok(())
+    }
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let _ = std::fs::remove_file(&path);
+    ran
+}
+
+async fn kwin_unload_script(conn: &zbus::Connection, name: &str) {
+    if let Ok(scripting) =
+        zbus::Proxy::new(conn, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting").await
+    {
+        let _: Result<bool, _> = scripting.call("unloadScript", &(name,)).await;
+    }
+}
+
+/// Find the shared window among KWin's (choose_window: none rather than a
+/// wrong one) and report its frame as it moves until `stop`; each frame
+/// goes to `out`, and {} when there's none to frame.
+async fn follow_shared_window(
+    shared: teams_cli::calling::shared_window::SharedWindow,
+    stop: std::sync::Arc<tokio::sync::Notify>,
+    out: impl Fn(serde_json::Value) + Send + 'static,
+) -> anyhow::Result<()> {
+    let pid = std::process::id();
+    let conn = zbus::Connection::session().await?;
+    let windows = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listed = std::sync::Arc::new(tokio::sync::Notify::new());
+    let (tx, mut frames) = tokio::sync::mpsc::unbounded_channel();
+    conn.object_server()
+        .at(
+            "/org/ost/ShareBorder",
+            ShareBorderBus {
+                windows: windows.clone(),
+                listed: listed.clone(),
+                frames: tx,
+            },
+        )
+        .await?;
+    let me = conn
+        .unique_name()
+        .map(|n| n.to_string())
+        .unwrap_or_default();
+    let me = api::app_host::script_json(&serde_json::Value::String(me));
+    let call = "callDBus(svc, \"/org/ost/ShareBorder\", \"org.ost.ShareBorder\"";
+    let list = format!(
+        "const svc = {me};\nfor (const w of workspace.windowList()) {{ if (!w.normalWindow) continue; {call}, \"Window\", String(w.internalId), w.desktopFileName || \"\", w.resourceClass || \"\", w.caption || \"\", w === workspace.activeWindow); }}\n{call}, \"Listed\");"
+    );
+    // (Names of this follower's own: one stopping as another starts doesn't
+    // unload the new one's scripts.)
+    let n = KWIN_SCRIPT_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let list_name = format!("ost-share-list-{pid}-{n}");
+    kwin_run_script(&conn, &list_name, &list).await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), listed.notified())
+        .await
+        .ok();
+    kwin_unload_script(&conn, &list_name).await;
+    let all = windows.lock().map(|w| w.clone()).unwrap_or_default();
+    let Some(id) = teams_cli::calling::shared_window::choose_window(&all, &shared) else {
+        tracing::info!(
+            windows = all.len(),
+            "share border: the shared window isn't certain, no border"
+        );
+        out(serde_json::json!({}));
+        return Ok(());
+    };
+    let id = api::app_host::script_json(&serde_json::Value::String(id));
+    let follow = format!(
+        "const svc = {me};\nconst w = workspace.windowList().find(x => String(x.internalId) === {id});\nconst gone = JSON.stringify({{ shown: false }});\nfunction report() {{ if (!w) {{ {call}, \"Geometry\", gone); return; }} const g = w.frameGeometry; const acts = w.activities || []; const here = (w.onAllDesktops || (w.desktops || []).includes(workspace.currentDesktop)) && (acts.length === 0 || acts.includes(workspace.currentActivity)); {call}, \"Geometry\", JSON.stringify({{ x: g.x, y: g.y, width: g.width, height: g.height, shown: !w.minimized && here }})); }}\nif (w) {{ w.frameGeometryChanged.connect(report); w.minimizedChanged.connect(report); w.desktopsChanged.connect(report); w.activitiesChanged.connect(report); workspace.currentDesktopChanged.connect(report); workspace.currentActivityChanged.connect(report); w.closed.connect(() => {call}, \"Geometry\", gone)); }}\nreport();"
+    );
+    let follow_name = format!("ost-share-follow-{pid}-{n}");
+    kwin_run_script(&conn, &follow_name, &follow).await?;
+    loop {
+        tokio::select! {
+            biased;
+            () = stop.notified() => break,
+            f = frames.recv() => match f {
+                Some(f) => out(f),
+                None => break,
+            },
+        }
+    }
+    kwin_unload_script(&conn, &follow_name).await;
+    Ok(())
+}
+
 /// A pasted picture's BlurHash as Teams sends it (4 x 3 components), from
 /// the picture scaled to fit 64 px.
 fn picture_blur_hash(path: &str) -> Option<String> {
@@ -15012,6 +15296,29 @@ fn channel_agent_prompt() -> String {
         "Write a status report for [business stakeholders] that includes an [executive summary, progress update, blockers, risks, and next steps]. The report should be written from the perspective of a [project manager].",
         "messaging:kbmb490vo",
     )
+}
+
+#[cfg(test)]
+mod share_border_tests {
+    use serde_json::json;
+
+    // KWin sends whole numbers as ints and fractions as doubles: both read.
+    #[test]
+    fn share_border_frames_read_whatever_number_kwin_sends() {
+        assert_eq!(
+            super::share_border_frame(r#"{"x":100,"y":100,"width":800,"height":600,"shown":true}"#),
+            json!({"x": 100.0, "y": 100.0, "width": 800.0, "height": 600.0, "shown": true})
+        );
+        assert_eq!(
+            super::share_border_frame(
+                r#"{"x":-7.5,"y":0,"width":1280.25,"height":720,"shown":false}"#
+            )["x"],
+            json!(-7.5)
+        );
+        for gone in [r#"{"shown":false}"#, "", "not json"] {
+            assert_eq!(super::share_border_frame(gone)["shown"], json!(false));
+        }
+    }
 }
 
 #[cfg(test)]

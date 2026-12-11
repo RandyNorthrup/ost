@@ -87,6 +87,7 @@
 "Add someone"		CallsView.qml:403	
 "Add to %1 workspace"		LoopChromeBar.qml:217 LoopChromeBar.qml:223	
 "Add to Dictionary"		EditorCard.qml:60	
+"Add to Loop workspace"		MeetingNotesPane.qml:112	
 "Added a shortcut in your OneDrive"		backend.rs:23345	
 "Adding people…"		backend.rs:17288	
 "Adding this component will link it to a workspace so you can start organizing and collecting content."		LoopChromeBar.qml:222	

@@ -22,16 +22,27 @@ Popup {
 
     // Each row: [action, keys, Teams' command id].
     readonly property var sections: [
+        // General and Navigation as Teams 26304's dialog lists them
+        // (measured on testpc2 2026-12-09), but Windows' own Win+Shift+Y.
         { title: qsTr("General"), items: [
             [qsTr("Show keyboard shortcuts"), "Ctrl+.", "ShowShortcuts"], [qsTr("Open Search"), "Ctrl+E", "GoToPowerBar"],
+            [qsTr("Show commands"), "Ctrl+/", "SlashCommands"],
             [qsTr("Go to a specific chat or channel"), "Ctrl+G", "SlashCommandGoto"], [qsTr("Start new chat"), "Ctrl+N", "StartNewChat"],
+            [qsTr("Start chat in new window"), "Ctrl+Shift+N", "StartNewChatInNewWindow"], [qsTr("Open existing conversation in new window"), "Ctrl+O", "PopoutConversation"],
             [qsTr("Open filter"), "Ctrl+Shift+F", "OpenFilter"], [qsTr("Open Settings"), "Ctrl+,", "OpenSettings"],
-            [qsTr("Toggle pin window on top"), "Ctrl+Shift+T", "TogglePinWindow"] ] },
+            [qsTr("Open Help"), "F1", "OpenHelp"], [qsTr("Report a problem"), "Ctrl+Alt+Shift+R", "ReportAProblem"],
+            [qsTr("Zoom in"), "Ctrl+=", "ZoomIn"], [qsTr("Zoom out"), "Ctrl+-", "ZoomOut"], [qsTr("Reset zoom level"), "Ctrl+0", "ResetZoom"],
+            [qsTr("Toggle pin window on top"), "Ctrl+Shift+T", "TogglePinWindow"], [qsTr("Toggle app bar"), "Ctrl+\\", "ToggleAppBar"] ] },
         { title: qsTr("Navigation"), items: [
             [qsTr("Go to compose box"), "Ctrl+R", "Compose"], [qsTr("Go back"), "Alt+Left", "GoBack"], [qsTr("Go forward"), "Alt+Right", "GoForward"],
+            [qsTr("Open history menu"), "Ctrl+H", "OpenBackHistoryMenu"],
+            [qsTr("Move focus to app list"), "Ctrl+L", "FocusAppList"], [qsTr("Move focus to message pane"), "Ctrl+M", "FocusMessagePane"],
             [qsTr("Open 1st app on app bar"), "Ctrl+1", "AppbarShortcut0"], [qsTr("Open 2nd app on app bar"), "Ctrl+2", "AppbarShortcut1"],
             [qsTr("Open 3rd app on app bar"), "Ctrl+3", "AppbarShortcut2"], [qsTr("Open 4th app on app bar"), "Ctrl+4", "AppbarShortcut3"],
-            [qsTr("Open 5th app on app bar"), "Ctrl+5", "AppbarShortcut4"] ] },
+            [qsTr("Open 5th app on app bar"), "Ctrl+5", "AppbarShortcut4"], [qsTr("Open 6th app on app bar"), "Ctrl+6", "AppbarShortcut5"],
+            [qsTr("Open 7th app on app bar"), "Ctrl+7", "AppbarShortcut6"], [qsTr("Open 8th app on app bar"), "Ctrl+8", "AppbarShortcut7"],
+            [qsTr("Open 9th app on app bar"), "Ctrl+9", "AppbarShortcut8"],
+            [qsTr("Focus resizable divider"), "Ctrl+Alt+Enter", "FocusResizableDivider"], [qsTr("Reset slots to default size"), "Ctrl+Shift+Enter", "ResetSlotsToDefault"] ] },
         { title: qsTr("Compose"), items: [
             [qsTr("Start new line"), "Shift+Enter", "NewLine"], [qsTr("Attach file"), "Alt+Shift+O", "UploadFile"],
             [qsTr("Apply bold style"), "Ctrl+B", "Bold"], [qsTr("Apply italic style"), "Ctrl+I", "Italic"],
@@ -53,7 +64,9 @@ Popup {
             [qsTr("Announce active speaker (screen reader)"), "Ctrl+Alt+Shift+S", "AnnounceActiveSpeaker"],
             [qsTr("Start audio call"), "Alt+Shift+A", "StartAudioCallInChat"], [qsTr("Accept audio call"), "Ctrl+Shift+S", "AcceptIncomingCallWithAudio"],
             [qsTr("Accept video call"), "Ctrl+Shift+A", "AcceptIncomingCallWithVideo"], [qsTr("Decline call"), "Ctrl+Shift+D", "RejectIncomingCall"],
-            [qsTr("Schedule a meeting"), "Alt+N", "ScheduleMeeting"] ] }
+            [qsTr("Schedule a meeting"), "Alt+N", "ScheduleMeeting"] ] },
+        { title: qsTr("Debug"), items: [
+            [qsTr("Download log files"), "Ctrl+Alt+Shift+1", "DownloadLogFiles"] ] }
     ]
     // Teams' Windows desktop profiles (async-entry Z: L, N, V): the keys
     // they give each command.

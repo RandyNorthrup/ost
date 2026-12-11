@@ -3,10 +3,11 @@ id: TASK-0632
 title: >-
   Title bar as Teams: Back/Forward history menu (Ctrl+H, 12 places) and
   search-box slash commands
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T03:38:00Z'
+updated_date: '2026-12-09T12:05:00Z'
 labels:
   - parity
   - desktop
@@ -28,9 +29,28 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Hovering Back or Forward, and Ctrl+H, open Teams' history list with up to 12 places, each opening that place, measured against Teams desktop
-- [ ] #2 History records chats, channels, channel and chat tabs, files and apps the way Teams does, and Back/Forward step through them
+- [x] #2 History records chats, channels, channel and chat tabs, files and apps the way Teams does, and Back/Forward step through them
 - [ ] #3 Typing / in the search box lists Teams' commands, and each command does what it does in Teams (status changes reach the presence service, /goto enters go-to mode, /unread and /mentions open those views)
 - [ ] #4 Live side-by-side comparison with Teams desktop for the history menu and the command list
-- [ ] #5 Unit or harness tests cover the history stack's depth and entries and each slash command
+- [x] #5 Unit or harness tests cover the history stack's depth and entries and each slash command
 - [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "Hide app and bot messages" filters only the hits already loaded (SearchView.qml:717); it isn't sent with the query (SearchView.qml:143-150)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Measure Teams 26304's history menu (Back/Forward hold or right-click, Ctrl+H, 10 places, labels, icons) and slash commands (list, order, apps, suggested apps, /chat, /call, status commands) on testpc2 and in the bundles.
+2. title_nav.mjs: Teams' history rules (10 places, same-place merge incl. tab) and the slash command list; node tests.
+3. Main: record places (chat, channel, tab, settings page, apps), restore them, labels and pictures; Ctrl+H, Ctrl+/.
+4. TitleBar: Back/Forward history menus, slash mode in the search box (built-ins, installed and suggested apps, More apps, /chat quick message, /call, status lines); SearchSuggest slash rows.
+5. Keyboard shortcuts dialog rows; parity doc; live side-by-side checks.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Teams 26304 (testpc2, OST Test 2, and its bundles):
+- History: Back/Forward open their menu after 1 s hover or right-click, Ctrl+H Back's; Teams keeps 10 places (maxWindowHistoryLength 10, not 12 as AC #1 says); rows 188 wide, labels 'Name (You)', 'Team > Channel' with the team's picture, 'Chat > Tab', 'Settings > Privacy', app name and icon. OST: title_nav.mjs (node tests) and the menus; --title-nav-test: Back lists 'OST Test 3, OST group test', Forward 'Settings > Privacy'.
+- Slash: /goto, /available, /chat, /call, /away, /busy, /dnd, /brb, /offline, then apps with command-box commands (Power BI, Praise for OST Test 2, as Teams), More apps. /unread and /mentions are gone in Teams 26304 (AC #3 names them). Teams' italic suggested apps (News, Weather, Stocks, AroundMe, Wikipedia Search, YouTube) aren't matched yet: their source isn't found.
+- AC #6 (Hide app and bot messages): Teams 26304's English strings carry no such filter; a live check of its search filters was cut short (a call held testpc2's Teams).
+<!-- SECTION:NOTES:END -->

@@ -7,9 +7,16 @@ import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "sign_in_nav.mjs" as SignInNav
 import "collab_pane.mjs" as CollabPane
+import "title_nav.mjs" as TitleNav
 
 Window {
     id: window
+    // (The backends as plain properties: CI's qmllint checks members read
+    // through the typed context properties against a type description
+    // that lacks the newer ones.)
+    readonly property var be: backend
+    readonly property var cb: chatBackend
+    readonly property var sb: settingsBackend
     // --size=WxH (test harness): start at that size, e.g. to line up with a
     // reference capture of Teams.
     readonly property var startSize: {
@@ -22,7 +29,14 @@ Window {
     // Teams desktop won't shrink below 800 px wide (measured on winpc).
     minimumWidth: Math.min(800, startSize[0])
     minimumHeight: Math.min(600, startSize[1])
-    visible: true
+    // Teams' "Open application in background": started with the session
+    // (Auto-start OST's entry passes --autostart), OST stays in the tray
+    // until you open it, once you're signed in.
+    readonly property bool autostarted: Qt.application.arguments.indexOf("--autostart") >= 0
+    property bool startHidden: autostarted && window.sb.setting("openInBackground") === "true"
+    visible: !startHidden
+    // (Not signed in yet: the sign-in shows after all.)
+    Timer { interval: 15000; running: window.startHidden; onTriggered: if (!window.be.signedIn) { window.startHidden = false; window.showRaised() } }
     // As Teams titles its window (and so its taskbar button): the app,
     // what's open in it, then the product: "Chat | OST group test | OST",
     // "Chat | OST Test Team | General | OST", "Calendar | OST".
@@ -234,8 +248,33 @@ Window {
     // Teams desktop's shortcuts: Ctrl+E search, Ctrl+G go to a chat.
     Shortcut { sequence: "Ctrl+E"; onActivated: titleBar.focusSearch() }
     Shortcut { sequence: "Ctrl+G"; onActivated: titleBar.gotoMode() }
+    // Teams' Move focus to app list (Ctrl+L: the open app's list, Chat's
+    // open row), Move focus to message pane (Ctrl+M: the newest messages),
+    // Focus resizable divider (Ctrl+Alt+Enter; the arrows resize 20 px) and
+    // Reset slots to default size (Ctrl+Shift+Enter), measured on Teams
+    // desktop 2026-12-09.
+    Shortcut { sequence: "Ctrl+L"; onActivated: { const v = window.appView(rail.current); if (v && v.visible) v.forceActiveFocus(Qt.ShortcutFocusReason) } }
+    Shortcut { sequence: "Ctrl+M"; onActivated: if (rail.current === "chat" && conversation.visible) conversation.focusMessages() }
+    // Teams' section keys: Ctrl+F6 / F6 move focus to the next section
+    // (Search, the app bar, the list, the conversation's header, the
+    // compose box, round again), Ctrl+Shift+F6 / Shift+F6 back (measured
+    // on testpc2 2026-12-09); Alt+/ opens Keyboard shortcuts.
+    Shortcut { sequences: ["Ctrl+F6", "F6"]; onActivated: window.cycleSection(1) }
+    Shortcut { sequences: ["Ctrl+Shift+F6", "Shift+F6"]; onActivated: window.cycleSection(-1) }
+    Shortcut { sequence: "Alt+/"; onActivated: window.needShortcutsDialog().open() }
+    Shortcut { sequences: ["Ctrl+Alt+Return", "Ctrl+Alt+Enter"]; onActivated: if (rail.current === "chat") chatList.focusDivider() }
+    Shortcut { sequences: ["Ctrl+Shift+Return", "Ctrl+Shift+Enter"]; onActivated: if (rail.current === "chat") chatList.resetWidth() }
+    // Teams' Download log files (Debug): OST's support logs, as the tray's
+    // Collect Support Files.
+    Shortcut { sequence: "Ctrl+Alt+Shift+1"; onActivated: window.be.collectSupportFiles() }
+    // Teams' Toggle app bar.
+    Shortcut { sequence: "Ctrl+\\"; onActivated: rail.collapsed = !rail.collapsed }
     Shortcut { sequence: "Alt+Left"; onActivated: window.goBack() }
     Shortcut { sequence: "Alt+Right"; onActivated: window.goForward() }
+    // Teams' "Open history menu" (Ctrl+H): Back's places.
+    Shortcut { sequence: "Ctrl+H"; onActivated: titleBar.toggleBackHistory() }
+    // Teams' "Show commands" (Ctrl+/): the search box with its command list.
+    Shortcut { sequence: "Ctrl+/"; onActivated: titleBar.showCommands() }
     // Rail apps, as in Teams desktop.
     // Teams' keyboard shortcut profile (Settings ▸ General; the synced
     // keyboardShortcutsSettings.shortcutProfile): "default" (Teams only),
@@ -386,6 +425,19 @@ Window {
         model: 9
         Item { required property int index
             Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: rail.pickAt(index) } }
+    }
+    // Open existing conversation in new window (Teams' PopoutConversation).
+    // (As the conversation's own Open in new window: a channel in a channel
+    // window, a chat in a chat window.)
+    Shortcut {
+        sequence: "Ctrl+O"
+        onActivated: {
+            const id = window.cb.currentChatId
+            if (rail.current !== "chat" || !conversation.visible || !id) return
+            if (String(id).endsWith("@thread.tacv2")) { window.openChannelWindow(id); return }
+            const c = chatList.chats.find(c => c.id === id) || {}
+            window.openChatWindow(id, window.cb.currentChatName, c.peerMri || "", c.presence || "")
+        }
     }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: { chatList.draftsOpen = false; chatList.mentionsOpen = false; window.startNewChat(true) } }
     Shortcut { sequence: "Ctrl+,"; onActivated: window.launchSettingsGeneral() }
@@ -751,7 +803,9 @@ Window {
     onClosing: close => {
         if (settingsBackend.setting("keepRunning") !== "false" && !window.reallyQuit) { close.accepted = false; window.hide() }
     }
-    property bool reallyQuit: Qt.application.arguments.length > 1
+    // (A launch with arguments quits on close; the login autostart's own
+    // --autostart doesn't count.)
+    property bool reallyQuit: Qt.application.arguments.length > (autostarted ? 2 : 1)
 
     Connections {
         target: backend
@@ -793,15 +847,17 @@ Window {
     function trayStatusLabel() { return titleBar.selfLabel }
     // The tray (desktop/src/tray.rs): kept current from here; it calls
     // back for Show and Quit.
-    readonly property bool trayShown: backend.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0)
+    readonly property bool trayShown: window.be.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0 || (autostarted && Qt.application.arguments.length === 2))
     function refreshTray() {
         if (trayShown)
             backend.updateTray(trayKind, trayStatusLabel(), backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
     }
     // Teams' taskbar badge (Windows' overlay on its taskbar button): the
     // app bar's badges added up (Activity, Chat), else your presence.
+    // (The app bar's own badges: Chat's, Activity's and, in the separate
+    // view, Teams' @mentions and followed threads.)
     readonly property int taskbarCount: !backend.signedIn ? 0
-        : chatList.chats.filter(c => c.unread && !c.muted).length + chatBackend.activityUnread
+        : rail.unreadChats + rail.unreadActivity + rail.unreadTeams
     function refreshTaskbarBadge() { backend.setTaskbarBadge(taskbarCount, backend.signedIn ? trayKind : "") }
     onTaskbarCountChanged: refreshTaskbarBadge()
     Component.onCompleted: {
@@ -855,22 +911,52 @@ Window {
         function onTrayQuit() { window.reallyQuit = true; Qt.quit() }
     }
 
-    // Back/forward through the apps and chats you visited, as Teams does.
+    // Back/forward through the places you visited, as Teams does (its
+    // window history, Teams 26304: at most maxWindowHistoryLength, 10,
+    // places — apps, chats, channels and Settings pages; the history menus
+    // name them as Teams' HistoryMenuItem* do).
     property var navStack: []
     property int navIndex: -1
     property bool navApplying: false
     function navCurrent() {
-        return { view: rail.current, chatId: chatBackend.currentChatId, chatName: chatBackend.currentChatName }
+        const e = { view: rail.current, chatId: "", chatName: "", page: "" }
+        if (e.view === "chat") { e.chatId = window.cb.currentChatId; e.chatName = window.cb.currentChatName; e.tab = conversation.tab || "" }
+        if (e.view === "settings" && settingsView) e.page = settingsView.page
+        return e
+    }
+    // Teams' sections in Ctrl+F6 order, each [its root, focus it]
+    // (measured on testpc2 2026-12-09: Search, the app bar's first app, the
+    // list header's ···, the conversation header, the compose box).
+    function sections() {
+        const list = [[titleBar.searchFieldItem, () => titleBar.focusSearch()], [rail, () => rail.focusFirst()]]
+        if (rail.current === "chat" && conversation.visible)
+            return list.concat([[chatList, () => chatList.focusHeader()], [conversation.headerItem, () => conversation.focusHeader()],
+                                [conversation.composeBox, () => conversation.focusCompose()]])
+        const v = window.appView(rail.current)
+        return v ? list.concat([[v, () => v.forceActiveFocus(Qt.TabFocusReason)]]) : list
+    }
+    function sectionRoots() { return window.sections().map(x => x[0]) }
+    function cycleSection(step) {
+        const list = window.sections().filter(x => x[0] && x[0].visible)
+        const n = list.length
+        if (!n) return null
+        const f = window.activeFocusItem
+        let at = -1
+        for (let i = n - 1; i >= 0; i--) if (f && window.within(f, list[i][0])) { at = i; break }
+        if (at < 0 && step < 0) at = 0
+        for (let k = 1; k <= n; k++) {
+            const s = list[((at + step * k) % n + n) % n]
+            s[1]()
+            if (window.activeFocusItem && window.within(window.activeFocusItem, s[0])) return window.activeFocusItem
+        }
+        return null
     }
     function navRecord() {
         if (navApplying) return
-        const cur = navCurrent()
-        const top = navIndex >= 0 ? navStack[navIndex] : null
-        if (top && top.view === cur.view && (cur.view !== "chat" || top.chatId === cur.chatId)) return
-        const stack = navStack.slice(0, navIndex + 1)
-        stack.push(cur)
-        navStack = stack.slice(-50)
-        navIndex = navStack.length - 1
+        const h = TitleNav.visit(navStack, navIndex, navCurrent())
+        if (h.stack === navStack) return
+        navStack = h.stack
+        navIndex = h.index
     }
     function navApply(i) {
         const e = navStack[i]
@@ -879,8 +965,51 @@ Window {
         navIndex = i
         rail.current = e.view
         if (e.view === "chat" && e.chatId && e.chatId !== chatBackend.currentChatId) chatBackend.selectChat(e.chatId, e.chatName)
+        if (e.view === "settings" && e.page && settingsView) settingsView.page = e.page
+        // (Its tab once the chat is open, as opening one shows its Chat:
+        // still applying until then, so the records the switch queued
+        // before it don't count as a visit.)
+        if (e.view === "chat") { const t = e.tab || ""; Qt.callLater(() => { conversation.tab = t; window.navApplying = false }); return }
         navApplying = false
     }
+    /// A place as the history menus show it: {label, icon (a glyph), photo
+    /// and name (a picture), square (a team's)}. A chat by its name (yours
+    /// "(You)"), a channel "Team > Channel" with the team's picture,
+    /// Settings by its page ("Settings", "Settings > Privacy"), an app by
+    /// its name and icon.
+    function navPlace(e) {
+        if (e.view === "chat" && e.chatId) {
+            if (e.chatId.endsWith("@thread.tacv2")) {
+                const teams = window.cb.teamsJson ? JSON.parse(window.cb.teamsJson) : []
+                const team = teams.find(t => (t.channels || []).some(c => c.id === e.chatId))
+                const ch = team ? team.channels.find(c => c.id === e.chatId) : null
+                const name = ch ? ch.name : e.chatName
+                // (A channel's tab: "Channel > Tab", as Teams names it.)
+                const label = e.tab ? name + " > " + e.tab : team ? team.name + " > " + name : name
+                return { label: label, photo: team ? "team:" + team.id : "", name: team ? team.name : name, square: true }
+            }
+            const c = chatList.chats.find(x => x.id === e.chatId)
+            const name = c ? c.name : e.chatName
+            const chatLabel = c && c.isSelf ? qsTr("%1 (You)").arg(name) : name
+            return { label: e.tab ? chatLabel + " > " + e.tab : chatLabel, name: name,
+                     photo: c ? (c.peerMri || (c.isGroup === true ? "chat:" + c.id : "")) : "" }
+        }
+        if (e.view === "settings") {
+            const pg = settingsView ? (settingsView.pages || []).find(p => p.key === e.page) : null
+            const pageLabel = e.page === "about" ? qsTr("About OST") : pg ? pg.label : ""
+            return { label: !e.page || e.page === "general" || !pageLabel ? qsTr("Settings") : qsTr("Settings") + " > " + pageLabel, icon: "settings-20" }
+        }
+        // (Store and Search aren't on the app bar's lists.)
+        if (e.view === "add") return { label: qsTr("Store"), icon: "add-app" }
+        if (e.view === "search") return { label: qsTr("Search"), icon: "search-20" }
+        const app = rail.entryOf(e.view)
+        return { label: app ? app.label : e.view, icon: app ? (app.icon || "") : "", image: app ? (app.image || "") : "", app: app || null }
+    }
+    /// The history menus' places, nearest first (Back's before the current
+    /// place, Forward's after it).
+    readonly property var navBack: TitleNav.backPlaces(navStack, navIndex).map(p => Object.assign({ index: p.index }, navPlace(p.place)))
+    readonly property var navForward: TitleNav.forwardPlaces(navStack, navIndex).map(p => Object.assign({ index: p.index }, navPlace(p.place)))
+    function navTo(i) { if (i >= 0 && i < navStack.length && i !== navIndex) leaving(() => navApply(i)) }
     function goBack() { if (conversation.channelAttendance) { conversation.channelAttendance = null; return } if (navIndex > 0) leaving(() => navApply(navIndex - 1)) }
     function goForward() { if (navIndex < navStack.length - 1) leaving(() => navApply(navIndex + 1)) }
     // Leaving the shown chat or channel while picking messages to forward
@@ -895,7 +1024,19 @@ Window {
     }
     Connections {
         target: chatBackend
-        function onCurrentChatIdChanged() { window.navRecord() }
+        // (Once the conversation has taken it: a new chat opens on its Chat
+        // tab.)
+        function onCurrentChatIdChanged() { Qt.callLater(window.navRecord) }
+    }
+    // (A chat's or channel's tab is a place, as Teams' "Chat > Shared".)
+    Connections {
+        target: conversation
+        function onTabChanged() { if (rail.current === "chat") window.navRecord() }
+    }
+    // (Each Settings page is a place, as Teams' "Settings > Privacy".)
+    Connections {
+        target: window.settingsView
+        function onPageChanged() { if (rail.current === "settings") window.navRecord() }
     }
 
     // A big view or window made on first use (TASK-0505), not when the
@@ -2125,9 +2266,18 @@ Window {
         onAskCopilot: text => { window.openSearch(text); needSearch().askCopilot(text) }
         canGoBack: window.navIndex > 0 || !!conversation.channelAttendance
         canGoForward: window.navIndex < window.navStack.length - 1
+        // /call's person (the profile card's call), /chat's apps and More apps.
+        onStartCallWith: (mri, name) => window.needProfileCard().startCall(mri, name, false)
+        onOpenAppStore: appId => { if (appId) window.needAppDetails().show(appId); else rail.pick("add") }
+        backPlaces: window.navBack
+        forwardPlaces: window.navForward
+        onNavTo: i => window.navTo(i)
         onGoBack: window.goBack()
         onGoForward: window.goForward()
         onToggleRail: rail.collapsed = !rail.collapsed
+        railCollapsed: rail.collapsed
+        railBadge: rail.unreadChats + rail.unreadActivity + rail.unreadTeams
+        onCustomizeRail: rail.customizeRequested()
         onOpenSettings: window.launchSettingsGeneral()
         onOpenShortcuts: needShortcutsDialog().open()
         onOpenHelp: window.openHelp()
@@ -2529,31 +2679,40 @@ Window {
         // The newest banner shows (Teams' shell keeps one at a time); a
         // meeting that started shows first.
         // Your call on another device first (OtherDeviceBanner).
-        readonly property string kind: otherDeviceBar.shown ? "device" : window.liveMeetings.length ? "live" : window.wlBanner ? "wl" : window.dndBanner && (!window.noteBanner || window.bannerOrder === "dnd") ? "dnd" : window.noteBanner ? "note" : window.threadsBanner ? "threads" : ""
+        readonly property string kind: otherDeviceBar.shown ? "device" : window.be.networkOffline ? "offline" : window.liveMeetings.length ? "live" : window.wlBanner ? "wl" : window.dndBanner && (!window.noteBanner || window.bannerOrder === "dnd") ? "dnd" : window.noteBanner ? "note" : window.threadsBanner ? "threads" : ""
         readonly property bool shown: kind !== "" && backend.hasCredentials
         // A work location banner's text wraps (Teams' banner keeps
         // white-space normal over a 36 px minimum).
-        height: shown ? (kind === "threads" ? 64 : kind === "wl" ? Math.max(36, bannerText.height + 16) : 36) : 0
+        height: shown ? (kind === "threads" ? 64 : kind === "wl" || kind === "offline" ? Math.max(36, bannerText.height + 16) : 36) : 0
         OtherDeviceBanner { id: otherDeviceBar; z: 2; width: parent.width }
         visible: shown
-        color: kind === "live" ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : theme.pick("#F5F5F5", "#292929", "#000000")
+        // (Offline: Teams' Severe intent, Fluent's warning message bar.)
+        color: kind === "live" ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : kind === "offline" ? theme.pick("#FDF6F3", "#4A1E04", "#000000") : theme.pick("#F5F5F5", "#292929", "#000000")
         z: 9
         Rectangle { visible: appBanner.kind === "live"; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
-        FluentIcon { visible: appBanner.kind !== "device"; x: 12; anchors.verticalCenter: parent.verticalCenter; name: appBanner.kind === "live" ? "video-20-filled" : appBanner.kind === "wl" ? "location-live-20-filled" : "info-20-filled"; size: 20; color: appBanner.kind === "live" ? theme.brandForeground1 : theme.textSecondary }
+        FluentIcon { visible: appBanner.kind !== "device"; x: 12; anchors.verticalCenter: parent.verticalCenter; name: appBanner.kind === "live" ? "video-20-filled" : appBanner.kind === "wl" ? "location-live-20-filled" : appBanner.kind === "offline" ? "warning-20-filled" : "info-20-filled"; size: 20; color: appBanner.kind === "live" ? theme.brandForeground1 : appBanner.kind === "offline" ? theme.hc("#DA3B01", "#FFFFFF") : theme.textSecondary }
         Text {
             id: bannerText
             visible: appBanner.kind !== "device"
             x: 40; anchors.verticalCenter: parent.verticalCenter
-            width: bannerAction.x - 12 - x; elide: appBanner.kind === "wl" ? Text.ElideNone : Text.ElideRight
-            wrapMode: appBanner.kind === "wl" ? Text.Wrap : Text.NoWrap
-            textFormat: appBanner.kind === "threads" || appBanner.kind === "wl" ? Text.RichText : Text.PlainText
+            // (Rich text doesn't elide: the work location and offline lines wrap.)
+            width: bannerAction.x - 12 - x; elide: appBanner.kind === "wl" || appBanner.kind === "offline" ? Text.ElideNone : Text.ElideRight
+            wrapMode: appBanner.kind === "wl" || appBanner.kind === "offline" ? Text.Wrap : Text.NoWrap
+            textFormat: appBanner.kind === "threads" || appBanner.kind === "wl" || appBanner.kind === "offline" ? Text.RichText : Text.PlainText
             text: appBanner.kind === "live" ? (window.liveMeetings.length > 1 ? qsTr("Meetings Started: %1 +%2").arg(window.liveMeetings[0].subject).arg(window.liveMeetings.length - 1) : qsTr("Meeting Started: %1").arg(window.liveMeetings[0].subject))
                 : appBanner.kind === "note" ? window.noteBannerText
                 : appBanner.kind === "wl" ? appBanner.wlRich
+                // Teams' offline banner (framework offline_banner_messagev2
+                // and its connectivity page link: OST's Help article).
+                : appBanner.kind === "offline" ? theme.esc(qsTr("Something went wrong while connecting to OST. Reconnect to keep the conversation going. For more options, visit our")) + " <a href=\"ost:help/troubleshoot/connection-problems\" style=\"text-decoration:none; color:" + theme.brandForeground1 + "\">" + theme.esc(qsTr("connectivity page")) + "</a>"
                 : appBanner.kind === "threads" ? qsTr("A channel owner set this channel to a threads layout.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2311967\" style=\"text-decoration:none; color:" + theme.brandForeground1 + "\">" + qsTr("Learn how threads work") + "</a>"
                 : qsTr("Your status is set to do not disturb. You'll only get notifications for urgent messages and from your priority contacts.")
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: appBanner.kind === "live" ? theme.brandForeground1 : theme.text
-            onLinkActivated: url => { if (url === "wl:link") window.wlBannerLink(); else backend.openExternal(url) }
+            onLinkActivated: url => {
+                if (url === "wl:link") window.wlBannerLink()
+                else if (url.indexOf("ost:help/") === 0) { rail.current = "help"; const id = url.slice(9); Qt.callLater(() => { var h = helpApp.item as HelpView; if (h) h.openArticle(id) }) }
+                else window.be.openExternal(url)
+            }
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
         // The work location banner's body as Teams' message bar lays it
@@ -2599,7 +2758,7 @@ Window {
         }
         Rectangle {
             id: bannerDismiss
-            visible: appBanner.kind !== "device"
+            visible: appBanner.kind !== "device" && appBanner.kind !== "offline"
             anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
             width: 24; height: 23.3; radius: 4
             color: bannerDismissHover.hovered ? theme.menuHover : "transparent"
@@ -2749,6 +2908,7 @@ Window {
             ? mentionsView.mentions.filter(m => m.unread && !(m.thread_id || "").endsWith("@thread.tacv2")).length
             : chatList.mentionsUnread + chatList.followedUnread)
         unreadActivity: chatBackend.activityUnread
+        unreadTeams: window.splitView ? mentionsView.mentions.filter(m => m.unread && (m.thread_id || "").endsWith("@thread.tacv2")).length + chatList.followedUnread : 0
         // --view=<app> opens that rail app (for captures).
         Component.onCompleted: {
             const v = Qt.application.arguments.find(a => a.startsWith("--view="))

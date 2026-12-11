@@ -27,6 +27,15 @@ impl qobject::Backend {
             std::sync::atomic::Ordering::SeqCst,
         );
         runtime().spawn(crate::lock_watch::run());
+        // The network's state, for Teams' offline banner.
+        runtime().spawn(crate::net_state::watch(|offline| {
+            BACKEND.queue(move |mut b| {
+                if *b.network_offline() != offline {
+                    tracing::info!(offline, "network state");
+                    b.as_mut().set_network_offline(offline);
+                }
+            });
+        }));
         // Teams' headset call controls (HID telephony): its buttons come
         // back here.
         teams_cli::calling::hid_telephony::start(|action| {
@@ -1915,6 +1924,10 @@ impl qobject::Backend {
             .unwrap_or_default()
     }
 
+    pub fn update_staged(&self) -> bool {
+        binary_replaced()
+    }
+
     pub fn restart_app(self: Pin<&mut Self>) {
         RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
         tracing::info!("restarting (Refresh license and restart)");
@@ -2160,6 +2173,28 @@ impl qobject::Backend {
                 .unwrap_or_default()
                 .as_str(),
         )
+    }
+
+    pub fn call_monitor_minimized(&self, sharing: bool, lightweight: bool) -> bool {
+        use teams_cli::calling::call_monitor;
+        if !call_monitor::counts(call_monitor::enabled(), sharing, lightweight) {
+            return false;
+        }
+        let user = super::my_mri().unwrap_or_default();
+        let Some((count, show)) =
+            call_monitor::after_click(super::call_monitor_clicks(&user), call_monitor::threshold())
+        else {
+            return false;
+        };
+        super::save_call_monitor_clicks(&user, count);
+        tracing::info!(count, show, "call monitor minimized");
+        show
+    }
+
+    pub fn call_monitor_suggestion_handled(&self) {
+        use teams_cli::calling::call_monitor;
+        let user = super::my_mri().unwrap_or_default();
+        super::save_call_monitor_clicks(&user, call_monitor::handled(call_monitor::threshold()));
     }
 
     pub fn pin_fun_image(&self, url: &QString, on: bool) {
@@ -4673,6 +4708,53 @@ impl qobject::Backend {
                 .to_string()
                 .as_str(),
         )
+    }
+
+    pub fn track_shared_window(self: Pin<&mut Self>) {
+        let Some(shared) = teams_cli::calling::screencast::shared_window() else {
+            tracing::info!("share border: the portal didn't name the shared window");
+            return;
+        };
+        if in_flatpak() {
+            return;
+        }
+        let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+        if let Ok(mut f) = super::SHARED_WINDOW_FOLLOW.lock()
+            && let Some(old) = f.replace(stop.clone())
+        {
+            old.notify_one();
+        }
+        let generation =
+            super::SHARED_WINDOW_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let out = move |v: serde_json::Value| {
+                let json = v.to_string();
+                let _ = qt.queue(move |mut this| {
+                    // (A stopped follower's frames, queued before it
+                    // stopped, aren't the share's now.)
+                    if super::SHARED_WINDOW_GEN.load(std::sync::atomic::Ordering::SeqCst)
+                        != generation
+                    {
+                        return;
+                    }
+                    this.as_mut()
+                        .shared_window_moved(QString::from(json.as_str()));
+                });
+            };
+            if let Err(e) = super::follow_shared_window(shared, stop, out).await {
+                tracing::warn!("share border: {}", short_error(&e));
+            }
+        });
+    }
+
+    pub fn untrack_shared_window(self: Pin<&mut Self>) {
+        super::SHARED_WINDOW_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(mut f) = super::SHARED_WINDOW_FOLLOW.lock()
+            && let Some(stop) = f.take()
+        {
+            stop.notify_one();
+        }
     }
 
     pub fn exclude_window_from_capture(&self, title: &QString) {

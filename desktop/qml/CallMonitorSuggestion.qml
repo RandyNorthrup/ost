@@ -1,0 +1,56 @@
+import QtQuick
+
+// Teams' "Don't need the floating window?" (the floating UFD the call
+// monitor opens after its Minimize has been clicked 4 times, Teams 26304:
+// floating-ufd-app 211532, alertType CallMonitorHideOnMinimizeSuggestion):
+// a warning alert in its own top-most window, centred on the work area 70
+// down from its top; the Stack glyph, the title, "You can stop it from
+// appearing when you minimize the meeting window. Turn it back on anytime
+// in More > Settings > Accessibility.", the primary [Hide window] (the
+// StackOff glyph, focused) and Close. Hide window turns on "Hide Call
+// Monitor when minimizing meeting window". It goes when dismissed, acted
+// on, or when the call monitor goes (the meeting window shown again, the
+// call over).
+Window {
+    id: sw
+    signal hideWindow()
+    // (It takes focus, as Teams' does, so it works from the keyboard:
+    // Hide window focused, Tab to Close, Escape dismisses.)
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    color: "transparent"
+    title: qsTr("Don't need the floating window?") + " | OST"
+    width: Math.ceil(card.width + 16); height: Math.ceil(card.height + 16)
+    // Teams' floating UFD: centred, 70 down from the work area's top.
+    readonly property int topGap: 70
+    readonly property var scr: sw.screen
+    x: sw.scr ? sw.scr.virtualX + Math.round((sw.scr.desktopAvailableWidth - width) / 2) : 0
+    y: sw.scr ? sw.scr.virtualY + topGap : 0
+    property bool layered: false
+    // The window's layer-shell handle (OST's WindowTool, made here so the
+    // window needs no import of the app's module).
+    property var windowTool: null
+    Component.onCompleted: {
+        sw.windowTool = Qt.createQmlObject("import com.ost.desktop\nWindowTool {}", sw.contentItem, "CallMonitorSuggestionTool")
+        sw.layered = sw.windowTool.layerPrepare("ost-call-monitor-suggestion", 3)
+    }
+    // Anchored to the top (1) only: the compositor centres it across.
+    onVisibleChanged: if (visible) {
+        if (sw.layered) sw.windowTool.layerPlace(1, 0, topGap, 0, 0)
+        sw.requestActivate()
+        card.focusAction()
+    }
+
+    CallAlert {
+        id: card
+        x: 8; y: 8
+        icon: "stack-20"
+        title: qsTr("Don't need the floating window?")
+        text: qsTr("You can stop it from appearing when you minimize the meeting window. Turn it back on anytime in More > Settings > Accessibility.")
+        actionText: qsTr("Hide window")
+        actionIcon: "stack-off-20-filled"
+        actionPrimary: true
+        onDismissed: sw.close()
+        onAction: { sw.hideWindow(); sw.close() }
+    }
+    function cardForTest() { return card }
+}

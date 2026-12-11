@@ -94,7 +94,12 @@ Window {
         // Teams' sharer border around the shared screen (ShareBorder.qml).
         // (What the portal says it is: a share may start from Cast, a
         // chat or an app, not only the share tray.)
-        sharedScreen = sharing && shareHost.sharedSourceType() === "screen" ? findSharedScreen() : null
+        var source = sharing ? shareHost.sharedSourceType() : ""
+        sharedScreen = source === "screen" ? findSharedScreen() : null
+        // A window's frame comes from KWin as it moves.
+        sharedWindowFrame = null
+        if (source === "window") shareHost.trackSharedWindow()
+        else shareHost.untrackSharedWindow()
         if (sharing && meeting) showMinimized()
         else if (!sharing && minimizedNow) { showNormal(); raise(); requestActivate() }
         // Teams refreshes Call health at once when your media turns on or off.
@@ -115,16 +120,43 @@ Window {
         return all.length === 1 ? all[0] : null
     }
     // Teams' sharer border: a frame around what you share, kept out of the
-    // share (ShareBorder.qml; a screen's only, as Linux doesn't say where a
-    // shared window is).
-    // (Made here, not in a Loader's component that can't see the window.)
+    // share (ShareBorder.qml): a shared screen's monitor, or a shared
+    // window's frame.
+    /// The shared window's frame {x, y, width, height} while it shows (the
+    /// window the portal named, followed through KWin), or null.
+    property var sharedWindowFrame: null
+    Connections {
+        target: win.shareHost
+        function onSharedWindowMoved(json) {
+            var f = null
+            try { f = JSON.parse(json) } catch (e) { f = null }
+            win.sharedWindowFrame = win.sharing && f && f.shown && f.width > 0 && f.height > 0 ? f : null
+        }
+    }
+    /// The monitor the shared window is on (its centre's), "" while it
+    /// doesn't show.
+    readonly property string sharedWindowScreen: {
+        var f = sharedWindowFrame
+        if (!f) return ""
+        var cx = f.x + f.width / 2, cy = f.y + f.height / 2
+        var s = theme.screens.find(s => cx >= s.virtualX && cx < s.virtualX + s.width && cy >= s.virtualY && cy < s.virtualY + s.height)
+        return s ? s.name : ""
+    }
+    // (Made here, not in a Loader's component that can't see the window;
+    // made again when the shared window goes to another monitor, as a
+    // layer surface keeps the output it was made on, and gone while it
+    // doesn't show.)
     Component { id: shareBorderComponent; ShareBorder {} }
     property ShareBorder shareBorder: null
-    onSharedScreenChanged: {
+    function placeShareBorder() {
         if (shareBorder) shareBorder.destroy()
         shareBorder = null
-        if (sharedScreen) shareBorder = shareBorderComponent.createObject(win, { host: shareHost, target: sharedScreen }) as ShareBorder
+        if (!sharedScreen && !sharedWindowScreen) return
+        shareBorder = shareBorderComponent.createObject(win, { host: shareHost, target: sharedScreen, frame: sharedWindowFrame, screens: theme.screens }) as ShareBorder
+        if (!sharedScreen) shareBorder.frame = Qt.binding(() => win.sharedWindowFrame)
     }
+    onSharedScreenChanged: placeShareBorder()
+    onSharedWindowScreenChanged: placeShareBorder()
     /// The Sharing control bar's More ▸ Chat / People: the pane in the
     /// meeting window, shown again.
     function showSidePane(name) {
@@ -995,7 +1027,11 @@ Window {
     }
     // Teams: a Signer joining with no interpreters chosen is reminded.
     property bool signAlertShown: false
-    onLiveChanged: if (live && meeting && iSign && myInterpreters.length === 0 && !signAlertShown) { signAlertShown = true; signAlert.show() }
+    onLiveChanged: {
+        if (live && meeting && iSign && myInterpreters.length === 0 && !signAlertShown) { signAlertShown = true; signAlert.show() }
+        // The notes' own window closes with the call.
+        if (!live) closeNotesWindow()
+    }
     // Leaving the mode leaves its view.
     onSignModeChanged: if (!signMode && layout === "accessibility") layout = "gallery"
     /// The others in gallery order (Sign language mode's people first,
@@ -1234,7 +1270,8 @@ Window {
         target: callBackend
         // Call waiting went back to the held call: the pane and private
         // chats were the other call's.
-        function onCallSwitched() { win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null }
+        // (The popped-out Notes are the other call's: they close too.)
+        function onCallSwitched() { win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null; win.closeNotesWindow() }
     }
     function privateTabMessages(threadId) {
         const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
@@ -4603,6 +4640,9 @@ Window {
             visible: win.side === "notes"
             anchors.fill: parent
             onClosed: win.side = ""
+            // Teams: the pane closes and the notes open in their own window.
+            // (Where the pane is, taken before it hides: the window opens there.)
+            onPopOut: { var at = meetingNotesPane.mapToGlobal(0, 0); win.side = ""; win.popOutNotes(at) }
         }
         MeetingInfoPane {
             id: meetingInfoPane
@@ -5266,6 +5306,73 @@ Window {
         // activation is what brings a minimized window back).
         onRestore: { win.showNormal(); win.raise(); win.requestActivate() }
     }
+    // Teams' "Don't need the floating window?" after the compact view's
+    // Minimize was clicked 4 times (call_monitor.rs): a window of its own,
+    // made only when it shows; it goes with the compact view.
+    // (Made here, from a component that reads nothing outside.)
+    Component { id: monitorSuggestionComponent; CallMonitorSuggestion {} }
+    property CallMonitorSuggestion monitorSuggestion: null
+    function closeMonitorSuggestion() {
+        if (monitorSuggestion) monitorSuggestion.destroy()
+        monitorSuggestion = null
+    }
+    function showMonitorSuggestion() {
+        if (!monitorSuggestion) {
+            var m = monitorSuggestionComponent.createObject(win) as CallMonitorSuggestion
+            m.hideWindow.connect(() => win.updateAccessibility(JSON.stringify({ hideCallMonitorOnMinimize: true })))
+            m.closing.connect(() => win.closeMonitorSuggestion())
+            monitorSuggestion = m
+        }
+        monitorSuggestion.show()
+    }
+    function monitorSuggestionForTest() { return monitorSuggestion }
+    // (Put away counts only while the call lasts: it ends with the call.)
+    readonly property bool monitorShown: compactView.visible || (compactView.putAway && win.state === "connected")
+    onMonitorShownChanged: if (!monitorShown) closeMonitorSuggestion()
+    // The meeting's notes in a window of their own (Teams desktop's notes
+    // popout): the pane's page, made only while it's open; it closes with
+    // the call.
+    // (Made here, from a component that reads nothing outside.)
+    component NotesPopout: Window {
+        property alias pane: poppedNotes
+        minimumWidth: 320; minimumHeight: 400
+        MeetingNotesPane {
+            id: poppedNotes
+            anchors.fill: parent
+            popped: true
+        }
+    }
+    Component { id: notesWindowComponent; NotesPopout {} }
+    property NotesPopout notesWindow: null
+    function closeNotesWindow() {
+        if (notesWindow) notesWindow.destroy()
+        notesWindow = null
+    }
+    /// Where the popped-out notes open (the pane's place when popped from it).
+    property point notesPopAt: Qt.point(-1, -1)
+    function popOutNotes(at) {
+        if (notesWindow) { notesWindow.raise(); notesWindow.requestActivate(); return }
+        // The window shows the pane's notes; with none yet there's nothing
+        // to show (and making a page of its own would duplicate them).
+        var u = meetingNotesPane.url || meetingNotesPane.sharedUrl
+        if (!u) return
+        notesPopAt = at === undefined ? Qt.point(-1, -1) : at
+        var w = notesWindowComponent.createObject(win) as NotesPopout
+        w.title = Qt.binding(() => qsTr("Notes") + " | " + win.peer + " | OST")
+        w.color = Qt.binding(() => theme.pane)
+        w.pane.meetingTitle = Qt.binding(() => win.peer)
+        // Teams opens it over the pane, the pane's size (set once: the
+        // window is then yours to resize).
+        w.width = Math.max(w.minimumWidth, meetingNotesPane.width > 0 ? meetingNotesPane.width : 324)
+        w.height = Math.max(w.minimumHeight, meetingNotesPane.height > 0 ? meetingNotesPane.height : win.height - 82)
+        w.pane.adopt(u, meetingNotesPane.title)
+        var p = notesPopAt.x >= 0 ? notesPopAt : meetingNotesPane.visible ? meetingNotesPane.mapToGlobal(0, 0) : Qt.point(win.x + win.width - w.width, win.y + win.height - w.height)
+        w.x = p.x; w.y = p.y
+        w.closing.connect(() => win.closeNotesWindow())
+        notesWindow = w
+        w.show(); w.raise(); w.requestActivate()
+    }
+    function notesWindowForTest() { return notesWindow }
     function minimizeForTest() { win.showMinimized() }
     function compactViewForTest() { return compactView }
     function closeParticipantMenuForTest() { peoplePane.closeMenusForTest() }

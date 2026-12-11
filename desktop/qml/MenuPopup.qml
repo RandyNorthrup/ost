@@ -122,6 +122,9 @@ Popup {
     /// menus, which have none) and the rows' gap (none in those menus).
     property real radioLabelX: 52
     property real rowSpacing: fabric ? 0 : 2
+    /// Rows' `tip` under the row, centred, its arrow on top (Teams' title
+    /// bar history menus) instead of after it.
+    property bool tipBelow: false
     function rowLabelX(i) { return radioColumn ? radioLabelX : i.tag ? 56 : checkColumn ? (i.icon ? 54 : 30) : perItemIcons ? (i.icon ? 30 : 6) : labelX }
     /// OneDrive's viewer menus (Preview's Share ▾ and ···): a dark Fabric
     /// callout, #1B1A19, padding 4, rows 36 tall with radius 2, #F3F2F1.
@@ -693,6 +696,8 @@ Popup {
                 id: row
                 required property var modelData
                 required property int index
+                /// The menu, for the row's parts.
+                readonly property var menu: root
                 // What the keyboard focuses: the row's accessible item, or
                 // a split row's chevron part. A disabled row can't take the
                 // focus there, so the row itself does, named for it.
@@ -810,9 +815,25 @@ Popup {
                             color: row.modelData.checked ? theme.hc("white", "#1AEBFF") : (mh.hovered ? theme.text : theme.textStrong)
                         }
                     }
+                    // A picture in the icon's place: a person's, a chat's or a
+                    // team's (`avatar`: {name, photo, square}), or an app's
+                    // (`image`), 20 px (Teams' history menus).
+                    Avatar {
+                        visible: !!row.modelData.avatar
+                        x: 6; anchors.verticalCenter: parent.verticalCenter; size: 20
+                        name: row.modelData.avatar ? row.modelData.avatar.name || "" : ""
+                        photoId: row.modelData.avatar ? row.modelData.avatar.photo || "" : ""
+                        square: !!row.modelData.avatar && !!row.modelData.avatar.square; squareRadius: 4
+                    }
+                    Image {
+                        visible: !!row.modelData.image
+                        x: 6; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20
+                        sourceSize: Qt.size(40, 40); asynchronous: true; smooth: true
+                        source: row.modelData.image ? backend.appPicture(row.modelData.image) : ""
+                    }
                     FluentIcon {
                         visible: !!row.modelData.icon
-                        x: root.radioColumn ? 26 : root.checkColumn ? 30 : root.fabric ? 8 : 6; y: row.wrapped ? 6 : (parent.height - height) / 2; size: root.fabric ? 16 : 20
+                        x: row.menu.radioColumn ? 26 : row.menu.checkColumn ? 30 : row.menu.fabric ? 8 : 6; y: row.wrapped ? 6 : (parent.height - height) / 2; size: row.menu.fabric ? 16 : 20
                         name: row.modelData.icon || ""
                         // Teams' new-controls menus turn a hovered row's
                         // glyph brand (Fluent's MenuItem icon hover).
@@ -943,8 +964,8 @@ Popup {
                         visible: !!row.modelData.tip && mh.hovered
                         delay: 250
                         topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
-                        x: row.width + 10
-                        y: (row.height - implicitHeight) / 2
+                        x: row.menu.tipBelow ? (row.width - implicitWidth) / 2 : row.width + 10
+                        y: row.menu.tipBelow ? row.height + 8 : (row.height - implicitHeight) / 2
                         contentItem: Text {
                             textFormat: Text.PlainText
                             text: row.modelData.tip || ""
@@ -957,7 +978,8 @@ Popup {
                             Rectangle {
                                 width: 8.48; height: 8.48; rotation: 45
                                 color: theme.surface
-                                x: -width / 2; y: rowTip.implicitHeight / 2 - height / 2
+                                x: row.menu.tipBelow ? rowTip.implicitWidth / 2 - width / 2 : -width / 2
+                                y: row.menu.tipBelow ? -height / 2 : rowTip.implicitHeight / 2 - height / 2
                             }
                         }
                     }

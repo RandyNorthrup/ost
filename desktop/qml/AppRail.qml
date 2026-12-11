@@ -85,6 +85,9 @@ Rectangle {
     }
     property int unreadChats: 0
     property int unreadActivity: 0
+    /// The separate view's Teams app: channels' unread @mentions and
+    /// unread followed threads (Teams' 2026 badge model).
+    property int unreadTeams: 0
     color: theme.chrome
     width: collapsed ? 0 : theme.railWidth
     visible: !collapsed
@@ -352,7 +355,58 @@ Rectangle {
 
     Rectangle { width: 1; height: parent.height; anchors.right: parent.right; color: theme.edge }
 
+    /// Keyboard focus on the app `from + step` away (dividers skipped), or
+    /// the first app with `from` -1.
+    function focusApp(from, step) {
+        for (let i = from + step; i >= 0 && i < railRepeater.count; i += step) {
+            const it = railRepeater.itemAt(i)
+            if (it && it.enabled && it.visible) { it.forceActiveFocus(Qt.TabFocusReason); return true }
+        }
+        return false
+    }
+    function focusFirst() { return focusApp(-1, 1) }
+
+    // The drag in progress (the dragged app's index, the pointer's y).
+    property int dragFrom: -1
+    property real dragY: 0
+    /// The pinned app under `y` (in the bar's column), or -1.
+    function appAt(y) {
+        for (let i = 0; i < railRepeater.count; i++) {
+            const it = railRepeater.itemAt(i)
+            if (it && it.visible && y >= it.y && y < it.y + it.height) return movable(apps[i]) ? i : -1
+        }
+        return -1
+    }
+    /// A pinned app (not Store, not one shown only while it's open): what
+    /// Move up / Move down move.
+    function movable(entry) {
+        if (!entry || entry.divider || entry.store) return false
+        const a = entry.app || barApp(entry.key)
+        return !!a && isPinnedApp(a)
+    }
+    /// Open an app from the bar (More apps opens its flyout).
+    function activate(key) { if (key === "more") moreApps.open(); else pick(key) }
+    /// (Theme through one property, for the bar's delegates.)
+    readonly property var th: theme
+    function dropAt(from, y) {
+        dragFrom = -1
+        const to = appAt(y)
+        const a = apps[from], b = to >= 0 ? apps[to] : null
+        if (!a || !b || to === from) return
+        const appA = a.app || barApp(a.key), appB = b.app || barApp(b.key)
+        if (appA && appB) barChangeRequested(appA.id, "move", appB.order)
+    }
+    // Where it would land: a 2 px brand line over that app's edge.
+    Rectangle {
+        readonly property int over: root.dragFrom >= 0 ? root.appAt(root.dragY) : -1
+        readonly property Item at: over >= 0 && over !== root.dragFrom ? railRepeater.itemAt(over) : null
+        visible: !!at
+        z: 2; x: 8; width: root.width - 16; height: 2; radius: 1
+        y: at ? (over > root.dragFrom ? at.y + at.height - 1 : at.y - 1) : 0
+        color: root.th.brand
+    }
     Column {
+        id: railColumn
         y: 0
         width: parent.width
         spacing: root.showNames ? 0 : 4
@@ -362,6 +416,7 @@ Rectangle {
             delegate: Item {
                 id: railItem
                 required property var modelData
+                readonly property var rail: root
                 readonly property bool selected: !root.noneChosen && (root.split && (modelData.key === "chat" || modelData.key === "teams")
                     ? root.current === "chat" && root.collabPane === (modelData.key === "teams" ? "teams" : "chats")
                     : root.current === modelData.key)
@@ -461,7 +516,8 @@ Rectangle {
                 Rectangle {
                     id: hcFill3
                     readonly property int count: modelData.key === "chat" ? root.unreadChats
-                        : modelData.key === "activity" ? root.unreadActivity : 0
+                        : railItem.modelData.key === "activity" ? railItem.rail.unreadActivity
+                        : railItem.modelData.key === "teams" && railItem.rail.split ? railItem.rail.unreadTeams : 0
                     visible: count > 0
                     x: parent.width / 2 + 4; y: 6
                     width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
@@ -477,7 +533,35 @@ Rectangle {
                     }
                 }
                 HoverHandler { id: hover }
-                TapHandler { onTapped: modelData.key === "more" ? moreApps.open() : root.pick(modelData.key) }
+                TapHandler { onTapped: railItem.rail.activate(railItem.modelData.key) }
+                // Keyboard (Teams' app bar: Ctrl+F6 lands on its first app;
+                // Up / Down move, Enter or Space opens, the 2 px ring).
+                Rectangle {
+                    visible: railItem.activeFocus
+                    anchors.centerIn: parent
+                    width: 44; height: 44; radius: railItem.rail.th.radius
+                    color: "transparent"; border.color: railItem.rail.th.text; border.width: 2
+                }
+                // Teams' drag to reorder (its app bar's sortable list): a
+                // pinned app dragged up or down takes the place of the app
+                // it's dropped on, as Move up / Move down do (reorderApp).
+                DragHandler {
+                    id: reorderDrag
+                    enabled: railItem.rail.movable(railItem.modelData)
+                    target: null
+                    xAxis.enabled: false
+                    onActiveChanged: {
+                        if (active) { railItem.rail.dragFrom = railItem.index; return }
+                        railItem.rail.dropAt(railItem.index, railItem.mapToItem(railItem.parent, 0, centroid.position.y).y)
+                    }
+                    onCentroidChanged: if (active) railItem.rail.dragY = railItem.mapToItem(railItem.parent, 0, centroid.position.y).y
+                }
+                Keys.onUpPressed: railItem.rail.focusApp(railItem.index, -1)
+                Keys.onDownPressed: railItem.rail.focusApp(railItem.index, 1)
+                Keys.onReturnPressed: railItem.rail.activate(railItem.modelData.key)
+                Keys.onEnterPressed: railItem.rail.activate(railItem.modelData.key)
+                Keys.onSpacePressed: railItem.rail.activate(railItem.modelData.key)
+                required property int index
                 // Teams' app bar menu (TileContextMenu): beside the bar,
                 // centred on the tile ("after", align center), kept in the
                 // window.

@@ -87,6 +87,14 @@ pub fn compose_entry(def: &Value) -> Option<Value> {
     if bot.is_empty() || commands.is_empty() {
         return None;
     }
+    // The search box's slash list shows only apps with a command for the
+    // command box (Teams' powerbar).
+    let command_box = ext
+        .get("commands")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|c| contexts(c).iter().any(|x| x == "commandbox"));
     Some(json!({
         "id": def.get("id"),
         "name": def.get("shortName").or_else(|| def.get("name")),
@@ -94,6 +102,7 @@ pub fn compose_entry(def: &Value) -> Option<Value> {
         "color": def.get("color").and_then(Value::as_str).unwrap_or_default(),
         "botId": bot,
         "commands": commands,
+        "commandBox": command_box,
     }))
 }
 
