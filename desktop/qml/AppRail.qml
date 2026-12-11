@@ -366,6 +366,8 @@ Rectangle {
     }
     function focusFirst() { return focusApp(-1, 1) }
 
+    /// The bar's item for app `i` (harness --rail-reorder-test).
+    function itemForTest(i) { return railRepeater.itemAt(i) }
     // The drag in progress (the dragged app's index, the pointer's y).
     property int dragFrom: -1
     property real dragY: 0
