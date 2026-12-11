@@ -507,3 +507,7 @@ mod tests {
         assert_eq!(started_key(&proc(None, Some(ANN))), "t");
     }
 }
+
+#[cfg(test)]
+#[path = "recording_consent_notice_tests.rs"]
+mod notice_tests;
