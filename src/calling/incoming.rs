@@ -1389,6 +1389,14 @@ impl ActiveCall {
         &mut self.webrtc
     }
 
+    /// Its media session's call health counts, while it has one (not
+    /// while an operation has it out).
+    pub fn media_health(&self) -> Option<std::sync::Arc<super::call_health::Media>> {
+        self.webrtc
+            .as_ref()
+            .map(webrtc_audio::WebRtcAudioSession::health)
+    }
+
     /// Pick up what the attach's join answer says about the meeting's
     /// recorder.
     fn with_conversation(mut self) -> Self {
