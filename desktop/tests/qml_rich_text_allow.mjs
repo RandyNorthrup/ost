@@ -9,9 +9,9 @@
 // security review H-04) before it reaches a rich-text binding.
 export const RICH_TEXT_ALLOW = [
   // ActivityView.qml
-  { file: "ActivityView.qml", id: "9856607831", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? root.marked(it.modelData.title) : it.modelData.title
-  { file: "ActivityView.qml", id: "8e6ae83643", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? root.marked(plain) : plain
-  { file: "ActivityView.qml", id: "3d6a2689f5", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? root.marked(it.modelData.channel || "") : (it.modelData.channe
+  { file: "ActivityView.qml", id: "55523fee06", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(it.modelData.title) : it.modelData.title
+  { file: "ActivityView.qml", id: "047bb446b2", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(plain) : plain
+  { file: "ActivityView.qml", id: "771bcc5c20", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(it.modelData.channel || "") : (it.modelData.channe
   // AdaptiveCard.qml
   { file: "AdaptiveCard.qml", id: "1bd6e4871c", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + card.markdown(e.text)
   { file: "AdaptiveCard.qml", id: "bf3196f74d", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + (e.inlines || []).map(r => { if (typeof r =

@@ -31,7 +31,55 @@ import QtMultimedia
 Window {
     id: root
     title: qsTr("OST notifications")
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    // Teams' toasts never take the keyboard from the window you type in.
+    // The window refuses focus until you ask for it (Ctrl+Alt+T, or a click
+    // in Send a quick reply) and refuses again once it lets go: on Wayland
+    // the layer surface takes no keys until then (a compositor without a
+    // layer shell, which would focus every window it maps, gets the
+    // desktop's notifications instead: ost_banner_support); on X11 a banner
+    // is a tooltip-type window (override-redirect, never focused by the
+    // window manager), shown again as a focusable tool window while it has
+    // the keyboard.
+    property bool takesKeys: false
+    readonly property bool x11: Qt.platform.pluginName === "xcb"
+    flags: x11 && !takesKeys
+        ? Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+        : Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | (x11 ? Qt.BypassWindowManagerHint : 0) | (takesKeys ? 0 : Qt.WindowDoesNotAcceptFocus)
+    // (X11: a window's type changes only as it's mapped again.)
+    function remap() { if (x11 && visible) { visible = false; reveal() } }
+    // The keyboard left the banners: back to refusing it.
+    onActiveFocusItemChanged: if (!activeFocusItem && takesKeys) { takesKeys = false; Qt.callLater(remap) }
+    /// Take the keyboard (the flag lifted first), then focus `item`.
+    function takeKeys(item) {
+        const asked = !takesKeys
+        takesKeys = true
+        remap()
+        keysFor = item
+        // (Wayland: the compositor activates the surface only once it has
+        // committed its new keyboard interactivity; KWin refused the
+        // activation asked for in the same frame. So: a frame, and the
+        // activation as it's swapped, which commits the change.)
+        if (asked && !x11) { activateOnFrame = true; activateLater.tries = 0; activateLater.restart(); requestUpdate() }
+        else Qt.callLater(activateNow)
+    }
+    property Item keysFor: null
+    property bool activateOnFrame: false
+    function activateNow() { root.requestActivate(); if (keysFor) keysFor.forceActiveFocus(Qt.ShortcutFocusReason) }
+    onFrameSwapped: if (activateOnFrame) { activateOnFrame = false; activateNow(); activateLater.restart() }
+    // (The fallback: asked again while the compositor hasn't given it.)
+    Timer {
+        id: activateLater
+        property int tries: 0
+        interval: 150
+        onTriggered: {
+            if (!root.takesKeys || root.activeFocusItem) return
+            // (Still refused after three more: back to refusing the keyboard,
+            // rather than a surface left waiting to take it.)
+            if (++tries > 3) { root.takesKeys = false; root.remap(); return }
+            root.activateNow()
+            restart()
+        }
+    }
     color: "transparent"
     width: 372
     height: Math.max(1, stack.height + 4)
@@ -68,6 +116,7 @@ Window {
     property var order: ({ call: [], high: [], normal: [] })
     property var onScreen: []
     property int rev: 0
+    /// A meeting-started banner is on screen (its keys work).
     ListModel { id: shown }
 
     function priority(t) { return t.kind === "call" ? "call" : t.kind === "msn" ? "high" : "normal" }
@@ -168,6 +217,24 @@ Window {
         if (next.length && !visible) reveal()
         else if (!next.length) visible = false
     }
+    /// Teams' Move focus to toast (Ctrl+Alt+T): the newest banner on
+    /// screen takes the keyboard (Enter opens it, Esc dismisses it, Tab
+    /// goes through its buttons); false when none shows.
+    function focusNewest() {
+        let id = "", at = -1
+        for (const k of onScreen) { const t = toasts[k]; if (t && t.mounted > at) { at = t.mounted; id = k } }
+        if (!id || !visible) return false
+        // (each card's Loader stands at its toast's place in `shown`)
+        for (let i = 0; i < cardRepeater.count; i++) {
+            const slot = cardRepeater.itemAt(i) as Loader
+            const card = slot ? slot.item as Item : null
+            if (shown.get(i).tid === id && card) {
+                root.takeKeys(card)
+                return true
+            }
+        }
+        return false
+    }
     function sync(ids) {
         for (let i = shown.count - 1; i >= 0; i--)
             if (ids.indexOf(shown.get(i).tid) < 0) shown.remove(i)
@@ -181,12 +248,15 @@ Window {
     property bool prepared: false
     function reveal() {
         if (!prepared) { prepared = true; backend.prepareBannerWindow() }
-        backend.placeBannerWindow(corner)
+        place()
         visible = true
-        backend.placeBannerWindow(corner)
+        place()
     }
-    onHeightChanged: if (visible) backend.placeBannerWindow(corner)
-    onCornerChanged: if (visible) backend.placeBannerWindow(corner)
+    function place() { backend.placeBannerWindow(corner) }
+    onHeightChanged: if (visible) place()
+    onCornerChanged: if (visible) place()
+    // (Wayland: the layer surface takes the keyboard only while this holds.)
+    onTakesKeysChanged: backend.bannerWindowKeys(takesKeys)
 
     Timer {
         interval: 100; repeat: true
@@ -229,6 +299,7 @@ Window {
         spacing: 8
         bottomPadding: 8
         Repeater {
+            id: cardRepeater
             model: shown
             delegate: Loader {
                 id: slot
@@ -273,6 +344,10 @@ Window {
             cursorShape: Qt.PointingHandCursor
             onClicked: card.activated()
         }
+        activeFocusOnTab: true
+        // (The keyboard's ring while it holds the focus: Teams' 2 px
+        // strokeFocus2 edge.)
+        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus; border.width: 2; border.color: "white" }
         Keys.onEscapePressed: if (toast) root.dismiss(toast.id)
         Keys.onReturnPressed: card.activated()
         Accessible.role: Accessible.Grouping
@@ -444,7 +519,8 @@ Window {
             clip: true
             font.family: theme.font; font.pixelSize: 14
             color: theme.onFill(qr, "white"); selectionColor: theme.hc("#7579EB", "#1AEBFF"); selectedTextColor: theme.hc("white", "#000000")
-            onActiveFocusChanged: if (activeFocus) root.requestActivate()
+            // (Focus inside the banner never asks for the keyboard by
+            // itself: only a click here or Ctrl+Alt+T does.)
             Keys.onReturnPressed: event => { if (!(event.modifiers & Qt.ShiftModifier)) qr.send() }
             Keys.onEnterPressed: qr.send()
             Text {
@@ -458,7 +534,7 @@ Window {
         }
         MouseArea {
             anchors.fill: field; cursorShape: Qt.IBeamCursor
-            onPressed: mouse => { root.requestActivate(); field.forceActiveFocus(); mouse.accepted = false }
+            onPressed: mouse => { root.takeKeys(field); mouse.accepted = false }
         }
         HeadButton {
             small: true
@@ -599,7 +675,7 @@ Window {
                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Reply"); font.family: theme.font; font.pixelSize: 12; color: "white" }
                     }
                     HoverHandler { id: replyHover; cursorShape: Qt.PointingHandCursor }
-                    MouseArea { anchors.fill: parent; onClicked: { sc.replying = true; compactReply.input.forceActiveFocus() } }
+                    MouseArea { anchors.fill: parent; onClicked: { sc.replying = true; root.takeKeys(compactReply.input) } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Reply")
                 }

@@ -16,6 +16,7 @@ mod camera_feed;
 mod clip_edit;
 mod clip_frames;
 mod clip_mask;
+mod desktop_dnd;
 mod ffi;
 mod help_bundle;
 mod hfp_calls;

@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as CalLayout
 import "local_date.mjs" as LocalDate
+import "html_text.mjs" as HtmlText
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -565,6 +566,14 @@ Item {
     function newMeeting() { openForm(null, [], null) }
     /// The form with people (comma-separated mails) and times filled in (a
     /// suggested reply's meeting: the chat's members, the proposed times).
+    /// Teams' new meeting link (/l/meeting/new; its jump list's Schedule
+    /// Meeting): the form with its subject, people and times.
+    function newMeetingFromLink(l) {
+        newMeetingWith((l.attendees || []).join(","), l.start || "", l.end || "")
+        if (l.subject) form.setSubject(l.subject)
+        // (The link's content=, plain text, as the details.)
+        if (l.content) form.setBody("<p>" + HtmlText.escape(String(l.content)).replace(/\n/g, "<br>") + "</p>")
+    }
     function newMeetingWith(attendees, startIso, endIso) {
         const s = startIso ? new Date(startIso) : null
         const people = (attendees || "").split(/[,;]/).map(a => a.trim()).filter(a => a.indexOf("@") > 0).map(a => ({ address: a, name: a }))

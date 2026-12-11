@@ -325,6 +325,11 @@ impl qobject::SettingsBackend {
         // value even if it couldn't be saved.)
         let mut map = load_settings();
         map.insert(name.clone(), serde_json::Value::String(value.clone()));
+        // Following the desktop's Do not disturb from the moment it's asked
+        // for, so the first banner after it already knows.
+        if name == "osDndBlock" && value == "true" {
+            runtime().spawn(crate::desktop_dnd::watch());
+        }
         let effects = settings_logic::setting_effects(&name);
         if effects.theme {
             self.as_mut().set_theme_mode(QString::from(value.as_str()));
@@ -495,7 +500,7 @@ impl qobject::SettingsBackend {
                 // from your feed and saved settings, with their rows.
                 {
                     use api::app_notifications as an;
-                    let custom = api::ecs::setting("activity", "activityCustomizations").filter(|c| c.is_array()).unwrap_or_else(an::default_customizations);
+                    let custom = an::effective_customizations();
                     let url = format!("{}/v1/users/ME/conversations/48:notifications/messages?pageSize=200&view=msnp24Equivalent", client.chat_service_url());
                     let feed: serde_json::Value = match client.chat_get(&url).await {
                         Ok(r) => r.json().await.unwrap_or_default(),
