@@ -221,7 +221,8 @@ def write(out_dir, src=SRC):
     folder = os.path.join(out_dir, *MODULE.split("."))
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "qmldir"), "w", encoding="utf-8") as f:
-        f.write(f"module {MODULE}\ntypeinfo plugin.qmltypes\n")
+        # (Its QQuickItem-based types need QtQuick's to resolve.)
+        f.write(f"module {MODULE}\ntypeinfo plugin.qmltypes\ndepends QtQuick\n")
     with open(os.path.join(folder, "plugin.qmltypes"), "w", encoding="utf-8") as f:
         f.write(qmltypes(all_objects(src)))
     return out_dir
