@@ -45,7 +45,7 @@ Window {
     Connections {
         target: callBackend
         function onCallConnectedAtMsChanged() {
-            const at = callBackend.callConnectedAtMs
+            var at = callBackend.callConnectedAtMs
             if (at <= 0 || at === win.connectedAt) return
             // Back to a held call after ours was left (the window went
             // "ended" first): its "connected" picks it up. Still connected
@@ -7167,7 +7167,7 @@ Window {
                 width: 84; height: 28; radius: theme.radius; color: theme.brandFill
                 anchors.verticalCenter: parent.verticalCenter
                 Text { anchors.centerIn: parent; text: qsTr("Transfer"); color: theme.onFill(hcFill11, "white"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
-                TapHandler { onTapped: { const c = win.consulting; win.consulting = null; win.transferringTo = c.name; win.transfer(c.id, c.name, "audio", "", false) } }
+                TapHandler { onTapped: { var c = win.consulting; win.consulting = null; win.transferringTo = c.name; win.transfer(c.id, c.name, "audio", "", false) } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Transfer to %1").arg(win.consulting ? win.consulting.name : "")
             }
@@ -7191,7 +7191,7 @@ Window {
     function invitePickForTest(i) { peoplePane.pickForTest(i) }
     function invitePickAllForTest() { peoplePane.pickAllForTest() }
     function consultByCallForTest(oid, name) { consultByCall(oid, name) }
-    function transferFromConsultForTest() { const c = consulting; consulting = null; transferringTo = c.name; transfer(c.id, c.name, "audio", "", false) }
+    function transferFromConsultForTest() { var c = consulting; consulting = null; transferringTo = c.name; transfer(c.id, c.name, "audio", "", false) }
     function dialPadForTest() { dialPad.open() }
     function transferDialogForTest() { return picker }
     function leaveMenuForTest() { leaveMenu.open() }
@@ -7868,7 +7868,7 @@ Window {
         running: win.state === "connected" && !win.testCall && win.hasAudio && !win.streaming
         onRunningChanged: if (!running) win.reconnecting = false
         onTriggered: {
-            const age = callBackend.callMediaPathAgeMs()
+            var age = callBackend.callMediaPathAgeMs()
             // No path watched (none yet, or the call back from a waiting
             // or consult call): nothing to hold on for.
             if (age < 0) { win.reconnecting = false; return }
@@ -7935,7 +7935,7 @@ Window {
         reason: win.retryReason
         // A dropped 1:1 call is called back; anything else rejoined.
         onRetry: {
-            const r = win.retryReason
+            var r = win.retryReason
             win.retryReason = ""
             if ((r === "networkReconnect" || r === "callDropped") && win.dropPeerId) win.callBack(win.dropPeerId, win.dropPeer)
             // a dropped group chat's call: that chat's call again
@@ -8216,12 +8216,12 @@ Window {
             if (win.state === "") { win.startedAt = 0; win.connectedMark = 0; win.leftByMe = false }
             if (win.state !== "ended" || win.testCall || win.qualitySurvey || win.retryReason || win.handoff) return
             const kind = win.qualityCallKind()
-            const connectedMs = win.connectedMark > 0 ? Date.now() - win.connectedMark : 0
+            var connectedMs = win.connectedMark > 0 ? Date.now() - win.connectedMark : 0
             if (connectedMs < (kind === "meeting" ? 8000 : 5000)) {
                 // Only for a call that connected and that you ended.
                 if (!win.leftByMe || win.connectedMark <= 0) return
-                const sinceStart = Math.floor((Date.now() - (win.startedAt || win.connectedMark)) / 1000)
-                const shortJson = callBackend.callShortSurvey(kind, connectedMs, sinceStart)
+                var sinceStart = Math.floor((Date.now() - (win.startedAt || win.connectedMark)) / 1000)
+                var shortJson = callBackend.callShortSurvey(kind, connectedMs, sinceStart)
                 if (!shortJson) return
                 win.qualityKind = kind
                 win.qualitySeconds = Math.floor(connectedMs / 1000)
@@ -8244,8 +8244,8 @@ Window {
         survey: win.qualitySurvey || ({})
         onSendFeedback: reasons => {
             const all = (win.qualitySurvey.categories || []).reduce((a, c) => a.concat(c.items), [])
-            const labels = reasons.map(r => r.indexOf("other: ") === 0 ? r.slice(7) : (all.find(i => i.id === r) || {}).label).filter(l => !!l)
-            const text = (win.qualitySurvey["short"] ? "The call was short" : "The call quality had issues") + (labels.length ? ": " + labels.join("; ") : ".")
+            var labels = reasons.map(r => r.indexOf("other: ") === 0 ? r.slice(7) : (all.find(i => i.id === r) || {}).label).filter(l => !!l)
+            var text = (win.qualitySurvey["short"] ? "The call was short" : "The call quality had issues") + (labels.length ? ": " + labels.join("; ") : ".")
             win.qualityFeedback(text, callBackend.callQualityDetails(win.qualityKind, win.qualitySeconds, JSON.stringify(reasons)))
         }
         onFinished: { win.qualitySurvey = null; win.qualitySurveyDone() }
