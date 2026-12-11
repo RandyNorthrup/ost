@@ -10031,25 +10031,38 @@ async fn load_messages(
     }
     mark("load: merge pages", merge_watch.ms(), timeline.len() as i64);
     // Teams' banner shows the newest pin, and In this chat's Pinned the
-    // newest 10 (TASK-0612): each from the timeline, else from the last
-    // load's list, else fetched (a pin can be older than the loaded page).
-    let known: Vec<serde_json::Value> = pinned_banner()
-        .lock()
-        .unwrap()
-        .get(&chat_id)
-        .and_then(|b| b["items"].as_array().cloned())
-        .unwrap_or_default();
+    // newest 10 (TASK-0612): each from the timeline, else fetched (a pin
+    // can be older than the loaded page). The newest is fetched on every
+    // load, as the banner always was; the others are kept from the last
+    // load only while the chat stays open (its reloads), and fetched again
+    // when it's opened (an edit made meanwhile shows).
+    let reload = pinned_order().lock().unwrap().0 == chat_id;
+    let known: Vec<serde_json::Value> = if reload {
+        pinned_banner()
+            .lock()
+            .unwrap()
+            .get(&chat_id)
+            .and_then(|b| b["items"].as_array().cloned())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let pin_json = |m: &api::messages::MessageView| json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "mine": m.mine, "text": m.text, "time": m.time });
     let items: Vec<serde_json::Value> =
-        futures::future::join_all(pinned.iter().take(PINNED_SHOWN).map(|id| {
+        futures::future::join_all(pinned.iter().take(PINNED_SHOWN).enumerate().map(|(i, id)| {
             let shown = timeline
                 .iter()
                 .find(|m| &m.id == id)
                 .map(|m| (m.deleted, pin_json(m)));
-            let kept = known
-                .iter()
-                .find(|k| k["id"].as_str() == Some(id.as_str()))
-                .cloned();
+            // (The newest is fetched each time: the banner's.)
+            let kept = if i == 0 {
+                None
+            } else {
+                known
+                    .iter()
+                    .find(|k| k["id"].as_str() == Some(id.as_str()))
+                    .cloned()
+            };
             let (client, chat_id) = (&client, &chat_id);
             async move {
                 match (shown, kept) {
