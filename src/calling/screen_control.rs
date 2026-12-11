@@ -1898,3 +1898,7 @@ mod more_tests;
 #[cfg(test)]
 #[path = "screen_control_endings_tests.rs"]
 mod endings_tests;
+
+#[cfg(test)]
+#[path = "screen_control_receive_tests.rs"]
+mod receive_tests;

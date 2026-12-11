@@ -2516,3 +2516,7 @@ mod hub_tests;
 #[cfg(test)]
 #[path = "recaps_resolve_tests.rs"]
 mod resolve_tests;
+
+#[cfg(test)]
+#[path = "recaps_keys_tests.rs"]
+mod keys_tests;
