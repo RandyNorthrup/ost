@@ -8202,7 +8202,17 @@ Window {
         target: win
         function onStateChanged() {
             if (win.state === "calling" || win.state === "connecting") { if (!win.startedAt) win.startedAt = Date.now(); win.leftByMe = false }
-            if (win.state === "connected") { win.qualitySurvey = null; if (!win.startedAt) win.startedAt = Date.now(); win.connectedMark = win.connectedAt || Date.now(); return }
+            if (win.state === "connected") {
+                win.qualitySurvey = null
+                if (!win.startedAt) win.startedAt = Date.now()
+                // Counted from when you connected: the window's clock,
+                // except a meeting's, which runs from the meeting's start
+                // (joined late, yours is now, once per meeting).
+                var meetingClock = win.meetingStartedAt > 0 && win.connectedAt === win.meetingStartedAt
+                if (!meetingClock) win.connectedMark = win.connectedAt || Date.now()
+                else if (!win.connectedMark) win.connectedMark = Date.now()
+                return
+            }
             if (win.state === "") { win.startedAt = 0; win.connectedMark = 0; win.leftByMe = false }
             if (win.state !== "ended" || win.testCall || win.qualitySurvey || win.retryReason || win.handoff) return
             const kind = win.qualityCallKind()
