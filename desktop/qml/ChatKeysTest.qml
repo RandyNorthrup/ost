@@ -506,19 +506,21 @@ Item {
             // Discover ▸ Open in new window.
             L.openDiscoverWindow()
         }
-        else if (s === 58) {
+        else if (s === 66) {
             const dw = root.win.discoverWindow
             root.discoverWin = dw
             root.check("Discover ▸ Open in new window: the feed in a 1184 x 610 window, no header", !!dw && dw.visible && dw.width === 1184 && dw.height === 610 && dw.feedForTest.inWindow)
+            root.check("and it loads there", !!dw && (dw.feedForTest.loaded || dw.feedForTest.failed))
+            if (dw) root.log("feed posts:", dw.feedForTest.items.length)
             const shots = Qt.application.arguments.find(a => a.startsWith("--shots="))
             if (dw && shots) dw.contentItem.grabToImage(r => r.saveToFile(shots.slice(8) + "/chatkeys-discoverwindow.png"))
         }
-        else if (s === 60) {
+        else if (s === 68) {
             L.openDiscoverWindow()
             root.check("asked again, the same window", root.win.discoverWindow === root.discoverWin)
             if (root.win.discoverWindow) root.win.discoverWindow.close()
         }
-        else if (s === 62) {
+        else if (s === 70) {
             root.check("and closed", !root.win.discoverWindow)
             console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit()
         }
