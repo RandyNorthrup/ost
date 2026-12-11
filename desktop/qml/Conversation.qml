@@ -1344,6 +1344,9 @@ Rectangle {
     }
     /// The call backend, for the audio drop-in's Join and Ring (qualified).
     readonly property var callApi: callBackend
+    // Leaving this chat's call (or answering another) closes its Ring
+    // others to join dialog.
+    onInThisCallChanged: if (!inThisCall) ringOthersDialog.close()
     function memberPresence(mri) {
         var m = root.chatMembers.find(p => (p.mri || "").toLowerCase() === String(mri || "").toLowerCase())
         return m ? (m.presence || "") : ""
@@ -2512,7 +2515,9 @@ Rectangle {
                         members: root.chatMembers.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, presence: m.presence || "" }))
                         inCall: joinButton.callers
                         me: (root.chatMembers.find(m => m.me) || {}).mri || ""
-                        onRing: people => { for (var i = 0; i < people.length; i++) root.callApi.inviteToCall(people[i].id, people[i].name) }
+                        // Only into this chat's call: if it ended or another
+                        // call took its place meanwhile, nobody is rung.
+                        onRing: people => { if (!root.inThisCall) return; for (var i = 0; i < people.length; i++) root.callApi.inviteToCall(people[i].id, people[i].name) }
                     }
                 }
                 Rectangle { visible: !root.inThisCall; width: 0.67; height: 32; color: theme.stroke }

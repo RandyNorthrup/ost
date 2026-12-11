@@ -33,6 +33,9 @@ Popup {
     signal ring(var people)
 
     function ask() { ticked = []; open() }
+    // Keyboard: focus starts on Close (Fluent's dialog), Tab walks the
+    // checkboxes and the buttons, Space ticks, Enter or Space presses.
+    onOpened: closeButton.forceActiveFocus()
 
     parent: Overlay.overlay
     modal: true; focus: true
@@ -59,6 +62,10 @@ Popup {
         id: closeButton
         x: root.width - 24 - 32; y: 24; width: 32; height: 32; radius: 4
         color: closeHover.hovered ? root.th.menuHover : "transparent"
+        border.width: activeFocus ? 2 : 0; border.color: root.th.text
+        activeFocusOnTab: true
+        Keys.onReturnPressed: root.close()
+        Keys.onSpacePressed: root.close()
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeButton, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
@@ -101,6 +108,9 @@ Popup {
                 required property var modelData
                 readonly property bool on: root.ticked.indexOf(modelData.id) >= 0
                 width: ListView.view.width; height: 39
+                activeFocusOnTab: true
+                Keys.onSpacePressed: member.toggle()
+                Keys.onReturnPressed: member.toggle()
                 function toggle() {
                     var t = root.ticked.filter(id => id !== member.modelData.id)
                     if (!member.on) t.push(member.modelData.id)
@@ -112,6 +122,7 @@ Popup {
                     width: 16; height: 16; radius: 2
                     color: member.on ? root.th.brandFill : "transparent"
                     border.color: member.on ? root.th.brandFill : root.th.textSecondary; border.width: 1
+                    Rectangle { visible: member.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: 4; color: "transparent"; border.width: 2; border.color: root.th.text }
                     FluentIcon { visible: member.on; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(box, "white") }
                 }
                 Avatar {
@@ -148,7 +159,10 @@ Popup {
             id: ringAll
             width: Math.max(96, ringAllText.implicitWidth + 24); height: 32; radius: 4
             color: ringAllHover.hovered ? root.th.menuHover : root.th.surface
-            border.color: root.th.stroke; border.width: 1
+            border.color: activeFocus ? root.th.text : root.th.stroke; border.width: activeFocus ? 2 : 1
+            activeFocusOnTab: true
+            Keys.onReturnPressed: root.pick(true)
+            Keys.onSpacePressed: root.pick(true)
             Text { id: ringAllText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("Ring all", "messaging:k8uh28p9p"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(ringAll, root.th.text) }
             HoverHandler { id: ringAllHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.pick(true) }
@@ -161,6 +175,10 @@ Popup {
             id: ringOne
             width: Math.max(96, ringText.implicitWidth + 24); height: 32; radius: 4
             color: ringHover.hovered ? root.th.brandHover : root.th.brandFill
+            border.width: activeFocus ? 2 : 0; border.color: root.th.text
+            activeFocusOnTab: true
+            Keys.onReturnPressed: root.pick(false)
+            Keys.onSpacePressed: root.pick(false)
             Text { id: ringText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("Ring", "messaging:kc3gw56ab"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(ringOne, "white") }
             HoverHandler { id: ringHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.pick(false) }
