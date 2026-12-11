@@ -201,7 +201,7 @@ async fn a_users_section_keeps_its_own_name_and_can_be_renamed() {
     let client = work_client(&server);
     server.json("PUT", AMER, 200, json!({}));
     let mine = folder("my id", "UserCreated", "My stuff");
-    rename(&client, 9, &mine, "Projects").await.unwrap();
+    rename(&client, 9, &mine, "Projects", None).await.unwrap();
     let r = the_change(&server);
     assert!(r.path().ends_with("/my%20id"), "{}", r.path());
     assert_eq!(
@@ -240,9 +240,16 @@ async fn a_new_section_can_take_a_chat_from_another() {
     let server = MockServer::start();
     let client = work_client(&server);
     server.json("POST", AMER, 200, json!({}));
-    create(&client, 5, "New", Some("19:c@thread.v2"), Some("f-old"))
-        .await
-        .unwrap();
+    create(
+        &client,
+        5,
+        "New",
+        Some("19:c@thread.v2"),
+        Some("f-old"),
+        None,
+    )
+    .await
+    .unwrap();
     let r = the_change(&server);
     assert!(r.path().ends_with("/conversationFolders"));
     assert_eq!(
@@ -254,7 +261,7 @@ async fn a_new_section_can_take_a_chat_from_another() {
     let server = MockServer::start();
     let client = work_client(&server);
     server.json("POST", AMER, 200, json!({}));
-    create(&client, 5, "Empty", None, Some("f-old"))
+    create(&client, 5, "Empty", None, Some("f-old"), None)
         .await
         .unwrap();
     assert_eq!(
