@@ -5839,3 +5839,7 @@ pub(in crate::calling) mod session_tests;
 #[cfg(all(test, feature = "video"))]
 #[path = "webrtc_audio_share_line_tests.rs"]
 mod share_line_tests;
+
+#[cfg(all(test, feature = "video"))]
+#[path = "webrtc_audio_our_share_tests.rs"]
+mod our_share_tests;
