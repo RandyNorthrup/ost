@@ -398,12 +398,15 @@ Rectangle {
                 Text {
                     visible: text.length > 0
                     width: parent.width
-                    // (one line, as Teams: a multi-line message runs on)
+                    // (one line, as Teams: a multi-line message runs on;
+                    // an app's, such as a meeting's subject, wraps to two
+                    // as Teams 26304 shows them, testpc2 2026-12-11)
                     readonly property string plain: (it.modelData.preview || "").replace(/\s+/g, " ").trim()
                     readonly property bool marks: it.view.hasMark(plain)
                     textFormat: marks ? Text.RichText : Text.PlainText
                     text: marks ? it.view.marked(plain) : plain
-                    maximumLineCount: 1; clip: marks
+                    wrapMode: it.modelData.kind === "app" ? Text.Wrap : Text.NoWrap
+                    maximumLineCount: it.modelData.kind === "app" ? 2 : 1; clip: marks
                     elide: Text.ElideRight
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     font.family: theme.font; font.pixelSize: theme.base

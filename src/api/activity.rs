@@ -820,6 +820,24 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
     };
     let (kind, title, context) = match (kind_raw.as_str(), sub.as_str()) {
         ("msGraph", _) => ("app", String::new(), String::new()),
+        // Added to a channel of a team (a private channel's own thread):
+        // Teams words it as a channel (its UC(): AddedToChannelTitle when
+        // the source thread is a channel), in Team > Channel.
+        ("teamMembershipChange", "addedToTeam") if thread_type == "topic" => (
+            "addedToTeam",
+            if is_app || actor.is_empty() {
+                tr_id(
+                    "A channel owner added you to a channel",
+                    "activity:kah43o5g2",
+                )
+            } else {
+                fill(
+                    &tr_id("%1 added you to a channel", "activity:k9jx411fx"),
+                    &[&who],
+                )
+            },
+            in_where(&thread_type, &topic),
+        ),
         ("teamMembershipChange", "addedToTeam") => (
             "addedToTeam",
             if is_app || actor.is_empty() {
@@ -1012,12 +1030,13 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
             )
         }
     };
-    // A channel's place is its team and channel (read from the thread).
+    // A channel's place is its team and channel (read from the thread);
+    // being added to a channel too (Teams: "Team › Channel").
     if channel
-        && matches!(
+        && (matches!(
             kind,
             "mention" | "tagMention" | "reaction" | "reply" | "teamShare"
-        )
+        ) || (kind == "addedToTeam" && thread_type == "topic"))
     {
         pending.channel_thread = Some(s("sourceThreadId"));
     }
@@ -1615,6 +1634,30 @@ mod tests {
         assert_eq!(items[1].thread_id, "19:x@unq.gbl.spaces");
         assert_eq!(items[2].context, "OST call");
         assert!(parse_feed("not json").is_empty());
+    }
+
+    #[test]
+    fn added_to_a_private_channel_reads_as_a_channel() {
+        let feed = serde_json::json!({"messages": [
+            msg("4", serde_json::json!({"activityType":"teamMembershipChange","activitySubtype":"addedToTeam",
+                "activityTimestamp":"2026-12-09T20:40:00Z","sourceThreadTopic":"OST leave check private",
+                "sourceThreadType":"topic","sourceThreadId":"19:p@thread.tacv2",
+                "sourceUserId":"8:orgid:a","sourceUserImDisplayName":"OST Test 1"}), false),
+            msg("5", serde_json::json!({"activityType":"teamMembershipChange","activitySubtype":"addedToTeam",
+                "activityTimestamp":"2026-12-09T20:41:00Z","sourceThreadTopic":"OST Test Team",
+                "sourceThreadType":"space","sourceThreadId":"19:t@thread.tacv2",
+                "sourceUserId":"8:orgid:a","sourceUserImDisplayName":"OST Test 1"}), false),
+        ]});
+        let items = parse_feed(&feed.to_string());
+        let mut titles: Vec<_> = items.iter().map(|i| i.title.as_str()).collect();
+        titles.sort();
+        assert_eq!(
+            titles,
+            [
+                "OST Test 1 added you to OST Test Team",
+                "OST Test 1 added you to a channel"
+            ]
+        );
     }
 
     #[test]
