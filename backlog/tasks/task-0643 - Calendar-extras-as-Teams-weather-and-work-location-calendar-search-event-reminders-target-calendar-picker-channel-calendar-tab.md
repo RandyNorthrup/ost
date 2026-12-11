@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-10T17:22:00Z'
+updated_date: '2026-12-11T17:00:00Z'
 labels:
   - parity
   - desktop
@@ -89,6 +89,13 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
   - Setting test2 itself to Office today showed "In office" on the top line and a "Checked-in here" pill (10/600 #616161 on #F0F0F0, 16 tall at 46,107) under the hours, with the office line at 136. Still no colleagues. test2 was set back to Remote (its earlier override) afterwards.
   - Today's card requests came from cache, so the query behind today's list wasn't captured. The two-person fold and the badges on today's card couldn't be reproduced.
 - Next step: find what puts a colleague in today's "People in office" (check-in through Places or Teams). Then measure the fold with two people, and match OST: today it lists planned colleagues, where Teams shows only those checked in. Also: the "In office" / "Checked-in here" state of your own card today, and the after-hours request (still disabled).
+
+- 2026-12-11, today's "People in office" (16:10–17:00 UTC, testpc2; testpc1's WSL was down):
+  - **The source** (from the hosted calendar's code): today's list is each suggested collaborator's presence `workLocation`. It keeps those whose `location` is Office; confirmed ones (`locationSource` other than ScheduledLocation, i.e. checked in or set by hand) come first under "In office", then scheduled ones under "Planned to be in office". Other days use the plan.
+  - **OST now does the same:** `office_colleagues_now` reads GetCollaborators, then Graph ids, then `getpresence`. The card shows the groups.
+  - **Live check:** test1 and test3 were set to Office through Teams' me control. As test2, Teams showed "People in office" ▸ "In office" with O3 and O1, with presence badges; folded, the pictures sat 23 px apart in list order, the later on top, ending at 318. OST showed the same (its log: 2 collaborators, both Office/ForcedLocation, both in office; screenshots match, expanded and folded).
+  - **Cleared:** both with the me control's "Clear work location", which Teams offers while one is set. Read back: "Set work location", presence `workLocation: null`. Yesterday's Office had lapsed at its 01:00 UTC expiry, and was confirmed clear at 15:50 and 16:01 before this check.
+- Still open: the after-hours line's Office and Remote (their request, at 17:00 PT).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
