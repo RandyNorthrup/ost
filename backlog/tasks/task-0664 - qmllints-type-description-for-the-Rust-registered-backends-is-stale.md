@@ -1,10 +1,11 @@
 ---
 id: TASK-0664
 title: qmllint's type description for the Rust-registered backends is stale
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-10T12:18:00Z'
-updated_date: '2026-12-10T12:26:00Z'
+updated_date: '2026-12-11T18:26:00Z'
 labels:
   - qml
   - lint
@@ -26,6 +27,17 @@ CI's qmllint (6.10) reports "Member X not found on type Backend/ChatBackend/Sett
 - [ ] #4 qmllint flags a read of a member that doesn't exist on a backend
 - [ ] #5 The generated description covers every Rust-registered QObject QML uses (Backend, ChatBackend, SettingsBackend, CallBackend and the rest)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Generate com.ost.desktop's plugin.qmltypes and qmldir from desktop/src's cxx-qt bridges (tools/lint/backend_qmltypes.py: #[qml_element] QObjects, their qproperties with setters and xChanged, qinvokables and qsignals, named as cxx-qt names them; inherited signals left to the base type).
+2. tools/lint/qmllint.py writes it into its scratch folder and passes it to qmllint with -I.
+3. CI Build and test: backend_qmltypes.py --check against the build's own target/cxxqt plugin.qmltypes.
+4. Tests in tools/lint/test_qmllint.py (parser, description, check, and a real qmllint run).
+5. Run the lint with CI's qmllint 6.10 on a test PC; fix what it now finds; lower the baseline where findings went away (never raise it).
+6. Remove Main.qml's window.be/cb/sb aliases (and the calls agent's callBe once its PR is in).
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
