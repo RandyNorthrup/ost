@@ -8,7 +8,7 @@ fn rtp(csrcs: u8, profile: u16, ext: &[u8]) -> Vec<u8> {
     let mut p = vec![0x90 | csrcs, 107, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
     p.extend(std::iter::repeat_n(0u8, 4 * usize::from(csrcs)));
     let mut ext = ext.to_vec();
-    while ext.len() % 4 != 0 {
+    while !ext.len().is_multiple_of(4) {
         ext.push(0);
     }
     p.extend_from_slice(&profile.to_be_bytes());
