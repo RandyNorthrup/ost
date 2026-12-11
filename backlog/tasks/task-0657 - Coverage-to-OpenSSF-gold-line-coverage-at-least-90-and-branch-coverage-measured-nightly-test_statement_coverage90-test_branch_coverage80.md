@@ -63,5 +63,5 @@ Built so far (#392): engine tests batch 4: leaving a shared or private channel (
 
 Built so far (#394): Better Together's decisions moved into tested better_together_logic.rs (the Manage devices list, a phone's status, the salt answers, a command's target and whether it's answered, a phone's response, a pairing kept, moved or forgotten, the pairing prompt's outcome, the keep-alive's misses); better_together.rs stays measured.
 
-Built so far (#PRNUM): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
+Built so far (#397): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
 <!-- SECTION:NOTES:END -->
