@@ -7674,3 +7674,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "calendar_groups_net_tests.rs"]
 mod groups_net_tests;
+
+#[cfg(test)]
+#[path = "calendar_invitees_net_tests.rs"]
+mod invitees_net_tests;
