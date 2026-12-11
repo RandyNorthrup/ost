@@ -2601,3 +2601,7 @@ mod device_permission_tests {
 #[cfg(test)]
 #[path = "app_details_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "app_details_lob_tests.rs"]
+mod lob_tests;
