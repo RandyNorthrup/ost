@@ -736,9 +736,9 @@ Item {
     // --perf-hover-ms: the message menu's Immersive Reader row highlighted
     // that long first (a build without the warm-up ignores it; TASK-0492).
     function step_reader(done) {
-        const host = refs.kConversation.messageHostForTest ? refs.kConversation.messageHostForTest() : null
-        const newest = () => {
-            let msgs = []
+        var host = refs.kConversation.messageHostForTest ? refs.kConversation.messageHostForTest() : null
+        var newest = () => {
+            var msgs = []
             try { msgs = JSON.parse(chatBe.messagesJson || "[]") } catch (e) {}
             return msgs.filter(x => x && (x.content || x.html || x.text)).pop()
         }
@@ -746,21 +746,21 @@ Item {
         // (A chat with messages open first: --perf-chats' first, else the
         // chat list's first.)
         if (!newest()) {
-            const want = (arg("--perf-chats", "").split("|")[0] || "").replace(/~/g, " ")
-            const c = chats().find(x => x.name === want) || chats()[0]
+            var want = (arg("--perf-chats", "").split("|")[0] || "").replace(/~/g, " ")
+            var c = chats().find(x => x.name === want) || chats()[0]
             if (c) chatBe.selectChat(c.id, c.name)
         }
-        const run = m => {
-        const go = () => {
-            const start = Date.now()
+        var run = m => {
+        var go = () => {
+            var start = Date.now()
             host.openImmersiveReader(m)
             // (Its token comes over the network first: reader_block is from
             // the token's arrival, where the view is made, to the frame
             // that shows it, the app's own part.)
-            const r0 = host.immersiveReaderObj
-            let tokenAt = 0
+            var r0 = host.immersiveReaderObj
+            var tokenAt = 0
             if (r0) r0.state_Changed.connect(() => { if (!tokenAt && r0.state_ === "loading") tokenAt = Date.now() })
-            timed(start, () => { const r = host.immersiveReaderObj; return !!r && !!r.web }, 15000, (ms, ok) => {
+            timed(start, () => { var r = host.immersiveReaderObj; return !!r && !!r.web }, 15000, (ms, ok) => {
                 log("reader_view", ok ? ms : "timeout")
                 if (ok && tokenAt) log("reader_block", Date.now() - tokenAt)
                 later(1500, () => { try { host.immersiveReaderObj.close() } catch (e) {} later(1000, done) })
@@ -769,7 +769,7 @@ Item {
         if (hoverMs > 0 && host.warmWeb) { host.warmWeb(); later(hoverMs, go) } else go()
         }
         waitFor(() => !!newest(), 30000, () => later(1500, () => {
-            const m = newest()
+            var m = newest()
             if (!m) { log("reader_view none"); done(); return }
             run(m)
         }))
@@ -816,17 +816,17 @@ Item {
     // in that call: renew_block), with Qt WebEngine's libraries opened off
     // the UI thread 3 s before (--perf-preload) or not (TASK-0492).
     function step_renew(done) {
-        const pre = Qt.application.arguments.indexOf("--perf-preload") >= 0
+        var pre = Qt.application.arguments.indexOf("--perf-preload") >= 0
         // --perf-renew-split: the web profile made first on its own
         // (renew_profile), then the renewal with it there (renew_view).
-        const split = Qt.application.arguments.indexOf("--perf-renew-split") >= 0 && !!refs.webProfileForTest
-        const go = () => {
+        var split = Qt.application.arguments.indexOf("--perf-renew-split") >= 0 && !!refs.webProfileForTest
+        var go = () => {
             if (split) {
-                const t0 = Date.now()
+                var t0 = Date.now()
                 refs.webProfileForTest()
                 log("renew_profile", Date.now() - t0, "preloaded", pre ? 1 : 0)
             }
-            const t = Date.now()
+            var t = Date.now()
             be.renewSignIn()
             log(split ? "renew_view" : "renew_block", Date.now() - t, "preloaded", pre ? 1 : 0)
             later(10000, done)

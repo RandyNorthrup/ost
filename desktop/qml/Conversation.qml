@@ -2185,10 +2185,14 @@ Rectangle {
                         anchors.bottom: parent.bottom
                         color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.brand
                     }
+                    // qmllint disable unqualified
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered && tabItem.channelTab) root.warmWeb() }
+                    // qmllint enable unqualified
                     TapHandler {
                         // (A touch has no hover: the press, before the tap.)
+                        // qmllint disable unqualified
                         onPressedChanged: if (pressed && tabItem.channelTab) root.warmWeb()
+                        // qmllint enable unqualified
                         onTapped: {
                             const t = tabItem.channelTab
                             // Teams opens website tabs in the browser; they never become the selected tab.
