@@ -563,3 +563,7 @@ mod tests {
 #[cfg(test)]
 #[path = "broker_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "broker_classify_tests.rs"]
+mod classify_tests;

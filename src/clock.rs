@@ -508,3 +508,7 @@ mod tests {
         assert_eq!(format(&(&t + days(1)), "%m-%d %H:%M"), "11-01 11:00");
     }
 }
+
+#[cfg(test)]
+#[path = "clock_parse_tests.rs"]
+mod parse_tests;

@@ -3017,3 +3017,7 @@ mod tests {
         assert_eq!(meeting_off.camera_reason(), Some(CameraReason::Admin));
     }
 }
+
+#[cfg(test)]
+#[path = "ubar_shows_tests.rs"]
+mod shows_tests;

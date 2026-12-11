@@ -2512,3 +2512,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "recaps_hub_tests.rs"]
 mod hub_tests;
+
+#[cfg(test)]
+#[path = "recaps_resolve_tests.rs"]
+mod resolve_tests;
