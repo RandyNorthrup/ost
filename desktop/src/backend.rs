@@ -16161,3 +16161,7 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
 #[cfg(test)]
 #[path = "backend_small_helpers_tests.rs"]
 mod small_helpers_tests;
+
+#[cfg(test)]
+#[path = "backend_interpreter_net_tests.rs"]
+mod interpreter_net_tests;
