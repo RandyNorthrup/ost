@@ -1268,6 +1268,9 @@ pub async fn chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<Tab>> 
         tab.menu = here(&menu);
         tab.context_menu = here(&context);
         tab.icon = icon;
+        // (In this conversation's scope: a channel meeting's post is the
+        // team's, a chat a group chat.)
+        tab.meeting_side_panel = perms.side_panel_in(meeting);
         if tab.menu.iter().any(|m| m.key == "updateTab") {
             tab.config_url = config;
         }
@@ -1311,6 +1314,7 @@ pub fn tab_from_property(t: &serde_json::Value, ctx: &tabs::TabContext) -> Tab {
         config_url: String::new(),
         creator: String::new(),
         lie: false,
+        meeting_side_panel: false,
         id,
         app_id,
         kind,
@@ -1791,12 +1795,21 @@ pub async fn tab_store(
     // The configuration page's address stays a template: the host fills it
     // from the tab's context (the team's site for SharePoint's
     // `https://{teamSiteDomain}{teamSitePath}/…`), as Teams does.
+    // (Installed here: in the conversation, not merged in for consent;
+    // a static side panel opens at once only then.)
+    let here: HashSet<String> = apps
+        .iter()
+        .filter(|(_, state)| !merged(state))
+        .map(|(id, _)| id.to_lowercase())
+        .collect();
     let installed: Vec<StoreApp> = ids
         .iter()
-        .filter_map(|id| defs.get(&id.to_lowercase()))
-        .map(|d| {
+        .filter_map(|id| Some((id, defs.get(&id.to_lowercase())?)))
+        .map(|(id, d)| {
             let mut a = store_content::store_app(d, None);
             a.config_url = tabs::https_template(&a.config_url);
+            a.meeting = store_content::meeting_side_panel(d, kind.scope());
+            a.installed = here.contains(&id.to_lowercase());
             a
         })
         .collect();
@@ -1819,7 +1832,13 @@ pub fn picker_order(
     kind: IcKind,
 ) -> Vec<String> {
     sort_by_mru(&mut ids, mru);
-    if matches!(kind, IcKind::TabMeeting | IcKind::TabChannelMeeting) {
+    if matches!(
+        kind,
+        IcKind::TabMeeting
+            | IcKind::TabChannelMeeting
+            | IcKind::TabMeetingPanel
+            | IcKind::TabChannelMeetingPanel
+    ) {
         let optimized = |id: &String| {
             defs.get(&id.to_lowercase())
                 .is_some_and(|d| store_content::meeting_optimized(d, kind.scope()))

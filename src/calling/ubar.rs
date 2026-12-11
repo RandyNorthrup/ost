@@ -882,6 +882,9 @@ pub struct Facts {
     pub event_phase: String,
     /// The meeting's Q&A is on (`yammerQNAEnabled`).
     pub qna: bool,
+    /// The meeting's app tabs (Teams' PlatformTabSection shows one bar
+    /// button each, `enableTabsInMeetings` on).
+    pub app_tabs: u32,
     /// The call is end-to-end encrypted (Teams hides what its presets mark
     /// `isE2EEHidden`).
     pub e2ee: bool,
@@ -1177,8 +1180,9 @@ impl Facts {
             // The test call's classic bar has no Apps either (measured
             // 2026-11-18: Raise, React, View, Controls, Copilot, More).
             // Not in a town hall either (Teams'
-            // enableTownhallAppsInstallationInMeeting is off).
-            "MeetingAppsAddButton" => !self.pstn && !self.echo && !self.town_hall,
+            // enableTownhallAppsInstallationInMeeting is off), nor for an
+            // attendee (measured in the same meeting, TASK-0629).
+            "MeetingAppsAddButton" => !self.pstn && !self.echo && !self.town_hall && !self.attendee,
             // Resume takes Hold's place while held (Teams on the web 26304,
             // 2026-12-09: on hold the bar has Resume and no Hold).
             "HoldButton" => self.p2p && !self.on_hold && !self.voicemail,
@@ -1259,6 +1263,11 @@ impl Facts {
             "StagingRoomEndMeetingButton" => self.event_phase == "active" && !self.attendee,
             // Q&A (Viva Engage's meeting Q&A) where the meeting has it on.
             "YammerQnaButton" => self.qna,
+            // The meeting's app tabs (PlatformTabSection; town hall
+            // attendees only with enableTownhallAppsForAttendees, off).
+            "PlatformTabSection" => {
+                self.app_tabs > 0 && self.is_meeting() && !(self.town_hall && self.attendee)
+            }
             "ToggleHideMyselfButton" | "ByodMeetingRoomModeButton" => self.centered && !self.p2p,
             _ => false,
         }
@@ -1282,6 +1291,7 @@ pub fn personal_hidden(control: &str) -> bool {
             | "BreakoutRoomReturnToMainButton"
             | "MeetingCollabButton"
             | "MeetingAppsAddButton"
+            | "PlatformTabSection"
             | "MeetingDetailsButton"
             | "FacilitatorButton"
             | "AiInterpretationButtonForAll"
@@ -2052,6 +2062,88 @@ mod tests {
             bar,
             vec!["YammerQnaButton", "ClosedCaptionsButton", "MoreButton"]
         );
+    }
+
+    #[test]
+    fn a_meetings_app_tabs_get_their_section_and_overflow_after_apps() {
+        // Teams' PlatformTabSection: one button per app tab pinned to the
+        // meeting (enableTabsInMeetings on), in the middle before the call
+        // controls, just before Apps. Both are AsFirst, and on a tie the
+        // later one leaves first: as the window narrows Apps goes to More,
+        // then the section, while every other control still fits.
+        let w = |c: &str| {
+            if c == "PlatformTabSection" {
+                120.0
+            } else {
+                56.0
+            }
+        };
+        let none = Facts {
+            scheduled: true,
+            organizer: true,
+            ..Default::default()
+        };
+        assert!(
+            !arrange(&none, &w, 17.0, 5000.0)
+                .bar
+                .iter()
+                .any(|n| n == "PlatformTabSection")
+        );
+        let tabs = Facts {
+            app_tabs: 2,
+            ..none.clone()
+        };
+        let wide = arrange(&tabs, &w, 17.0, 5000.0);
+        assert!(
+            wide.bar.iter().any(|n| n == "PlatformTabSection"),
+            "{:?}",
+            wide.bar
+        );
+        // Narrowing until the section leaves.
+        let mut room = 5000.0;
+        let narrow = loop {
+            room -= 4.0;
+            let a = arrange(&tabs, &w, 17.0, room);
+            if !a.bar.iter().any(|n| n == "PlatformTabSection") {
+                break a;
+            }
+            assert!(room > 0.0);
+        };
+        let others: Vec<&String> = wide
+            .bar
+            .iter()
+            .filter(|n| *n != "PlatformTabSection" && *n != "MeetingAppsAddButton")
+            .collect();
+        let kept: Vec<&String> = narrow.bar.iter().collect();
+        assert_eq!(kept, others);
+        assert_eq!(
+            narrow.overflowed,
+            ["PlatformTabSection", "MeetingAppsAddButton"]
+        );
+        // Not for a personal account (no meeting apps), a 1:1 call, a
+        // group call or a town hall's attendees.
+        assert!(personal_hidden("PlatformTabSection"));
+        // An attendee has no Apps.
+        let attending = Facts {
+            scheduled: true,
+            attendee: true,
+            ..Default::default()
+        };
+        assert!(!attending.shows("MeetingAppsAddButton"));
+        let p2p = Facts {
+            p2p: true,
+            app_tabs: 2,
+            ..Default::default()
+        };
+        assert!(!p2p.shows("PlatformTabSection"));
+        let attendee = Facts {
+            scheduled: true,
+            town_hall: true,
+            attendee: true,
+            app_tabs: 1,
+            ..Default::default()
+        };
+        assert!(!attendee.shows("PlatformTabSection"));
     }
 
     #[test]

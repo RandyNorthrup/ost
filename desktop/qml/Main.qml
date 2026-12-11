@@ -2005,6 +2005,39 @@ Window {
         }
     }
     readonly property var callWindow: callWindowHolder.item
+    property bool callDetailsWatched: false
+    // The call window's Apps pane: app details, Get more apps (the Store)
+    // and Manage apps, in the main window. (Connected here, in Main's own
+    // scope, not in the call window's component.)
+    Connections {
+        target: window.callWindow
+        ignoreUnknownSignals: true
+        function onMeetingAppDetails(id, view, thread) {
+            window.raise(); window.requestActivate()
+            var d = window.needAppDetails()
+            d.show(id, !thread ? undefined : thread.indexOf(";messageid=") > 0 ? { id: thread.split(";")[0], channel: true } : { id: thread, channel: false })
+            d.storeBack = false
+            if (view) d.view = view
+            // (The call window drops an app it waits to add when its
+            // details close.)
+            if (!window.callDetailsWatched) {
+                window.callDetailsWatched = true
+                d.closed.connect(() => { if (window.callWindow) window.callWindow.appDetailsClosed() })
+            }
+        }
+        function onMeetingGetMoreApps() { rail.current = "add"; window.raise(); window.requestActivate() }
+        // Manage apps: a channel meeting's team's (Manage team ▸ Apps), else
+        // the chat's Manage apps over whatever the chat pane showed (the
+        // chat list's own Manage apps, its overlays too).
+        function onMeetingManageApps(thread, teamId, name) {
+            if (teamId) { window.openManageTeam(teamId, "apps"); return }
+            if (!thread) return
+            rail.current = "chat"; window.teamPage = ""
+            chatList.quickOpen = ""; chatList.requestsOpen = false; chatList.copilotOpen = false
+            chatList.manageChatApps(thread, name)
+            window.raise(); window.requestActivate()
+        }
+    }
     function needCallWindow() { return callWindowHolder.get() }
     // Ring while a call is incoming.
     Connections {
@@ -5381,7 +5414,7 @@ Window {
         onOpenTabPicker: (id, kind, team) => tabPicker.showTabs(id, kind, team)
         onUpdateTabRequested: t => tabConfig.startUpdate(t, conversation.chatId, conversation.teamId, conversation.isChannel)
         teamThread: {
-            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+            var teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const t = teams.find(t => t.channels.some(c => c.id === chatBackend.currentChatId))
             return t ? (t.thread_id || "") : ""
         }
@@ -5411,18 +5444,18 @@ Window {
         isSelf: chatBackend.currentChatId === "48:notes"
         isGroup: window.chatIsGroup(chatBackend.currentChatId)
         teamName: {
-            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+            var teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const t = teams.find(t => t.channels.some(c => c.id === chatBackend.currentChatId))
             return t ? t.name : ""
         }
         teamId: {
-            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+            var teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const t = teams.find(t => t.channels.some(c => c.id === chatBackend.currentChatId))
             return t ? t.id : ""
         }
         scheduled: { try { return JSON.parse(chatBackend.scheduledJson || "[]") } catch (e) { return [] } }
         channelLayout: {
-            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+            var teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             for (const t of teams) { const c = (t.channels || []).find(c => c.id === chatBackend.currentChatId); if (c) return c.layout || "" }
             return ""
         }

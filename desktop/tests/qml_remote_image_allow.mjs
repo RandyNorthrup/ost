@@ -19,6 +19,9 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "CallQualitySurvey.qml", id: "473fac4096", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
   { file: "CallWindow.qml", id: "dcdffe824b", why: "reactionUrl() goes through backend.cardImage" }, // win.reactionUrl(parent.modelData.n, false)
   { file: "CaptchaDialog.qml", id: "ce15bb0a9c", why: "a data: URL Rust builds from the CAPTCHA challenge it fetched (join_checks::CaptchaChallenge::data_url)" }, // root.captcha.dataUrl
+  { file: "CallWindow.qml", id: "fcd194a666", why: "a meeting app's icon from win.appPicture(), which returns backend.appPicture's cache file (the app icon fetched through the checked download)" }, // cell.modelData.iconSource (newGridItems: appPicture(t.icon))
+  { file: "CallWindow.qml", id: "158f2845ca", why: "a meeting app's icon from win.appPicture(), which returns backend.appPicture's cache file (the app icon fetched through the checked download)" }, // ap.picture (set from win.appPicture(t.icon))
+  { file: "CallWindow.qml", id: "b1e52f8d4e", why: "a meeting app's icon from win.appPicture(), which returns backend.appPicture's cache file (the app icon fetched through the checked download)" }, // bb.iconSource (bindAppTab: win.appPicture(tab.icon))
   { file: "ChannelPosts.qml", id: "ac40f9444b", why: "image_local: " + CACHE + ", or the outbox's local copy" }, // postHead.ann.image_local
   { file: "ChatSharedTab.qml", id: "4e6efeaa8e", why: "root.mainApi is backend (Conversation passes it, so the file names it qualified): backend.picture of the item's ams id" }, // root.mainApi.picture(tile.item.ams)
   { file: "ChatSharedTab.qml", id: "6f071d430a", why: "root.mainApi is backend (Conversation passes it, so the file names it qualified): backend.cardImage of the link's preview" }, // root.mainApi.cardImage(card.it.preview)
