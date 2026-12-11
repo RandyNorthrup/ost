@@ -336,20 +336,26 @@ Item {
     /// testpc2 as OST Test 2, 2026-11-29: Calendar ▸ View event opens
     /// Outlook's reading form); your own channel meeting and one read from
     /// its team's calendar are Teams' channel event page.
-    readonly property bool outlookPage: existing && (!channel || (mode === "view" && !teamCalendarEvent))
+    readonly property bool outlookPage: existing && !teamsPage && (!channel || (mode === "view" && !teamCalendarEvent))
     /// Shown in Teams 26334's window over the calendar (CalendarView,
     /// TASK-0739): the title strip is #EBEBEB with no line under it.
     property bool windowed: false
     /// New ▸ Channel meeting's form (Teams 26334's New meeting window):
     /// its bar is Show as ▾, "Category: None ▾" and … (TASK-0758).
     property bool channelForm: false
+    /// Teams' own meeting page in place of Outlook's form: Activity shows
+    /// a Calendar item's meeting so (Teams 26304 on testpc2 as OST Test 2,
+    /// 2026-12-11: the calendar icon, the subject, Chat / Shared / Details;
+    /// Remove from calendar on a canceled one, Copy link, Forward, Show
+    /// as; the Tracking pane), the calendar's own View event Outlook's.
+    property bool teamsPage: false
     /// A channel meeting read from its team's calendar (not in yours: the
     /// Meetings pane's): Teams' channel event page, Add to calendar and
     /// Copy link in place of the answers.
     readonly property bool teamCalendarEvent: String(event.calendar_id || "").startsWith("group:")
     /// A channel meeting someone else set up (an invitation, or read from
     /// its team's calendar): Teams' page has Copy link and Forward.
-    readonly property bool forwardable: readOnly && (teamCalendarEvent || !!channel)
+    readonly property bool forwardable: readOnly && (teamCalendarEvent || !!channel || teamsPage)
     /// Who set the meeting up: a channel meeting's person (its
     /// SkypeTeamsProperties' uid, from the detail), not the team Graph
     /// names; your own page, you.
@@ -1210,14 +1216,27 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             FormButton {
-                visible: !!root.primaryKind && (root.primaryKind !== "join" || !!root.event.join_url)
+                visible: !!root.primaryKind && (root.primaryKind !== "join" || (!!root.event.join_url && !(root.teamsPage && root.event.is_cancelled)))
                 primary: true; label: root.primaryLabel; enabledState: root.primaryEnabled
                 icon: ({ join: "video-20", send: "send-20", save: "save-20" })[root.primaryKind] || ""
                 onClicked: root.primaryAction()
             }
             // (In a window of its own the window closes it: Teams 26334's
-            // New meeting window has Save only, TASK-0758.)
-            FormButton { visible: !root.poppedOut; label: qsTr("Close"); onClicked: root.closed() }
+            // New meeting window has Save only, TASK-0758. Teams' page
+            // beside Activity's feed has no Close either: Open meeting
+            // details in new window, its open icon.)
+            FormButton { visible: !root.poppedOut && !root.teamsPage; label: qsTr("Close"); onClicked: root.closed() }
+            Rectangle {
+                id: teamsPop
+                visible: root.teamsPage && !root.poppedOut
+                width: 32; height: 32; radius: 4
+                color: teamsPopHover.hovered ? theme.rowHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: theme.onFill(teamsPop, theme.textStrong) }
+                HoverHandler { id: teamsPopHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.command("popout") }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Open meeting details in new window")
+            }
         }
         Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
     }
@@ -1521,6 +1540,14 @@ Item {
             // ost-test1, 2026-11-27: Cancel meeting, a line, Copy link,
             // Show as greyed, ···.)
             Rectangle { visible: root.mode === "edit"; width: 1; height: 20; y: 10; color: theme.divider }
+            // A canceled meeting you were invited to, on Teams' page: Remove
+            // from calendar (its trash icon, brand), then a line.
+            BarButton2 {
+                visible: root.teamsPage && root.readOnly && !!root.event.is_cancelled
+                icon: "delete-20"; label: qsTr("Remove from calendar"); strong: true
+                onClicked: root.command("remove")
+            }
+            Rectangle { visible: root.teamsPage && root.readOnly && !!root.event.is_cancelled; width: 1; height: 20; y: 10; color: theme.divider }
             // A team calendar's meeting (Teams' channel event page: Add to
             // calendar, a line, Copy link, Forward, Show as greyed).
             BarButton2 {
