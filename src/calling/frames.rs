@@ -634,3 +634,7 @@ mod tests {
         assert!(!implicit_mask("t-mask-a"));
     }
 }
+
+#[cfg(test)]
+#[path = "frames_planes_tests.rs"]
+mod planes_tests;

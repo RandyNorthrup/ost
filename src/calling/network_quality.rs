@@ -421,3 +421,7 @@ mod tests {
         assert_eq!(w.take_ratio(), Some(0.25), "wraps");
     }
 }
+
+#[cfg(test)]
+#[path = "network_quality_jitter_tests.rs"]
+mod jitter_tests;
