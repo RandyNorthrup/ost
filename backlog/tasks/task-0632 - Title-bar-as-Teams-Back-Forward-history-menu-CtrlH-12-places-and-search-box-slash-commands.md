@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-11T16:48:00Z'
+updated_date: '2026-12-11T18:14:00Z'
 labels:
   - parity
   - desktop
@@ -58,4 +58,7 @@ Teams 26304 (testpc2, OST Test 2, and its bundles):
 - AC #6: Teams sends Hide apps & bots to the service as the FilterBotMessagesOnTeamsFlight client flight (541863: filters.hideAppBot pushes SUBSTRATE.CLIENT_FLIGHTS.FILTER_BOT_MESSAGES_ON_TEAMS_FLIGHT into X-Client-Flights). OST's results page now sends it (api::search::flights_for) along with the filter; the loaded-hits filter stays as a backstop. Live check pending.
 
 - AC #3 named /unread and /mentions; Teams 26304 has no such commands (its slash strings: available, away, brb, busy, call, chat, dnd, goto, offline, More apps; main-locale k963hmr6t…k3jfhw09z), which is OST's list: the AC now names Teams' commands. New harness --slash-run-test runs /goto and the status commands (and Reset status).
+
+- Live (2026-12-11, testpc1 WSL, build 8d5e1df9): --title-nav-test: Back lists OST Test 3, OST group test; Forward lists Settings > Privacy; the command list is goto, available, chat, call, away, busy, dnd, brb, offline, the apps with command-box commands (Power BI, Praise) and More apps. --slash-run-test under the test2 lock: /goto enters go-to mode; /busy is pushed back as Busy; /available as Available; Reset status leaves Available.
+- Teams side, not captured: on testpc2 its main window was minimized with an empty history (Back greyed out), and keys sent to it after restoring didn't reach its web content (Ctrl+H and Ctrl+E did nothing). AC #4 stays open.
 <!-- SECTION:NOTES:END -->
