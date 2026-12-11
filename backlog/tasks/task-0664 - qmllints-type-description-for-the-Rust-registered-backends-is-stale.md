@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-10T12:18:00Z'
-updated_date: '2026-12-11T18:34:00Z'
+updated_date: '2026-12-11T18:49:00Z'
 labels:
   - qml
   - lint
@@ -23,9 +23,9 @@ CI's qmllint (6.10) reports "Member X not found on type Backend/ChatBackend/Sett
 <!-- AC:BEGIN -->
 - [x] #1 The backends' type description qmllint reads is generated from the Rust qproperties, qsignals and qinvokables at build time, not maintained by hand
 - [x] #2 A check fails when the description and the Rust declarations disagree
-- [ ] #3 Main.qml's window.be / cb / sb aliases (from #350 and #351) are removed and the lint still passes with no baseline increase
-- [ ] #4 qmllint flags a read of a member that doesn't exist on a backend
-- [ ] #5 The generated description covers every Rust-registered QObject QML uses (Backend, ChatBackend, SettingsBackend, CallBackend and the rest)
+- [x] #3 Main.qml's window.be / cb / sb aliases (from #350 and #351) are removed and the lint still passes with no baseline increase
+- [x] #4 qmllint flags a read of a member that doesn't exist on a backend
+- [x] #5 The generated description covers every Rust-registered QObject QML uses (Backend, ChatBackend, SettingsBackend, CallBackend and the rest)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -49,4 +49,7 @@ The calls agent uses the same stopgap (the be/cb/sb block plus a callBe alias): 
 - Generated description: member sets equal qml_backend_members.test.mjs's parser for every bridge; prototype bases resolve with 'depends QtQuick' in the qmldir.
 - Full tree under CI's qmllint 6.10 (testpc2, desktop/src included): findings 32620 -> 31504; the newly visible ones fixed (ImmersiveReader's unused com.ost.desktop import; VideoItemTest's delegate reads of outer ids: pragma ComponentBehavior: Bound).
 - Main.qml's window.be/cb/sb aliases removed (21 reads back on backend/chatBackend/settingsBackend).
+
+- Full tree under 6.10 with the aliases gone: PASS (31495 findings, 0 above). Baseline remade with CI's qmllint 6.10.2 on testpc2 (--update on the tree main de335819 + this branch): 32842 -> 31495, no count raised; so a read of a member a backend doesn't have now fails the lint instead of hiding in the old counts.
+- The calls agent's callBe/be/cb/sb stopgap can go once its PR is on top of this.
 <!-- SECTION:NOTES:END -->
