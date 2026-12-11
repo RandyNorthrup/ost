@@ -35,9 +35,6 @@ pub(super) struct Held {
     /// When it was put on hold (ms since the epoch): the held-call bar's
     /// "On hold" clock.
     since_ms: i64,
-    /// Its media session's health (its own, as the session keeps it): the
-    /// reconnect watch reads it again once the call is shown again.
-    health: std::sync::Arc<teams_cli::calling::call_health::Media>,
 }
 
 /// How many calls can be on hold at once (Teams desktop: up to three held
@@ -466,44 +463,33 @@ pub(super) fn keep_held(slot: &mut CallSlot) {
     }
 }
 
-/// A held call's re-offer answered with a new media session (its
-/// `call_health::begin_call` took the slot): that session's health is the
-/// held call's from now on (what it's watched on once it's back), and the
-/// call shown is watched on its own again. Shown again by now (its end
-/// brought the held call back meanwhile): the new session is read.
-async fn keep_held_health(
-    queue: &OpQueue,
-    shown: std::sync::Arc<teams_cli::calling::call_health::Media>,
-) {
-    use teams_cli::calling::call_health;
-    let new = call_health::current();
-    if std::sync::Arc::ptr_eq(&new, &shown) {
+/// The call shown's own media session's call health counts (an
+/// operation having its session out: none).
+fn shown_media_health(
+    slot: &CallSlot,
+) -> Option<std::sync::Arc<teams_cli::calling::call_health::Media>> {
+    slot.active
+        .as_ref()
+        .and_then(|c| c.media_health())
+        .or_else(|| slot.outgoing.as_ref().and_then(|c| c.media_health()))
+}
+
+/// After a held call's re-offer: a new media session it started took call
+/// health's slot (`call_health::begin_call`), so the call shown, whichever
+/// it is by now, is watched on its own session's counts again (a held
+/// call's session keeps its own, read once it's shown). A consult's own
+/// session stays the one watched.
+async fn watch_shown_call() {
+    let slot = call_slot().lock().await;
+    if slot.consult.is_some() {
         return;
     }
-    let mut slot = call_slot().lock().await;
-    if let Some(held) = held_calls_mut(&mut slot).find(|h| h.uses_queue(queue)) {
-        held.health = new;
-        call_health::select(shown);
-    } else if slot.active.as_ref().is_some_and(|c| c.queue().same(queue))
-        || slot
-            .outgoing
-            .as_ref()
-            .is_some_and(|c| c.queue().same(queue))
-    {
-        call_health::select(new);
+    if let Some(health) = shown_media_health(&slot) {
+        teams_cli::calling::call_health::select(health);
     }
 }
 
 impl Held {
-    /// Whether its operations go through `queue`.
-    fn uses_queue(&self, queue: &OpQueue) -> bool {
-        self.active.as_ref().is_some_and(|c| c.queue().same(queue))
-            || self
-                .outgoing
-                .as_ref()
-                .is_some_and(|c| c.queue().same(queue))
-    }
-
     /// The held call (an operation that was out as it was put on hold
     /// applies its reply to it: [`super::outgoing_by_queue`]).
     pub(super) fn outgoing(&self) -> Option<&OutgoingCall> {
@@ -849,9 +835,6 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
             (None, Some(c)) => c.queue().clone(),
             (None, None) => return true,
         };
-        // (the call shown's media health, which a re-offer's new session
-        // for the held call takes the place of: [`keep_held_health`])
-        let shown_health = teams_cli::calling::call_health::current();
         drop(guard);
         let result = if answered {
             let auth = Some(CallAuth::load().await);
@@ -871,7 +854,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
             .await
         };
         if matches!(result, Some(Ok(_))) {
-            keep_held_health(&queue, shown_health).await;
+            watch_shown_call().await;
         }
         match result {
             Some(Ok(_)) => tracing::info!("call waiting: the held call's re-offer answered"),
@@ -1048,9 +1031,10 @@ fn bring_back(
         let _ = teams_cli::calling::apm::start();
     }
     // The reconnect watch read the other call's media path: it reads this
-    // one's again (the other's session, still running while it ends or
-    // waits on hold, keeps updating its own).
-    teams_cli::calling::call_health::select(held.health);
+    // one's own session's again (the other's, still running while it ends
+    // or waits on hold, keeps updating its own); with none (an operation
+    // has it out), nothing it could judge.
+    teams_cli::calling::call_health::select(shown_media_health(slot).unwrap_or_default());
     // The second call's end (and its conversation's) still to come is not
     // the held call's (unless the second call is only held, not over).
     // Calls held for it are now held for the one coming back.
@@ -1359,7 +1343,6 @@ impl calling::qobject::CallBackend {
                     second: id.clone(),
                     superseded_untagged: std::mem::take(&mut slot.superseded_untagged),
                     since_ms: now_ms(),
-                    health: teams_cli::calling::call_health::current(),
                 };
                 push_held(&mut slot, held);
                 publish_held(&qt, &slot);
@@ -1494,7 +1477,6 @@ impl calling::qobject::CallBackend {
                     second: Some(target.clone()),
                     superseded_untagged: std::mem::take(&mut slot.superseded_untagged),
                     since_ms: now_ms(),
-                    health: teams_cli::calling::call_health::current(),
                 };
                 push_held(&mut slot, held);
                 // Its content sharing waits with it (before the other's
@@ -1836,7 +1818,6 @@ mod tests {
             second: None,
             superseded_untagged: false,
             since_ms: 0,
-            health: Default::default(),
         };
         let names = |slot: &CallSlot| {
             held_calls(slot)

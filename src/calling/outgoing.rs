@@ -302,6 +302,12 @@ impl OutgoingCall {
         &mut self.media
     }
 
+    /// Its media session's call health counts, while it has one (not
+    /// while an operation has it out).
+    pub fn media_health(&self) -> Option<std::sync::Arc<super::call_health::Media>> {
+        self.media.as_ref().map(WebRtcAudioSession::health)
+    }
+
     fn net(&self) -> Net {
         Net {
             http: self.http.clone(),

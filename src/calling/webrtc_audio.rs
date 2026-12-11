@@ -1846,6 +1846,10 @@ pub struct WebRtcAudioSession {
     /// Teams' network strength for this call (0 Good, 1 Poor, 2 Bad),
     /// rated every second.
     strength: Arc<std::sync::atomic::AtomicU8>,
+    /// Its call health counts (made by `call_health::begin_call`, fed by
+    /// its receive loop): what the reconnect watch reads while its call is
+    /// the one shown, held calls' sessions keeping theirs.
+    health: Arc<super::call_health::Media>,
     /// What sending our camera needs: the socket, the peer, SRTP, and the
     /// negotiated video payload type and our SSRC.
     #[cfg(feature = "video")]
@@ -2011,6 +2015,11 @@ impl Drop for WebRtcAudioSession {
 }
 
 impl WebRtcAudioSession {
+    /// Its call health counts (see the field).
+    pub fn health(&self) -> Arc<super::call_health::Media> {
+        self.health.clone()
+    }
+
     pub fn set_muted(&self, muted: bool) {
         self.muted.store(muted, Ordering::Relaxed);
     }
@@ -3200,7 +3209,7 @@ impl WebRtcAudioSession {
         // Receive and demultiplex.
         let pending = ice::PendingChecks::default();
         tasks.push(tokio::spawn(recv_loop(RecvCtx {
-            health,
+            health: health.clone(),
             socket: socket.clone(),
             local_pwd: local.pwd.clone(),
             remote_pwd: offer.ice_pwd.clone(),
@@ -3542,6 +3551,7 @@ impl WebRtcAudioSession {
         Ok(Self {
             tasks,
             strength,
+            health,
             #[cfg(feature = "video")]
             video_out,
             #[cfg(feature = "video")]
