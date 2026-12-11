@@ -1418,6 +1418,7 @@ pub fn arrange(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn personal_meetings_have_no_breakout_rooms_copilot_or_apps() {

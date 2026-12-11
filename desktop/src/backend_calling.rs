@@ -10926,6 +10926,7 @@ pub(crate) fn sort_cameras(cameras: &mut [(String, i64, u32)], focus: &[String],
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod stage_video_tests {
     use super::{parse_video_widths, sort_cameras};
 
@@ -10973,6 +10974,7 @@ pub(crate) fn hand_after_roster(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod hand_tests {
     use super::hand_after_roster;
 

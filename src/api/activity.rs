@@ -1310,6 +1310,7 @@ fn in_where(thread_type: &str, topic: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
 
     #[test]

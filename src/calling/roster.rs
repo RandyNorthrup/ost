@@ -1198,6 +1198,7 @@ pub fn phone_roster_name(mri: &str, shown: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn a_phone_number_is_named_as_teams_names_it() {

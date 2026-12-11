@@ -874,6 +874,7 @@ pub fn plan_end(f: &Finish) -> teams_cli::api::knowledge_agent::PlanEnd {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

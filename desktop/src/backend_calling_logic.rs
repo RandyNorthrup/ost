@@ -22,6 +22,7 @@ pub(crate) fn spatial_placements(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

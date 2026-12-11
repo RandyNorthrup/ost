@@ -3549,6 +3549,7 @@ impl CallAuth {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// An answered call's tag comes from its call id: the same for its
     /// attach and its answer, another for another call, none without one

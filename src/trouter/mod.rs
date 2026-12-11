@@ -64,6 +64,7 @@ pub fn current_endpoint() -> Option<(String, String)> {
 /// Tests: a Trouter endpoint for this thread only, in place of a connected
 /// socket's (call signalling builds its callback URLs from it).
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 #[doc(hidden)]
 pub mod test_endpoint {
     use std::cell::RefCell;
@@ -1081,6 +1082,7 @@ fn parse_json(text: &str) -> Option<serde_json::Value> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod test_counts {
     use std::cell::Cell;
     thread_local! {
@@ -1543,6 +1545,7 @@ pub mod fuzzing {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod data_frame_tests {
     use super::acceptance_ack_body;
     use super::websocket::Frame;
@@ -1988,6 +1991,7 @@ mod data_frame_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod rotation_tests {
     use super::rotation_waits_for;
     use crate::api::presence::CallState;

@@ -2,7 +2,9 @@
 
 OST's target is **80% of statements** in the Rust code (CONTRIBUTING.md,
 "Test"; the OpenSSF Best Practices silver criterion
-`test_statement_coverage80`).
+`test_statement_coverage80`), and for gold **90% of statements and 80% of
+branches** (`test_statement_coverage90`, `test_branch_coverage80`). Every
+figure is of **app code**: the tests themselves aren't measured.
 
 ## How it's measured
 
@@ -13,8 +15,30 @@ the video effects (`ost-vfx`) under
 features CI tests (`teams-cli/audio,video,screencast`), in the same Ubuntu
 26.04 container and distribution Rust as CI. Statement coverage is
 llvm-cov's **line** coverage: the share of source lines with code that ran
-at least once. Like every cargo-llvm-cov report, the count includes the
-`#[cfg(test)]` modules compiled into the crates.
+at least once.
+
+**Test code isn't measured.** A cargo-llvm-cov report counts the
+`#[cfg(test)]` modules compiled into the crates unless told not to. Test
+code runs almost whole, so counting it lifts the line figure (by about 2.9
+points on 2026-12-11), and its `assert!`s' failure arms, which a passing
+test never takes, lower the branch figure (by about 1.5 points). Neither is
+coverage of OST, so both are left out:
+
+- Every `#[cfg(test)]` module, function and `impl` (and the
+  `#[cfg(any(test, feature = "test-support"))]` ones: the test server's
+  hooks) carries `#[cfg_attr(ost_coverage, coverage(off))]`, and the crate
+  roots turn the attribute on under the same cfg. The workflow sets
+  `--cfg ost_coverage` in `RUSTFLAGS`; no other build does, so the
+  attribute is inert everywhere else. `coverage(off)` is still unstable:
+  the nightly branch job has it, and the line job's stable distribution
+  rustc takes it for OST's own crates only through
+  `RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx` (dependencies build as
+  stable Rust). A new test module needs the attribute too; without it the
+  module's lines count, and the figure is the lower for it.
+- Files that hold only tests are left out by name (`COVERAGE_TEST_CODE`):
+  the `*_tests.rs` files, the engine's test server (`src/test_support.rs`)
+  and the desktop's call-slot lint (`desktop/src/call_slot_scopes.rs`, a
+  test-only module).
 
 It runs on every push to `main`, every Monday, by hand, and on pull
 requests that change the workflow. The run's summary has the totals and a
@@ -29,9 +53,11 @@ Run it locally (it needs `llvm-cov`/`llvm-profdata` matching rustc's LLVM;
 on Ubuntu 26.04 that's the `llvm-21` package):
 
 ```bash
+RUSTFLAGS="--cfg ost_coverage" RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx \
 LLVM_COV=/usr/bin/llvm-cov-21 LLVM_PROFDATA=/usr/bin/llvm-profdata-21 \
 cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
-  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only
+  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only \
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes)\.rs$'
 ```
 
 ## Branch coverage
@@ -51,8 +77,8 @@ nothing left out, and the `coverage-branch` artifact has its
 while one of its branches never runs, so the branch figure sits below the
 line figure. It has no floor yet.
 
-First measured on 2026-12-10 (the Coverage run 48456006372 of PR #366, on
-main 860e977): **72.02%** of branches with the files below left out (7,104
+First measured on 2026-12-10, with test code counted (the Coverage run
+48456006372 of PR #366, on main 860e977): **72.02%** of branches with the files below left out (7,104
 of 25,388 missed), **60.19%** with nothing left out (12,421 of 31,203). That
 is below gold's 80%; the largest gaps are the call engine's handlers in
 `backend.rs` (1,429 branches missed), `src/api/messages.rs` (341),
@@ -62,8 +88,10 @@ is below gold's 80%; the largest gaps are the call engine's handlers in
 Run it locally with a nightly that has the `llvm-tools` component:
 
 ```bash
+RUSTFLAGS="--cfg ost_coverage" \
 cargo +nightly llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
-  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --branch --summary-only
+  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --branch --summary-only \
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes)\.rs$'
 ```
 
 ## Testing network code
@@ -99,11 +127,11 @@ tests use it only for code that keeps nothing on disk.
 
 ## Left out of the measurement
 
-Only code that can't run in CI is left out: it needs hardware (cameras,
-audio devices, HID telephony headsets, Bluetooth), a desktop portal, a live
-Microsoft service, or the Qt thread of the running app with a signed-in
-account. CI's distribution Rust has no `#[coverage(off)]`, so these are
-whole files, matched by `COVERAGE_IGNORE` in the workflow. Whatever in them
+Besides the tests (above), only app code that can't run in CI is left
+out: it needs hardware (cameras, audio devices, HID telephony headsets,
+Bluetooth), a desktop portal, a live Microsoft service, or the Qt thread of
+the running app with a signed-in account. These are whole files, matched by
+`COVERAGE_IGNORE` in the workflow. Whatever in them
 can run without the device (parsers, state) is still tested; the lines
 those tests reach just don't count.
 
@@ -116,9 +144,10 @@ or when, after its decisions have moved into a measured and unit-tested
 logic or I/O a test can reach stays measured. The rule doesn't widen to
 reach a figure: if coverage lands at 89.x%, 89.x% is reported.
 
-**Both figures are reported.** Every Coverage run prints line coverage with
-these files left out (the figure the floor applies to) and with nothing
-left out, side by side in the run's summary. Quote both.
+**Both figures are reported.** Every Coverage run prints the line coverage
+of app code with these files left out (the figure the floor applies to)
+and of all app code (none of them left out), side by side in the run's
+summary, and the branch job does the same for branches. Quote both.
 
 | File | Lines (llvm-cov) | Why it can't run in CI |
 |------|-----------------:|------------------------|

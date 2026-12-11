@@ -1922,6 +1922,7 @@ pub async fn tab_store_search(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
