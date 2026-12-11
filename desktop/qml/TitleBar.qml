@@ -701,8 +701,9 @@ Rectangle {
     readonly property bool slashOn: !gotoOn && !slashCmd && !slashDone && field.text.charAt(0) === "/"
     readonly property var slashMatches: {
         if (!slashOn) return []
-        // (Teams describes only the suggested apps, in italics.)
-        const apps = slashInstalled.filter(a => a.commandBox).map(a => ({ kind: "slash", name: a.name, app: a, desc: "" }))
+        // (Each app with its short description, as Teams 26304 lists them,
+        // testpc1 2026-12-11; the suggested ones in italics.)
+        const apps = slashInstalled.filter(a => a.commandBox).map(a => ({ kind: "slash", name: a.name, app: a, desc: a.short || "" }))
             .concat(slashSuggested.map(a => ({ kind: "slash", name: a.name, app: a, suggested: true, desc: a.short || "" })))
         return TitleNav.slashMatches(field.text, slashBuiltins, apps).concat([{ kind: "moreapps", title: qsTr("More apps") }])
     }

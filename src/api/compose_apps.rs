@@ -103,6 +103,8 @@ pub fn compose_entry(def: &Value) -> Option<Value> {
         "botId": bot,
         "commands": commands,
         "commandBox": command_box,
+        // (Its line in the search box's / list, as Teams shows it.)
+        "short": def.get("shortDescription").and_then(Value::as_str).unwrap_or_default(),
     }))
 }
 
@@ -746,7 +748,7 @@ mod tests {
 
     #[test]
     fn lists_compose_commands_only() {
-        let def = json!({ "id": "a", "name": "Polls", "smallImageUrl": "https://x/i.png", "inputExtensions": [{ "botId": "b-1",
+        let def = json!({ "id": "a", "name": "Polls", "shortDescription": "Create polls.", "smallImageUrl": "https://x/i.png", "inputExtensions": [{ "botId": "b-1",
             "commands": [ { "id": "collectFormData", "type": "action", "fetchTask": true, "context": ["compose", "commandBox"] },
                           { "id": "msg", "type": "action", "context": ["message"] },
                           { "id": "search", "type": "query" } ] }] });
@@ -759,6 +761,7 @@ mod tests {
             .collect();
         assert_eq!(ids, ["collectFormData", "search"]);
         assert_eq!(e["botId"], "b-1");
+        assert_eq!(e["short"], "Create polls.");
         assert!(compose_entry(&json!({ "id": "x", "inputExtensions": [{ "botId": "b", "commands": [{ "id": "m", "context": ["message"] }] }] })).is_none());
     }
 
