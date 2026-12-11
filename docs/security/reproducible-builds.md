@@ -15,7 +15,8 @@ This is the evidence for the OpenSSF Best Practices criteria
 
 [`.github/workflows/reproducible.yml`](../../.github/workflows/reproducible.yml)
 builds the Ubuntu 26.04 release files twice, every Monday and whenever the
-release workflow, itself or the package scripts change:
+release workflow, itself, the package scripts, how the binaries are compiled
+and linked, or the crates compiled in (`Cargo.lock`, `vendor/`) change:
 
 - `ost-desktop_<version>-1~ubuntu26.04_amd64.deb` and
   `teams-cli_<version>-1~ubuntu26.04_amd64.deb`,
