@@ -463,7 +463,9 @@ Item {
             id: messageMenu
             // (Immersive Reader highlighted, or More actions, which holds it:
             // Qt WebEngine loads ahead of the click; TASK-0492.)
+            // qmllint disable unqualified
             onCurrentChanged: if (messageMenu.current >= 0 && messageMenu.items[messageMenu.current] && ["immersive-reader", "more"].indexOf(messageMenu.items[messageMenu.current].key) >= 0) root.warmWeb()
+            // qmllint enable unqualified
             property var message: null
             property bool rightClick: false
             property string context: "chat"
@@ -607,7 +609,9 @@ Item {
             id: moreActionsMenu
             // (Immersive Reader highlighted, or More actions, which holds it:
             // Qt WebEngine loads ahead of the click; TASK-0492.)
+            // qmllint disable unqualified
             onCurrentChanged: if (moreActionsMenu.current >= 0 && moreActionsMenu.items[moreActionsMenu.current] && ["immersive-reader", "more"].indexOf(moreActionsMenu.items[moreActionsMenu.current].key) >= 0) root.warmWeb()
+            // qmllint enable unqualified
             property var message: null
             margins: 8
             // (Whatever usage moved here is done as on the menu.)

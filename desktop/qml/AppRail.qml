@@ -907,7 +907,6 @@ Rectangle {
             font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(row, theme.text)
         }
         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) row.warmUp() }
-        PointHandler { onActiveChanged: if (active) row.warmUp() }
         // (Its user opens the entry, and loads Qt WebEngine ahead of a web
         // app's open: an inline component can't reach this file's root;
         // TASK-0662.)
@@ -915,7 +914,8 @@ Rectangle {
         /// The pointer on the row, or a press on it (TASK-0492).
         signal warmUp()
         function activate() { row.activated() }
-        TapHandler { onTapped: row.activate() }
+        // (A touch has no hover: the press, before the tap.)
+        TapHandler { onPressedChanged: if (pressed) row.warmUp(); onTapped: row.activate() }
         TapHandler {
             acceptedButtons: Qt.RightButton
             onTapped: ev => {

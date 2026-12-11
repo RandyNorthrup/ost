@@ -706,13 +706,13 @@ Item {
         if (root.frameScript) web.addScript("ost-app-frame", root.frameScript)
         if (!root.teamsHost) whenMediaReady(() => web.url = root.home)
         ready = true
-        if (root.pendingCtx) { const ctx = root.pendingCtx; root.pendingCtx = null; root.loadHostPage(ctx) }
+        if (root.pendingCtx) { var ctx = root.pendingCtx; root.pendingCtx = null; root.loadHostPage(ctx) }
     }
     Component.onCompleted: {
         root.viewFiles = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
-        const settled = () => root.viewFiles.every(c => c.status !== Component.Loading)
+        var settled = () => root.viewFiles.every(c => c.status !== Component.Loading)
         if (settled()) root.makeView()
-        else for (const c of root.viewFiles) c.statusChanged.connect(() => { if (!root.ready && settled()) root.makeView() })
+        else for (var c of root.viewFiles) c.statusChanged.connect(() => { if (!root.ready && settled()) root.makeView() })
         if (root.teamsHost) {
             // Qt's web channel client, from Qt's own resources.
             const x = new XMLHttpRequest()

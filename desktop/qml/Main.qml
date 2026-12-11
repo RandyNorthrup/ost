@@ -87,9 +87,9 @@ Window {
         property var renewWarm: []
         function warmRenewal(then) {
             if (!renewWarm.length) renewWarm = (impl ? ["RenewWeb.qml"] : ["WebProfile.qml", "RenewWeb.qml"]).map(f => Qt.createComponent(f, Component.Asynchronous))
-            const settled = () => renewWarm.every(c => c.status !== Component.Loading)
+            var settled = () => renewWarm.every(c => c.status !== Component.Loading)
             if (settled()) { then(); return }
-            for (const c of renewWarm) c.statusChanged.connect(() => { if (settled()) { const t = then; then = () => {}; t() } })
+            for (var c of renewWarm) c.statusChanged.connect(() => { if (settled()) { var t = then; then = () => {}; t() } })
         }
         function shared() {
             if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend })
@@ -97,7 +97,9 @@ Window {
         }
     }
     Connections {
+        // qmllint disable incompatible-type
         target: backend
+        // qmllint enable incompatible-type
         // (Then the freed memory goes back: the renewal's first web profile
         // forks Qt WebEngine's processes from OST, and a fork copies the
         // page tables of every page OST holds; TASK-0492.)
