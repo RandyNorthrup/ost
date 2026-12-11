@@ -463,8 +463,9 @@ pub(super) fn keep_held(slot: &mut CallSlot) {
     }
 }
 
-/// After a held call's re-offer: a new media session it started took call
-/// health's slot (`call_health::begin_call`), so the call shown, whichever
+/// After a held call's re-offer, answered or not: a new media session it
+/// started (even one that then failed) took call health's slot
+/// (`call_health::begin_call`), so the call shown, whichever
 /// it is by now, is watched on its own session's counts again (a held
 /// call's session keeps its own, read once it's shown). A consult's own
 /// session stays the one watched.
@@ -842,9 +843,9 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
             })
             .await
         };
-        if matches!(result, Some(Ok(_))) {
-            watch_shown_call().await;
-        }
+        // (whatever came of it: a replacement session that failed to start
+        // took call health's slot as well)
+        watch_shown_call().await;
         match result {
             Some(Ok(_)) => tracing::info!("call waiting: the held call's re-offer answered"),
             Some(Err(e)) => tracing::warn!(
