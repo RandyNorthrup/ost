@@ -658,11 +658,14 @@ pub fn calling_policy_of(
             .and_then(|m| m.get(k))
             .and_then(|x| x.as_str())
     };
+    // The meeting policy leaves its false switches out (seen for
+    // allowIPVideo and allowMeetingReactions turned off, 2026-12-11): with
+    // a policy, a missing switch is off; with none at all, nothing's known.
     let meeting_flag = |k: &str| {
         policies
             .pointer("/teamsMeetingPolicy/value")
-            .and_then(|m| m.get(k))
-            .and_then(|x| x.as_bool())
+            .filter(|m| m.is_object())
+            .map(|m| m.get(k).and_then(|x| x.as_bool()).unwrap_or(false))
     };
     let pstn = private_calling && sfb_cloud && ev && (online || !hybrid_off || byot);
     // Each forwarding target needs PSTN calling too (recalculateIs…Allowed).
@@ -918,7 +921,18 @@ mod tests {
             (Some(true), Some("EntireScreen"), Some(true))
         );
         // The policy's allowIPVideo, screenSharingMode and
-        // allowMeetingReactions (Teams' meetingPolicy.*).
+        // allowMeetingReactions (Teams' meetingPolicy.*); a policy leaves
+        // its false switches out, so a missing one is off.
+        let omitted = serde_json::json!({ "teamsMeetingPolicy": { "value": { "screenSharingMode": "Disabled" } } });
+        let p = calling_policy_of(&omitted, &admin, &voice);
+        assert_eq!(
+            (
+                p["videoAllowedByPolicy"].as_bool(),
+                p["screenSharingMode"].as_str(),
+                p["allowMeetingReactions"].as_bool()
+            ),
+            (Some(false), Some("Disabled"), Some(false))
+        );
         let gated = serde_json::json!({ "teamsMeetingPolicy": { "value": {
             "allowIPVideo": false, "screenSharingMode": "SingleApplication", "allowMeetingReactions": false } } });
         let p = calling_policy_of(&gated, &admin, &voice);
