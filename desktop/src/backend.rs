@@ -3481,6 +3481,11 @@ async fn preheat_for_prejoin(
         }
     };
     let mut events = teams_cli::event_hub::subscribe();
+    // The meeting's checks as they come, from the call's answer and its
+    // updates (Teams merges them), whether or not the pre-join's info is
+    // out yet; `info_out` once it is.
+    let mut checks = teams_cli::calling::join_checks::JoinChecks::default();
+    let mut info_out = false;
     // (Our MRI: the checks in a later update are ours.)
     let me_mri = teams_cli::config::Config::load()
         .ok()
@@ -3517,7 +3522,8 @@ async fn preheat_for_prejoin(
                                     call.endpoint_id(),
                                 );
                                 tracing::info!(present = %people["present"], organizers = %people["organizers"], "pre-join: people in the meeting");
-                                let checks = call.join_checks().to_json();
+                                checks.merge(&call.join_checks());
+                                info_out = true;
                                 let info = serde_json::json!({
                                     "title": i.title,
                                     "start": i.start.map(|t| t.to_string()).unwrap_or_default(),
@@ -3530,7 +3536,7 @@ async fn preheat_for_prejoin(
                                     // What the meeting asks before it lets
                                     // us in (TASK-0625): Teams' pre-join
                                     // stops Join now for each.
-                                    "checks": checks,
+                                    "checks": checks.to_json(),
                                     // Teams' pre-join alert (TASK-0625): OST
                                     // signs in, so never as a guest.
                                     "alert": teams_cli::calling::meeting_options::meeting_capability(d)
@@ -3610,17 +3616,16 @@ async fn preheat_for_prejoin(
                 }
                 // Checks the meeting sets (or explains) in a later update:
                 // merged into what the pre-join shows, as Teams merges them.
+                // (Kept until the info goes out when it comes first.)
                 let update = teams_cli::calling::join_checks::join_checks(&v, &me_mri);
-                if update != Default::default() {
+                if checks.merge(&update) && info_out {
+                    tracing::info!(captcha = checks.captcha, consent = checks.consent, "pre-join: the meeting's checks changed");
+                    let now = checks.to_json();
                     let _ = qt.queue(move |_| {
                         let info = calling::prejoin_info_json().to_string();
                         let Ok(mut i) = serde_json::from_str::<serde_json::Value>(&info) else { return };
-                        let mut c = teams_cli::calling::join_checks::JoinChecks::from_json(&i["checks"]);
-                        if c.merge(&update) {
-                            tracing::info!(captcha = c.captcha, consent = c.consent, "pre-join: the meeting's checks changed");
-                            i["checks"] = c.to_json();
-                            calling::set_prejoin_info_json(QString::from(i.to_string().as_str()));
-                        }
+                        i["checks"] = now;
+                        calling::set_prejoin_info_json(QString::from(i.to_string().as_str()));
                     });
                 }
                 if has_meeting_details(&v) {

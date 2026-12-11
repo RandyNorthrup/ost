@@ -30,7 +30,9 @@ Popup {
     signal declined()
     onClosed: if (!acceptedNow) declined()
     property bool acceptedNow: false
-    function show(t, c) { title = t; content = c; status = c ? "" : "error"; acceptedNow = false; open() }
+    /// Open with the meeting's title and text; without text, "Loading
+    /// consent…" while it's still on its way (`loading`), else unavailable.
+    function show(t, c, loading) { title = t; content = c; status = c ? "" : loading ? "loading" : "error"; acceptedNow = false; open() }
     function accept() { acceptedNow = true; close(); accepted() }
 
     Text {
