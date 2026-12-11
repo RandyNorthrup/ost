@@ -1530,6 +1530,7 @@ pub fn pli(sender: u32, media: u32) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

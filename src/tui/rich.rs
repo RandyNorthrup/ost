@@ -361,6 +361,7 @@ pub fn from_html(html: &str, quote: bool) -> Vec<RichLine> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

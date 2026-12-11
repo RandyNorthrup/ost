@@ -311,6 +311,7 @@ pub fn started_key(p: &Processing) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

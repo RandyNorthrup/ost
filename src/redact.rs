@@ -544,6 +544,7 @@ impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> Drop for ScrubWriter<'
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

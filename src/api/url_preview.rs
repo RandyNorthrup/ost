@@ -319,6 +319,7 @@ pub async fn remove_from_message(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

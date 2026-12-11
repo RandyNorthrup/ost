@@ -900,6 +900,7 @@ async fn fetch_anonymous_at(url: &str, max: usize) -> Result<(Vec<u8>, url::Url)
 
 /// `url`'s body through `http`, up to `max` (tests drive it directly).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 async fn fetch_capped(http: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
     Ok(fetch_capped_at(http, url, max).await?.0)
 }
@@ -995,6 +996,7 @@ async fn image_file_with(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1408,6 +1410,7 @@ mod tests {
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod gzip_picture_tests {
     #[test]
     fn gzip_pictures_inflate_within_the_cap() {

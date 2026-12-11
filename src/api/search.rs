@@ -1827,6 +1827,7 @@ async fn fill_by_thread(client: &super::client::TeamsClient, found: &mut Found) 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2595,6 +2596,7 @@ pub fn personal_candidates(v: &serde_json::Value, me: &str) -> Vec<serde_json::V
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod personal_people_tests {
     use super::*;
 

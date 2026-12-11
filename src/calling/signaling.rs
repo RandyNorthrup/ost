@@ -2305,6 +2305,7 @@ pub async fn end_call(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod hostless_tests {
     use super::became_hostless_meeting;
 
@@ -2322,6 +2323,7 @@ mod hostless_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod meeting_info_tests {
     use super::meeting_info;
 
@@ -2341,6 +2343,7 @@ mod meeting_info_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod preheat_tests {
     use super::endpoint_properties;
 
@@ -2395,6 +2398,7 @@ mod preheat_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// An invitation's links that aren't Teams' services get no token:
     /// each send fails before any request.

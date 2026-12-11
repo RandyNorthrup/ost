@@ -386,6 +386,7 @@ static CACHE: ConfigCache = ConfigCache::new();
 /// test that signs in, refreshes or signs out never reads or writes the
 /// real profile.
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_config {
     use super::Config;
     use std::cell::RefCell;
@@ -620,6 +621,7 @@ impl Config {
 
     /// `load_locked` with a given store (tests).
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn load_from(
         path: &std::path::Path,
         store: Option<&dyn SecretStore>,
@@ -762,6 +764,7 @@ impl Config {
 
     /// `save_with` with a given store (tests).
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn save_to(
         &self,
         path: &std::path::Path,
@@ -1299,6 +1302,7 @@ pub fn request_web_storage_wipe() -> Result<PathBuf> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod web_wipe_marker_tests {
     use super::*;
 
@@ -1330,6 +1334,7 @@ mod web_wipe_marker_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod account_tests {
     use super::*;
 
@@ -1399,6 +1404,7 @@ mod account_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tenant_id_tests {
     use super::*;
     use base64::Engine;
@@ -1524,6 +1530,7 @@ mod tenant_id_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod sign_out_tests {
     use super::*;
 
@@ -1575,6 +1582,7 @@ mod sign_out_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod storage_tests {
     use super::*;
     use std::cell::RefCell;

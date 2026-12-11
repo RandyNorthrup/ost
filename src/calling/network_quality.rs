@@ -318,6 +318,7 @@ pub fn report_content(participant_id: &str, level: u8) -> serde_json::Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
