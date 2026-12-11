@@ -1919,3 +1919,7 @@ mod tests {
 #[cfg(test)]
 #[path = "webrtc_video_tests.rs"]
 mod sender_tests;
+
+#[cfg(test)]
+#[path = "webrtc_video_depacketizer_tests.rs"]
+mod depacketizer_tests;
