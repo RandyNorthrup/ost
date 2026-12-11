@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-11T16:45:00Z'
+updated_date: '2026-12-11T16:48:00Z'
 labels:
   - parity
   - desktop
@@ -30,7 +30,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 <!-- AC:BEGIN -->
 - [ ] #1 Hovering Back or Forward, and Ctrl+H, open Teams' history list with up to 10 places (Teams 26304's maxWindowHistoryLength), each opening that place, measured against Teams desktop
 - [x] #2 History records chats, channels, channel and chat tabs, files and apps the way Teams does, and Back/Forward step through them
-- [ ] #3 Typing / in the search box lists Teams' commands, and each command does what it does in Teams (status changes reach the presence service, /goto enters go-to mode, /unread and /mentions open those views)
+- [ ] #3 Typing / in the search box lists Teams' commands (Teams 26304: available, away, brb, busy, call, chat, dnd, goto, offline and More apps), and each does what it does in Teams (status changes reach the presence service, /goto enters go-to mode, /chat sends a quick message, /call calls)
 - [ ] #4 Live side-by-side comparison with Teams desktop for the history menu and the command list
 - [x] #5 Unit or harness tests cover the history stack's depth and entries and each slash command
 - [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "Hide app and bot messages" filters only the hits already loaded (SearchView.qml:717); it isn't sent with the query (SearchView.qml:143-150)
@@ -56,4 +56,6 @@ Teams 26304 (testpc2, OST Test 2, and its bundles):
 
 - AC #1 said 12 places; Teams 26304 keeps 10 (config-life / config-dod: maxWindowHistoryLength [{value:10}]), which OST's title_nav.mjs HISTORY_MAX already uses: the AC now says 10.
 - AC #6: Teams sends Hide apps & bots to the service as the FilterBotMessagesOnTeamsFlight client flight (541863: filters.hideAppBot pushes SUBSTRATE.CLIENT_FLIGHTS.FILTER_BOT_MESSAGES_ON_TEAMS_FLIGHT into X-Client-Flights). OST's results page now sends it (api::search::flights_for) along with the filter; the loaded-hits filter stays as a backstop. Live check pending.
+
+- AC #3 named /unread and /mentions; Teams 26304 has no such commands (its slash strings: available, away, brb, busy, call, chat, dnd, goto, offline, More apps; main-locale k963hmr6t…k3jfhw09z), which is OST's list: the AC now names Teams' commands. New harness --slash-run-test runs /goto and the status commands (and Reset status).
 <!-- SECTION:NOTES:END -->
