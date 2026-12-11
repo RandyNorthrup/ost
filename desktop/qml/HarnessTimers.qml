@@ -3078,6 +3078,30 @@ QtObject {
                 else if (mark2 === -2 && t === 2420) Qt.quit()
                 break
             }
+            case "spotlights": {
+                // TASK-0603 #7 live, as the organizer: you and the other
+                // person spotlighted, held 150 s for Teams desktop's capture
+                // of its Stop all spotlights; then OST's own More action,
+                // its confirmation captured and confirmed.
+                const cw = needCallWindow()
+                const lob = JSON.parse(callBackend.callLobbyJson || "[]")
+                const other = cw.people.find(p => !p.you && !p.calling && !p.failed)
+                if (mark > 0 && t === mark + 2 && mark2 < 0) pj.joinNow()
+                else if (mark2 === -1 && st === "connected") { mark2 = -2; log("connected; waiting for someone") }
+                else if (mark2 === -2 && lob.length) { log("admit", lob[0].name); callBackend.admitFromLobby(lob[0].id, lob[0].name, false); mark2 = -3 }
+                else if ((mark2 === -2 || mark2 === -3) && other) { mark2 = t; log("other here", other.name) }
+                else if (mark2 > 0 && t === mark2 + 8) { log("spotlight me"); cw.participantAction("spotlight", cw.selfId, "", "") }
+                else if (mark2 > 0 && t === mark2 + 20) { const o = cw.people.find(p => !p.you); log("spotlight", o ? o.name : "nobody"); if (o) cw.participantAction("spotlight", o.id, o.name || "", "") }
+                else if (mark2 > 0 && t === mark2 + 60) { log("spotlighted", cw.spotlighted.length, "more", JSON.stringify(cw.moreItems.map(i => i.k))); grabCw("spotlights") }
+                else if (mark2 > 0 && t === mark2 + 660) { log("before stop: spotlighted", cw.spotlighted.length); cw.runMoreAction("stopSpotlights") }
+                else if (mark2 > 0 && t === mark2 + 668) { log("confirm", cw.spotlightAskForTest()); grabCw("stopall-confirm") }
+                else if (mark2 > 0 && t === mark2 + 672) cw.spotlightConfirmForTest()
+                else if (mark2 > 0 && t === mark2 + 700) { log("after stop: spotlighted", cw.spotlighted.length); callBackend.hangUp() }
+                else if (mark2 > 0 && t === mark2 + 720) Qt.quit()
+                else if (mark2 < 0 && t === 2400) { log("nobody came"); callBackend.hangUp() }
+                else if (mark2 < 0 && t === 2420) Qt.quit()
+                break
+            }
             case "consent": {
                 const cd = pj.consentDialogForTest()
                 if (mark > 0 && t === mark + 2 && mark2 < 0) { log("checks", JSON.stringify(JSON.parse(callBackend.prejoinInfoJson).checks || null)); pj.joinNow() }
