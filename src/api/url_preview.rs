@@ -401,3 +401,7 @@ mod tests {
 #[cfg(test)]
 #[path = "url_preview_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "url_preview_thumbnail_tests.rs"]
+mod thumbnail_tests;
