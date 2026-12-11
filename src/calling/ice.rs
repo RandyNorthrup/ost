@@ -895,7 +895,7 @@ pub async fn answer_check(
         return false;
     };
     let response = build_binding_response(&txn, from, Some(local_pwd.as_bytes()));
-    if let Err(e) = socket.send_to(&response, from).await {
+    if let Err(e) = super::relay::send_to(socket, &response, from).await {
         tracing::debug!("Failed to send STUN response to {}: {}", from, e);
     }
     true

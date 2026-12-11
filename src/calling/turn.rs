@@ -25,16 +25,16 @@ type HmacSha1 = Hmac<Sha1>;
 
 /// STUN/TURN magic cookie.
 const MAGIC_COOKIE: u32 = 0x2112A442;
-const STUN_HEADER_SIZE: usize = 20;
+pub(super) const STUN_HEADER_SIZE: usize = 20;
 
 /// TURN message types (RFC 5766).
 const ALLOCATE_REQUEST: u16 = 0x0003;
-const ALLOCATE_RESPONSE: u16 = 0x0103;
+pub(super) const ALLOCATE_RESPONSE: u16 = 0x0103;
 const ALLOCATE_ERROR_RESPONSE: u16 = 0x0113;
-const CREATE_PERMISSION_REQUEST: u16 = 0x0008;
-const CREATE_PERMISSION_RESPONSE: u16 = 0x0108;
-const SEND_INDICATION: u16 = 0x0016;
-const DATA_INDICATION: u16 = 0x0017;
+pub(super) const CREATE_PERMISSION_REQUEST: u16 = 0x0008;
+pub(super) const CREATE_PERMISSION_RESPONSE: u16 = 0x0108;
+pub(super) const SEND_INDICATION: u16 = 0x0016;
+pub(super) const DATA_INDICATION: u16 = 0x0017;
 const CHANNEL_BIND_REQUEST: u16 = 0x0009;
 const CHANNEL_BIND_RESPONSE: u16 = 0x0109;
 
@@ -48,9 +48,9 @@ const ATTR_REALM: u16 = 0x0014;
 const ATTR_NONCE: u16 = 0x0015;
 const ATTR_XOR_RELAYED_ADDRESS: u16 = 0x0016;
 const ATTR_REQUESTED_TRANSPORT: u16 = 0x0019;
-const ATTR_XOR_PEER_ADDRESS: u16 = 0x0012;
-const ATTR_DATA: u16 = 0x0013;
-const ATTR_LIFETIME: u16 = 0x000D;
+pub(super) const ATTR_XOR_PEER_ADDRESS: u16 = 0x0012;
+pub(super) const ATTR_DATA: u16 = 0x0013;
+pub(super) const ATTR_LIFETIME: u16 = 0x000D;
 const ATTR_CHANNEL_NUMBER: u16 = 0x000C;
 
 /// FINGERPRINT XOR constant.
@@ -640,7 +640,7 @@ impl TurnClient {
 /// always (it only fails the request), a success only when its
 /// MESSAGE-INTEGRITY was made with `key`. Without a key (the first,
 /// unauthenticated Allocate) nothing can be checked.
-fn response_signed(data: &[u8], msg_type: u16, key: Option<&[u8]>) -> bool {
+pub(super) fn response_signed(data: &[u8], msg_type: u16, key: Option<&[u8]>) -> bool {
     let error = (msg_type & 0x0110) == 0x0110;
     match key {
         Some(key) if !error => ice::verify_message_integrity(data, key),
@@ -699,7 +699,7 @@ pub async fn gather_relay_candidate(
 // TURN message building helpers
 // ---------------------------------------------------------------------------
 
-fn build_stun_header(msg_type: u16, txn_id: &[u8; 12]) -> Vec<u8> {
+pub(super) fn build_stun_header(msg_type: u16, txn_id: &[u8; 12]) -> Vec<u8> {
     let mut buf = Vec::with_capacity(128);
     buf.extend_from_slice(&msg_type.to_be_bytes());
     buf.extend_from_slice(&0u16.to_be_bytes()); // length placeholder
@@ -708,7 +708,7 @@ fn build_stun_header(msg_type: u16, txn_id: &[u8; 12]) -> Vec<u8> {
     buf
 }
 
-fn build_allocate_request(
+pub(super) fn build_allocate_request(
     txn_id: &[u8; 12],
     username: Option<&str>,
     realm: Option<&str>,
@@ -733,7 +733,12 @@ fn build_allocate_request(
     buf
 }
 
-fn append_auth_attrs(buf: &mut Vec<u8>, username: &str, realm: Option<&str>, nonce: Option<&str>) {
+pub(super) fn append_auth_attrs(
+    buf: &mut Vec<u8>,
+    username: &str,
+    realm: Option<&str>,
+    nonce: Option<&str>,
+) {
     append_attr(buf, ATTR_USERNAME, username.as_bytes());
     if let Some(realm) = realm {
         append_attr(buf, ATTR_REALM, realm.as_bytes());
@@ -743,7 +748,7 @@ fn append_auth_attrs(buf: &mut Vec<u8>, username: &str, realm: Option<&str>, non
     }
 }
 
-fn append_attr(buf: &mut Vec<u8>, attr_type: u16, value: &[u8]) {
+pub(super) fn append_attr(buf: &mut Vec<u8>, attr_type: u16, value: &[u8]) {
     buf.extend_from_slice(&attr_type.to_be_bytes());
     buf.extend_from_slice(&(value.len() as u16).to_be_bytes());
     buf.extend_from_slice(value);
@@ -753,7 +758,7 @@ fn append_attr(buf: &mut Vec<u8>, attr_type: u16, value: &[u8]) {
     }
 }
 
-fn add_message_integrity_and_fingerprint(mut buf: Vec<u8>, key: &[u8]) -> Vec<u8> {
+pub(super) fn add_message_integrity_and_fingerprint(mut buf: Vec<u8>, key: &[u8]) -> Vec<u8> {
     // MESSAGE-INTEGRITY
     let mi_offset = buf.len();
     let mi_length = (mi_offset - STUN_HEADER_SIZE + 24) as u16;
@@ -779,12 +784,12 @@ fn add_message_integrity_and_fingerprint(mut buf: Vec<u8>, key: &[u8]) -> Vec<u8
 /// The TURN long-term credential key (RFC 5389 15.4):
 /// MD5(username ":" realm ":" password). The password is used as given
 /// (SASLprep is the identity for the ASCII credentials TURN servers issue).
-fn compute_long_term_key(username: &str, realm: &str, password: &str) -> Vec<u8> {
+pub(super) fn compute_long_term_key(username: &str, realm: &str, password: &str) -> Vec<u8> {
     use md5::{Digest, Md5};
     Md5::digest(format!("{username}:{realm}:{password}").as_bytes()).to_vec()
 }
 
-fn encode_xor_address(addr: SocketAddr, txn_id: &[u8]) -> Vec<u8> {
+pub(super) fn encode_xor_address(addr: SocketAddr, txn_id: &[u8]) -> Vec<u8> {
     let mut val = Vec::new();
     val.push(0); // reserved
     match addr.ip() {
@@ -862,7 +867,7 @@ fn compute_relay_priority(local_preference: u16, component: u8) -> u32 {
 // TURN response parsing
 // ---------------------------------------------------------------------------
 
-enum TurnResponse {
+pub(super) enum TurnResponse {
     AllocateSuccess {
         relay_addr: SocketAddr,
         mapped_addr: Option<SocketAddr>,
@@ -877,7 +882,7 @@ enum TurnResponse {
     },
 }
 
-fn parse_turn_response(data: &[u8], msg_type: u16) -> Result<TurnResponse> {
+pub(super) fn parse_turn_response(data: &[u8], msg_type: u16) -> Result<TurnResponse> {
     let txn_id = &data[8..20];
     let msg_len = u16::from_be_bytes([data[2], data[3]]) as usize;
     let attrs_end = std::cmp::min(STUN_HEADER_SIZE + msg_len, data.len());
@@ -952,7 +957,10 @@ fn parse_turn_response(data: &[u8], msg_type: u16) -> Result<TurnResponse> {
     bail!("Unknown TURN response type: 0x{:04x}", msg_type);
 }
 
-fn parse_data_indication(data: &[u8], txn_id: &[u8]) -> Result<Option<(SocketAddr, Vec<u8>)>> {
+pub(super) fn parse_data_indication(
+    data: &[u8],
+    txn_id: &[u8],
+) -> Result<Option<(SocketAddr, Vec<u8>)>> {
     let msg_len = u16::from_be_bytes([data[2], data[3]]) as usize;
     let attrs_end = std::cmp::min(STUN_HEADER_SIZE + msg_len, data.len());
 
@@ -977,7 +985,7 @@ fn parse_data_indication(data: &[u8], txn_id: &[u8]) -> Result<Option<(SocketAdd
 }
 
 /// Iterate over STUN/TURN attributes in a message.
-fn iter_attrs(data: &[u8], attrs_end: usize, mut f: impl FnMut(u16, &[u8])) {
+pub(super) fn iter_attrs(data: &[u8], attrs_end: usize, mut f: impl FnMut(u16, &[u8])) {
     let mut pos = STUN_HEADER_SIZE;
     while pos + 4 <= attrs_end {
         let attr_type = u16::from_be_bytes([data[pos], data[pos + 1]]);

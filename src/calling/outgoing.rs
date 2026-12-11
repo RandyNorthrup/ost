@@ -5773,6 +5773,7 @@ async fn start_tagged(
     let surl = format!("{}/x{call_tag}/", surl.trim_end_matches('/'));
 
     let mut local = LocalAudio::prepare().await?;
+    local.try_add_relay().await;
     // 1:1 calls offer video too (Teams' calls do); meetings and group
     // calls stay audio-only, since a media processor sends video only to
     // those who subscribe to it.
@@ -6234,6 +6235,9 @@ async fn start_tagged(
             tracing::info!(camera_pt = ?pt, "native send: the processor's answer");
         }
         super::webrtc_video::set_native_camera(pt == Some(super::webrtc_audio::PT_X_H264UC));
+    }
+    if !acceptance.streaming {
+        tracing::debug!("call answer SDP:\n{}", acceptance.sdp);
     }
     let parsed = if acceptance.streaming {
         None

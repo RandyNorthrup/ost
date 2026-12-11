@@ -1254,13 +1254,18 @@ impl LocalAudio {
             component: 1,
             transport: ice::Transport::Udp,
             priority: 2130706431,
-            address: local_ip,
+            address: local_ip.clone(),
             port,
             candidate_type: ice::CandidateType::Host,
             raddr: None,
             rport: None,
         }];
-        if let Some(srflx) = ice::gather_srflx_candidate(&socket, ice::DEFAULT_STUN_SERVER).await {
+        if let Some(mut srflx) =
+            ice::gather_srflx_candidate(&socket, ice::DEFAULT_STUN_SERVER).await
+        {
+            // Its base is our host candidate (the socket is bound to any
+            // address, which says 0.0.0.0).
+            srflx.raddr = Some(local_ip.clone());
             candidates.push(srflx);
         }
         Ok(Self {
@@ -1283,9 +1288,71 @@ impl LocalAudio {
         })
     }
 
+    /// Add a relay candidate from a Teams TURN allocation on our socket
+    /// (and our address as the relay server sees it), as Teams does: behind
+    /// a NAT whose mapping varies by destination, a peer behind its own
+    /// router can only be reached through a relay. Call before the offer
+    /// or answer is made, and before the call's receive loop runs.
+    pub async fn add_relay(&mut self) -> Result<()> {
+        let config = crate::config::Config::load()?;
+        let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+        let http = crate::auth::token_hosts::http_client();
+        let creds = super::relay::credentials(&http, &ic3).await?;
+        let a = super::relay::allocate(&self.socket, &creds).await?;
+        if let Some(m) = a.mapped
+            && !self
+                .candidates
+                .iter()
+                .any(|c| c.address == m.ip().to_string() && c.port == m.port())
+        {
+            // The relay server is Teams': its view of us is what Teams'
+            // media servers see more likely than a public STUN server's.
+            let at = self
+                .candidates
+                .iter()
+                .position(|c| c.candidate_type != ice::CandidateType::Host)
+                .unwrap_or(self.candidates.len());
+            self.candidates.insert(
+                at,
+                ice::IceCandidate {
+                    foundation: "3".into(),
+                    component: 1,
+                    transport: ice::Transport::Udp,
+                    priority: 1677722111,
+                    address: m.ip().to_string(),
+                    port: m.port(),
+                    candidate_type: ice::CandidateType::ServerReflexive,
+                    raddr: self.candidates.first().map(|c| c.address.clone()),
+                    rport: self.candidates.first().map(|c| c.port),
+                },
+            );
+        }
+        self.candidates.push(ice::IceCandidate {
+            foundation: "4".into(),
+            component: 1,
+            transport: ice::Transport::Udp,
+            // Type preference 0 (relay), as Teams' relay candidates rank.
+            priority: (65535 << 8) | 255,
+            address: a.relayed.ip().to_string(),
+            port: a.relayed.port(),
+            candidate_type: ice::CandidateType::Relay,
+            raddr: a.mapped.map(|m| m.ip().to_string()),
+            rport: a.mapped.map(|m| m.port()),
+        });
+        Ok(())
+    }
+
+    /// [`add_relay`](Self::add_relay), logging instead of failing: a call
+    /// without a relay still works wherever direct paths do.
+    pub async fn try_add_relay(&mut self) {
+        if let Err(e) = self.add_relay().await {
+            tracing::warn!("no relay candidate: {:#}", e);
+        }
+    }
+
     /// An audio-only offer (PCMU, DTLS actpass) for placing a call.
     pub fn offer_sdp(&self) -> String {
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let mut s = String::new();
@@ -1303,7 +1370,7 @@ impl LocalAudio {
     /// call: the callee's camera shows when they turn it on, and ours can
     /// go on and off without renegotiating.
     pub fn offer_sdp_with_video(&self) -> String {
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let mut s = String::new();
@@ -1374,7 +1441,7 @@ impl LocalAudio {
     /// ours; [`MidMap::to_wire`] puts the processor's back.
     pub fn answer_sdp_meeting(&self, canonical: &str, offer: &WebRtcOffer) -> String {
         use super::meeting_media as mm;
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let slots: Vec<String> = mm::slot_mids().collect();
@@ -1479,7 +1546,7 @@ impl LocalAudio {
     /// data line the media control plane runs on.
     pub fn offer_sdp_meeting(&self) -> String {
         use super::meeting_media as mm;
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let mids: Vec<String> = std::iter::once(mm::CAMERA_MID.to_string())
@@ -1567,12 +1634,28 @@ impl LocalAudio {
     }
 
     fn public_address(&self) -> String {
+        self.default_candidate()
+            .map(|c| c.address.clone())
+            .unwrap_or_else(|| "0.0.0.0".into())
+    }
+
+    /// The m-lines' port: the default candidate's, so `c=` and `m=` name
+    /// one transport address. (Behind a NAT that maps to another port, our
+    /// socket's own port at the public address is nowhere; the media
+    /// service then fails the call with "Invoke Transport Api failed".)
+    fn public_port(&self) -> u16 {
+        self.default_candidate()
+            .map(|c| c.port)
+            .or_else(|| self.socket.local_addr().ok().map(|a| a.port()))
+            .unwrap_or(9)
+    }
+
+    /// The candidate `c=`/`m=` name: the server-reflexive one, else the first.
+    fn default_candidate(&self) -> Option<&ice::IceCandidate> {
         self.candidates
             .iter()
             .find(|c| c.candidate_type == ice::CandidateType::ServerReflexive)
             .or(self.candidates.first())
-            .map(|c| c.address.clone())
-            .unwrap_or_else(|| "0.0.0.0".into())
     }
 
     /// One of our video m-lines (camera or screen sharing): H.264 with
@@ -1741,7 +1824,7 @@ impl LocalAudio {
         // A call answered this way negotiates H.264 only.
         #[cfg(feature = "video")]
         super::webrtc_video::set_native_camera(false);
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let video = offer.video.as_ref().filter(|_| video);
@@ -2906,7 +2989,7 @@ impl WebRtcAudioSession {
                 sends: false,
                 receives: false,
             });
-            let port = local.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+            let port = local.public_port();
             local.video_section(
                 port,
                 &local.public_address(),
@@ -3251,6 +3334,7 @@ impl WebRtcAudioSession {
                 .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
                 .filter_map(ice::IceCandidate::socket_addr)
                 .collect();
+            super::relay::permit(&socket, targets.iter().map(|t| t.ip()));
             let checks = tokio::spawn(async move {
                 for _ in 0..30 {
                     for t in &targets {
@@ -3265,6 +3349,9 @@ impl WebRtcAudioSession {
                         );
                         pending.sent(txn);
                         let _ = socket.send_to(&req, t).await;
+                        // And through our relay (a peer behind a NAT that
+                        // only lets in what it sent to first).
+                        super::relay::send_via_relay(&socket, &req, *t).await;
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
@@ -3456,7 +3543,7 @@ impl WebRtcAudioSession {
                             .as_mut()
                             .and_then(|c| c.protect_rtcp(&pli).ok());
                         if let Some(p) = sealed {
-                            let _ = socket.send_to(&p, peer).await;
+                            let _ = super::relay::send_to(&socket, &p, peer).await;
                         }
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -3482,7 +3569,7 @@ impl WebRtcAudioSession {
                         .as_mut()
                         .and_then(|c| c.protect_rtcp(&fb).ok());
                     if let Some(p) = sealed {
-                        let _ = socket.send_to(&p, peer).await;
+                        let _ = super::relay::send_to(&socket, &p, peer).await;
                     }
                 }
             }));
@@ -3504,7 +3591,7 @@ impl WebRtcAudioSession {
                         tie_breaker,
                     );
                     pending.sent(txn);
-                    let _ = socket.send_to(&req, peer).await;
+                    let _ = super::relay::send_to(&socket, &req, peer).await;
                 }
             }));
         }
@@ -3754,7 +3841,16 @@ async fn recv_loop(ctx: RecvCtx) {
         let Ok((len, from)) = ctx.socket.recv_from(&mut buf).await else {
             continue;
         };
-        let data = &buf[..len];
+        // What came through our relay is the peer's packet, from the peer.
+        let relayed: Vec<u8>;
+        let (data, from) = match super::relay::inbound(&ctx.socket, &buf[..len], from) {
+            super::relay::Inbound::Plain => (&buf[..len], from),
+            super::relay::Inbound::Relayed(peer, payload) => {
+                relayed = payload;
+                (&relayed[..], peer)
+            }
+            super::relay::Inbound::Consumed => continue,
+        };
         match data.first().copied().unwrap_or(255) {
             0..=3 => {
                 // Checks signed with our password are answered (any of
@@ -4262,7 +4358,7 @@ async fn forward_video(
         }
         let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
         if let Some(sealed) = sealed
-            && socket.send_to(&sealed, peer).await.is_ok()
+            && super::relay::send_to(&socket, &sealed, peer).await.is_ok()
         {
             let payload = plain_len.saturating_sub(12);
             health.sent(payload);
@@ -4291,7 +4387,7 @@ async fn forward_video(
                 .as_mut()
                 .and_then(|c| c.protect_rtcp(&sr).ok());
             if let Some(sealed) = sealed {
-                let _ = socket.send_to(&sealed, peer).await;
+                let _ = super::relay::send_to(&socket, &sealed, peer).await;
             }
         }
     }
@@ -4382,7 +4478,7 @@ async fn send_loop(mut ctx: SendCtx) {
         };
         let target = *ctx.remote.lock().await;
         if let (Some(p), Some(to)) = (protected, target)
-            && ctx.socket.send_to(&p, to).await.is_ok()
+            && super::relay::send_to(&ctx.socket, &p, to).await.is_ok()
         {
             let mut st = ctx.stats.lock().await;
             st.packets_sent += 1;
@@ -4415,7 +4511,7 @@ async fn send_loop(mut ctx: SendCtx) {
                 .as_mut()
                 .and_then(|c| c.protect_rtcp(&sr).ok());
             if let Some(p) = protected {
-                let _ = ctx.socket.send_to(&p, to).await;
+                let _ = super::relay::send_to(&ctx.socket, &p, to).await;
             }
         }
         if seq % 250 == 0
@@ -4478,7 +4574,7 @@ impl std::io::Write for DtlsIo {
         // Non-blocking send on the shared tokio socket; a full buffer drops
         // the datagram and DTLS retransmits.
         self.writes = self.writes.saturating_add(1);
-        match self.socket.try_send_to(buf, self.peer) {
+        match super::relay::try_send_to(&self.socket, buf, self.peer) {
             Ok(n) => Ok(n),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(buf.len()),
             Err(e) => Err(e),
@@ -5523,6 +5619,61 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
         }
         let sdp = "m=audio 9 UDP/TLS/RTP/SAVPF 111 0 126\r\na=rtpmap:111 opus/48000/2\r\na=rtpmap:110 telephone-event/48000\r\na=rtpmap:126 telephone-event/8000\r\n";
         assert_eq!(dtmf_payload_type(sdp), Some(126));
+    }
+
+    /// Behind a NAT that maps our socket to another port, `c=` and `m=`
+    /// name the server-reflexive candidate's address and port (Teams'
+    /// media service failed calls with 301006 when the port was ours), and
+    /// that candidate's base is the host address, not 0.0.0.0.
+    #[test]
+    fn offer_names_the_reflexive_port_behind_a_port_mapping_nat() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let local = rt.block_on(async {
+            let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let candidate =
+                |address: &str, port, candidate_type, raddr: Option<&str>| ice::IceCandidate {
+                    foundation: "1".into(),
+                    component: 1,
+                    transport: ice::Transport::Udp,
+                    priority: 2130706431,
+                    address: address.into(),
+                    port,
+                    candidate_type,
+                    raddr: raddr.map(str::to_string),
+                    rport: raddr.map(|_| 5000),
+                };
+            LocalAudio {
+                socket: Arc::new(socket),
+                ufrag: "abcd".into(),
+                pwd: "p".repeat(24),
+                ssrc: 42,
+                video_ssrc: 43,
+                share_ssrc: 44,
+                receive_video: false,
+                camera_on: false,
+                dtmf_pt: Some(PT_DTMF_DEFAULT),
+                meeting: false,
+                twcc_id: super::super::twcc::EXTENSION_ID,
+                answered_pts: None,
+                start_muted: false,
+                start_held: false,
+                candidates: vec![
+                    candidate("192.0.2.1", 5000, ice::CandidateType::Host, None),
+                    candidate(
+                        "203.0.113.7",
+                        43181,
+                        ice::CandidateType::ServerReflexive,
+                        Some("192.0.2.1"),
+                    ),
+                ],
+                identity: DtlsIdentity::generate().unwrap(),
+            }
+        });
+        for offer in [local.offer_sdp(), local.offer_sdp_with_video()] {
+            assert!(offer.contains("c=IN IP4 203.0.113.7\r\n"), "{offer}");
+            assert!(offer.contains("m=audio 43181 "), "{offer}");
+            assert!(!offer.contains("m=audio 5000 "), "{offer}");
+        }
     }
 
     #[test]

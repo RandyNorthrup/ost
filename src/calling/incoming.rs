@@ -483,6 +483,7 @@ async fn send_reanswer(
             .then(|| webrtc_audio::MidMap::for_meeting_offer(&offer))
             .flatten();
         let mut local = webrtc_audio::LocalAudio::prepare().await?;
+        local.try_add_relay().await;
         match map {
             Some(map) => {
                 let canonical = map.to_ours(&offer);
@@ -2596,6 +2597,7 @@ async fn answer_webrtc(
     microphone_on: bool,
 ) -> Result<ActiveCall> {
     let mut local = webrtc_audio::LocalAudio::prepare().await?;
+    local.try_add_relay().await;
     // Accept the caller's video whenever it's offered (Teams shows it even
     // to someone who answers with audio, and lets them turn their camera
     // on later); `with_video` only decides whether our camera starts on.
@@ -2707,6 +2709,7 @@ async fn answer_meeting_offer(
     let mut parsed =
         webrtc_audio::WebRtcOffer::parse(&canonical).context("Meeting offer without DTLS-SRTP")?;
     let mut local = webrtc_audio::LocalAudio::prepare().await?;
+    local.try_add_relay().await;
     local.meeting = true;
     local.receive_video = true;
     local.camera_on = cfg!(feature = "video") && with_video;
