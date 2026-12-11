@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T07:23:00Z'
-updated_date: '2026-12-10T14:44:00Z'
+updated_date: '2026-12-11T22:22:00Z'
 labels:
   - calling
 dependencies: []
@@ -44,4 +44,6 @@ Give answered calls a callback tag as placed calls have: forked answers build th
 - AC #5: still-untagged events behave as before: an unanswered ringing call's end (ends_unanswered_call, unanswered_while_busy_tests), a group invitation's end (untagged, on the endpoint's own callbacks, unchanged), and a watched meeting takes only untagged events or its own tag (live_roster_tests: an untagged watch refuses a tagged event, now including an answered call's).
 
 - AC #4 live (testpc2, 2026-12-10 14:42 UTC, #382 at 8a5305613 + the held-call helper fix; OST ost-test3, Teams on the web ost-test1 and ost-test2; account locks held): test1 answered; test2 accepted as a waiting call (test1 held); Resume of test1 swapped them (test2 held); test2 hung up while held: only that held call went ("the held call ended"), test1 carried on; test2 called again and was accepted (test1 held); test2 hung up while shown: test1 came back on hold ("back to the held call"), and Resume (Hold) resumed it. Each call's events carried its own callTag (six tags in the log, one per answered or probed call).
+
+Built so far: #382 (which carries the #347, #353, #373 and #380 stack) ships ACs #2 to #5. A forked answered call gets its own callback tag: incoming.rs answered_call_tag (FNV-1a of the call id, 12 hex digits) and tagged_surl, ActiveCall::call_tag, IncomingCall::callback_tag. Its events come back with that callTag. Call waiting tells held answered calls by it (Held::tag/owner, call_waiting_logic owns). A call that is left, merged, superseded (transfer, consult merge: CallSlot::supersede_answered and is_left_call_event) or is the second call of call waiting leaves its tag in left_tags. Unit tests cover this (incoming tag tests, superseded_call_tests, the logic tests' tagged-owner case, live_roster_tests). Live: AC #2 (two calls with ost-test1, a tagged held end and a Merge Calls that succeeded) and AC #4 (accept, Resume swap, held end, restore, resume). Still open: AC #1 for non-forked (v1) answers. They accept without our callbacks, so they stay untagged, as agreed. A test proves their events still go by call id and the other side (incoming_net_tests a_legacy_call_is_answered_accepted_and_hung_up_in_order; a_held_answered_calls_untagged_events_are_told_by_its_other_side). Tagging them needs the v1 answer to send a callback set of ours. No live v1 invitation has been seen yet (all calls came forked).
 <!-- SECTION:NOTES:END -->
