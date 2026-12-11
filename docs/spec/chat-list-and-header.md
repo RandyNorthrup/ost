@@ -582,7 +582,12 @@ updateConversationFolder sends it.
 
 Quick view rows (··· "More quick view options", 128 wide): Followed
 threads (and Mentions): Show (Always, When unread); Reminders: Show
-(Always, When due); Discover, Drafts: Hide. Saved as the slice's
+(Always, When due); Drafts: Hide; Discover: **Open in new window**, a
+divider, Hide (170 wide; Teams desktop 26304 on testpc2, 2026-12-11; no
+Start reordering on any quick view there). Discover's Open in new window
+shows the feed in a window of its own, 1184 x 610 inside: the child
+window's title row ("Microsoft Teams") over the feed, no Discover header,
+the cards centred at most 910 wide (137 in) from the row down. Saved as the slice's
 `selectedGesture` (AlwaysShowWhenNonEmpty, ShowIfUnread, Hide) with
 `{action: "UpdateItem", folderId, itemId, selectedGesture, firstSeenAt?,
 firstNavAt?}`. The New badge (Pin, shared worker): not on
@@ -1914,7 +1919,8 @@ Read from Teams 26304's discover-surface bundles and worker
     no toast.
 - Quick view menu: **Open in new window** (`canOpenInPopOut`), **Start
   reordering**, divider, **Show ▸ Always / When unread** (slice
-  gestures), divider, **Hide**.
+  gestures), divider, **Hide** (definition order; what 26304 shows per
+  quick view is in §3.1).
 
 ### 5.8 ··· menus: placement, keyboard and focus (TASK-0404)
 

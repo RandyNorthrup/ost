@@ -303,10 +303,15 @@ Rectangle {
     function newUpdatesForTest() { return { has: hasNewUpdates, shown: newUpdates.shown, x: newUpdates.x, y: newUpdates.y, w: newUpdates.width, h: newUpdates.height, top: topPostId } }
     function hoverNewUpdatesForTest() { return newUpdates }
 
+    /// In a window of its own (Discover ▸ Open in new window; Teams
+    /// desktop 26304 on testpc2, 2026-12-11): no header, the cards from
+    /// the window's title row down.
+    property bool inWindow: false
     // ---- Header ----
     Item {
         id: header
-        width: parent.width; height: 61
+        visible: !root.inWindow
+        width: parent.width; height: root.inWindow ? 0 : 61
         Text {
             x: 32; y: 16
             text: qsTr("Discover")
@@ -342,7 +347,7 @@ Rectangle {
         readonly property real cardW: Math.max(320, Math.min(910, width - 28 - 148))
         Column {
             id: feedCol
-            x: (flick.width - flick.cardW) / 2; y: 12
+            x: (flick.width - flick.cardW) / 2; y: root.inWindow ? 0 : 12
             width: flick.cardW
             spacing: 24
             // (A ListModel the pages are appended to: the cards already
