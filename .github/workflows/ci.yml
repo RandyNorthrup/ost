@@ -308,6 +308,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build ost-desktop and teams-cli
         run: cargo build --locked -p ost-desktop -p teams-cli --features "$TEST_FEATURES"
+      # The com.ost.desktop type description qmllint reads in Lint is made
+      # from the Rust bridges (tools/lint/backend_qmltypes.py, TASK-0664):
+      # it must name the same members as the one this build registered.
+      - name: qmllint's type description matches the build's
+        run: python3 tools/lint/backend_qmltypes.py --check target/cxxqt/qml_modules/com/ost/desktop/plugin.qmltypes
       # A startup several times slower than before fails here (generous
       # limits, not noise; docs/perf/benchmarks.md).
       - name: Startup performance guard
