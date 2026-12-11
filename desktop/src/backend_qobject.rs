@@ -36,6 +36,10 @@ impl qobject::Backend {
                 }
             });
         }));
+        // The desktop's Do not disturb, when notifications are to follow it.
+        if desktop_dnd_wanted() {
+            runtime().spawn(crate::desktop_dnd::watch());
+        }
         // Teams' headset call controls (HID telephony): its buttons come
         // back here.
         teams_cli::calling::hid_telephony::start(|action| {
@@ -1481,6 +1485,9 @@ impl qobject::Backend {
                             c.as_mut().folders_load();
                             c.as_mut().load_activity();
                         });
+                        // Teams' jump list "Up next": today's meetings in
+                        // the launcher's actions.
+                        runtime().spawn(crate::launcher_badge::keep_up_next());
                         // Teams' live settings (ECS), as Teams loads them
                         // at start.
                         runtime().spawn(async {
@@ -4663,6 +4670,11 @@ impl qobject::Backend {
     pub fn prepare_banner_window(&self) -> bool {
         // SAFETY: on the Qt thread; the title is a C string.
         unsafe { ost_banner_prepare(BANNER_WINDOW_TITLE.as_ptr()) }
+    }
+
+    pub fn banner_window_keys(&self, on: bool) {
+        // SAFETY: on the Qt thread; the title is a C string.
+        unsafe { ost_banner_keys(BANNER_WINDOW_TITLE.as_ptr(), on) }
     }
 
     pub fn prepare_annotation_overlay(&self, title: &QString) -> bool {

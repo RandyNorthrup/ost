@@ -200,7 +200,10 @@ Rectangle {
     }
 
     // Synced settings (user properties parsed; the middle tier's).
-    readonly property var synced: settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : ({ props: {}, mt: {} })
+    // (settingsBackend through one property: qmllint sees `root.sb.x` as
+    // qualified.)
+    readonly property var sb: settingsBackend
+    readonly property var synced: root.sb.settingsJson ? JSON.parse(root.sb.settingsJson) : ({ props: {}, mt: {} })
     readonly property var props: synced.props || {}
     readonly property var mt: synced.mt || {}
     function prop(name, path, dflt) {
@@ -1610,6 +1613,24 @@ Rectangle {
                     onToggled: v => { settingsBackend.setSetting("allowUrgentWhenMuted", v ? "true" : "false"); checked = v }
                 }
             }
+            // Teams' "When Windows Do not disturb is on, don't show Teams
+            // notifications" (off by default; measured on testpc2
+            // 2026-12-09): the desktop's Do not disturb holds OST's banners
+            // but urgent ones and priority contacts'; the link opens the
+            // desktop's notification settings (KDE or GNOME).
+            SettingsParts.Card {
+                visible: root.page === "notifications" && !root.subPage && !root.personal
+                icon: "alert-snooze-20"; title: qsTr("When Do not disturb is on, don't show OST notifications")
+                trailing: Component { SettingsParts.Toggle { on: root.local("osDndBlock", "false") === "true"; accessibleName: qsTr("When Do not disturb is on, don't show OST notifications"); onToggled: v => { settingsBackend.setSetting("osDndBlock", v ? "true" : "false"); on = v } } }
+                SettingsParts.Link {
+                    visible: root.sb.hasOsSettings("notifications")
+                    text: qsTr("Open Do not disturb settings"); font.pixelSize: 14
+                    height: 20; verticalAlignment: Text.AlignVCenter
+                    onClicked: root.sb.openOsSettings("notifications")
+                    Accessible.role: Accessible.Link
+                    Accessible.name: text
+                }
+            }
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage
                 icon: "speaker-2-20"; title: qsTr("Sound")
@@ -2053,14 +2074,23 @@ Rectangle {
                     privateMeetingCreated: ["privateMeetingCreated", "privateMeetingUpdated", "privateMeetingCanceled", "channelMeetingCreated", "channelMeetingUpdated", "channelMeetingCanceled", "delegateMeetingCreated", "delegateMeetingUpdated", "delegateMeetingCanceled", "privateMeetingForwarded", "channelMeetingForwarded", "channelMeetingForwardedWithoutOrganizer"],
                     privateMeetingForwardedNotification: ["privateMeetingForwardedNotification", "privateMeetingForwardedNotificationWithAttendee", "privateMeetingForwardedNotificationWithTwoAttendee", "privateMeetingForwardedNotificationWithAttendeeAndTotal"]
                 })
+                // (Activity's ··· Turn off Calendar is appNotificationEnabled
+                // false: Off here, and a choice here turns the app back on.)
                 function lvl(key) {
+                    if (root.prop("userGraphSettings", [app, "appNotificationEnabled"], true) === false) return 2
                     const a = root.prop("userGraphSettings", [app, "activityGenerationSettings", key], true), t = root.prop("userGraphSettings", [app, "toastSettings", key], false)
                     return t === true ? 0 : a === false ? 2 : 1
                 }
                 function setLvl(key, i) {
                     const act = {}, toast = {}
                     for (const k of groups[key]) { act[k] = i !== 2; toast[k] = i === 0 }
-                    settingsBackend.changeSetting("prop", "userGraphSettings", JSON.stringify({ [app]: { activityGenerationSettings: act, toastSettings: toast } }))
+                    const wasOff = root.prop("userGraphSettings", [app, "appNotificationEnabled"], true) === false
+                    // (Turning the app back on from one row keeps the other
+                    // row Off, as it showed.)
+                    if (wasOff && i !== 2)
+                        for (const other of Object.keys(groups)) if (other !== key) for (const k of groups[other]) { act[k] = false; toast[k] = false }
+                    const on = !wasOff || i !== 2
+                    root.sb.changeSetting("prop", "userGraphSettings", JSON.stringify({ [app]: { activityGenerationSettings: act, toastSettings: toast, appNotificationEnabled: on } }))
                 }
                 Repeater {
                     model: [{ key: "privateMeetingCreated", label: qsTr("New invites, updates and cancellations sent to me") }, { key: "privateMeetingForwardedNotification", label: qsTr("When people forward meetings I’ve organized") }]

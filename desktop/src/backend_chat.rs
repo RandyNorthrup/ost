@@ -52,6 +52,8 @@ pub mod qobject {
         #[qproperty(QString, activity_json)]
         /// Unread Activity items, for the rail badge.
         #[qproperty(i32, activity_unread)]
+        /// Older Activity is there to load (within Teams' 30 days).
+        #[qproperty(bool, activity_more)]
         #[qproperty(QString, chats_json)]
         #[qproperty(QString, messages_json)]
         /// Where you had read the open chat or channel to when it opened
@@ -313,9 +315,23 @@ pub mod qobject {
         /// An Activity item was opened: it stops being bold.
         #[qinvokable]
         fn mark_activity_item_read(self: Pin<&mut ChatBackend>, id: &QString);
+        /// The feed scrolled to its end: its next older page (Teams pages
+        /// back through 30 days).
+        #[qinvokable]
+        fn load_older_activity(self: Pin<&mut ChatBackend>);
+        /// An Activity item's ··· Mark as unread / Mark as read.
+        #[qinvokable]
+        fn set_activity_item_unread(self: Pin<&mut ChatBackend>, id: &QString, unread: bool);
+        /// An Activity item's ··· Remove: gone from the feed.
+        #[qinvokable]
+        fn remove_activity_item(self: Pin<&mut ChatBackend>, id: &QString);
         /// A Reminder due notification was clicked: open Chat ▸ Reminders.
         #[qsignal]
         fn reminders_requested(self: Pin<&mut ChatBackend>);
+        /// An Activity notification was clicked (no banner window): open
+        /// that item in Activity.
+        #[qsignal]
+        fn activity_item_requested(self: Pin<&mut ChatBackend>, id: QString);
         /// Open a chat and load its messages.
         #[qinvokable]
         fn select_chat(self: Pin<&mut ChatBackend>, chat_id: &QString, chat_name: &QString);
@@ -1266,6 +1282,17 @@ pub struct ChatRust {
     reminders_saving: HashMap<String, bool>,
     activity_json: QString,
     activity_unread: i32,
+    activity_more: bool,
+    /// The older feed page's token (the chat service's syncState), and
+    /// whether it is being read.
+    pub(super) activity_older: Option<String>,
+    pub(super) activity_paging: bool,
+    /// An older page was read (a reload keeps what it brought).
+    pub(super) activity_paged: bool,
+    /// Activity items already seen (no banner for them again), once the
+    /// first read set them.
+    activity_bannered: HashSet<String>,
+    activity_read_once: bool,
     reminders_set_at: HashMap<String, i64>,
     chats_json: QString,
     messages_json: QString,
@@ -2414,7 +2441,8 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                let items = api::activity::feed(&client, ACTIVITY_LIMIT).await?;
+                let (items, older) =
+                    api::activity::feed_page(&client, ACTIVITY_LIMIT, None).await?;
                 // The badge counts what arrived since Activity was last
                 // opened (the feed's read position), as in Teams; each
                 // item's own bold state is separate.
@@ -2427,26 +2455,177 @@ impl qobject::ChatBackend {
                         .unwrap_or(0),
                     None => 0,
                 };
-                anyhow::Ok((items, seen))
+                anyhow::Ok((items, seen, older))
             }
             .await;
             match result {
-                Ok((items, seen)) => {
+                Ok((items, seen, older)) => {
                     let unread = items
                         .iter()
                         .filter(|i| i.id.parse::<u64>().is_ok_and(|id| id > seen))
                         .count() as i32;
-                    let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
                     let _ = qt.queue(move |mut this| {
+                        // Older pages already read stay under the newest
+                        // (Teams' feed only grows at the top), with their
+                        // token.
+                        let paged = this.rust().activity_paged;
+                        let mut list: Vec<serde_json::Value> = items
+                            .iter()
+                            .filter_map(|i| serde_json::to_value(i).ok())
+                            .collect();
+                        let mut older = older;
+                        if paged {
+                            let oldest = items.last().map(|i| i.time.clone()).unwrap_or_default();
+                            let have: HashSet<String> =
+                                items.iter().map(|i| i.id.clone()).collect();
+                            let before: Vec<serde_json::Value> =
+                                serde_json::from_str(&this.rust().activity_json.to_string())
+                                    .unwrap_or_default();
+                            list.extend(before.into_iter().filter(|i| {
+                                i["id"].as_str().is_some_and(|id| !have.contains(id))
+                                    && i["time"].as_str().unwrap_or_default() < oldest.as_str()
+                            }));
+                            older = this.rust().activity_older.clone();
+                        }
+                        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
                         // Count first, so anything reacting to the feed sees it.
                         this.as_mut().set_activity_unread(unread);
                         this.as_mut()
                             .set_activity_json(QString::from(json.as_str()));
+                        this.as_mut().set_activity_more(older.is_some());
+                        this.as_mut().rust_mut().activity_older = older;
+                        this.as_mut().banner_new_activity(&items);
                     });
                 }
                 Err(e) => tracing::warn!("activity failed: {}", short_error(&e)),
             }
         });
+    }
+
+    /// Teams' banner for each new Activity item whose type's setting is
+    /// "Show in Activity and banner" (api::activity::banner_wanted): the
+    /// headline over where it happened and the preview; clicking opens the
+    /// item in Activity. The first read only notes what's there.
+    pub(super) fn banner_new_activity(
+        mut self: Pin<&mut Self>,
+        items: &[api::activity::ActivityItem],
+    ) {
+        let first = !self.rust().activity_read_once;
+        let fresh: Vec<&api::activity::ActivityItem> = items
+            .iter()
+            .filter(|i| !self.rust().activity_bannered.contains(&i.id))
+            .collect();
+        {
+            let mut r = self.as_mut().rust_mut();
+            r.activity_read_once = true;
+            r.activity_bannered
+                .extend(items.iter().map(|i| i.id.clone()));
+        }
+        if first || fresh.is_empty() {
+            return;
+        }
+        let all: serde_json::Value =
+            serde_json::from_str(&settings::settings_json()).unwrap_or_default();
+        let toast = &all["props"]["userPersonalSettings"]["toastSettings"];
+        let apps = &all["props"]["userGraphSettings"];
+        let now = teams_cli::clock::now_ms();
+        let prefs = notify_prefs(&settings::settings_json(), &load_settings());
+        let in_call = ["connected", "connecting", "calling"]
+            .contains(&calling::call_state().to_string().as_str());
+        if prefs.mute_all
+            || (in_call && (calling::call_notifications_muted() || !prefs.during_calls))
+        {
+            return;
+        }
+        let availability = my_mri()
+            .as_deref()
+            .and_then(|me| self.rust().presence.get(me).cloned())
+            .unwrap_or_default();
+        let presenting = teams_cli::api::presence::changes().borrow().call
+            == teams_cli::api::presence::CallState::Presenting;
+        let decision = toast_decision(&availability, presenting, false);
+        if decision == Toast::Drop || desktop_dnd_holds(false) {
+            return;
+        }
+        let busy = matches!(
+            teams_cli::api::presence::Kind::of(&availability),
+            teams_cli::api::presence::Kind::Busy | teams_cli::api::presence::Kind::Dnd
+        ) || in_call;
+        let silent = !prefs.sound || (busy && !prefs.sound_when_busy);
+        // Oldest first, so the newest ends on top.
+        let open_chat = core_window_active()
+            .then(|| self.rust().current_chat_id.to_string())
+            .filter(|c| !c.is_empty());
+        for it in fresh.into_iter().rev() {
+            if !api::activity::banner_wanted(it, toast, apps, now) {
+                continue;
+            }
+            // (Not for the conversation you're looking at, as chat banners.)
+            if open_chat.as_deref() == Some(it.thread_id.as_str()) {
+                continue;
+            }
+            tracing::info!(kind = %it.activity_type, sub = %it.activity_subtype, "activity banner");
+            let place = if it.channel.is_empty() {
+                it.context.clone()
+            } else {
+                format!("{} > {}", it.context, it.channel)
+            };
+            let preview = if prefs.previews {
+                it.preview.chars().take(NOTIFICATION_BODY_CHARS).collect()
+            } else {
+                tr("Message preview hidden")
+            };
+            let (title, subtitle, text) = if decision == Toast::Redacted {
+                (
+                    tr("You have a new notification"),
+                    String::new(),
+                    String::new(),
+                )
+            } else {
+                (it.title.clone(), place, preview)
+            };
+            if banners_available() {
+                let banner = serde_json::json!({
+                    "id": format!("activity:{}", it.id),
+                    "kind": "standard",
+                    "title": title, "subtitle": subtitle, "text": text,
+                    "view": format!("activity:{}", it.id),
+                    "senderMri": it.actor_mri, "senderName": it.actor_name,
+                    "seconds": prefs.seconds,
+                    "silent": silent,
+                    "sound": prefs.sound_file,
+                });
+                with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
+            } else {
+                // No banner window: the desktop's notification, whose
+                // click opens the item in Activity.
+                // (Its place first and the sound and time as Settings
+                // say, as a chat message's.)
+                let qt = self.qt_thread();
+                let id = it.id.clone();
+                let body = if subtitle.is_empty() {
+                    text
+                } else {
+                    format!("{subtitle}\n{text}")
+                };
+                let mut toast =
+                    crate::notify_bus::Toast::new(title, body).action("default", &tr("Open"));
+                toast.suppress_sound = Some(silent);
+                toast.timeout_ms = i32::try_from(prefs.seconds * 1000).unwrap_or(-1);
+                crate::notify_bus::spawn_show(
+                    toast,
+                    Some(Box::new(move |action| {
+                        if action == "default" {
+                            let _ = qt.queue(move |mut this| {
+                                with_core(|b| b.activate_requested());
+                                this.as_mut()
+                                    .activity_item_requested(QString::from(id.as_str()));
+                            });
+                        }
+                    })),
+                );
+            }
+        }
     }
 
     /// Read the reminders now and again shortly: the service writes the
@@ -2502,7 +2681,8 @@ impl qobject::ChatBackend {
             .collect();
         if !first && !fresh.is_empty() {
             let prefs = notify_prefs(&settings::settings_json(), &load_settings());
-            if prefs.reminder_banners && !prefs.mute_all {
+            // (The desktop's Do not disturb holds them too, when you asked.)
+            if prefs.reminder_banners && !prefs.mute_all && !desktop_dnd_holds(false) {
                 let one = fresh[0];
                 let (title, text) = if fresh.len() > 1 {
                     (
@@ -2861,6 +3041,111 @@ impl qobject::ChatBackend {
                 }
                 Ok(false) => {}
                 Err(e) => tracing::warn!("activity item read failed: {}", short_error(&e)),
+            }
+        });
+    }
+
+    pub fn load_older_activity(mut self: Pin<&mut Self>) {
+        let Some(token) = self.rust().activity_older.clone() else {
+            return;
+        };
+        if self.rust().activity_paging {
+            return;
+        }
+        self.as_mut().rust_mut().activity_paging = true;
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::activity::feed_page(&client, ACTIVITY_LIMIT, Some(&token)).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().rust_mut().activity_paging = false;
+                match result {
+                    Ok((page, older)) => {
+                        this.as_mut().rust_mut().activity_paged = true;
+                        let mut items: Vec<serde_json::Value> =
+                            serde_json::from_str(&this.rust().activity_json.to_string())
+                                .unwrap_or_default();
+                        let have: HashSet<String> = items
+                            .iter()
+                            .filter_map(|i| i["id"].as_str().map(str::to_string))
+                            .collect();
+                        items.extend(
+                            page.iter()
+                                .filter(|i| !have.contains(&i.id))
+                                .filter_map(|i| serde_json::to_value(i).ok()),
+                        );
+                        let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                        this.as_mut()
+                            .set_activity_json(QString::from(text.as_str()));
+                        this.as_mut().set_activity_more(older.is_some());
+                        this.as_mut().rust_mut().activity_older = older;
+                    }
+                    Err(e) => tracing::warn!("older activity failed: {}", short_error(&e)),
+                }
+            });
+        });
+    }
+
+    pub fn set_activity_item_unread(mut self: Pin<&mut Self>, id: &QString, unread: bool) {
+        let id = id.to_string();
+        if !unread {
+            self.mark_activity_item_read(&QString::from(id.as_str()));
+            return;
+        }
+        let json = self.rust().activity_json.to_string();
+        let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
+            return;
+        };
+        let Some(item) = items
+            .iter_mut()
+            .find(|i| i["id"].as_str() == Some(id.as_str()))
+        else {
+            return;
+        };
+        item["unread"] = json!(true);
+        let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+        self.as_mut()
+            .set_activity_json(QString::from(text.as_str()));
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::activity::set_item_read(&client, &id, false).await
+            }
+            .await;
+            if let Err(e) = result {
+                tracing::warn!("activity item unread failed: {}", short_error(&e));
+            }
+        });
+    }
+
+    pub fn remove_activity_item(mut self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let json = self.rust().activity_json.to_string();
+        let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
+            return;
+        };
+        let before = items.len();
+        items.retain(|i| i["id"].as_str() != Some(id.as_str()));
+        if items.len() == before {
+            return;
+        }
+        let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+        self.as_mut()
+            .set_activity_json(QString::from(text.as_str()));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::activity::remove_item(&client, &id).await
+            }
+            .await;
+            if let Err(e) = result {
+                tracing::warn!("activity item remove failed: {}", short_error(&e));
+                // (Shown again as it is.)
+                let _ = qt.queue(|this| this.load_activity());
             }
         });
     }
@@ -3753,7 +4038,7 @@ impl qobject::ChatBackend {
         let presenting = teams_cli::api::presence::changes().borrow().call
             == teams_cli::api::presence::CallState::Presenting;
         let decision = toast_decision(&availability, presenting, m.urgent || priority);
-        if decision == Toast::Drop {
+        if decision == Toast::Drop || desktop_dnd_holds(m.urgent || priority) {
             return;
         }
         let chat_name = if channel {
@@ -4049,14 +4334,15 @@ impl qobject::ChatBackend {
         let in_it = !calling::call_state().is_empty()
             && calling::call_thread_id().to_string() == start.thread_id;
         // Settings ▸ Notifications ▸ Meet now start notifications (off by
-        // default, as in Teams), unless everything is muted. A scheduled
-        // meeting: Meeting start notifications (on by default).
+        // default, as in Teams); a scheduled meeting: Meeting start
+        // notifications (on by default). Mute all spares them (Teams' "Mute
+        // all notifications except calls and meetings").
         let prefs = notify_prefs(&settings::settings_json(), &load_settings());
-        let banners_on = (if start.scheduled {
+        let banners_on = if start.scheduled {
             prefs.meeting_start
         } else {
             prefs.meet_now
-        }) && !prefs.mute_all;
+        };
         if start.scheduled {
             // Teams' live-meeting checks: the meeting is in your calendar
             // (by its thread), from 15 minutes before its start to 5 after
@@ -4128,8 +4414,11 @@ impl qobject::ChatBackend {
             .unwrap_or_default();
         let presenting = teams_cli::api::presence::changes().borrow().call
             == teams_cli::api::presence::CallState::Presenting;
+        // Your presence and the desktop's Do not disturb decide, as for
+        // any toast that isn't urgent: Teams shows no meeting-started toast
+        // under Do not disturb, only its in-app "Meeting Started" bar.
         let decision = toast_decision(&availability, presenting, false);
-        if decision == Toast::Drop {
+        if decision == Toast::Drop || desktop_dnd_holds(false) {
             return;
         }
         let chat_name = self

@@ -290,6 +290,8 @@ extern "C" void ost_quit_application() noexcept
 
 #include <QtCore/QMargins>
 #include <QtGui/QScreen>
+#include <QtGui/qguiapplication_platform.h>
+#include <cstdint>
 #include <dlfcn.h>
 
 // Teams' notification banners (its "custom notifications" window, measured
@@ -322,13 +324,86 @@ bool gnome_family()
     return d.contains("gnome") || d.contains("unity") || d.contains("pantheon");
 }
 
+// Whether the Wayland compositor offers wlr-layer-shell (zwlr_layer_shell_v1):
+// its registry read once on a queue of our own, through libwayland-client's
+// exported calls (already loaded by Qt's Wayland plugin). A compositor
+// without it (Weston, WSLg's) would make every "layer" window an ordinary
+// one that it focuses when mapped: a banner that steals the keyboard.
+struct WlRegistryListener
+{
+    void (*global)(void *, void *, uint32_t, const char *, uint32_t);
+    void (*global_remove)(void *, void *, uint32_t);
+};
+bool compositor_has_layer_shell()
+{
+    static const bool has = [] {
+#if QT_CONFIG(wayland)
+        auto *wa = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
+        void *display = wa ? static_cast<void *>(wa->display()) : nullptr;
+        if (!display)
+            return false;
+        void *lib = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD);
+        if (!lib)
+            lib = dlopen("libwayland-client.so.0", RTLD_NOW);
+        if (!lib)
+            return false;
+        auto create_queue = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_display_create_queue"));
+        auto create_wrapper = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_proxy_create_wrapper"));
+        auto set_queue = reinterpret_cast<void (*)(void *, void *)>(dlsym(lib, "wl_proxy_set_queue"));
+        auto marshal_constructor = reinterpret_cast<void *(*)(void *, uint32_t, const void *, ...)>(
+                dlsym(lib, "wl_proxy_marshal_constructor"));
+        auto add_listener
+                = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
+        auto roundtrip_queue = reinterpret_cast<int (*)(void *, void *)>(dlsym(lib, "wl_display_roundtrip_queue"));
+        auto proxy_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_destroy"));
+        auto wrapper_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_wrapper_destroy"));
+        auto queue_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_event_queue_destroy"));
+        const void *registry_interface = dlsym(lib, "wl_registry_interface");
+        if (!create_queue || !create_wrapper || !set_queue || !marshal_constructor || !add_listener || !roundtrip_queue
+            || !proxy_destroy || !wrapper_destroy || !queue_destroy || !registry_interface)
+            return false;
+        void *queue = create_queue(display);
+        void *wrapper = create_wrapper(display);
+        if (!queue || !wrapper)
+            return false;
+        set_queue(wrapper, queue);
+        // wl_display.get_registry is request 1; its new_id argument is null.
+        void *registry = marshal_constructor(wrapper, 1, registry_interface, nullptr);
+        bool found = false;
+        static const WlRegistryListener listener {
+                [](void *data, void *, uint32_t, const char *interface, uint32_t) {
+                    if (interface && std::strcmp(interface, "zwlr_layer_shell_v1") == 0)
+                        *static_cast<bool *>(data) = true;
+                },
+                [](void *, void *, uint32_t) {
+                    // (A global went away: nothing to look for.)
+                },
+        };
+        if (registry) {
+            add_listener(registry, reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&listener)),
+                         &found);
+            roundtrip_queue(display, queue);
+            proxy_destroy(registry);
+        }
+        wrapper_destroy(wrapper);
+        queue_destroy(queue);
+        return found;
+#else
+        return false;
+#endif
+    }();
+    return has;
+}
+
 // LayerShellQt, where the compositor has a layer shell: never on GNOME
 // (and its relatives), even with the library installed, or every window
 // made a layer-shell surface (the banner, Sharing control bar, Annotate)
-// would never show there.
+// would never show there; nor where the compositor offers none.
 const LayerShell *layer_shell()
 {
     if (gnome_family())
+        return nullptr;
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland")) && !compositor_has_layer_shell())
         return nullptr;
     static LayerShell ls {};
     static const bool ok = [] {
@@ -404,11 +479,29 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 2);                 // LayerTop
-    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
+    ls->setLayer(s, 2); // LayerTop
+    // No keyboard at all until you ask for it (ost_banner_keys): KWin
+    // focuses an on-demand layer surface as it maps, which took the
+    // keyboard from the window you type in.
+    ls->setKeyboardInteractivity(s, 0); // KeyboardInteractivityNone
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-notifications"));
     return true;
+}
+
+// Let the banner window titled `title` take the keyboard (`on`: Ctrl+Alt+T,
+// a click in Send a quick reply) or refuse it again (Wayland layer shell).
+extern "C" void ost_banner_keys(const char *title, bool on) noexcept
+{
+    if (!onGuiThread())
+        return;
+    const LayerShell *ls = layer_shell();
+    if (!ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+        return;
+    QWindow *w = window_titled(title);
+    void *s = w ? ls->get(w) : nullptr;
+    if (s)
+        ls->setKeyboardInteractivity(s, on ? 2 : 0); // OnDemand : None
 }
 
 // Put the window titled `title` in `corner` ("BR", "TR", "BL", "TL"),

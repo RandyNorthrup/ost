@@ -7,6 +7,7 @@ import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "sign_in_nav.mjs" as SignInNav
 import "title_nav.mjs" as TitleNav
+import "activity_menu.mjs" as ActivityMenu
 
 Window {
     id: window
@@ -268,6 +269,8 @@ Window {
     Shortcut { sequence: "Ctrl+Alt+Shift+1"; onActivated: window.be.collectSupportFiles() }
     // Teams' Toggle app bar.
     Shortcut { sequence: "Ctrl+\\"; onActivated: rail.collapsed = !rail.collapsed }
+    // Teams' Move focus to toast.
+    Shortcut { sequence: "Ctrl+Alt+T"; context: Qt.ApplicationShortcut; onActivated: banners.focusNewest() }
     Shortcut { sequence: "Alt+Left"; onActivated: window.goBack() }
     Shortcut { sequence: "Alt+Right"; onActivated: window.goForward() }
     // Teams' "Open history menu" (Ctrl+H): Back's places.
@@ -577,7 +580,17 @@ Window {
     }
     Shortcut { sequence: "Ctrl+Alt+C"; onActivated: { rail.current = "chat"; chatList.setChip("chats") } }
     Shortcut { sequence: "Ctrl+Alt+A"; onActivated: { rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "unread" : "channels") } }
-    Shortcut { sequence: "Ctrl+Alt+U"; onActivated: { rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "channels" : "unread") } }
+    // In Activity, Teams' "See all unread activities" (Ctrl+Alt+U) and
+    // "Filter Activity by @mentions only" (Ctrl+Alt+M) toggle its pills
+    // (Teams 26304, measured on testpc2 2026-12-09).
+    Shortcut {
+        sequence: "Ctrl+Alt+U"
+        onActivated: {
+            if (rail.current === "activity") { activityView.chip = activityView.chip === "unread" ? "" : "unread"; return }
+            rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "channels" : "unread")
+        }
+    }
+    Shortcut { sequence: "Ctrl+Alt+M"; enabled: rail.current === "activity"; onActivated: activityView.chip = activityView.chip === "mentions" ? "" : "mentions" }
     Shortcut { sequence: "Ctrl+Alt+B"; onActivated: { rail.current = "chat"; chatList.setChip("meetings") } }
     // Teams' SimpleCollabToggleMutedFilter: the Unmuted pill, where the
     // list has it.
@@ -1126,6 +1139,7 @@ Window {
     ChatBackend {
         id: chatBackend
         onRemindersRequested: { rail.current = "chat"; chatList.openQuick("reminders") }
+        onActivityItemRequested: id => { rail.current = "activity"; activityView.openById(id) }
     }
     CallBackend { id: callBackend }
 
@@ -1220,6 +1234,10 @@ Window {
             window.linkJump = { thread: l.thread, message: l.message, parent: l.parent || "" }
             toChat(l.thread)
             return true
+        case "newMeeting":
+            rail.current = "calendar"
+            needCalendar().newMeetingFromLink(l)
+            return true
         case "newChat":
             rail.current = "chat"
             chatList.copilotOpen = false; chatList.draftsOpen = false; chatList.mentionsOpen = false; chatList.yourTeamsOpen = false
@@ -1313,6 +1331,9 @@ Window {
         /// The link's people no one was found for.
         property var missed: []
         function begin(l) {
+            // (A lookup still running for an earlier link ends here, even
+            // when this one names no one: Teams' New Message.)
+            newChatLink.stop()
             // A form already open starts over: only the link's people.
             needNewChat().reset()
             link = l; want = l.users.slice(); waited = 0; missed = []
@@ -1321,6 +1342,7 @@ Window {
             if (want.length) { needNewChat().search(want[0]); restart() }
         }
         onTriggered: {
+            if (!want.length) { newChatLink.stop(); return }
             const u = want[0]
             const s = needNewChat().suggested || {}
             const hit = s.query === u ? (s.items || []).find(p => [p.upn, p.sub, p.mail].some(m => m && String(m).toLowerCase() === u.toLowerCase())) : null
@@ -1364,8 +1386,10 @@ Window {
         id: banners
         onOpenChat: (chatId, chatName) => window.openNotifiedChat(chatId, chatName)
         onOpenView: view => {
-            if (view !== "reminders") return
+            if (view !== "reminders" && view.indexOf("activity:") !== 0) return
             window.show(); window.raise(); window.requestActivate()
+            // An Activity banner opens its item in Activity, as Teams does.
+            if (view !== "reminders") { rail.current = "activity"; activityView.openById(view.slice(9)); return }
             rail.current = "chat"; chatList.openQuick("reminders")
         }
         onJoinMeeting: (chatId, chatName) => backend.joinFromNotification(chatId, chatName)
@@ -4507,7 +4531,7 @@ Window {
         target: chatBackend
         function onCurrentChatIdChanged() {
             if (!chatList.requestsOpen) return
-            const id = chatBackend.currentChatId
+            const id = window.cb.currentChatId
             if (chatList.requests.some(r => r.id === id)) requestsView.selectedId = id
             else chatList.requestsOpen = false
         }
@@ -4925,6 +4949,8 @@ Window {
         visible: rail.current === "activity"
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
         items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
+        more: window.cb.activityMore
+        onLoadOlder: window.cb.loadOlderActivity()
         enterToOpen: window.enterToShow
         onMarkAllRead: {
             for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
@@ -4948,6 +4974,24 @@ Window {
                 callBackend.loadCalls()
                 return
             }
+            // An app's activity goes where its customTapAction leads (a
+            // recap, a Planner task, an app's page), as Teams follows it;
+            // a link that isn't Teams' opens in the browser.
+            // (Not the newest item Activity opens by itself as it shows:
+            // that only selects it, so visiting Activity neither leaves it
+            // nor opens the browser.)
+            if (item.kind === "app" && item.link) {
+                if (activityView.autoOpening) { if (!item.thread_id) return }
+                else {
+                    const lj = window.be.teamsLinkJson(item.link)
+                    let lk = ""
+                    try { lk = lj ? JSON.parse(lj).kind || "" : "" } catch (e) {}
+                    // (One OST can't open yet: its chat, when it names one,
+                    // else the browser.)
+                    if (lk && lk !== "unsupported") { window.openTeamsLink(lj); return }
+                    if (!item.thread_id) { window.be.openExternal(item.link); return }
+                }
+            }
             // A channel's item: its post view (Teams' channel L2).
             const post = window.activityPostOf(item)
             if (post) { window.activityPost = post; return }
@@ -4968,6 +5012,27 @@ Window {
             rail.current = "chat"
             chatBackend.openChatWith(item.actor_mri.slice(8), item.actor_name)
             window.callAfterOpen = true
+        }
+        // An item's ··· (Teams' feed context menu).
+        onItemAction: (item, action) => {
+            switch (action) {
+            case "read": window.cb.setActivityItemUnread(item.id, !item.unread); break
+            case "remove": window.cb.removeActivityItem(item.id); break
+            case "settings": window.launchSettings("notifications"); break
+            case "callBack": callBack(item); break
+            case "chat": chatWith(item); break
+            // Teams' muteContextualSettings: that kind of notification
+            // Off (neither in Activity nor a banner, nor e-mailed).
+            case "offReactions": case "offMentions": {
+                const off = {}
+                for (const k of ActivityMenu.turnOffKeys(action)) off[k] = false
+                window.sb.changeSetting("prop", "userPersonalSettings", JSON.stringify({ toastSettings: off, activityGenerationSettings: off, emailSettings: off }))
+                break
+            }
+            case "offApp":
+                if (item.app_id) window.sb.changeSetting("prop", "userGraphSettings", JSON.stringify({ [String(item.app_id).toLowerCase()]: { appNotificationEnabled: false } }))
+                break
+            }
         }
     }
     // "Call" from a missed call: place the call once the chat is open.

@@ -193,6 +193,8 @@ unsafe extern "C" {
     fn ost_banner_support() -> i32;
     /// Make the banner window a layer-shell surface (src/native.cpp).
     fn ost_banner_prepare(title: *const core::ffi::c_char) -> bool;
+    /// Let the banner window take the keyboard, or refuse it (src/native.cpp).
+    fn ost_banner_keys(title: *const core::ffi::c_char, on: bool);
     /// Put the banner window in a corner (src/native.cpp).
     fn ost_banner_place(
         title: *const core::ffi::c_char,
@@ -1162,6 +1164,9 @@ pub mod qobject {
         /// Make the (not yet shown) banner window a layer-shell surface.
         #[qinvokable]
         fn prepare_banner_window(self: &Backend) -> bool;
+        /// Let the banner window take the keyboard (`on`) or refuse it.
+        #[qinvokable]
+        fn banner_window_keys(self: &Backend, on: bool);
         /// Put the banner window in Teams' place for `corner` (BR, TR, BL,
         /// TL).
         #[qinvokable]
@@ -6370,6 +6375,26 @@ pub(crate) fn installed_path(exe: &std::path::Path) -> std::path::PathBuf {
     }
 }
 
+/// Settings ▸ Notifications and activity ▸ "When Do not disturb is on,
+/// don't show OST notifications" (Teams' Windows Do not disturb row, off
+/// by default; desktop.json `osDndBlock`).
+fn desktop_dnd_wanted() -> bool {
+    load_settings().get("osDndBlock").and_then(|v| v.as_str()) == Some("true")
+}
+
+/// Teams' toast rule, step 5 (enableOSDnDSupportForCustomToasts): with that
+/// setting on, a toast that isn't urgent is held while the desktop's Do not
+/// disturb is on (after the urgent and presenting steps, so urgent ones
+/// and priority contacts still show).
+fn desktop_dnd_holds(urgent: bool) -> bool {
+    if urgent || !desktop_dnd_wanted() {
+        return false;
+    }
+    // (Watching from now on, if the setting was turned on in this run.)
+    runtime().spawn(crate::desktop_dnd::watch());
+    crate::desktop_dnd::on()
+}
+
 /// Longest message text shown in a notification.
 const NOTIFICATION_BODY_CHARS: usize = 200;
 
@@ -8584,7 +8609,8 @@ impl AppLoadBackoff {
 /// Teams on the web for personal use ("Open Teams on the web").
 const TEAMS_PERSONAL_WEB: &str = "https://teams.live.com/v2/";
 /// The desktop's own settings page for Teams' "Manage Windows settings"
-/// links: date and time ("timezone") or region and language ("region"),
+/// links: date and time ("timezone"), region and language ("region") or
+/// notifications ("notifications", its Do not disturb),
 /// in KDE Plasma or GNOME; None elsewhere (the link is then not shown).
 fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP")
@@ -8598,6 +8624,7 @@ fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> 
         let module = match kind {
             "timezone" => "kcm_clock",
             "region" => "kcm_regionandlang",
+            "notifications" => "kcm_notifications",
             _ => return None,
         };
         return Some(("systemsettings", vec![module]));
@@ -8606,6 +8633,7 @@ fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> 
         let panel = match kind {
             "timezone" => "datetime",
             "region" => "region",
+            "notifications" => "notifications",
             _ => return None,
         };
         return Some(("gnome-control-center", vec![panel]));
