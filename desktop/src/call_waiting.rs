@@ -463,17 +463,6 @@ pub(super) fn keep_held(slot: &mut CallSlot) {
     }
 }
 
-/// The call shown's own media session's call health counts (an
-/// operation having its session out: none).
-fn shown_media_health(
-    slot: &CallSlot,
-) -> Option<std::sync::Arc<teams_cli::calling::call_health::Media>> {
-    slot.active
-        .as_ref()
-        .and_then(|c| c.media_health())
-        .or_else(|| slot.outgoing.as_ref().and_then(|c| c.media_health()))
-}
-
 /// After a held call's re-offer: a new media session it started took call
 /// health's slot (`call_health::begin_call`), so the call shown, whichever
 /// it is by now, is watched on its own session's counts again (a held
@@ -1034,7 +1023,7 @@ fn bring_back(
     // one's own session's again (the other's, still running while it ends
     // or waits on hold, keeps updating its own); with none (an operation
     // has it out), nothing it could judge.
-    teams_cli::calling::call_health::select(shown_media_health(slot).unwrap_or_default());
+    watch_shown_media(slot);
     // The second call's end (and its conversation's) still to come is not
     // the held call's (unless the second call is only held, not over).
     // Calls held for it are now held for the one coming back.

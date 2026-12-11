@@ -4875,14 +4875,34 @@ fn consult_ended(
     if resume {
         slot.consult_tag = None;
         slot.consult = None;
-        // The reconnect watch read the consult call's media path.
-        teams_cli::calling::call_health::forget_path();
+        // The reconnect watch read the consult call's media path: it reads
+        // the first call's own session's again.
+        watch_shown_media(slot);
     }
     publish_consult(qt, slot);
     if !resume {
         return None;
     }
     MediaCall::of(slot).and_then(|c| media_call_id(&c))
+}
+
+/// The call shown's own media session's call health counts (an
+/// operation having its session out: none).
+fn shown_media_health(
+    slot: &CallSlot,
+) -> Option<std::sync::Arc<teams_cli::calling::call_health::Media>> {
+    slot.active
+        .as_ref()
+        .and_then(|c| c.media_health())
+        .or_else(|| slot.outgoing.as_ref().and_then(|c| c.media_health()))
+}
+
+/// The reconnect watch and call health read the call shown's own media
+/// session again (another session's counts, a consult's or a held call's,
+/// aren't its); with none (an operation has it out), nothing they could
+/// judge.
+fn watch_shown_media(slot: &CallSlot) {
+    teams_cli::calling::call_health::select(shown_media_health(slot).unwrap_or_default());
 }
 
 /// Take the first call (`first`, the one held for the consult) off hold
