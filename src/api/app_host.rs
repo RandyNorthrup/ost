@@ -2171,3 +2171,7 @@ mod tests {
 #[cfg(test)]
 #[path = "app_host_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "app_host_origin_tests.rs"]
+mod origin_tests;

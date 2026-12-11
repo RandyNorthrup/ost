@@ -1909,3 +1909,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tabs_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "tabs_description_tests.rs"]
+mod description_tests;
