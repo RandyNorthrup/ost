@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T13:52:00Z'
+updated_date: '2026-12-11T17:06:00Z'
 labels:
   - parity
   - desktop
@@ -34,8 +34,8 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [x] #4 Ctrl+Shift+J and Ctrl+Shift+R act on the Meeting started toast
 - [x] #5 A missed call with a voicemail is one Activity/History entry, as Teams shows it
 - [ ] #6 Federated calls and /call behave as Teams desktop does (built or recorded as absent in Teams)
-- [ ] #7 The Meeting started toast bypasses Do not disturb as Teams' does (OST drops it today: notify_meeting_start passes urgent=false to toast_decision)
-- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the confirmation: a group chat's Audio call rings everyone at once (Conversation.qml:2211, Main.qml:4952); the call-waiting beep every 5 s (desktop/src/call_waiting.rs:231-260)
+- [ ] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the confirmation: a group chat's Audio call rings everyone at once (Conversation.qml:2211, Main.qml:4952); the call-waiting beep every 5 s (desktop/src/call_waiting.rs:231-260)
+- [x] #8 The Meeting started toast follows Teams under Do not disturb: no toast, only the in-app Meeting Started bar (Teams 26304 live check, 2026-12-10)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,5 +60,5 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 
 - AC8 (2026-12-09, Teams 26304): a group chat's Audio/Video call asks first when the chat has more than 2 members (944031 chat call button, ECS enableGroupCallFromChatConfirmationDialog, on in prod and unset for the test accounts): measured in Teams on the web (ost-test3, chat with ost-test1 and ost-test2, Meet now ▾ ▸ Audio call): 600 x 126, "Are you sure you want to call everyone in the group?" 20/28 semibold, [Cancel] [Confirm] 96 x 32, Cancel places no call. OST: Conversation.groupCall (header menu and Alt+Shift+A/V), ConfirmDialog bodyless. Then everyone is rung at once (GroupCallKind::Ring, participants.to all members, as the dial-box capture showed).
 - AC8 call waiting: Teams rings a call that comes while another is active with beep.mp3 (services-calling-service-adapters getRingtoneAssetUrl: ECS enableCallWaitingRingtone, on), a 5 s asset looped: a beep every 5 s. OST's ringer now plays Beep for a waiting call.
-- AC7: the Meeting started toast takes the urgent path in toast_decision (shown in Do not disturb, redacted while presenting).
+- AC8 (the old AC7, corrected 2026-12-11): Teams doesn't let the Meeting started toast through Do not disturb. TASK-0634's live check (Teams 26304, testpc1, 2026-12-10) showed no toast for 80 s and 3 min under DND, only the in-app "Meeting Started" bar. So OST keeps the toast rule (notify_meeting_start, urgent=false, as main has it); this branch's urgent path was dropped in the rebase onto TASK-0634/0635.
 <!-- SECTION:NOTES:END -->
