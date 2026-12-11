@@ -2365,11 +2365,21 @@ the channel again, or **Go to channel**, returns to its posts).
 - **The header pill** replaces Meet now (`chat-calling-meeting-buttons`, 126.4 × 34 with Join):
   - frame: 1 px padding on a `linear-gradient(262.62deg, #3EB0F0 19.93%, #AB9EFF 43.11%, #2200FF 67.75%, #AD00FF 100%)`, radius 6, shadow `0 0 2px rgba(0,0,0,.12)`;
   - live roster (`audio-drop-in-live-roster-button`, "View participants"): white, radius 4 0 0 4, padding 4 6; the filled sound-wave icon (20, brand #5B5FC7) at 6, then `participants-live-roster-list` at 32;
-  - avatars: 24 px, each with `margin-right: -10px` (14 apart), at most 5 (`maxVisibleParticipants`), then a "+N" avatar;
+  - avatars: 24 px, each with `margin-right: -10px` (14 apart); people only (isUserMri). The header passes `visibleParticipantsCount` = the count up to 3, else 1 (805363 349182 `l`), with `showHiddenCountersAsTextOnly`: four or more show one avatar and the rest as "+N" text (NeutralForeground2), not a "+N" avatar (the facepile 45583's default of 5 applies elsewhere);
   - one avatar: 62 wide; two: 76;
   - divider: 0.67 × 32, NeutralStroke1 (#D1D1D1);
   - **Join** (`audio-drop-in-join-button`): 45.7 × 32, radius 0 4 4 0, padding 6 10, "Join" 14/600 #242424 on white;
   - in the call, only the live roster shows.
+- **The live roster popover** (TASK-0652; 805363 `J`, `audio-drop-in-participants-popover`; measured on Teams desktop 2026-12-11, testpc1, a Meet now in a test group chat): clicking the live roster opens a popover 16 below it, aligned to its end, 186 wide (wider for long names), Fluent's popover surface (radius 4, shadow 16):
+  - "In this call" (messaging:k3hcxnl6a), 12/16 semibold NeutralForeground3, at 14, 13.5;
+  - everyone in the call, rows 33 tall from 36: a 20 px avatar with presence at 13, the name 14 px at 46;
+  - while you're in the call (`participants.some(id === you)`): a NeutralStroke2 divider (79) and **Ring others to join** (`audio-dropin-add-participants-roster-button`, messaging:kdmm083gw), a transparent button 32 tall at 90 with the people-add icon at 18 and the text 14 px NeutralForeground2 at 47; 132 tall in all.
+- **Ring others to join** (805363 `W`, `audio-dropin-add-participants-dialog-renderer`; measured the same day): a 600-wide dialog, padding 24:
+  - the title (20/28 semibold) at 24 with Close ("close dialog", 32) at the end;
+  - "Call people who haven't joined yet." (messaging:k5a4mkkkp) 12/16 NeutralForeground3 at 60; "Others in the chat" (messaging:kahbhp6bw) 14/20 semibold 9 under it;
+  - the list (aria "ring others to join dialog members not in the call list") 5 under that: the chat's members (`chatMembers(convId)`) except you and anyone in the call, rows 39 apart, each a checkbox (16 px box at 8, 9 down), a 32 px avatar with presence (38, 2 down) and the name (14 px at 79);
+  - **Ring all** (secondary, messaging:k8uh28p9p: rings everyone listed) and **Ring** (primary, messaging:kc3gw56ab: rings the ticked ones), 96 × 32, 8 apart, 8 under the list. Each ring is the `addParticipant` mutation `{teamsCallId, userId}`; OST adds them to the call as its People pane's invite does (`inviteToCall`).
+  - OST: AudioDropInRoster.qml, RingOthersDialog.qml, `audio_dropin.mjs` (who is listed, the avatar count; unit tests).
 - **The chat list row** shows the regular sound-wave icon (14, NeutralForeground3) at (244, 9) in the 288 × 32 row. It sits beside the unread dot when both apply.
 - **Timeline rows.** Start events name the initiator only by MRI (`<name>8:orgid:…</name>`, no display name). Teams shows "{name} started a meeting." with the name from the roster.
 - **Joining** goes through `POST epconv` with `groupChat {threadId, messageId: null}`, no `to`, `suppressDialout: true`:

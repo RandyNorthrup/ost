@@ -127,6 +127,8 @@ fn main() {
         "qml/CompactCallWindow.qml",
         "qml/CallMonitorSuggestion.qml",
         "qml/AdmitSuspectedDialog.qml",
+        "qml/AudioDropInRoster.qml",
+        "qml/RingOthersDialog.qml",
         "qml/PeoplePane.qml",
         "qml/ConfirmDialog.qml",
         "qml/PersonalRefusedDialog.qml",

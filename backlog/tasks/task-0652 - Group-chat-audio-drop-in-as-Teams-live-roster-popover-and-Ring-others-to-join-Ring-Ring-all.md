@@ -3,9 +3,11 @@ id: TASK-0652
 title: >-
   Group chat audio drop-in as Teams: live roster popover and Ring others to join
   (Ring, Ring all)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-09T12:17:00Z'
+updated_date: '2026-12-10T18:57:00Z'
 labels:
   - calling
   - chat
