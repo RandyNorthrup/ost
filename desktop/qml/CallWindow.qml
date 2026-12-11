@@ -442,10 +442,7 @@ Window {
     }
     /// Teams' stage visual refresh (ECS Calling enableStageVisualRefresh):
     /// tile reactions sized by the tile's shorter side.
-    // The app's and the call's backends, read through these (qualified).
-    readonly property var mainApi: backend
-    readonly property var callApi: callBackend
-    readonly property bool stageVisualRefresh: win.mainApi.ecsSetting("calling", "enableStageVisualRefresh") === "true"
+    readonly property bool stageVisualRefresh: backend.ecsSetting("calling", "enableStageVisualRefresh") === "true"
     signal reactionFloated(string name, int tone)
     function showReaction(mri, name, tone) {
         if (!Stage.REACTION_ASSETS[name]) return
@@ -696,7 +693,7 @@ Window {
     // Whether this appearance of the bars asks "Was this accurate?" (Teams
     // draws once each time they show: callBackend.nsiFeedbackPrompt).
     property bool nsiFeedback: false
-    onNsiVisibleChanged: if (nsiVisible) nsiFeedback = win.callApi.nsiFeedbackPrompt()
+    onNsiVisibleChanged: if (nsiVisible) nsiFeedback = callBackend.nsiFeedbackPrompt()
     /// Turned off by "Turn off all video" (Teams then offers to turn it on).
     property bool nsiVideoOff: false
     /// Whose strength the network popover shows: "" yours, else someone
@@ -724,7 +721,7 @@ Window {
                 : p2p ? qsTr("One or both participants may have network problems. This might impact the quality of the call.") : qsTr("This may impact the quality of your call.")
         return qsTr("Turn on your camera and video anytime.")
     }
-    function nsiFeedbackDraw() { return win.callApi.nsiFeedbackPrompt() }
+    function nsiFeedbackDraw() { return win.calls.nsiFeedbackPrompt() }
     // Someone else's bars (Teams' CallingParticipantNsi): shown once their
     // client says Poor or Bad, and for 120 s after it says Good again; the
     // accuracy prompt is drawn once as they appear. Kept here by
@@ -2309,7 +2306,7 @@ Window {
     /// initiator, at}, or ""; locale is the one Teams offers, locales the
     /// detected language's (the meeting's language becoming one of them
     /// ends the prompt), initiator whether we started the transcript).
-    readonly property string languageMismatch: win.callApi.callLanguageMismatch
+    readonly property string languageMismatch: win.calls.callLanguageMismatch
     property string mismatchDismissed: ""
     // Teams' MismatchedSpokenLanguage alert (527114, V3 live): while the
     // meeting's transcript or Copilot runs, to whoever started the transcript or the
