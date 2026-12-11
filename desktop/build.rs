@@ -11,6 +11,7 @@ fn main() {
         "qml/ChatList.qml",
         "qml/FilterMarks.qml",
         "qml/DiscoverView.qml",
+        "qml/DiscoverWindow.qml",
         "qml/ListKeys.qml",
         "qml/LeaveChatDialog.qml",
         "qml/Conversation.qml",

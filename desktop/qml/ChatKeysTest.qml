@@ -377,6 +377,7 @@ Item {
             root.check("Followed threads: Show Always / When unread", root.labels(L.sliceMenuItems("followed")).indexOf("[Show], Always") === 0)
             root.check("Reminders: Show Always / When due", root.labels(L.sliceMenuItems("reminders")).indexOf("When due") > 0)
             root.check("Drafts: Hide", root.labels(L.sliceMenuItems("drafts")) === "Hide")
+            root.check("Discover: Open in new window, Hide", root.labels(L.sliceMenuItems("discover")) === "Open in new window, Hide")
             const fav = root.folderOf("Favorites")
             root.favId = fav ? fav.id : ""
             if (fav) L.sectionPicked(fav, "view:UnreadOnly")
@@ -504,8 +505,25 @@ Item {
         }
         else if (s === 54) {
             root.check("and put back", JSON.stringify(L.groupOrder("sections")) === JSON.stringify(root.sectionOrder))
+            // Discover ▸ Open in new window.
+            L.openDiscoverWindow()
         }
-        else if (s === 56) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+        else if (s === 58) {
+            const dw = root.win.discoverWindow
+            root.discoverWin = dw
+            root.check("Discover ▸ Open in new window: the feed in a 1184 x 610 window, no header", !!dw && dw.visible && dw.width === 1184 && dw.height === 610 && dw.feedForTest.inWindow)
+            const shots = Qt.application.arguments.find(a => a.startsWith("--shots="))
+            if (dw && shots) dw.contentItem.grabToImage(r => r.saveToFile(shots.slice(8) + "/chatkeys-discoverwindow.png"))
+        }
+        else if (s === 60) {
+            L.openDiscoverWindow()
+            root.check("asked again, the same window", root.win.discoverWindow === root.discoverWin)
+            if (root.win.discoverWindow) root.win.discoverWindow.close()
+        }
+        else if (s === 62) {
+            root.check("and closed", !root.win.discoverWindow)
+            console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit()
+        }
     }
     // --chat-icon-check=<phase> (TASK-0609 #9): a section's icon as Teams
     // desktop 26304 sets it. make: Create a new section with Add icon ▸
@@ -1046,6 +1064,7 @@ Item {
     }
     property string favId: ""
     property var sectionOrder: []
+    property var discoverWin: null
     property string teamId: ""
     property bool teamWasOpen: true
     property bool toastSeen: false
