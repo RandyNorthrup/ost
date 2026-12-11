@@ -1011,3 +1011,7 @@ mod tests {
 #[cfg(test)]
 #[path = "cloud_attach_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "cloud_attach_access_tests.rs"]
+mod access_tests;
