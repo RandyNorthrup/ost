@@ -127,3 +127,7 @@ mod tests {
         assert_eq!(&h[..1], "1");
     }
 }
+
+#[cfg(test)]
+#[path = "blurhash_shape_tests.rs"]
+mod shape_tests;
