@@ -512,3 +512,20 @@ mod tests {
 #[cfg(test)]
 #[path = "devices_net_tests.rs"]
 mod net_tests;
+
+// Deliberate CI failures (throwaway branch, never merged): a formatting
+// error, a Clippy warning and a failing unit test.
+pub fn ci_proof_badly_formatted( ) -> u32 {   7 }
+
+pub fn ci_proof_clippy_warning() -> u32 {
+    let unused = 5;
+    1
+}
+
+#[cfg(test)]
+mod ci_proof_tests {
+    #[test]
+    fn ci_proof_deliberately_fails() {
+        assert_eq!(super::ci_proof_badly_formatted(), 8, "deliberate failure");
+    }
+}
