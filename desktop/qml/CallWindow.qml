@@ -834,6 +834,45 @@ Window {
     // it), with who started them as its tooltip.
     property string recordingState: ""
     property string recordingTip: ""
+    // Teams' compliance recording (TASK-0642): an org policy's recording
+    // bot ({bot, state, targets}); its banner until dismissed, and the
+    // recording indicator while it records.
+    readonly property var compliance: calls.callComplianceJson ? JSON.parse(calls.callComplianceJson) : null
+    readonly property bool complianceActive: !!compliance && compliance.state === "Active"
+    function complianceName(id) {
+        return (shownRoster.find(p => String(p.id || "").toLowerCase() === String(id).toLowerCase()) || {}).name || ""
+    }
+    function complianceText(c) {
+        const me = String(selfId).toLowerCase()
+        const targets = c.targets || []
+        const mine = targets.some(id => String(id).toLowerCase() === me)
+        const others = targets.filter(id => String(id).toLowerCase() !== me)
+        if (!targets.length) return qsTr("Policy applied to one or more participants requires this call to be recorded.", "calling:k2l7a6gl0")
+        if (!others.length) return qsTr("Your org policy requires that this meeting be recorded.", "calling:k9vdm4u7i")
+        if (mine) return qsTr("Org policy for you and others requires that this meeting be recorded.", "calling:k5o00qiyj")
+        if (others.length === 1)
+            return qsTr("Org policy for %1 requires recording this meeting. By attending, you consent to being recorded.", "calling:k5e0be9kk").arg(complianceName(others[0]))
+        return qsTr("Org policy for %1 +%2 others requires recording this meeting. By attending, you consent to being recorded.", "calling:kqi9rgns")
+            .arg(complianceName(others[0])).arg(others.length - 1)
+    }
+    /// The indicator's tooltip while only the compliance bot records.
+    readonly property string complianceTip: {
+        if (!complianceActive) return ""
+        const names = (compliance.targets || []).map(id => String(id).toLowerCase() === String(selfId).toLowerCase() ? qsTr("You") : complianceName(id)).filter(n => n)
+        return qsTr("Recording required by org policy for %n participants: %1", "calling:k6in3sj5p_mf", (compliance.targets || []).length).arg(names.join(", "))
+    }
+    property var complianceAlert: null
+    property string complianceShownFor: ""
+    readonly property string complianceKey: compliance && live ? compliance.bot + "|" + compliance.state : ""
+    onComplianceKeyChanged: {
+        if (!complianceKey || complianceKey === complianceShownFor) return
+        const was = complianceShownFor
+        complianceShownFor = complianceKey
+        if (complianceActive)
+            complianceAlert = { title: qsTr("Recording has started.", "calling:k2ewasgz5"), text: complianceText(compliance) }
+        else if (was.endsWith("|Active"))
+            complianceAlert = { title: qsTr("Recording stopped.", "calling:k6esjbplj"), text: qsTr("This call is no longer being recorded.", "calling:k1jqqp76e") }
+    }
     function aiPopoverForTest() { aiPopover.open() }
     function aiPopoverCloseForTest() { aiPopover.close() }
     function audioPaneForTest() { return audioSettingsPane }
@@ -1554,6 +1593,8 @@ Window {
         // A new call: lobby notifications are on again.
         if (state === "calling") lobbyToast.resetForCall()
         if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false }
+        // (A new call's notices: TASK-0642.)
+        if (state === "calling" || state === "connecting") { maskAlertShown = false; complianceAlert = null; complianceShownFor = "" }
         // The speaker's mute is the call's (Teams' toggleMuteSpeaker): a
         // call that ends muted gives the volume back. The volume itself
         // (as last set, loaded at start; Teams' starts at 50) carries into
@@ -2867,7 +2908,7 @@ Window {
             // (#D13438) dot of radius 4.6.
             Item {
                 id: recordingIndicator
-                visible: win.meeting && win.recordingState !== "" && !win.streaming && win.barMounted
+                visible: win.meeting && (win.recordingState !== "" || win.complianceActive) && !win.streaming && win.barMounted
                 x: 38; y: 14; width: 30; height: 32
                 FluentIcon {
                     x: 5; y: 6
@@ -2880,9 +2921,9 @@ Window {
                     }
                 }
                 HoverHandler { id: recHover }
-                IndicatorTip { target: recordingIndicator; text: win.recordingTip; shown: recHover.hovered }
+                IndicatorTip { target: recordingIndicator; text: win.recordingState !== "" ? win.recordingTip : win.complianceTip; shown: recHover.hovered }
                 Accessible.role: Accessible.Graphic
-                Accessible.name: win.recordingTip
+                Accessible.name: win.recordingState !== "" ? win.recordingTip : win.complianceTip
             }
             Item {
                 id: aiIndicator
@@ -5626,6 +5667,17 @@ Window {
         title: qsTr("You might not see everyone's video")
         text: qsTr("The device you're using can only show a limited number of videos at this time.")
         onDismissed: visible = false
+    }
+    // Teams' compliance-recording banner: until dismissed (TASK-0642).
+    CallAlert {
+        visible: !!win.complianceAlert && !win.breakoutAlert
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 6
+        icon: "call-recording-ring"
+        title: win.complianceAlert ? win.complianceAlert.title : ""
+        text: win.complianceAlert ? win.complianceAlert.text : ""
+        onDismissed: win.complianceAlert = null
     }
     CallAlert {
         visible: !!win.breakoutAlert

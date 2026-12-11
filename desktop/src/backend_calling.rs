@@ -142,6 +142,9 @@ pub mod qobject {
         #[qproperty(bool, call_presenter_limited)]
         /// Attendee names are hidden (maskIdentitiesForRole).
         #[qproperty(bool, call_identities_masked)]
+        /// A compliance-recording bot's state ({bot, state, targets}, "" when
+        /// none): Teams' org-policy recording notice. TASK-0642.
+        #[qproperty(QString, call_compliance_json)]
         /// The meeting's transcript (or Copilot's) runs: AI is on.
         #[qproperty(bool, call_ai_on)]
         /// Teams' recording indicator: "Transcribing", "Recording",
@@ -1807,6 +1810,13 @@ pub(crate) fn call_identities_masked() -> bool {
 pub(crate) fn set_call_identities_masked(v: bool) {
     CALL.with(|o| o.set_call_identities_masked(v));
 }
+pub(crate) fn call_compliance_json() -> QString {
+    CALL.with(|o| o.call_compliance_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_compliance_json(v: QString) {
+    CALL.with(|o| o.set_call_compliance_json(v));
+}
 pub(crate) fn call_ai_on() -> bool {
     CALL.with(|o| *o.call_ai_on()).unwrap_or_default()
 }
@@ -2256,6 +2266,7 @@ pub struct CallRust {
     call_reactions_off: bool,
     call_presenter_limited: bool,
     call_identities_masked: bool,
+    call_compliance_json: QString,
     call_ai_on: bool,
     call_recording_state: QString,
     call_recording_tip: QString,
@@ -4355,6 +4366,7 @@ impl qobject::CallBackend {
         calling::set_call_reactions_off(false);
         calling::set_call_presenter_limited(false);
         calling::set_call_identities_masked(false);
+        calling::set_call_compliance_json(QString::default());
         calling::set_call_share_mri(QString::default());
         self.as_mut().rust_mut().lobby_people.clear();
         calling::set_call_lobby_json(QString::from("[]"));
@@ -5583,6 +5595,7 @@ impl qobject::CallBackend {
         calling::set_call_reactions_off(false);
         calling::set_call_presenter_limited(false);
         calling::set_call_identities_masked(false);
+        calling::set_call_compliance_json(QString::default());
         calling::set_call_speaking_while_muted(false);
         calling::set_call_timer_json(QString::default());
         calling::set_call_ai_indicator(false);

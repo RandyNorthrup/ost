@@ -3,9 +3,11 @@ id: TASK-0642
 title: >-
   Meetings as Teams: view-only overflow, follow mode, tenant policy gates,
   presenter role limits and hidden attendee names
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-09T01:06:00Z'
+updated_date: '2026-12-11T22:44:00Z'
 labels:
   - parity
   - desktop

@@ -11510,6 +11510,22 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         }
         return;
     }
+    // A compliance-recording bot's state (TASK-0642): Teams' org-policy
+    // recording notice.
+    if let Some(c) = serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .as_ref()
+        .and_then(teams_cli::calling::compliance::compliance_recording)
+    {
+        tracing::info!(state = %c.state, targets = c.targets.len(), "compliance recording");
+        let v =
+            serde_json::json!({ "bot": c.bot, "state": c.state, "targets": c.targets }).to_string();
+        let _ = qt.queue(move |_| {
+            if calling::call_compliance_json().to_string() != v {
+                calling::set_call_compliance_json(QString::from(v.as_str()));
+            }
+        });
+    }
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
         tracing::info!(changes = delta.len(), "roster update");
         for p in delta.iter().filter(|p| p.room) {
