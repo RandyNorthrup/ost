@@ -41,6 +41,7 @@ Item {
             if (root.channelPhase) { root.channelStep(s); return }
             if (root.meetingPhase) { root.meetingStep(s); return }
             if (root.iconPhase) { root.iconStep(s); return }
+            if (root.communityCheck) { root.communityStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -651,6 +652,81 @@ Item {
             root.shot("iconlike")
         }
         else if (s >= 23) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
+    // --chat-community-check (TASK-0609 #6): a community row's menu as
+    // Teams desktop 26304's (OST Test 2, 2026-12-11): Move to section ▸,
+    // Hide | Copy link | Leave; Copy link puts Teams' link; Leave asks
+    // "Are you sure you want to leave {name}?" (answered No); Move to
+    // section ▸ Favorites moves it there (out of Communities) with Remove
+    // from section in its menu, held a minute for Teams to show, then
+    // Remove from section puts it back. Hide and Leave themselves aren't
+    // done (Teams has no way back from them).
+    readonly property bool communityCheck: Qt.application.arguments.indexOf("--chat-community-check") >= 0
+    // (Reads the clipboard's text.)
+    TextEdit { id: clipReader; visible: false }
+    property var community: null
+    function communityRow(id) { return root.list.rowsForTest[id] }
+    function sectionHas(kind, id) { const s = root.list.sections.find(x => x.folder.kind === kind); return !!s && s.rows.some(r => r.type === "community" && r.community.id === id) }
+    function communityStep(s) {
+        const w = root.win, L = root.list
+        if (s === 0) { root.refs.kRail.current = "chat"; w.requestActivate(); L.clearFilters() }
+        else if (s === 4) {
+            root.community = L.communities.find(c => c.name === "OST Test Community") || L.communities[0] || null
+            const c = root.community
+            const r = c ? root.communityRow(c.id) : null
+            root.check("a community row to test", !!r)
+            if (!r) { root.step = 200; return }
+            root.check("it's in Communities", root.sectionHas("EngageCommunities", c.id))
+            r.openMenu(0, 0, null)
+            const m = r.menu
+            root.check("its menu: Move to section, Hide, Copy link, Leave", !!m && m.opened && root.labels(m.items) === "Move to section, Hide, Copy link, Leave")
+            const sub = m ? root.labels(m.items[0].submenu) : ""
+            root.check("Move to section ▸ Favorites (and your sections), New section", sub.indexOf("Favorites") === 0 && sub.endsWith("New section"))
+            root.log("menu:", m ? root.labels(m.items) : "", "| move to:", sub)
+            root.shot("communitymenu")
+        }
+        else if (s === 5) {
+            root.communityRow(root.community.id).menu.close()
+            root.refs.kChatBackend.communityAction("link", root.community.id)
+        }
+        else if (s === 6) {
+            clipReader.text = ""
+            clipReader.paste()
+            const link = clipReader.text
+            root.check("Copy link: Teams' link to it", link.indexOf("https://teams.microsoft.com/l/entity/683f3525-d193-4a67-8d91-22093beab1ca?context=%7B%22contextType%22%3A%22engageCommunity%22%2C%22internalId%22%3A%22" + encodeURIComponent(root.community.id)) === 0 && link.indexOf(encodeURIComponent("/all")) > 0)
+            L.askLeaveCommunity(root.community)
+        }
+        else if (s === 7) {
+            const d = L.communityLeaveAskForTest()
+            root.check("Leave asks \"Are you sure you want to leave " + root.community.name + "?\" (No / Yes)", !!d && d.opened && d.community.id === root.community.id)
+            root.shot("communityleave")
+            if (d) d.close()
+            const fav = L.favoritesFolder
+            root.check("there's a Favorites section to move it to", !!fav && !!fav.id)
+            if (!fav || !fav.id) { root.step = 200; return }
+            root.refs.kChatBackend.folderAction("add", JSON.stringify({ item: root.community.id, to: fav.id, from: "" }))
+        }
+        else if (s === 14) {
+            const id = root.community.id
+            root.check("Move to section ▸ Favorites: it's in Favorites and out of Communities", root.sectionHas("Favorites", id) && !root.sectionHas("EngageCommunities", id))
+            const r = root.communityRow(id)
+            if (r) {
+                r.openMenu(0, 0, null)
+                root.check("there, its menu adds Remove from section", root.labels(r.menu.items) === "Move to section, Remove from section, Hide, Copy link, Leave")
+                root.shot("communityfav")
+                r.menu.close()
+            }
+            root.log("in Favorites now; Teams can look for a minute")
+        }
+        else if (s === 90) {
+            const fav = L.favoritesFolder
+            root.refs.kChatBackend.folderAction("remove", JSON.stringify({ item: root.community.id, from: fav.id }))
+        }
+        else if (s === 97) {
+            const id = root.community.id
+            root.check("Remove from section: back in Communities", !root.sectionHas("Favorites", id) && root.sectionHas("EngageCommunities", id))
+        }
+        else if (s >= 99) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     // --chat-channel-check=<phase> (TASK-0609 #10/#11): a private and a
     // shared channel in OST Test Team. setup (ost-test1, the team's owner):

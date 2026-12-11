@@ -445,6 +445,35 @@ pub async fn move_item_at(
     .await
 }
 
+/// Put a conversation at the end of a section, out of the one it was in
+/// (Teams desktop 26304's community Move to section, 2026-12-11: POST
+/// `{folderHierarchyVersion, actions: [{action: "AddItem", folderId,
+/// itemId}]}`, no index).
+pub async fn add_item(
+    client: &TeamsClient,
+    version: i64,
+    item: &str,
+    to: &str,
+    from: Option<&str>,
+) -> Result<()> {
+    send(
+        client,
+        reqwest::Method::POST,
+        "",
+        add_item_body(version, item, to, from),
+    )
+    .await
+}
+
+pub fn add_item_body(version: i64, item: &str, to: &str, from: Option<&str>) -> serde_json::Value {
+    let mut actions =
+        vec![serde_json::json!({"action": "AddItem", "folderId": to, "itemId": item})];
+    if let Some(from) = from {
+        actions.push(serde_json::json!({"action": "RemoveItem", "folderId": from, "itemId": item}));
+    }
+    serde_json::json!({"folderHierarchyVersion": version, "actions": actions})
+}
+
 /// Put a section's conversations in this order (Teams' drag and drop or
 /// Start reordering in Favorites or one of your sections, measured on
 /// winpc 2026-11-16: POST `{folderHierarchyVersion, actions: [{action:
@@ -665,6 +694,22 @@ mod tests {
         let got = folders_from(&v);
         assert_eq!(got.folders[0].emoji, "like");
         assert_eq!(got.folders[1].emoji, "");
+    }
+
+    #[test]
+    fn a_community_goes_to_a_section_as_teams_sends_it() {
+        // Teams desktop 26304, OST Test Community ▸ Move to section ▸
+        // Favorites (2026-12-11).
+        let id = "19:eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg1Mzg4MTU4OTc2In0@EngageCommunity";
+        assert_eq!(
+            add_item_body(7, id, "a~b~Favorites", None),
+            serde_json::json!({"folderHierarchyVersion": 7, "actions": [
+                {"action": "AddItem", "folderId": "a~b~Favorites", "itemId": id}
+            ]})
+        );
+        let moved = add_item_body(7, id, "t~u~abc", Some("a~b~Favorites"));
+        assert_eq!(moved["actions"][1]["action"], "RemoveItem");
+        assert_eq!(moved["actions"][1]["folderId"], "a~b~Favorites");
     }
 
     #[test]
