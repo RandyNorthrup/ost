@@ -13,6 +13,7 @@ fn counts() -> (u32, u32, bool) {
 // One test: the counts are process-wide.
 #[test]
 fn a_cancelled_check_stops_its_scan_and_a_late_start_rescans() {
+    let _scans = SCANS_LOCK.blocking_lock();
     // A scan task is "running", so the guards start none of their own.
     SHARED.lock().unwrap_or_else(|e| e.into_inner()).task = true;
     let (remote, companion, _) = counts();

@@ -15941,3 +15941,7 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
     )
     .to_string()
 }
+
+#[cfg(test)]
+#[path = "backend_small_helpers_tests.rs"]
+mod small_helpers_tests;

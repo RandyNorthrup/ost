@@ -4951,3 +4951,7 @@ mod header_flag_tests {
         assert!(!super::truthy_prop(&json!(1)));
     }
 }
+
+#[cfg(test)]
+#[path = "chat_call_log_tests.rs"]
+mod call_log_edge_tests;

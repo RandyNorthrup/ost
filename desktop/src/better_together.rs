@@ -541,3 +541,7 @@ async fn keep_alive_round() {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "better_together_commands_tests.rs"]
+mod commands_tests;
