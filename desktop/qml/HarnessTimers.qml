@@ -21517,6 +21517,28 @@ QtObject {
             else if (st === 8) { log("slash", titleBar.slashMatches.map(m => (m.title || m.name || "") + " | " + (m.desc || ""))); shot("slash") }
             else { titleBar.leaveSlash(); log("done"); Qt.quit() }
         }
+    },
+    // --slash-run-test (TASK-0632): Teams' commands as they run: /goto
+    // enters go-to mode; /busy and /available reach the presence service
+    // (the status pushed back), then Reset status. SLASHRUN lines. /chat and
+    // /call aren't run (a message or a ring).
+    Timer {
+        running: Qt.application.arguments.indexOf("--slash-run-test") >= 0 && backend.signedIn && backend.userMail.length > 0
+        interval: 2000; repeat: true
+        property int step: 0
+        onTriggered: {
+            var st = step++
+            var log = function () { console.warn("SLASHRUN", Array.prototype.slice.call(arguments).map(function (x) { return typeof x === "string" ? x : JSON.stringify(x) }).join(" ")) }
+            var cmd = function (name) { return titleBar.slashBuiltins.find(function (c) { return c.name === name }) }
+            if (st === 0) { titleBar.showCommands(); log("commands", titleBar.slashMatches.map(function (m) { return m.name || m.title || "" })) }
+            else if (st === 1) titleBar.runSlash(cmd("goto"))
+            else if (st === 2) { log("goto", titleBar.gotoOn); titleBar.leaveGoto() }
+            else if (st === 3) { log("before", titleBar.presence); titleBar.runSlash(cmd("busy")) }
+            else if (st === 6) { log("busy", titleBar.presence, "line", titleBar.slashDone); titleBar.leaveSlash() }
+            else if (st === 7) titleBar.runSlash(cmd("available"))
+            else if (st === 10) { log("available", titleBar.presence, "line", titleBar.slashDone); titleBar.leaveSlash(); backend.setMyStatus("Reset") }
+            else if (st === 13) { log("reset", titleBar.presence); log("done"); Qt.quit() }
+        }
     }
     ]
 }
