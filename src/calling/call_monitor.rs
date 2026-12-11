@@ -280,4 +280,22 @@ mod tests {
         assert!(!counts(true, true, true));
         assert!(!counts(true, false, false));
     }
+
+    #[test]
+    fn without_ecs_calling_settings_every_share_minimizes() {
+        // (Tests load no ECS calling namespace: Teams' defaults, all off.)
+        let ecs = ShareMinimize::from_ecs();
+        assert_eq!(
+            ecs,
+            ShareMinimize {
+                hide_all_windows: false,
+                advanced_positioning: false,
+                smart_on_window: false,
+                tolerance_window: 0.0,
+                tolerance_screen: 0.0,
+            }
+        );
+        assert!(minimize_on_share(&ecs, true, None, None));
+        assert!(minimize_on_share(&ecs, false, None, None));
+    }
 }

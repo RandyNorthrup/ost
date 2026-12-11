@@ -552,3 +552,7 @@ mod tests {
         assert!(decoded.abs() < 4, "silence decoded to: {}", decoded);
     }
 }
+
+#[cfg(test)]
+#[path = "rtp_headers_tests.rs"]
+mod headers_tests;

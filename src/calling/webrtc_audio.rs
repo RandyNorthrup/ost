@@ -5785,3 +5785,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
 #[cfg(test)]
 #[path = "webrtc_audio_tests.rs"]
 pub(in crate::calling) mod session_tests;
+
+#[cfg(all(test, feature = "video"))]
+#[path = "webrtc_audio_share_line_tests.rs"]
+mod share_line_tests;
