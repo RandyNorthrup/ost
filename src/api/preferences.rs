@@ -574,8 +574,23 @@ pub async fn set_voice_setting(
 pub async fn calling_policy(
     client: &TeamsClient,
     voice_admin: &serde_json::Value,
+    cache_dir: &std::path::Path,
 ) -> serde_json::Value {
-    let p = super::custom_emoji::effective_policies(
+    let p = calling_policies(client, cache_dir).await;
+    let voice = voice_aggregates(client).await.unwrap_or_default();
+    calling_policy_of(&p, voice_admin, &voice)
+}
+
+/// Only the meeting policy's call gates ([`meeting_gates_of`]), for when
+/// the voice admin settings [`calling_policy`] needs didn't load.
+pub async fn meeting_gates(client: &TeamsClient, cache_dir: &std::path::Path) -> serde_json::Value {
+    meeting_gates_of(&calling_policies(client, cache_dir).await)
+}
+
+/// The effective calling, call park and meeting policies, the meeting
+/// policy kept in `cache_dir` ([`with_cached_meeting_policy`]).
+async fn calling_policies(client: &TeamsClient, cache_dir: &std::path::Path) -> serde_json::Value {
+    let fetched = super::custom_emoji::effective_policies(
         client,
         &[
             "teamsCallingPolicy",
@@ -584,9 +599,93 @@ pub async fn calling_policy(
         ],
     )
     .await
-    .unwrap_or_default();
-    let voice = voice_aggregates(client).await.unwrap_or_default();
-    calling_policy_of(&p, voice_admin, &voice)
+    .ok();
+    let file = cache_dir.join(meeting_policy_cache_name(
+        crate::config::profile().as_deref(),
+    ));
+    with_cached_meeting_policy(fetched, &file)
+}
+
+/// The cached meeting policy's file: each profile keeps its own (as ECS'
+/// reply, [`super::ecs::cache_name`]).
+pub fn meeting_policy_cache_name(profile: Option<&str>) -> String {
+    match profile {
+        Some(p) => format!("meeting-policy-{p}.json"),
+        None => "meeting-policy.json".to_string(),
+    }
+}
+
+/// The effective policies with the last meeting policy fetched: one that
+/// came back is saved to `file` (owner-only) and used; when the fetch
+/// failed, or its reply had no meeting policy, the saved one stands in, as
+/// Teams 26304 keeps the policies it had (PoliciesResolversDataProvider's
+/// parsePolicies replaces only the namespaces a reply has). With nothing
+/// saved there's no meeting policy, and [`calling_policy_of`] falls back
+/// as Teams does.
+pub fn with_cached_meeting_policy(
+    fetched: Option<serde_json::Value>,
+    file: &std::path::Path,
+) -> serde_json::Value {
+    let mut p = fetched
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    match p.get("teamsMeetingPolicy") {
+        Some(m) if m.get("value").is_some_and(serde_json::Value::is_object) => {
+            if let Some(dir) = file.parent() {
+                let _ = crate::private_fs::create_private_dir(dir);
+            }
+            if let Ok(bytes) = serde_json::to_vec(m) {
+                let _ = crate::private_fs::write_private(file, &bytes);
+            }
+        }
+        _ => {
+            if let Some(saved) = std::fs::read(file)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .filter(|m| m.get("value").is_some_and(serde_json::Value::is_object))
+            {
+                p["teamsMeetingPolicy"] = saved;
+            }
+        }
+    }
+    p
+}
+
+/// The meeting policy's call gates, each key read as Teams 26304 reads it
+/// when the policy leaves it out (or there's no meeting policy at all: a
+/// first run whose fetch failed); see meeting_policy_absent_keys_as_teams.
+/// - allowIPVideo (isVideoAllowedByPolicy) and allowMeetingReactions
+///   (isMeetingReactionsAllowedByPolicy) are policy settings with no
+///   default value that Teams tests for truth: absent, off (the middle
+///   tier leaves out the ones turned off, 2026-12-11).
+/// - screenSharingMode, ipAudioMode and ipVideoMode come from
+///   MeetingPolicySettingsStore, whose defaults fill in an absent one:
+///   "EntireScreen" and "EnabledOutgoingIncoming".
+pub fn meeting_gates_of(policies: &serde_json::Value) -> serde_json::Value {
+    let m = policies.pointer("/teamsMeetingPolicy/value");
+    let mode = |k: &str| m.and_then(|m| m.get(k)).and_then(|x| x.as_str());
+    let flag = |k: &str| {
+        m.and_then(|m| m.get(k))
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false)
+    };
+    serde_json::json!({
+        // Teams' callingSupportService: IP audio off (`ipAudioMode`
+        // Disabled) blocks audio and video over IP in meetings
+        // (blockAVOverIPInMeetings: no Camera or Mic); IP video needs IP
+        // audio and `ipVideoMode` not Disabled.
+        "avOverIpBlocked": mode("ipAudioMode") == Some("Disabled"),
+        "ipVideoBlocked": mode("ipAudioMode") == Some("Disabled") || mode("ipVideoMode") == Some("Disabled"),
+        // Teams' isVideoAllowedByPolicy (meetingPolicy.allowIPVideo): off
+        // disables the camera in every call, 1:1 ones too (TASK-0642).
+        "videoAllowedByPolicy": flag("allowIPVideo"),
+        // Teams' setScreenSharingMode: "EntireScreen", "SingleApplication"
+        // (windows only) or "Disabled" (no screens or windows).
+        "screenSharingMode": mode("screenSharingMode").unwrap_or("EntireScreen"),
+        // Teams' meetingPolicy.allowMeetingReactions: React in a call
+        // without meeting details (an ad hoc group call).
+        "allowMeetingReactions": flag("allowMeetingReactions"),
+    })
 }
 
 /// The middle tier's voice aggregates Teams' PSTN check reads
@@ -652,29 +751,6 @@ pub fn calling_policy_of(
         .and_then(|x| x.as_bool())
         .unwrap_or(false);
     let private_calling = b("allowPrivateCalling", false);
-    // The meeting policy's modes: Teams 26304 reads these from
-    // MeetingPolicySettingsStore, whose defaults fill in an absent one
-    // (screenSharingMode "EntireScreen", ipAudioMode and ipVideoMode
-    // "EnabledOutgoingIncoming"); see meeting_policy_absent_keys_as_teams.
-    let ip_mode = |k: &str| {
-        policies
-            .pointer("/teamsMeetingPolicy/value")
-            .and_then(|m| m.get(k))
-            .and_then(|x| x.as_str())
-    };
-    // The meeting policy's switches Teams 26304 reads as policy settings
-    // (allowIPVideo as isVideoAllowedByPolicy, allowMeetingReactions as
-    // isMeetingReactionsAllowedByPolicy): they have no default value, and
-    // Teams tests them for truth, so a switch the policy leaves out is off
-    // (the middle tier leaves out the ones turned off, 2026-12-11). With no
-    // meeting policy at all (its fetch failed) nothing's known, and OST
-    // allows them; Teams would still have its cached policy then.
-    let meeting_flag = |k: &str| {
-        policies
-            .pointer("/teamsMeetingPolicy/value")
-            .filter(|m| m.is_object())
-            .map(|m| m.get(k).and_then(|x| x.as_bool()).unwrap_or(false))
-    };
     let pstn = private_calling && sfb_cloud && ev && (online || !hybrid_off || byot);
     // Each forwarding target needs PSTN calling too (recalculateIs…Allowed).
     let voicemail = allow_voicemail != "AlwaysDisabled" && pstn;
@@ -682,7 +758,7 @@ pub fn calling_policy_of(
     let to_phone = b("allowCallForwardingToPhone", false) && pstn;
     let groups = b("allowCallGroups", false) && pstn;
     let delegation = b("allowDelegation", false) && pstn;
-    serde_json::json!({
+    let mut out = serde_json::json!({
         "ev": ev,
         "pstn": pstn,
         "park": policies.pointer("/teamsCallParkPolicy/value/allowCallPark").and_then(|x| x.as_bool()) == Some(true),
@@ -693,22 +769,14 @@ pub fn calling_policy_of(
         "allowCallForwardingToUser": b("allowCallForwardingToUser", false),
         "allowCallForwardingToPhone": b("allowCallForwardingToPhone", false),
         "allowVoicemail": allow_voicemail,
-        // Teams' callingSupportService: IP audio off (`ipAudioMode`
-        // Disabled) blocks audio and video over IP in meetings
-        // (blockAVOverIPInMeetings: no Camera or Mic); IP video needs IP
-        // audio and `ipVideoMode` not Disabled.
-        "avOverIpBlocked": ip_mode("ipAudioMode") == Some("Disabled"),
-        "ipVideoBlocked": ip_mode("ipAudioMode") == Some("Disabled") || ip_mode("ipVideoMode") == Some("Disabled"),
-        // Teams' isVideoAllowedByPolicy (meetingPolicy.allowIPVideo): off
-        // disables the camera in every call, 1:1 ones too (TASK-0642).
-        "videoAllowedByPolicy": meeting_flag("allowIPVideo") != Some(false),
-        // Teams' setScreenSharingMode: "EntireScreen", "SingleApplication"
-        // (windows only) or "Disabled" (no screens or windows).
-        "screenSharingMode": ip_mode("screenSharingMode").unwrap_or("EntireScreen"),
-        // Teams' meetingPolicy.allowMeetingReactions: React in a call
-        // without meeting details (an ad hoc group call).
-        "allowMeetingReactions": meeting_flag("allowMeetingReactions") != Some(false),
-    })
+    });
+    // With the meeting policy's call gates.
+    if let (Some(o), serde_json::Value::Object(g)) =
+        (out.as_object_mut(), meeting_gates_of(policies))
+    {
+        o.extend(g);
+    }
+    out
 }
 
 /// Teams' ringtone settings body with `name` for calls of `kind` ("Regular"
@@ -912,16 +980,84 @@ mod tests {
             ),
             (Some(false), Some(false))
         );
-        // No meeting policy at all (its fetch failed): OST allows them all.
-        let p = calling_policy_of(&serde_json::json!({}), &admin, &voice);
+        // No meeting policy at all (a first run whose fetch failed, nothing
+        // saved): the same, as Teams with none loaded (PolicyProvider's
+        // settings undefined, the store's defaults).
         assert_eq!(
-            (
-                p["videoAllowedByPolicy"].as_bool(),
-                p["allowMeetingReactions"].as_bool(),
-                p["screenSharingMode"].as_str()
-            ),
-            (Some(true), Some(true), Some("EntireScreen"))
+            meeting_gates_of(&serde_json::json!({})),
+            meeting_gates_of(&serde_json::json!({ "teamsMeetingPolicy": { "value": {} } }))
         );
+        assert_eq!(
+            meeting_gates_of(&serde_json::json!({})),
+            serde_json::json!({ "avOverIpBlocked": false, "ipVideoBlocked": false,
+                "videoAllowedByPolicy": false, "screenSharingMode": "EntireScreen", "allowMeetingReactions": false })
+        );
+    }
+
+    /// The meeting policy's three states: fetched (used, and saved), a
+    /// failed fetch with one saved (the saved one), and a failed fetch with
+    /// nothing saved (none: Teams' fallback, meeting_policy_absent_keys_as_teams).
+    #[test]
+    fn the_last_meeting_policy_stands_in_when_its_fetch_fails() {
+        let dir = std::env::temp_dir().join(format!("ost-mpol-test-{}", uuid::Uuid::new_v4()));
+        let file = dir.join(meeting_policy_cache_name(Some("t3")));
+        assert_eq!(meeting_policy_cache_name(None), "meeting-policy.json");
+        let policy = |video: bool, share: &str| {
+            serde_json::json!({ "teamsMeetingPolicy": { "value": {
+                "allowIPVideo": video, "screenSharingMode": share, "allowMeetingReactions": true } } })
+        };
+        let gates = |p: &serde_json::Value| {
+            let g = meeting_gates_of(p);
+            (
+                g["videoAllowedByPolicy"].as_bool(),
+                g["screenSharingMode"].as_str().map(str::to_string),
+                g["allowMeetingReactions"].as_bool(),
+            )
+        };
+        let fallback = (Some(false), Some("EntireScreen".to_string()), Some(false));
+        // No cache, the fetch failed: no meeting policy, Teams' fallback.
+        let p = with_cached_meeting_policy(None, &file);
+        assert!(p.get("teamsMeetingPolicy").is_none());
+        assert_eq!(gates(&p), fallback);
+        assert!(!file.exists());
+        // Fetched: used and saved (owner-only).
+        let p = with_cached_meeting_policy(Some(policy(true, "SingleApplication")), &file);
+        assert_eq!(
+            gates(&p),
+            (Some(true), Some("SingleApplication".into()), Some(true))
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        // The fetch failed, or came back without a meeting policy: the
+        // saved one, with the rest of the reply kept.
+        assert_eq!(
+            gates(&with_cached_meeting_policy(None, &file)),
+            (Some(true), Some("SingleApplication".into()), Some(true))
+        );
+        let other =
+            serde_json::json!({ "teamsCallParkPolicy": { "value": { "allowCallPark": true } } });
+        let p = with_cached_meeting_policy(Some(other), &file);
+        assert_eq!(
+            p.pointer("/teamsCallParkPolicy/value/allowCallPark"),
+            Some(&serde_json::json!(true))
+        );
+        assert_eq!(gates(&p).1.as_deref(), Some("SingleApplication"));
+        // The next fetch refreshes it.
+        with_cached_meeting_policy(Some(policy(false, "Disabled")), &file);
+        assert_eq!(
+            gates(&with_cached_meeting_policy(None, &file)),
+            (Some(false), Some("Disabled".into()), Some(true))
+        );
+        // A saved file that isn't a policy is ignored.
+        std::fs::write(&file, b"[]").unwrap();
+        assert_eq!(gates(&with_cached_meeting_policy(None, &file)), fallback);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -974,8 +1110,8 @@ mod tests {
             ),
             (Some(true), Some(true))
         );
-        // No meeting policy: video, entire-screen sharing and reactions
-        // allowed.
+        // No meeting policy: Teams' fallback (video and reactions off,
+        // entire-screen sharing; meeting_policy_absent_keys_as_teams).
         let p = calling_policy_of(&policies, &admin, &voice);
         assert_eq!(
             (
@@ -983,7 +1119,7 @@ mod tests {
                 p["screenSharingMode"].as_str(),
                 p["allowMeetingReactions"].as_bool()
             ),
-            (Some(true), Some("EntireScreen"), Some(true))
+            (Some(false), Some("EntireScreen"), Some(false))
         );
         // The policy's allowIPVideo, screenSharingMode and
         // allowMeetingReactions (Teams' meetingPolicy.*), when it says.
