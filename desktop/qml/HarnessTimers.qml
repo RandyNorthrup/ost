@@ -21723,6 +21723,54 @@ QtObject {
             else if (st === 10) { log("available", titleBar.presence, "line", titleBar.slashDone); titleBar.leaveSlash(); backend.setMyStatus("Reset") }
             else if (st === 13) { log("reset", titleBar.presence); log("done"); Qt.quit() }
         }
+    },
+    // --offline-banner-test with --shots=<dir> (TASK-0633): Teams' offline
+    // banner as the network state shows it, then cleared (OFFLINE lines,
+    // offline-*.png). The machine's network is untouched: the backend's
+    // networkOffline is what NetworkManager's state sets.
+    Timer {
+        running: Qt.application.arguments.indexOf("--offline-banner-test") >= 0 && backend.signedIn
+        interval: 1500; repeat: true
+        property int step: 0
+        onTriggered: {
+            var st = step++
+            var dir = ((Qt.application.arguments.find(function (a) { return a.startsWith("--shots=") }) || "--shots=/tmp/shell").slice(8)) + "/"
+            var shot = function (n) { window.contentItem.grabToImage(function (r) { r.saveToFile(dir + "offline-" + n + ".png") }) }
+            var log = function () { console.warn("OFFLINE", Array.prototype.slice.call(arguments).map(function (x) { return typeof x === "string" ? x : JSON.stringify(x) }).join(" ")) }
+            if (st === 0) { rail.current = "chat"; log("before", appBanner.kind) }
+            else if (st === 1) backend.networkOffline = true
+            else if (st === 2) { log("offline", appBanner.kind, appBanner.height, bannerText.text); shot("on") }
+            else if (st === 3) backend.networkOffline = false
+            else if (st === 4) { log("online", appBanner.kind, appBanner.height); shot("off") }
+            else { log("done"); Qt.quit() }
+        }
+    },
+    // --rail-reorder-test (TASK-0633): the app bar's drag to reorder as its
+    // drop runs it: the first pinned app dropped on the next pinned one
+    // moves there (Teams' sortable app bar), then back. RAILDRAG lines.
+    Timer {
+        running: Qt.application.arguments.indexOf("--rail-reorder-test") >= 0 && backend.signedIn && rail.apps.length > 3
+        interval: 2500; repeat: true
+        property int step: 0
+        property var pinned: []
+        onTriggered: {
+            var st = step++
+            var log = function () { console.warn("RAILDRAG", Array.prototype.slice.call(arguments).map(function (x) { return typeof x === "string" ? x : JSON.stringify(x) }).join(" ")) }
+            var order = function () { return rail.apps.filter(function (e) { return rail.movable(e) }).map(function (e) { return e.key }) }
+            var indexOf = function (key) { return rail.apps.findIndex(function (e) { return e.key === key }) }
+            var yOf = function (i) { var it = rail.itemForTest(i); return it ? it.y + it.height / 2 : -1 }
+            if (st === 0) { pinned = order(); log("before", pinned) }
+            else if (st === 1) {
+                if (pinned.length < 2) { log("not enough pinned apps"); Qt.quit(); return }
+                var from = indexOf(pinned[0]), to = indexOf(pinned[1])
+                rail.dragFrom = from; rail.dragY = yOf(to)
+                log("indicator over", rail.appAt(rail.dragY), "from", from)
+                rail.dropAt(from, yOf(to))
+            }
+            else if (st === 3) log("after", order())
+            else if (st === 4) { var from2 = indexOf(pinned[0]); rail.dropAt(from2, yOf(indexOf(pinned[1]))) }
+            else if (st === 6) { log("restored", order(), "same", JSON.stringify(order()) === JSON.stringify(pinned)); log("done"); Qt.quit() }
+        }
     }
     ]
 }
