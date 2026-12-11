@@ -326,6 +326,7 @@ pub fn add_days(d: civil::Date, n: i64) -> civil::Date {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -615,6 +615,7 @@ pub async fn join_by_code(client: &TeamsClient, code: &str) -> Result<serde_json
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

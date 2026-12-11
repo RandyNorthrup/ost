@@ -616,6 +616,7 @@ pub fn is_my_tag(id: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn note_tags_for_test(tags: &[TeamTag]) {
     note_tags(tags)
 }
@@ -1151,6 +1152,7 @@ pub async fn tag_people(client: &TeamsClient, mris: &[String]) -> Vec<TagPerson>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tag_tests {
     use super::*;
 
@@ -1213,6 +1215,7 @@ mod tag_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod list_tests {
     use super::*;
 

@@ -1414,6 +1414,7 @@ pub async fn start_conversation(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

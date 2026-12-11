@@ -7022,6 +7022,7 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod compose_media_tests {
     use super::*;
 
@@ -7386,6 +7387,7 @@ pub fn is_unread(conv: &serde_json::Value, me: &str) -> bool {
 const MIN_BACK_COMPAT_MESSAGE_MS: u64 = 1_748_895_600_000;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod quote_tests {
     use super::*;
 
@@ -8665,6 +8667,7 @@ mod quote_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// A card nests no deeper than MAX_CARD_JSON_DEPTH: what is deeper is
     /// emptied, what is shallower kept (Q25 preview #29).
@@ -9802,6 +9805,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod paging_and_event_tests {
     use super::*;
 
@@ -10326,6 +10330,7 @@ mod paging_and_event_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod channel_meeting_tests {
     use super::channel_meeting;
 
@@ -10444,6 +10449,7 @@ mod channel_meeting_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod time_tests {
     use super::*;
     use serde_json::json;
@@ -10487,6 +10493,7 @@ mod time_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod review_m9_tests {
     use super::*;
 

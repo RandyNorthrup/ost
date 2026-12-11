@@ -96,6 +96,7 @@ pub(crate) fn transferred_peer(target_name: &str, answered_by: Option<&str>) -> 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

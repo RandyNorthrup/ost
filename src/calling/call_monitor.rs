@@ -156,6 +156,7 @@ pub fn minimize_on_share(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
