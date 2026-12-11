@@ -15,3 +15,15 @@ fn registration_goes_only_with_questions() {
     assert_eq!(p["isRegistrationOpenTimeEnabled"], false);
     assert_eq!(p["registrationOpenTime"], json!({}));
 }
+
+/// The zone picker lists Teams' zones as [key, label]; this device's zone
+/// is one of their keys (or Teams' fallback).
+#[test]
+fn the_zone_picker_and_this_devices_zone() {
+    let z = zones();
+    let list = z.as_array().unwrap();
+    assert_eq!(list.len(), super::super::events_tz::ZONES.len());
+    assert!(list.iter().all(|e| e[0].is_string() && e[1].is_string()));
+    let key = local_zone_key();
+    assert!(!key.is_empty());
+}

@@ -8031,3 +8031,11 @@ mod groups_net_tests;
 #[cfg(test)]
 #[path = "calendar_invitees_net_tests.rs"]
 mod invitees_net_tests;
+
+#[cfg(test)]
+#[path = "calendar_team_event_tests.rs"]
+mod team_event_tests;
+
+#[cfg(test)]
+#[path = "calendar_other_calendar_tests.rs"]
+mod other_calendar_tests;

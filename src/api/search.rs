@@ -2637,3 +2637,7 @@ mod people_tests;
 #[cfg(test)]
 #[path = "search_zone_tests.rs"]
 mod zone_tests;
+
+#[cfg(test)]
+#[path = "search_query_tests.rs"]
+mod query_tests;

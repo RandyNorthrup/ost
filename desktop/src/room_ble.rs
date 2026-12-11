@@ -23,6 +23,17 @@ mod logic;
 use logic::*;
 pub use logic::{ScanFor, ScanGuard, companions, set_scanning, snapshot};
 
+/// Tests that start scans hold this: the scans wanted are counted
+/// process-wide.
+#[cfg(test)]
+pub(crate) static SCANS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Tests: a Teams Rooms device heard now (its beacon), as a scan notes it.
+#[cfg(test)]
+pub(crate) fn hear_room_for_tests(b: teams_cli::api::rooms::Beacon) {
+    note_beacon(b, Instant::now());
+}
+
 /// Start the scan task (BlueZ discovery while anything wants it).
 fn spawn_scan() {
     crate::backend::runtime().spawn(async {
