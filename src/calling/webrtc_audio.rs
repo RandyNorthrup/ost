@@ -1288,6 +1288,68 @@ impl LocalAudio {
         })
     }
 
+    /// Add a relay candidate from a Teams TURN allocation on our socket
+    /// (and our address as the relay server sees it), as Teams does: behind
+    /// a NAT whose mapping varies by destination, a peer behind its own
+    /// router can only be reached through a relay. Call before the offer
+    /// or answer is made, and before the call's receive loop runs.
+    pub async fn add_relay(&mut self) -> Result<()> {
+        let config = crate::config::Config::load()?;
+        let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+        let http = crate::auth::token_hosts::http_client();
+        let creds = super::relay::credentials(&http, &ic3).await?;
+        let a = super::relay::allocate(&self.socket, &creds).await?;
+        if let Some(m) = a.mapped
+            && !self
+                .candidates
+                .iter()
+                .any(|c| c.address == m.ip().to_string() && c.port == m.port())
+        {
+            // The relay server is Teams': its view of us is what Teams'
+            // media servers see more likely than a public STUN server's.
+            let at = self
+                .candidates
+                .iter()
+                .position(|c| c.candidate_type != ice::CandidateType::Host)
+                .unwrap_or(self.candidates.len());
+            self.candidates.insert(
+                at,
+                ice::IceCandidate {
+                    foundation: "3".into(),
+                    component: 1,
+                    transport: ice::Transport::Udp,
+                    priority: 1677722111,
+                    address: m.ip().to_string(),
+                    port: m.port(),
+                    candidate_type: ice::CandidateType::ServerReflexive,
+                    raddr: self.candidates.first().map(|c| c.address.clone()),
+                    rport: self.candidates.first().map(|c| c.port),
+                },
+            );
+        }
+        self.candidates.push(ice::IceCandidate {
+            foundation: "4".into(),
+            component: 1,
+            transport: ice::Transport::Udp,
+            // Type preference 0 (relay), as Teams' relay candidates rank.
+            priority: (65535 << 8) | 255,
+            address: a.relayed.ip().to_string(),
+            port: a.relayed.port(),
+            candidate_type: ice::CandidateType::Relay,
+            raddr: a.mapped.map(|m| m.ip().to_string()),
+            rport: a.mapped.map(|m| m.port()),
+        });
+        Ok(())
+    }
+
+    /// [`add_relay`](Self::add_relay), logging instead of failing: a call
+    /// without a relay still works wherever direct paths do.
+    pub async fn try_add_relay(&mut self) {
+        if let Err(e) = self.add_relay().await {
+            tracing::warn!("no relay candidate: {:#}", e);
+        }
+    }
+
     /// An audio-only offer (PCMU, DTLS actpass) for placing a call.
     pub fn offer_sdp(&self) -> String {
         let port = self.public_port();
@@ -3272,6 +3334,7 @@ impl WebRtcAudioSession {
                 .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
                 .filter_map(ice::IceCandidate::socket_addr)
                 .collect();
+            super::relay::permit(&socket, targets.iter().map(|t| t.ip()));
             let checks = tokio::spawn(async move {
                 for _ in 0..30 {
                     for t in &targets {
@@ -3286,6 +3349,9 @@ impl WebRtcAudioSession {
                         );
                         pending.sent(txn);
                         let _ = socket.send_to(&req, t).await;
+                        // And through our relay (a peer behind a NAT that
+                        // only lets in what it sent to first).
+                        super::relay::send_via_relay(&socket, &req, *t).await;
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
@@ -3477,7 +3543,7 @@ impl WebRtcAudioSession {
                             .as_mut()
                             .and_then(|c| c.protect_rtcp(&pli).ok());
                         if let Some(p) = sealed {
-                            let _ = socket.send_to(&p, peer).await;
+                            let _ = super::relay::send_to(&socket, &p, peer).await;
                         }
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -3503,7 +3569,7 @@ impl WebRtcAudioSession {
                         .as_mut()
                         .and_then(|c| c.protect_rtcp(&fb).ok());
                     if let Some(p) = sealed {
-                        let _ = socket.send_to(&p, peer).await;
+                        let _ = super::relay::send_to(&socket, &p, peer).await;
                     }
                 }
             }));
@@ -3525,7 +3591,7 @@ impl WebRtcAudioSession {
                         tie_breaker,
                     );
                     pending.sent(txn);
-                    let _ = socket.send_to(&req, peer).await;
+                    let _ = super::relay::send_to(&socket, &req, peer).await;
                 }
             }));
         }
@@ -3775,7 +3841,16 @@ async fn recv_loop(ctx: RecvCtx) {
         let Ok((len, from)) = ctx.socket.recv_from(&mut buf).await else {
             continue;
         };
-        let data = &buf[..len];
+        // What came through our relay is the peer's packet, from the peer.
+        let relayed: Vec<u8>;
+        let (data, from) = match super::relay::inbound(&ctx.socket, &buf[..len], from) {
+            super::relay::Inbound::Plain => (&buf[..len], from),
+            super::relay::Inbound::Relayed(peer, payload) => {
+                relayed = payload;
+                (&relayed[..], peer)
+            }
+            super::relay::Inbound::Consumed => continue,
+        };
         match data.first().copied().unwrap_or(255) {
             0..=3 => {
                 // Checks signed with our password are answered (any of
@@ -4283,7 +4358,7 @@ async fn forward_video(
         }
         let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
         if let Some(sealed) = sealed
-            && socket.send_to(&sealed, peer).await.is_ok()
+            && super::relay::send_to(&socket, &sealed, peer).await.is_ok()
         {
             let payload = plain_len.saturating_sub(12);
             health.sent(payload);
@@ -4312,7 +4387,7 @@ async fn forward_video(
                 .as_mut()
                 .and_then(|c| c.protect_rtcp(&sr).ok());
             if let Some(sealed) = sealed {
-                let _ = socket.send_to(&sealed, peer).await;
+                let _ = super::relay::send_to(&socket, &sealed, peer).await;
             }
         }
     }
@@ -4403,7 +4478,7 @@ async fn send_loop(mut ctx: SendCtx) {
         };
         let target = *ctx.remote.lock().await;
         if let (Some(p), Some(to)) = (protected, target)
-            && ctx.socket.send_to(&p, to).await.is_ok()
+            && super::relay::send_to(&ctx.socket, &p, to).await.is_ok()
         {
             let mut st = ctx.stats.lock().await;
             st.packets_sent += 1;
@@ -4436,7 +4511,7 @@ async fn send_loop(mut ctx: SendCtx) {
                 .as_mut()
                 .and_then(|c| c.protect_rtcp(&sr).ok());
             if let Some(p) = protected {
-                let _ = ctx.socket.send_to(&p, to).await;
+                let _ = super::relay::send_to(&ctx.socket, &p, to).await;
             }
         }
         if seq % 250 == 0
@@ -4499,7 +4574,7 @@ impl std::io::Write for DtlsIo {
         // Non-blocking send on the shared tokio socket; a full buffer drops
         // the datagram and DTLS retransmits.
         self.writes = self.writes.saturating_add(1);
-        match self.socket.try_send_to(buf, self.peer) {
+        match super::relay::try_send_to(&self.socket, buf, self.peer) {
             Ok(n) => Ok(n),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(buf.len()),
             Err(e) => Err(e),
