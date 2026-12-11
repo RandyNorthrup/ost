@@ -885,3 +885,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "redact_json_edges_tests.rs"]
+mod json_edges_tests;

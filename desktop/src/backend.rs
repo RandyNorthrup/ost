@@ -15675,3 +15675,7 @@ mod call_slot_tests {
 #[cfg(test)]
 #[path = "backend_helper_tests.rs"]
 mod helper_tests;
+
+#[cfg(test)]
+#[path = "backend_interpreter_net_tests.rs"]
+mod interpreter_net_tests;
