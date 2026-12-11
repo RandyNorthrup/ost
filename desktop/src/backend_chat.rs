@@ -921,11 +921,17 @@ pub mod qobject {
         /// server.
         #[qinvokable]
         fn community_mark_read(self: Pin<&mut ChatBackend>, id: &QString);
+        /// A community's ··· menu (Teams desktop 26304): "link" copies its
+        /// link, as Teams' Copy link; "hide" (Teams' unfollow) and "leave"
+        /// take it out of the list once the service has done it.
+        #[qinvokable]
+        fn community_action(self: Pin<&mut ChatBackend>, action: &QString, id: &QString);
         /// Change the chat list's sections as Teams does: `action` is
         /// "expand"/"collapse" (folder id), "expandAll"/"collapseAll",
         /// "create" (name, optional item and from), "rename" (folder id,
         /// name), "delete" (folder id), "move" (item, to, optional from and
-        /// index) or "remove" (item, from) or "reorder" (folder id, order:
+        /// index), "add" (item, to, optional from: at the end) or "remove"
+        /// (item, from) or "reorder" (folder id, order:
         /// the section's conversation ids in their new order), "update"
         /// (folder id, any of sort, view, hierarchical) or "slice" (Quick
         /// views' folder id, item: the slice, gesture). `args` is a JSON
@@ -9103,6 +9109,51 @@ impl qobject::ChatBackend {
         });
     }
 
+    pub fn community_action(self: Pin<&mut Self>, action: &QString, id: &QString) {
+        let id = id.to_string();
+        let list: Vec<serde_json::Value> =
+            serde_json::from_str(&self.rust().communities_json.to_string()).unwrap_or_default();
+        let Some(c) = list.iter().find(|c| c["id"].as_str() == Some(id.as_str())) else {
+            return;
+        };
+        let text = |k: &str| c[k].as_str().unwrap_or_default().to_string();
+        let action = action.to_string();
+        if action == "hide" || action == "leave" {
+            let leave = action == "leave";
+            let qt = self.qt_thread();
+            runtime().spawn(async move {
+                let result = async {
+                    api::community_unfollow_or_leave(&TeamsClient::new().await?, &id, leave).await
+                }
+                .await;
+                match result {
+                    Ok(list) => {
+                        let _ = qt.queue(move |mut this| {
+                            let text = serde_json::to_string(&list).unwrap_or_default();
+                            this.as_mut()
+                                .set_communities_json(QString::from(text.as_str()));
+                        });
+                    }
+                    Err(e) => tracing::warn!("community {action}: {}", short_error(&e)),
+                }
+            });
+            return;
+        }
+        if action == "link" {
+            // Teams puts the link and its HTML (no toast).
+            let url = api::community_link(&id, &text("community_id"));
+            let html = api::msgactions::copy_link_html(
+                &url,
+                &api::community_link_text(&text("name")),
+                false,
+            );
+            if let (Ok(u), Ok(h)) = (std::ffi::CString::new(url), std::ffi::CString::new(html)) {
+                // SAFETY: two NUL-terminated strings, copied by Qt before returning.
+                unsafe { ost_set_clipboard(u.as_ptr(), h.as_ptr()) };
+            }
+        }
+    }
+
     pub fn community_mark_read(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
         // Read in the list at once (Teams' optimistic horizon).
@@ -9279,6 +9330,18 @@ impl qobject::ChatBackend {
                             &a("to"),
                             (!from.is_empty()).then_some(from.as_str()),
                             index,
+                        )
+                        .await
+                    }
+                    // At the end, no index (a community's Move to section).
+                    "add" => {
+                        let from = a("from");
+                        folders::add_item(
+                            &client,
+                            version,
+                            &a("item"),
+                            &a("to"),
+                            (!from.is_empty()).then_some(from.as_str()),
                         )
                         .await
                     }

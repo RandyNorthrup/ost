@@ -312,7 +312,7 @@ Rectangle {
         else if (it.kind === "team") root.setTeamOpen(it.team, !root.teamOpen(it.team))
     }
     /// The rows with a ··· (Right reaches it, Shift+F10 opens its menu).
-    function hasMore(it) { return !!it && (it.kind === "chat" || it.kind === "channel" || it.kind === "team" || (it.kind === "section" && root.sectionHasMenu(it.folder)) || (it.kind === "slice" && root.sliceMenuItems(it.slice).length > 0)) }
+    function hasMore(it) { return !!it && (it.kind === "chat" || it.kind === "channel" || it.kind === "team" || it.kind === "community" || (it.kind === "section" && root.sectionHasMenu(it.folder)) || (it.kind === "slice" && root.sliceMenuItems(it.slice).length > 0)) }
     function openNavMenu(it) {
         if (!root.hasMore(it)) return
         const row = root.rowsForTest[it.kind === "channel" ? "ch:" + it.id : it.id]
@@ -1102,7 +1102,11 @@ Rectangle {
             const c = chatById(id)
             if (c) { if (chatShown(c)) out.push({ type: "chat", chat: c }); continue }
             const ch = channelById(id)
-            if (ch && channelShown(ch.team, ch.channel)) out.push({ type: "channel", channel: ch.channel, team: ch.team })
+            if (ch) { if (channelShown(ch.team, ch.channel)) out.push({ type: "channel", channel: ch.channel, team: ch.team }); continue }
+            // A community moved here (Teams desktop 26304: it leaves the
+            // Communities section while a section holds it).
+            const cm = root.communities.find(x => x.id === id)
+            if (cm && root.communityShown(cm)) out.push({ type: "community", community: cm, holder: f.id || f.kind })
         }
         return out
     }
@@ -1295,7 +1299,7 @@ Rectangle {
                 .filter(r => r.team.channels.length > 0)
             if (rows.length && !filtered) rows.push({ type: "seeAllTeams" })
         } else if (f.kind === "EngageCommunities") {
-            var shown = root.communities.filter(c => root.communityShown(c))
+            var shown = root.communities.filter(c => root.communityShown(c) && !(c.id in root.sectioned))
             // Sort ▸ A-Z (Most recent: Teams' order).
             if (f.sort === "NameAlphabetical") shown.sort((a, b) => (a.name || "").localeCompare(b.name || ""))
             var pg = root.page(f.kind, shown)
@@ -2149,6 +2153,8 @@ Rectangle {
         Item {
             id: cr
             readonly property var community: parent && parent.row && parent.row.community ? parent.row.community : ({ id: "", name: "" })
+            /// The section holding it ("" in Communities).
+            readonly property string holder: parent && parent.row && parent.row.holder ? parent.row.holder : ""
             readonly property bool selected: root.communityOpen === cr.community.id && !!cr.community.id
             readonly property bool unread: cr.community.unread === true && !selected
             width: list.width; height: 32
@@ -2177,11 +2183,131 @@ Rectangle {
             function tipArgs() { return [cr.community.name || "", "", cr.width - 58, 6] }
             Component.onCompleted: if (cr.community.id) root.rowsForTest[cr.community.id] = cr
             Component.onDestruction: if (cr.community.id && root.rowsForTest[cr.community.id] === cr) delete root.rowsForTest[cr.community.id]
+            // Teams' "More community options" (as a chat row's ···).
+            property var menu: null
+            readonly property bool menuOpen: !!cr.menu && cr.menu.opened
+            readonly property bool showMore: crHover.hovered || cr.menuOpen || root.kbOn(cr.community.id)
+            Rectangle {
+                id: crMore
+                visible: cr.showMore
+                x: parent.width - 16 - 32; y: 4.3; width: 24; height: 23.3; radius: 4
+                color: crMoreHover.hovered ? theme.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: crMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(crMore, theme.textStrong) }
+                FocusRing { visible: root.moreRingOn(cr.community.id) }
+                HoverHandler { id: crMoreHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: cr.openMenu(0, 0, crMore) }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("More community options")
+            }
+            // Teams desktop 26304's community menu (OST Test Community,
+            // 2026-12-11; 163 wide): Move to section ▸ (Favorites and your
+            // sections, a divider, New section; Favorites even when it's
+            // there), Remove from section when a section holds it, Hide |
+            // Copy link | Leave.
+            function openMenu(px, py, anchor) {
+                const sub = []
+                const fav = root.favoritesFolder
+                if (fav && fav.id) sub.push({ label: qsTr("Favorites"), to: fav.id })
+                for (const s of root.userSections) sub.push({ label: s.title, to: s.id })
+                if (sub.length) sub.push({ separator: true })
+                sub.push({ label: qsTr("New section"), icon: "folder-add-20", newSection: true })
+                if (!cr.menu) cr.menu = communityMenuComp.createObject(cr)
+                cr.menu.items = [
+                    { key: "move", label: qsTr("Move to section"), icon: "star-20", submenu: sub },
+                    cr.holder ? { key: "removeFrom", label: qsTr("Remove from section"), icon: "star-off-20" } : null,
+                    { key: "hide", label: qsTr("Hide"), icon: "eye-off-20" },
+                    { separator: true },
+                    { key: "link", label: qsTr("Copy link"), icon: "link-20" },
+                    { separator: true },
+                    { key: "leave", label: qsTr("Leave"), icon: "door-arrow-left-20" }
+                ].filter(i => i !== null)
+                if (anchor) cr.menu.openFor(anchor)
+                else cr.menu.openAt(cr, px, py)
+            }
+            function openKeyMenu() { cr.openMenu(0, 0, crMore) }
+            Component {
+                id: communityMenuComp
+                MenuPopup {
+                    separatorHeight: 8.6
+                    onPicked: i => {
+                        const k = items[i].key
+                        if (k === "link") root.backendRef.communityAction("link", cr.community.id)
+                        else if (k === "hide") root.backendRef.communityAction("hide", cr.community.id)
+                        else if (k === "leave") root.askLeaveCommunity(cr.community)
+                        else if (k === "removeFrom") root.backendRef.folderAction("remove", JSON.stringify({ item: cr.community.id, from: cr.holder }))
+                    }
+                    onSubPicked: (i, j) => {
+                        const s = items[i].submenu[j]
+                        if (s.newSection) sectionDialog.create(cr.community.id, cr.holder)
+                        else if (s.to && s.to !== cr.holder) root.backendRef.folderAction("add", JSON.stringify({ item: cr.community.id, to: s.to, from: cr.holder }))
+                    }
+                }
+            }
             HoverHandler { id: crHover; onHoveredChanged: root.rowHover(cr, hovered, ...cr.tipArgs()) }
-            TapHandler { onTapped: { root.keyboardNav = false; root.focusId = cr.community.id; root.openCommunity(cr.community) } }
+            TapHandler { onTapped: point => { if (!root.onButton(crMore, cr, point)) { root.keyboardNav = false; root.focusId = cr.community.id; root.openCommunity(cr.community) } } }
+            TapHandler { acceptedButtons: Qt.RightButton; onTapped: ev => cr.openMenu(ev.position.x, ev.position.y) }
             Accessible.role: Accessible.TreeItem
             Accessible.name: cr.community.name || ""
+            Accessible.description: qsTr("Has context menu")
             Accessible.onPressAction: root.openCommunity(cr.community)
+        }
+    }
+    // A community's Leave (Teams desktop 26304: a 600 x 126 dialog, "Are
+    // you sure you want to leave {community}?", No / Yes).
+    function askLeaveCommunity(c) {
+        if (!communityLeaveAsk.item) communityLeaveAsk.active = true
+        communityLeaveAsk.item.community = c
+        communityLeaveAsk.item.open()
+    }
+    function communityLeaveAskForTest() { return communityLeaveAsk.item }
+    Loader {
+        id: communityLeaveAsk
+        active: false
+        sourceComponent: Popup {
+            id: leaveAsk
+            property var community: ({ id: "", name: "" })
+            parent: Overlay.overlay
+            modal: true; focus: true
+            anchors.centerIn: Overlay.overlay
+            width: Math.min(600, (Overlay.overlay ? Overlay.overlay.width : 600) - 32)
+            padding: 24
+            closePolicy: Popup.CloseOnEscape
+            background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+            Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+            contentItem: Column {
+                spacing: 16
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: qsTr("Are you sure you want to leave %1?").arg(leaveAsk.community.name || "")
+                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+                    lineHeight: 28; lineHeightMode: Text.FixedHeight
+                    Accessible.role: Accessible.Heading; Accessible.name: text
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 8
+                    Rectangle {
+                        id: leaveNo
+                        width: 96; height: 32; radius: 4
+                        color: leaveNoHover.hovered ? theme.menuHover : theme.surface
+                        border.width: 0.67; border.color: theme.stroke
+                        Text { anchors.centerIn: parent; text: qsTr("No"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(leaveNo, theme.text) }
+                        HoverHandler { id: leaveNoHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: leaveAsk.close() }
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("No")
+                    }
+                    Rectangle {
+                        id: leaveYes
+                        width: 96; height: 32; radius: 4
+                        color: leaveYesHover.hovered ? theme.brandHover : theme.brandFill
+                        Text { anchors.centerIn: parent; text: qsTr("Yes"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(leaveYes, theme.textOnBrand) }
+                        HoverHandler { id: leaveYesHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: { leaveAsk.close(); root.backendRef.communityAction("leave", leaveAsk.community.id) } }
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Yes")
+                    }
+                }
+            }
         }
     }
 

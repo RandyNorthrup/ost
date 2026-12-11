@@ -1889,8 +1889,29 @@ Read from Teams 26304's discover-surface bundles and worker
 
 - Community menu (`Wo`) has these items: **Hide**, **Delete**
   (confirmation **Delete**/**Cancel**), **Leave** (confirmation
-  **Yes**/**No**), **Mark as read**, **Copy link**. → TODO: render
-  order and conditions (the list above is definition order).
+  **Yes**/**No**), **Mark as read**, **Copy link** (definition order).
+  Teams desktop 26304 (OST Test 2's OST Test Community, a member, not an
+  admin; 2026-12-11), "More community options", 163 wide: **Move to
+  section ▸** (Favorites and your sections, a divider, New section;
+  Favorites is listed even when the community is there), **Remove from
+  section** (only in a section), **Hide** | **Copy link** | **Leave**.
+  - Move to section: `conversationFolders` POST `{actions: [{action:
+    "AddItem", folderId, itemId: "19:…@EngageCommunity"}]}` (no index:
+    it goes last); the community then shows in that section and not in
+    Communities. Remove from section: `RemoveItem`, and it's back.
+  - Hide is `unfollowEngageCommunity`: `POST {csa}/v1/teams/users/me/
+    EngageCommunity/Unfollow?communityId={id}`; Leave (after "Are you
+    sure you want to leave {community}?", 600 × 126, **No** / **Yes**)
+    is `…/EngageCommunity/Leave?communityId={id}`. Either way Teams then
+    drops the community from its list (isDeleted). Neither has a way
+    back in Teams.
+  - Copy link: the text `https://teams.microsoft.com/l/entity/683f3525-
+    d193-4a67-8d91-22093beab1ca?context=` + encodeURIComponent of
+    `{"contextType":"engageCommunity","internalId":id,"subEntityId":
+    "{\"deepLinkType\":\"crossapp\",\"path\":\"groups/{groupId}/all\",
+    \"communityId\":id}"}`, and the HTML `<div itemprop="teams-copy-link">
+    <a href="{link}">{community} | Community | Microsoft Teams</a></div>`;
+    no toast.
 - Quick view menu: **Open in new window** (`canOpenInPopOut`), **Start
   reordering**, divider, **Show ▸ Always / When unread** (slice
   gestures), divider, **Hide**.
