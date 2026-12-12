@@ -152,6 +152,22 @@ impl ChatPush {
         unread_conversation_ids_in(&self.events, me)
     }
 
+    /// The new messages that leave a chat listed as empty (TASK-0707): a
+    /// member change or other `ThreadActivity/…`, or a call's
+    /// `Event/Call`, by conversation, with the pushed message.
+    pub fn quiet_messages(&self) -> Vec<(String, Value)> {
+        self.events
+            .iter()
+            .filter(|ev| ev.get("resourceType").and_then(|t| t.as_str()) == Some("NewMessage"))
+            .filter(|ev| {
+                ev.pointer("/resource/messagetype")
+                    .and_then(|t| t.as_str())
+                    .is_some_and(|t| t.starts_with("ThreadActivity/") || t == "Event/Call")
+            })
+            .filter_map(|ev| Some((event_conversation_id(ev)?, ev.get("resource")?.clone())))
+            .collect()
+    }
+
     /// [`notification_streams`].
     pub fn notification_streams(&self) -> Vec<String> {
         notification_streams_in(&self.events)
