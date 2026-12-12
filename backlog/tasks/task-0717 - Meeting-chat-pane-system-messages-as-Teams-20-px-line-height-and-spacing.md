@@ -1,11 +1,11 @@
 ---
 id: TASK-0717
 title: 'Meeting chat pane system messages as Teams: 20 px line height and spacing'
-status: In Progress
+status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T01:06:00Z'
-updated_date: '2026-12-12T07:58:00Z'
+updated_date: '2026-12-12T08:19:00Z'
 labels:
   - calls
   - chat
