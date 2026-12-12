@@ -2189,7 +2189,8 @@ Item {
         }
         TextMetrics { id: bbMetrics; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong || bb.v9 ? Font.DemiBold : Font.Normal; text: bb.label }
         TextMetrics { id: bbSuffix; font.family: theme.font; font.pixelSize: theme.base; text: bb.suffix }
-        color: primary ? (bbh.hovered ? theme.brandHover : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
+        // (The calendar's New keeps #4F52B2 in high contrast: Teams 26334.)
+        color: primary ? (bbh.hovered ? theme.brandHover : v9 ? theme.pick("#5B5FC7", "#4F52B2", "#4F52B2") : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
         Row {
             id: bbRow
             x: bb.v9 && bb.width <= bb.v9Content + bb.padL + bb.padR ? bb.padL : (bb.width - (bb.v9 ? bb.v9Content : implicitWidth)) / 2
@@ -2354,7 +2355,7 @@ Item {
             }
             // (A 16 px divider; Teams for personal use's with the row's 4
             // either side.)
-            Item { width: backend.personalAccount ? 8 : 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: parent.width / 2 - 0.5; width: 1; height: 20; color: theme.dividerSoft } }
+            Item { width: backend.personalAccount ? 8 : 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: parent.width / 2 - 0.5; width: 1; height: 20; color: backend.personalAccount ? theme.dividerSoft : theme.pick("#E0E0E0", "#525252", "#FFFFFF") } }
             // Teams for personal use's calendar (teams.live.com, measured
             // 2026-11-28): Join with an ID, Meet now and New meeting.
             Row {
