@@ -7932,11 +7932,14 @@ Window {
             }
         }
     }
+    // Who answered the call elsewhere (the "acceptedElsewhere" screen).
+    property string answeredBy: ""
     RetryScreen {
         anchors.fill: parent; anchors.topMargin: titleRow.height
         z: 100
         visible: win.retryReason !== ""
         reason: win.retryReason
+        answeredBy: win.answeredBy
         // A dropped 1:1 call is called back; anything else rejoined.
         onRetry: {
             var r = win.retryReason

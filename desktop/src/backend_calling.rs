@@ -204,6 +204,9 @@ pub mod qobject {
         /// for it: "deniedFromLobby", "notAdmittedForLongTime", "removed"
         /// or "".
         #[qproperty(QString, call_end_reason)]
+        /// Who answered the call on another device or line, for the
+        /// "acceptedElsewhere" end screen ("" when Teams doesn't say who).
+        #[qproperty(QString, call_answered_by)]
         /// The meeting's options as Teams' Controls menu reads them:
         /// {options: [...] (name, type, values, currentValue, isDisabled),
         /// error} or "" before they load.
@@ -1849,6 +1852,9 @@ pub(crate) fn set_call_notes_url(v: QString) {
 pub(crate) fn set_call_end_reason(v: QString) {
     CALL.with(|o| o.set_call_end_reason(v));
 }
+pub(crate) fn set_call_answered_by(v: QString) {
+    CALL.with(|o| o.set_call_answered_by(v));
+}
 pub(crate) fn set_call_controls_json(v: QString) {
     CALL.with(|o| o.set_call_controls_json(v));
 }
@@ -2213,6 +2219,7 @@ pub struct CallRust {
     other_device_call_json: QString,
     call_notes_url: QString,
     call_end_reason: QString,
+    call_answered_by: QString,
     call_controls_json: QString,
     ddv_json: QString,
     voice_isolation_json: QString,

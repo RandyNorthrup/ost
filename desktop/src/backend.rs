@@ -11941,6 +11941,34 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             tracing::info!("a call that rang while we were busy ended");
             return;
         }
+        // The call we took was answered on another device, or by someone
+        // else on its line: Teams' end screen says so ("Call was answered
+        // by <name>", else "Call was answered elsewhere"; calling-app's
+        // CallAcceptedElsewhere, ECS enableCallAcceptedElsewhereCallEndScreen,
+        // on; not for meetings). A call still ringing only loses its toast.
+        if slot.active.is_some()
+            && api::ecs::setting("calling", "enableCallAcceptedElsewhereCallEndScreen")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)
+            && let Some((mri, name)) = serde_json::from_str::<serde_json::Value>(json)
+                .ok()
+                .and_then(|v| teams_cli::calling::call_toast::answered_elsewhere_end(&v))
+        {
+            let name = Some(name)
+                .filter(|n| !n.trim().is_empty())
+                .or_else(|| api::messages::cached_name(&mri))
+                .unwrap_or_default();
+            tracing::info!(named = !name.is_empty(), "the call was answered elsewhere");
+            let _ = qt.queue(move |_| {
+                if calling::call_meeting() {
+                    return;
+                }
+                calling::set_call_answered_by(QString::from(name.trim()));
+                // (a repeat of the last reason still shows its screen)
+                calling::set_call_end_reason(QString::default());
+                calling::set_call_end_reason(QString::from("acceptedElsewhere"));
+            });
+        }
         // Denied, not let in, or removed: Teams keeps the window on its
         // retry screen saying so.
         if let Some(r) = teams_cli::calling::incoming::end_reason(json) {
