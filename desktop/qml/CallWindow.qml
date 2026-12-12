@@ -1683,7 +1683,7 @@ Window {
             nextConnectedAt = 0; seconds = Math.floor((Date.now() - connectedAt) / 1000)
         }
         else consulting = null
-        if (state === "ended" || state === "") { connectedAt = 0; landingShown = false; castJoin = false; announceLeft() }
+        if (state === "ended" || state === "") { connectedAt = 0; landingShown = false; castJoin = false; noMicClosed = false; announceLeft() }
         if (state === "calling" || state === "connecting") leaving = false
         // The window closes: the next call opens without a side pane (Teams
         // opens a new call window), so the chat pane never shows the last
@@ -5542,6 +5542,7 @@ Window {
         onTriggered: viewMenu.openSubmenuForTest(sub)
     }
     RoomNotice {
+        id: roomNotice
         visible: (win.roomMode || win.roomDeviceJoined) && !win.roomNoticeDismissed
         body: win.roomNoticeBody
         x: stage.x + (stage.width - width) / 2
@@ -5550,6 +5551,7 @@ Window {
         onDismissed: win.roomNoticeDismissed = true
     }
     MutedNotice {
+        id: mutedNotice
         visible: win.mutedNoticeShown
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5558,6 +5560,7 @@ Window {
         onUnmute: { win.mutedNoticeShown = false; win.toggleMute() }
     }
     MutedNotice {
+        id: speakingNotice
         visible: win.speakingNoticeShown && !win.mutedNoticeShown
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5571,6 +5574,7 @@ Window {
     // toast; shown here as the meeting's notice card, its layout not yet
     // measured: that takes a real report).
     MutedNotice {
+        id: reportNotice
         visible: win.reportSent
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5587,6 +5591,7 @@ Window {
     onLockNoticesChanged: if (lockNotices > 0) { lockNoticeShown = true; lockNoticeTimer.restart() }
     Timer { id: lockNoticeTimer; interval: 10000; onTriggered: win.lockNoticeShown = false }
     MutedNotice {
+        id: lockNotice
         visible: win.lockNoticeShown
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5598,6 +5603,7 @@ Window {
         onDismissed: win.lockNoticeShown = false
     }
     MutedNotice {
+        id: recorderNotice
         visible: win.recorderFailure.length > 0
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5635,6 +5641,7 @@ Window {
         onLeave: callBackend.hangUp()
     }
     BreakoutInviteAlert {
+        id: breakoutInviteCard
         visible: !!win.breakoutInvite && !win.breakoutAlert
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5704,7 +5711,31 @@ Window {
         }
     }
     function mismatchCardForTest() { return { visible: mismatchCard.visible, width: mismatchCard.width, height: mismatchCard.height, text: mismatchText.text } }
+    // Teams' No Microphone calling alert (NoMicAlert.qml), raised by the
+    // calling stack's ZeroCaptureDevicesEnumerated quality event: Bad (no
+    // microphone, at join or when the last one goes) shows it, Good (one
+    // arrives) takes it down, and Close hides it until the microphones
+    // change again (26334's onQualityChanged: no memory of a Close).
+    property bool noMicClosed: false
+    onMicDeviceCountChanged: if (micDeviceCount > 0) noMicClosed = false
+    // Teams shows one calling alert at a time: the No Microphone card gives
+    // way to every other notice in the alert slot under the bar.
+    readonly property bool otherCallingAlert: roomNotice.visible || mutedNotice.visible || speakingNotice.visible
+        || reportNotice.visible || lockNotice.visible || recorderNotice.visible || breakoutInviteCard.visible
+        || mismatchCard.visible || pptTakenAlert.visible || signAlert.visible || handAlert.visible
+        || lowerHandAlert.visible || ledAlert.visible || breakoutCallAlert.visible || lobbyToast.visible
+        || greenRoomAlert.visible || recordingConsent.noticeHeight > 0 || controlAlertCard.visible
+    NoMicAlert {
+        id: noMicCard
+        th: theme
+        visible: win.live && win.hasAudio && win.micDeviceCount === 0 && !win.noMicClosed && !win.otherCallingAlert
+        z: 6
+        x: stage.x + (stage.width - width) / 2; y: win.belowBar + 10.7
+        onClosed: win.noMicClosed = true
+    }
+    function noMicCardForTest() { const p = noMicCard.mapToItem(null, 0, 0); return { visible: noMicCard.visible, x: p.x, y: p.y, width: noMicCard.width, height: noMicCard.height } }
     CallAlert {
+        id: pptTakenAlert
         readonly property string takenBy: win.contentState.takenBy || ""
         visible: takenBy !== "" && win.pptTakenDismissed !== takenBy && !win.breakoutAlert && win.pptViewed
         x: stage.x + (stage.width - width) / 2
@@ -5838,6 +5869,7 @@ Window {
         onDismissed: visible = false
     }
     CallAlert {
+        id: breakoutCallAlert
         visible: !!win.breakoutAlert
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -8645,6 +8677,7 @@ Window {
         onTriggered: win.controlAlert = null
     }
     ControlAlert {
+        id: controlAlertCard
         alert: win.controlAlert
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
