@@ -257,7 +257,10 @@ Rectangle {
                 height: 32; radius: 16
                 width: label.implicitWidth + 24
                 color: chosen ? theme.hc(theme.brandTint, theme.hcHighlight) : ph.hovered ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : theme.pick("#F5F5F5", "#2E2E2E", "#000000")
-                border.width: 0.67; border.color: chosen ? theme.brand : color
+                // (High contrast: Teams' pills have a white edge, the chosen
+                // one its cyan fill, TASK-0672.)
+                // (Only High contrast fills a resting pill black.)
+                border.width: 0.67; border.color: chosen ? theme.brand : Qt.colorEqual(color, "#000000") ? "#FFFFFF" : color
                 Text {
                     id: label
                     anchors.centerIn: parent
