@@ -5180,6 +5180,10 @@ Window {
             // (Picking messages to forward in the post view: Teams asks
             // Discard and leave first.)
             if (activityPostView && activityPostView.visible && activityPostView.selecting) { activityPostView.guardLeave(() => activityView.openItem(item)); return }
+            // (A meeting page beside the feed with changes not saved: Teams'
+            // "Discard event" first.)
+            const cv = window.calendarView
+            if (cv && cv.formHost === activityMeetingPane && cv.form && item.id !== activityView.selectedId && !cv.form.readOnly && (cv.form.dirty || cv.form.outlookChanged)) { cv.form.confirmLeave(() => activityView.openItem(item)); return }
             selectedId = item.id
             selectedKind = item.kind || ""
             chatBackend.markActivityItemRead(item.id)

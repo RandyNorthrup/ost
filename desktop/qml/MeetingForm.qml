@@ -852,6 +852,14 @@ Item {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()
     }
+    /// Leave the form for something else (another Activity item while it
+    /// shows there): "Discard event" first when it holds changes; on OK it
+    /// closes, then `then` runs.
+    property var discardThen: null
+    function confirmLeave(then) {
+        if (!root.readOnly && (root.dirty || root.outlookChanged)) { discardThen = then; discardDialog.open() }
+        else then()
+    }
     // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
     // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
     // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
@@ -873,8 +881,8 @@ Item {
             Row {
                 anchors.right: parent.right; anchors.rightMargin: 25; y: 117
                 spacing: 8
-                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { discardDialog.close(); root.closed() } }
-                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
+                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { discardDialog.close(); const then = root.discardThen; root.discardThen = null; root.closed(); if (then) then() } }
+                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: { root.discardThen = null; discardDialog.close() } }
             }
             Accessible.role: Accessible.Dialog
             Accessible.name: qsTr("Discard event")

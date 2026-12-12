@@ -1106,11 +1106,16 @@ Item {
         const l = daysFor(view, start), last = l[l.length - 1] || start
         const end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
         rangeStartIso = iso(start); rangeEndIso = iso(end)
+        requestedRange = { from: start, to: end }
         rangeChanged(iso(start), iso(end))
         loadExtraEvents()
         loadWorkPlan()
     }
     onStartChanged: { emitRange(); scrollToWorkingHours() }
+    /// The range last asked for, and the one `events` holds (the last
+    /// asked for when they came).
+    property var requestedRange: null
+    property var loadedRange: null
     // ── where the grid opens (Outlook's useScrollToWorkingHours, read from
     // Teams' hosted calendar 2026-11-27) ─────────────────────────────────
     /// Your working hours (Graph mailboxSettings.workingHours: days, and
@@ -3174,6 +3179,9 @@ Item {
     }
     /// Show `m`'s event page in `host`, reading its week first when it
     /// isn't loaded. False when it can't (no date, or the form is busy).
+    /// The calendar's own view (its week or month) is left as it was: the
+    /// event's week (all seven days, weekend too) is read on its own and
+    /// the view's range read again once it's found or known missing.
     function showEventIn(host, m) {
         if (!formFree()) return false
         hostedMissing = false
@@ -3181,12 +3189,20 @@ Item {
         if (e) { hostEvent(host, e); return true }
         var d = new Date(m.start || "")
         if (isNaN(d)) return false
-        pendingHosted = { host: host, m: m, week: pendingHosted ? pendingHosted.week : root.start }
-        root.start = root.startFor(d)
+        // (Its day already read and it isn't there: deleted.)
+        if (!pendingHosted && loadedRange && d >= loadedRange.from && d < loadedRange.to) {
+            hostedMissing = true
+            return true
+        }
+        var from = weekOf(d), to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 7)
+        pendingHosted = { host: host, m: m }
+        requestedRange = { from: from, to: to }
+        rangeChanged(iso(from), iso(to))
+        pendingHostedTimer.restart()
         return true
     }
     function hostEvent(host, e) {
-        var week = pendingHosted ? pendingHosted.week : null
+        var fetched = !!pendingHosted
         pendingHosted = null
         hostedMissing = false
         if (!backend.personalAccount) needForm().teamsPage = true
@@ -3196,13 +3212,27 @@ Item {
             formLayer.visible = false; layerOpen = false
             formHost = host
         }
-        // (The calendar back on the week it showed.)
-        if (week && week.getTime() !== root.start.getTime()) root.start = week
+        // (The view's own range again, after the event's week.)
+        if (fetched) emitRangeNow()
+    }
+    // (A week whose events read the same as the last one's sends no
+    // change: settle it from what's loaded after a while.)
+    Timer {
+        id: pendingHostedTimer
+        interval: 8000
+        onTriggered: root.settlePendingHosted()
+    }
+    function settlePendingHosted() {
+        if (!pendingHosted) return
+        var ph = pendingHosted
+        var he = hostedEventOf(ph.m)
+        if (he) hostEvent(ph.host, he)
+        else { pendingHosted = null; hostedMissing = true; emitRangeNow() }
     }
     /// The form back in the calendar (its pane closed or left).
     function releaseForm() {
-        if (pendingHosted && pendingHosted.week && pendingHosted.week.getTime() !== root.start.getTime()) root.start = pendingHosted.week
-        pendingHosted = null
+        pendingHostedTimer.stop()
+        if (pendingHosted) { pendingHosted = null; emitRangeNow() }
         hostedMissing = false
         if (!formHost || !form) return
         form.parent = formLoader
@@ -3216,13 +3246,9 @@ Item {
         if (formHost) hostedFormClosed()
     }
     onEventsChanged: {
+        loadedRange = requestedRange
         moved = ({})
-        if (pendingHosted) {
-            var ph = pendingHosted
-            var he = hostedEventOf(ph.m)
-            if (he) hostEvent(ph.host, he)
-            else hostedMissing = true
-        }
+        if (pendingHosted) { pendingHostedTimer.stop(); settlePendingHosted() }
         if (pendingMeeting) {
             const p = pendingMeeting
             const e = root.events.find(x => (p.joinUrl && x.join_url === p.joinUrl) || (p.icalUid && x.ical_uid === p.icalUid))
