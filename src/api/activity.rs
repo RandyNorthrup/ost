@@ -1179,7 +1179,10 @@ pub const BANNER_MAX_AGE_MS: i64 = 5 * 60 * 1000;
 /// preview) and banners each one (Teams 26304 on testpc2, 2026-12-12), so
 /// the id alone isn't enough.
 pub fn banner_key(item: &ActivityItem) -> String {
-    format!("{}\u{1f}{}\u{1f}{}\u{1f}{}", item.id, item.time, item.title, item.preview)
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        item.id, item.time, item.title, item.preview
+    )
 }
 
 /// Whether a new Activity item raises Teams' banner (its toast resolvers'
