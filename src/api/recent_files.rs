@@ -620,6 +620,7 @@ pub fn activity_day(t: &jiff::ZonedDateTime, now: &jiff::ZonedDateTime) -> Strin
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

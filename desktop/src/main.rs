@@ -1,5 +1,8 @@
 //! OST desktop: a native Qt 6 / QML client on the OST engine.
 
+// Coverage runs (.github/workflows/coverage.yml) set `ost_coverage` and
+// leave test code out of the measurement with `coverage(off)`.
+#![cfg_attr(ost_coverage, feature(coverage_attribute))]
 // Memory safety (docs/security/unsafe-audit.md): every unsafe operation
 // sits in its own `unsafe {}` with a `// SAFETY:` comment saying why it is
 // sound, also inside an `unsafe fn`.
@@ -149,6 +152,7 @@ pub unsafe extern "C" fn ost_sanitize_pasted_html(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod paste_tests {
     fn sanitized(html: &str, cap: usize) -> (usize, String) {
         let c = std::ffi::CString::new(html).unwrap();
@@ -196,6 +200,7 @@ mod paste_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod net_guard_tests {
     fn verdict(url: &str) -> i32 {
         let c = std::ffi::CString::new(url).unwrap();
@@ -1151,6 +1156,7 @@ fn exit_without_static_teardown() -> ! {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

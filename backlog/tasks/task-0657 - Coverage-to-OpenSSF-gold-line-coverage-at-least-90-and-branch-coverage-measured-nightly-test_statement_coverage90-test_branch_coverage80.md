@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-11T19:05:00Z'
+updated_date: '2026-12-12T06:57:00Z'
 labels:
   - testing
   - openssf
@@ -66,4 +66,6 @@ Built so far (#394): Better Together's decisions moved into tested better_togeth
 Built so far (#397): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
 
 Built so far (#409): batch 6: the room remote's controller side against the test server (session start, the room's acceptance, pairing with the beacon's salt, commands, the room's updates, ending), room devices' PipeWire endpoints (mapping extracted, tested), Better Together's commands from unknown phones, and edge cases in messages (names, compose media, the edit box), calendar (another calendar, team events, all-day dates), chat call logs, search queries and bodies, suggestions (files, people, channels), status notes, JS strings, OAuth renewal and small backend helpers.
+
+Built so far (#415): coverage measures app code only (Randy's decision, 2026-12-11): test code (every #[cfg(test)] item via #[cfg_attr(ost_coverage, coverage(off))], the *_tests.rs files, the test server and the call-slot lint) is left out of both the line and branch figures; the floor is the app-code figure, to 0.1.
 <!-- SECTION:NOTES:END -->

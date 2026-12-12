@@ -545,6 +545,7 @@ pub async fn followed(client: &TeamsClient) -> Result<Vec<QuickItem>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

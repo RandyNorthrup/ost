@@ -136,6 +136,7 @@ impl TeamsClient {
     /// A client over `config` as it is (no refresh), through this thread's
     /// test server ([`crate::test_support::MockServer`]).
     #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(crate) fn for_tests(config: Config) -> Self {
         Self {
             http: token_hosts::http_client(),
@@ -1059,6 +1060,7 @@ where
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::time::Duration;

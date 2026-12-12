@@ -116,6 +116,7 @@ fn instance_socket_in(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod instance_socket_tests {
     use super::instance_socket_in;
     use std::os::unix::fs::PermissionsExt;
@@ -5069,6 +5070,7 @@ pub(crate) enum FactsLookup {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod superseded_call_tests {
     use super::*;
 
@@ -5101,6 +5103,7 @@ mod superseded_call_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod unanswered_while_busy_tests {
     use super::*;
 
@@ -5165,6 +5168,7 @@ mod unanswered_while_busy_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod media_gate_key_tests {
     use super::*;
 
@@ -5206,6 +5210,7 @@ async fn ka_plan_slot(wait: std::time::Duration) -> Option<tokio::sync::Semaphor
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod ka_plan_slot_tests {
     use super::*;
 
@@ -6659,6 +6664,7 @@ pub(crate) fn typing_goes_to(chat_id: &str, members: usize) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod typing_gate_tests {
     use super::typing_goes_to;
 
@@ -7354,6 +7360,7 @@ impl ReadMarks {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod read_marks_tests {
     use super::ReadMarks;
 
@@ -7453,6 +7460,7 @@ impl UnreadChats {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod stale_answer_tests {
     use super::*;
 
@@ -7505,6 +7513,7 @@ mod stale_answer_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod unread_chats_tests {
     use super::*;
 
@@ -7768,6 +7777,7 @@ fn picture_source(url: &str) -> PictureSource {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod picture_source_tests {
     use super::{PictureSource, picture_source};
 
@@ -8099,6 +8109,7 @@ fn keep_shown_on_disk(owner: String, chat_id: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod pushed_messages_tests {
     use super::*;
     use api::messages::MessageView;
@@ -9251,6 +9262,7 @@ fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod kept_chat_list_tests {
     use super::*;
 
@@ -9646,6 +9658,7 @@ fn language_display(code: &str) -> Option<(String, String)> {
 /// through their FFI (docs/security/unsafe-audit.md; under ASan/UBSan in
 /// the sanitizer job).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod native_helper_tests {
     use super::*;
 
@@ -9966,6 +9979,7 @@ fn loaded_thread(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod kept_timelines_tests {
     use super::*;
 
@@ -12342,6 +12356,7 @@ fn meeting_mute_turn(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod meeting_mute_turn_tests {
     use super::{MeetingMuteTurn, meeting_mute_turn};
 
@@ -13082,6 +13097,7 @@ async fn cached_image(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod image_cache_id_tests {
     use super::image_cache_id_ok;
 
@@ -14071,6 +14087,7 @@ fn browser_file_link(url: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod desktop_hand_off_tests {
     use super::*;
     use std::path::Path;
@@ -14410,6 +14427,7 @@ struct FilesText {
 mod backend_qobject;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod draft_tests {
     use super::*;
 
@@ -14550,6 +14568,7 @@ mod draft_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod window_scheduled_tests {
     use super::*;
 
@@ -14642,6 +14661,7 @@ mod window_scheduled_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod settings_cache_tests {
     use super::*;
 
@@ -14850,6 +14870,7 @@ mod settings_cache_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod presence_watch_tests {
     use super::*;
 
@@ -14873,6 +14894,7 @@ mod presence_watch_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod notify_body_tests {
     use super::*;
 
@@ -14890,6 +14912,7 @@ mod notify_body_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod toast_tests {
     use super::*;
 
@@ -15018,6 +15041,7 @@ mod toast_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
         channel_keeps_tombstones, chat_muted, is_post_thread, photo_target, should_notify,
@@ -15224,6 +15248,7 @@ fn zone_from_path(p: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod time_zone_tests {
     #[test]
     fn zone_names_come_from_the_zoneinfo_link() {
@@ -15261,6 +15286,7 @@ fn is_low_end(cores: usize, mem_kb: u64) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod low_end_tests {
     #[test]
     fn small_machines_are_low_end() {
@@ -15301,6 +15327,7 @@ fn mark_all_targets(app_type: &str, unread: &[String], channels: &HashSet<String
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod mark_all_tests {
     use std::collections::HashSet;
     #[test]
@@ -15342,6 +15369,7 @@ mod mark_all_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod chat_copilot_gate_tests {
     // Open Copilot in chat, meeting chat and channel-thread headers: shown
     // for a Copilot licence; without one only where Teams' unlicensed flags
@@ -15680,6 +15708,7 @@ fn channel_agent_prompt() -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod share_border_tests {
     use serde_json::json;
 
@@ -15703,6 +15732,7 @@ mod share_border_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod channel_action_outcome_tests {
     use serde_json::json;
 
@@ -15775,6 +15805,7 @@ mod channel_action_outcome_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod dial_pad_tests {
     // Teams' dial pad dials the typed text with formatting taken out.
     #[test]
@@ -15789,6 +15820,7 @@ mod dial_pad_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod web_storage_tests {
     use super::*;
 
@@ -15877,6 +15909,7 @@ mod web_storage_tests {
 
 /// The call slot as the Qt thread sees it (review C-1/B2, TASK-0489).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod call_slot_tests {
     use super::*;
 

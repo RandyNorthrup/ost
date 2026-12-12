@@ -488,6 +488,7 @@ pub fn launch_meeting_chat(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

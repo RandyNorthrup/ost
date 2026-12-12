@@ -6578,6 +6578,7 @@ async fn start_tagged(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn a_join_reply_settles_as_the_session_stands() {

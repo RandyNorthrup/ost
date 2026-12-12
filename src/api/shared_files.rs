@@ -650,6 +650,7 @@ pub async fn people_rows(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

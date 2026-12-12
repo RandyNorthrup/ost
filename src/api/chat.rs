@@ -2052,6 +2052,7 @@ fn thread_id_from_reply(location: Option<&str>, body: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod group_chat_tests {
     use super::*;
 
@@ -3372,6 +3373,7 @@ pub async fn read_messages_data(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod name_cache_tests {
     use super::*;
     use std::time::{Duration, Instant};
@@ -3571,6 +3573,7 @@ mod name_cache_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod chat_name_tests {
     use super::other_member_oid;
 
@@ -3629,6 +3632,7 @@ fn refresh_older(older: &mut Vec<serde_json::Value>, first: &[serde_json::Value]
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod bot_chat_tests {
     use super::{Conversation, bot_one_on_one};
     use serde_json::json;
@@ -3659,6 +3663,7 @@ mod bot_chat_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod older_slice_tests {
     use super::refresh_older;
     use serde_json::json;
@@ -3685,6 +3690,7 @@ mod older_slice_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tui_message_tests {
     use super::*;
 
@@ -3780,6 +3786,7 @@ mod tui_message_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod strip_html_tests {
     use super::strip_html;
 
@@ -4404,6 +4411,7 @@ fn parse_call_log(message_id: &str, v: &serde_json::Value, me: &str) -> Option<P
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod call_log_tests {
     use super::{call_records, call_time_ms};
 
@@ -4605,6 +4613,7 @@ mod call_log_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod live_call_tests {
     use super::{live_call, thread_meeting};
 
@@ -4677,6 +4686,7 @@ mod live_call_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod list_preview_tests {
     use super::{ChatInfo, list_preview, listed_chats};
 
@@ -4899,6 +4909,7 @@ mod list_preview_tests {
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod retention_tests {
     use super::retention_horizon;
     use serde_json::json;
@@ -4928,6 +4939,7 @@ mod retention_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod typing_tests {
     #[test]
     fn typing_body_is_teams_own() {
@@ -4939,6 +4951,7 @@ mod typing_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod header_flag_tests {
     use serde_json::json;
 

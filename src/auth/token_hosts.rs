@@ -413,6 +413,7 @@ fn redirect_keeps_https(was_https: bool, scheme: &str) -> bool {
 /// policy, the timeouts) but resolve every host to the test's local HTTPS
 /// server and trust only its certificate authority.
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_route {
     use std::cell::RefCell;
     use std::net::SocketAddr;
@@ -451,6 +452,7 @@ pub(crate) mod test_route {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

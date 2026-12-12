@@ -1144,6 +1144,7 @@ impl IceAgent {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn checks_from_another_fork_are_not_the_peer() {
