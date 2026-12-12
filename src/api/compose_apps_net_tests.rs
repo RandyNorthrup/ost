@@ -378,19 +378,29 @@ fn values_as_teams_sends_them() {
 #[test]
 fn the_command_box_runs_an_app_when_every_extension_has_a_command_for_it() {
     let app = |exts: Value| json!({"id": "a", "name": "A", "inputExtensions": exts});
-    let cmd = |ctx: Value, kind: &str, params: Value| {
-        json!({"id": "c", "type": kind, "context": ctx, "parameters": params})
-    };
+    let cmd = |ctx: Value, kind: &str, params: Value| json!({"id": "c", "type": kind, "context": ctx, "parameters": params});
     let text = json!([{"name": "q"}]);
     // No context means compose and the command box.
-    assert!(for_command_box(&app(json!([{"commands": [cmd(json!(null), "query", text.clone())]}]))));
-    assert!(for_command_box(&app(json!([{"commands": [cmd(json!(["Commandbox"]), "Query", json!([{"name": "q", "inputType": "Text"}]))]}]))));
-    assert!(!for_command_box(&app(json!([{"commands": [cmd(json!(["compose"]), "query", text.clone())]}]))));
+    assert!(for_command_box(&app(
+        json!([{"commands": [cmd(json!(null), "query", text.clone())]}])
+    )));
+    assert!(for_command_box(&app(
+        json!([{"commands": [cmd(json!(["Commandbox"]), "Query", json!([{"name": "q", "inputType": "Text"}]))]}])
+    )));
+    assert!(!for_command_box(&app(
+        json!([{"commands": [cmd(json!(["compose"]), "query", text.clone())]}])
+    )));
     // A search asking for more than one text, or for a date, can't run there…
-    assert!(!for_command_box(&app(json!([{"commands": [cmd(json!(["commandBox"]), "query", json!([{"name": "a"}, {"name": "b"}]))]}]))));
-    assert!(!for_command_box(&app(json!([{"commands": [cmd(json!(["commandBox"]), "query", json!([{"name": "d", "inputType": "date"}]))]}]))));
+    assert!(!for_command_box(&app(
+        json!([{"commands": [cmd(json!(["commandBox"]), "query", json!([{"name": "a"}, {"name": "b"}]))]}])
+    )));
+    assert!(!for_command_box(&app(
+        json!([{"commands": [cmd(json!(["commandBox"]), "query", json!([{"name": "d", "inputType": "date"}]))]}])
+    )));
     // … an action can, whatever it asks.
-    assert!(for_command_box(&app(json!([{"commands": [cmd(json!(["commandBox"]), "action", json!([{"name": "a"}, {"name": "b"}]))]}]))));
+    assert!(for_command_box(&app(
+        json!([{"commands": [cmd(json!(["commandBox"]), "action", json!([{"name": "a"}, {"name": "b"}]))]}])
+    )));
     // Every extension needs one.
     assert!(!for_command_box(&app(json!([
         {"commands": [cmd(json!(["commandBox"]), "query", text.clone())]},
@@ -457,7 +467,10 @@ async fn slash_apps_are_yours_then_the_featured_ones_in_teams_order() {
     // Yours by last use (the rest in the entitlements' order), then the
     // featured ones the same way.
     assert_eq!(ids, ["powerbi", "praise", "weather", "news"]);
-    let featured: Vec<bool> = apps.iter().map(|a| a["featured"].as_bool().unwrap()).collect();
+    let featured: Vec<bool> = apps
+        .iter()
+        .map(|a| a["featured"].as_bool().unwrap())
+        .collect();
     assert_eq!(featured, [false, false, true, true]);
     assert_eq!(apps[3]["name"], "News");
     assert_eq!(apps[3]["short"], "Find and share news articles");

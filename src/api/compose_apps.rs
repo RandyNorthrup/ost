@@ -160,11 +160,7 @@ pub fn slash_entry(def: &Value, featured: bool) -> Option<Value> {
 /// "Featured", Teams' italic suggestions: News, Weather, Stocks …) that it
 /// can run from the command box, by place in your apps' usage (the rest in
 /// the entitlements' order), the featured ones last.
-pub fn slash_order(
-    ents: &[(String, String)],
-    defs: &[Value],
-    mru: &[String],
-) -> Vec<Value> {
+pub fn slash_order(ents: &[(String, String)], defs: &[Value], mru: &[String]) -> Vec<Value> {
     let by_id: std::collections::HashMap<String, &Value> = defs
         .iter()
         .filter_map(|d| Some((d.get("id")?.as_str()?.to_lowercase(), d)))
@@ -217,7 +213,10 @@ pub async fn slash_apps(client: &TeamsClient) -> Result<Vec<Value>> {
                 .unwrap_or_default(),
         );
     }
-    let ents: Vec<(String, String)> = ents.into_iter().filter(|(id, _)| ids.contains(id)).collect();
+    let ents: Vec<(String, String)> = ents
+        .into_iter()
+        .filter(|(id, _)| ids.contains(id))
+        .collect();
     let mru = super::tab_add::apps_usage(client).await;
     Ok(slash_order(&ents, &defs, &mru))
 }
