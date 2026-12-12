@@ -686,6 +686,9 @@ async fn a_chat_service_429_holds_back_every_caller() {
     let e = client.chat_get(&b).await.unwrap_err();
     let h = e.downcast_ref::<HttpError>().unwrap();
     assert_eq!(h.status, 429);
+    // (A throttle to callers that ask again after one, though chat_get's
+    // context hides the 429 from its outer text.)
+    assert!(is_throttled(&e), "{e:#}");
     assert!(
         h.retry_after.is_some_and(|w| w > Duration::from_secs(25)),
         "{h:?}"
