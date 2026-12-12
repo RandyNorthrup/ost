@@ -468,7 +468,7 @@ QString kde_primary_output()
                 if (interface && std::strcmp(interface, "kde_output_order_v1") == 0)
                     static_cast<Found *>(data)->name = name;
             },
-            [](void *, void *, uint32_t) { },
+            [](void *, void *, uint32_t) {},
     };
     QStringList order;
     if (registry) {
@@ -483,7 +483,7 @@ QString kde_primary_output()
                         if (output)
                             static_cast<QStringList *>(data)->append(QString::fromUtf8(output));
                     },
-                    [](void *, void *) { },
+                    [](void *, void *) {},
             };
             if (order_proxy) {
                 add_listener(order_proxy,
