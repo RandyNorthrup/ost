@@ -323,6 +323,27 @@ impl ThreadFacts {
     }
 }
 
+/// A conversation's facts from what the teams and chat lists last read:
+/// a channel's team and name, or a chat's topic and backroom kind.
+pub fn listed_facts(id: &str) -> Option<ThreadFacts> {
+    if let Some((team, channel)) = super::teams::listed_channel(id) {
+        return Some(ThreadFacts {
+            topic: channel.clone(),
+            team,
+            channel,
+            backroom: String::new(),
+        });
+    }
+    let topic = super::chat::listed_chat_topic(id)?;
+    Some(ThreadFacts {
+        topic,
+        backroom: super::chat::backroom_of(id)
+            .map(|(kind, _)| kind)
+            .unwrap_or_default(),
+        ..Default::default()
+    })
+}
+
 /// A thread that didn't answer (throttled, the network) isn't asked again
 /// before this (TASK-0728: each refresh asked every one again).
 const THREAD_RETRY: std::time::Duration = std::time::Duration::from_secs(120);
@@ -343,6 +364,12 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
         .and_then(|m| m.get(id).cloned())
     {
         return k;
+    }
+    // What the teams and chat lists already hold, as Teams names an
+    // activity's place from its own store: no thread read (TASK-0728;
+    // Teams desktop 26304 makes no per-item thread reads for Activity).
+    if let Some(known) = listed_facts(id) {
+        return Some(known);
     }
     if let Some((_, meanwhile)) = RETRY_AT
         .lock()
