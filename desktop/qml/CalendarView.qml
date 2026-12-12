@@ -11,8 +11,9 @@ import "html_text.mjs" as HtmlText
 // - a 235 px side pane with the month and your calendars;
 // - a 61 px toolbar: Today, previous/next, the range ▾ | the view ▾, Meet
 //   now ▾ (Join with an ID), New ▾ (Event, Channel meeting);
-// - Day, Work week and Week: 54 px day headers, the all-day strip (18 px
-//   bars 21 apart, titles centred 10/600), the grid at 80 px an hour.
+// - Day, Work week and Week: 54 px day headers, the all-day strip (none
+//   without all-day events; 18 px bars 21 apart, titles centred 10/600, a
+//   2 px line under them), the grid at 80 px an hour.
 //   Overlapping events share their day side by side (2.6 in, 12 free on the
 //   right, 4 between); an event crossing midnight is drawn in each day. In
 //   the week that holds today, today takes 30 % of the width and past days
@@ -1283,7 +1284,11 @@ Item {
         return bars
     }
     readonly property int stripRows: stripBars.reduce((m, b) => Math.max(m, b.row + 1), 0)
-    readonly property real stripHeight: Math.max(42, stripRows * 21 + 4)
+    /// Under the 54 px day headers, as Teams 26334 (TASK-0745): no strip
+    /// without all-day events, only the headers' line; with them the
+    /// headers' line moves up one, each row is 21 (18 px bars, 2 in) and a
+    /// 2 px line ends the strip.
+    readonly property real stripHeight: stripRows ? stripRows * 21 + 2 : 1
     /// A day under an all-day event that keeps you busy.
     function busyDay(i) { return stripBars.some(b => b.c0 <= i && b.c1 >= i && (b.ev.show_as === "busy" || b.ev.show_as === "oof")) }
     function pastDay(i) { return midnight(dayAt(i)) < midnight(now) && todayIndex >= 0 }
@@ -2460,7 +2465,7 @@ Item {
                         }
                     }
                     Rectangle { width: 1; height: parent.height; color: root.calLine }
-                    Rectangle { y: 54; width: parent.width; height: 1; color: root.calLine }
+                    Rectangle { y: root.stripRows ? 53 : 54; width: parent.width; height: 1; color: root.calLine }
                 }
             }
             Repeater {
@@ -2508,7 +2513,7 @@ Item {
                     Accessible.name: qsTr("%1, all day event").arg(ev.subject || qsTr("Event"))
                 }
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.calLine }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.stripRows ? 2 : 1; color: root.calLine }
         }
 
         // The grid's keyboard: the arrows move the selected time (Shift
