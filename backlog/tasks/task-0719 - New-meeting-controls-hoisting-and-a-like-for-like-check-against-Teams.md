@@ -1,11 +1,11 @@
 ---
 id: TASK-0719
 title: 'New meeting controls: hoisting and a like-for-like check against Teams'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-12T01:27:00Z'
-updated_date: '2026-12-12T05:15:00Z'
+updated_date: '2026-12-12T05:27:00Z'
 labels:
   - parity
   - desktop
@@ -22,10 +22,10 @@ In Teams with New meeting controls on (Teams Labs NewMeetingControls, per-device
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Captions, Rooms, RTT and Facilitator come onto the bar just before More once on, Timer and Notes once clicked, and stay for the call, as Teams
-- [ ] #2 A pinned or unpinned control is not hoisted again; a new call starts with nothing hoisted
-- [ ] #3 The new-controls bar, More grid and list match Teams desktop side by side (order, grouping, sizes, icons), differences fixed or recorded
-- [ ] #4 Unit tests cover the hoisting order and which controls hoist
+- [x] #1 Captions, Rooms, RTT and Facilitator come onto the bar just before More once on, Timer and Notes once clicked, and stay for the call, as Teams
+- [x] #2 A pinned or unpinned control is not hoisted again; a new call starts with nothing hoisted
+- [x] #3 The new-controls bar, More grid and list match Teams desktop side by side (order, grouping, sizes, icons), differences fixed or recorded
+- [x] #4 Unit tests cover the hoisting order and which controls hoist
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -46,4 +46,18 @@ In Teams with New meeting controls on (Teams Labs NewMeetingControls, per-device
 - Whiteboard: not in Teams' grid live (enableWhiteboardButtonInUbar off), not in OST's: never hoisted (unit test).
 - Fixed from the comparison: (1) Facilitator showed a chevron; Teams lists Enable voice only with ECS enableMultiModalAi (off for the test accounts), so with an empty menu there is no chevron (grid, More row, pinned). (2) A checked control's glyph is the filled one in Teams (Captions on, Notes open, More open); OST drew the regular glyph in brand. (3) The open-panel underline sits 1 px under the button (rows 88-89, bar edge 91); OST's was 4 px lower, hidden under the More popup. (4) With no microphone Teams is muted (muted Mic glyph); OST drew the level glyph. (5) OST's glyphs sat at half pixels and came out blurred; now on whole pixels. (6) Controls was disabled after a short-link join when the chat's properties read was throttled (HTTP 429): the organizer and full link now come from the join's answer first (meetingChatProperties / meetingDetails.joinUrl), as Teams takes them from the meeting's details; the title too ("Meeting with OST Test 1", was "Meeting").
 - Teams 26334 (testpc2, ost-test2) also runs the centred layout (Mic▾ Camera▾ Share | React Chat People Controls More; no Copilot for that account).
+
+- Re-checked after the fixes (OST alone in the same Meet now, acct-ost-test1 held, 05:22-05:30 UTC): Controls enabled with the chat read throttled (log: meeting chat properties HTTP 429, from_join=true), title "Meeting with OST Test 1"; More open: filled dots and the underline above the popup, as Teams; Notes open: filled glyph and underline; Facilitator plain; glyphs crisp (Chat, People, Captions reach #424242 as Teams': 43/49/42 full-strength pixels against Teams' 39/32/42, before 3/4/0); High contrast without a mic: the muted Mic glyph in #3FF23F. The filled Captions glyph (nmc-captions-filled, new in assets/icons) needs a build to show (icons are compiled in); the other filled glyphs were already there.
+- Not covered here: the meeting app sections (PlatformTabSection / PlatformTabOverflowSection, WhenActive) aren't hoisted yet; the apps in the grid landed on main with TASK-0629 while this was in review.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+New meeting controls: More's controls are hoisted onto the bar as Teams does it, and the new-controls bar now matches Teams desktop side by side.
+
+- Hoisting (src/calling/ubar.rs): hoisting() reads each grid item's hoistingBehaviour from Teams' layout config (WhenActive, WhenClicked, WhenNotified); Customization.hoisted places them last in the grid section's placeholder group ("secondary"), so just before More with no divider, in the order used, and takes them out of the grid; pinned or unpinned controls aren't hoisted. The call window triggers each from the config (Captions, RTT, Rooms, Facilitator once on; Timer, Notes and Whiteboard once clicked) and starts every call with none.
+- From the side-by-side with Teams 26304 (testpc1): Facilitator has no chevron when its menu would be empty (ECS enableMultiModalAi off); a checked control's glyph is the filled one; the open-panel underline 1 px under the button; with no microphone the Mic shows the muted glyph; bar glyphs on whole pixels (crisp, as Teams'); Controls works after a short-link join even when the chat's properties read is throttled (organizer, link and title from the join's answer).
+- Tests: ubar hoisting order and behaviours (Captions, Notes, MeetingNotesButton, Timer, Whiteboard, Recording), meeting_info's full link and organizer, MeetingLink::for_chat. Harness: --call-bar-test=newcontrols:<url>.
+- Spec: docs/spec/new-meeting-controls.md (Hoisting), call-and-meeting-window.md (Facilitator's menu).
+<!-- SECTION:FINAL_SUMMARY:END -->
