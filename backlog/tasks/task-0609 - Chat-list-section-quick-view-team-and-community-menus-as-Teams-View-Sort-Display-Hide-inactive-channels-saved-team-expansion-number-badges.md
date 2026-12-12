@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-12T00:12:00Z'
+updated_date: '2026-12-12T00:44:00Z'
 labels:
   - parity
   - desktop
@@ -92,4 +92,9 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
   - Hide inactive channels: the Teams and channels menu is View (All, Unread only), Display (Teams and channels, Channels only) and Your teams and channels, with no Hide inactive channels, for OST Test 2 as for OST Test 3. Only its strings are loaded (simpleCollab k3yxkgktr and the 24-hour tooltip); no loaded script uses them. The AC is reworded to what 26304 shows.
   - Quick view menus: Mentions and Followed threads show Show with Always / When unread (128 x 96); Reminders show Always / When due; Discover shows Open in new window, a divider and Hide (170 x 77); Drafts shows Hide. None has Start reordering, so the AC is reworded.
   - Discover ▸ Open in new window: the feed in its own window, 1184 x 610 inside. The child window's title row ("Microsoft Teams") sits over the feed; there is no Discover header; cards are centred at most 910 wide (137 in) from the row down. OST matches. --chat-sections-check (testpc2 WSL, OST Test 3): 0 failures, including the menu, the window, its feed (10 posts), raising it again and closing it.
+
+- AC #5, number badges (2026-12-12 00:30–00:42 UTC, Teams desktop 26304 on testpc2 as OST Test 2):
+  - A collapsed Chats shows a brand pill (31, 18 x 16, 12 in from the row end, 10/600 on #5B5FC7). OST draws the same (sectionBadge).
+  - A team row has no number badge, and neither does a collapsed Teams and channels. OST Test 3 posted in OST Test Team ▸ General, then a post that @mentioned OST Test 2. Collapsed, the team was only bold, with no badge and no dot. OST matches this already: a folded team is bold when a channel is unread, and Teams and channels' count is 0.
+  - The Chats count itself differs. Teams counted 31 unread chats; OST's --chat-badge-check counted 17 (205 chats loaded). OST has as read 7 "OST and OST Test 3" group chats, "+1 805-697-1662 and OST", OST TEST 513 recording consent, OST TEST 350 copy, OST TEST 348 ost / invite / invite B, "Event group: Quarterly all-hands" and OST large chat test. One known gap: chat_unread_states reads only the chat service's first 100 conversations. Left open until the unread state matches (a follow-up task).
 <!-- SECTION:NOTES:END -->

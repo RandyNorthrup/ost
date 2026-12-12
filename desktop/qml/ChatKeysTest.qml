@@ -536,8 +536,13 @@ Item {
     function badgeStep(s) {
         const L = root.list
         if (s === 0) { root.refs.kRail.current = "chat"; root.win.requestActivate(); L.clearFilters() }
-        else if (s === 12) {
+        else if (s === 12 || s === 40 || s === 75) {
+            root.log("chats loaded", L.chats.length, "others", L.others.length, "unread others", L.others.filter(c => c.unread).length, "muted unread", L.others.filter(c => c.unread && c.muted).length, "hidden unread", L.chats.filter(c => c.unread && c.hidden).length, "all unread", L.chats.filter(c => c.unread).length)
             for (const f of L.folders) root.log("badge", f.kind, f.title || "", L.sectionBadge(f))
+            if (s === 75) {
+                root.log("unread:", L.chats.filter(c => c.unread).map(c => c.name).join(" ; "))
+                for (const c of L.chats.filter(c => /^OST perf chat (1|2|14)$|^OST TEST 350 copy$|^OST large chat test$/.test(c.name || ""))) root.log("chat", c.name, JSON.stringify({ unread: c.unread, hidden: c.hidden, muted: c.muted, shown: L.chatShown(c), time: c.time, read: c.readHorizon || c.consumption || c.read_at || "", lastMine: c.lastFromMe || c.last_mine || "" }))
+            }
             const tc = root.folderOf("TeamsAndChannels")
             root.check("Teams and channels has no number badge", !tc || L.sectionBadge(tc) === 0)
             const chats = root.folderOf("RecentChats")
@@ -545,7 +550,7 @@ Item {
             const unread = L.teams.filter(t => (t.channels || []).some(c => c.unread))
             root.log("teams with unread channels:", unread.map(t => t.name).join(", "))
         }
-        else if (s >= 14) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+        else if (s >= 77) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     // --chat-channel-check=<phase> (TASK-0609 #10/#11): a private and a
     // shared channel in OST Test Team. setup (ost-test1, the team's owner):
