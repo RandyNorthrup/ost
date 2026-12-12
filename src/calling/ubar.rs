@@ -2515,6 +2515,13 @@ mod tests {
             None,
             "on the bar, no longer in the grid"
         );
+        // Whiteboard isn't in the grid (enableWhiteboardButtonInUbar is
+        // off live; Teams 26304's grid has no Whiteboard): nothing to
+        // hoist.
+        f.customization.hoisted.push("WhiteboardButton".into());
+        let wb = arrange(&f, &|_| 56.0, 17.0, 5000.0);
+        assert!(!wb.bar.contains(&"WhiteboardButton".to_string()));
+        assert_eq!(wb.bar, notes.bar);
         // A pinned control stays where its pin put it.
         f.customization.pinned = vec!["ClosedCaptionsButton".into()];
         let a = arrange(&f, &|_| 56.0, 17.0, 5000.0);
