@@ -633,9 +633,15 @@ how a click on an Office file opens: in the file list, in a chat's file card, or
 - **Teams** opens Office for the web inside Teams' window: the Word, Excel or PowerPoint app's
   page in Teams' app host, full screen beside the app bar, the file named in its context
   (measured 2026-11-16, app-host.md "Office files in Teams"). OST offers it first, as Teams
-  does, and makes it the default when this device has no choice yet; it opens the file the same
-  way (`api::office_open`, the "office" slot in the app bar) and sets the synced value to
-  `teamsV2`.
+  does; it opens the file the same way (`api::office_open`, the "office" slot in the app bar)
+  and sets the synced value to `teamsV2`.
+- **No choice yet:** with no choice on this device, the synced value decides. An `Unknown` or
+  missing synced value takes Teams' default, Browser. Teams 26304's settings-app
+  `GetUserFileOpenSettings` replaces an Unknown preference with its default, which is Web for
+  ost-test1 on testpc1 (2026-12-12, no Office installed), so Settings shows Browser and files
+  open in the browser. OST's settings page and `Backend::open_file` follow the same rule
+  (TASK-0683). When Teams' Flora (Office's cross-app "open files in") value was set by the user
+  on a Windows desktop, it takes precedence there; OST has no Office host, so it doesn't apply.
 - OST offers **Desktop app** when the desktop has an app for Word files: the `xdg-mime`
   default, else the first app in the MIME cache. OST keeps this choice on the device
   (setting `fileOpenIn`) and makes it the default when such an app exists, as Teams does.

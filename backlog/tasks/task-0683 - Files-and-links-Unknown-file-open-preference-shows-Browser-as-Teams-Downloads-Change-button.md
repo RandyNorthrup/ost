@@ -3,9 +3,11 @@ id: TASK-0683
 title: >-
   Files and links: Unknown file-open preference shows Browser as Teams;
   Downloads Change button
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-11T23:57:00Z'
+updated_date: '2026-12-12T03:12:00Z'
 labels:
   - parity
   - desktop
@@ -28,3 +30,12 @@ Teams (ost-test1, whose synced filesSettings.fileOpenPreference is 'Unknown', no
 - [ ] #2 The Downloads Change control is Teams' button
 - [ ] #3 Checked side by side with Teams desktop
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams 26304 source (testpc1 CDP): Settings ▸ Files and links' current preference (settings-app GetUserFileOpenSettings, Flora), and the Downloads Change button.
+2. Rust: an unset device choice follows the synced preference, Unknown/missing → Browser (files_logic::file_open_default, tested); QML shows the same.
+3. The Change button as Teams' outline button.
+4. Spec; qmllint; live check.
+<!-- SECTION:PLAN:END -->

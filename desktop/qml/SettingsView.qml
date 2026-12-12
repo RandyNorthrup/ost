@@ -5589,20 +5589,13 @@ Rectangle {
                 Item {
                     width: parent.width; height: 47
                     Text { y: 4; width: parent.width - 140; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: downloads.where; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                    Rectangle {
-                        id: hcFill8
-                        anchors.right: parent.right; anchors.rightMargin: 28; y: -2
-                        width: changeRow.implicitWidth + 16; height: 31.3; radius: 4
-                        color: changeHover.hovered ? theme.menuHover : "transparent"
-                        Row { id: changeRow; anchors.centerIn: parent; spacing: 4
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "folder-20"; size: 20; color: theme.onFill(hcFill8, theme.textStrong) }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Change"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill8, theme.text) } }
-                        HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: folderPick.open() }
+                    // Teams' outline button (96 x 32), 8 in from the switches'
+                    // end, 6 above the location's line.
+                    SettingsParts.Button {
+                        anchors.right: parent.right; anchors.rightMargin: 36; y: -2
+                        label: qsTr("Change")
                         enabled: !root.locked("downloadDir")
-                        opacity: enabled ? 1 : 0.5
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Change download location")
+                        onClicked: folderPick.open()
                     }
                 }
                 SettingsParts.Managed { visible: root.locked("downloadDir") }
@@ -5633,10 +5626,13 @@ Rectangle {
                 // offers the desktop's own app for Word files) and Browser
                 // (synced "web"). OST opens Teams' choice in its app host
                 // (api::office_open) and keeps the device's choice in
-                // "fileOpenIn"; without one, the synced value decides.
+                // "fileOpenIn"; without one, the synced value decides, and
+                // an Unknown or missing one is Teams' default, Browser
+                // (Teams 26304's GetUserFileOpenSettings; TASK-0683; as
+                // Backend::open_file).
                 readonly property string app: root.page === "files" ? backend.officeAppName() : ""
-                readonly property string synced: root.prop("userPersonalSettings", ["filesSettings", "fileOpenPreference"], "teamsV2")
-                property string choice: root.page === "files" ? (settingsBackend.setting("fileOpenIn") || (synced === "web" ? "web" : "teams")) : ""
+                readonly property string synced: String(root.prop("userPersonalSettings", ["filesSettings", "fileOpenPreference"], "Unknown")).toLowerCase()
+                property string choice: root.page === "files" ? (settingsBackend.setting("fileOpenIn") || (synced === "teamsv2" || synced === "teams" ? "teams" : synced === "desktop" ? "desktop" : "web")) : ""
                 function pick(v) {
                     settingsBackend.setSetting("fileOpenIn", v); choice = v
                     if (v === "web" || v === "teams") root.setProp("userPersonalSettings", "filesSettings.fileOpenPreference", v === "web" ? "web" : "teamsV2")
