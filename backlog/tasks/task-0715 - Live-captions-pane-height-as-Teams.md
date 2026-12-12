@@ -1,11 +1,11 @@
 ---
 id: TASK-0715
 title: Live captions pane height as Teams
-status: In Progress
+status: Done
 assignee:
   - '@meetx'
 created_date: '2026-12-12T01:06:00Z'
-updated_date: '2026-12-12T04:00:00Z'
+updated_date: '2026-12-12T06:02:00Z'
 labels:
   - calls
   - captions
@@ -33,4 +33,18 @@ With captions on and nothing said yet, Teams' captions pane (closed-caption-v2-w
 - OST before (same session, test3, Medium): 258 px (43 % of 599). Now max(118, min(300, 299.5, 450)) = 299.5, matching Teams' 298 to within its rounding.
 - 26304 on testpc1 measured 184 px (test1): Small's 180 (+ the wrapper), consistent with the same rule.
 - The ··· and Close keep their place (6 px under the top edge, as before).
+
+- Checked live 2026-12-12 05:17 UTC on testpc2 (OST harness build of this branch, ost-test3, Medium height). At 1184x691 the pane is 299.5 tall (area 599, half). At 1184x692 it is 300 (area 600, Medium's 300). At 1184x520 it is 214 (area 428, half). This matches Teams 26334's min(Medium 300, 50% of the area, 450) rule, which drew 298 px in a 597 px area.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The live captions pane is as tall as Teams': the chosen height (Small 180, Medium 300, Large 420), capped at half the area under the call bar and at 450, and never under 118 (Teams' captions renderer). Its ··· and Close sit 6 px under its top edge, as in Teams.
+
+Changes:
+- CaptionsWindow.qml: implicitHeight = max(118, min(height for captionHeight, areaHeight * 0.5, 450)). Header comment updated.
+- docs/spec/call-and-meeting-window.md: the rule.
+
+Tests: live in testpc2 WSL: 299.5 at 1184x691, 300 at 692 and 214 at 520, matching Teams 26334 (298 in a 597 area); qmllint_pr_check PASS.
+<!-- SECTION:FINAL_SUMMARY:END -->
