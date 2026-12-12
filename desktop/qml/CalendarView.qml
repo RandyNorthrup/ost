@@ -792,6 +792,9 @@ Item {
         if (selCol < 0) return
         const d = dayAt(dayOfCol(selCol)); d.setHours(0, selStart, 0, 0)
         const e = new Date(d.getTime() + (selEnd - selStart) * 60000)
+        // (Teams 26334: a slot's double click opens New event at its time;
+        // Teams for personal use keeps its New meeting form.)
+        if (!backend.personalAccount) { openEventForm(d, e); return }
         openForm(d, [], null)
         Qt.callLater(() => { if (form && formLayer.visible) form.setTimes(d, e) })
     }
@@ -4967,7 +4970,14 @@ Item {
     // "New event" bar (14/400 #616161, 16 in, a 0.67 #D1D1D1 edge) ──────
     /// New ▸ Webinar / Town hall ("webinar", "townhall").
     signal newEventTemplate(string key)
-    function openEventForm() { composeLayer.visible = true; composeHost.active = true }
+    /// New event (Outlook's compose page); from a slot, at its times
+    /// (Outlook's compose deep link takes startdt and enddt).
+    property string composeUrl: "https://outlook.office.com/hosted/calendar/deeplink/compose"
+    function openEventForm(start, end) {
+        composeUrl = "https://outlook.office.com/hosted/calendar/deeplink/compose"
+            + (start && end ? "?startdt=" + encodeURIComponent(isoLocal(start)) + "&enddt=" + encodeURIComponent(isoLocal(end)) : "")
+        composeLayer.visible = true; composeHost.active = true
+    }
     // In Teams 26334 New opens it in the event page's window over the
     // calendar (CalLayout.pageWindow; the calendar under 40 % black, the
     // side pane a further 28 %), its 48 px "New event" strip #EBEBEB
@@ -5017,7 +5027,7 @@ Item {
             sourceComponent: WebApp {
                 showHeader: false; teamsHost: true; deepNaa: true
                 appName: "Calendar"; appId: "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"
-                homeTemplate: "https://outlook.office.com/hosted/calendar/deeplink/compose"
+                homeTemplate: root.composeUrl
                 hostContext: ({ entityId: "calendar", subEntityId: JSON.stringify({ type: "compose" }) })
                 onHostEvent: (name, json) => {
                     console.warn("CALCOMPOSE host", name, (json || "").slice(0, 300))
