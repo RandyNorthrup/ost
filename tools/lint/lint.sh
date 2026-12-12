@@ -86,6 +86,9 @@ lint_py() {
   echo "== Ruff"
   "${RUFF:-ruff}" --version
   "${RUFF:-ruff}" check .
+  # OST Sans (tools/fonts/build_ost_sans.py): the shipped files are the
+  # built ones, and their widths match Segoe UI's (TASK-0727).
+  python3 -m unittest tools/fonts/test_ost_sans.py
 }
 
 [ $# -gt 0 ] || set -- all
