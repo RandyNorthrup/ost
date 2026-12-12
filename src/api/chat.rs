@@ -1247,7 +1247,7 @@ async fn generated_titles(
                         members.insert(id.clone(), m);
                     }
                     Ok(_) => {}
-                    Err(e) if e.to_string().contains("HTTP 429") => {
+                    Err(e) if super::client::is_throttled(&e) => {
                         again.push((id.clone(), roster.clone()))
                     }
                     Err(e) => tracing::debug!("chat members for its name: {e:#}"),
