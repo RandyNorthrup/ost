@@ -305,3 +305,12 @@ function layLanes(list) {
     close();
     return list;
 }
+
+/// Where an opened event's window sits over the calendar area (Teams
+/// 26334's event page and New event, TASK-0739): 1122 wide, or the area
+/// less 20 a side when narrower, 20 under the area's top and 20 over its
+/// bottom, centred. (At 1532 x 804 Teams puts it at 205, 20, 1122 x 764.)
+function pageWindow(areaWidth, areaHeight) {
+    const w = Math.max(0, Math.min(1122, areaWidth - 40)), h = Math.max(0, areaHeight - 40);
+    return { x: Math.round((areaWidth - w) / 2), y: 20, w: w, h: h };
+}
