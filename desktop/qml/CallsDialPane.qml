@@ -68,6 +68,9 @@ Flickable {
     /// Your numbers to call from ([{telephoneNumber, isPrimary}],
     /// CallsView's).
     property var callFromLines: []
+    // (The theme and the backend, looked up once.)
+    readonly property var skin: theme
+    readonly property var api: backend
     /// The people you take calls for ([{id, name}]).
     property var delegators: []
     /// The shown tab's number (a line's tab) or person (a delegator's).
@@ -90,7 +93,7 @@ Flickable {
     /// your main number when you have others), your other numbers, a
     /// divider, the people you call for.
     readonly property var callAsItems: {
-        var me = { name: backend.userName, photo: backend.userMri }
+        var me = { name: root.api.userName, photo: root.api.userMri }
         var out = []
         var current = null
         for (var l of alternateLines) {
@@ -310,17 +313,17 @@ Flickable {
         x: 16; y: (root.pstn ? 351.3 : 82) + root.grow; width: 347.3; height: 32; radius: 4
         // (Split, each part hovers on its own.)
         readonly property bool usable: root.canCall && root.callFromSelf
-        color: root.callAsShown ? "transparent" : usable ? (cbh.hovered ? theme.brandHover : theme.brandFill) : (theme.dark ? theme.hc("#2E2E2E", "#000000") : theme.hc("#F0F0F0", "#000000"))
+        color: root.callAsShown ? "transparent" : callButton.usable ? (cbh.hovered ? root.skin.brandHover : root.skin.brandFill) : (root.skin.dark ? root.skin.hc("#2E2E2E", "#000000") : root.skin.hc("#F0F0F0", "#000000"))
         Rectangle {
             id: callMain
             width: root.callAsShown ? parent.width - 33 : parent.width; height: parent.height
             radius: 4; topRightRadius: root.callAsShown ? 0 : 4; bottomRightRadius: root.callAsShown ? 0 : 4
-            color: !root.callAsShown ? "transparent" : callButton.usable ? (cbh.hovered ? theme.brandHover : theme.brandFill) : (theme.dark ? theme.hc("#2E2E2E", "#000000") : theme.hc("#F0F0F0", "#000000"))
+            color: !root.callAsShown ? "transparent" : callButton.usable ? (cbh.hovered ? root.skin.brandHover : root.skin.brandFill) : (root.skin.dark ? root.skin.hc("#2E2E2E", "#000000") : root.skin.hc("#F0F0F0", "#000000"))
             Row {
                 anchors.centerIn: parent
                 spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-20"; size: 20; color: theme.onFill(callMain, callButton.usable ? "white" : theme.disabled) }
-                Text { text: root.callLabel; textFormat: Text.PlainText; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(callMain, callButton.usable ? "white" : theme.disabled) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-20"; size: 20; color: root.skin.onFill(callMain, callButton.usable ? "white" : root.skin.disabled) }
+                Text { text: root.callLabel; textFormat: Text.PlainText; font.family: root.skin.font; font.pixelSize: root.skin.base; font.weight: Font.DemiBold; color: root.skin.onFill(callMain, callButton.usable ? "white" : root.skin.disabled) }
             }
             HoverHandler { id: cbh; cursorShape: callButton.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: callButton.usable; onTapped: root.startCall() }
@@ -334,8 +337,8 @@ Flickable {
             visible: root.callAsShown
             x: parent.width - 32; width: 32; height: parent.height
             topRightRadius: 4; bottomRightRadius: 4
-            color: root.canCall ? (cmh.hovered || callAsMenu.visible ? theme.brandHover : theme.brandFill) : (theme.dark ? theme.hc("#2E2E2E", "#000000") : theme.hc("#F0F0F0", "#000000"))
-            FluentIcon { anchors.centerIn: parent; name: "chevron-down-20"; size: 20; color: theme.onFill(callMenuPart, root.canCall ? "white" : theme.disabled) }
+            color: root.canCall ? (cmh.hovered || callAsMenu.visible ? root.skin.brandHover : root.skin.brandFill) : (root.skin.dark ? root.skin.hc("#2E2E2E", "#000000") : root.skin.hc("#F0F0F0", "#000000"))
+            FluentIcon { anchors.centerIn: parent; name: "chevron-down-20"; size: 20; color: root.skin.onFill(callMenuPart, root.canCall ? "white" : root.skin.disabled) }
             HoverHandler { id: cmh; cursorShape: root.canCall ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: root.canCall; onTapped: callAsMenu.visible ? callAsMenu.close() : callAsMenu.open() }
             Accessible.role: Accessible.Button
