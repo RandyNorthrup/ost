@@ -2608,10 +2608,16 @@ mod device_permission_tests {
         let got = permission_list([
             ("a".to_string(), d("Avatars", &["media"])),
             ("b".to_string(), d("Bulletins", &[])),
-            ("a".to_string(), d("Avatars again", &["media", "notifications"])),
+            (
+                "a".to_string(),
+                d("Avatars again", &["media", "notifications"]),
+            ),
             ("c".to_string(), d("Copilot", &["notifications"])),
         ]);
-        assert_eq!(got.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Avatars", "Copilot"]);
+        assert_eq!(
+            got.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            ["Avatars", "Copilot"]
+        );
         assert_eq!(got[0].permissions.len(), 1);
     }
 
