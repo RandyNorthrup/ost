@@ -575,6 +575,25 @@ impl Layout {
             .filter(|n| in_grid.contains(n) && pinnable(n) && !custom.unpinned.contains(n))
             .cloned()
             .collect();
+        // Hoisted controls (Teams' hoistControl): onto the bar in the group
+        // More's grid section names as its placeholder ("secondary", the
+        // first customizable one), each last there (positionAsLastInGroup),
+        // in the order hoisted: measured in Teams 26304 as Controls,
+        // Captions, Notes, then More with no divider. Moved since (Move
+        // before / after, a drag), they take the user's order as any
+        // control there does.
+        let hoisted: Vec<String> = custom
+            .hoisted
+            .iter()
+            .filter(|n| {
+                in_grid.contains(n)
+                    && hoisting(n).is_some()
+                    && !pinned.contains(n)
+                    && !custom.unpinned.contains(n)
+                    && shown(n)
+            })
+            .cloned()
+            .collect();
         let mut unpinned = Vec::new();
         let first_custom = self.middle.iter().position(|g| g.customizable);
         for (gi, g) in self.middle.iter_mut().enumerate() {
@@ -596,6 +615,15 @@ impl Layout {
                         on_hold: false,
                     });
                 }
+                for n in &hoisted {
+                    if !g.controls.iter().any(|c| &c.name == n) {
+                        g.controls.push(BarControl {
+                            name: n.clone(),
+                            overflow: Overflow::AsLast,
+                            on_hold: false,
+                        });
+                    }
+                }
             }
             if !custom.order.is_empty() {
                 let default: Vec<String> = g.controls.iter().map(|c| c.name.clone()).collect();
@@ -605,34 +633,6 @@ impl Layout {
                     )
                 };
                 g.controls.sort_by_key(|c| key(&c.name));
-            }
-        }
-        // Hoisted controls (Teams' hoistControl): onto the bar in the group
-        // More's grid section names as its placeholder ("secondary", the
-        // first customizable one), each last there (positionAsLastInGroup),
-        // in the order hoisted: measured in Teams 26304 as Controls,
-        // Captions, Notes, then More with no divider.
-        let hoisted: Vec<String> = custom
-            .hoisted
-            .iter()
-            .filter(|n| {
-                in_grid.contains(n)
-                    && hoisting(n).is_some()
-                    && !pinned.contains(n)
-                    && !custom.unpinned.contains(n)
-                    && shown(n)
-            })
-            .cloned()
-            .collect();
-        if let Some(g) = first_custom.and_then(|i| self.middle.get_mut(i)) {
-            for n in &hoisted {
-                if !g.controls.iter().any(|c| &c.name == n) {
-                    g.controls.push(BarControl {
-                        name: n.clone(),
-                        overflow: Overflow::AsLast,
-                        on_hold: false,
-                    });
-                }
             }
         }
         self.middle.retain(|g| !g.controls.is_empty());
@@ -2515,6 +2515,25 @@ mod tests {
             None,
             "on the bar, no longer in the grid"
         );
+        // Moved by the user (Move before, a drag: the saved order), a
+        // hoisted control goes where they put it.
+        let mut moved = f.clone();
+        let mut order = notes.bar.clone();
+        order.retain(|n| n != "|" && n != "MeetingDetailsButton");
+        let controls = order
+            .iter()
+            .position(|n| n == "OrganizerControlButton")
+            .unwrap();
+        order.insert(controls, "MeetingDetailsButton".into());
+        moved.customization.order = order;
+        let m = arrange(&moved, &|_| 56.0, 17.0, 5000.0);
+        let at = |n: &str| m.bar.iter().position(|b| b == n).unwrap();
+        assert!(
+            at("MeetingDetailsButton") < at("OrganizerControlButton"),
+            "{:?}",
+            m.bar
+        );
+        assert_eq!(at("ClosedCaptionsButton") + 1, at("MoreButton"));
         // Whiteboard isn't in the grid (enableWhiteboardButtonInUbar is
         // off live; Teams 26304's grid has no Whiteboard): nothing to
         // hoist.
