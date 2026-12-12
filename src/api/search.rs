@@ -2542,14 +2542,26 @@ mod tests {
         let got: Vec<(&str, bool, &str, &str)> = p
             .people
             .iter()
-            .map(|h| (h.alias.as_str(), h.guest, h.office.as_str(), h.mail.as_str()))
+            .map(|h| {
+                (
+                    h.alias.as_str(),
+                    h.guest,
+                    h.office.as_str(),
+                    h.mail.as_str(),
+                )
+            })
             .collect();
         assert_eq!(
             got,
             [
                 ("ost-test2", false, "", "ost-test2@scnetsolutions.com"),
                 ("", true, "", "ostguest02@osttestlab2611.onmicrosoft.com"),
-                ("ost-test-room", false, "OST lab", "ost-test-room@scnetsolutions.com")
+                (
+                    "ost-test-room",
+                    false,
+                    "OST lab",
+                    "ost-test-room@scnetsolutions.com"
+                )
             ]
         );
     }
