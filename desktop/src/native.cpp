@@ -132,7 +132,7 @@ static QImage ost_badged_icon(const QImage &logo, int size, int count, const QSt
     const qreal d = size * 16.0 / 24.0;
     if (count > 0) {
         const QString text = count > 99 ? QStringLiteral("99+") : QString::number(count);
-        QFont f(QStringLiteral("Selawik"));
+        QFont f(QStringLiteral("OST Sans"));
         f.setPixelSize(qMax(6, qRound(d * 0.56)));
         f.setWeight(QFont::Normal);
         const qreal tw = QFontMetricsF(f).horizontalAdvance(text);
