@@ -417,7 +417,8 @@ fn prepare_private_folders() {
 /// qml/*.mjs modules) by its qrc path and checks it only by the resource's
 /// time stamp, so builds whose resources carry the same stamp would run
 /// each other's compiled code; in its own folder a build only reads what
-/// its own sources compiled to. Other builds' folders are removed. A
+/// its own sources compiled to. Other builds' folders are removed a minute
+/// after start ([`remove_other_qml_caches`]), off the start-up path. A
 /// QML_DISK_CACHE_PATH set from outside (the test harness, measurements)
 /// is kept. Called first in `main`, before any other thread.
 fn use_own_qml_cache() {
@@ -426,17 +427,6 @@ fn use_own_qml_cache() {
     }
     let key = env!("OST_QML_SOURCES_KEY");
     let root = backend::cache_base().join("qmlcache");
-    if let Ok(entries) = std::fs::read_dir(&root) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let other = name.to_str().is_some_and(|n| {
-                n != key && n.len() == key.len() && n.bytes().all(|b| b.is_ascii_hexdigit())
-            });
-            if other {
-                let _ = std::fs::remove_dir_all(entry.path());
-            }
-        }
-    }
     let dir = root.join(key);
     if let Err(e) = teams_cli::private_fs::create_private_dir(&dir) {
         eprintln!("ost-desktop: couldn't make {} private: {e}", dir.display());
@@ -445,6 +435,38 @@ fn use_own_qml_cache() {
     // SAFETY: called first thing in `main` (after prepare_private_folders),
     // before any other thread exists to read the environment.
     unsafe { std::env::set_var("QML_DISK_CACHE_PATH", &dir) };
+}
+
+/// Remove other builds' QML cache folders (see [`use_own_qml_cache`]), on a
+/// thread of its own a minute after start, when the window is up: nothing
+/// on the start-up path waits for it.
+fn remove_other_qml_caches() {
+    if std::env::var_os("QML_DISK_CACHE_PATH")
+        .is_none_or(|d| !std::path::Path::new(&d).ends_with(env!("OST_QML_SOURCES_KEY")))
+    {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("qml-cache-sweep".into())
+        .spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            let key = env!("OST_QML_SOURCES_KEY");
+            let Ok(entries) = std::fs::read_dir(backend::cache_base().join("qmlcache")) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let other = name.to_str().is_some_and(|n| {
+                    n != key && n.len() == key.len() && n.bytes().all(|b| b.is_ascii_hexdigit())
+                });
+                if other {
+                    let _ = std::fs::remove_dir_all(entry.path());
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::warn!("QML cache sweep not started: {e}");
+    }
 }
 
 #[cfg(test)]
@@ -1158,6 +1180,7 @@ fn main() {
         engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
     }
     // (The harness tests' QML ends with its own status.)
+    remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
     #[cfg(feature = "test-harness")]
     if let Some(run) = guard_test {
