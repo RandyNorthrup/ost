@@ -10,7 +10,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pageWindow, OVERFLOW_PADDING });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pageWindow, layLanes, OVERFLOW_PADDING });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -261,4 +261,17 @@ test("labels and the folded pane follow the frame's width", () => {
 test("An opened event's window sits where Teams 26334 puts it", () => {
     // Teams desktop at 1600 x 852: the calendar area 1532 x 804, the window 1122 x 764 at 205, 20.
     assert.deepEqual(L.pageWindow(1532, 804), { x: 205, y: 20, w: 1122, h: 764 });
+});
+
+test("Events that start together are laid out longer first, as Teams 26334", () => {
+    // Wed Dec 16 2026: overlap A 10:00-11:00, recurring 10:00-10:30, overlap B 10:30-11:30.
+    // Teams: A in the first lane, recurring in the second with B under it.
+    const laid = L.layLanes([
+        { id: "recurring", s: 600, e: 630 }, { id: "A", s: 600, e: 660 }, { id: "B", s: 630, e: 690 }]);
+    assert.deepEqual(laid.map(p => [p.id, p.lane, p.lanes]), [["A", 0, 2], ["recurring", 1, 2], ["B", 1, 2]]);
+});
+
+test("Events apart get a lane of their own", () => {
+    const laid = L.layLanes([{ id: "x", s: 540, e: 600 }, { id: "y", s: 660, e: 690 }]);
+    assert.deepEqual(laid.map(p => [p.id, p.lane, p.lanes]), [["x", 0, 1], ["y", 0, 1]]);
 });

@@ -1231,19 +1231,7 @@ Item {
             const span = LocalDate.spanOfDay(s, en, d0), a = span[0], b = span[1]
             list.push({ ev: e, s: a, e: Math.max(b, a + 15), lane: 0, lanes: 1 })
         }
-        list.sort((x, y) => x.s - y.s || x.e - y.e)
-        let cluster = [], laneEnds = [], clusterEnd = -1
-        const close = () => { for (var p of cluster) p.lanes = laneEnds.length; cluster = []; laneEnds = [] }
-        for (const p of list) {
-            if (p.s >= clusterEnd) { close(); clusterEnd = -1 }
-            let lane = laneEnds.findIndex(t => t <= p.s)
-            if (lane < 0) { lane = laneEnds.length; laneEnds.push(p.e) } else laneEnds[lane] = p.e
-            p.lane = lane
-            cluster.push(p)
-            clusterEnd = Math.max(clusterEnd, p.e)
-        }
-        close()
-        return list
+        return CalLayout.layLanes(list)
     }
     /// Split view: per calendar, per day, its pieces.
     readonly property var splitPieces: {
@@ -2973,8 +2961,8 @@ Item {
                     const c1 = Math.min(6, LocalDate.dayIndex(d0, new Date(en - 1)))
                     items.push({ ev: e, c0: c0, c1: Math.max(c0, c1), multi: c1 > c0 || root.inStrip(e) })
                 }
-                // Multi-day first, then by start.
-                items.sort((a, b) => (b.multi - a.multi) || (root.evStart(a.ev) - root.evStart(b.ev)) || (b.c1 - b.c0) - (a.c1 - a.c0))
+                // Multi-day first, then by start, the longer first (Teams).
+                items.sort((a, b) => (b.multi - a.multi) || (root.evStart(a.ev) - root.evStart(b.ev)) || (b.c1 - b.c0) - (a.c1 - a.c0) || (root.evEnd(b.ev) - root.evEnd(a.ev)))
                 const used = Array(7).fill(0).map(() => [])
                 const bars = [], hidden = Array(7).fill(0)
                 for (const it of items) {
