@@ -8117,8 +8117,10 @@ Window {
     }
     function openShareTray() {
         const b = barItem("ShareButton")
-        const c = b && b !== bar ? b.mapToItem(win.contentItem, b.width / 2, 0).x : win.contentItem.width / 2
-        shareTray.x = Math.max(8, Math.min(win.contentItem.width - 360 - 8, c - 180))
+        // Teams (26304): the tray's left edge 2 px left of the Share
+        // button's, kept 8 px inside the window.
+        const left = b && b !== bar ? b.mapToItem(win.contentItem, 0, 0).x - 2 : win.contentItem.width / 2 - 180
+        shareTray.x = Math.max(8, Math.min(win.contentItem.width - 360 - 8, left))
         shareTray.y = bar.y + bar.height - 0.7
         shareTray.open()
         // PowerPoint Live's and Excel Live's recent files (Office's MRU).
@@ -8130,6 +8132,7 @@ Window {
         id: shareTray
         parent: win.contentItem
         cameraOn: win.cameraOn
+        cameraAvailable: !win.ubarFacts.noCamera
         mode: win.presentingState.mode || "ContentOnly"
         backgroundId: win.presentingState.background ? win.presentingState.background.id : ""
         onShare: kind => { close(); win.startShare(kind) }
