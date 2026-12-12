@@ -4474,7 +4474,7 @@ QtObject {
         function weekState(tag) {
             const c = needCalendar()
             console.warn("CALTEST week", tag, JSON.stringify({ view: c.view, weekStart: c.weekStart, workDays: c.workDays, work: [c.workStartMin, c.workEndMin], weekNumbers: c.weekNumbers,
-                days: c.dayList.map(x => x.toDateString()), range: c.rangeLabel + c.rangeWeek, monthWeeks: c.monthWeeks }))
+                days: c.dayList.map(x => x.toDateString()), range: c.rangeLabel + c.rangeWeek, monthWeeks: c.monthWeeks, picker: c.pickerMonthForTest().toDateString() }))
         }
         onTriggered: {
             const d = arg("cal-date")

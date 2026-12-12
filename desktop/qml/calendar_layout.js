@@ -253,3 +253,13 @@ function paneOverlay(frameWidth, month, columns) {
     if (month) return frameWidth < 1080;
     return columns >= 4 ? frameWidth < 1000 : frameWidth < 692;
 }
+
+/// The month the date picker shows (TASK-0744): the month view's month,
+/// else the month of the view's first day. It takes the view's name, not
+/// CalendarView's monthView: in onViewChanged that binding may not have
+/// caught up yet, and December 2026's grid starts on Sun Nov 29, so the
+/// picker stayed on November.
+function pickerMonth(view, focusMonth, start) {
+    const d = view === "month" ? focusMonth : start;
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+}

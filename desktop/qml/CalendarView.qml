@@ -1105,7 +1105,9 @@ Item {
     function midnight(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
     /// The first of the month the view is on (Month's own month, not the
     /// week before it its grid starts on).
-    function viewMonth() { const d = monthView ? focusMonth : start; return new Date(d.getFullYear(), d.getMonth(), 1) }
+    function viewMonth() { return CalLayout.pickerMonth(view, focusMonth, start) }
+    /// The month the date picker shows (harness: --cal-week logs it).
+    function pickerMonthForTest() { return month.shown }
     function iso(d) { return d.toISOString().replace(/\.\d+Z$/, "Z") }
     /// Local time with its offset, as Teams' form sends times.
     function isoLocal(d) {
