@@ -167,10 +167,13 @@ Item {
         p.parent = box
         const b = root.funButtonOf(box)
         if (b) {
-            // (On whole pixels in the window, as Teams' is, however the box
-            // lies.)
-            const at = b.mapToItem(null, b.width, 0), o = box.mapToItem(null, 0, 0)
-            p.x = Math.round(at.x - 1 - p.width) - o.x; p.y = Math.round(at.y - 1 - p.height) - o.y
+            // Placed in the box's coordinates, then its corner rounded to
+            // whole pixels in the window, as Teams' is, however the box lies
+            // (and whatever the window's zoom).
+            const at = b.mapToItem(box, b.width, 0)
+            const s = box.mapToItem(null, at.x - 1 - p.width, at.y - 1 - p.height)
+            const r = box.mapFromItem(null, Math.round(s.x), Math.round(s.y))
+            p.x = r.x; p.y = r.y
         } else {
             p.x = box.width - p.width; p.y = -p.height - 8
         }
