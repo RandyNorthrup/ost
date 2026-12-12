@@ -10935,22 +10935,6 @@ pub(crate) async fn take_transfer(
             let muted = call_slot().lock().await.shown_mute();
             call.set_muted(muted);
             tracing::info!(muted, "transferred call connected");
-            if let Some(link) = &request.acceptance_link
-                && let Err(e) =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, None).await
-            {
-                tracing::warn!("transfer acceptance: {}", short_error(&e));
-            }
-            if let Some(link) = &request.completion_link
-                && let Err(e) = teams_cli::calling::incoming::answer_transfer_request(
-                    &auth,
-                    link,
-                    Some(calling_logic::TRANSFER_CONNECTED),
-                )
-                .await
-            {
-                tracing::warn!("transfer completion: {}", short_error(&e));
-            }
             let e2ee = call.is_e2ee();
             let e2ee_numbers = call.e2ee_numbers().join(" ");
             let answered_by = call.answered_by().map(str::to_string);
@@ -10969,6 +10953,26 @@ pub(crate) async fn take_transfer(
             // under it.
             let _ = qt.queue(move |_| calling::set_call_muted(muted));
             drop(slot);
+            // Only now (the old call superseded, its events no longer ours,
+            // the new one in its place) tell the transferor: it leaves the
+            // old call on the acceptance (Teams' blind transfer), and its
+            // end must not end the call we now have.
+            if let Some(link) = &request.acceptance_link
+                && let Err(e) =
+                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, None).await
+            {
+                tracing::warn!("transfer acceptance: {}", short_error(&e));
+            }
+            if let Some(link) = &request.completion_link
+                && let Err(e) = teams_cli::calling::incoming::answer_transfer_request(
+                    &auth,
+                    link,
+                    Some(calling_logic::TRANSFER_CONNECTED),
+                )
+                .await
+            {
+                tracing::warn!("transfer completion: {}", short_error(&e));
+            }
             if let Err(e) = tell.await {
                 tracing::warn!("transferred call's mute state: {}", short_error(&e));
             }
