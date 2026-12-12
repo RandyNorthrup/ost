@@ -2396,7 +2396,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
                 readonly property real naturalWidth: newMain.naturalWidth + 1 + 24
-                BarButton2 { id: newMain; v9: true; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openForm(null, [], null); Accessible.name: qsTr("Create a new event.") }
+                BarButton2 { id: newMain; v9: true; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openEventForm(); Accessible.name: qsTr("Create a new event.") }
                 BarButton2 {
                     primary: true; chevron: true; width: 24
                     onClicked: newMenu.open()
@@ -5036,18 +5036,26 @@ Item {
     /// New ▸ Webinar / Town hall ("webinar", "townhall").
     signal newEventTemplate(string key)
     function openEventForm() { composeLayer.visible = true; composeHost.active = true }
-    Rectangle {
+    // In Teams 26334 New opens it in the event page's window over the
+    // calendar (CalLayout.pageWindow; the calendar under 40 % black, the
+    // side pane a further 28 %), its 48 px "New event" strip #EBEBEB
+    // without a line (TASK-0740).
+    Item {
         id: composeLayer
         visible: false
         anchors.fill: parent
-        color: root.calOff
+        anchors.rightMargin: root.copilotWidth
         z: 11
+        readonly property var win: CalLayout.pageWindow(width, height)
         onVisibleChanged: if (!visible) { composeHost.active = false; root.refreshAfterCompose() }
+        Rectangle { anchors.fill: parent; color: "#66000000" }
+        Rectangle { visible: root.paneInline; width: pane.width; height: parent.height; color: "#47000000" }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
+        FluentSurface { x: composeLayer.win.x; y: composeLayer.win.y; width: composeLayer.win.w; height: composeLayer.win.h; depth: 64; radius: 4; color: root.calOff }
         Rectangle {
             id: composeBar
-            width: parent.width; height: 48
-            color: theme.surface
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.calLine }
+            x: composeLayer.win.x; y: composeLayer.win.y; width: composeLayer.win.w; height: 48
+            color: theme.pick("#EBEBEB", theme.surface, theme.surface)
             Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("New event"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             // Open in new window (Teams' stage view pop-out of the same page).
             Rectangle {
@@ -5071,7 +5079,7 @@ Item {
         }
         Loader {
             id: composeHost
-            anchors { top: composeBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            x: composeLayer.win.x; y: composeBar.y + composeBar.height; width: composeLayer.win.w; height: composeLayer.win.h - composeBar.height
             active: false
             sourceComponent: WebApp {
                 showHeader: false; teamsHost: true; deepNaa: true
