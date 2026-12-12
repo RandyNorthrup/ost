@@ -5184,6 +5184,9 @@ Window {
             selectedKind = item.kind || ""
             chatBackend.markActivityItemRead(item.id)
             window.activityPost = null
+            // (Any meeting page shown for an earlier item goes, the Calls
+            // branch included.)
+            window.activityMeeting = null
             if (item.kind === "missedCall" || item.kind === "voicemail") {
                 needCalls().showFilter(item.kind === "voicemail" ? "voicemail" : "missed")
                 callBackend.loadCalls()
@@ -5191,7 +5194,6 @@ Window {
             }
             // A Calendar item: its meeting's page beside the feed (the
             // newest Activity opens by itself too, as Teams does).
-            window.activityMeeting = null
             const meeting = backend.personalAccount ? null : window.activityMeetingOf(item)
             if (meeting && needCalendar().showEventIn(activityMeetingPane, meeting)) { window.activityMeeting = meeting; return }
             // An app's activity goes where its customTapAction leads (a
