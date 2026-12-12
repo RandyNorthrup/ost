@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-12T10:35:00Z'
-updated_date: '2026-12-12T10:37:00Z'
+updated_date: '2026-12-12T10:38:00Z'
 labels:
   - qml
   - reliability
@@ -37,6 +37,8 @@ Qt keeps the units it compiles at run time (OST's qml/*.mjs modules, which aren'
 - Qt 6.10/6.12 (qtdeclarative src/qml/common/qv4compileddata.cpp): a unit compiled at run time is saved as <CacheLocation>/qmlcache/<sha1 of its qrc path>.mjsc and accepted when its V4 structure version and source time stamp match (verifyHeader); no content hash. OST's qml/*.mjs are plain qrc resources (not compiled ahead of time: the QML module takes .qml only), so they go through this path. The stamp is the resource's time (rcc format 2/3: the file's mtime, or SOURCE_DATE_EPOCH/QT_RCC_SOURCE_DATE_OVERRIDE when rcc sees them); a unit stamped 0 is never saved.
 - Released packages: reproducible.sh makes rcc write format 1 (no stamps), so their .mjs units are never saved: not affected (each start compiles the .mjs from source). The AUR source build (cargo, format 3) stamps the release tarball's commit time: a new or older release has another stamp. Builds from a checkout share ~/.cache/OST/qmlcache and are exposed whenever two builds' stamps coincide; any packaging change that gave rcc stamps would expose users the same way.
 - Fix: build.rs computes a key (FNV-1a over qml/**/*.qml|mjs|js, paths and contents; src/qml_cache_key.rs) as OST_QML_SOURCES_KEY; main sets QML_DISK_CACHE_PATH=<cache>/ost/qmlcache/<key> before Qt starts (unless set from outside) and removes the other key folders. Tests: the compiled-in key equals the key of the sources on disk; edits, renames and shifted bytes change it.
+
+- Other builds' key folders are removed on a thread of their own a minute after start (remove_other_qml_caches, called just before the event loop), not before Qt starts; at start OST only creates its own folder and sets QML_DISK_CACHE_PATH. Start-up before/after to be measured in a linuxlt window (with the .mjs ahead-of-time follow-up).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
