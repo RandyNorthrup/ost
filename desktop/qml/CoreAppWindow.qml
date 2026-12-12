@@ -76,7 +76,9 @@ Window {
     readonly property var calendarEvents: {
         if (app !== "calendar") return []
         const all = calendarBackend.calendarWindowsJson ? JSON.parse(calendarBackend.calendarWindowsJson) : {}
-        return all[calendarKey] || []
+        // (A failed read is {error}: no events.)
+        const v = all[calendarKey]
+        return Array.isArray(v) ? v : []
     }
     /// An answer to one of this window's calendar actions (Main routes
     /// calendarBackend.calendarActionDone here when calendar_place.mjs says so).
@@ -153,7 +155,7 @@ Window {
             ActivityView {
                 // Teams' Activity window keeps the feed 280 wide.
                 width: 280
-                items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
+                items: theme.activityItems(chatBackend.activityJson, chatBackend.teamsJson)
                 onMarkAllRead: {
                     for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
                     chatBackend.markActivityRead()

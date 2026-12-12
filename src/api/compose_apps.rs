@@ -87,14 +87,9 @@ pub fn compose_entry(def: &Value) -> Option<Value> {
     if bot.is_empty() || commands.is_empty() {
         return None;
     }
-    // The search box's slash list shows only apps with a command for the
+    // The search box's slash list shows only apps it can run from the
     // command box (Teams' powerbar).
-    let command_box = ext
-        .get("commands")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .any(|c| contexts(c).iter().any(|x| x == "commandbox"));
+    let command_box = for_command_box(def);
     Some(json!({
         "id": def.get("id"),
         "name": def.get("shortName").or_else(|| def.get("name")),
@@ -103,7 +98,127 @@ pub fn compose_entry(def: &Value) -> Option<Value> {
         "botId": bot,
         "commands": commands,
         "commandBox": command_box,
+        // (Its line in the search box's / list, as Teams shows it.)
+        "short": def.get("shortDescription").and_then(Value::as_str).unwrap_or_default(),
     }))
+}
+
+/// Whether the search box's / list offers an app (Teams' powerbar, module
+/// 448951 `pe` and `ae`): it has a message extension, and every one has a
+/// command for the command box that the box can run (not a search asking
+/// for anything but one text, module 371317).
+pub fn for_command_box(def: &Value) -> bool {
+    let exts = def
+        .get("inputExtensions")
+        .or_else(|| def.get("messageExtensions"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let is = |v: Option<&Value>, default: &str, want: &str| {
+        v.and_then(Value::as_str)
+            .unwrap_or(default)
+            .eq_ignore_ascii_case(want)
+    };
+    let runs = |c: &Value| {
+        let params = c
+            .get("parameters")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        !is(c.get("type"), "query", "query")
+            || params.is_empty()
+            || (params.len() == 1 && is(params[0].get("inputType"), "text", "text"))
+    };
+    !exts.is_empty()
+        && exts.iter().all(|e| {
+            e.get("commands")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .any(|c| contexts(c).iter().any(|x| x == "commandbox") && runs(c))
+        })
+}
+
+/// An app's line in the search box's / list: {id, name, icon, short,
+/// featured} (None when the box can't run it).
+pub fn slash_entry(def: &Value, featured: bool) -> Option<Value> {
+    if !for_command_box(def) {
+        return None;
+    }
+    Some(json!({
+        "id": def.get("id"),
+        "name": def.get("shortName").or_else(|| def.get("name")),
+        "icon": super::tabs::https_only(def.get("largeImageUrl").or_else(|| def.get("smallImageUrl")).and_then(Value::as_str).unwrap_or_default()),
+        "short": def.get("shortDescription").and_then(Value::as_str).unwrap_or_default(),
+        "featured": featured,
+    }))
+}
+
+/// The apps the search box's / list offers, in Teams' order (its search
+/// suggestions resolver `Br`, read from Teams 26304): your installed apps
+/// and the ones your organization features for you (entitlement state
+/// "Featured", Teams' italic suggestions: News, Weather, Stocks …) that it
+/// can run from the command box, by place in your apps' usage (the rest in
+/// the entitlements' order), the featured ones last.
+pub fn slash_order(ents: &[(String, String)], defs: &[Value], mru: &[String]) -> Vec<Value> {
+    let by_id: std::collections::HashMap<String, &Value> = defs
+        .iter()
+        .filter_map(|d| Some((d.get("id")?.as_str()?.to_lowercase(), d)))
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut apps: Vec<Value> = ents
+        .iter()
+        .filter(|(id, _)| seen.insert(id.clone()))
+        .filter_map(|(id, st)| {
+            let featured = st.eq_ignore_ascii_case("Featured");
+            if !featured && !super::link_unfurl::installed_state(st) {
+                return None;
+            }
+            slash_entry(by_id.get(id)?, featured)
+        })
+        .collect();
+    let pos: std::collections::HashMap<String, usize> = mru
+        .iter()
+        .enumerate()
+        .map(|(i, a)| (a.to_lowercase(), i))
+        .collect();
+    let key = |a: &Value| {
+        let id = a["id"].as_str().unwrap_or_default().to_lowercase();
+        (
+            a["featured"].as_bool().unwrap_or(false),
+            pos.get(&id).copied().unwrap_or(usize::MAX),
+        )
+    };
+    apps.sort_by_key(key);
+    apps
+}
+
+/// The search box's / list apps (see [`slash_order`]).
+pub async fn slash_apps(client: &TeamsClient) -> Result<Vec<Value>> {
+    let ents = super::app_details::entitlement_list(client).await?;
+    let policy = crate::policy::current();
+    let ids: Vec<String> = ents
+        .iter()
+        .filter(|(id, st)| {
+            (st.eq_ignore_ascii_case("Featured") || super::link_unfurl::installed_state(st))
+                && policy.app_allowed(id, false)
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut defs = Vec::new();
+    for chunk in ids.chunks(40) {
+        defs.extend(
+            super::app_details::definitions(client, chunk)
+                .await
+                .unwrap_or_default(),
+        );
+    }
+    let ents: Vec<(String, String)> = ents
+        .into_iter()
+        .filter(|(id, _)| ids.contains(id))
+        .collect();
+    let mru = super::tab_add::apps_usage(client).await;
+    Ok(slash_order(&ents, &defs, &mru))
 }
 
 /// An app's message actions from its definition (Teams' More actions ▸,
@@ -746,7 +861,7 @@ mod tests {
 
     #[test]
     fn lists_compose_commands_only() {
-        let def = json!({ "id": "a", "name": "Polls", "smallImageUrl": "https://x/i.png", "inputExtensions": [{ "botId": "b-1",
+        let def = json!({ "id": "a", "name": "Polls", "shortDescription": "Create polls.", "smallImageUrl": "https://x/i.png", "inputExtensions": [{ "botId": "b-1",
             "commands": [ { "id": "collectFormData", "type": "action", "fetchTask": true, "context": ["compose", "commandBox"] },
                           { "id": "msg", "type": "action", "context": ["message"] },
                           { "id": "search", "type": "query" } ] }] });
@@ -759,6 +874,7 @@ mod tests {
             .collect();
         assert_eq!(ids, ["collectFormData", "search"]);
         assert_eq!(e["botId"], "b-1");
+        assert_eq!(e["short"], "Create polls.");
         assert!(compose_entry(&json!({ "id": "x", "inputExtensions": [{ "botId": "b", "commands": [{ "id": "m", "context": ["message"] }] }] })).is_none());
     }
 

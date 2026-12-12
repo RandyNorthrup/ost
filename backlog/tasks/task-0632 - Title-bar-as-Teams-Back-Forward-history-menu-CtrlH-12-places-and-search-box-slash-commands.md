@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-11T18:14:00Z'
+updated_date: '2026-12-12T01:35:00Z'
 labels:
   - parity
   - desktop
@@ -31,7 +31,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #1 Hovering Back or Forward, and Ctrl+H, open Teams' history list with up to 10 places (Teams 26304's maxWindowHistoryLength), each opening that place, measured against Teams desktop
 - [x] #2 History records chats, channels, channel and chat tabs, files and apps the way Teams does, and Back/Forward step through them
 - [ ] #3 Typing / in the search box lists Teams' commands (Teams 26304: available, away, brb, busy, call, chat, dnd, goto, offline and More apps), and each does what it does in Teams (status changes reach the presence service, /goto enters go-to mode, /chat sends a quick message, /call calls)
-- [ ] #4 Live side-by-side comparison with Teams desktop for the history menu and the command list
+- [x] #4 Live side-by-side comparison with Teams desktop for the history menu and the command list
 - [x] #5 Unit or harness tests cover the history stack's depth and entries and each slash command
 - [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "Hide app and bot messages" filters only the hits already loaded (SearchView.qml:717); it isn't sent with the query (SearchView.qml:143-150)
 <!-- AC:END -->
@@ -61,4 +61,7 @@ Teams 26304 (testpc2, OST Test 2, and its bundles):
 
 - Live (2026-12-11, testpc1 WSL, build 8d5e1df9): --title-nav-test: Back lists OST Test 3, OST group test; Forward lists Settings > Privacy; the command list is goto, available, chat, call, away, busy, dnd, brb, offline, the apps with command-box commands (Power BI, Praise) and More apps. --slash-run-test under the test2 lock: /goto enters go-to mode; /busy is pushed back as Busy; /available as Available; Reset status leaves Available.
 - Teams side, not captured: on testpc2 its main window was minimized with an empty history (Back greyed out), and keys sent to it after restoring didn't reach its web content (Ctrl+H and Ctrl+E did nothing). AC #4 stays open.
+
+- Suggested apps (2026-12-12): Teams' italic apps are your Featured entitlements. Its search box (search-suggestions resolver Br, module 448951) lists your installed apps (Installed, InstalledAndFavorited, InstalledAndPermanent, AdminPreInstalled) and those with entitlement state Featured (530158 kw) whose message extensions all have a command the command box can run (a Commandbox context, and not a search asking for anything but one text: 371317), ranked by place in your apps usage (appsMru), the rest in the aggregatedEntitlements order, the Featured ones last and in italics (isFeaturedApp). The app suggestions service (prod.appsuggestions.teams.core.microsoft) feeds the Store's suggestions, not this list. OST showed ten Store apps there; it now lists the same apps in the same order (compose_apps::slash_apps).
+- Live side by side (2026-12-12): Teams 26304 on testpc2 as OST Test 2 (CDP, Ctrl+E then /): goto, available, chat, call, away, busy, dnd, brb, offline, Praise, Power BI, then in italics News, Weather, Stocks, AroundMe, Wikipedia Search, YouTube, each with its short description. OST as OST Test 2 (--title-nav-test, testpc1 WSL, build 20796667): the same rows in the same order, the same six in italics, then More apps. History menu (testpc1, Teams as OST Test 1 by CDP Ctrl+H, OST by --title-nav-test): the list drops under Back with each place's picture or app icon and its label (chats by name, Calendar, apps). AC #4 checked.
 <!-- SECTION:NOTES:END -->

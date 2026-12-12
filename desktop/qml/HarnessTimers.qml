@@ -21583,6 +21583,73 @@ QtObject {
             else { log("done"); Qt.quit() }
         }
     },
+    // --activity-calendar-test with --shots=<dir>: a Calendar item opens
+    // its meeting's page beside the feed, as Teams shows it (TASK-0635).
+    // The newest Calendar item (ACTCAL open: the pane shown, the page in
+    // it, its subject; actcal-pane png), the next one, a chat's item (the
+    // page leaves), the first again, then the page's Close (Escape's path:
+    // the page leaves, the feed stays). Items it opened that were unread
+    // are made unread again; nothing else changes.
+    Timer {
+        running: Qt.application.arguments.indexOf("--activity-calendar-test") >= 0 && backend.signedIn && chatBackend.activityJson.length > 2
+        interval: 2500; repeat: true
+        property int step: 0
+        property var cal: []
+        property var unread: []
+        onTriggered: {
+            const st = step++
+            const dir = ((Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp/shell").slice(8)) + "/"
+            const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "actcal-" + n + ".png"))
+            const log = (...a) => console.warn("ACTCAL", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            const pane = () => {
+                var c = window.calendarView, f = c ? c.form : null
+                return { shown: activityMeetingPane.visible, hosting: activityMeetingPane.hosting, missing: c ? c.hostedMissing : false,
+                         subject: f && activityMeetingPane.hosting ? f.event.subject || "" : "", formVisible: !!f && f.visible,
+                         feed: activityView.visible, conversation: conversation.visible, paneX: activityMeetingPane.x, feedRight: activityView.x + activityView.width,
+                         calendarWeek: c ? c.iso(c.start) : "", calendarFormOpen: c ? c.formOpen : false }
+            }
+            const open = it => { if (!it) return; if (it.unread && unread.indexOf(it.id) < 0) unread.push(it.id); activityView.openItem(it) }
+            if (st === 0) { rail.current = "activity"; return }
+            if (st === 1) {
+                cal = activityView.items.filter(i => !!window.activityMeetingOf(i))
+                log("calendar items", cal.length, cal.slice(0, 4).map(i => [i.title, i.preview, window.activityMeetingOf(i)]))
+                if (cal.length) {
+                    const l = /^https:\/\/([^/?#]+)(\/[^?#]*)/.exec(cal[0].link || "")
+                    log("link", l ? l[1] + l[2] : "", "eventId", /[?&]eventId=/.test(cal[0].link || ""))
+                }
+                log("auto", activityView.selectedId === (activityView.shown[0] || {}).id, pane())
+                // (Being added to a private channel: its thread's type and place.)
+                activityView.items.filter(i => i.kind === "addedToTeam").slice(0, 3).forEach(i => log("added", i.title, i.thread_type, i.thread_id.slice(-24), i.context, i.channel))
+                if (!cal.length) { log("done"); Qt.quit(); return }
+                open(cal[0])
+                return
+            }
+            if (st === 4) { log("open", cal[0].preview, pane()); shot("pane"); return }
+            if (st === 5) { if (cal.length > 1) open(cal[1]); return }
+            if (st === 8) { log("second", cal.length > 1 ? cal[1].preview : "", pane()); shot("second"); return }
+            if (st === 9) {
+                const other = activityView.items.find(i => i.thread_id && !i.reply_chain && !window.activityMeetingOf(i) && ["app", "missedCall", "voicemail"].indexOf(i.kind) < 0)
+                log("other item", other ? other.kind + " " + other.title : "none")
+                open(other)
+                return
+            }
+            if (st === 11) { log("other", pane()); return }
+            if (st === 12) { open(cal[0]); return }
+            if (st === 15) { log("reopen", pane()); if (window.calendarView && window.calendarView.form) window.calendarView.form.requestClose(); return }
+            if (st === 16) {
+                const c = window.calendarView
+                log("closed", pane(), "page home", !!c && !c.formHost && c.form.parent !== activityMeetingPane)
+                shot("closed")
+                return
+            }
+            if (st === 17) {
+                for (const id of unread) chatBackend.setActivityItemUnread(id, true)
+                log("unread again", unread.length)
+                return
+            }
+            if (st === 19) { log("done"); Qt.quit() }
+        }
+    },
     // --banner-focus-test: banners never take the keyboard (TASK-0634).
     // Opens OST group test, focuses its compose box (BANNERFOCUS ready),
     // then raises a banner every 700 ms for 25 s while something outside
@@ -21688,6 +21755,7 @@ QtObject {
         running: Qt.application.arguments.indexOf("--title-nav-test") >= 0 && backend.signedIn && chatList.chats.length > 1
         interval: 2000; repeat: true
         property int step: 0
+        property int slashTries: 0
         onTriggered: {
             const st = step++
             const dir = ((Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp/shell").slice(8)) + "/"
@@ -21702,7 +21770,9 @@ QtObject {
             else if (st === 5) { log("back", titleBar.historyItems(titleBar.backPlaces).map(i => i.label)); log("forward", titleBar.historyItems(titleBar.forwardPlaces).map(i => i.label)); titleBar.toggleBackHistory() }
             else if (st === 6) shot("history")
             else if (st === 7) { titleBar.toggleBackHistory(); titleBar.showCommands() }
-            else if (st === 8) { log("slash", titleBar.slashMatches.map(m => (m.title || m.name || "") + " | " + (m.desc || ""))); shot("slash") }
+            // (The apps come from the network: wait for them, up to 20 s.)
+            else if (st === 8 && !titleBar.slashApps.length && slashTries++ < 10) step = 8
+            else if (st === 8) { log("slash", titleBar.slashMatches.map(m => (m.suggested ? "(italic) " : "") + (m.title || m.name || "") + " | " + (m.desc || ""))); shot("slash") }
             else { titleBar.leaveSlash(); log("done"); Qt.quit() }
         }
     },

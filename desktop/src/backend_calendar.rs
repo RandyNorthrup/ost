@@ -430,7 +430,22 @@ impl qobject::CalendarBackend {
                         this.as_mut().publish_calendar_windows();
                     });
                 }
-                Err(e) => tracing::warn!("calendar window failed: {}", short_error(&e)),
+                Err(e) => {
+                    tracing::warn!("calendar window failed: {}", short_error(&e));
+                    // (Its answer all the same, {error}, so what waits on
+                    // it (Activity's meeting lookup) can say so.)
+                    let error = short_error(&e);
+                    let _ = qt.queue(move |mut this| {
+                        if this.rust().calendar_window_ranges.get(&key) != Some(&range) {
+                            return;
+                        }
+                        this.as_mut()
+                            .rust_mut()
+                            .calendar_window_events
+                            .insert(key, json!({ "error": error }));
+                        this.as_mut().publish_calendar_windows();
+                    });
+                }
             }
         });
     }

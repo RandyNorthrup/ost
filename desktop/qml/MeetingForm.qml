@@ -289,14 +289,20 @@ Item {
     /// testpc2 as OST Test 2, 2026-11-29: Calendar ▸ View event opens
     /// Outlook's reading form); your own channel meeting and one read from
     /// its team's calendar are Teams' channel event page.
-    readonly property bool outlookPage: existing && (!channel || (mode === "view" && !teamCalendarEvent))
+    readonly property bool outlookPage: existing && !teamsPage && (!channel || (mode === "view" && !teamCalendarEvent))
+    /// Teams' own meeting page in place of Outlook's form: Activity shows
+    /// a Calendar item's meeting so (Teams 26304 on testpc2 as OST Test 2,
+    /// 2026-12-11: the calendar icon, the subject, Chat / Shared / Details;
+    /// Remove from calendar on a canceled one, Copy link, Forward, Show
+    /// as; the Tracking pane), the calendar's own View event Outlook's.
+    property bool teamsPage: false
     /// A channel meeting read from its team's calendar (not in yours: the
     /// Meetings pane's): Teams' channel event page, Add to calendar and
     /// Copy link in place of the answers.
     readonly property bool teamCalendarEvent: String(event.calendar_id || "").startsWith("group:")
     /// A channel meeting someone else set up (an invitation, or read from
     /// its team's calendar): Teams' page has Copy link and Forward.
-    readonly property bool forwardable: readOnly && (teamCalendarEvent || !!channel)
+    readonly property bool forwardable: readOnly && (teamCalendarEvent || !!channel || teamsPage)
     /// Who set the meeting up: a channel meeting's person (its
     /// SkypeTeamsProperties' uid, from the detail), not the team Graph
     /// names; your own page, you.
@@ -590,7 +596,9 @@ Item {
         channel = ev.channel_id ? { teamId: ev.team_id || "", teamName: ev.team_name || "", channelId: ev.channel_id, channelName: ev.channel_name || "" } : null
         // (A channel meeting's page keeps its "Microsoft Teams Meeting" as a
         // chip, as Teams' form does; Outlook's form hides it.)
-        if (ev.channel_id) setPlaces(placesOf(ev.location, ev.attendees))
+        // (Teams' own page beside Activity's feed lists any meeting's places
+        // as chips too.)
+        if (ev.channel_id || root.teamsPage) setPlaces(placesOf(ev.location, ev.attendees))
         else location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
         roomsKnown = (ev.attendees || []).length > 0; removedPlaces = []
         recurrence = scopedRecurrence(fromGraph(ev.recurrence, startAt))
@@ -846,6 +854,14 @@ Item {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()
     }
+    /// Leave the form for something else (another Activity item while it
+    /// shows there): "Discard event" first when it holds changes; on OK it
+    /// closes, then `then` runs.
+    property var discardThen: null
+    function confirmLeave(then) {
+        if (!root.readOnly && (root.dirty || root.outlookChanged)) { discardThen = then; discardDialog.open() }
+        else then()
+    }
     // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
     // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
     // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
@@ -867,8 +883,8 @@ Item {
             Row {
                 anchors.right: parent.right; anchors.rightMargin: 25; y: 117
                 spacing: 8
-                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { discardDialog.close(); root.closed() } }
-                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
+                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { discardDialog.close(); const then = root.discardThen; root.discardThen = null; root.closed(); if (then) then() } }
+                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: { root.discardThen = null; discardDialog.close() } }
             }
             Accessible.role: Accessible.Dialog
             Accessible.name: qsTr("Discard event")
@@ -1139,12 +1155,21 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             FormButton {
-                visible: !!root.primaryKind && (root.primaryKind !== "join" || !!root.event.join_url)
+                visible: !!root.primaryKind && (root.primaryKind !== "join" || (!!root.event.join_url && !(root.teamsPage && root.event.is_cancelled)))
                 primary: true; label: root.primaryLabel; enabledState: root.primaryEnabled
                 icon: ({ join: "video-20", send: "send-20", save: "save-20" })[root.primaryKind] || ""
                 onClicked: root.primaryAction()
             }
-            FormButton { label: qsTr("Close"); onClicked: root.closed() }
+            // (Teams' page beside Activity's feed has no Close: Open meeting
+            // details in new window, its open icon.)
+            FormButton { visible: !root.teamsPage; label: qsTr("Close"); onClicked: root.closed() }
+            BarButton {
+                id: teamsPop
+                visible: root.teamsPage && !root.poppedOut
+                anchors.verticalCenter: parent.verticalCenter
+                icon: "open-20"; tip: qsTr("Open meeting details in new window")
+                onClicked: root.command("popout")
+            }
         }
         Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
     }
@@ -1409,6 +1434,13 @@ Item {
             // ost-test1, 2026-11-27: Cancel meeting, a line, Copy link,
             // Show as greyed, ···.)
             Rectangle { visible: root.mode === "edit"; width: 1; height: 20; y: 10; color: theme.divider }
+            // A canceled meeting you were invited to, on Teams' page: Remove
+            // from calendar (its trash icon, brand), then a line.
+            BarButton2 {
+                visible: root.teamsPage && root.readOnly && !!root.event.is_cancelled
+                icon: "delete-20"; label: qsTr("Remove from calendar"); strong: true
+                onClicked: root.command("remove")
+            }
             // A team calendar's meeting (Teams' channel event page: Add to
             // calendar, a line, Copy link, Forward, Show as greyed).
             BarButton2 {
@@ -1416,7 +1448,8 @@ Item {
                 icon: "add-20"; iconColor: theme.brand; label: qsTr("Add to calendar"); strong: true
                 onClicked: root.addToCalendar()
             }
-            Rectangle { visible: root.readOnly && root.teamCalendarEvent; width: 1; height: 20; y: 10; color: theme.divider }
+            // (Also the line after Remove from calendar on Teams' page.)
+            Rectangle { visible: root.readOnly && (root.teamCalendarEvent || (root.teamsPage && !!root.event.is_cancelled)); width: 1; height: 20; y: 10; color: theme.divider }
             BarButton2 { visible: (root.mode === "edit" || root.forwardable) && !!root.event.join_url; icon: "link-20"; label: qsTr("Copy link"); onClicked: root.copyLink() }
             // A channel meeting you're invited to or read from its team's
             // calendar: Forward (Teams desktop on testpc2 as OST Test 2,
@@ -2119,7 +2152,10 @@ Item {
                             Text { x: 33; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.placeStatus(locChip.modelData); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
                                    color: locChip.modelData.room ? root.availabilityColor(root.chipAvailability(locChip.modelData)) : theme.textStrong }
                             Item {
-                                visible: locArea.removable
+                                // (A room goes only where its removal is sent: a
+                                // channel meeting's page; elsewhere the update keeps
+                                // the booking, so the chip stays.)
+                                visible: locArea.removable && (root.placesListed || !locChip.modelData.room)
                                 anchors.right: parent.right; width: 30; height: parent.height
                                 FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.text }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -2152,7 +2188,7 @@ Item {
                         Keys.onPressed: e => {
                             if (e.key !== Qt.Key_Backspace || text) return
                             if (root.outlookPage && root.location) { root.location = ""; root.markDirty(); e.accepted = true }
-                            else if (!root.outlookPage && root.places.length) { root.removePlace(root.places.length - 1); e.accepted = true }
+                            else if (!root.outlookPage && root.places.length && (root.placesListed || !root.places[root.places.length - 1].room)) { root.removePlace(root.places.length - 1); e.accepted = true }
                         }
                         onActiveFocusChanged: if (!activeFocus && text.trim()) root.commitLocation()
                         Accessible.name: qsTr("Add location")
