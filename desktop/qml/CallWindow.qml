@@ -5582,6 +5582,7 @@ Window {
         onTriggered: viewMenu.openSubmenuForTest(sub)
     }
     RoomNotice {
+        id: roomNotice
         visible: (win.roomMode || win.roomDeviceJoined) && !win.roomNoticeDismissed
         body: win.roomNoticeBody
         x: stage.x + (stage.width - width) / 2
@@ -5590,6 +5591,7 @@ Window {
         onDismissed: win.roomNoticeDismissed = true
     }
     MutedNotice {
+        id: mutedNotice
         visible: win.mutedNoticeShown
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5598,6 +5600,7 @@ Window {
         onUnmute: { win.mutedNoticeShown = false; win.toggleMute() }
     }
     MutedNotice {
+        id: speakingNotice
         visible: win.speakingNoticeShown && !win.mutedNoticeShown
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5611,6 +5614,7 @@ Window {
     // toast; shown here as the meeting's notice card, its layout not yet
     // measured: that takes a real report).
     MutedNotice {
+        id: reportNotice
         visible: win.reportSent
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5627,6 +5631,7 @@ Window {
     onLockNoticesChanged: if (lockNotices > 0) { lockNoticeShown = true; lockNoticeTimer.restart() }
     Timer { id: lockNoticeTimer; interval: 10000; onTriggered: win.lockNoticeShown = false }
     MutedNotice {
+        id: lockNotice
         visible: win.lockNoticeShown
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5638,6 +5643,7 @@ Window {
         onDismissed: win.lockNoticeShown = false
     }
     MutedNotice {
+        id: recorderNotice
         visible: win.recorderFailure.length > 0
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5675,6 +5681,7 @@ Window {
         onLeave: callBackend.hangUp()
     }
     BreakoutInviteAlert {
+        id: breakoutInviteCard
         visible: !!win.breakoutInvite && !win.breakoutAlert
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -5753,10 +5760,16 @@ Window {
     // 296 wide, 8 above the bottom (90 tall). It overlays the stage and
     // moves nothing; once closed it stays closed for the call.
     property bool noMicClosed: false
+    // Teams shows one calling alert at a time: the No Microphone card gives
+    // way to every other notice in the alert slot under the bar.
+    readonly property bool otherCallingAlert: roomNotice.visible || mutedNotice.visible || speakingNotice.visible
+        || reportNotice.visible || lockNotice.visible || recorderNotice.visible || breakoutInviteCard.visible
+        || mismatchCard.visible || pptTakenAlert.visible || signAlert.visible || handAlert.visible
+        || lowerHandAlert.visible || ledAlert.visible || breakoutCallAlert.visible || lobbyToast.visible
+        || greenRoomAlert.visible || recordingConsent.noticeHeight > 0 || controlAlertCard.visible
     Rectangle {
         id: noMicCard
-        visible: win.live && win.hasAudio && win.micDeviceCount === 0 && !win.noMicClosed
-            && recordingConsent.noticeHeight === 0 && !win.mismatchShown && !win.breakoutAlert && !greenRoomAlert.visible
+        visible: win.live && win.hasAudio && win.micDeviceCount === 0 && !win.noMicClosed && !win.otherCallingAlert
         z: 6
         x: stage.x + (stage.width - width) / 2; y: win.belowBar + 10.7
         width: 320; height: noMicText.y + noMicText.implicitHeight + 9; radius: 8
@@ -5794,6 +5807,7 @@ Window {
     }
     function noMicCardForTest() { const p = noMicCard.mapToItem(null, 0, 0); return { visible: noMicCard.visible, x: p.x, y: p.y, width: noMicCard.width, height: noMicCard.height } }
     CallAlert {
+        id: pptTakenAlert
         readonly property string takenBy: win.contentState.takenBy || ""
         visible: takenBy !== "" && win.pptTakenDismissed !== takenBy && !win.breakoutAlert && win.pptViewed
         x: stage.x + (stage.width - width) / 2
@@ -5927,6 +5941,7 @@ Window {
         onDismissed: visible = false
     }
     CallAlert {
+        id: breakoutCallAlert
         visible: !!win.breakoutAlert
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
@@ -8774,6 +8789,7 @@ Window {
         onTriggered: win.controlAlert = null
     }
     ControlAlert {
+        id: controlAlertCard
         alert: win.controlAlert
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
