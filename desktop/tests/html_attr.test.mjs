@@ -3,7 +3,7 @@
 // stands in for src or href. `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tagAttr, rasterDataImage, fileLinkShown, keepBodyParts, linkHrefs } from "../qml/html_attr.mjs";
+import { tagAttr, rasterDataImage, fileLinkShown, keepBodyParts, linkHrefs, innerFontSizesWin } from "../qml/html_attr.mjs";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -83,4 +83,16 @@ test("a message's links are its <a> tags' own http(s) addresses", () => {
     const html = "<p><a data-href=\"https://attacker.example/\" href=\"https://contoso.example/a?x=1&amp;y=2\">a</a>"
         + "<a href=\"mailto:x@contoso.example\">m</a><span data-href=\"https://attacker.example/2\">s</span></p>";
     assert.deepEqual(linkHrefs(html), ["https://contoso.example/a?x=1&y=2"]);
+});
+
+test("Outlook's <font size> gives way to the span's own size inside it (TASK-0750)", () => {
+    assert.equal(innerFontSizesWin('<font size="2"><span style="font-size:11pt">Agenda</span></font>'),
+        '<font><span style="font-size:11pt">Agenda</span></font>');
+    assert.equal(innerFontSizesWin('<font face="Calibri" size=2 color="#000"><span style="font-size: 11pt">A</span></font>'),
+        '<font face="Calibri" color="#000"><span style="font-size: 11pt">A</span></font>');
+});
+
+test("A <font size> with nothing sized inside keeps its size", () => {
+    const html = '<font size="4">Big</font><span style="font-size:9pt">small</span>';
+    assert.equal(innerFontSizesWin(html), html);
 });

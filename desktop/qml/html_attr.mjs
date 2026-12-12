@@ -125,3 +125,15 @@ export function keepBodyParts(html, chip, sizeOf) {
     })
     return { html, links, pictures, ids }
 }
+
+/// A legacy `<font size>` over text that sets its own font-size (Outlook's
+/// bodies: `<font size="2"><span style="font-size:11pt">`) loses its size
+/// attribute: a browser lets the inner size win, Qt's rich text the outer
+/// one, so Outlook's 11pt (14.67 px in Teams 26334) came out about 11 px
+/// (TASK-0750). A <font> without a sized element inside keeps its size.
+export function innerFontSizesWin(html) {
+    return String(html || "").replace(/<font\b([^>]*)>(?=((?:(?!<\/font>)[\s\S])*?)<\/font>)/gi, (tag, attrs, inner) => {
+        if (!/font-size\s*:/i.test(inner)) return tag
+        return "<font" + attrs.replace(/\s+size\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "") + ">"
+    })
+}

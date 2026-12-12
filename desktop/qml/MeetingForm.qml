@@ -466,7 +466,7 @@ Item {
     function keepBodyParts(html) {
         // (html_attr.mjs: attributes read by their whole name, so a
         // data-src or data-href marker never stands in for src or href.)
-        const r = HtmlAttr.keepBodyParts(String(html || ""), linkChip, dataImageSize)
+        const r = HtmlAttr.keepBodyParts(HtmlAttr.innerFontSizesWin(String(html || "")), linkChip, dataImageSize)
         bodyLinkIds = r.ids
         bodyLinks = r.links; bodyPictures = r.pictures
         // The sanitizer runs again on what these edits made: nothing edited
@@ -2569,6 +2569,7 @@ Item {
                                     required property var modelData
                                     required property int index
                                     name: modelData.name || modelData.address
+                                    address: modelData.address || ""
                                     onRemove: {
                                         if (index < root.required.length) root.required = root.required.filter((_, j) => j !== index)
                                         else { const k = index - root.required.length; root.optional = root.optional.filter((_, j) => j !== k) }
@@ -2678,9 +2679,11 @@ Item {
                     // daily repeat); otherwise greyed with ⓘ "Why can't I
                     // use this feature?" and the reason. Saved with Send
                     // (CopilotManagedEventType, Intent).
+                    // (Copilot's, as the Facilitator line: Teams 26334 has
+                    // neither for an account without Copilot, TASK-0750.)
                     Item {
                         id: rescheduleRow
-                        visible: root.outlookEdit
+                        visible: root.outlookEdit && root.copilot
                         width: parent.width; height: 40
                         readonly property bool live: root.rescheduleSwitchLive
                         FluentIcon { x: 18; y: 10; name: "calendar-sparkle-20"; size: 20; color: theme.textSecondary }
@@ -2778,10 +2781,18 @@ Item {
                                 textFormat: Text.PlainText
                                 text: root.location; font.family: theme.font; font.pixelSize: 14; color: theme.text
                             }
+                            // (Without Copilot's link Teams 26334 shows the
+                            // field's own hint, TASK-0750.)
+                            Text {
+                                visible: !root.location && !root.copilot
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Add a room or location"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                            }
                         }
                         OutlookFieldButton {
                             id: locSettings
-                            visible: root.outlookEdit
+                            // (Rebook declined rooms is Copilot's.)
+                            visible: root.outlookEdit && root.copilot
                             x: ofields.fieldEnd - 49.33; y: 4
                             icon: "location-settings-20"; chevron: true; accessible: qsTr("Location settings")
                             onClicked: locMenu.open()
@@ -2807,7 +2818,7 @@ Item {
                         Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
                         FluentIcon {
                             id: facIcon
-                            visible: root.outlookEdit && parent.teams
+                            visible: root.outlookEdit && parent.teams && root.copilot
                             x: Math.max(teamsLabel.x + teamsLabel.implicitWidth + 12, 287.85); y: 13
                             name: "sparkle-16"; size: 14; color: theme.textSecondary
                         }
@@ -3321,7 +3332,9 @@ Item {
                 Item { width: 1; height: 12 }
                 Item {
                     width: parent.width; height: 47.67
-                    Avatar { x: 12; y: 8; size: 32; name: root.event.organizer || root.me.name || ""; colorful: true }
+                    // (Pictures by address, as Teams 26334's Tracking pane.)
+                    Avatar { x: 12; y: 8; size: 32; name: root.event.organizer || root.me.name || ""; colorful: true
+                             photoId: root.event.organizer_address ? "mail:" + root.event.organizer_address : root.event.is_organizer !== false ? "me" : "" }
                     Text { x: 52; y: 7; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.event.organizer || root.me.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                     Text {
                         visible: !!root.sentAt
@@ -3377,7 +3390,7 @@ Item {
                                 id: oPerson
                                 required property var modelData
                                 width: parent.width; height: 44
-                                Avatar { x: 14; y: 1; size: 32; name: oPerson.modelData.name || oPerson.modelData.address; colorful: true }
+                                Avatar { x: 14; y: 1; size: 32; name: oPerson.modelData.name || oPerson.modelData.address; colorful: true; photoId: oPerson.modelData.address ? "mail:" + oPerson.modelData.address : "" }
                                 Text { x: 54; y: 0; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: oPerson.modelData.name || oPerson.modelData.address; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                                 Text { x: 54; y: 18; height: 16; verticalAlignment: Text.AlignVCenter; text: oPerson.modelData.kind === "optional" ? qsTr("Optional") : qsTr("Required"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                                 Accessible.role: Accessible.Button
@@ -4775,10 +4788,12 @@ Item {
     component OutlookChip: Rectangle {
         id: oc
         property string name
+        /// Their picture by address, as Teams 26334's chip shows it (TASK-0750).
+        property string address
         signal remove()
         width: 40.67 + ocName.implicitWidth + 8 + 20 + 10.67; height: 34; radius: 17
         color: theme.surface; border.width: 0.67; border.color: theme.stroke
-        Avatar { x: 2.67; y: 3; size: 28; name: oc.name; colorful: true }
+        Avatar { x: 2.67; y: 3; size: 28; name: oc.name; photoId: oc.address ? "mail:" + oc.address : ""; colorful: true }
         Text { id: ocName; x: 40.67; y: 8.33; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: oc.name; font.family: theme.font; font.pixelSize: 12; color: theme.text }
         Item {
             x: 40.67 + ocName.implicitWidth + 8; y: 7; width: 20; height: 20
