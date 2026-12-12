@@ -13,7 +13,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "AudioTestDialog.qml", id: "3aaa3fc468", why: "picture() returns bundled ../assets illustrations" }, // root.picture(...)
   { file: "Avatar.qml", id: "191bcd3b3c", why: "photo is backend.photoFor's cache file (people's photos, bot icons through the checked fetch)" }, // root.photo
   { file: "BannerImageDialog.qml", id: "5c048d0210", why: PICKED }, // dlg.source
-  { file: "CalendarView.qml", id: "d3df7e278b", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash)
+  { file: "CalendarView.qml", id: "6eceb44ddd", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash, 2)
   { file: "CalendarView.qml", id: "63c0f08ed2", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calPrimary)
   { file: "CalendarView.qml", id: "986ebae146", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDay)
   { file: "CallQualitySurvey.qml", id: "473fac4096", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
