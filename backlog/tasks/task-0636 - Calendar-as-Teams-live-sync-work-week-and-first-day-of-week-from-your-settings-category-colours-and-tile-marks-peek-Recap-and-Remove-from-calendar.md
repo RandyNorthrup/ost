@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-12T01:12:00Z'
+updated_date: '2026-12-12T03:36:00Z'
 labels:
   - parity
   - desktop
@@ -30,7 +30,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 <!-- AC:BEGIN -->
 - [x] #1 An event created, moved or deleted in Outlook appears in OST's open calendar as quickly as in Teams desktop, without changing the range
 - [x] #2 Work week and Week follow the mailbox's working days and first day of week, checked with a non-default setting side by side with Teams
-- [ ] #3 Categorized events draw in their category colour, and tiles show the private, webinar, town hall and channel-meeting marks as Teams draws them (light, dark, high contrast)
+- [x] #3 Categorized events draw in their category colour, and tiles show the private, webinar, town hall and channel-meeting marks as Teams draws them (light, dark, high contrast)
 - [x] #4 A past meeting's peek card and a work account's cancelled invitation show the buttons Teams shows (Recap; Remove from calendar), and they work
 - [x] #5 Measured against Teams desktop on winpc; node/cargo tests cover the week-start and work-day layout
 - [x] #6 The new meeting form has Teams' working Category, Remind me and Private, and sends them with the new event
@@ -74,6 +74,10 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - 2026-12-12 01:05 UTC, Teams desktop's own High contrast theme (testpc2, OST Test 2, under acct-ost-test2 and teams-testpc2; WebView2 CDP). The theme was switched from "Follow operating system theme" to High contrast and back, and read back. The test events were deleted (none left).
   - Category tiles keep their category tints: fills (computed, alpha 0.9 over black) Red rgba(118,9,19) → #6A0811, Orange #5A2305, Yellow #7E5800, Green #0A5707, Blue #006683, Purple #3D347D. Bars Red #BC0F1E, Orange #A03E08, Yellow #DF9C00, Green #129A0E, Blue #00B4E7, Purple #6C5CDD. Private (no category) uses the calendar's #FFF200 shades: bar #F4E700, fill #8A8300, black text and lock.
   - OST's contrast fills match exactly, and its bars are within 1–2 per channel. No change needed. OST's private tile in contrast is still to be checked on screen.
+
+- Correction (2026-12-12): the 01:08 restore of testpc2's Teams desktop theme didn't hold. Turning the debugging port off restarted Teams, and it came back in High contrast. The page class lagged and had misled the read-back. It was fixed at 03:09–03:14 UTC under the same locks: set to "Follow operating system theme", 60 s for it to sync, then a restart, then confirmed light on the screen after the restart.
+
+- 2026-12-12 03:30–03:36 UTC, the private mark (testpc2, OST Test 3, under acct-ost-test3; the event was deleted afterwards, none left): OST's private tile in dark has bar #7A80EC, fill #484C88, white title and lock (Teams #7A7FEA / #494C89, white). In contrast it has bar #F6E900, fill #8A8300, black title and lock (Teams desktop High contrast: #F4E700 / #8A8300, black). Teams draws no webinar, town hall or channel-meeting marks on tiles (checked earlier on a webinar and a town hall), and OST draws none. So AC #3 holds in light, dark and high contrast: the category colours and the private mark.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
