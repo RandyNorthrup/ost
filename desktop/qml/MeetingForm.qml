@@ -934,7 +934,8 @@ Item {
         markDirty()
     }
 
-    Rectangle { anchors.fill: parent; color: root.outlookPage ? theme.pick("#FAFAFA", "#141414", "#000000") : theme.surface }
+    // (In Teams 26334's window: #1F1F1F in dark and high contrast.)
+    Rectangle { anchors.fill: parent; color: root.outlookPage ? (root.windowed ? theme.pick("#FAFAFA", "#1F1F1F", "#1F1F1F") : theme.pick("#FAFAFA", "#141414", "#000000")) : theme.surface }
 
     // ── header ──────────────────────────────────────────────────────
     Item {
@@ -944,7 +945,7 @@ Item {
         // 16, Close 48 x 48 at the right, a #D1D1D1 line under it.
         Rectangle {
             visible: root.outlookPage
-            anchors.fill: parent; color: root.windowed ? theme.pick("#EBEBEB", theme.surface, theme.surface) : theme.surface
+            anchors.fill: parent; color: root.windowed ? theme.pick("#EBEBEB", "#000000", "#000000") : theme.surface
             Text {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - 16 - 56; elide: Text.ElideRight

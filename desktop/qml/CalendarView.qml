@@ -4683,12 +4683,14 @@ Item {
     // Behind Teams 26334's event window (TASK-0739, TASK-0740): the
     // calendar under 40 % black, its side pane under a further 28 %, a
     // mouse guard, and the window's dialog shadow.
+    // (Teams 26334 dims with 40 % white in dark and high contrast: #242424
+    // to #7C7C7C, #000000 to #666666.)
     component PageWindowBack: Item {
         property var win: ({ x: 0, y: 0, w: 0, h: 0 })
         property real paneWidth: 0
         property color fill: "transparent"
-        Rectangle { anchors.fill: parent; color: "#66000000" }
-        Rectangle { visible: parent.paneWidth > 0; width: parent.paneWidth; height: parent.height; color: "#47000000" }
+        Rectangle { anchors.fill: parent; color: theme.pick("#66000000", "#66FFFFFF", "#66FFFFFF") }
+        Rectangle { visible: parent.paneWidth > 0 && !theme.dark && !theme.highContrast; width: parent.paneWidth; height: parent.height; color: "#47000000" }
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
         FluentSurface { x: parent.win.x; y: parent.win.y; width: parent.win.w; height: parent.win.h; depth: 64; radius: 4; color: parent.fill }
     }
