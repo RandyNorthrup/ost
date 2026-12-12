@@ -9509,8 +9509,14 @@ impl qobject::ChatBackend {
             channel_id.to_string(),
             arg.to_string(),
         );
-        // Your teams and channels' ops are about all your teams.
+        let legacy_visibility = matches!(op.as_str(), "hide" | "show")
+            && channel.ends_with("@thread.skype")
+            && chat_logic::team_channel_ids(
+                &serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default(),
+            )
+            .contains(&channel);
         if !channel.ends_with("@thread.tacv2")
+            && !legacy_visibility
             && !op.starts_with("chat-notify")
             && !matches!(
                 op.as_str(),
