@@ -3,9 +3,11 @@ id: TASK-0681
 title: >-
   Settings pages list keyboard and hover as Teams: arrow keys between pages,
   wrap, Enter opens
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-11T23:57:00Z'
+updated_date: '2026-12-12T03:23:00Z'
 labels:
   - parity
   - desktop
@@ -30,3 +32,11 @@ OST's page items take no keyboard focus at all; hover is the row hover colour.
 - [ ] #2 Hover and focus visuals match Teams in Light, Dark and High contrast; screen readers announce tab, name and selected state
 - [ ] #3 Checked side by side with Teams desktop
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams 26304 (testpc1): settings-list is a Fluent TabList: Tab reaches the chosen page, Up/Down move (wrapping, About included), Home/End, Enter/Space open; hover paints the page as the chosen one.
+2. NavItem keys, roving Tab stop, focus outline and hover colour; nav.moveFocus.
+3. qmllint; live check (keys, focus, screen-reader names) in Light, Dark and High contrast.
+<!-- SECTION:PLAN:END -->

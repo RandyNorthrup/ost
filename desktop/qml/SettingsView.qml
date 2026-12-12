@@ -191,6 +191,9 @@ Rectangle {
     function openAppPermForTest(name) { const a = (appPerms.data_.apps || []).find(x => x.name === name); appPerms.open = a ? a.id : "" }
     onPageChanged: {
         subPage = ""
+        // (Teams opens a page at its top, whichever page you came from:
+        // live 2026-12-12, TASK-0681.)
+        content.contentY = 0
         if (page === "accounts") otherAccounts = JSON.parse(backend.otherAccountsJson())
         if (page === "apppermissions") appHostBackend.loadPermissionApps(JSON.stringify((chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
     }
@@ -606,12 +609,17 @@ Rectangle {
         component NavItem: Rectangle {
             id: ni
             property var def
+            // (The theme and the pane, read once: qualified below.)
+            readonly property var th: theme
+            readonly property var pane: nav
             readonly property bool sel: root.page === def.key
             // (The pane less 34.)
             width: parent ? parent.width : 246; height: 32; radius: 4
-            color: sel ? theme.hc(theme.surface, theme.hcHighlight) : nh.hovered ? theme.rowHover : "transparent"
+            // (Teams 26304, a Fluent TabList (settings-list): the pointer
+            // paints a page as the chosen one is painted; TASK-0681.)
+            color: sel ? ni.th.hc(ni.th.surface, ni.th.hcHighlight) : nh.hovered ? ni.th.hc(ni.th.surface, ni.th.rowHover) : "transparent"
             border.color: sel ? Qt.rgba(0, 0, 0, 0.05) : "transparent"; border.width: 0.67
-            FluentIcon { x: 16.7; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ni.sel ? ni.def.icon + "-filled" : ni.def.icon; color: theme.onFill(ni, ni.sel ? theme.brand : theme.textStrong) }
+            FluentIcon { x: 16.7; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ni.sel ? ni.def.icon + "-filled" : ni.def.icon; color: ni.th.onFill(ni, ni.sel ? ni.th.brand : ni.th.textStrong) }
             Text {
                 x: 49.7; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
@@ -624,6 +632,19 @@ Rectangle {
             // (A click and an assistive technology's press: TASK-0662.)
             function select() { root.page = ni.def.key; root.subPage = "" }
             TapHandler { onTapped: ni.select() }
+            // Keyboard as Teams' tab list (TASK-0681): Tab reaches the chosen
+            // page; Up and Down move between the pages and About, wrapping;
+            // Home and End go to the ends; Enter or Space opens the focused
+            // one (focus alone doesn't). Fluent's 2 px focus outline.
+            activeFocusOnTab: sel
+            Keys.onUpPressed: ni.pane.moveFocus(ni, -1)
+            Keys.onDownPressed: ni.pane.moveFocus(ni, 1)
+            Keys.onPressed: e => {
+                if (e.key === Qt.Key_Home) { ni.pane.moveFocus(null, 1); e.accepted = true }
+                else if (e.key === Qt.Key_End) { ni.pane.moveFocus(null, -1); e.accepted = true }
+                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { ni.select(); e.accepted = true }
+            }
+            Rectangle { visible: ni.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: ni.th.hc(ni.th.text, "#FFFFFF") }
             Accessible.role: Accessible.PageTab
             Accessible.name: def.label
             Accessible.selected: sel
@@ -633,6 +654,7 @@ Rectangle {
         // (About too).
         readonly property bool searching: root.searched.trim().length > 0
         Column {
+            id: navPages
             visible: !nav.searching
             x: 17; y: 120; width: nav.width - 34
             spacing: 1
@@ -641,7 +663,15 @@ Rectangle {
                 NavItem { required property var modelData; def: modelData }
             }
         }
-        NavItem { visible: !nav.searching; x: 17; y: parent.height - 49; width: nav.width - 34; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
+        NavItem { id: navAbout; visible: !nav.searching; x: 17; y: parent.height - 49; width: nav.width - 34; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
+        /// The pages and About in order; focus moves from `from` by `step`
+        /// (wrapping), or to the first (step 1) or last (-1) without one.
+        function moveFocus(from, step) {
+            const items = Array.prototype.filter.call(navPages.children, c => c.def !== undefined && c.visible).concat([navAbout])
+            const i = from ? items.indexOf(from) : (step > 0 ? -1 : items.length)
+            const next = items[(i + step + items.length) % items.length]
+            if (next) next.forceActiveFocus(Qt.TabFocusReason)
+        }
         // The results (Teams' search-results list, measured on winpc
         // 2026-11-29): from 117 down, rows 246 x 40 (the pane less 34,
         // radius 4) at 17, 46
