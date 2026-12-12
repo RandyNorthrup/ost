@@ -454,8 +454,9 @@ Rectangle {
         onPicked: i => { close(); pane.fileType = pane.typeKeys[i]; pane.setActive("type", true); pane.run() }
     }
     // The line under the pills, across the pane over whatever the list
-    // shows (Teams desktop 26304: 1 px NeutralStroke3 at 153; TASK-0704).
-    Rectangle { z: 2; x: 0.67; y: Math.round(pane.listY); width: parent.width - 0.67; height: 1; color: theme.pick("#F0F0F0", "#333333", "#FFFFFF") }
+    // shows (Teams desktop 26304/26334: 1 px at 153, #F0F0F0, Dark #3D3D3D,
+    // High contrast white; TASK-0704).
+    Rectangle { z: 2; x: 0.67; y: Math.round(pane.listY); width: parent.width - 0.67; height: 1; color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
     Rectangle { visible: pane.windowed; x: 0.67; y: pane.headerHeight; width: parent.width - 0.67; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // Date ▾ (254 x 336.7, under the pill, its right edge on the pill's):
