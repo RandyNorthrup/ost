@@ -4676,6 +4676,18 @@ Item {
         background: Rectangle { radius: 8; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     }
+    // Behind Teams 26334's event window (TASK-0739, TASK-0740): the
+    // calendar under 40 % black, its side pane under a further 28 %, a
+    // mouse guard, and the window's dialog shadow.
+    component PageWindowBack: Item {
+        property var win: ({ x: 0, y: 0, w: 0, h: 0 })
+        property real paneWidth: 0
+        property color fill: "transparent"
+        Rectangle { anchors.fill: parent; color: "#66000000" }
+        Rectangle { visible: parent.paneWidth > 0; width: parent.paneWidth; height: parent.height; color: "#47000000" }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
+        FluentSurface { x: parent.win.x; y: parent.win.y; width: parent.win.w; height: parent.win.h; depth: 64; radius: 4; color: parent.fill }
+    }
     component Field600: Rectangle {
         id: f6
         property alias text: f6in.text
@@ -4967,10 +4979,11 @@ Item {
         z: 11
         readonly property var win: CalLayout.pageWindow(width, height)
         onVisibleChanged: if (!visible) { composeHost.active = false; root.refreshAfterCompose() }
-        Rectangle { anchors.fill: parent; color: "#66000000" }
-        Rectangle { visible: root.paneInline; width: pane.width; height: parent.height; color: "#47000000" }
-        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
-        FluentSurface { x: composeLayer.win.x; y: composeLayer.win.y; width: composeLayer.win.w; height: composeLayer.win.h; depth: 64; radius: 4; color: root.calOff }
+        Loader {
+            anchors.fill: parent
+            active: composeLayer.visible
+            sourceComponent: Component { PageWindowBack { win: composeLayer.win; paneWidth: root.paneInline ? pane.width : 0; fill: root.calOff } }
+        }
         Rectangle {
             id: composeBar
             x: composeLayer.win.x; y: composeLayer.win.y; width: composeLayer.win.w; height: 48
@@ -5339,14 +5352,12 @@ Item {
         color: windowed ? "transparent" : theme.surface
         z: 10
         anchors.rightMargin: root.copilotWidth
-        Rectangle { visible: formLayer.windowed; anchors.fill: parent; color: "#66000000" }
-        Rectangle { visible: formLayer.windowed && root.paneInline; width: pane.width; height: parent.height; color: "#47000000" }
-        // (Nothing behind the window takes the mouse.)
-        MouseArea { visible: formLayer.windowed; anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
-        FluentSurface {
-            visible: formLayer.windowed
-            x: formLayer.win.x; y: formLayer.win.y; width: formLayer.win.w; height: formLayer.win.h
-            depth: 64; radius: 4
+        // The dim, the mouse guard and the window's shadow, made only while
+        // the window shows (TASK-0492's rule).
+        Loader {
+            anchors.fill: parent
+            active: formLayer.visible && formLayer.windowed
+            sourceComponent: Component { PageWindowBack { win: formLayer.win; paneWidth: root.paneInline ? pane.width : 0 } }
         }
         // Made the first time an event page or the scheduling form opens
         // (TASK-0492): it is over half of the calendar's objects, and the
