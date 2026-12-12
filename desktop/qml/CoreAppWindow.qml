@@ -241,6 +241,9 @@ Window {
                 // the main window's chat's, so the card offers none here.)
                 canShareRecap: false
                 onOpenCallRecap: (ref, tab) => win.openInMain("callRecap", { ref: ref, tab: tab })
+                // A Source the call's Copilot opened: the main window's link
+                // handler (a message link jumps to its message there).
+                onCopilotLink: url => win.openInMain("copilotLink", { url: url })
             }
         }
         Loader {

@@ -1157,7 +1157,9 @@ pub fn recap_of_call(
 pub const CALL_RECAP_PAGES: usize = 10;
 
 /// A call's recap, read from its chat: the newest page, then older ones
-/// until the call's cards turn up or the chat's history ends.
+/// while they still hold the call's cards (a transcript can be a page
+/// newer than its recording, a recording's chunks span pages), until the
+/// page after its oldest card, the history's end or the page cap.
 pub async fn call_recap(
     client: &TeamsClient,
     chat_id: &str,
@@ -1166,6 +1168,7 @@ pub async fn call_recap(
     let base = client.chat_service_url();
     let mut raw: Vec<serde_json::Value> = Vec::new();
     let mut older: Option<String> = None;
+    let mut seen = false;
     for _ in 0..CALL_RECAP_PAGES {
         let url = messages_url(&base, chat_id, 200, older.as_deref());
         let v: serde_json::Value = client
@@ -1174,21 +1177,37 @@ pub async fn call_recap(
             .json()
             .await
             .context("Messages reply")?;
-        raw.extend(
-            v.get("messages")
-                .and_then(|m| m.as_array())
-                .cloned()
-                .unwrap_or_default(),
-        );
-        if let Some(r) = recap_of_call(&raw, call_id, jiff::Timestamp::now()) {
-            return Ok(Some(r));
+        let page = v
+            .get("messages")
+            .and_then(|m| m.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let has = page.iter().any(|m| is_call_card(m, call_id));
+        raw.extend(page);
+        // (The page past its oldest card is read too: a meeting's end,
+        // which names its card, comes before its cards.)
+        if seen && !has {
+            break;
         }
+        seen |= has;
         older = v.get("_metadata").and_then(backward_token);
         if older.is_none() {
             break;
         }
     }
-    Ok(None)
+    Ok(recap_of_call(&raw, call_id, jiff::Timestamp::now()))
+}
+
+/// Whether a chat message is one of a call's recording or transcript cards.
+fn is_call_card(m: &serde_json::Value, call_id: &str) -> bool {
+    let kind = m
+        .get("messagetype")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    (kind == "RichText/Media_CallRecording" || kind == "RichText/Media_CallTranscript")
+        && m.get("content")
+            .and_then(|v| v.as_str())
+            .is_some_and(|c| !call_id.is_empty() && call_id_of(c) == call_id)
 }
 
 /// A chat's recordings and transcript cards by call id, and each call's
