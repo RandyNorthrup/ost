@@ -8117,9 +8117,10 @@ Window {
     }
     function openShareTray() {
         const b = barItem("ShareButton")
-        // Teams (26304): the tray's left edge 2 px left of the Share
-        // button's, kept 8 px inside the window.
-        const left = b && b !== bar ? b.mapToItem(win.contentItem, 0, 0).x - 2 : win.contentItem.width / 2 - 180
+        // Teams (26334, testpc2 2026-12-12): the tray's left edge at the
+        // Share button's (share-popup x 511, the button at 511), kept 8 px
+        // inside the window.
+        const left = b && b !== bar ? b.mapToItem(win.contentItem, 0, 0).x : win.contentItem.width / 2 - 180
         shareTray.x = Math.max(8, Math.min(win.contentItem.width - 360 - 8, left))
         shareTray.y = bar.y + bar.height - 0.7
         shareTray.open()
