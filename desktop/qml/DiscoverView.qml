@@ -130,7 +130,12 @@ Rectangle {
         opened = []
     }
     onVisibleChanged: if (visible) { hasNewUpdates = false; load(false) } else { closeThreads(); loading = false }
-    Component.onDestruction: closeThreads()
+    // (A window closed with changes still waiting sends them now: their
+    // answers have no one to hear them, but they're kept.)
+    Component.onDestruction: {
+        root.closeThreads()
+        for (const p of root.pendingPrefs.slice(1)) root.sendHead(p)
+    }
     readonly property var threads: chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : ({})
     readonly property var teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
     function channelName(item) {
@@ -237,8 +242,9 @@ Rectangle {
         pendingPrefs = pendingPrefs.concat([{ op: op, args: Object.assign({ req: prefReq }, args), undo: undo }])
         if (pendingPrefs.length === 1) sendHead()
     }
-    function sendHead() {
-        const p = pendingPrefs[0]
+    /// The queue's head (or the change given).
+    function sendHead(change) {
+        const p = change || pendingPrefs[0]
         if (p) chatBackend.channelAction(p.op, "", "", JSON.stringify(p.args))
     }
     /// Why a card is hidden: its own "Don't show …", or another card's

@@ -4103,9 +4103,10 @@ Window {
         if (window.discoverWindow) { window.discoverWindow.raise(); window.discoverWindow.requestActivate(); return window.discoverWindow }
         const w = discoverWindowComponent.createObject(null, { myName: backend.userName })
         // (As a pick in the list: Drafts, Mentions and the rest give way.)
-        w.openChannel.connect((id, name) => { window.raise(); window.requestActivate(); rail.current = "chat"; chatList.chatSelected(id, name) })
+        // (The main window may be hidden to the tray: shown first.)
+        w.openChannel.connect((id, name) => { window.show(); window.raise(); window.requestActivate(); rail.current = "chat"; chatList.chatSelected(id, name) })
         w.tellUsWhy.connect(() => window.openFeedback("problem", "Discover", ""))
-        w.openImage.connect((l, i, m) => { window.raise(); window.requestActivate(); conversation.openImageViewer(l, i, m) })
+        w.openImage.connect((l, i, m) => { window.show(); window.raise(); window.requestActivate(); conversation.openImageViewer(l, i, m) })
         w.closing.connect(() => { window.discoverWindow = null; w.destroy() })
         window.discoverWindow = w
         w.show()
