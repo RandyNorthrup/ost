@@ -203,11 +203,14 @@ impl qobject::SettingsBackend {
         // With no spellcheck languages saved, Teams' Editor checks (and its
         // Settings list) your app language.
         let mut languages = s.as_ref().map(|s| s.languages.clone()).unwrap_or_default();
+        // (Teams 26304's Editor spellcheck card lists only the languages
+        // you saved: none until you add one, TASK-0680.)
+        let saved = languages.clone();
         if languages.is_empty() {
             languages.push(app_locale().to_lowercase());
         }
         QString::from(
-            serde_json::json!({"loaded": s.is_some(), "languages": languages, "dictionary": s.map(|s| s.dictionary).unwrap_or_default(),
+            serde_json::json!({"loaded": s.is_some(), "languages": languages, "saved": saved, "dictionary": s.map(|s| s.dictionary).unwrap_or_default(),
                 "supported": supported, "max": api::editor::MAX_LANGUAGES, "uiLanguage": app_locale().to_lowercase(),
                 "critiques": editor_critique_values(&map), "autocorrect": editor_autocorrect_languages(&map, &languages)})
             .to_string()
