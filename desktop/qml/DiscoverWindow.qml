@@ -20,6 +20,20 @@ Window {
     color: feed.color
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
     readonly property var feedForTest: feed
+    /// Closed: gone at once, or, with preference changes (Don't show …,
+    /// Undo) still going out one by one, hidden until they're done (at most
+    /// 20 s), so none is lost or sent out of order.
+    signal gone()
+    function finish() {
+        if (feed.pendingPrefs.length === 0) { win.gone(); return }
+        drainTimer.start()
+    }
+    Timer {
+        id: drainTimer
+        interval: 250; repeat: true
+        property int ticks: 0
+        onTriggered: if (feed.pendingPrefs.length === 0 || ++ticks > 80) { stop(); win.gone() }
+    }
     // (The feed loads as it shows: here, when the window does.)
     onVisibleChanged: if (visible) feed.load(false)
 
