@@ -94,3 +94,20 @@ fn a_quotes_preview_reads_lists_as_teams_does() {
         "Plan: 1. one 2. two \u{2022} milk loose after"
     );
 }
+
+#[test]
+fn a_legacy_transcript_shows_only_in_a_one_to_one_chat() {
+    let transcript = |conv: &str| {
+        serde_json::json!({"id": "1", "messagetype": "RichText/Media_CallTranscript",
+            "conversationid": conv, "content": "<URIObject/>",
+            "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:a",
+            "originalarrivaltime": "2026-12-01T10:00:00.000Z"})
+    };
+    let v = message_view(&transcript("19:a_b@unq.gbl.spaces"), "8:orgid:me", "Me").unwrap();
+    assert_eq!(v.kind, "event");
+    assert_eq!(
+        v.event.as_ref().map(|e| e.kind.as_str()),
+        Some("Transcript")
+    );
+    assert!(message_view(&transcript("19:group@thread.v2"), "8:orgid:me", "Me").is_none());
+}
