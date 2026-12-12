@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-12T03:30:00Z'
+updated_date: '2026-12-12T04:50:00Z'
 labels:
   - parity
   - desktop
@@ -69,6 +69,9 @@ Live side by side (2026-12-12, account locks held): Teams 26304 on testpc2 and O
 - Tag mention: OST Test 2 isn't in OST test tag, so no feed item and no banner in either. App activities: none could be produced for OST Test 2 live; both stay covered by the unit tests (banner_wanted: a tag mention by Mention_Tag; an app's by its own setting per subtype, else its default).
 - The banners' content differs from Teams' toasts (header, avatar badges, some headlines): TASK-0725.
 - (Teams-side toast screenshots between 02:58 and 03:14 were taken while testpc2's Teams was in High contrast; the ones kept for the notes are from 03:19 on, in Light.)
+
+- Tag mention, live (2026-12-12 04:21-04:28, OST Test 2 added to OST test tag for the check and taken out again, read back with its one member as before): with Mention_Tag on, Teams' toast "OST Test 3 @mentioned OST test tag" (OST Test Team > General) at 04:23:37 and one OST banner with the same text and the @ badge at 04:23:36 (one banner sound: not one from the message and another from the Activity item); with Mention_Tag off, neither. An earlier try at 04:13 doesn't count for OST: it was still starting (its first Activity read only notes what's there).
+- App activities stay with the unit tests: no app posts to OST Test 2's feed in this tenant.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
