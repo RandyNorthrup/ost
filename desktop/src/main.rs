@@ -33,6 +33,8 @@ mod net_state;
 mod notify_bus;
 mod open_timing;
 mod presence_watch;
+#[cfg(test)]
+mod qml_cache_key;
 mod rich_text;
 mod room_ble;
 mod room_host;
@@ -407,6 +409,84 @@ fn prepare_private_folders() {
         if let Err(e) = teams_cli::private_fs::create_private_dir(&d) {
             eprintln!("ost-desktop: couldn't make {} private: {e}", d.display());
         }
+    }
+}
+
+/// The QML disk cache in a folder of this build's own, named by its QML and
+/// JS sources (TASK-0766). Qt names a unit it compiles at run time (the
+/// qml/*.mjs modules) by its qrc path and checks it only by the resource's
+/// time stamp, so builds whose resources carry the same stamp would run
+/// each other's compiled code; in its own folder a build only reads what
+/// its own sources compiled to. Other builds' folders are removed. A
+/// QML_DISK_CACHE_PATH set from outside (the test harness, measurements)
+/// is kept. Called first in `main`, before any other thread.
+fn use_own_qml_cache() {
+    if std::env::var_os("QML_DISK_CACHE_PATH").is_some_and(|v| !v.is_empty()) {
+        return;
+    }
+    let key = env!("OST_QML_SOURCES_KEY");
+    let root = backend::cache_base().join("qmlcache");
+    if let Ok(entries) = std::fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let other = name.to_str().is_some_and(|n| {
+                n != key && n.len() == key.len() && n.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+            if other {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    let dir = root.join(key);
+    if let Err(e) = teams_cli::private_fs::create_private_dir(&dir) {
+        eprintln!("ost-desktop: couldn't make {} private: {e}", dir.display());
+        return;
+    }
+    // SAFETY: called first thing in `main` (after prepare_private_folders),
+    // before any other thread exists to read the environment.
+    unsafe { std::env::set_var("QML_DISK_CACHE_PATH", &dir) };
+}
+
+#[cfg(test)]
+mod qml_cache_key_tests {
+    use crate::qml_cache_key::{key, sources};
+
+    /// The compiled-in key is the one the sources on disk give: build.rs
+    /// reran for every edit, so a changed .mjs gets a folder of its own.
+    #[test]
+    fn the_compiled_in_key_is_the_one_of_the_sources() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+        let files = sources(&dir).expect("read qml/");
+        assert!(
+            files.iter().any(|(p, _)| p.ends_with(".mjs")),
+            "the .mjs modules are part of the key"
+        );
+        assert_eq!(key(&files), env!("OST_QML_SOURCES_KEY"));
+    }
+
+    /// A changed file, a renamed one or a moved byte gives another key.
+    #[test]
+    fn any_change_to_the_sources_gives_another_key() {
+        let base = vec![
+            ("a.mjs".to_string(), b"export const x = 1".to_vec()),
+            ("b.qml".to_string(), b"Item {}".to_vec()),
+        ];
+        let edited = vec![
+            ("a.mjs".to_string(), b"export const x = 2".to_vec()),
+            base[1].clone(),
+        ];
+        let renamed = vec![("c.mjs".to_string(), base[0].1.clone()), base[1].clone()];
+        // The same bytes split differently between path and content.
+        let shifted = vec![
+            ("a.mjsx".to_string(), b"port const x = 1".to_vec()),
+            base[1].clone(),
+        ];
+        let k = key(&base);
+        assert_eq!(k, key(&base.clone()));
+        for other in [&edited, &renamed, &shifted] {
+            assert_ne!(k, key(other));
+        }
+        assert_eq!(k.len(), 16);
     }
 }
 
@@ -786,6 +866,7 @@ fn main() {
     // The allocator's limits, before any thread exists (TASK-0492).
     mem_trim::tune();
     prepare_private_folders();
+    use_own_qml_cache();
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;
     }
