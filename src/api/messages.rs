@@ -4833,6 +4833,9 @@ pub fn quote_preview(content: &str) -> String {
             push(&mut out, &super::strip_html(&rest[..lt]));
         }
         let Some(gt) = rest[lt..].find('>') else {
+            // The text before it is in already: only the rest is read
+            // below (a `<` that opens no tag, as in "a < b", stays text).
+            rest = &rest[lt..];
             break;
         };
         let tag = &rest[lt + 1..lt + gt];
@@ -6699,6 +6702,8 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             t.push_str(text);
         }
         let Some(gt) = rest[lt..].find('>') else {
+            // The text before it is out already: only the rest follows.
+            rest = &rest[lt..];
             break;
         };
         let tag = &rest[lt + 1..lt + gt];

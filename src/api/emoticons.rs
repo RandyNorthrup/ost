@@ -929,28 +929,36 @@ async fn fetch_capped_at(
 /// redirect to plain http. One for the process, so its connections are
 /// kept (TASK-0458).
 fn anonymous_client() -> Result<reqwest::Client> {
+    // A test's server answers this thread's requests, as it does the
+    // shared clients' (crate::test_support).
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(c) = crate::auth::token_hosts::test_route::client(anonymous_builder()) {
+        return Ok(c);
+    }
     static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
     CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .tls_version_min(reqwest::tls::Version::TLS_1_2)
-                .dns_resolver(std::sync::Arc::new(crate::net::PublicDns))
-                .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
-                .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
-                .redirect(reqwest::redirect::Policy::custom(|a| {
-                    if a.previous().len() >= 10 {
-                        a.error("too many redirects")
-                    } else if crate::net::public_https_url(a.url()) {
-                        a.follow()
-                    } else {
-                        a.stop()
-                    }
-                }))
-                .build()
-                .ok()
-        })
+        .get_or_init(|| anonymous_builder().build().ok())
         .clone()
         .context("No client for pictures")
+}
+
+/// [`anonymous_client`]'s settings: public addresses only (by name and as
+/// resolved), up to ten redirects that stay on public https addresses.
+fn anonymous_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .tls_version_min(reqwest::tls::Version::TLS_1_2)
+        .dns_resolver(std::sync::Arc::new(crate::net::PublicDns))
+        .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
+        .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::custom(|a| {
+            if a.previous().len() >= 10 {
+                a.error("too many redirects")
+            } else if crate::net::public_https_url(a.url()) {
+                a.follow()
+            } else {
+                a.stop()
+            }
+        }))
 }
 
 /// An emoticon image on disk, downloading it the first time.
