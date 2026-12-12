@@ -387,7 +387,7 @@ pub fn consumer_id_ok(id: &str) -> bool {
 /// A middle-tier token (audience api.spaces.skype.com), reused until close
 /// to expiry so pictures don't each mint one (the sign-in's own token
 /// cache, which signing out clears).
-pub(crate) async fn middle_tier_token() -> Result<String> {
+pub async fn middle_tier_token() -> Result<String> {
     // A personal account's middle-tier token (Teams free's `mtsvc.fl`
     // audience) is its primary token, kept fresh with the others.
     let config = crate::config::Config::load()?;
