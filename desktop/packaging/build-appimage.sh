@@ -242,7 +242,7 @@ linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
 # symbol check below doesn't see them: these are the sonames it was built
 # against (desktop/src/ffmpeg_lazy.cpp), named in the binary.
 ff_lazy=0
-for so in $(strings "$SRC/target/release/ost-desktop" | grep -xE 'lib(avutil|avcodec|avformat|avfilter|swscale)\.so\.[0-9]+' | LC_ALL=C sort -u); do
+for so in $(strings "$OST_DESKTOP" | grep -xE 'lib(avutil|avcodec|avformat|avfilter|swscale)\.so\.[0-9]+' | LC_ALL=C sort -u); do
   ff_lazy=$((ff_lazy + 1))
   [ -f "AppDir/usr/lib/$so" ] || { echo "error: $so (ffmpeg_lazy opens it) isn't in the AppImage's libraries" >&2; exit 1; }
 done
