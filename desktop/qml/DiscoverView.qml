@@ -62,7 +62,9 @@ Rectangle {
     property bool failed: false
     property bool loaded: false
     /// The latest feed request (its answer echoes it).
-    property int feedReq: 0
+    // (A Discover window's requests are numbered apart from the main
+    // window's: both hear every answer.)
+    property int feedReq: inWindow ? 1000000 : 0
     /// Feedback given, by feedbackId: "yes", "no" or "tell".
     property var feedback: ({})
     /// Hidden cards, by feedbackId: {kind: "POST"|"AUTHOR"|"CHANNEL", name}.
@@ -92,7 +94,7 @@ Rectangle {
     property bool hasNewUpdates: false
     /// The newest post of the last first page (Teams' stored feed).
     property string topPostId: ""
-    property int pollReq: 0
+    property int pollReq: inWindow ? 1000000 : 0
     readonly property int pollInterval: Number(backend.ecsSetting("discoverSurface", "discoverPollingInterval")) || 300000
     Timer {
         id: pollTimer
@@ -192,12 +194,11 @@ Rectangle {
                 root.traceId = page.trace_id || root.traceId
                 root.logicalId = page.logical_id || root.logicalId
                 root.loaded = true
-                // (A post already open elsewhere, a thread window or the post
-                // view, stays that view's: Discover neither opens nor closes it.)
+                // (Each view holds its own count on every post it shows, one
+                // already open elsewhere too: a thread window, the post view
+                // or the other Discover, whose closing then leaves it live.)
                 const o = root.opened.slice()
-                const live = root.threads
                 for (const i of fresh) {
-                    if ((i.channel_id + ";messageid=" + i.post_id) in live) continue
                     chatBackend.openThreadWindow(i.channel_id, i.post_id); o.push({ channel: i.channel_id, post: i.post_id })
                 }
                 root.opened = o
@@ -227,7 +228,7 @@ Rectangle {
     /// Preference changes sent and not yet answered, oldest first, each
     /// with how to put the screen back if it fails.
     property var pendingPrefs: []
-    property int prefReq: 0
+    property int prefReq: inWindow ? 1000000 : 0
     // One at a time (the backend answers each call on its own, and a
     // result names no request), so each answer is the head's.
     function sendPref(op, args, undo) {
