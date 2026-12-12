@@ -3,9 +3,11 @@ id: TASK-0678
 title: >-
   Settings > App permissions as Teams: Teams' app list and each row's expand
   chevron
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-11T23:56:00Z'
+updated_date: '2026-12-12T03:14:00Z'
 labels:
   - parity
   - desktop
@@ -29,3 +31,12 @@ OST lists Avatars, Bookable desks, Bulletins, Copilot, Employee ideas, Engage, E
 - [ ] #2 Each row expands and collapses its permissions with the chevron as Teams (keyboard and screen-reader names too)
 - [ ] #3 Checked side by side with Teams desktop
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams 26304 worker resolver installedAppsPermissions (testpc1): your installed apps with device permissions, then favourite teams' installed apps (getTeamsInstalledApps keeps only entitlements with a definition in the reply), then apps whose permissions you changed; first 100, by name.
+2. Rust permission_apps in that order and rule; tests.
+3. Check the list against Teams' 16 for ost-test1 (perm probe), and the rows' chevrons.
+4. Live check.
+<!-- SECTION:PLAN:END -->

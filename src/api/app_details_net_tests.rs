@@ -663,7 +663,9 @@ async fn app_permissions_list_your_apps_that_ask_for_devices() {
                 "largeImageUrl": "https://res.cdn.office.net/z.png", "devicePermissions": ["notifications", "midi"]}},
         }}),
     );
-    // Apps outside the catalog and your teams' answer: their own definitions.
+    // Apps outside the catalog: their own definitions (a team's app only
+    // counts with the definition its teams' answer carries, as Teams'
+    // getTeamsInstalledApps keeps it; TASK-0678).
     let defs = format!("{MT}/beta/users/apps/batchedDefinitions");
     server.on("POST", &defs, |req| match req.json()[0].as_str() {
         Some("fetched") => Reply::json(
@@ -687,23 +689,21 @@ async fn app_permissions_list_your_apps_that_ask_for_devices() {
         rows,
         [
             ("cat-a", "Alpha"),
-            ("fetched", "beta fetched"),
             ("cat-c", "Gamma"),
             ("team-app", "Zeta team app"),
         ]
     );
     assert_eq!(got[0].icon, "https://res.cdn.office.net/a.png");
-    assert_eq!(got[2].permissions.len(), 1);
-    assert_eq!(got[2].permissions[0].kind, "geolocation");
+    assert_eq!(got[1].permissions.len(), 1);
+    assert_eq!(got[1].permissions[0].kind, "geolocation");
     assert_eq!(
-        got[3]
+        got[2]
             .permissions
             .iter()
             .map(|p| p.kind.as_str())
             .collect::<Vec<_>>(),
         ["notifications", "midi"]
     );
-    assert_eq!(got[1].permissions[0].title, "External links");
     // Your teams were asked with their threads.
     let sent = server.requests_to(&format!("{MT}/beta/teams/apps/aggregatedEntitlements"));
     assert_eq!(sent[0].json(), json!(["19:team@thread.tacv2"]));
@@ -711,6 +711,8 @@ async fn app_permissions_list_your_apps_that_ask_for_devices() {
     let asked: Vec<serde_json::Value> =
         server.requests_to(&defs).iter().map(|r| r.json()).collect();
     assert!(asked.contains(&json!(["changed-gone"])));
+    // Your team's app without a definition in the answer isn't looked up.
+    assert!(!asked.contains(&json!(["fetched"])));
 }
 
 #[tokio::test]
