@@ -24,6 +24,7 @@ fn main() {
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
         "qml/SignInWeb.qml",
+        "qml/WebAuthDialog.qml",
         "qml/CallWindow.qml",
         "qml/CallsView.qml",
         "qml/CallsDialPane.qml",
