@@ -21591,7 +21591,9 @@ QtObject {
         onTriggered: {
             const st = step++
             const log = (...a) => console.warn("BANNERSCREEN", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const scr = Qt.application.screens
+            // (qmllint types Qt.application as QQmlApplication, without
+            // QtQuick's screens list.)
+            const scr = Qt.application["screens"]
             const where = w => (w.screen ? w.screen.name : "") + " " + w.x + "," + w.y + " " + w.width + "x" + w.height
             const put = sc => { window.screen = sc; window.x = sc.virtualX + 60; window.y = sc.virtualY + 60 }
             if (st === 0) {
