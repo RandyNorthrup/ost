@@ -582,13 +582,16 @@ Window {
     // the People pane.
     readonly property var others: shownRoster.filter(p => p.id !== selfId)
         .concat(meeting && !groupCall ? [] : invitees.filter(i => i.calling))
-    /// Hidden attendee names (Teams' maskIdentitiesForRole, TASK-0642): an
-    /// attendee (not someone who dialled in) shows as "Attendee", or
-    /// "Attendee (name)" where the meeting tells organizers and presenters
-    /// their real name; you, as an attendee, as "Attendee (You)".
+    /// Hidden attendee names (Teams' maskIdentitiesForRole, TASK-0642), as
+    /// Teams 26304's 170402 names people: with the meeting's option on,
+    /// someone the service masked (the roster's isIdentityMasked, whatever
+    /// their role) shows as "Attendee", or "Attendee (name)" where the
+    /// meeting tells you their real name (nonMaskedDisplayName); you, as an
+    /// attendee, as "Attendee (You)" (`dt(mask,…,self&&attendee,masked)`,
+    /// then `q`).
     readonly property bool namesMasked: meeting && calls.callIdentitiesMasked
     function maskedName(p) {
-        if (!namesMasked || (p.role || "").toLowerCase() !== "attendee" || String(p.id || "").indexOf("4:") === 0) return p.name
+        if (!namesMasked || !p.identity_masked) return p.name
         return p.unmasked_name ? qsTr("Attendee (%1)", "calling:k9os0bzbw").arg(p.unmasked_name) : qsTr("Attendee", "calling:k7m6osqk7")
     }
     /// The roster as the window shows it (names masked when the meeting
@@ -1020,9 +1023,11 @@ Window {
     /// Your name in this meeting: the one you gave yourself with Edit
     /// display name (the roster's displayNameOverride), else your own.
     readonly property string selfMeetingName: {
-        // (An attendee in a meeting that hides attendee names.)
-        if (namesMasked && myRole === "attendee") return qsTr("Attendee (You)", "calling:k21b3anu0")
+        // (An attendee in a meeting that hides attendee names; Teams' `q`
+        // puts a real name the roster gives first.)
         const r = roster.find(p => p.id === selfId)
+        if (namesMasked && myRole === "attendee")
+            return r && r.unmasked_name ? qsTr("Attendee (%1)", "calling:k9os0bzbw").arg(r.unmasked_name) : qsTr("Attendee (You)", "calling:k21b3anu0")
         return r && r.rename_seq && r.name ? r.name : (selfName || qsTr("You"))
     }
     readonly property var people: meeting

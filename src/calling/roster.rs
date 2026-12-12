@@ -58,6 +58,11 @@ pub struct Participant {
     /// `details.nonMaskedDisplayName`, which organizers and presenters
     /// get): shown as "Attendee (name)" (TASK-0642).
     pub unmasked_name: Option<String>,
+    /// The service hid their identity (`isIdentityMasked`, on them or
+    /// their details): with the meeting's maskIdentitiesForRole, Teams
+    /// names them "Attendee" whatever their role (170402's
+    /// `dt(mask,…,self&&attendee,callParticipant.isIdentityMasked)`).
+    pub identity_masked: bool,
     /// Still in the meeting.
     pub active: bool,
     /// Waiting in the meeting's lobby: every endpoint is in the lobby
@@ -457,7 +462,11 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                         .and_then(|n| n.as_u64()),
                     unmasked_name: Some(s("/details/nonMaskedDisplayName"))
                         .filter(|n| !n.is_empty())
+                        .or_else(|| Some(s("/nonMaskedDisplayName")).filter(|n| !n.is_empty()))
                         .map(str::to_string),
+                    identity_masked: ["/isIdentityMasked", "/details/isIdentityMasked"]
+                        .iter()
+                        .any(|k| p.pointer(k).and_then(|v| v.as_bool()) == Some(true)),
                     // Someone waiting in the lobby (endpoints only in the
                     // lobby modality) isn't in the meeting yet.
                     active: s("/state") == "active" && !lobby_only(p),
@@ -1018,6 +1027,7 @@ pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
                     if p.unmasked_name.is_none() {
                         p.unmasked_name = x.unmasked_name.take();
                     }
+                    p.identity_masked |= x.identity_masked;
                     if p.rename_seq.is_none() && x.rename_seq.is_some() {
                         p.name = std::mem::take(&mut x.name);
                         p.rename_seq = x.rename_seq;
@@ -1899,10 +1909,22 @@ mod tests {
         let mut r = Vec::new();
         apply(&mut r, roster_delta(json).unwrap());
         assert_eq!(r[0].unmasked_name.as_deref(), Some("Ann Lee"));
+        assert!(r[0].identity_masked);
         let later = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
             "8:orgid:ann":{"state":"active","details":{"displayName":"Attendee"}}}}}"#;
         apply(&mut r, roster_delta(later).unwrap());
         assert_eq!(r[0].unmasked_name.as_deref(), Some("Ann Lee"));
+        assert!(r[0].identity_masked);
+        // The flag on the participant itself counts too, whatever the
+        // role; one the service didn't mask isn't.
+        let json = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:bo":{"state":"active","meetingRole":"presenter","isIdentityMasked":true,"details":{"displayName":"Bo"}},
+            "8:orgid:cy":{"state":"active","meetingRole":"attendee","details":{"displayName":"Cy"}}}}}"#;
+        let mut r = Vec::new();
+        apply(&mut r, roster_delta(json).unwrap());
+        let by = |n: &str| r.iter().find(|p| p.name == n).unwrap().identity_masked;
+        assert!(by("Bo"));
+        assert!(!by("Cy"));
     }
 
     #[test]

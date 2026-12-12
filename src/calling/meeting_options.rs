@@ -160,15 +160,24 @@ pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
             .get("joinUrl")
             .and_then(Value::as_str)
             .is_some_and(|u| u.contains("teams.live.com")),
+        // (Both tested for truth in Teams, as JavaScript does.)
         presenter_capabilities_reduced: cap
             .get("isPresenterCapabilitiesReduced")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        mask_identities: cap
-            .get("maskIdentitiesForRole")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+            .is_some_and(truthy),
+        mask_identities: cap.get("maskIdentitiesForRole").is_some_and(truthy),
     })
+}
+
+/// JavaScript's truth for a JSON value (Teams' `!!x`): false, null, 0,
+/// NaN and "" are false; anything else, an empty object or list too, true.
+pub fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
 }
 
 impl MeetingCapability {
@@ -643,6 +652,15 @@ mod tests {
             (Some(false), true, true)
         );
         assert!(!set.reactions_allowed(false));
+        // Truth as JavaScript's (`!!`): a role list or name counts too.
+        assert!(cap(serde_json::json!({ "maskIdentitiesForRole": "Attendee" })).mask_identities);
+        assert!(cap(serde_json::json!({ "maskIdentitiesForRole": ["attendee"] })).mask_identities);
+        assert!(!cap(serde_json::json!({ "maskIdentitiesForRole": "" })).mask_identities);
+        assert!(!cap(serde_json::json!({ "maskIdentitiesForRole": null })).mask_identities);
+        assert!(
+            !cap(serde_json::json!({ "isPresenterCapabilitiesReduced": 0 }))
+                .presenter_capabilities_reduced
+        );
     }
 
     #[test]
