@@ -611,6 +611,11 @@ pub struct FlowPart {
 pub struct CodeBlock {
     /// The language id (`plaintext`, `javascript`, …).
     pub lang: String,
+    /// Teams' code block header (language, Copy) shows: the <pre> came
+    /// right after Teams' code block editor marker. A bare <pre> is Teams'
+    /// plain box (TASK-0711).
+    #[serde(default)]
+    pub header: bool,
     /// Its name as Teams shows it ("Plain Text", "JavaScript", …).
     #[serde(default)]
     pub name: String,
@@ -3919,6 +3924,10 @@ fn sanitize_core(
     let mut open: Vec<String> = Vec::new();
     let mut tables = 0usize;
     let mut too_deep: std::collections::HashMap<String, usize> = Default::default();
+    // Teams' code block editor's marker (`<p itemtype=…CodeBlockEditor>`)
+    // was just seen: the <pre> right after it gets Teams' code block header
+    // (CodeBlockEditorDeserializer, TASK-0711); a bare <pre> doesn't.
+    let mut code_header = false;
     while let Some(start) = rest.find('<') {
         out.push_str(&linkify(&rest[..start], !link_bare || in_link > 0));
         let Some(end) = rest[start..].find('>') else {
@@ -4071,12 +4080,14 @@ fn sanitize_core(
             continue;
         }
         // Teams' code block editor leaves an empty paragraph before the
-        // block; Teams doesn't show it.
+        // block; Teams doesn't show it, but it gives the <pre> after it the
+        // code block header.
         if name == "p"
             && !closing
             && attr(tag, "itemtype")
                 .is_some_and(|t| t.ends_with("schema.skype.com/CodeBlockEditor"))
         {
+            code_header = true;
             match rest.find("</p>") {
                 Some(e) => rest = &rest[e + 4..],
                 None => rest = "",
@@ -4091,6 +4102,11 @@ fn sanitize_core(
                 continue;
             }
             open.push(name.clone());
+            let header = if std::mem::take(&mut code_header) {
+                " data-ost-header=\"1\""
+            } else {
+                ""
+            };
             match attr(tag, "class")
                 .and_then(|c| c.strip_prefix("language-").map(str::to_string))
                 .filter(|l| {
@@ -4099,13 +4115,17 @@ fn sanitize_core(
                         && l.chars()
                             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '+' || c == '#')
                 }) {
-                Some(lang) => out.push_str(&format!("<pre class=\"language-{lang}\">")),
-                None => out.push_str("<pre>"),
+                Some(lang) => out.push_str(&format!("<pre class=\"language-{lang}\"{header}>")),
+                None => out.push_str(&format!("<pre{header}>")),
             }
             continue;
         }
         if !KEEP.contains(&name.as_str()) {
             continue;
+        }
+        // (The marker counts only for the element right after it.)
+        if !closing {
+            code_header = false;
         }
         // A Loop link Teams unfurls where it is (FluidAutoEmbedLink): a
         // marker, its text dropped (the card names the page).
@@ -4457,6 +4477,7 @@ fn split_flow(
             let lang = attr(&at[..open_end], "class")
                 .and_then(|c| c.strip_prefix("language-").map(str::to_string))
                 .unwrap_or_default();
+            let header = attr(&at[..open_end], "data-ost-header").is_some();
             let close = at.find("</pre>").unwrap_or(at.len());
             let text = super::strip_html(
                 &at[open_end..close]
@@ -4467,6 +4488,7 @@ fn split_flow(
                 code: Some(CodeBlock {
                     name: code_language_name(&lang).to_string(),
                     lang,
+                    header,
                     text: text.trim_end_matches('\n').to_string(),
                 }),
                 ..Default::default()
@@ -8000,11 +8022,25 @@ mod quote_tests {
                 code: Some(CodeBlock {
                     lang: "plaintext".into(),
                     name: "Plain Text".into(),
+                    header: true,
                     text: "let x = 1;\nlet y = x < 2;".into()
                 }),
                 ..Default::default()
             }]
         );
+        // A <pre> without Teams' code block editor marker is Teams' plain
+        // box: no header (CodeBlockEditorDeserializer, TASK-0711).
+        let bare = "<p>OST audit r2: code block</p><pre class=\"language-rust\">fn main() {\n}</pre>";
+        let v = view_of(&m(bare), "8:orgid:me", "Me").unwrap();
+        assert_eq!(v.flow.len(), 1);
+        let block = v.flow[0].code.as_ref().unwrap();
+        assert!(!block.header);
+        assert_eq!(block.lang, "rust");
+        // The marker gives only the <pre> right after it a header.
+        let two = "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\">&nbsp;</p><pre class=\"language-c\">a</pre><pre class=\"language-c\">b</pre>";
+        let v = view_of(&m(two), "8:orgid:me", "Me").unwrap();
+        let headers: Vec<bool> = v.flow.iter().filter_map(|f| f.code.as_ref().map(|c| c.header)).collect();
+        assert_eq!(headers, [true, false]);
         // Unsafe styles go.
         assert_eq!(
             text_style("color:red; background-color:url(x); font-size:x-large"),
