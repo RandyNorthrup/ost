@@ -515,11 +515,17 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
         return;
     const QByteArray c(corner);
     const bool top = c.startsWith('T'), left = c.endsWith('L');
+    // Teams' toasts show in the primary monitor's corner wherever the main
+    // window is, and stay there when the window moves to another monitor
+    // (Teams 26304 on testpc2 with two monitors, 2026-12-12; issue #401).
+    QScreen *primary = QGuiApplication::primaryScreen();
     if (QGuiApplication::platformName() == QLatin1String("xcb")) {
-        QScreen *screen = w->screen() ? w->screen() : QGuiApplication::primaryScreen();
+        QScreen *screen = primary ? primary : w->screen();
         // No screen at all (every output unplugged): nowhere to put it.
         if (!screen)
             return;
+        if (w->screen() != screen)
+            w->setScreen(screen);
         const QRect area = screen->availableGeometry();
         const int x = left ? area.left() : area.right() + 1 - w->width();
         const int y = top ? area.top() + margin : area.bottom() + 1 - margin - w->height();
@@ -533,6 +539,12 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
     void *s = ls->get(w);
     if (!s)
         return;
+    // Its output: the primary monitor (the QWindow's screen, LayerShellQt's
+    // ScreenFromQWindow, 0), set before the surface first maps.
+    if (primary && !w->isVisible() && w->screen() != primary)
+        w->setScreen(primary);
+    if (ls->setScreenConfiguration)
+        ls->setScreenConfiguration(s, 0);
     // Anchors: top 1, bottom 2, left 4, right 8.
     ls->setAnchors(s, (top ? 1 : 2) | (left ? 4 : 8));
     ls->setMargins(s, QMargins(0, top ? margin : 0, 0, top ? 0 : margin));
