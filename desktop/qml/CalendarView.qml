@@ -1338,6 +1338,9 @@ Item {
     readonly property color calOff: theme.pick("#FAFAFA", "#242424", "#000000")
     readonly property color calLine: theme.pick("#D1D1D1", "#5C5C5C", "#5C5C5C")
     readonly property color calDash: theme.pick("#EBEBEB", "#141414", "#141414")
+    /// The working day's start and end lines (Teams 26334's light;
+    /// dark and high contrast as the other hour lines until measured).
+    readonly property color calWorkEdge: theme.pick("#949494", calLine, calLine)
     // A dashed line's tile: 3 px of the colour, then a 3 px gap (or `gap`).
     function dashTile(c, gap) {
         const g = gap === undefined ? 3 : gap
@@ -2623,6 +2626,19 @@ Item {
                             source: root.dashTile(root.calDash, 2)
                         }
                     }
+                }
+            }
+            // Your working day's start and end lines, darker on work days
+            // that haven't passed (Teams 26334, TASK-0756).
+            Repeater {
+                model: root.nCols
+                Item {
+                    required property int index
+                    readonly property int d: root.dayOfCol(index)
+                    visible: root.isWorkDay(root.dayAt(d)) && !root.pastDay(d)
+                    x: root.colX(index); width: root.colW(index)
+                    Rectangle { y: root.workStartMin / 60 * root.hourHeight; width: parent.width; height: 1; color: root.calWorkEdge }
+                    Rectangle { visible: root.workEndMin < 1440; y: root.workEndMin / 60 * root.hourHeight; width: parent.width; height: 1; color: root.calWorkEdge }
                 }
             }
             // An empty slot: a click selects it (dragging selects more of
