@@ -6719,7 +6719,9 @@ Window {
     // Teams' Toggle speaker.
     Shortcut { sequence: "Ctrl+Shift+U"; enabled: win.live && win.hasAudio; onActivated: win.toggleSpeaker() }
     // Language and speech ▸ Show / Hide live captions.
-    Shortcut { sequence: "Alt+Shift+C"; enabled: win.live && win.ubar.more.some(sec => sec.items.some(i => i.name === "LanguageSpeechMenuControl" || i.name === "ClosedCaptionsButton")); onActivated: win.setCaptions(!win.captionsOn) }
+    // (Captions in More, or on the bar: pinned, hoisted or overflowed.)
+    Shortcut { sequence: "Alt+Shift+C"; enabled: win.live && (win.ubar.more.some(sec => sec.items.some(i => i.name === "LanguageSpeechMenuControl" || i.name === "ClosedCaptionsButton"))
+                                                               || (win.ubar.bar || []).indexOf("ClosedCaptionsButton") >= 0 || (win.ubar.overflowed || []).indexOf("ClosedCaptionsButton") >= 0); onActivated: win.setCaptions(!win.captionsOn) }
     // Admit the person the lobby notification shows.
     Shortcut {
         sequence: "Ctrl+Shift+Y"
