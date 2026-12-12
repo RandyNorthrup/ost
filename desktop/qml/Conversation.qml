@@ -1903,7 +1903,8 @@ Rectangle {
         // Title, tabs and actions at Teams desktop's measured positions.
         Text {
             id: title
-            x: 61
+            // 12 after the 32 px picture (Teams desktop 26304, TASK-0702).
+            x: root.isChannel ? 61 : 64
             // Below 640 Teams sets the title 14/700 (line 20) at 10, the
             // tab dropdown under it.
             y: root.narrowTitle ? 10 : root.titleMail ? 9 : (parent.height - height) / 2
@@ -2065,13 +2066,13 @@ Rectangle {
             const names = root.tabNames
             const selIdx = Math.max(0, names.indexOf(root.tab))
             const maxW = root.width >= 768 ? 150 : 70
-            return names.length === 0 ? 0 : Math.min(maxW, tabFontSel.advanceWidth(root.tabLabel(selIdx)) + 12) + (names.length > 1 ? tabFont.advanceWidth("+" + names.length) + 4 : 0) + 10 + (root.canAddTab ? 32 : 0)
+            return names.length === 0 ? 0 : Math.min(maxW, tabFontSel.advanceWidth(root.tabLabel(selIdx)) + 16) + (names.length > 1 ? tabFont.advanceWidth("+" + names.length) + 4 : 0) + 10 + (root.canAddTab ? 32 : 0)
           }
           readonly property var shown: {
             const names = root.tabNames
             const selIdx = Math.max(0, names.indexOf(root.tab))
             const maxW = root.width >= 768 ? 150 : 70
-            const w = names.map((n, i) => Math.min(maxW, (i === selIdx ? tabFontSel : tabFont).advanceWidth(root.tabLabel(i)) + 12 + 20 * (i === selIdx && !!root.channelTabs.find(t => t.name === n && t.menu.length > 0))))
+            const w = names.map((n, i) => Math.min(maxW, (i === selIdx ? tabFontSel : tabFont).advanceWidth(root.tabLabel(i)) + 16 + 20 * (i === selIdx && !!root.channelTabs.find(t => t.name === n && t.menu.length > 0))))
             // The "+" (Add a tab, 32 wide) follows the tabs and "+N".
             const avail = (root.isChannel ? header.width - 160 : root.pane ? header.width - 48 : header.toolbarLeft) - tabs.x - 2 - 10 - (root.canAddTab ? 32 : 0)
             if (w.reduce((a, b) => a + b, 0) <= avail) return names.map((n, i) => i)
@@ -2118,18 +2119,19 @@ Rectangle {
                     // menu; any tab with a right-click menu opens it there.
                     readonly property var channelTab: root.channelTabs.find(t => t.name === modelData) || null
                     readonly property bool menuable: sel && !!channelTab && channelTab.menu.length > 0
-                    // 6 px padding each side of the label; at most 15rem wide
+                    // 8 px each side of the label (Teams desktop 26304: 6
+                    // padding and a 2 px inner margin; TASK-0702); at most 15rem wide
                     // (7rem when the app is under 768 wide; Teams'
                     // enableResponsiveFwDeprecation, TASK-0613), the label
                     // cut with an ellipsis.
                     readonly property real maxW: root.width >= 768 ? 150 : 70
-                    width: Math.min(maxW, tabText.implicitWidth + 12 + (menuable ? 20 : 0)); height: parent.height
+                    width: Math.min(maxW, tabText.implicitWidth + 16 + (menuable ? 20 : 0)); height: parent.height
                     // Tabs that don't fit go under "+N".
                     visible: tabsFit.shown.indexOf(index) >= 0
                     Text {
                         id: tabText
-                        x: 6; anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, tabItem.maxW - 12 - (tabItem.menuable ? 20 : 0))
+                        x: 8; anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, tabItem.maxW - 16 - (tabItem.menuable ? 20 : 0))
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: root.tabLabel(tabItem.index)
@@ -2142,10 +2144,11 @@ Rectangle {
                         x: tabText.x + tabText.width + 4; anchors.verticalCenter: parent.verticalCenter
                         name: "chevron-down-12"; size: 12; color: root.hdrText
                     }
-                    // Selected: a 3 px brand pill, inset 8 px, at the bottom.
+                    // Selected: a 3 px brand pill under the label, at the
+                    // bottom (Teams desktop 26304: as wide as the label).
                     Rectangle {
                         visible: tabItem.sel
-                        x: 8; width: tabText.width - 4 + (tabItem.menuable ? 20 : 0); height: 3; radius: 1.5
+                        x: 8; width: tabText.width + (tabItem.menuable ? 20 : 0); height: 3; radius: 1.5
                         anchors.bottom: parent.bottom
                         color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.brand
                     }
@@ -2654,7 +2657,9 @@ Rectangle {
             // action area's right edge when the roster is in ···.
             readonly property real leftEdge: visible ? x : root.actionRight
             x: root.actionRight - width; anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(28, 4 + 20 + 2 + countLabel.implicitWidth + 4); height: 32; radius: 4
+            // Teams desktop 26304 (TASK-0702): 2 + the 20 px icon + 2 + the
+            // count + 2 (32.9 wide for "3").
+            width: Math.max(28, 2 + 20 + 2 + countLabel.implicitWidth + 2); height: 32; radius: 4
             color: rosterHover.hovered && !root.liveBand ? theme.hover : "transparent"
             Row {
                 anchors.centerIn: parent; spacing: 2
