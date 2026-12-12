@@ -13,7 +13,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, OVERFLOW_PADDING });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, layLanes, OVERFLOW_PADDING });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -269,4 +269,17 @@ test("The date picker shows the month view's month when its grid starts in the m
 test("The date picker shows the month of the week's first day outside the month view", () => {
     assert.equal(day(L.pickerMonth("week", new Date(2026, 11, 1), new Date(2026, 10, 29))), "2026-11-1");
     assert.equal(day(L.pickerMonth("workweek", new Date(2026, 10, 1), new Date(2026, 11, 14))), "2026-12-1");
+});
+
+test("Events that start together are laid out longer first, as Teams 26334", () => {
+    // Wed Dec 16 2026: overlap A 10:00-11:00, recurring 10:00-10:30, overlap B 10:30-11:30.
+    // Teams: A in the first lane, recurring in the second with B under it.
+    const laid = L.layLanes([
+        { id: "recurring", s: 600, e: 630 }, { id: "A", s: 600, e: 660 }, { id: "B", s: 630, e: 690 }]);
+    assert.deepEqual(laid.map(p => [p.id, p.lane, p.lanes]), [["A", 0, 2], ["recurring", 1, 2], ["B", 1, 2]]);
+});
+
+test("Events apart get a lane of their own", () => {
+    const laid = L.layLanes([{ id: "x", s: 540, e: 600 }, { id: "y", s: 660, e: 690 }]);
+    assert.deepEqual(laid.map(p => [p.id, p.lane, p.lanes]), [["x", 0, 1], ["y", 0, 1]]);
 });
