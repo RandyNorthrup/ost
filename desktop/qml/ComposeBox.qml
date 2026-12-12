@@ -723,7 +723,7 @@ Item {
     readonly property real headerH: post ? 57.3 + crossRowH + (announcement ? 12 + bannerH + 12 : 0) + 55.7 : importance ? 26 : sendTo || scheduleAt > 0 ? 25 : 0
     readonly property real boxHeight: post ? headerH + 43 + editorArea.height + 16 + 31.3 + 17.4
         : headerH + (multiline
-        ? (formatting ? 43 : 0) + subjectRowH + editorArea.height + 44.7
+        ? (formatting ? 44 : 0) + subjectRowH + editorArea.height + 44.7
         : Math.max(45.3, input.contentHeight + 18 + 7.3))
     signal submit()
     signal cancelled()
@@ -1586,7 +1586,10 @@ Item {
             post: root.post
             announcementButton: !root.editing
             onAnnouncementToggled: { root.announcement = !root.announcement; if (root.announcement) headlineEdit.forceActiveFocus() }
-            x: root.post ? 0.7 : 0; y: root.headerH; width: parent.width
+            // In a chat, inside the box's 1 px border (Teams desktop's
+            // simplified-formatting-toolbar at (1, 1), 850 wide in 852;
+            // TASK-0703).
+            x: root.post ? 0.7 : 1; y: root.headerH + (root.post ? 0 : 1); width: parent.width - (root.post ? 0 : 2)
             editing: root.editing
             st: root.richState
             selectedText: input.selectedText
@@ -1616,7 +1619,7 @@ Item {
                 onWheel: e => { root.textScroll = Math.max(0, Math.min(root.maxTextScroll, root.textScroll - e.angleDelta.y / 2)); e.accepted = true }
             }
             x: root.post ? 11.3 : 0.67
-            y: root.headerH + (root.fmtOn ? 43 : 0.67) + root.subjectRowH
+            y: root.headerH + (root.fmtOn ? (root.post ? 43 : 44) : 0.67) + root.subjectRowH
             width: root.post ? parent.width - 11.3 : root.multiline ? parent.width - 1.33 : parent.width - 1.33 - sideTools.width
             height: loopCard.visible ? loopCard.y + loopCard.height + 10
                 : editLoopCard.visible ? editLoopCard.y + editLoopCard.height + 10
