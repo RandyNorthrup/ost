@@ -2208,7 +2208,7 @@ Rectangle {
                 text: cr.community.name || ""
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: theme.base
-                font.weight: cr.unread ? Font.DemiBold : Font.Normal
+                font.weight: cr.unread ? Font.Bold : Font.Normal
                 color: theme.onFill(crFill, cr.selected || cr.unread ? theme.text : theme.textSecondary)
                 FilterMarks { query: root.nameFilter }
             }
@@ -2807,8 +2807,9 @@ Rectangle {
             text: row.chat.name || ""
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base
-            // Teams: bold only when unread; the open chat is just darker.
-            font.weight: row.unread ? Font.DemiBold : Font.Normal
+            // Teams: bold (700, Teams 26334) only when unread; the open chat is
+            // just darker.
+            font.weight: row.unread ? Font.Bold : Font.Normal
             color: theme.onFill(hcFill2, row.selected || row.unread ? theme.text : theme.textSecondary)
             FilterMarks { query: root.nameFilter }
         }
@@ -3225,7 +3226,7 @@ Rectangle {
             text: root.channelTitle(chRow.channel, chRow.team, !!chRow.section || chRow.flat, chRow.flat)
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base
-            font.weight: chRow.unread ? Font.DemiBold : Font.Normal
+            font.weight: chRow.unread ? Font.Bold : Font.Normal
             // A hidden channel stays listed, in italics, while it's open.
             font.italic: chRow.channel.shown === false
             color: theme.onFill(chFill, chRow.selected || chRow.unread ? theme.text : theme.textSecondary)
@@ -3419,7 +3420,7 @@ Rectangle {
                 text: teamRows.team.name
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: theme.base
-                font.weight: teamRows.unread ? Font.DemiBold : Font.Normal
+                font.weight: teamRows.unread ? Font.Bold : Font.Normal
                 color: theme.onFill(teamFill, teamRows.unread ? theme.text : theme.textSecondary)
                 FilterMarks { query: root.nameFilter }
             }
