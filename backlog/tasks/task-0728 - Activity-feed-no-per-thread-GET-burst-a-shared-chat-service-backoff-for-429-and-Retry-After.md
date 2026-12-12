@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T02:33:00Z'
-updated_date: '2026-12-12T03:53:00Z'
+updated_date: '2026-12-12T05:10:00Z'
 labels:
   - perf
   - desktop
@@ -23,10 +23,10 @@ Seen 2026-12-12 on testpc1 (ost-test1, spatest log of a 02:28:24 UTC run): 22 HT
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Capture what Teams 26334 does for the same activity feed: whether it GETs threads per item at all, and its 429 handling
-- [ ] #2 No per-thread GET burst: batch or bound the concurrency, and cache failures briefly
-- [ ] #3 A shared chat-service backoff honours 429 and Retry-After for every caller, not just chat_sync
-- [ ] #4 A test shows a 429 makes all chat-service callers back off
+- [x] #1 Capture what Teams 26334 does for the same activity feed: whether it GETs threads per item at all, and its 429 handling
+- [x] #2 No per-thread GET burst: batch or bound the concurrency, and cache failures briefly
+- [x] #3 A shared chat-service backoff honours 429 and Retry-After for every caller, not just chat_sync
+- [x] #4 A test shows a 429 makes all chat-service callers back off
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -41,4 +41,7 @@ Seen 2026-12-12 on testpc1 (ost-test1, spatest log of a 02:28:24 UTC run): 22 HT
   - one chat-service gate (client::chat_gate) for every chat_* caller except message sends, which keep their own per-message retry;
   - Activity names places from the teams list (listed_channel) and the chat list (listed_chat_topic, with backroom_of) before any read;
   - a thread read only for a conversation neither list has had: two at a time, behind the gate, with a failure remembered for 2 minutes.
+
+- Live (testpc2 WSL, OST Test 3, first 100 s of a run, RUST_LOG client=debug): main's Activity made 53 chat-service GETs, 8 of them conversations/{id}?view and 14 threads/{id}?view. This branch made 35 GETs, with 0 conversation reads and 6 thread reads (the 6 are other features' title and roster reads: the 14 before, less Activity's 8). No 429s either time. Activity named every place from the teams and chat lists.
+- Settings: Teams' settings app has no failure UI for a preference save (read receipts, locale: optimistic updateUserPreferences; an error only logs and the control reverts). OST's "Couldn't save your setting. Try again." line, which isn't a Teams string, is gone.
 <!-- SECTION:NOTES:END -->
