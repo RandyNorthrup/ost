@@ -2170,7 +2170,7 @@ Rectangle {
             id: cr
             readonly property var community: parent && parent.row && parent.row.community ? parent.row.community : ({ id: "", name: "" })
             /// The section holding it ("" in Communities).
-            readonly property string holder: parent && parent.row && parent.row.holder ? parent.row.holder : ""
+            readonly property string holder: root.sectioned[cr.community.id] || ""
             readonly property bool selected: root.communityOpen === cr.community.id && !!cr.community.id
             readonly property bool unread: cr.community.unread === true && !selected
             width: list.width; height: 32
@@ -2270,20 +2270,20 @@ Rectangle {
     }
     // A community's Leave (Teams desktop 26304: a 600 x 126 dialog, "Are
     // you sure you want to leave {community}?", No / Yes).
+    property var communityLeaveAsk: null
     function askLeaveCommunity(c) {
-        if (!communityLeaveAsk.item) communityLeaveAsk.active = true
-        communityLeaveAsk.item.community = c
-        communityLeaveAsk.item.open()
+        if (!root.communityLeaveAsk) root.communityLeaveAsk = communityLeaveAskComp.createObject(root)
+        root.communityLeaveAsk.community = c
+        root.communityLeaveAsk.open()
         // (The keyboard starts on No, the first button, where Fluent's
         // dialog puts it, as on Teams' Remove section's Cancel; Tab reaches
         // Yes, Enter or Space presses.)
-        communityLeaveAsk.item.focusNo()
+        root.communityLeaveAsk.focusNo()
     }
-    function communityLeaveAskForTest() { return communityLeaveAsk.item }
-    Loader {
-        id: communityLeaveAsk
-        active: false
-        sourceComponent: Popup {
+    function communityLeaveAskForTest() { return root.communityLeaveAsk }
+    Component {
+        id: communityLeaveAskComp
+        Popup {
             id: leaveAsk
             property var community: ({ id: "", name: "" })
             function focusNo() { leaveNo.forceActiveFocus() }
