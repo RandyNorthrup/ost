@@ -2,7 +2,7 @@
 // (TASK-0641). `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tiles, banner, offeredTenant, NO_FILTERS, BLUR_ONLY, BLUR_AND_DEFAULT, ALL_FILTERS, applied, quickImages } from "../qml/video_backgrounds.mjs";
+import { tiles, banner, offeredTenant, NO_FILTERS, BLUR_ONLY, BLUR_AND_DEFAULT, ALL_FILTERS, applied, quickImages, effectsShown, greenScreenShown, addShown, animatedAllowed } from "../qml/video_backgrounds.mjs";
 
 const img = id => ({ id });
 const kinds = list => list.map(x => x.type + (x.data ? ":" + x.data.id : ""));
@@ -62,4 +62,34 @@ test("Quick pickers: the organization's images, then Microsoft's when the policy
     assert.deepEqual(quickImages(t, c, true, 2).map(x => x.id), ["tenant:a", "m1"]);
     assert.deepEqual(quickImages(t, c, false, 4).map(x => x.id), ["tenant:a"]);
     assert.deepEqual(quickImages([], c, true, 4).map(x => x.id), ["m1", "m2", "m3"]);
+});
+
+test("The effects button and the quick pickers' backgrounds: NoFilters hides them unless the organization has images (TASK-0721)", () => {
+    for (const policy of [ALL_FILTERS, BLUR_AND_DEFAULT, BLUR_ONLY, undefined])
+        assert.equal(effectsShown({ enabled: true, policy, tenantCount: 0 }), true, String(policy));
+    assert.equal(effectsShown({ enabled: true, policy: NO_FILTERS, tenantCount: 0 }), false);
+    assert.equal(effectsShown({ enabled: true, policy: NO_FILTERS, tenantCount: 2 }), true);
+    // ECS enableVideoBackground off: never.
+    assert.equal(effectsShown({ enabled: false, policy: ALL_FILTERS, tenantCount: 2 }), false);
+});
+
+test("Green screen settings: not under NoFilters or BlurOnly", () => {
+    assert.equal(greenScreenShown(ALL_FILTERS), true);
+    assert.equal(greenScreenShown(BLUR_AND_DEFAULT), true);
+    assert.equal(greenScreenShown(BLUR_ONLY), false);
+    assert.equal(greenScreenShown(NO_FILTERS), false);
+});
+
+test("Add new: AllFilters and ECS enableVideoBackgroundUserUpload; animated backgrounds with Microsoft's catalog", () => {
+    assert.equal(addShown(ALL_FILTERS, true), true);
+    assert.equal(addShown(ALL_FILTERS, false), false);
+    assert.equal(addShown(BLUR_AND_DEFAULT, true), false);
+    assert.equal(addShown(undefined, true), true);
+    assert.equal(animatedAllowed(ALL_FILTERS), true);
+    assert.equal(animatedAllowed(BLUR_AND_DEFAULT), true);
+    assert.equal(animatedAllowed(BLUR_ONLY), false);
+    assert.equal(animatedAllowed(NO_FILTERS), false);
+    // The grid only offers Microsoft's (animated) backgrounds where they are allowed.
+    for (const policy of [ALL_FILTERS, BLUR_AND_DEFAULT, BLUR_ONLY, NO_FILTERS])
+        assert.equal(tiles({ ...base, policy }).some(t => t.type === "ms"), animatedAllowed(policy), policy);
 });

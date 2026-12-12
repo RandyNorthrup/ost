@@ -1195,13 +1195,18 @@ Window {
                 // desktop app, and OST once it has the app's definition);
                 // elsewhere "Video effects" (docs/spec/call-and-meeting-
                 // window.md, Avatars).
+                // (Hidden as Teams hides its Background effects button: ECS
+                // enableVideoBackground off, or NoFilters without images
+                // from your organization; TASK-0721.)
                 Item {
+                    visible: hcFill1.visible
                     width: 18; height: 32
                     anchors.verticalCenter: parent.verticalCenter
                     Rectangle { anchors.centerIn: parent; width: 1; height: 20; color: theme.divider }
                 }
                 Rectangle {
                     id: hcFill1
+                    visible: videoEffects.effectsShown || win.avatarsOffered
                     anchors.verticalCenter: parent.verticalCenter
                     width: fxRow.implicitWidth + 24; height: 31.3; radius: 4
                     color: fxHover.hovered ? theme.rowHover : "transparent"
@@ -1241,7 +1246,7 @@ Window {
                 visible: win.effectsOpen
                 x: 1; y: cameraPanel.barY + 44; width: parent.width - 2
                 readonly property real tabsH: win.avatarsOffered ? 46 : 0
-                height: tabsH + (win.pickerTab === "avatars" ? avatarsPart.height : win.cameraOn && videoEffects.quickFilters.length > 0 ? 194 : 114)
+                height: tabsH + (win.pickerTab === "avatars" ? avatarsPart.height : (win.cameraOn && videoEffects.quickFilters.length > 0 ? 194 : 114) - (win.cameraOn && !videoEffects.effectsShown ? 71.2 : 0))
                 color: theme.inputFilledDark; border.color: theme.transparentStroke
                 radius: 3
                 Rectangle { width: parent.width; height: 4; color: parent.color }
@@ -1328,13 +1333,17 @@ Window {
                 Column {
                     visible: win.cameraOn && win.pickerTab === "effects"
                     y: picker.tabsH + 12; width: parent.width
+                    // (The backgrounds part follows the effects button's
+                    // rule: Teams' shouldShowBackgroundsPart.)
                     Text {
+                        visible: videoEffects.effectsShown
                         x: 12; height: 18; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Backgrounds")
                         font.family: theme.font; font.pixelSize: 12
                         color: theme.text
                     }
                     Row {
+                        visible: videoEffects.effectsShown
                         x: 9; height: 53.2
                         Cell {
                             visible: videoEffects.showNone

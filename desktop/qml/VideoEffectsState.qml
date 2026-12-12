@@ -26,7 +26,7 @@ QtObject {
     /// (the video filters policy and its flags).
     property var tenantAll: []
     property bool tenantLoaded: false
-    property var policy: ({ policy: "AllFilters", tenantOn: true, mandatoryTenant: true, requiredOn: true, bannerOn: true, mandatoryBlur: false })
+    property var policy: ({ policy: "AllFilters", tenantOn: true, mandatoryTenant: true, requiredOn: true, bannerOn: true, mandatoryBlur: false, effectsOn: true, uploadOn: true })
     /// The organization's images Teams offers: all, or only the required
     /// ones when one is required (then it is the only tile).
     readonly property var tenantOffer: VideoBackgrounds.offeredTenant(tenantAll, policy.requiredOn)
@@ -40,8 +40,15 @@ QtObject {
     readonly property var tileKinds: tiles.map(t => t.type)
     readonly property bool showOps: tileKinds.indexOf("ops") >= 0
     readonly property bool showNone: (showOps || tileKinds.indexOf("none") >= 0) && !policy.mandatoryBlur
-    /// Add new: only under AllFilters (Teams' operation items).
-    readonly property bool showAdd: showOps && (policy.policy === VideoBackgrounds.ALL_FILTERS || !policy.policy)
+    /// Add new: only under AllFilters with ECS enableVideoBackgroundUserUpload
+    /// (Teams' operation items).
+    readonly property bool showAdd: showOps && VideoBackgrounds.addShown(policy.policy, policy.uploadOn !== false)
+    /// The Background effects buttons (pre-join, the call bar, the video
+    /// flyout) and the quick pickers' backgrounds part: hidden under
+    /// NoFilters unless your organization has images (TASK-0721).
+    readonly property bool effectsShown: VideoBackgrounds.effectsShown({ enabled: policy.effectsOn !== false, policy: policy.policy, tenantCount: tenantAll.length })
+    /// Green screen settings: not under NoFilters or BlurOnly.
+    readonly property bool greenScreenShown: VideoBackgrounds.greenScreenShown(policy.policy)
     readonly property var tenantShown: tiles.filter(t => t.type === "tenant").map(t => t.data)
     readonly property bool showCatalog: tileKinds.indexOf("ms") >= 0
     readonly property bool showUploads: tileKinds.indexOf("user") >= 0
@@ -95,7 +102,14 @@ QtObject {
         function onVideoFiltersReady() { fx.filters = JSON.parse(callBackend.videoFilters()) }
     }
     // A filter chosen in an earlier run needs the app's page.
-    Component.onCompleted: if (filter.length > 0) filters = JSON.parse(callBackend.videoFilters())
+    // The policy decides whether the effects buttons show at all, before
+    // any picker opens; under NoFilters that needs the organization's
+    // images too (they load once, and the policy follows ECS).
+    Component.onCompleted: {
+        if (filter.length > 0) filters = JSON.parse(callBackend.videoFilters())
+        policy = JSON.parse(fx.calls.videoBackgroundPolicy())
+        if (policy.policy === VideoBackgrounds.NO_FILTERS) fx.takeTenant(fx.calls.videoTenantBackgrounds())
+    }
     function setFilter(id) {
         filter = id
         settingsBackend.setSetting("videoFilter", id)

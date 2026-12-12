@@ -276,14 +276,19 @@ Popup {
         Item { width: 326; height: 10 }
         Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: theme.divider }
         Item { width: 326; height: 10 }
+        // The backgrounds part: hidden as Teams hides it (ECS
+        // enableVideoBackground off, or NoFilters without images from your
+        // organization; shouldShowBackgroundsPart, TASK-0721).
         Text {
+            visible: root.fx.effectsShown
             width: 326; height: 16; verticalAlignment: Text.AlignVCenter
             text: qsTr("Backgrounds")
             font.family: theme.font; font.pixelSize: 12
             color: theme.text
         }
-        Item { width: 326; height: 10 }
+        Item { visible: root.fx.effectsShown; width: 326; height: 10 }
         Row {
+            visible: root.fx.effectsShown
             spacing: 6
             height: 50
             EffectTile {
@@ -314,9 +319,9 @@ Popup {
                 }
             }
         }
-        Item { width: 326; height: 10 }
-        Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: theme.divider }
-        Item { width: 326; height: 10.6 }
+        Item { visible: root.fx.effectsShown; width: 326; height: 10 }
+        Rectangle { visible: root.fx.effectsShown; width: 326; height: 1 / Screen.devicePixelRatio; color: theme.divider }
+        Item { visible: root.fx.effectsShown; width: 326; height: 10.6 }
         FlyoutSwitch {
             label: qsTr("Adjust brightness")
             checked: videoEffects.brightness

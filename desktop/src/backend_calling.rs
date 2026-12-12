@@ -399,7 +399,9 @@ pub mod qobject {
         /// What Teams' effects pane reads from ECS Calling for the
         /// backgrounds: {policy (customVideoBackgroundsFilterByPolicy:
         /// NoFilters, BlurOnly, BlurAndDefaultBackgrounds, AllFilters),
-        /// tenantOn, mandatoryTenant, requiredOn, bannerOn, mandatoryBlur}.
+        /// tenantOn, mandatoryTenant, requiredOn, bannerOn, mandatoryBlur,
+        /// effectsOn (enableVideoBackground), uploadOn
+        /// (enableVideoBackgroundUserUpload)}.
         #[qinvokable]
         fn video_background_policy(self: &CallBackend) -> QString;
         /// Teams' Add new: keep the picture at `url` (a decoded file URL or
@@ -2507,6 +2509,9 @@ impl qobject::CallBackend {
             // Teams: enableMandatoryBackground and the tenant's
             // enableMandatoryBackgroundPolicy.
             "mandatoryBlur": flag("enableMandatoryBackground", true) && flag("enableMandatoryBackgroundPolicy", false),
+            // The effects button and quick pickers (TASK-0721), and Add new.
+            "effectsOn": flag("enableVideoBackground", true),
+            "uploadOn": flag("enableVideoBackgroundUserUpload", true),
         });
         QString::from(v.to_string().as_str())
     }

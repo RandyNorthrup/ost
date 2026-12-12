@@ -3661,6 +3661,8 @@ Rectangle {
             }
             SettingsParts.Card {
                 id: videoCard
+                /// Your video effects (read through this, qualified).
+                readonly property var fx: videoEffects
                 visible: root.page === "devices" && !root.subPage
                 icon: "video-20"; title: qsTr("Video settings")
                 readonly property bool showing: visible && root.visible
@@ -3740,8 +3742,8 @@ Rectangle {
                 // Green Screen's detected backdrop until you pick one.
                 Timer {
                     interval: 500; repeat: true
-                    running: videoCard.showing && videoEffects.greenScreen && videoEffects.greenScreenColor === ""
-                    onTriggered: { const c = backend.greenScreenDetected(); if (c) videoEffects.detectedColor = c }
+                    running: videoCard.showing && videoCard.fx.greenScreen && videoCard.fx.greenScreenColor === ""
+                    onTriggered: { const c = backend.greenScreenDetected(); if (c) videoCard.fx.detectedColor = c }
                 }
                 Item {
                     x: -12.3; width: 640; height: 360 + 30
@@ -3755,7 +3757,7 @@ Rectangle {
                             anchors.fill: parent
                             visible: hasFrame
                             source: videoCard.showing && (videoCard.previewing || callBackend.callState === "connected") ? "self" : ""
-                            transform: Scale { origin.x: deviceFrame.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
+                            transform: Scale { origin.x: deviceFrame.width / 2; xScale: videoCard.fx.mirror ? -1 : 1 }
                         }
                         // The eyedropper (Teams' picker cursor, hotspot 2,19)
                         // while picking.
@@ -3775,7 +3777,7 @@ Rectangle {
                                 // right-to-left layout's counter-mirror) included; the frame fills the preview.
                                 const p = devicePreview.mapToItem(deviceFrame, ev.position.x, ev.position.y)
                                 const c = backend.previewColorAt(p.x / devicePreview.width, p.y / devicePreview.height)
-                                if (c) videoEffects.setGreenScreenColor(c)
+                                if (c) videoCard.fx.setGreenScreenColor(c)
                                 videoCard.picking = false
                                 backend.setGreenScreenPicking(false)
                             }
@@ -3787,18 +3789,18 @@ Rectangle {
                             color: Qt.rgba(0, 0, 0, 0.5)
                             Text {
                                 anchors.centerIn: parent
-                                text: videoEffects.greenScreen ? qsTr("What is your background color?") : qsTr("Preview")
+                                text: videoCard.fx.greenScreen ? qsTr("What is your background color?") : qsTr("Preview")
                                 font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
                                 color: theme.onFill(hcFill7, "white")
                             }
                             Rectangle {
-                                visible: videoEffects.greenScreen
+                                visible: videoCard.fx.greenScreen
                                 x: parent.width - 23; y: 1; width: 22; height: 22; radius: 5
                                 color: "transparent"; border.color: "white"; border.width: 2
                                 Rectangle {
                                     anchors.centerIn: parent
                                     width: 14; height: 14; radius: 3
-                                    color: videoCard.picking ? theme.pick("#F5F5F5", "#3D3D3D", "#000000") : (videoEffects.greenScreenColor || videoEffects.detectedColor || theme.hc("#FFFFFF", "#000000"))
+                                    color: videoCard.picking ? theme.pick("#F5F5F5", "#3D3D3D", "#000000") : (videoCard.fx.greenScreenColor || videoCard.fx.detectedColor || theme.hc("#FFFFFF", "#000000"))
                                     border.color: theme.stroke; border.width: 0.67
                                 }
                                 HoverHandler { id: swatchHover; cursorShape: Qt.PointingHandCursor }
@@ -3863,8 +3865,11 @@ Rectangle {
                     color: theme.textSecondary
                 }
                 SettingsParts.Gap { visible: !autoCamRow.on; size: 30.1 }
+                // (Not under NoFilters or BlurOnly: Teams'
+                // useShouldShowGreenScreenSetting, TASK-0721.)
                 SettingsParts.SwitchRow {
                     id: greenScreenRow
+                    visible: videoCard.fx.greenScreenShown
                     label: qsTr("Green Screen")
                     sublabel: qsTr("Turn on Green screen for a better look when you're using a virtual background.")
                     on: videoEffects.greenScreen
