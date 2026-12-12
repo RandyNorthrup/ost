@@ -31,6 +31,10 @@ Item {
         property real trailingY: NaN
         /// The control's right margin (57; Teams' Add people box sits 12 in).
         property real trailingRight: 57
+        /// The control under the title instead, at its x, 7 under it and
+        /// to 10 from the card's end: Teams' notification dropdown rows in a
+        /// settings page narrower than 768 (TASK-0670).
+        property bool stackTrailing: false
         default property alias body: bodyCol.data
         // Teams' layout (measured on winpc 2026-11-14): 20.7 padding top
         // and bottom; a header row at least 32 tall holding the title (and
@@ -57,11 +61,12 @@ Item {
         property int subtitleFormat: Text.StyledText
         readonly property real textHeight: titleText.height + (subtitle ? subText.height : 0)
         readonly property real controlHeight: trailingLoader.item ? (trailingLoader.item.height <= 20 ? 36 : trailingLoader.item.height) : 0
-        readonly property real headerHeight: Math.max(minHeader, textHeight, isNaN(trailingY) ? controlHeight : 0)
+        readonly property real headerHeight: Math.max(minHeader, textHeight, isNaN(trailingY) && !stackTrailing ? controlHeight : 0)
+        readonly property real stackHeight: stackTrailing && trailingLoader.item ? 7 + trailingLoader.height : 0
         /// The gap from the header to the body: 16, Teams' usual; 28 over a
         /// row of picture choices, 10.6 over a lone dropdown.
         property real bodyGap: 16
-        readonly property real bodyTop: pad + headerHeight + bodyGap
+        readonly property real bodyTop: pad + headerHeight + stackHeight + bodyGap
         // The body without its last row's gap (Teams pads 20.6 under the
         // last control itself).
         readonly property real bodyHeight: {
@@ -75,7 +80,7 @@ Item {
             return h
         }
         width: parent ? parent.width : 0
-        height: Math.max(bodyCol.visibleChildren.length ? bodyTop + bodyHeight : pad + headerHeight,
+        height: Math.max(bodyCol.visibleChildren.length ? bodyTop + bodyHeight : pad + headerHeight + stackHeight,
                          trailingLoader.item && !isNaN(trailingY) ? trailingY + trailingLoader.height : 0) + bottomPad
         radius: 8
         color: "transparent"
@@ -91,7 +96,7 @@ Item {
             // (A set wrap width, measured on a 790 card, moves with the
             // card's width and never reaches past the control or the card's
             // edge: Teams' cards fill the page, TASK-0669.)
-            readonly property real room: card.width - card.titleX - (trailingLoader.item ? trailingLoader.width + card.trailingRight + card.trailingGapX : 29)
+            readonly property real room: card.width - card.titleX - (trailingLoader.item && !card.stackTrailing ? trailingLoader.width + card.trailingRight + card.trailingGapX : 29)
             width: !isNaN(card.textWidth) ? Math.min(card.textWidth + card.width - 790, room) : room
             textFormat: Text.PlainText
             text: card.title
@@ -115,14 +120,17 @@ Item {
         signal linkActivated(string link)
         Loader {
             id: trailingLoader
-            anchors.right: parent.right; anchors.rightMargin: card.trailingRight
+            x: card.stackTrailing ? card.titleX : card.width - card.trailingRight - width
             // (Centred by the control's own height, which is the Loader's:
             // reading the Loader's height here re-entered this binding as
             // setting y resized the Loader, "Binding loop detected for
             // property y", TASK-0443.)
-            y: isNaN(card.trailingY) ? card.pad + (card.headerHeight - (item ? item.height : 0)) / 2 : card.trailingY
+            y: card.stackTrailing ? card.pad + card.headerHeight + 7
+                : isNaN(card.trailingY) ? card.pad + (card.headerHeight - (item ? item.height : 0)) / 2 : card.trailingY
             sourceComponent: card.trailing
         }
+        /// A stacked control's width (the control binds to it).
+        readonly property real stackWidth: width - titleX - 10
         Column {
             id: bodyCol
             x: 57; y: card.bodyTop
