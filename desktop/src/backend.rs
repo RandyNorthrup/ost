@@ -1738,13 +1738,23 @@ impl CallSlot {
     /// ([`leave_dropped`]): the service doesn't end it for us.
     fn drop_shown(&mut self) -> Dropped {
         self.blind_transfer_out = false;
+        // A held call comes back in its place (call waiting): the leaving
+        // call's media, ended later off the lock, mustn't take the shared
+        // echo canceller and send estimate with it.
+        let restoring = self.waiting_held.is_some();
         let active = self.active.take();
         if let Some(c) = &active {
             self.left_tags.extend(c.call_tag().map(str::to_string));
+            if restoring {
+                c.supersede_media();
+            }
         }
         let outgoing = self.outgoing.take();
         if let Some(c) = &outgoing {
             self.left_tags.push(c.call_tag().to_string());
+            if restoring {
+                c.supersede_media();
+            }
         }
         Dropped { active, outgoing }
     }
