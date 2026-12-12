@@ -4477,6 +4477,10 @@ QtObject {
             const d = arg("cal-date")
             if (step === 0) {
                 rail.current = "calendar"
+                // --cal-theme=dark|contrast: this window only (the theme
+                // setting itself is left alone: it roams to the account).
+                if (arg("cal-theme") === "dark") theme.dark = true
+                else if (arg("cal-theme") === "contrast") { theme.dark = true; theme.highContrast = true }
                 if (arg("cal-view")) needCalendar().view = arg("cal-view")
                 if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00"))
             } else if (arg("cal-drag") && step >= 2 && step <= 6) {
