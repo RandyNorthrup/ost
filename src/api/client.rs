@@ -1061,13 +1061,17 @@ pub mod chat_gate {
     }
 
     /// After a reply: a 429 closes the gate (for its Retry-After, else the
-    /// backoff); anything else opens it.
+    /// backoff); anything else opens it once its wait is over.
     pub fn note(url: &str, status: u16, retry_after: Option<Duration>) {
         let mut gates = GATES.lock().unwrap_or_else(|e| e.into_inner());
         let gates = gates.get_or_insert_with(HashMap::new);
         let k = key(url);
         if status != 429 {
-            gates.remove(&k);
+            // (Only a gate whose wait is over opens: an answer to a call
+            // sent before another call's 429 doesn't end that wait.)
+            if gates.get(&k).is_some_and(|g| Instant::now() >= g.until) {
+                gates.remove(&k);
+            }
             return;
         }
         let refusals = gates.get(&k).map_or(0, |g| g.refusals) + 1;
