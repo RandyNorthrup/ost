@@ -750,6 +750,13 @@ Measured and captured on winpc 2026-11-10 (CSS px).
 ## 2. Pre-join screen (module 615280; per-state presets 620894; audio enum 548277; hooks 398206)
 Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`). `enablePrejoinVisualRefresh` is off live, so this section describes the **classic** layout.
 
+**Layout in Teams 26334** (testpc2, read over CDP at widths 1008 to 1184 and heights 650 to 800, 2026-12-12; TASK-0716):
+- **Two wide layouts.** From 1024 px wide (the large layout): a 20/28 semibold heading, then the preview card 509 wide and the audio column 449 wide, 16 apart, centred. Below 1024 (the compact layout): a 16/22 heading, and the two columns share the width less 20 a side (at most 974) with 8 between them, the preview 2 wider. Below 720 the narrow layout stacks them.
+- **Vertical placement.** The block from the logo down to the buttons is centred under the title row and any banner. It is 564 tall in the large layout and 542 in the compact one, with at least 31 (compact 25) above it. The heading sits 65 under the logo's top (compact 59). Meet now's 302 x 34 field (a 1 px NeutralStroke1 edge, radius 4) is 37 under the heading's top (compact 31). The cards are 50 under the field, and the buttons 24 under the cards. A scheduled meeting has no field: its date line's text sits 34 px under the heading's text (compact 30), and the cards are 14 px higher than under Meet now's field (read 2026-12-12 on a meeting OST Test 3 scheduled, opened by OST Test 2).
+- **The cards.** The preview card and the audio column are as tall as the video at 16:9 over its 44 px bar (331 at 509 wide, 315 at 481). Every card has a 1 px NeutralStroke2 edge (#E0E0E0, Dark #525252, High contrast white) and shadow 2 (0 0.8 1.8 0.13, 0 0.15 0.45 0.11), and is white (Dark #292929, High contrast black).
+- **Computer audio** has a header of 52 (compact 68), its label centred in it. The device rows sit under it on #FAFAFA (Dark #1A1A1A): the mic name 24 down (compact 10), the speaker 66 (48), and "Test mic and speaker" 104 (82). Phone audio, Room audio and Don't use audio are 41 (compact 43) tall, 6 (4.5) apart.
+- **Text.** "Your camera is turned off" is 14/700 NeutralForeground3. The audio labels and device names are NeutralForeground2 (#424242, Dark #D6D6D6).
+
 ### Structure (`BG`, top to bottom)
 1. Alert banners: watermark, audio-only, screen-capture protection.
 2. Account picker: `Auth.enableAccountSelectionOnPreMeetingJoin` (true), meetings only, not ad hoc. Re-auth tooltip: "To join this meeting, sign in again or select another account."
