@@ -10,7 +10,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, OVERFLOW_PADDING });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, OVERFLOW_PADDING });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -256,4 +256,14 @@ test("labels and the folded pane follow the frame's width", () => {
     assert.equal(L.paneOverlay(691, false, 1), true);
     assert.equal(L.paneOverlay(1079, true, 7), true);
     assert.equal(L.paneOverlay(1080, true, 7), false);
+});
+
+test("The date picker shows the month view's month when its grid starts in the month before", () => {
+    // December 2026's grid starts on Sun Nov 29; Teams' picker shows December (TASK-0744).
+    assert.equal(day(L.pickerMonth("month", new Date(2026, 11, 1), new Date(2026, 10, 29))), "2026-12-1");
+});
+
+test("The date picker shows the month of the week's first day outside the month view", () => {
+    assert.equal(day(L.pickerMonth("week", new Date(2026, 11, 1), new Date(2026, 10, 29))), "2026-11-1");
+    assert.equal(day(L.pickerMonth("workweek", new Date(2026, 10, 1), new Date(2026, 11, 14))), "2026-12-1");
 });
