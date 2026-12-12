@@ -494,6 +494,9 @@ Item {
 
     // ── harness ─────────────────────────────────────────────────────────
     function eventBySubject(subject) { return root.events.find(e => e.subject === subject) }
+    /// The card's button row and Join as shown now (harness
+    /// --cal-card-test, TASK-0742).
+    function cardButtonsForTest() { return { open: details.opened, row: !!details.buttonsRef && details.buttonsRef.visible, join: !!details.joinRef && details.joinRef.visible } }
     function cardForTest(subject) {
         const e = eventBySubject(subject)
         if (!e) return false
@@ -1105,7 +1108,9 @@ Item {
     function midnight(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
     /// The first of the month the view is on (Month's own month, not the
     /// week before it its grid starts on).
-    function viewMonth() { const d = monthView ? focusMonth : start; return new Date(d.getFullYear(), d.getMonth(), 1) }
+    function viewMonth() { return CalLayout.pickerMonth(view, focusMonth, start) }
+    /// The month the date picker shows (harness: --cal-week logs it).
+    function pickerMonthForTest() { return month.shown }
     function iso(d) { return d.toISOString().replace(/\.\d+Z$/, "Z") }
     /// Local time with its offset, as Teams' form sends times.
     function isoLocal(d) {
@@ -3269,6 +3274,9 @@ Item {
         // Its message box and Cancel button, once what it shows is made.
         property var noteRef: null
         property var cancelBtnRef: null
+        /// Its button row and Join, for --cal-card-test (TASK-0742).
+        property var buttonsRef: null
+        property var joinRef: null
         onOpened: { root.handlesFor = ev.id || ""; if (noteRef.visible && noteRef.enabled) noteRef.forceActiveFocus() }
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
@@ -3361,7 +3369,7 @@ Item {
             sourceComponent: Component {
                 Column {
                     id: peek
-                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn }
+                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn; details.buttonsRef = peekButtons; details.joinRef = joinPart }
                     width: 389
                     spacing: 0
                     // With more than one calendar shown, the event's calendar over
@@ -3465,11 +3473,20 @@ Item {
                         id: peekButtons
                         x: 12; width: 365; topPadding: 12
                         spacing: 8
-                        visible: children.some(c => c.visible)
+                        // The buttons' own conditions, not children.some(c => c.visible):
+                        // a child's visible reads false while this row is hidden, so
+                        // that binding stayed false from the first (empty) card on and
+                        // no card showed Join, Chat or More (TASK-0742).
+                        visible: (details.teamsMeeting && !details.canceled) || details.recap
+                            || (details.invite && details.answered && !details.canceled && !details.past)
+                            || (details.ev.is_organizer === true && !details.past)
+                            || (details.canceled && !details.ev.is_organizer && !details.recap)
+                            || peekMore.items.length > 0
                         // Join ▾: Join (80, its left corners round) and a 24 px ▾
                         // part (Join Teams meeting, Copy meeting link).
                         Row {
-                            visible: details.teamsMeeting
+                            // (Not on a canceled meeting: Teams 26334 shows it only Remove event.)
+                            visible: details.teamsMeeting && !details.canceled
                             PeekButton {
                                 id: joinPart
                                 icon: "video-20"; label: qsTr("Join"); minWidth: 80; split: "left"
@@ -3483,7 +3500,8 @@ Item {
                             }
                         }
                         PeekButton {
-                            visible: details.teamsMeeting
+                            // (Not on a canceled meeting: Teams 26334 shows it only Remove event.)
+                            visible: details.teamsMeeting && !details.canceled
                             icon: "chat-20"; label: qsTr("Chat")
                             onClicked: { root.openMeetingChat(details.ev.join_url, details.ev.subject || qsTr("Meeting"), false); details.close() }
                             Accessible.name: qsTr("Chat with participants")
