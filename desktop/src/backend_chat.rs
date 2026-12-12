@@ -1219,6 +1219,8 @@ pub mod qobject {
 use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
+#[path = "backend_chat_preview.rs"]
+mod preview;
 
 /// Suggested-reply sets pushed so far, by chat (TASK-0879): a read's
 /// answer counts only if none came for its chat while it was on its way
@@ -9470,6 +9472,7 @@ impl qobject::ChatBackend {
                         let shown = this.messages_json().to_string();
                         super::prefetch_photos(message_senders(&shown));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
+                        this.as_mut().recover_preview(&wanted);
                         // (A message shown from a push after this load kept
                         // its timeline is in the kept one, not in `json`.)
                         if has_pushed(&wanted) {

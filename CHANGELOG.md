@@ -178,6 +178,7 @@ theme, #289).
 
 ### Fixed
 
+- Missing chat previews use visible message history and skip deleted content.
 - Calls: incoming call and meeting audio no longer crackles, stalls and
   then sounds sped up on uneven networks such as Wi-Fi (issue #284). OST
   now keeps an adaptive playout buffer, as Teams does: it starts with a
