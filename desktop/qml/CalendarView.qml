@@ -2155,32 +2155,45 @@ Item {
         property string suffix
         /// Teams' "Filter applied": a 0.67 #BDBDBD edge.
         property bool outlined: false
+        /// Teams 26334's calendar toolbar (Fluent v9 buttons, TASK-0748): a
+        /// 20 px icon, the label 14/600, padL/padR to the edges (12 inside
+        /// a 1 px border), 6 between icon and label and 4 before the 12 px
+        /// chevron; a primary one at least 96 wide, its content centred.
+        property bool v9: false
+        property real padL: 13
+        property real padR: 13
+        readonly property real v9Content: (icon ? 20 : 0) + (icon && label ? 6 : 0) + (label ? bbMetrics.advanceWidth + (suffix ? bbSuffix.advanceWidth : 0) : 0)
+            + (chevron && (icon || label) ? 4 : 0) + (chevron ? 12 : 0)
         signal clicked()
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         border.width: outlined ? 0.67 : 0
         border.color: theme.pick("#BDBDBD", "#666666", "#FFFFFF")
         /// Just the icon (Teams' narrow toolbar): a 32 px button, 20 px icon.
         readonly property bool iconOnly: !!icon && !label && !chevron
-        width: iconOnly ? 32 : bbRow.implicitWidth + 20; height: 32; radius: theme.radius
+        width: iconOnly ? 32 : v9 ? Math.max(primary && label ? 96 : 0, v9Content + padL + padR) : bbRow.implicitWidth + 20; height: 32; radius: theme.radius
         /// The width it takes when shown (the toolbar's overflow counts it
         /// while it is hidden too).
         readonly property real naturalWidth: {
             if (iconOnly) return 32
+            if (v9) return Math.max(primary && label ? 96 : 0, v9Content + padL + padR)
             const parts = [icon ? 16 : 0, label ? bbMetrics.advanceWidth + (suffix ? bbSuffix.advanceWidth : 0) : 0, chevron ? 12 : 0].filter(x => x > 0)
             return parts.reduce((a, b) => a + b, 0) + 6 * Math.max(0, parts.length - 1) + 20
         }
-        TextMetrics { id: bbMetrics; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong ? Font.DemiBold : Font.Normal; text: bb.label }
+        TextMetrics { id: bbMetrics; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong || bb.v9 ? Font.DemiBold : Font.Normal; text: bb.label }
         TextMetrics { id: bbSuffix; font.family: theme.font; font.pixelSize: theme.base; text: bb.suffix }
         color: primary ? (bbh.hovered ? theme.brandHover : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
         Row {
             id: bbRow
-            anchors.centerIn: parent; spacing: 6
-            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.iconOnly ? 20 : 16; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
+            x: bb.v9 && bb.width <= bb.v9Content + bb.padL + bb.padR ? bb.padL : (bb.width - (bb.v9 ? bb.v9Content : implicitWidth)) / 2
+            anchors.verticalCenter: parent.verticalCenter; spacing: bb.v9 ? 0 : 6
+            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.iconOnly || bb.v9 ? 20 : 16; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
+            Item { visible: bb.v9 && !!bb.icon && !!bb.label; width: 6; height: 1 }
             Row {
                 visible: !!bb.label
-                Text { textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong ? Font.DemiBold : Font.Normal; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
+                Text { textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong || bb.v9 ? Font.DemiBold : Font.Normal; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
                 Text { visible: !!bb.suffix; textFormat: Text.PlainText; text: bb.suffix; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
             }
+            Item { visible: bb.v9 && bb.chevron && (!!bb.icon || !!bb.label); width: 4; height: 1 }
             FluentIcon { visible: bb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
         }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
@@ -2257,7 +2270,7 @@ Item {
             // 153 in its 946 wide Calendar window, 2026-12-01.)
             Item { visible: !leftRow.narrow; width: 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: 7.5; width: 1; height: 20; color: theme.dividerSoft } }
             // Under 1000 px Today is its icon (Teams' hide-text rule).
-            BarButton2 { id: todayBtn; visible: root.toolbarShows("today"); icon: root.todayIcon; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
+            BarButton2 { id: todayBtn; v9: true; padL: 6; padR: 7; visible: root.toolbarShows("today"); icon: root.todayIcon; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
             NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
             NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-down-20" : "chevron-right-20"; iconSize: 16; onClicked: root.shift(1); tip: root.monthView ? qsTr("Go to next month") : root.view === "day" ? qsTr("Go to next day") : qsTr("Go to next week") }
             BarButton2 {
@@ -2270,11 +2283,14 @@ Item {
         }
         Row {
             id: rightRow
-            anchors.right: parent.right; anchors.rightMargin: bar.width - bar.dabX + 12
+            anchors.right: parent.right; anchors.rightMargin: bar.width - bar.dabX + (root.copilotEntries ? 12 : 10)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
+            // (Teams 26334's buttons sit edge to edge, as the overflow
+            // counts them; 4 before New.)
+            spacing: backend.personalAccount ? 4 : 0
             BarButton2 {
                 id: viewButton
+                v9: true
                 visible: root.toolbarShows("view")
                 icon: ({ day: "calendar-day-20", workweek: "calendar-work-week-20", week: "calendar-week-numbers-20", month: "calendar-month-20" })[root.view]
                 label: ({ day: qsTr("Day"), workweek: qsTr("Work week"), week: qsTr("Week"), month: qsTr("Month") })[root.view]
@@ -2296,6 +2312,7 @@ Item {
             // unchecked; in "More options" when the toolbar is short.
             BarButton2 {
                 id: filterBtn
+                v9: true
                 visible: root.filterInline
                 icon: "filter-20"; label: root.filterApplied ? qsTr("Filter applied") : qsTr("Filter"); chevron: true
                 outlined: root.filterApplied
@@ -2325,8 +2342,9 @@ Item {
                     onSubSubPicked: (i, j, k) => root.filterAct(items[i].submenu[j].submenu[k].act)
                 }
             }
-            // (A 16 px divider with the row's 4 either side.)
-            Item { width: 8; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: 3.5; width: 1; height: 20; color: theme.dividerSoft } }
+            // (A 16 px divider; Teams for personal use's with the row's 4
+            // either side.)
+            Item { width: backend.personalAccount ? 8 : 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: parent.width / 2 - 0.5; width: 1; height: 20; color: theme.dividerSoft } }
             // Teams for personal use's calendar (teams.live.com, measured
             // 2026-11-28): Join with an ID, Meet now and New meeting.
             Row {
@@ -2345,10 +2363,10 @@ Item {
                 id: meetRow
                 visible: !backend.personalAccount && root.toolbarShows("meet")
                 anchors.verticalCenter: parent.verticalCenter
-                readonly property real naturalWidth: meetMain.naturalWidth + 28
-                BarButton2 { id: meetMain; icon: "video-20"; label: root.toolbarLabels ? qsTr("Meet now") : ""; onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
+                readonly property real naturalWidth: meetMain.naturalWidth + 24
+                BarButton2 { id: meetMain; v9: true; icon: "video-20"; label: root.toolbarLabels ? qsTr("Meet now") : ""; onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
                 BarButton2 {
-                    chevron: true; width: 28
+                    chevron: true; width: 24
                     onClicked: meetMenu.open()
                     Accessible.name: qsTr("More meet now options")
                     MenuPopup {
@@ -2364,13 +2382,14 @@ Item {
             // Channel meeting, then "Organization templates" (12/600
             // #616161): Webinar and Town hall open the Events app's form
             // with that template.
+            Item { visible: meetRow.visible && newRow.visible; width: 4; height: 1 }
             Row {
                 id: newRow
                 visible: !backend.personalAccount && root.toolbarShows("new")
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
                 readonly property real naturalWidth: newMain.naturalWidth + 1 + 24
-                BarButton2 { id: newMain; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openForm(null, [], null); Accessible.name: qsTr("Create a new event.") }
+                BarButton2 { id: newMain; v9: true; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openForm(null, [], null); Accessible.name: qsTr("Create a new event.") }
                 BarButton2 {
                     primary: true; chevron: true; width: 24
                     onClicked: newMenu.open()
@@ -2390,7 +2409,8 @@ Item {
                 }
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        // (Teams 26334: the grid's #D1D1D1 under the toolbar.)
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: backend.personalAccount ? theme.dividerSoft : root.calLine }
     }
 
     // ── Day / Work week / Week ──────────────────────────────────────────
