@@ -632,7 +632,7 @@ Item {
     }
     function openForm(at, people, channel) {
         needForm()
-        formLayer.visible = true
+        formLayer.visible = true; layerOpen = true
         form.detail = ({})
         // (The calendars you can add to, when two or more are ticked.)
         form.mailbox = root.me.mail || ""
@@ -644,7 +644,7 @@ Item {
     /// appointment template (external guests, its options).
     function openVirtualAppointment() {
         needForm()
-        formLayer.visible = true
+        formLayer.visible = true; layerOpen = true
         form.detail = ({})
         // (A virtual appointment is made in your calendar: no picker.)
         form.targetCalendars = []
@@ -680,7 +680,7 @@ Item {
         }
         const ev = withTeam(e)
         needForm()
-        formLayer.visible = true
+        formLayer.visible = true; layerOpen = true
         form.detail = ({})
         form.openEvent(ev, !!ev.is_organizer, scope || "")
         calendarAction("detail", JSON.stringify({ id: ev.id, calendar: ev.calendar_id || "" }))
@@ -3362,8 +3362,11 @@ Item {
     /// Whether the form can go to another pane: not while it's popped out
     /// or holds changes not saved here.
     function formFree() {
-        return !form || (!form.poppedOut && !(formLayer.visible && !form.readOnly && (form.dirty || form.outlookChanged)))
+        return !form || (!form.poppedOut && !(layerOpen && !form.readOnly && (form.dirty || form.outlookChanged)))
     }
+    /// The form layer is open as this view set it (formLayer.visible reads
+    /// false while the calendar itself is hidden, e.g. from Activity).
+    property bool layerOpen: false
     /// The event `m` names ({eventId, start (ISO), subject}) among the
     /// loaded ones: by id (Outlook's URL-safe or not), else by its start
     /// and subject (an invitee's canceled copy's is "Canceled: …").
@@ -3373,10 +3376,11 @@ Item {
         var byId = want ? root.events.find(function (x) { return norm(x.id) === want }) : null
         if (byId) return byId
         var t = Date.parse(m.start || "")
-        var subject = String(m.subject || "").toLowerCase()
+        // (The whole subject, either side's "Canceled: " aside.)
+        var bare = function (s) { return String(s || "").toLowerCase().replace(/^cancell?ed:\s*/, "").trim() }
+        var subject = bare(m.subject)
         return root.events.find(function (x) {
-            var s = String(x.subject || "").toLowerCase()
-            return !isNaN(t) && Math.abs(Date.parse(x.start_utc || "") - t) < 60000 && (!subject || s === subject || subject.indexOf(s) >= 0 || s.indexOf(subject) >= 0)
+            return !isNaN(t) && Math.abs(Date.parse(x.start_utc || "") - t) < 60000 && (!subject || bare(x.subject) === subject)
         }) || null
     }
     /// Show `m`'s event page in `host`, reading its week first when it
@@ -3400,7 +3404,7 @@ Item {
         openPage(e, "")
         if (form) {
             form.parent = host
-            formLayer.visible = false
+            formLayer.visible = false; layerOpen = false
             formHost = host
         }
         // (The calendar back on the week it showed.)
@@ -3419,7 +3423,7 @@ Item {
     /// The event page closed by its own action (Back, Escape, an answer,
     /// Remove from calendar): its pane closes too when it's elsewhere.
     function closeForm() {
-        formLayer.visible = false
+        formLayer.visible = false; layerOpen = false
         if (formHost) hostedFormClosed()
     }
     onEventsChanged: {
@@ -5959,7 +5963,7 @@ Item {
         if (w0) { w.width = w0; w.height = h0 }
         form.parent = w.contentItem
         form.poppedOut = true
-        formLayer.visible = false
+        formLayer.visible = false; layerOpen = false
         w.show()
         popoutForTest = w
         formPopout = w
