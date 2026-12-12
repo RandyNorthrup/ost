@@ -422,19 +422,40 @@ fn prepare_private_folders() {
 /// QML_DISK_CACHE_PATH set from outside (the test harness, measurements)
 /// is kept. Called first in `main`, before any other thread.
 fn use_own_qml_cache() {
-    if std::env::var_os("QML_DISK_CACHE_PATH").is_some_and(|v| !v.is_empty()) {
-        return;
-    }
     let key = env!("OST_QML_SOURCES_KEY");
     let root = backend::cache_base().join("qmlcache");
+    // One set from outside is kept; one an OST process chose (inherited when
+    // a restart execs a replaced binary) is chosen again for this build.
+    if let Some(set) = std::env::var_os("QML_DISK_CACHE_PATH").filter(|v| !v.is_empty())
+        && !is_own_qml_cache(&root, std::path::Path::new(&set))
+    {
+        return;
+    }
     let dir = root.join(key);
     if let Err(e) = teams_cli::private_fs::create_private_dir(&dir) {
-        eprintln!("ost-desktop: couldn't make {} private: {e}", dir.display());
+        eprintln!(
+            "ost-desktop: couldn't make {} private: {e}; QML's disk cache is off",
+            dir.display()
+        );
+        // No folder of its own: no disk cache at all rather than a shared
+        // or inherited one.
+        // SAFETY: as below.
+        unsafe { std::env::set_var("QML_DISABLE_DISK_CACHE", "1") };
         return;
     }
     // SAFETY: called first thing in `main` (after prepare_private_folders),
     // before any other thread exists to read the environment.
     unsafe { std::env::set_var("QML_DISK_CACHE_PATH", &dir) };
+}
+
+/// Whether `dir` is a folder [`use_own_qml_cache`] chooses: a key folder
+/// under `root` (16 hex digits), any build's.
+fn is_own_qml_cache(root: &std::path::Path, dir: &std::path::Path) -> bool {
+    dir.parent() == Some(root)
+        && dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// Remove other builds' QML cache folders (see [`use_own_qml_cache`]), on a
@@ -484,6 +505,27 @@ mod qml_cache_key_tests {
             "the .mjs modules are part of the key"
         );
         assert_eq!(key(&files), env!("OST_QML_SOURCES_KEY"));
+    }
+
+    /// A folder an earlier OST process chose (a restart into a replaced
+    /// binary inherits it) is recognised and chosen again; one set from
+    /// outside isn't.
+    #[test]
+    fn an_inherited_key_folder_is_chosen_again() {
+        let root = std::path::Path::new("/home/u/.cache/ost/qmlcache");
+        assert!(crate::is_own_qml_cache(
+            root,
+            &root.join("0123456789abcdef")
+        ));
+        assert!(!crate::is_own_qml_cache(
+            root,
+            std::path::Path::new("/tmp/measure-qml")
+        ));
+        assert!(!crate::is_own_qml_cache(root, &root.join("notakey")));
+        assert!(!crate::is_own_qml_cache(
+            root,
+            &root.join("0123456789abcdef").join("x")
+        ));
     }
 
     /// A changed file, a renamed one or a moved byte gives another key.
