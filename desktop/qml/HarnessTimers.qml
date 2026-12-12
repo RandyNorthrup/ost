@@ -21751,6 +21751,7 @@ QtObject {
         running: Qt.application.arguments.indexOf("--title-nav-test") >= 0 && backend.signedIn && chatList.chats.length > 1
         interval: 2000; repeat: true
         property int step: 0
+        property int slashTries: 0
         onTriggered: {
             const st = step++
             const dir = ((Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp/shell").slice(8)) + "/"
@@ -21765,7 +21766,9 @@ QtObject {
             else if (st === 5) { log("back", titleBar.historyItems(titleBar.backPlaces).map(i => i.label)); log("forward", titleBar.historyItems(titleBar.forwardPlaces).map(i => i.label)); titleBar.toggleBackHistory() }
             else if (st === 6) shot("history")
             else if (st === 7) { titleBar.toggleBackHistory(); titleBar.showCommands() }
-            else if (st === 8) { log("slash", titleBar.slashMatches.map(m => (m.title || m.name || "") + " | " + (m.desc || ""))); shot("slash") }
+            // (The apps come from the network: wait for them, up to 20 s.)
+            else if (st === 8 && !titleBar.slashApps.length && slashTries++ < 10) step = 8
+            else if (st === 8) { log("slash", titleBar.slashMatches.map(m => (m.suggested ? "(italic) " : "") + (m.title || m.name || "") + " | " + (m.desc || ""))); shot("slash") }
             else { titleBar.leaveSlash(); log("done"); Qt.quit() }
         }
     },

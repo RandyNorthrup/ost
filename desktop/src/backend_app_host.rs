@@ -2327,6 +2327,8 @@ impl qobject::AppHostBackend {
                     "messageApps" => Ok(json!({ "apps": api::compose_apps::message_actions(&client, &s("conversation")).await? })),
                     // Teams' "Add a new app" (Store apps with compose commands).
                     "suggested" => Ok(json!({ "apps": api::compose_apps::suggested(&client, &s("conversation")).await? })),
+                    // The search box's / list: yours, then the featured ones.
+                    "slash" => Ok(json!({ "apps": api::compose_apps::slash_apps(&client).await? })),
                     // An app picked: its use goes where Teams keeps it.
                     "usage" => api::compose_apps::record_usage(&client, &s("appId")).await.map(|_| json!({ "ok": true })),
                     // Add: the app installed for you (Teams' personal install).

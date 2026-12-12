@@ -1587,6 +1587,12 @@ pub(crate) async fn all_ratings(
 /// `POST {mt}/beta/users/apps/aggregatedEntitlements?appbarview=userpinned`
 /// with `[]`), by lowercase app id.
 pub async fn entitlements(client: &TeamsClient) -> Result<HashMap<String, String>> {
+    Ok(entitlement_list(client).await?.into_iter().collect())
+}
+
+/// The same entitlements as (lowercase app id, state) in the middle tier's
+/// order (the order Teams lists your apps in when nothing else ranks them).
+pub async fn entitlement_list(client: &TeamsClient) -> Result<Vec<(String, String)>> {
     let base = client
         .middle_tier_url()
         .context("No Teams middle-tier endpoint")?;
@@ -1603,7 +1609,12 @@ pub async fn entitlements(client: &TeamsClient) -> Result<HashMap<String, String
         .error_for_status()?
         .json()
         .await?;
-    Ok(v.pointer("/value/userEntitlements")
+    Ok(entitlements_of(&v))
+}
+
+/// The (lowercase app id, state) pairs of an aggregatedEntitlements reply.
+pub fn entitlements_of(v: &serde_json::Value) -> Vec<(String, String)> {
+    v.pointer("/value/userEntitlements")
         .and_then(|u| u.as_object())
         .into_iter()
         .flat_map(|o| o.values())
@@ -1618,7 +1629,7 @@ pub async fn entitlements(client: &TeamsClient) -> Result<HashMap<String, String
                     .to_string(),
             ))
         })
-        .collect())
+        .collect()
 }
 
 /// Several apps' definitions at once (Teams' batchedDefinitions).

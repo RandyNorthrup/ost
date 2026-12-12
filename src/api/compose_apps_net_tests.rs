@@ -376,6 +376,95 @@ fn values_as_teams_sends_them() {
 }
 
 #[test]
+fn the_command_box_runs_an_app_when_every_extension_has_a_command_for_it() {
+    let app = |exts: Value| json!({"id": "a", "name": "A", "inputExtensions": exts});
+    let cmd = |ctx: Value, kind: &str, params: Value| {
+        json!({"id": "c", "type": kind, "context": ctx, "parameters": params})
+    };
+    let text = json!([{"name": "q"}]);
+    // No context means compose and the command box.
+    assert!(for_command_box(&app(json!([{"commands": [cmd(json!(null), "query", text.clone())]}]))));
+    assert!(for_command_box(&app(json!([{"commands": [cmd(json!(["Commandbox"]), "Query", json!([{"name": "q", "inputType": "Text"}]))]}]))));
+    assert!(!for_command_box(&app(json!([{"commands": [cmd(json!(["compose"]), "query", text.clone())]}]))));
+    // A search asking for more than one text, or for a date, can't run there…
+    assert!(!for_command_box(&app(json!([{"commands": [cmd(json!(["commandBox"]), "query", json!([{"name": "a"}, {"name": "b"}]))]}]))));
+    assert!(!for_command_box(&app(json!([{"commands": [cmd(json!(["commandBox"]), "query", json!([{"name": "d", "inputType": "date"}]))]}]))));
+    // … an action can, whatever it asks.
+    assert!(for_command_box(&app(json!([{"commands": [cmd(json!(["commandBox"]), "action", json!([{"name": "a"}, {"name": "b"}]))]}]))));
+    // Every extension needs one.
+    assert!(!for_command_box(&app(json!([
+        {"commands": [cmd(json!(["commandBox"]), "query", text.clone())]},
+        {"commands": [cmd(json!(["compose"]), "query", text.clone())]},
+    ]))));
+    assert!(!for_command_box(&app(json!([{"commands": []}]))));
+    assert!(!for_command_box(&json!({"id": "a"})));
+}
+
+#[tokio::test]
+async fn slash_apps_are_yours_then_the_featured_ones_in_teams_order() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/apps/aggregatedEntitlements"),
+        200,
+        json!({"value": {"userEntitlements": {"personal": [
+            {"id": "News", "state": "Featured"},
+            {"id": "praise", "state": "Installed"},
+            {"id": "weather", "state": "Featured"},
+            {"id": "powerbi", "state": "InstalledAndPermanent"},
+            {"id": "gone", "state": "NotInstalled"},
+            {"id": "asked", "state": "PreConsented"},
+            {"id": "composeonly", "state": "Installed"},
+        ]}}}),
+    );
+    server.on(
+        "POST",
+        &format!("{MT}/beta/users/apps/batchedDefinitions"),
+        |req| {
+            // Only yours and the featured ones are looked up.
+            assert_eq!(
+                req.json(),
+                json!(["news", "praise", "weather", "powerbi", "composeonly"])
+            );
+            let with = |id: &str, name: &str, short: &str, ctx: Value| {
+                let mut d = def(id, name, "bot", ctx);
+                d["shortDescription"] = json!(short);
+                d
+            };
+            Reply::json(
+                200,
+                json!({"value": [
+                    with("news", "News", "Find and share news articles", json!(null)),
+                    with("praise", "Praise", "Send praise", json!(["compose", "commandBox"])),
+                    with("weather", "Weather", "Share the forecast", json!(["commandBox"])),
+                    with("powerbi", "Power BI", "Share reports", json!(["commandBox"])),
+                    with("composeonly", "Compose only", "", json!(["compose"])),
+                ]}),
+            )
+        },
+    );
+    server.json(
+        "GET",
+        &format!("{MT}/beta/users/apps/usage"),
+        200,
+        json!({"value": {"appsMru": [{"appId": "weather"}, {"appId": "PowerBI"}]}}),
+    );
+
+    let apps = slash_apps(&client).await.unwrap();
+    let ids: Vec<&str> = apps.iter().map(|a| a["id"].as_str().unwrap()).collect();
+    // Yours by last use (the rest in the entitlements' order), then the
+    // featured ones the same way.
+    assert_eq!(ids, ["powerbi", "praise", "weather", "news"]);
+    let featured: Vec<bool> = apps.iter().map(|a| a["featured"].as_bool().unwrap()).collect();
+    assert_eq!(featured, [false, false, true, true]);
+    assert_eq!(apps[3]["name"], "News");
+    assert_eq!(apps[3]["short"], "Find and share news articles");
+    assert_eq!(apps[3]["icon"], "https://cdn.example.test/news.png");
+}
+
+#[test]
 fn entries_need_a_bot_and_compose_commands() {
     assert!(compose_entry(&json!({"id": "a"})).is_none());
     assert!(compose_entry(&def("a", "A", "", json!(["compose"]))).is_none());
