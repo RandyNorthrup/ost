@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-12T00:15:00Z'
+updated_date: '2026-12-12T00:52:00Z'
 labels:
   - parity
   - desktop
@@ -43,7 +43,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #6 Community rows have Teams' menu
 - [x] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
 - [x] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
-- [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
+- [x] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
 - [x] #10 The channel ··· menu has Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section, with Teams' permission rules
 - [x] #11 The channel header's More channel options has Leave channel for private and shared channels
 <!-- AC:END -->
@@ -93,4 +93,6 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
   - Teams' writes, captured: create `{folderName, emojiMetadataId: "heart", actions:[AddFolder]}`, then updates `{folderName, emojiMetadataId: ""}` and `{…, "likeWithFaceMSER"}`. The value is the emoticon's service key, as reactions use (client like = likeWithFaceMSER). OST sends the same bodies (unit-tested).
   - Live: --chat-icon-check=make as OST Test 2 (0 failures). OST made a section with Heart, took the icon off, then set Like. Teams desktop showed OST's section with its icon (heart, then like), and its Rename dialog read "Section icon like". cleanup removed it (0 failures), and Teams' list was back as before. Rerun as OST Test 3 after the focus and spacing fixes: 0 failures.
   - Still open in #9: the 50-section / 50-item limit messages show when the service refuses (MaxFolderThreshold / MaxItemsPerFolderThreshold), but haven't been triggered live.
+
+- AC #9, the limits (2026-12-12 00:48 UTC, --chat-icon-check=limits as OST Test 3, testpc2): OST made sections one at a time. The 44th it asked for (48 folders in all) was refused with MaxFolderThreshold, and OST showed Teams' "You've reached the 50-section limit. Remove a section to create a new one." It then added chats to one section until the 51st was refused with MaxItemsPerFolderThreshold, and showed "You've reached the 50-item limit in this section. Remove one and try again." Every OST limit check section was removed afterwards (0 failures). With the icon above and See all channels (#333), #9 is done.
 <!-- SECTION:NOTES:END -->
