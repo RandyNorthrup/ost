@@ -268,11 +268,69 @@ fn message(m: &serde_json::Value) -> Option<serde_json::Value> {
     let pick = |k: &str| m.get(k).cloned().unwrap_or_default();
     Some(serde_json::json!({
         "id": id,
+        "clientmessageid": pick("clientmessageid"),
         "messagetype": pick("messagetype"),
         "content": pick("content"),
         "from": pick("from"),
         "originalarrivaltime": pick("originalarrivaltime"),
     }))
+}
+
+/// The chats [`fill`] found without a last message that
+/// [`read_missing`] will read next.
+pub fn missing_ids() -> Vec<String> {
+    with(|q| {
+        q.missing
+            .iter()
+            .take(READS_PER_LOAD)
+            .map(|(id, _)| id.clone())
+            .collect()
+    })
+}
+
+/// The newest message of a chat listed without one (its id and client
+/// message id), for a read horizon written up to it (Mark as read, Mark
+/// all as read, Mark as unread): the kept one, else read now and kept.
+pub async fn newest_of(client: &TeamsClient, chat_id: &str) -> Option<(String, String)> {
+    let me = client.self_mri().unwrap_or_default();
+    let kept = with(|q| {
+        load(q, &me);
+        q.newest.get(chat_id).cloned()
+    });
+    let m = match kept {
+        Some(m) => m,
+        None => {
+            let m = read_newest(client, chat_id).await.ok()?;
+            with(|q| {
+                q.newest.insert(chat_id.to_string(), m.clone());
+                save(q);
+            });
+            m
+        }
+    };
+    let id = m.get("id").and_then(|i| i.as_str())?.to_string();
+    let client_id = m
+        .get("clientmessageid")
+        .and_then(|i| i.as_str())
+        .filter(|c| !c.is_empty())
+        .unwrap_or(&id)
+        .to_string();
+    Some((id, client_id))
+}
+
+/// A chat's newest message from its messages list (`null` when empty).
+async fn read_newest(client: &TeamsClient, chat_id: &str) -> anyhow::Result<serde_json::Value> {
+    let url = format!(
+        "{}/v1/users/ME/conversations/{}/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize=1&startTime=1",
+        client.chat_service_url(),
+        super::path_segment(chat_id)
+    );
+    let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
+    Ok(v.get("messages")
+        .and_then(|m| m.as_array())
+        .and_then(|m| m.first())
+        .and_then(message)
+        .unwrap_or(serde_json::Value::Null))
 }
 
 /// Read the newest message of the chats [`fill`] found without one (at
@@ -289,26 +347,10 @@ pub async fn read_missing(client: &TeamsClient, me: &str) -> Vec<String> {
     if wanted.is_empty() {
         return unread;
     }
-    let base = client.chat_service_url();
     let mut got = Vec::new();
     for (id, conv) in wanted {
-        let url = format!(
-            "{base}/v1/users/ME/conversations/{}/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize=1&startTime=1",
-            super::path_segment(&id)
-        );
-        let newest = match client.chat_get(&url).await {
-            Ok(r) => match r.json::<serde_json::Value>().await {
-                Ok(v) => v
-                    .get("messages")
-                    .and_then(|m| m.as_array())
-                    .and_then(|m| m.first())
-                    .and_then(message)
-                    .unwrap_or(serde_json::Value::Null),
-                Err(e) => {
-                    tracing::debug!("quiet chat {id}: {e:#}");
-                    continue;
-                }
-            },
+        let newest = match read_newest(client, &id).await {
+            Ok(m) => m,
             // (Asked again on a later load.)
             Err(e) => {
                 tracing::debug!("quiet chat {id}: {e:#}");
