@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-11T15:57:00Z'
+updated_date: '2026-12-12T00:12:00Z'
 labels:
   - parity
   - desktop
@@ -36,8 +36,8 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Every section's ··· and right-click menu has Teams' items for its kind, and View, Sort and Display change the list and are saved on the server
-- [ ] #2 Hide inactive channels works with Teams' 24-hour rule
-- [ ] #3 Quick view rows have Teams' menu (Open in new window, Start reordering, Show ▸, Hide) and the 14-day New badge
+- [x] #2 Hide inactive channels as Teams desktop 26304 has it: not offered to OST Test 2 or OST Test 3 (the section menu has no such item and its code is not loaded, measured 2026-12-11), so OST leaves it out too (text corrected 2026-12-11; it read "works with Teams 24-hour rule")
+- [x] #3 Quick view rows have Teams desktop 26304 menu: Mentions and Followed threads Show (Always / When unread), Reminders Show (Always / When due), Discover Open in new window and Hide, Drafts Hide; and the 14-day New badge (text corrected 2026-12-11: 26304 has no Start reordering on quick views)
 - [x] #4 A team's expanded state is saved on the server and survives a restart and shows the same in Teams
 - [ ] #5 Collapsed sections and team rows show Teams' number badge
 - [ ] #6 Community rows have Teams' menu
@@ -88,4 +88,8 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - #10, 2026-12-11: Manage channel tags is built. Teams desktop 26304 (OST Test 2 in a private channel) lists it after Manage channel, and Teams' canManageChannelTags puts it on private and shared channels with tags on in them (both flags live). It opens Manage channel on Tags, which reads and edits the channel's own tags (the tag calls use the channel's thread there).
   - Live on testpc1 as OST Test 3 (--chat-channel-check=make, tags, cleanup): the item after Manage channel on a fresh private channel, Manage channel opening on Tags, and the channel's tags loaded. The channel was deleted through OST afterwards.
   - With Remove from section, Manage team tags (standard channels), Go to team, Share channel ▸ and Leave channel already in, every item of #10 is built. Share channel was checked in OST's owner menu only: no test account had a shared channel to compare on Teams desktop.
+- AC #2 and #3 (2026-12-11, Teams desktop 26304 on testpc2 as OST Test 2):
+  - Hide inactive channels: the Teams and channels menu is View (All, Unread only), Display (Teams and channels, Channels only) and Your teams and channels, with no Hide inactive channels, for OST Test 2 as for OST Test 3. Only its strings are loaded (simpleCollab k3yxkgktr and the 24-hour tooltip); no loaded script uses them. The AC is reworded to what 26304 shows.
+  - Quick view menus: Mentions and Followed threads show Show with Always / When unread (128 x 96); Reminders show Always / When due; Discover shows Open in new window, a divider and Hide (170 x 77); Drafts shows Hide. None has Start reordering, so the AC is reworded.
+  - Discover ▸ Open in new window: the feed in its own window, 1184 x 610 inside. The child window's title row ("Microsoft Teams") sits over the feed; there is no Discover header; cards are centred at most 910 wide (137 in) from the row down. OST matches. --chat-sections-check (testpc2 WSL, OST Test 3): 0 failures, including the menu, the window, its feed (10 posts), raising it again and closing it.
 <!-- SECTION:NOTES:END -->
