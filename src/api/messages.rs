@@ -1152,25 +1152,43 @@ pub fn recap_of_call(
     Some(r)
 }
 
-/// A call's recap, read from its chat's newest messages.
+/// How many pages (200 messages each) of a chat History details read back
+/// through for an older call's recording.
+pub const CALL_RECAP_PAGES: usize = 10;
+
+/// A call's recap, read from its chat: the newest page, then older ones
+/// until the call's cards turn up or the chat's history ends.
 pub async fn call_recap(
     client: &TeamsClient,
     chat_id: &str,
     call_id: &str,
 ) -> Result<Option<Recap>> {
-    let url = messages_url(&client.chat_service_url(), chat_id, 200, None);
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Messages reply")?;
-    let raw = v
-        .get("messages")
-        .and_then(|m| m.as_array())
-        .cloned()
-        .unwrap_or_default();
-    Ok(recap_of_call(&raw, call_id, jiff::Timestamp::now()))
+    let base = client.chat_service_url();
+    let mut raw: Vec<serde_json::Value> = Vec::new();
+    let mut older: Option<String> = None;
+    for _ in 0..CALL_RECAP_PAGES {
+        let url = messages_url(&base, chat_id, 200, older.as_deref());
+        let v: serde_json::Value = client
+            .chat_get(&url)
+            .await?
+            .json()
+            .await
+            .context("Messages reply")?;
+        raw.extend(
+            v.get("messages")
+                .and_then(|m| m.as_array())
+                .cloned()
+                .unwrap_or_default(),
+        );
+        if let Some(r) = recap_of_call(&raw, call_id, jiff::Timestamp::now()) {
+            return Ok(Some(r));
+        }
+        older = v.get("_metadata").and_then(backward_token);
+        if older.is_none() {
+            break;
+        }
+    }
+    Ok(None)
 }
 
 /// A chat's recordings and transcript cards by call id, and each call's
