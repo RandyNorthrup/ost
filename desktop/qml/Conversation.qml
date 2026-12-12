@@ -3402,9 +3402,15 @@ Rectangle {
             // reminder icons (16 px) on a line of their own, 2 under the
             // message before and 2 above the bubble (Teams on the web,
             // 2026-11-27).
+            // A grouped important or urgent message: Teams desktop 26334 puts
+            // its IMPORTANT / URGENT label (12 px semibold #D13438) on that
+            // line, end-aligned with your bubble, 2 under the message before
+            // and 2 above its own (TASK-0709).
+            readonly property bool groupedImportant: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted
+                && (modelData.importance === "high" || modelData.importance === "urgent")
             readonly property bool groupedIcons: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted && !groupedEdited
                 && (modelData.saved === true || (modelData.reminder_due || 0) > 0)
-            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 21 : groupedIcons ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
+            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 21 : groupedIcons || groupedImportant ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
             // A thread starter's replies line (Threads layout), 28 tall.
             readonly property real threadLineH: root.threadsLayout && (modelData.thread_replies || 0) > 0 ? 30 : 0
             // A thread pane's "{N} replies" divider under its first message
@@ -3678,7 +3684,7 @@ Rectangle {
                 }
             }
             Loader {
-                active: (msg.groupedEdited || msg.groupedIcons) && !msg.editingThis
+                active: (msg.groupedEdited || msg.groupedIcons || msg.groupedImportant) && !msg.editingThis
                 x: msg.mine ? bubble.x + bubble.width - width : bubble.x
                 y: msg.groupedEdited ? msg.topPad + 2 : msg.topPad
                 sourceComponent: Row {
@@ -3693,6 +3699,16 @@ Rectangle {
                     ToolTip.visible: groupedEditedHover.hovered
                     ToolTip.delay: 500
                     ToolTip.text: root.editedTip(msg.modelData)
+                }
+                Text {
+                    visible: msg.groupedImportant
+                    height: 16; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
+                    text: msg.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
+                    font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
+                    color: root.th.redForeground3
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.") : qsTr("Important message.")
                 }
                 MessageStatusIcons { message: msg.modelData }
                 }
