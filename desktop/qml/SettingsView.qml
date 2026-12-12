@@ -994,7 +994,7 @@ Rectangle {
             // Windows' own).
             SettingsParts.Card {
                 visible: root.page === "general" && !root.subPage
-                icon: "globe-20"; title: qsTr("Time zone")
+                icon: "calendar-clock-20"; title: qsTr("Time zone")
                 subtitle: qsTr("You can adjust the time zone from your OS settings.")
                 SettingsParts.SubHeading { textFormat: Text.PlainText; text: qsTr("Current time zone: %1").arg(backend.timeZoneName()) }
                 // Teams' "Manage Windows settings": the desktop's own date
@@ -1017,7 +1017,7 @@ Rectangle {
             SettingsParts.Card {
                 id: translationCard
                 visible: root.page === "general" && !root.subPage
-                icon: "translate-20-filled"; title: qsTr("Translation")
+                icon: "translate-20"; title: qsTr("Translation")
                 property var settings: JSON.parse(settingsBackend.translationSettingsJson())
                 property var languages: JSON.parse(settingsBackend.translationLanguagesJson())
                 Connections {
@@ -1503,7 +1503,7 @@ Rectangle {
             SettingsParts.Card {
                 id: autoFollowCard
                 visible: root.page === "chats" && !root.personal
-                icon: "chat-bubbles-question-20"; title: qsTr("Automatically follow threads in channels")
+                icon: "chat-multiple-checkmark-20"; title: qsTr("Automatically follow threads in channels")
                 subtitle: qsTr("To choose how you get notified, go to <0>Replies to followed threads and posts</0>").replace("<0>", "<a href=\"followed\">").replace("</0>", "</a>")
                 // Teams' link: Notifications, at Replies to followed threads
                 // and posts (launchSection with that setting id).
@@ -1639,7 +1639,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage
-                icon: "speaker-settings-20"; title: qsTr("Sound")
+                icon: "speaker-2-20"; title: qsTr("Sound")
                 // Teams' last row keeps its 36 px label box.
                 bottomPad: 23.6
                 // Teams' rows (measured on winpc 2026-11-15): labels wrap at
@@ -4522,7 +4522,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "calls" && !root.subPage
-                icon: "voicemail-arrow-back-20"; title: qsTr("Out-of-office voicemail")
+                icon: "voicemail-20"; title: qsTr("Out-of-office voicemail")
                 SettingsParts.SubHeading { text: qsTr("When should your greeting play") }
                 SettingsParts.Gap { size: 15 }
                 SettingsParts.CheckRow { label: qsTr("All the time"); checked: calls.vm.vmUseOof === true; onToggled: v => calls.setVm("vmUseOof", v) }
@@ -5423,7 +5423,7 @@ Rectangle {
                 RecognitionCard {
                     readonly property bool enrolled: !!recognition.st.voice
                     readonly property bool joined: !!recognition.st.passiveVoice
-                    icon: "mic-20-filled"; title: qsTr("Voice Recognition")
+                    icon: "mic-20"; title: qsTr("Voice Recognition")
                     enabled: !recognition.inCall && !!recognition.st.loaded
                     textWidth: !enrolled && !joined ? 484.3 : enrolled && !joined ? 416.7 : 532.7
                     about: enrolled && !joined
@@ -5455,7 +5455,7 @@ Rectangle {
                 }
                 RecognitionCard {
                     readonly property bool enrolled: !!recognition.st.face
-                    icon: "video-person-20-filled"; title: qsTr("Face Recognition")
+                    icon: "video-person-20"; title: qsTr("Face Recognition")
                     enabled: !recognition.inCall && !!recognition.st.loaded
                     textWidth: enrolled ? 527.7 : 572.7
                     about: qsTr("Microsoft Teams, on behalf of your organization, collects and processes facial data to build and update your unique face profile, which may be considered biometric data. Your face profile is used to automatically recognize you during meetings, display your name, and add your name to the participant list as you walk into a Microsoft Teams Rooms with supported equipment.")
@@ -5675,7 +5675,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "files" && !root.personal
-                icon: "image-20"; title: qsTr("File previews")
+                icon: "glasses-20"; title: qsTr("File previews")
                 subtitle: qsTr("Show preview cards for files shared in chats, channels, and groups, including files you share.")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("userPersonalSettings", ["filesSettings", "enableThumbnailPreview"], true) !== false; accessibleName: qsTr("File previews"); onToggled: v => root.setProp("userPersonalSettings", "filesSettings.enableThumbnailPreview", v) } }
             }
