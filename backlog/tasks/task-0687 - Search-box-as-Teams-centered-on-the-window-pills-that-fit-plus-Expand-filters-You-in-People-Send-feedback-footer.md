@@ -3,9 +3,11 @@ id: TASK-0687
 title: >-
   Search box as Teams: centered on the window, pills that fit plus Expand
   filters, You in People, Send feedback footer
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-12T00:00:00Z'
+updated_date: '2026-12-12T03:15:00Z'
 labels:
   - parity
   - desktop
@@ -31,3 +33,10 @@ Note: the title bar itself is TASK-0632's; coordinate the box position with that
 - [ ] #3 People in the empty-focus popup include you as Teams; the footer is Teams' Send feedback with the thumbs
 - [ ] #4 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Teams 26304 at a real 984 window (testpc1 2026-12-12 03:10): the box is at 138 (468 wide) with Back 68 and Forward 100 at rest, focused, typing and on the results page, as OST already has; the audit's 256.5 was a measuring artefact (an emulated viewport).
+- Empty focus: the pills that fit and a 28 px "Expand filters" chevron at the band's end (36 in); expanded, the rest wrap under them and the chevron is "Collapse filters". Footer: Send feedback with the thumbs, no Tip row. People include "OST Test 1 (You)".
+<!-- SECTION:NOTES:END -->
