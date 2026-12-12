@@ -5711,14 +5711,8 @@ Window {
         }
     }
     function mismatchCardForTest() { return { visible: mismatchCard.visible, width: mismatchCard.width, height: mismatchCard.height, text: mismatchText.text } }
-    // Teams' No Microphone calling alert (ufd_NoAvailableMicrophone, read
-    // over CDP in 26334 on testpc2, which has no microphone, 2026-12-12):
-    // right after joining, a 320 wide card centred over the stage 8 below
-    // its top: #FAFAFA with a 1 px NeutralStroke3 border, radius 8, no
-    // shadow; "No Microphone" 12/20 #242424 at 13, 13; Close (a 20 px
-    // dismiss glyph, #616161) at 289, 13; the text 14/20 #616161 at 13, 41,
-    // 296 wide, 8 above the bottom (90 tall). It overlays the stage and
-    // moves nothing; once closed it stays closed for the call.
+    // Teams' No Microphone calling alert (NoMicAlert.qml): right after you
+    // join with no microphone; once closed it stays closed for the call.
     property bool noMicClosed: false
     // Teams shows one calling alert at a time: the No Microphone card gives
     // way to every other notice in the alert slot under the bar.
@@ -5727,43 +5721,12 @@ Window {
         || mismatchCard.visible || pptTakenAlert.visible || signAlert.visible || handAlert.visible
         || lowerHandAlert.visible || ledAlert.visible || breakoutCallAlert.visible || lobbyToast.visible
         || greenRoomAlert.visible || recordingConsent.noticeHeight > 0 || controlAlertCard.visible
-    Rectangle {
+    NoMicAlert {
         id: noMicCard
         visible: win.live && win.hasAudio && win.micDeviceCount === 0 && !win.noMicClosed && !win.otherCallingAlert
         z: 6
         x: stage.x + (stage.width - width) / 2; y: win.belowBar + 10.7
-        width: 320; height: noMicText.y + noMicText.implicitHeight + 9; radius: 8
-        // (Dark: #242424 with a #3D3D3D border; High contrast: black with a
-        // white border, all text white; read in 26334 the same way.)
-        color: theme.pick("#FAFAFA", "#242424", "#000000")
-        border.width: 1; border.color: theme.quoteBorder
-        Accessible.role: Accessible.AlertMessage
-        Accessible.name: noMicTitle.text
-        Accessible.description: noMicText.text
-        Text {
-            id: noMicTitle
-            x: 13; y: 13; width: 270; height: 20; verticalAlignment: Text.AlignVCenter
-            textFormat: Text.PlainText; elide: Text.ElideRight
-            text: qsTr("No Microphone")
-            font.family: theme.font; font.pixelSize: 12; color: theme.text
-        }
-        FluentIcon {
-            x: 289; y: 13; size: 20; name: "dismiss-20"; color: noMicClose.hovered ? theme.text : theme.textSecondary
-            HoverHandler { id: noMicClose; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: win.noMicClosed = true }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Close")
-            Accessible.onPressAction: win.noMicClosed = true
-        }
-        Text {
-            id: noMicText
-            x: 13; y: 41; width: 296
-            textFormat: Text.PlainText
-            text: qsTr("No microphone was found, plug one in or enjoy just listening in.")
-            wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.textSecondary
-        }
+        onClosed: win.noMicClosed = true
     }
     function noMicCardForTest() { const p = noMicCard.mapToItem(null, 0, 0); return { visible: noMicCard.visible, x: p.x, y: p.y, width: noMicCard.width, height: noMicCard.height } }
     CallAlert {
