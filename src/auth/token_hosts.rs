@@ -435,6 +435,11 @@ pub(crate) mod test_route {
         ROUTE.with(|r| *r.borrow_mut() = route);
     }
 
+    /// This thread's test server, if one is set.
+    pub(crate) fn addr() -> Option<SocketAddr> {
+        ROUTE.with(|r| r.borrow().as_ref().map(|(a, _)| *a))
+    }
+
     /// `builder` pointed at this thread's test server, if one is set.
     pub(crate) fn client(builder: reqwest::ClientBuilder) -> Option<reqwest::Client> {
         let (addr, ca) = ROUTE.with(|r| r.borrow().clone())?;
