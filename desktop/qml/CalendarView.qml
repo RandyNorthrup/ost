@@ -337,8 +337,8 @@ Item {
         views.push({ label: qsTr("Save current view"), indent: true, enabled: savedViews.length < 10, act: ["saveView"] })
         return [{ label: qsTr("Day"), icon: "calendar-day-20", checked: view === "day", split: true, splitLabel: qsTr("Expand to see more Day options"), act: ["view", "day"], submenu: days },
             { label: qsTr("Work week"), icon: "calendar-work-week-20", checked: view === "workweek", act: ["view", "workweek"] },
-            { label: qsTr("Week"), icon: "calendar-week-numbers-20", checked: view === "week", act: ["view", "week"] },
-            { label: qsTr("Month"), icon: "calendar-month-20", checked: view === "month", act: ["view", "month"] },
+            { label: qsTr("Week"), icon: "calendar-3-day-20", checked: view === "week", act: ["view", "week"] },
+            { label: qsTr("Month"), icon: "calendar-ltr-20", checked: view === "month", act: ["view", "month"] },
             { separator: true },
             { label: qsTr("Split view"), icon: "square-multiple-20", checked: splitView && canSplit, enabled: canSplit, act: ["split"] },
             { separator: true },
@@ -2300,7 +2300,9 @@ Item {
                 id: viewButton
                 v9: true
                 visible: root.toolbarShows("view")
-                icon: ({ day: "calendar-day-20", workweek: "calendar-work-week-20", week: "calendar-week-numbers-20", month: "calendar-month-20" })[root.view]
+                // (Teams 26334's glyphs: Week is Fluent's Calendar 3 Day, Month
+                // its Calendar LTR.)
+                icon: ({ day: "calendar-day-20", workweek: "calendar-work-week-20", week: "calendar-3-day-20", month: "calendar-ltr-20" })[root.view]
                 label: ({ day: qsTr("Day"), workweek: qsTr("Work week"), week: qsTr("Week"), month: qsTr("Month") })[root.view]
                 chevron: true
                 onClicked: viewMenu.open()
