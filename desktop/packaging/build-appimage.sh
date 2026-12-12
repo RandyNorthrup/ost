@@ -157,9 +157,13 @@ if [ ! -f "$LIB/libLayerShellQtInterface.so.6" ]; then
   L=$T/layer-shell-qt-src
   rm -rf "$L" && mkdir -p "$L"
   tar -xJf "$T/${LAYER_SHELL_QT_URL##*/}" -C "$L" --strip-components=1
+  # No RUNPATH from CMake: it would name this build's Qt folder, and
+  # linuxdeploy's patchelf overwrites it in place with X's of the same
+  # length, so two builds in different folders differ (reproducible.yml).
+  # linuxdeploy sets $ORIGIN.
   cmake -S "$L" -B "$L/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
     -DCMAKE_PREFIX_PATH="$QT" -DECM_DIR="$T/ecm/share/ECM/cmake" -DCMAKE_INSTALL_PREFIX="$QT" -DKDE_INSTALL_USE_QT_SYS_PATHS=ON \
-    -DKDE_INSTALL_LIBDIR=lib -DCMAKE_C_FLAGS="-ffile-prefix-map=$L=layer-shell-qt" \
+    -DKDE_INSTALL_LIBDIR=lib -DCMAKE_SKIP_RPATH=ON -DCMAKE_C_FLAGS="-ffile-prefix-map=$L=layer-shell-qt" \
     -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$L=layer-shell-qt" >/dev/null
   cmake --build "$L/build" -j "$(nproc)" >/dev/null
   cmake --install "$L/build" >/dev/null
