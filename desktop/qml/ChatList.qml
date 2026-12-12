@@ -128,14 +128,6 @@ Rectangle {
     /// Fluent's colorStrokeFocus2 (Teams desktop's tree item outline:
     /// 2 px solid #000000, radius 4; white in the dark themes).
     readonly property color ringColor: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
-    /// Teams 26334's tree row fills (fui-TreeItemLayout, testpc2 2026-12-12):
-    /// hover and pressed lighten the pane in Light (white at 0.7 and 0.5:
-    /// #FCFCFC and #FAFAFA on #F5F5F5) and tint it in Dark (#242424 at 0.8
-    /// and 0.5); High contrast fills them in Highlight; the open row stays
-    /// theme.selected.
-    readonly property color rowHoverFill: theme.pick("#B3FFFFFF", "#CC242424", theme.hcHighlight)
-    readonly property color rowPressedFill: theme.pick("#80FFFFFF", "#80242424", theme.hcHighlight)
-    function rowFill(selected, hovered, pressed) { return selected ? theme.selected : pressed ? root.rowPressedFill : hovered ? root.rowHoverFill : "transparent" }
     // A team's open state: the server's (CSA isCollapsed), or what you set.
     property var teamOpenSet: ({})
     function teamOpen(t) { const o = root.teamOpenSet[t.id]; return o === undefined ? t.expanded !== false : o }
@@ -2143,7 +2135,7 @@ Rectangle {
             Rectangle {
                 id: smFill
                 x: 16; width: parent.width - 32; height: 28; radius: theme.radius
-                color: root.rowFill(false, smHover.hovered, smTap.pressed)
+                color: theme.listRowFill(false, smHover.hovered, smTap.pressed)
                 // Fluent's keyboard focus ring (Up / Down reach it).
                 border.color: root.ringColor; border.width: root.ringOn(sm.navKey) ? 2 : 0
             }
@@ -2193,7 +2185,7 @@ Rectangle {
             Rectangle {
                 id: crFill
                 x: 16; width: parent.width - 32; height: 32; radius: theme.radius
-                color: root.rowFill(cr.selected, crHover.hovered, crTap.pressed && !crMoreHover.hovered)
+                color: theme.listRowFill(cr.selected, crHover.hovered, crTap.pressed && !crMoreHover.hovered)
                 border.color: root.ringColor; border.width: root.ringOn(cr.community.id) ? 2 : 0
             }
             Avatar {
@@ -2711,7 +2703,7 @@ Rectangle {
         Rectangle {
             id: hcFill2
             x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
-            color: root.rowFill(row.selected, hover.hovered, rowTap.pressed && !moreHover.hovered)
+            color: theme.listRowFill(row.selected, hover.hovered, rowTap.pressed && !moreHover.hovered)
             // Fluent's keyboard focus ring.
             border.color: root.ringColor; border.width: root.ringOn(row.chat.id) ? 2 : 0
         }
@@ -3206,7 +3198,7 @@ Rectangle {
         Rectangle {
             id: chFill
             x: 16; width: parent.width - 32; height: chRow.height; radius: theme.radius
-            color: root.rowFill(chRow.selected, chHover.hovered, chTap.pressed && !chMoreHover.hovered)
+            color: theme.listRowFill(chRow.selected, chHover.hovered, chTap.pressed && !chMoreHover.hovered)
             border.color: root.ringColor; border.width: root.ringOn(chRow.navId) ? 2 : 0
         }
         Avatar {
@@ -3396,7 +3388,7 @@ Rectangle {
             Rectangle {
                 id: teamFill
                 x: 16; width: parent.width - 32; height: 32; radius: theme.radius
-                color: root.rowFill(false, teamHover.hovered, teamTap.pressed && !teamMoreHover.hovered)
+                color: theme.listRowFill(false, teamHover.hovered, teamTap.pressed && !teamMoreHover.hovered)
                 border.color: root.ringColor; border.width: root.ringOn("team:" + teamRows.team.id) ? 2 : 0
             }
             FluentIcon {
@@ -3474,7 +3466,7 @@ Rectangle {
             Rectangle {
                 id: seeAllChFill
                 x: 16; width: parent.width - 32; height: 24; radius: theme.radius
-                color: root.rowFill(false, seeAllChHover.hovered, seeAllChTap.pressed)
+                color: theme.listRowFill(false, seeAllChHover.hovered, seeAllChTap.pressed)
                 border.color: root.ringColor; border.width: root.ringOn(seeAllCh.navId) ? 2 : 0
             }
             Text {
@@ -3523,7 +3515,7 @@ Rectangle {
         Rectangle {
             id: lrFill
             x: 16; width: parent.width - 32; height: 32; radius: theme.radius
-            color: root.rowFill(lr.selected, lrHover.hovered, lrTap.pressed && !lrMoreHover.hovered)
+            color: theme.listRowFill(lr.selected, lrHover.hovered, lrTap.pressed && !lrMoreHover.hovered)
             border.color: root.ringColor; border.width: lr.navId && root.ringOn(lr.navId) ? 2 : 0
         }
         FluentIcon { x: 32; y: 6; name: lr.icon; size: 20; color: theme.onFill(lrFill, lr.selected || lr.unread ? theme.text : theme.textSecondary) }
