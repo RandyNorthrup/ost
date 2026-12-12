@@ -10433,3 +10433,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "messages_event_text_tests.rs"]
 mod event_text_tests;
+
+#[cfg(test)]
+#[path = "messages_edit_form_tests.rs"]
+mod edit_form_tests;
