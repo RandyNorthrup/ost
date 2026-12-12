@@ -1605,9 +1605,13 @@ Item {
     function calendarOn(c) { return c.is_default ? showCalendar : otherSelected.indexOf(c.id) >= 0 }
     function toggleOne(c) { if (c.is_default) showCalendar = !showCalendar; else toggleCalendar(c.id) }
     /// A group's checkbox: 2 all ticked, 1 some, 0 none.
+    /// A group's checkbox over the calendars it lists (Teams 26334: My
+    /// calendars ticked while Show all keeps its unticked ones out of
+    /// sight, TASK-0752).
     function paneGroupState(g) {
-        const n = g.calendars.filter(c => calendarOn(c)).length
-        return n === 0 ? 0 : n === g.calendars.length ? 2 : 1
+        const listed = g.calendars.filter(c => showAllCalendars || c.is_default || calendarOn(c))
+        const n = listed.filter(c => calendarOn(c)).length
+        return n === 0 ? 0 : n === listed.length ? 2 : 1
     }
     /// Teams' group checkbox: all ticked unticks them, otherwise ticks all.
     function togglePaneGroup(g) {
@@ -1934,6 +1938,16 @@ Item {
                     Accessible.name: theme.longDateNoYear(day)
                 }
             }
+        }
+        // The selected day or week framed 1 px in the calendar colour over
+        // its fill (Teams 26334, TASK-0752).
+        Rectangle {
+            readonly property int at: root.monthView ? -1 : LocalDate.dayIndex(mg.first, root.view === "day" ? root.start : root.weekOf(root.start))
+            readonly property int n: root.view === "day" ? Math.max(1, root.dayList.length) : 7
+            visible: at >= 0 && at < mg.weeks * 7
+            x: mg.gx + (root.weekNumbers ? 28 : 0) + (at % 7) * 28; y: 20 + Math.floor(at / 7) * 28
+            width: Math.min(n, 7 - at % 7) * 28; height: 28
+            color: "transparent"; border.width: 1; border.color: root.calPrimary
         }
     }
     // A pane button: an icon on the hover fill (neutralLight, radius 2).
