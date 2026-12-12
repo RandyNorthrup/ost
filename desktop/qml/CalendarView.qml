@@ -474,6 +474,9 @@ Item {
     readonly property real hourHeight: ({ 60: 40, 30: 80, 15: 120, 10: 180, 6: 300, 5: 360 })[timeScale] || 80
     readonly property real slotHeight: hourHeight * timeScale / 60
     readonly property int gutter: 48
+    /// Right of the days, Teams 26334 keeps its grid's scrollbar: a line,
+    /// then 18 px clear, header to foot (TASK-0751).
+    readonly property int scrollGutter: 18
     /// The days shown, in order (local midnights): Day's N days, Week's
     /// seven from your first day of the week, Work week's work days of that
     /// week (not always in a row: Mon, Wed, Fri, Sun), Month's weeks.
@@ -1292,7 +1295,7 @@ Item {
     /// share and the other days split the rest, a past day getting two
     /// thirds of a later one. Side-by-side events never widen a day.
     readonly property var colWidths: {
-        const W = Math.max(0, gridArea.width - gutter), n = days
+        const W = Math.max(0, gridArea.width - gutter - 1 - scrollGutter), n = days
         if (monthView) return []
         // Split view: each calendar's block of days, a day at least 100 px,
         // scrolling sideways when they don't fit.
@@ -1332,9 +1335,10 @@ Item {
     readonly property color calOff: theme.pick("#FAFAFA", "#242424", "#000000")
     readonly property color calLine: theme.pick("#D1D1D1", "#5C5C5C", "#5C5C5C")
     readonly property color calDash: theme.pick("#EBEBEB", "#141414", "#141414")
-    // A dashed line's tile: 3 px of the colour, then 3 px gap.
-    function dashTile(c) {
-        return "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="6" height="1"><rect width="3" height="1" fill="' + c.toString() + '"/></svg>')
+    // A dashed line's tile: 3 px of the colour, then a 3 px gap (or `gap`).
+    function dashTile(c, gap) {
+        const g = gap === undefined ? 3 : gap
+        return "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + (3 + g) + '" height="1"><rect width="3" height="1" fill="' + c.toString() + '"/></svg>')
     }
     readonly property color calPane: theme.pick("#FFFFFF", "#0F0F0F", "#000000")
     readonly property color calRange: theme.pick("#DCE0FA", "#383966", "#383966")
@@ -2518,7 +2522,9 @@ Item {
                     Accessible.name: qsTr("%1, all day event").arg(ev.subject || qsTr("Event"))
                 }
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.stripRows ? 2 : 1; color: root.calLine }
+            Rectangle { anchors.bottom: parent.bottom; width: root.gridWidth; height: root.stripRows ? 2 : 1; color: root.calLine }
+            // (The last day's right edge; the scrollbar's room after it.)
+            Rectangle { x: root.gridWidth; y: root.splitHead; width: 1; height: parent.height - y; color: root.calLine }
         }
 
         // The grid's keyboard: the arrows move the selected time (Shift
@@ -2584,6 +2590,8 @@ Item {
                     Rectangle { width: 1; height: parent.height; color: root.calLine }
                 }
             }
+            // (The last day's right edge; the scrollbar's room after it.)
+            Rectangle { x: root.gridWidth; width: 1; height: grid.contentHeight; color: root.calLine }
             Repeater {
                 model: 24
                 Item {
@@ -2596,7 +2604,7 @@ Item {
                         text: index < 12 ? qsTr("%1 AM").arg(index % 12 === 0 ? 12 : index % 12) : qsTr("%1 PM").arg(index % 12 === 0 ? 12 : index % 12)
                         font.family: theme.font; font.pixelSize: 11; color: theme.textSecondary
                     }
-                    Rectangle { x: root.gutter; width: parent.width - root.gutter; height: 1; color: root.calLine }
+                    Rectangle { x: root.gutter; width: root.gridWidth - root.gutter; height: 1; color: root.calLine }
                     // The time scale's slots: a dashed line at each, the hour solid
                     // (one tiled picture per line: a Rectangle per dash was 5k-60k
                     // items, rebuilt on every resize; TASK-0484).
@@ -2605,10 +2613,11 @@ Item {
                         Image {
                             required property int index
                             x: root.gutter; y: (index + 1) * root.slotHeight
-                            width: Math.ceil((grid.contentWidth - root.gutter) / 6) * 6 - 3; height: 1
+                            width: root.gridWidth - root.gutter; height: 1
                             fillMode: Image.TileHorizontally; horizontalAlignment: Image.AlignLeft
                             smooth: false
-                            source: root.dashTile(root.calDash)
+                            // (3 on, 2 off: Teams 26334's slot lines.)
+                            source: root.dashTile(root.calDash, 2)
                         }
                     }
                 }
@@ -2618,7 +2627,7 @@ Item {
             // (Outlook's surface, Teams on the web 2026-12-09: there's no
             // quick-create card).
             MouseArea {
-                x: root.gutter; width: grid.contentWidth - root.gutter; height: grid.contentHeight
+                x: root.gutter; width: root.gridWidth - root.gutter; height: grid.contentHeight
                 property int anchorSlot: 0
                 function colAt(mx) { let col = 0; while (col < root.nCols - 1 && root.gutter + mx >= root.colX(col + 1)) col++; return col }
                 onPressed: m => {
@@ -2659,7 +2668,8 @@ Item {
                     readonly property bool shortOne: height < 40
                     x: root.colX(modelData.col) + 2.6 + modelData.lane * (laneW + 4)
                     width: laneW
-                    y: modelData.s / 60 * root.hourHeight + 2
+                    // (2 clear under the hour's line, 2 over the next: Teams 26334.)
+                    y: modelData.s / 60 * root.hourHeight + 3
                     height: Math.max(17, (modelData.e - modelData.s) / 60 * root.hourHeight - 5)
                     radius: 4
                     color: root.fillOf(ev)
