@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-11T15:57:00Z'
+updated_date: '2026-12-12T00:15:00Z'
 labels:
   - parity
   - desktop
@@ -88,4 +88,9 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - #10, 2026-12-11: Manage channel tags is built. Teams desktop 26304 (OST Test 2 in a private channel) lists it after Manage channel, and Teams' canManageChannelTags puts it on private and shared channels with tags on in them (both flags live). It opens Manage channel on Tags, which reads and edits the channel's own tags (the tag calls use the channel's thread there).
   - Live on testpc1 as OST Test 3 (--chat-channel-check=make, tags, cleanup): the item after Manage channel on a fresh private channel, Manage channel opening on Tags, and the channel's tags loaded. The channel was deleted through OST afterwards.
   - With Remove from section, Manage team tags (standard channels), Go to team, Share channel ▸ and Leave channel already in, every item of #10 is built. Share channel was checked in OST's owner menu only: no test account had a shared channel to compare on Teams desktop.
+- AC #9, the section icon (2026-12-11; Teams desktop 26304 on testpc2 as OST Test 2):
+  - Create a new section and Rename section have the icon button (Add icon, 32 x 32) before the name. It opens Teams' emoji picker (318 x 427, centred under the button). With an icon set it opens the Section icon menu (Change / Remove, 128 x 96). The dialogs are 600 wide, the name field has Clear, focus starts on the icon button (Cancel in Remove), and there are no subtitle lines.
+  - Teams' writes, captured: create `{folderName, emojiMetadataId: "heart", actions:[AddFolder]}`, then updates `{folderName, emojiMetadataId: ""}` and `{…, "likeWithFaceMSER"}`. The value is the emoticon's service key, as reactions use (client like = likeWithFaceMSER). OST sends the same bodies (unit-tested).
+  - Live: --chat-icon-check=make as OST Test 2 (0 failures). OST made a section with Heart, took the icon off, then set Like. Teams desktop showed OST's section with its icon (heart, then like), and its Rename dialog read "Section icon like". cleanup removed it (0 failures), and Teams' list was back as before. Rerun as OST Test 3 after the focus and spacing fixes: 0 failures.
+  - Still open in #9: the 50-section / 50-item limit messages show when the service refuses (MaxFolderThreshold / MaxItemsPerFolderThreshold), but haven't been triggered live.
 <!-- SECTION:NOTES:END -->

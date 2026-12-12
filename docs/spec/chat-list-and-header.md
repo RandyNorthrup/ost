@@ -637,7 +637,10 @@ As Teams desktop 26304 draws them (measured 2026-12-11): a 600 px dialog
   name already exists."**
 - Rename: **"Rename section"** and the same row, **Save** (enabled once
   the name or the icon changed).
-- Remove: **"Remove {0}?"**, **Remove** / **Cancel**. (The bundle's
+- The focus starts on the icon button in Create and Rename (Fluent's
+  first control), on Cancel in Remove.
+- Remove: **"Remove {0}?"**, **Remove** / **Cancel**, 16 from the title
+  to the buttons (600 × 126). (The bundle's
   "The section will be renamed / removed in both Chat and Channels." and
   "The items in this section will still be available in your list." are
   not shown by 26304.)
