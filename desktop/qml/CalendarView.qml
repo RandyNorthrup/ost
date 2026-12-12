@@ -494,6 +494,9 @@ Item {
 
     // ── harness ─────────────────────────────────────────────────────────
     function eventBySubject(subject) { return root.events.find(e => e.subject === subject) }
+    /// The card's button row and Join as shown now (harness
+    /// --cal-card-test, TASK-0742).
+    function cardButtonsForTest() { return { open: details.opened, row: peekButtons.visible, join: joinPart.visible } }
     function cardForTest(subject) {
         const e = eventBySubject(subject)
         if (!e) return false
