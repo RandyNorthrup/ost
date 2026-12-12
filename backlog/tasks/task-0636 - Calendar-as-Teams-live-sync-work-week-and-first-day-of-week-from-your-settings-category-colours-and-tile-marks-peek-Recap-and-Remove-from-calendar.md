@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-12T00:28:00Z'
+updated_date: '2026-12-12T01:12:00Z'
 labels:
   - parity
   - desktop
@@ -70,6 +70,10 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - light: Red bar #C71E2E / fill #EFB4B9. Orange #AD4E19 / #E7C1AD. Yellow #EBA912 / #F9E4B6. Green #22A71E / #AFE5AE. Blue #12C0F3 / #B7ECFB. Purple #7B6AE9 / #D6D1F8. All within 2 of Teams.
   - dark: Red #BD1020 / #6E0C15. Orange #9F3F09 / #5E2709. Yellow #E09C00 / #825C04. Green #129A0E / #0E5B0B. Blue #00B3E7 / #046A87. Purple #6C5BDE / #413881. All within 1 of Teams.
   - contrast: OST tints the category fills (Red #BE111E / #6A0811 …), following Teams desktop's own High contrast theme. Teams on the web under the system's forced colours draws every category black with a white outline and a cyan bar. Categories in Teams desktop's own High contrast theme are unmeasured, which needs a theme change on a Teams desktop account; asked the coordinator.
+
+- 2026-12-12 01:05 UTC, Teams desktop's own High contrast theme (testpc2, OST Test 2, under acct-ost-test2 and teams-testpc2; WebView2 CDP). The theme was switched from "Follow operating system theme" to High contrast and back, and read back. The test events were deleted (none left).
+  - Category tiles keep their category tints: fills (computed, alpha 0.9 over black) Red rgba(118,9,19) → #6A0811, Orange #5A2305, Yellow #7E5800, Green #0A5707, Blue #006683, Purple #3D347D. Bars Red #BC0F1E, Orange #A03E08, Yellow #DF9C00, Green #129A0E, Blue #00B4E7, Purple #6C5CDD. Private (no category) uses the calendar's #FFF200 shades: bar #F4E700, fill #8A8300, black text and lock.
+  - OST's contrast fills match exactly, and its bars are within 1–2 per channel. No change needed. OST's private tile in contrast is still to be checked on screen.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

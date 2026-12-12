@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-11T22:49:00Z'
+updated_date: '2026-12-12T01:12:00Z'
 labels:
   - parity
   - desktop
@@ -98,6 +98,9 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
 - Still open: the after-hours line's Office and Remote (their request, at 17:00 PT).
 
 - 2026-12-11 22:26–22:49 UTC, three-person fold: test1, test3 and OST Test Room were set to Office with the me control (four locks held). As OST Test 2, Teams' today card listed only OST Tests 3 and 1, also after a reload. The room account isn't among test2's suggested collaborators, so no fold with more than two people can be produced with the test accounts. OST shows up to three in the folded row; Teams' cap or "+N" beyond two is unmeasured. All three were cleared and read back as "Set work location".
+
+- 2026-12-12 01:02 UTC (17:02 PT), the after-hours line (Teams on the web, OST Test 2, under acct-ost-test2 and teams-testpc2): picking Office there sends no work plan request. It sets your current work location: test2's presence became `workLocation {location: Office, locationSource: ForcedLocation, isForced: true}` until the local day's end, the same as the me control's "Set work location". The card then shows "In office" on the top line, "Office ▾ / After working hours", and a "Checked-in here" pill under it. test2's work location was cleared with the me control afterwards and read back as "Set work location".
+- OST: the after-hours line's Office and Remote now call the me control's `setWorkLocationToday`. The line shows your current location, and the top line and the pill follow it. To be checked live in OST after hours.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
