@@ -1424,3 +1424,7 @@ mod gzip_picture_tests {
         assert!(crate::net::gunzip_capped(b"not gzip", 1024).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "emoticons_fun_media_tests.rs"]
+mod fun_media_tests;
