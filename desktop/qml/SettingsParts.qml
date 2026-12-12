@@ -372,10 +372,20 @@ Item {
         FluentIcon { x: 132.7; y: ir.imageHeight + 18.7; name: ir.checked ? "radio-button-20-filled" : "circle-20"; size: 20; color: ir.checked ? theme.brand : theme.textSecondary }
         HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ir.picked() }
-        // Keyboard: Tab reaches it, Space picks; Fluent's 2 px focus outline
-        // on the tile.
-        activeFocusOnTab: true
+        // Keyboard as Teams' radio group: Tab reaches the chosen tile, the
+        // arrows move to the next or previous one and choose it, Space
+        // chooses; Fluent's 2 px focus outline on the tile.
+        activeFocusOnTab: checked
         Keys.onSpacePressed: picked()
+        Keys.onLeftPressed: step(-1)
+        Keys.onUpPressed: step(-1)
+        Keys.onRightPressed: step(1)
+        Keys.onDownPressed: step(1)
+        function step(d) {
+            const tiles = parent ? Array.prototype.filter.call(parent.children, c => c.visible && c.step !== undefined && c.picked !== undefined) : []
+            const next = tiles[(tiles.indexOf(ir) + d + tiles.length) % tiles.length]
+            if (next && next !== ir) { next.forceActiveFocus(); next.picked() }
+        }
         Rectangle {
             visible: ir.activeFocus
             anchors.fill: parent; anchors.margins: -2

@@ -805,69 +805,56 @@ Rectangle {
                     onToggled: on => { settingsBackend.setSetting("keepRunning", on ? "true" : "false"); checked = on }
                 }
             }
-            // Teams' "Opening content in Teams windows" (measured on winpc
-            // 2026-11-20, Teams 26304): the two pictures (148 x 88, 24.6
-            // under the header, labels 4 under them), then a table (24.7
-            // under the labels): "Content" (14/700) with Main window and New
-            // window columns 108 wide from 346.5 in, a 29 tall header and
-            // 32 tall rows, each row a radio pair centred in its columns.
-            // Rows: notifications and links (Teams' client preference
-            // windowing.shouldOpenContentInNewWindow, kept on this device)
-            // and new chats (the synced alwaysPopOutNewChat).
+            // Teams 26304's "Opening content in Teams windows" and "Starting
+            // chats" (testpc1 2026-12-12, TASK-0675): two cards, each with
+            // Main window and New window as image radio tiles (169 x 133, 14
+            // apart, 29 under the subtitle). Opening content is Teams' client
+            // preference windowing.shouldOpenContentInNewWindow (kept on
+            // this device); starting chats the synced alwaysPopOutNewChat.
             SettingsParts.Card {
                 id: windowModeCard
                 visible: root.page === "general" && !root.subPage
-                icon: "chat-multiple-20"; title: qsTr("Opening content in OST windows")
-                bodyGap: 24.6
-                subtitle: qsTr("Choose to open the following content in either the main window or a new window. This will only apply to this account.")
+                icon: "chat-20"; title: qsTr("Opening content in OST windows")
+                bodyGap: 28
+                subtitle: qsTr("Open incoming notifications and links in the main window or a new window. This will only apply to this account.")
                 property string contentMode: root.local("openContentIn", "main")
                 readonly property bool chatPopout: root.prop("userPersonalSettings", ["messagingSettings", "alwaysPopOutNewChat"], false) === true
                 readonly property string variant: theme.classic ? "classic" : theme.pick("default", "dark", "contrast")
+                function setContent(p) { settingsBackend.setSetting("openContentIn", p ? "popout" : "main"); contentMode = p ? "popout" : "main" }
                 Row {
-                    x: 8.3; spacing: 28
-                    Repeater {
-                        model: [{ key: "mainwindow", label: qsTr("Main window") }, { key: "popout", label: qsTr("New window") }]
-                        Column {
-                            required property var modelData
-                            spacing: 4
-                            Image { asynchronous: true; width: 148; height: 88; source: "../assets/settings/new-chat-" + modelData.key + "-" + windowModeCard.variant + ".svg"; sourceSize: Qt.size(296, 176); fillMode: Image.PreserveAspectFit }
-                            Text { width: 146.7; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        }
+                    spacing: 14
+                    SettingsParts.ImageRadio {
+                        imageHeight: 79.7; label: qsTr("Main window")
+                        image: "../assets/settings/new-chat-mainwindow-" + windowModeCard.variant + ".svg"
+                        checked: windowModeCard.contentMode !== "popout"
+                        onPicked: windowModeCard.setContent(false)
+                    }
+                    SettingsParts.ImageRadio {
+                        imageHeight: 79.7; label: qsTr("New window")
+                        image: "../assets/settings/new-chat-popout-" + windowModeCard.variant + ".svg"
+                        checked: windowModeCard.contentMode === "popout"
+                        onPicked: windowModeCard.setContent(true)
                     }
                 }
-                SettingsParts.Gap { size: 24.7 }
-                Item {
-                    width: parent.width; height: 29
-                    Text { width: 346.5; height: 29; verticalAlignment: Text.AlignVCenter; text: qsTr("Content"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 346.5; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("Main window"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 454.5; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("New window"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                }
-                Repeater {
-                    model: [{ key: "content", label: qsTr("Notifications and links to chats, channels, and messages") },
-                            { key: "chats", label: qsTr("New chats") }]
-                    Item {
-                        id: wmRow
-                        required property var modelData
-                        width: parent.width; height: 32
-                        readonly property bool popout: modelData.key === "content" ? windowModeCard.contentMode === "popout" : windowModeCard.chatPopout
-                        function choose(p) {
-                            if (modelData.key === "content") { settingsBackend.setSetting("openContentIn", p ? "popout" : "main"); windowModeCard.contentMode = p ? "popout" : "main" }
-                            else root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", p)
-                        }
-                        Text { width: 346.5; height: 32; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                        Repeater {
-                            model: [false, true]
-                            Item {
-                                required property bool modelData
-                                x: 346.5 + (modelData ? 108 : 0) + 38; width: 32; height: 32
-                                SettingsParts.Dot { anchors.centerIn: parent; checked: wmRow.popout === parent.modelData; hovered: wmHover.hovered }
-                                HoverHandler { id: wmHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: wmRow.choose(parent.modelData) }
-                                Accessible.role: Accessible.RadioButton
-                                Accessible.name: wmRow.modelData.label + ", " + (modelData ? qsTr("New window") : qsTr("Main window"))
-                                Accessible.checked: wmRow.popout === modelData
-                            }
-                        }
+            }
+            SettingsParts.Card {
+                visible: root.page === "general" && !root.subPage
+                icon: "chat-20"; title: qsTr("Starting chats")
+                bodyGap: 28
+                subtitle: qsTr("Create new chats in the main window or a new window. This will only apply to this account.")
+                Row {
+                    spacing: 14
+                    SettingsParts.ImageRadio {
+                        imageHeight: 79.7; label: qsTr("Main window")
+                        image: "../assets/settings/new-chat-mainwindow-" + windowModeCard.variant + ".svg"
+                        checked: !windowModeCard.chatPopout
+                        onPicked: root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", false)
+                    }
+                    SettingsParts.ImageRadio {
+                        imageHeight: 79.7; label: qsTr("New window")
+                        image: "../assets/settings/new-chat-popout-" + windowModeCard.variant + ".svg"
+                        checked: windowModeCard.chatPopout
+                        onPicked: root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", true)
                     }
                 }
             }

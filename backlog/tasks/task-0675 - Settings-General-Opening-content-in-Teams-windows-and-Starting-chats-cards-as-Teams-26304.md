@@ -3,9 +3,11 @@ id: TASK-0675
 title: >-
   Settings > General: Opening content in Teams windows and Starting chats cards
   as Teams 26304
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-11T23:56:00Z'
+updated_date: '2026-12-12T02:56:00Z'
 labels:
   - parity
   - desktop
@@ -29,3 +31,11 @@ OST: one card 'Opening content in OST windows' with two pictures and a Content /
 - [ ] #2 Keyboard and screen-reader names match Teams
 - [ ] #3 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams 26304 General (testpc1 capture): two cards, Opening content and Starting chats, each with Main window / New window image radio tiles 169 x 133, 14 apart.
+2. Replace the one card and its radio table with the two tile cards (ImageRadio), same settings behind them; card icon chat (matched to Teams' path).
+3. qmllint; live check in Light, Dark and High contrast.
+<!-- SECTION:PLAN:END -->
