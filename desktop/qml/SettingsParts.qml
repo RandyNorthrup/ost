@@ -88,7 +88,11 @@ Item {
         Text {
             id: titleText
             x: card.titleX; y: card.pad + (card.headerHeight - card.textHeight) / 2
-            width: !isNaN(card.textWidth) ? card.textWidth : card.width - card.titleX - (trailingLoader.item ? trailingLoader.width + card.trailingRight + card.trailingGapX : 29)
+            // (A set wrap width, measured on a 790 card, moves with the
+            // card's width and never reaches past the control or the card's
+            // edge: Teams' cards fill the page, TASK-0669.)
+            readonly property real room: card.width - card.titleX - (trailingLoader.item ? trailingLoader.width + card.trailingRight + card.trailingGapX : 29)
+            width: !isNaN(card.textWidth) ? Math.min(card.textWidth + card.width - 790, room) : room
             textFormat: Text.PlainText
             text: card.title
             wrapMode: Text.Wrap
