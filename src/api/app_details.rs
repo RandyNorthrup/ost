@@ -1508,9 +1508,12 @@ pub fn details_from(
             .map(super::tabs::https_only)
             .filter(|u| !u.is_empty())
             .collect(),
-        agent: ["/metaCapabilities/copilotPlugins", "/metaCapabilities/copilotExtensions"]
-            .iter()
-            .any(|p| def.pointer(p).is_some_and(|v| !v.is_null())),
+        agent: [
+            "/metaCapabilities/copilotPlugins",
+            "/metaCapabilities/copilotExtensions",
+        ]
+        .iter()
+        .any(|p| def.pointer(p).is_some_and(|v| !v.is_null())),
         id,
     }
 }
@@ -2179,10 +2182,18 @@ mod tests {
             a["metaCapabilities"] = meta;
             details_from(&a, &serde_json::Value::Null, 0, 0, "en-us", None).agent
         };
-        assert!(agent(serde_json::json!({ "bots": { "scopes": ["Team"] }, "copilotExtensions": { "scopes": [] }, "copilotPlugins": { "scopes": [] } })));
-        assert!(agent(serde_json::json!({ "copilotPlugins": { "scopes": [] } })));
-        assert!(!agent(serde_json::json!({ "bots": { "scopes": ["Team", "Personal"] } })));
-        assert!(!agent(serde_json::json!({ "declarativeCopilots": { "scopes": [] }, "copilotExtensions": null })));
+        assert!(agent(
+            serde_json::json!({ "bots": { "scopes": ["Team"] }, "copilotExtensions": { "scopes": [] }, "copilotPlugins": { "scopes": [] } })
+        ));
+        assert!(agent(
+            serde_json::json!({ "copilotPlugins": { "scopes": [] } })
+        ));
+        assert!(!agent(
+            serde_json::json!({ "bots": { "scopes": ["Team", "Personal"] } })
+        ));
+        assert!(!agent(
+            serde_json::json!({ "declarativeCopilots": { "scopes": [] }, "copilotExtensions": null })
+        ));
         assert_eq!(
             (d.accent_color.as_str(), d.config_url.as_str()),
             (
