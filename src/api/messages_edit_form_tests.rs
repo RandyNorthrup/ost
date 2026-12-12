@@ -111,3 +111,14 @@ fn a_legacy_transcript_shows_only_in_a_one_to_one_chat() {
     );
     assert!(message_view(&transcript("19:group@thread.v2"), "8:orgid:me", "Me").is_none());
 }
+
+#[test]
+fn a_lone_angle_bracket_is_text_and_nothing_repeats() {
+    // A `<` that opens no tag stays text; one cut off at the end drops.
+    // Either way what came before it shows once.
+    assert_eq!(quote_preview("a < b"), "a < b");
+    assert_eq!(quote_preview("text <b unterminated"), "text");
+    // The compose box's HTML going out keeps it once too.
+    let (html, _) = teams_html_with_media("<p>a</p>b <c", &[]);
+    assert_eq!(html.matches("b ").count(), 1, "{html}");
+}
