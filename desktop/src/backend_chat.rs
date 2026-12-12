@@ -1290,7 +1290,8 @@ pub struct ChatRust {
     /// An older page was read (a reload keeps what it brought).
     pub(super) activity_paged: bool,
     /// Activity items already seen (no banner for them again), once the
-    /// first read set them.
+    /// first read set them: api::activity::banner_key, so a second reply
+    /// or reaction folded into an item banners as Teams' does.
     activity_bannered: HashSet<String>,
     activity_read_once: bool,
     reminders_set_at: HashMap<String, i64>,
@@ -2525,13 +2526,18 @@ impl qobject::ChatBackend {
         let first = !self.rust().activity_read_once;
         let fresh: Vec<&api::activity::ActivityItem> = items
             .iter()
-            .filter(|i| !self.rust().activity_bannered.contains(&i.id))
+            .filter(|i| {
+                !self
+                    .rust()
+                    .activity_bannered
+                    .contains(&api::activity::banner_key(i))
+            })
             .collect();
         {
             let mut r = self.as_mut().rust_mut();
             r.activity_read_once = true;
             r.activity_bannered
-                .extend(items.iter().map(|i| i.id.clone()));
+                .extend(items.iter().map(api::activity::banner_key));
         }
         if first || fresh.is_empty() {
             return;
