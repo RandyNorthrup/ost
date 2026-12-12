@@ -368,22 +368,26 @@ Window {
     // (Teams' pre-join reflows below 720, down to its 374 wide window: TASK-0625.)
     minimumWidth: 374; minimumHeight: 640
     /// Teams' reflow: below 720 the pre-join stacks (isMinWidthBreakpointAtLeast720).
-    readonly property bool narrow: contentItem.width < 720
+    /// (The space beside a side pane counts: the effects or lobby pane
+    /// leaving under 720 stacks the content too.)
+    readonly property bool narrow: contentItem.width - sidePaneW < 720
     /// The narrow layout's content width (28 in from each side).
-    readonly property real narrowW: contentItem.width - 56
-    // Narrow: the content scrolls when it's taller than the window (Teams'
-    // reflowed pre-join scrolls), by the wheel or the scroll bar.
+    readonly property real narrowW: contentItem.width - sidePaneW - 56
+    // The content scrolls when it's taller than the window (Teams' pre-join
+    // scrolls, in either layout), by the wheel or the scroll bar: narrow,
+    // down to "Need help?"; wide, down to the buttons.
     property real narrowScroll: 0
-    readonly property real narrowScrollMax: narrow ? Math.max(0, helpLink.y + narrowScroll + helpLink.height + 16 - contentItem.height) : 0
+    readonly property real narrowScrollMax: narrow ? Math.max(0, helpLink.y + narrowScroll + helpLink.height + 16 - contentItem.height)
+        : Math.max(0, buttonsRow.y + narrowScroll + buttonsRow.height + 16 - contentItem.height)
     onNarrowScrollMaxChanged: narrowScroll = Math.min(narrowScroll, narrowScrollMax)
     onNarrowChanged: narrowScroll = 0
     WheelHandler {
-        enabled: win.narrow && win.narrowScrollMax > 0
+        enabled: win.narrowScrollMax > 0
         target: null
         onWheel: e => win.narrowScroll = Math.max(0, Math.min(win.narrowScrollMax, win.narrowScroll - e.angleDelta.y / 2))
     }
     QC.ScrollBar {
-        visible: win.narrow && win.narrowScrollMax > 0
+        visible: win.narrowScrollMax > 0
         orientation: Qt.Vertical
         anchors.right: parent.right
         y: titleRow.height; height: parent.height - titleRow.height
@@ -914,6 +918,7 @@ Window {
     Row {
         visible: win.narrow
         anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: -win.sidePaneW / 2
         y: 32 + win.bannerHeight + 18 - win.narrowScroll
         spacing: 14
         Image {
@@ -947,7 +952,7 @@ Window {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         // (Under the account card when it shows.)
-        y: win.headerTop
+        y: win.headerTop - win.narrowScroll
         spacing: 6
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1167,7 +1172,7 @@ Window {
         // The panels 152 under the logo's top (compact: 140) under Meet
         // now's field; under a scheduled meeting's date line 14 higher
         // (26334, read 2026-12-12).
-        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : win.headerTop + (win.compactLayout ? 140 : 152) - (win.meetNow ? 0 : 14)
+        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : win.headerTop + (win.compactLayout ? 140 : 152) - (win.meetNow ? 0 : 14) - win.narrowScroll
         columnSpacing: win.compactLayout ? 8 : 16
         // Camera: off, or your live preview (Teams' prejoin-v2-video-
         // preview: mirrored, filling the panel above its bar, inside the
@@ -1672,7 +1677,8 @@ Window {
                     visible: roomCard.selected
                     x: 0.67; y: roomHeader.height + 0.67; width: parent.width - 1.33; height: 88.5
                     color: theme.pane
-                    RoomPicker { x: 32.5 - 0.67; y: 16.6 - 0.67 }
+                    // (Within the card as the compact column narrows.)
+                    RoomPicker { x: 32.5 - 0.67; y: 16.6 - 0.67; width: Math.min(383.8, roomCard.width - 2 * 32.5) }
                     // Teams' line under the picker (its room-audio subtitle):
                     // what Room audio does once a room is picked; else what
                     // room discovery needs: Bluetooth on ("Enable Bluetooth
