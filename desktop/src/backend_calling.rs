@@ -8950,42 +8950,53 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         let thread = thread.to_string();
         runtime().spawn(async move {
+            // The join's answer names the meeting's full link (its
+            // organizer and tenant) and subject, as Teams takes them from
+            // the meeting's details: Controls works even when the chat
+            // can't be read (throttled).
+            let joined = call_slot()
+                .lock()
+                .await
+                .outgoing
+                .as_ref()
+                .and_then(|c| c.meeting_info());
+            let join_link = joined.as_ref().and_then(|i| {
+                outgoing::MeetingLink::for_chat(&thread, &i.full_join_url, &i.organizer_id, &i.tenant_id)
+            });
+            let join_title = joined.map(|i| i.title).filter(|t| !t.is_empty());
             let props = async {
                 let client = TeamsClient::new().await?;
                 api::tab_add::thread_properties(&client, &thread).await
             }
             .await;
-            let props = match props {
-                Ok(p) => p,
+            let (topic, link) = match props {
+                Ok(props) => {
+                    let topic = props["topic"]
+                        .as_str()
+                        .filter(|t| !t.is_empty())
+                        .map(str::to_string);
+                    // The chat's `meeting` property (JSON in a string):
+                    // its join link, else the organizer and tenant.
+                    let meeting: serde_json::Value = props["meeting"]
+                        .as_str()
+                        .and_then(|m| serde_json::from_str(m).ok())
+                        .unwrap_or_default();
+                    let s = |k: &str| meeting[k].as_str().unwrap_or_default();
+                    (
+                        topic.or(join_title),
+                        join_link.or_else(|| {
+                            outgoing::MeetingLink::for_chat(&thread, s("meetingJoinUrl"), s("organizerId"), s("tenantId"))
+                        }),
+                    )
+                }
                 Err(e) => {
-                    tracing::info!("meeting chat properties: {}", short_error(&e));
-                    return;
+                    tracing::info!(from_join = join_link.is_some(), "meeting chat properties: {}", short_error(&e));
+                    (join_title, join_link)
                 }
             };
-            let topic = props["topic"]
-                .as_str()
-                .filter(|t| !t.is_empty())
-                .map(str::to_string);
-            // The chat's `meeting` property (JSON in a string): its join
-            // link, else the organizer and tenant to make one.
-            let meeting: serde_json::Value = props["meeting"]
-                .as_str()
-                .and_then(|m| serde_json::from_str(m).ok())
-                .unwrap_or_default();
-            let link = meeting["meetingJoinUrl"]
-                .as_str()
-                .and_then(outgoing::MeetingLink::parse)
-                .filter(|l| l.thread_id == thread && l.organizer_id.is_some())
-                .or_else(|| {
-                    let (o, t) = (meeting["organizerId"].as_str()?, meeting["tenantId"].as_str()?);
-                    Some(outgoing::MeetingLink {
-                        thread_id: thread.clone(),
-                        message_id: "0".into(),
-                        organizer_id: Some(o.to_string()),
-                        tenant_id: Some(t.to_string()),
-                        meeting_data: None,
-                    })
-                });
+            if topic.is_none() && link.is_none() {
+                return;
+            }
             let _ = qt.queue(move |mut this| {
                 if calling::call_thread_id().to_string() != thread {
                     return;
