@@ -6,15 +6,17 @@ import QtMultimedia
 import com.ost.desktop
 
 // Settings (Ctrl+,), laid out as Teams desktop's (measured on winpc
-// 2026-11-10):
-// - the left pane: 380 wide, "Settings" (18/25.7 bold) at 32, 20; "Find in
-//   Settings (Ctrl+F)" (332 x 32) at 32, 73; the pages from 17, 120, each
-//   346 x 32 every 33 (icon 20 at 16.7, label 14 at 49.7; the open one on
-//   white with a 0.67 rgba(0,0,0,0.05) border, its icon filled in brand);
-//   About at the bottom, 17 up;
+// 2026-11-10; the pane's width on testpc1 2026-12-11, TASK-0669):
+// - the left pane: Teams' AppLayout sub-nav slot, 280 to 500 wide by the
+//   window's width (below), "Settings" (18/25.7 bold) at 32, 20; "Find in
+//   Settings (Ctrl+F)" (the pane less 48, 32 tall) at 32, 73; the pages
+//   from 17, 120, each the pane less 34 by 32, every 33 (icon 20 at 16.7, label 14 at 49.7; the open one on white
+//   with a 0.67 rgba(0,0,0,0.05) border, its icon filled in brand); About
+//   at the bottom, 17 up;
 // - the header: 61 tall, the page's title (18/25.7 bold) at 20, 17.6; a
 //   sub-page shows "Page › Sub-page";
-// - the page: cards 790 wide from 20, 12 down, 12 apart (SettingsParts).
+// - the page: cards filling it less 42 (594 in a 984-wide window, 790 at
+//   1280), from 20, 12 down, 12 apart (SettingsParts).
 // Settings Teams keeps for you across devices are read and saved as Teams
 // does (user properties and the middle tier; Backend.loadSettings /
 // changeSetting); this device's own settings stay local.
@@ -353,7 +355,20 @@ Rectangle {
         property var rowButtons: []
         signal act(string what)
         width: parent ? parent.width : 790
-        height: (rowLabel ? rowCol.y + rowCol.height : optIn ? optInCol.y + optInCol.height : textCol.y + textCol.height) + 16.6
+        /// How much wider or narrower than the 790 Teams' card was measured
+        /// at (Teams' cards fill the page: 594 in a 984-wide window): the
+        /// text wraps that much later or sooner and the buttons keep their
+        /// distance from the card's end (TASK-0669).
+        readonly property real shift: width - 790
+        /// Where the row's first button starts; when the row's label
+        /// doesn't fit before it (a narrow window with a profile: Export
+        /// and Update), the buttons go on a line of their own under the
+        /// label, which then wraps across the card.
+        readonly property real rowButtonsX: rc.rowButtons.length ? Math.min.apply(null, rc.rowButtons.map(b => b.x)) + rc.shift : rc.width
+        readonly property bool rowStacked: !!rc.rowLabel && rc.rowButtons.length > 0 && rowLabelText.implicitWidth + 24 > rc.rowButtonsX - 44.7
+        readonly property real rowTop: rowCol.y
+        readonly property real rowBottom: rowCol.y + rowCol.height
+        height: (rowLabel ? rowCol.y + rowCol.height + (rc.rowStacked ? 12 + 31.3 : 0) : optIn ? optInCol.y + optInCol.height : textCol.y + textCol.height) + 16.6
         radius: 8
         color: "transparent"
         border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
@@ -361,7 +376,7 @@ Rectangle {
 
         Column {
             id: textCol
-            x: 44.7; y: 16.7; width: rc.textWidth
+            x: 44.7; y: 16.7; width: rc.textWidth + rc.shift
             Text {
                 textFormat: Text.PlainText
                 text: rc.title
@@ -401,14 +416,14 @@ Rectangle {
             delegate: SettingsParts.Button {
                 required property var modelData
                 enabled: rc.enabled
-                x: modelData.x; y: textCol.y + (textCol.height - height) / 2
+                x: modelData.x + (parent ? parent.width - 790 : 0); y: textCol.y + (textCol.height - height) / 2
                 label: modelData.label
                 onClicked: rc.act(modelData.act)
             }
         }
         Item {
             visible: !!rc.infoTip
-            x: 745.7; y: textCol.y + (textCol.height - 31.3) / 2
+            x: 745.7 + rc.shift; y: textCol.y + (textCol.height - 31.3) / 2
             width: 31.3; height: 31.3
             FluentIcon { anchors.centerIn: parent; name: "info-20"; size: 20; color: theme.text }
             HoverHandler { id: infoHover }
@@ -422,7 +437,7 @@ Rectangle {
         Column {
             id: optInCol
             visible: rc.optIn
-            x: 44.7; y: textCol.y + textCol.height + 30; width: 484.3
+            x: 44.7; y: textCol.y + textCol.height + 30; width: 484.3 + rc.shift
             Text {
                 width: parent.width
                 textFormat: Text.PlainText
@@ -438,7 +453,7 @@ Rectangle {
         SettingsParts.Button {
             visible: rc.optIn
             enabled: rc.enabled
-            x: 591; y: optInCol.y + (optInCol.height - height) / 2
+            x: 591 + rc.shift; y: optInCol.y + (optInCol.height - height) / 2
             label: qsTr("Start voice capture")
             onClicked: rc.act("optin")
         }
@@ -448,6 +463,9 @@ Rectangle {
             visible: !!rc.rowLabel
             x: 44.7; y: textCol.y + textCol.height + 30
             Text {
+                id: rowLabelText
+                width: rc.rowStacked ? rc.width - 44.7 - 16 : implicitWidth
+                wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: rc.rowLabel
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -460,7 +478,10 @@ Rectangle {
             delegate: SettingsParts.Button {
                 required property var modelData
                 enabled: rc.enabled
-                x: modelData.x; y: rowCol.y + (36 - height) / 2
+                // (The card, through the parent: qualified.)
+                readonly property var card: parent
+                x: !card ? 0 : card.rowStacked ? 44.7 + modelData.x + card.shift - card.rowButtonsX : modelData.x + card.shift
+                y: !card ? 0 : card.rowStacked ? card.rowBottom + 12 : card.rowTop + (36 - height) / 2
                 label: modelData.label
                 onClicked: rc.act(modelData.act)
             }
@@ -503,7 +524,15 @@ Rectangle {
     // Left: title, find box, pages.
     Rectangle {
         id: nav
-        width: 380; height: parent.height
+        // Teams' Settings sub-nav slot (Teams 26304, testpc1 2026-12-12,
+        // CDP with the window's width emulated): --slot-width 28rem (280 px)
+        // below a 1024-wide window, 32rem from 1024, 38rem from 1280, 42rem
+        // from 1500 and 50rem from 1680, clamped to 280..min(560, the
+        // window less 388).
+        readonly property real windowWidth: root.Window.window ? root.Window.window.width : 984
+        width: Math.max(280, Math.min(windowWidth >= 1680 ? 500 : windowWidth >= 1500 ? 420 : windowWidth >= 1280 ? 380 : windowWidth >= 1024 ? 320 : 280,
+                                      560, windowWidth - 388))
+        height: parent.height
         color: theme.pane
         Text {
             x: 32; y: 20
@@ -513,14 +542,14 @@ Rectangle {
             color: theme.text
         }
         // Find in Settings (Teams' juno-search-settings-input, measured on
-        // winpc 2026-11-29): 332 x 32 at 32, 73, the input's Fluent shadow 2
+        // winpc 2026-11-29): the pane's width less 48 (232) x 32 at 32, 73, the input's Fluent shadow 2
         // and radius 4, a 2 px brand line along its bottom while focused;
         // the text 12.7 in (14/20); with text, Clear filter text (24 x 23.3,
         // a 20 px dismiss) 10.7 from its end. Esc clears it, Down goes to
         // the results.
         Item {
             id: findBox
-            x: 32; y: 73; width: 332; height: 32
+            x: 32; y: 73; width: nav.width - 48; height: 32
             FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: theme.input }
             Rectangle {
                 visible: find.activeFocus
@@ -564,7 +593,8 @@ Rectangle {
             id: ni
             property var def
             readonly property bool sel: root.page === def.key
-            width: 346; height: 32; radius: 4
+            // (The pane less 34.)
+            width: parent ? parent.width : 246; height: 32; radius: 4
             color: sel ? theme.hc(theme.surface, theme.hcHighlight) : nh.hovered ? theme.rowHover : "transparent"
             border.color: sel ? Qt.rgba(0, 0, 0, 0.05) : "transparent"; border.width: 0.67
             FluentIcon { x: 16.7; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ni.sel ? ni.def.icon + "-filled" : ni.def.icon; color: theme.onFill(ni, ni.sel ? theme.brand : theme.textStrong) }
@@ -590,16 +620,17 @@ Rectangle {
         readonly property bool searching: root.searched.trim().length > 0
         Column {
             visible: !nav.searching
-            x: 17; y: 120
+            x: 17; y: 120; width: nav.width - 34
             spacing: 1
             Repeater {
                 model: root.pages
                 NavItem { required property var modelData; def: modelData }
             }
         }
-        NavItem { visible: !nav.searching; x: 17; y: parent.height - 49; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
+        NavItem { visible: !nav.searching; x: 17; y: parent.height - 49; width: nav.width - 34; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
         // The results (Teams' search-results list, measured on winpc
-        // 2026-11-29): from 117 down, rows 346 x 40 (radius 4) at 17, 46
+        // 2026-11-29): from 117 down, rows 246 x 40 (the pane less 34,
+        // radius 4) at 17, 46
         // apart; each the page's icon (20, 14 in) and "Page > Setting" (14/20,
         // NeutralForeground1, one line, elided) 42 in; white under the
         // pointer.
@@ -628,7 +659,7 @@ Rectangle {
                     id: hitRow
                     readonly property var modelData: hitItem.modelData
                     readonly property int index: hitItem.index
-                    x: 17; width: 346; height: 40; radius: 4
+                    x: 17; width: parent.width - 34; height: 40; radius: 4
                     color: hith.hovered ? theme.hc(theme.surface, theme.hcHighlight) : "transparent"
                     function pick() { hitItem.pick() }
                     // The keyboard's focus ring (2 px NeutralForeground1).
@@ -643,7 +674,7 @@ Rectangle {
                         color: theme.onFill(hitRow, theme.text)
                     }
                     Text {
-                        x: 42; width: 288; anchors.verticalCenter: parent.verticalCenter
+                        x: 42; width: parent.width - 58; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: hitRow.modelData.label
                         elide: Text.ElideRight; maximumLineCount: 1
@@ -780,7 +811,9 @@ Rectangle {
         Column {
             id: pageCol
             x: 20; y: 12
-            width: Math.min(790, content.width - 42)
+            // (Teams' cards fill the page less its 20 and 22 edges: 594 in
+            // a 984-wide window, 790 at 1280, 1070 at 1600.)
+            width: content.width - 42
             spacing: 12
 
             // ---- General ----
@@ -1957,16 +1990,21 @@ Rectangle {
                                     required property var modelData
                                     property string mode: modelData.notify || "mentions"
                                     width: tnTeam.width; height: 47.33
-                                    Text { y: 13.7; width: 326.7; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    // Customize at the row's end, the dropdown 12 before it
+                                    // (294 wide, narrower down to 120 when the row is short),
+                                    // the channel's name up to 24 before the dropdown.
+                                    readonly property real dropWidth: Math.max(120, Math.min(294, width - 268))
+                                    readonly property real dropX: width - 108 - dropWidth
+                                    Text { y: 13.7; width: Math.max(0, Math.min(326.7, tnRow.dropX - 24)); height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                     OutlineDropdown {
-                                        x: 350.6; y: 8; width: 294; height: 31.3
+                                        x: tnRow.dropX; y: 8; width: tnRow.dropWidth; height: 31.3
                                         options: chanNotifs.modes.map(m => ({ label: m.label, sublabel: m.hint }))
                                         current: Math.max(0, chanNotifs.modes.findIndex(m => m.mode === tnRow.mode))
                                         accessibleName: tnRow.modelData.name
                                         onPicked: i => { const m = chanNotifs.modes[i].mode; if (m !== tnRow.mode) { tnRow.mode = m; chatBackend.channelAction("notify", tnTeam.modelData.id, tnRow.modelData.id, m) } }
                                     }
                                     SettingsParts.Button {
-                                        x: 656.6; y: 8; label: qsTr("Customize")
+                                        x: tnRow.width - 96; y: 8; label: qsTr("Customize")
                                         onClicked: { chanNotifyDialog.teamId = tnTeam.modelData.id; chanNotifyDialog.teamName = tnTeam.modelData.name; chanNotifyDialog.start(tnRow.modelData) }
                                     }
                                 }
@@ -3523,9 +3561,12 @@ Rectangle {
                     Component.onCompleted: refresh()
                     Timer { running: devices.visible; interval: 1000; repeat: true; onTriggered: hidRow.refresh() }
                     readonly property bool hasControl: !!status.has_control
-                    width: parent.width; height: 36
+                    // (As tall as its text when it wraps, so the next row
+                    // never draws over it, TASK-0669.)
+                    width: parent.width; height: Math.max(36, hidText.implicitHeight)
                     FluentIcon { x: -38; y: 8; name: "headset-20"; size: 20; color: theme.text }
                     Column {
+                        id: hidText
                         width: parent.width - transferBtn.width - 28 - 24
                         Text { width: parent.width; text: qsTr("Audio device button controls"); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                         Text { width: parent.width; text: qsTr("Choose whether this OST app responds to buttons on connected audio devices."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
@@ -5535,7 +5576,7 @@ Rectangle {
                                     Rectangle { anchors.fill: parent; radius: 6; color: "transparent"; border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                                 }
                                 Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: permAppRow.modelData.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-                                FluentIcon { x: 754; y: 22.6; size: 20; name: permAppRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: theme.textStrong }
+                                FluentIcon { x: parent.width - 34.6; y: 22.6; size: 20; name: permAppRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: theme.textStrong }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: appPerms.open = permAppRow.expanded ? "" : permAppRow.modelData.id }
                                 Accessible.role: Accessible.Button
@@ -5556,7 +5597,7 @@ Rectangle {
                                         Text { x: 70.7; y: 0; textFormat: Text.PlainText; text: permRow.modelData.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                                         Text { visible: !!permRow.modelData.subtitle; x: 70.7; y: 22.5; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
                                         SettingsParts.Toggle {
-                                            x: 640.1; y: 9.3
+                                            x: parent.width - 49.9; y: 9.3
                                                                     on: { appPerms.rev; return appHostBackend.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
                                             accessibleName: qsTr("%1 for %2").arg(permRow.modelData.title).arg(permAppRow.modelData.name)
                                             onToggled: v => { appHostBackend.setAppPermission(permAppRow.modelData.id, permRow.modelData.kind, v); appPerms.rev++ }

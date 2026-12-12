@@ -6,10 +6,14 @@ targets). The dumps and screenshots live in the session scratchpad.
 
 ## Layout
 
-- **Left pane:** 380 wide. "Settings" (18/25.7 bold) sits at 32, 20, and "Find in Settings
-  (Ctrl+F)" (332 x 32) at 32, 73.
-  - Pages start at 17, 120: 346 x 32 each, one every 33. The icon (20) is at 16.7 and the
-    label (14) at 49.7.
+- **Left pane:** Teams' AppLayout sub-nav slot (Teams 26304, measured over CDP on testpc1
+  2026-12-11/12 with the window's width emulated): `--slot-width` 28rem (280 px) below a
+  1024-wide window, 32rem from 1024, 38rem from 1280, 42rem from 1500 and 50rem from 1680, as
+  `clamp(280px, --slot-width, min(560px, 100vw - 388px))`. (The 380 measured on winpc on
+  2026-11-10 was its 1280-wide window.) "Settings" (18/25.7 bold) sits at 32, 20, and "Find
+  in Settings (Ctrl+F)" (the pane less 48, x 32) at 32, 73.
+  - Pages start at 17, 120: the pane less 34 wide, 32 tall, one every 33. The icon (20) is
+    at 16.7 and the label (14) at 49.7.
   - The open page is white with a 0.67 rgba(0,0,0,0.05) border, and its icon is filled in
     brand.
   - About sits at the bottom, 17 up.
@@ -18,7 +22,8 @@ targets). The dumps and screenshots live in the session scratchpad.
   Recognition; About Teams.
 - **Header:** 61 tall, with the title (18/25.7 bold) at 20, 17.6. A sub-page shows
   "Page › Sub-page", for example "General › Out of office".
-- **Page:** a scroller padded 0 8 32 20. Cards are 790 wide, from 12 down, 12 apart.
+- **Page:** a scroller padded 0 8 32 20. Cards fill the page less 42 (594 in a 984-wide
+  window, 790 at 1280, 1070 at 1600, 1310 at 1920), from 12 down, 12 apart.
   - A card has a 0.67 #D1D1D1 border, radius 8 and padding 20 x 12.
   - Its icon (20) sits at 18.7, 26.7, its title (14/20) at 57, 27, and the subtitle (12/16
     #616161) under the title.
