@@ -209,6 +209,15 @@ pub struct AppDetails {
     /// Where it can be used, for the Store's quick-start dialog ("Let's
     /// go").
     pub places: Places,
+    /// The details' screenshots carousel (the definition's
+    /// `screenshotUrls`, https only, in order).
+    pub screenshots: Vec<String>,
+    /// It includes an agent: the badge by its name and the stats row's
+    /// "Includes an agent and uses AI" (Teams 26304's 571721 header and
+    /// stats: `metaCapabilities` has `copilotPlugins` or
+    /// `copilotExtensions`; bots count too only with ECS
+    /// extensibility.enableRebrandBotsAsAgents, which is off).
+    pub agent: bool,
 }
 
 /// Where an app can be used (Teams' install scopes, as its contextless
@@ -1490,6 +1499,18 @@ pub fn details_from(
             })
             .unwrap_or_default(),
         places: places(def),
+        screenshots: def
+            .get("screenshotUrls")
+            .and_then(|l| l.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|u| u.as_str())
+            .map(super::tabs::https_only)
+            .filter(|u| !u.is_empty())
+            .collect(),
+        agent: ["/metaCapabilities/copilotPlugins", "/metaCapabilities/copilotExtensions"]
+            .iter()
+            .any(|p| def.pointer(p).is_some_and(|v| !v.is_null())),
         id,
     }
 }
@@ -2133,6 +2154,35 @@ mod tests {
         let mut blocked = def.clone();
         blocked["isBlocked"] = true.into();
         assert!(details_from(&blocked, &serde_json::Value::Null, 0, 0, "en-us", None).blocked);
+        // The screenshots carousel: https addresses, in order.
+        let mut shots = def.clone();
+        shots["screenshotUrls"] = serde_json::json!([
+            "https://res.cdn.office.net/teamsappdata/a/0.png",
+            "http://example.com/1.png",
+            "https://res.cdn.office.net/teamsappdata/a/{x}.png",
+            "https://res.cdn.office.net/teamsappdata/a/2.png"
+        ]);
+        assert_eq!(
+            details_from(&shots, &serde_json::Value::Null, 0, 0, "en-us", None).screenshots,
+            [
+                "https://res.cdn.office.net/teamsappdata/a/0.png",
+                "https://res.cdn.office.net/teamsappdata/a/2.png"
+            ]
+        );
+        assert!(d.screenshots.is_empty());
+        // An agent: the badge and "Includes an agent and uses AI" (Jira's
+        // copilotExtensions and copilotPlugins), not a bot alone (Azure
+        // Boards) nor a declarative copilot without them.
+        assert!(!d.agent);
+        let agent = |meta: serde_json::Value| {
+            let mut a = def.clone();
+            a["metaCapabilities"] = meta;
+            details_from(&a, &serde_json::Value::Null, 0, 0, "en-us", None).agent
+        };
+        assert!(agent(serde_json::json!({ "bots": { "scopes": ["Team"] }, "copilotExtensions": { "scopes": [] }, "copilotPlugins": { "scopes": [] } })));
+        assert!(agent(serde_json::json!({ "copilotPlugins": { "scopes": [] } })));
+        assert!(!agent(serde_json::json!({ "bots": { "scopes": ["Team", "Personal"] } })));
+        assert!(!agent(serde_json::json!({ "declarativeCopilots": { "scopes": [] }, "copilotExtensions": null })));
         assert_eq!(
             (d.accent_color.as_str(), d.config_url.as_str()),
             (

@@ -84,15 +84,19 @@ Teams' app details dialog (`app-details-northstar-dialog`) and its Share form (`
 
 For Help this gives Survey Agent (Preview), Walkie Talkie, Customer Connect, Doorbell, UserLike and Aircall Notifications, as Teams shows. Opening one adds a Back button.
 
-## 4. Layout (899 x 564, radius 8)
+## 4. Layout (900 x 720, radius 8)
+
+Teams 26304 (testpc1 2026-12-12, CDP; TASK-0673): the DialogBody is 900 x 720 with `max-width: 95vw` and `max-height: 95vh`, centred. Inside it, a scrolling page (660 tall, 36 bottom padding) and the 60 px footer; the sticky header (80) sits above it until the page scrolls.
 
 - **Hero:**
-  - the tile is 64 px at (56, 29) and drawn as a squircle (`corner-shape: superellipse(2)`, radius 50%);
-  - the name is 20/28.57 semibold at (142, 33); the developer is 12/17 NeutralForeground3;
+  - the tile is 64 px at (56, 24) and drawn as a squircle (`corner-shape: superellipse(2)`, radius 50%);
+  - the name is 20/28.57 semibold at (142, 28); the developer is 12/17 NeutralForeground3;
+  - an app with an agent (`metaCapabilities.copilotPlugins` or `copilotExtensions`; bots too only with ECS `enableRebrandBotsAsAgents`, off) has a 14 px sparkle (NeutralForeground1, not read out) 10 after the name, 5.3 down;
   - Open/Add (96 x 32) and share sit 74 under the tile top. Add shows for apps you don't have; Open shows for apps you have, when the dialog was opened from a chat or the Store (not from the app's own header).
 - **Rule:** a #F0F0F0 line at 148 (180 with buttons).
-- **Stats row:** 201 px columns with 1 x 24 dividers. Each column has a 14/20 semibold value and 10/14 semibold lines (NeutralForeground3). Tapping the rating scrolls to Reviews.
-- **Descriptions:** the short description (14/36 semibold), then the long one (14/20 NeutralForeground2).
+- **Stats row:** the tiles share 806 evenly from x 40 (201.5 for four, 161.2 for five), each 100 wide in the middle of its share, with 1 x 24 dividers. Each has a 14/20 semibold value and 10/14 semibold lines (NeutralForeground3), 74 wide. In order: rating (when rated), installs, "Includes an agent and uses AI" (a 16 px sparkle for the value) for an app with an agent, Works in, pricing. Tapping the rating scrolls to Reviews.
+- **Screenshots** (the definition's `screenshotUrls`), 24 under the tiles: Fluent's circular Carousel, 773 wide; slides 692 x 380 side by side, the next showing past the current; the picture 8 in from the slide's sides, radius 8, named "{app} screenshot, item N of M". Previous (8 left of the slides) and Next (16 in from the end): round 32 px NeutralBackground1 buttons with shadow 4 and a 20 px chevron, 196.5 down. The dots, 5 under the slides and centred: 24 px tabs "Carousel navigation button N" holding an 8 px NeutralForeground1 dot at 60 % opacity, the current one a 16 x 8 pill.
+- **Descriptions:** the short description (14/36 semibold), 36 under the dots (or 24 under the tiles without screenshots), then the long one (14/20 NeutralForeground2). The page's sections are 773 wide.
 - **Capabilities card:** #FAFAFA, radius 12; header 62 tall; rows of a 20 px icon, a 14/20 semibold title and a 12/20 description.
 - **Reviews** (only with ratings):
   - "Powered by Microsoft AppSource | View Terms";
