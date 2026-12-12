@@ -1051,6 +1051,13 @@ pub struct Recap {
     pub transcript: bool,
     /// A recording still being saved ("Saving...").
     pub saving: bool,
+    /// The meeting's organizer (object id) and tenant, as its cards name
+    /// them (`MeetingOrganizerId`, `MeetingOrganizerTenantId`): who the
+    /// call's Copilot is asked about. Empty on a 1:1 call's cards.
+    #[serde(default)]
+    pub organizer_id: String,
+    #[serde(default)]
+    pub organizer_tenant_id: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1070,6 +1077,9 @@ pub struct RecapRecording {
     doc_id: String,
     #[serde(skip)]
     timestamp: String,
+    /// The recording's title ("Call with OST Test 3"): a 1:1 call's card.
+    #[serde(skip)]
+    title: String,
 }
 
 fn xml_attr(content: &str, tag: &str, name: &str) -> Option<String> {
@@ -1113,9 +1123,125 @@ fn call_id_of(content: &str) -> String {
         .to_string()
 }
 
+/// A call's recap (its recordings and transcript) for the Calls app's
+/// History details (TASK-0630), from its chat's raw messages: the cards
+/// that carry its call id. A meeting's or group call's end gives its
+/// subject and times, as on its ended row. A 1:1 call's chat has no end
+/// of the call, so its card is the recording's (Teams' Details on testpc1,
+/// 2026-12-12: "Call with OST Test 3" over the recording's span).
+pub fn recap_of_call(
+    raw: &[serde_json::Value],
+    call_id: &str,
+    now: jiff::Timestamp,
+) -> Option<Recap> {
+    if call_id.is_empty() {
+        return None;
+    }
+    let mut chat = chat_recaps(raw, now);
+    let end = chat.ends.remove(call_id);
+    let mut r = finish_recap(chat.recaps.remove(call_id)?, end.as_ref())?;
+    if end.is_none() {
+        let span = |rec: &RecapRecording| {
+            crate::clock::parse_instant(&rec.timestamp).map(|t| {
+                let secs = i64::try_from(rec.duration_seconds).unwrap_or(i64::MAX);
+                (t, t + jiff::SignedDuration::from_secs(secs))
+            })
+        };
+        let subject = r.recordings.first().map(|x| x.title.clone());
+        let start = r.recordings.first().and_then(span).map(|(t, _)| t);
+        let stop = r.recordings.last().and_then(span).map(|(_, e)| e);
+        if let Some(subject) = subject {
+            r.subject = subject;
+        }
+        r.start = start.map(crate::clock::iso_secs).unwrap_or_default();
+        r.end = stop.map(crate::clock::iso_secs).unwrap_or_default();
+    }
+    Some(r)
+}
+
+/// How many pages (200 messages each) of a chat History details read back
+/// through for an older call's recording.
+pub const CALL_RECAP_PAGES: usize = 10;
+
+/// A call's recap, read from its chat: the newest page, then older ones
+/// while they still hold the call's cards (a transcript can be a page
+/// newer than its recording, a recording's chunks span pages), until the
+/// page after its oldest card, the history's end or the page cap.
+pub async fn call_recap(
+    client: &TeamsClient,
+    chat_id: &str,
+    call_id: &str,
+) -> Result<Option<Recap>> {
+    let base = client.chat_service_url();
+    let mut raw: Vec<serde_json::Value> = Vec::new();
+    let mut older: Option<String> = None;
+    let mut seen = false;
+    for _ in 0..CALL_RECAP_PAGES {
+        let url = messages_url(&base, chat_id, 200, older.as_deref());
+        let v: serde_json::Value = client
+            .chat_get(&url)
+            .await?
+            .json()
+            .await
+            .context("Messages reply")?;
+        let page = v
+            .get("messages")
+            .and_then(|m| m.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let has = page.iter().any(|m| is_call_card(m, call_id));
+        raw.extend(page);
+        // (The page past its oldest card is read too: a meeting's end,
+        // which names its card, comes before its cards.)
+        if seen && !has {
+            break;
+        }
+        seen |= has;
+        older = v.get("_metadata").and_then(backward_token);
+        if older.is_none() {
+            break;
+        }
+    }
+    Ok(recap_of_call(&raw, call_id, jiff::Timestamp::now()))
+}
+
+/// Whether a chat message is one of a call's recording or transcript cards.
+fn is_call_card(m: &serde_json::Value, call_id: &str) -> bool {
+    let kind = m
+        .get("messagetype")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    (kind == "RichText/Media_CallRecording" || kind == "RichText/Media_CallTranscript")
+        && m.get("content")
+            .and_then(|v| v.as_str())
+            .is_some_and(|c| !call_id.is_empty() && call_id_of(c) == call_id)
+}
+
+/// A chat's recordings and transcript cards by call id, and each call's
+/// end (subject, start, end, iCalUid) where the chat has it.
+struct ChatRecaps {
+    recaps: std::collections::HashMap<String, Recap>,
+    ends: std::collections::HashMap<String, (String, String, String, String)>,
+}
+
 /// Fold each call's recordings and transcript into its ended row as
 /// Teams' recap card (only calls that have either get one).
 pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: jiff::Timestamp) {
+    let chat = chat_recaps(raw, now);
+    for m in out
+        .iter_mut()
+        .filter(|m| m.kind == "call" && m.call_state == "ended")
+    {
+        let Some(r) = chat.recaps.get(&m.call_id).cloned() else {
+            continue;
+        };
+        if let Some(r) = finish_recap(r, chat.ends.get(&m.call_id)) {
+            m.recap = Some(r);
+        }
+    }
+}
+
+fn chat_recaps(raw: &[serde_json::Value], now: jiff::Timestamp) -> ChatRecaps {
     use std::collections::HashMap;
     let mut recaps: HashMap<String, Recap> = HashMap::new();
     let mut ends: HashMap<String, (String, String, String, String)> = HashMap::new();
@@ -1159,6 +1285,16 @@ pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: ji
             continue;
         }
         let r = recaps.entry(id).or_default();
+        if r.organizer_id.is_empty() {
+            // ("8:orgid:{oid}" or the bare id; Teams keeps the last part)
+            let organizer = xml_attr(content, "MeetingOrganizerId", "value").unwrap_or_default();
+            let organizer = organizer.rsplit(':').next().unwrap_or_default().to_string();
+            if !organizer.is_empty() {
+                r.organizer_tenant_id =
+                    xml_attr(content, "MeetingOrganizerTenantId", "value").unwrap_or_default();
+            }
+            r.organizer_id = organizer;
+        }
         let status = xml_attr(content, "RecordingStatus", "status").unwrap_or_default();
         let types = xml_attr(content, "RecordingContent", "contentTypes").unwrap_or_default();
         if status != "Success" {
@@ -1218,41 +1354,41 @@ pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: ji
             item_id: item_attr("driveItemId"),
             doc_id: doc,
             timestamp,
+            title: crate::api::url_preview::unescape(&xml_text(content, "Title")),
         });
     }
-    for m in out
-        .iter_mut()
-        .filter(|m| m.kind == "call" && m.call_state == "ended")
-    {
-        let Some(mut r) = recaps.get(&m.call_id).cloned() else {
-            continue;
-        };
-        if r.recordings.is_empty() && !r.transcript {
-            continue;
-        }
-        r.recordings.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
-        if let Some((subject, start, end, ical)) = ends.get(&m.call_id) {
-            r.subject = subject.clone();
-            // Teams reads these times as UTC (it appends " +00:00").
-            // On the wire: "11/19/2026 04:40:00" (or ISO without a zone).
-            let utc = |t: &str| {
-                if let Some(d) = crate::clock::parse_naive(t.trim(), "%m/%d/%Y %H:%M:%S")
-                    .and_then(crate::clock::as_utc)
-                {
-                    return crate::clock::iso_secs(d);
-                }
-                if t.is_empty() || t.ends_with('Z') || t.contains('+') {
-                    t.to_string()
-                } else {
-                    format!("{t}Z")
-                }
-            };
-            r.start = utc(start);
-            r.end = utc(end);
-            r.ical_uid = ical.clone();
-        }
-        m.recap = Some(r);
+    ChatRecaps { recaps, ends }
+}
+
+/// A call's gathered recap as its card shows it: its recordings in order,
+/// its meeting's subject and times from its end. None without a recording
+/// or a transcript.
+fn finish_recap(mut r: Recap, end: Option<&(String, String, String, String)>) -> Option<Recap> {
+    if r.recordings.is_empty() && !r.transcript {
+        return None;
     }
+    r.recordings.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+    if let Some((subject, start, end, ical)) = end {
+        r.subject = subject.clone();
+        // Teams reads these times as UTC (it appends " +00:00").
+        // On the wire: "11/19/2026 04:40:00" (or ISO without a zone).
+        let utc = |t: &str| {
+            if let Some(d) = crate::clock::parse_naive(t.trim(), "%m/%d/%Y %H:%M:%S")
+                .and_then(crate::clock::as_utc)
+            {
+                return crate::clock::iso_secs(d);
+            }
+            if t.is_empty() || t.ends_with('Z') || t.contains('+') {
+                t.to_string()
+            } else {
+                format!("{t}Z")
+            }
+        };
+        r.start = utc(start);
+        r.end = utc(end);
+        r.ical_uid = ical.clone();
+    }
+    Some(r)
 }
 
 /// A chat's system event (ThreadActivity/*), as Teams parses it (module
@@ -9133,6 +9269,80 @@ mod tests {
     }
 
     use super::*;
+
+    /// A 1:1 call's recording as Teams posted it (testpc1, 2026-12-12; ids
+    /// and links replaced): its card is the recording's, found by the
+    /// call id in its Identifiers.
+    const ONE_TO_ONE_RECORDING: &str = r#"<URIObject format_version="1.1" type="Video.2/CallRecording.1" url_thumbnail="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/thumbnail_small" uri="" version="1.0"><RecordingStatus status="Success" code="200" shortChunk="False" isOrgRecording="False"><amsErrorResult /></RecordingStatus><SessionEndReason value="RecordingStopCommand" /><ChunkEndReason value="SessionEnded" /><Title>Call with OST Test 3</Title><a href="https://contoso-my.sharepoint.com/:v:/p/user/rec">Play</a><OriginalName v="Call with OST Test 3-20261212_012218-Meeting Recording.mp4" /><MeetingOrganizerId value="" /><MeetingOrganizerTenantId value="" /><RecordingInitiatorId value="8:orgid:aaaaaaaa-0000-0000-0000-000000000001" isAutoRecording="False" /><CallProcessingId value="eeeeeeee-0000-0000-0000-000000000001" /><ICalUid value="" /><RecordingStorage type="RecordingInitiatorOneDrive" userId="aaaaaaaa-0000-0000-0000-000000000001" /><Identifiers><Id type="callId" value="cccccccc-0000-0000-0000-000000000001" /><Id type="callLegId" value="dddddddd-0000-0000-0000-000000000001" /><Id type="chunkIndex" value="0" /><Id type="AMSDocumentID" value="0-ams-doc" /><Id type="StreamVideoId" value="" /><Id type="OriginatorParticipantId" value="ffffffff-0000-0000-0000-000000000001" /><Id type="destinationListContainsOnlyMTR" value="False" /></Identifiers><RecordingContent contentTypes="Recording+Transcript" timestamp="2026-12-12T09:22:20.8227421Z" duration="0:00:57.6" canVideoExpire="True"><item type="video" uri="" /><item type="amsVideo" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/video" /><item type="amsTranscript" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/transcript" /><item type="rosterevents" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/rosterevents" /><item type="onedriveForBusinessVideo" uri="https://contoso-my.sharepoint.com/:v:/p/user/rec" driveId="b!drive" driveItemId="01ITEM" /></RecordingContent><RequestedExports><ExportResult type="ExportToOnedriveForBusiness" /></RequestedExports></URIObject>"#;
+
+    /// History details' recap (TASK-0630): a 1:1 call's chat has no end of
+    /// the call, so the recording names the card and gives its span.
+    #[test]
+    fn a_one_to_one_calls_recap_is_its_recordings() {
+        let raw = vec![
+            serde_json::json!({"messagetype": "Text", "content": "hi"}),
+            serde_json::json!({"messagetype": "RichText/Media_CallRecording", "content": ONE_TO_ONE_RECORDING}),
+        ];
+        let now = crate::clock::parse_instant("2026-12-12T09:30:00Z").unwrap();
+        let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000001", now).unwrap();
+        assert_eq!(r.subject, "Call with OST Test 3");
+        // (a 1:1 call's cards name no organizer: Copilot asks as you)
+        assert_eq!(
+            (r.organizer_id.as_str(), r.organizer_tenant_id.as_str()),
+            ("", "")
+        );
+        assert_eq!(r.start, "2026-12-12T09:22:20Z");
+        assert_eq!(r.end, "2026-12-12T09:23:17Z");
+        assert!(r.transcript);
+        assert_eq!(r.recordings.len(), 1);
+        let rec = &r.recordings[0];
+        assert_eq!(rec.duration_seconds, 57);
+        assert_eq!(rec.expires_days, Some(120));
+        assert_eq!(rec.drive_id, "b!drive");
+        assert_eq!(rec.item_id, "01ITEM");
+        assert_eq!(
+            rec.odb_url,
+            "https://contoso-my.sharepoint.com/:v:/p/user/rec"
+        );
+        assert!(
+            rec.thumbnail_url
+                .ends_with("/0-ams-doc/views/thumbnail_small")
+        );
+        // Another call, or none, has no recap here.
+        assert!(recap_of_call(&raw, "other", now).is_none());
+        assert!(recap_of_call(&raw, "", now).is_none());
+    }
+
+    /// A meeting's (or group call's) recap takes its subject and times
+    /// from the call's end in the chat, as its ended row's card does.
+    #[test]
+    fn a_meetings_recap_takes_its_end() {
+        let end = "<ended/><callId>cccccccc-0000-0000-0000-000000000001</callId><meetingDetails><subject>OST TEST</subject><startTime>12/12/2026 09:00:00</startTime><endTime>12/12/2026 10:00:00</endTime></meetingDetails>";
+        // (a meeting's cards name its organizer)
+        let rec = ONE_TO_ONE_RECORDING
+            .replace(
+                r#"<MeetingOrganizerId value="" />"#,
+                r#"<MeetingOrganizerId value="8:orgid:bbbbbbbb-0000-0000-0000-000000000002" />"#,
+            )
+            .replace(
+                r#"<MeetingOrganizerTenantId value="" />"#,
+                r#"<MeetingOrganizerTenantId value="tttttttt-0000-0000-0000-000000000001" />"#,
+            );
+        let raw = vec![
+            serde_json::json!({"messagetype": "RichText/Media_CallRecording", "content": rec}),
+            serde_json::json!({"messagetype": "Event/Call", "content": end}),
+        ];
+        let now = crate::clock::parse_instant("2026-12-12T09:30:00Z").unwrap();
+        let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000001", now).unwrap();
+        assert_eq!(r.subject, "OST TEST");
+        assert_eq!(r.start, "2026-12-12T09:00:00Z");
+        assert_eq!(r.end, "2026-12-12T10:00:00Z");
+        assert_eq!(r.organizer_id, "bbbbbbbb-0000-0000-0000-000000000002");
+        assert_eq!(
+            r.organizer_tenant_id,
+            "tttttttt-0000-0000-0000-000000000001"
+        );
+    }
 
     #[test]
     fn sanitizer_keeps_formatting_and_drops_the_rest() {

@@ -373,6 +373,10 @@ pub mod qobject {
         /// {key, transcript, confidence, durationS, audio (its file),
         /// isRead}; {key, error} when it can't be read; empty before.
         #[qproperty(QString, voicemail_json)]
+        /// The recap of the call the Calls history's Details show
+        /// (TASK-0630): {key (its call id), recap (recordings, transcript,
+        /// subject...) or null}; empty before.
+        #[qproperty(QString, call_recap_json)]
         type CallBackend = super::CallRust;
     }
 
@@ -1483,6 +1487,16 @@ pub mod qobject {
         /// and its audio, into voicemail_json.
         #[qinvokable]
         fn load_voicemail(self: Pin<&mut CallBackend>, internet_message_id: &QString);
+        /// Read a call's recap (its recording and transcript cards) from
+        /// its chat (a 1:1 call's: the chat with `peer_mri`), into
+        /// call_recap_json.
+        #[qinvokable]
+        fn load_call_recap(
+            self: Pin<&mut CallBackend>,
+            thread_id: &QString,
+            peer_mri: &QString,
+            call_id: &QString,
+        );
         /// Report a call to Microsoft (Teams' Report a concern); `reported`
         /// is the other person's MRI, empty for a group call.
         #[qinvokable]
@@ -2426,6 +2440,7 @@ pub struct CallRust {
     pub(super) incoming_video_off: bool,
     calls_json: QString,
     voicemail_json: QString,
+    call_recap_json: QString,
 }
 
 impl Drop for CallRust {
@@ -10712,6 +10727,91 @@ impl qobject::CallBackend {
         });
     }
 
+    pub fn load_call_recap(
+        self: Pin<&mut Self>,
+        thread_id: &QString,
+        peer_mri: &QString,
+        call_id: &QString,
+    ) {
+        // Each Calls view (the main window's, a popped-out one) keeps the
+        // answer for the call it shows, by its key; none is dropped here.
+        let key = call_id.to_string();
+        let thread = thread_id.to_string();
+        let peer = peer_mri.to_string();
+        // (Every call gets Teams' Copilot area; only a call with a chat can
+        // have a recording.)
+        if key.is_empty() {
+            let text = serde_json::json!({ "key": key, "recap": null }).to_string();
+            self.set_call_recap_json(QString::from(text.as_str()));
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let found = async {
+                let client = TeamsClient::new().await?;
+                // Teams' Copilot area (every call's Details): Copilot by the
+                // licence (useAIFeatureLicense for CallSummary, as OST's
+                // other Copilot entry points read it), recap mode by Teams
+                // Premium's isTPManagement, then Calling's flags.
+                let license = api::ecs::license(&client).await;
+                let flag = |k: &str| {
+                    license
+                        .as_ref()
+                        .and_then(|l| l.get(k))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false)
+                };
+                let copilot = teams_cli::policy::current().copilot_allowed() && flag("isCopilot");
+                let area = call_summary_copilot(copilot, flag("isTPManagement"), |k| {
+                    api::ecs::setting("calling", k)
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false)
+                });
+                // A 1:1 call's log names no chat: it's the 1:1 chat with
+                // its person.
+                let thread = if thread.is_empty() {
+                    let oid = |m: &str| m.rsplit(':').next().unwrap_or_default().to_string();
+                    let me = oid(&client.self_mri().unwrap_or_default());
+                    teams_cli::calling::outgoing::one_to_one_chat_id(&me, &oid(&peer))
+                        .unwrap_or_default()
+                } else {
+                    thread
+                };
+                let recap = if thread.is_empty() {
+                    None
+                } else {
+                    match api::messages::call_recap(&client, &thread, &key).await {
+                        Ok(r) => r,
+                        Err(e) => {
+                            tracing::debug!("call recap: {}", short_error(&e));
+                            None
+                        }
+                    }
+                };
+                // Its thumbnail cached as a chat's recap card's is.
+                let mut view = api::messages::MessageView {
+                    id: format!("call-{key}"),
+                    recap,
+                    ..Default::default()
+                };
+                localize_recap(&client, &mut view).await;
+                anyhow::Ok(serde_json::json!({
+                    "key": key, "recap": view.recap, "copilot": area, "thread": thread,
+                }))
+            }
+            .await
+            .unwrap_or_else(|e| {
+                tracing::debug!("call recap: {}", short_error(&e));
+                serde_json::json!({ "key": key, "recap": null })
+            });
+            let text = found.to_string();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut()
+                    .set_call_recap_json(QString::from(text.as_str()))
+            });
+        });
+    }
+
     pub fn remove_call(self: Pin<&mut Self>, message_id: &QString) {
         let id = message_id.to_string();
         // Gone from the list at once, as Teams does.
@@ -10987,5 +11087,187 @@ mod hand_tests {
         assert_eq!(hand_after_roster(true, Some((true, 1))), (true, None));
         // Nothing pending: the roster's state (lowered by an organizer).
         assert_eq!(hand_after_roster(false, None), (false, None));
+    }
+}
+
+/// Teams' Copilot area in a call's History details (26304, 187223's `fn`
+/// and the context it reads): which button shows and what it opens.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct CallSummaryCopilot {
+    /// "copilot", "recap", or "" for none.
+    pub button: &'static str,
+    /// What the button opens: "details" (the call's Copilot in Details, its
+    /// `rn` pane; in recap mode its recap) or "bizChat" (Microsoft 365
+    /// Copilot for the call).
+    pub opens: &'static str,
+    /// A second button opening Microsoft 365 Copilot for the call
+    /// (meeting_collab_recap_m365_copilot_button).
+    pub m365: bool,
+    /// Teams shows its newer container (`un`, enableNewCallsRecap2) instead.
+    pub newer: bool,
+}
+
+/// The rule: Teams' context gives isCopilotEnabled (the licence) and
+/// isCopilotRecapModeEnabled (isTPManagement and Calling's
+/// enableCopilotRecapInCallSummary). With enableNewCallsRecap2 and either,
+/// the newer container shows instead. Otherwise a Copilot user gets
+/// "Copilot": Microsoft 365 Copilot when enableBizChatCopilotForCallingDetails
+/// is on and enableBizChatM365CopilotForCallDetails off, else the Copilot
+/// pane, plus the Microsoft 365 Copilot button when that second flag is on.
+/// A user in recap mode without Copilot gets "Recap" while
+/// enableNewCallsRecap is off. Anyone else gets nothing.
+pub(crate) fn call_summary_copilot(
+    copilot: bool,
+    tp_management: bool,
+    calling: impl Fn(&str) -> bool,
+) -> CallSummaryCopilot {
+    let recap_mode = tp_management && calling("enableCopilotRecapInCallSummary");
+    let none = CallSummaryCopilot {
+        button: "",
+        opens: "",
+        m365: false,
+        newer: false,
+    };
+    if calling("enableNewCallsRecap2") && (copilot || recap_mode) {
+        return CallSummaryCopilot {
+            newer: true,
+            ..none
+        };
+    }
+    if copilot {
+        let m365 = calling("enableBizChatM365CopilotForCallDetails");
+        let biz = !m365 && calling("enableBizChatCopilotForCallingDetails");
+        return CallSummaryCopilot {
+            button: "copilot",
+            opens: if biz { "bizChat" } else { "details" },
+            m365,
+            newer: false,
+        };
+    }
+    if recap_mode && !calling("enableNewCallsRecap") {
+        return CallSummaryCopilot {
+            button: "recap",
+            opens: "details",
+            ..none
+        };
+    }
+    none
+}
+
+#[cfg(test)]
+mod call_summary_copilot_tests {
+    use super::*;
+
+    /// Teams' rule over the licence, recap mode and Calling's flags: each
+    /// case is (copilot, isTPManagement, flags on) and what shows.
+    #[test]
+    fn the_details_copilot_area_follows_teams_rule() {
+        let cases: &[(bool, bool, &[&str], &str, &str, bool, bool)] = &[
+            // Copilot, no flags (ost-test1 on testpc1, 2026-12-12: one
+            // "Copilot" button).
+            (true, false, &[], "copilot", "details", false, false),
+            (
+                true,
+                false,
+                &["enableBizChatCopilotForCallingDetails"],
+                "copilot",
+                "bizChat",
+                false,
+                false,
+            ),
+            (
+                true,
+                false,
+                &["enableBizChatM365CopilotForCallDetails"],
+                "copilot",
+                "details",
+                true,
+                false,
+            ),
+            (
+                true,
+                false,
+                &[
+                    "enableBizChatCopilotForCallingDetails",
+                    "enableBizChatM365CopilotForCallDetails",
+                ],
+                "copilot",
+                "details",
+                true,
+                false,
+            ),
+            // Copilot with recap mode too: still Copilot.
+            (
+                true,
+                true,
+                &["enableCopilotRecapInCallSummary"],
+                "copilot",
+                "details",
+                false,
+                false,
+            ),
+            // Recap mode without Copilot: Recap, unless enableNewCallsRecap.
+            (
+                false,
+                true,
+                &["enableCopilotRecapInCallSummary"],
+                "recap",
+                "details",
+                false,
+                false,
+            ),
+            (
+                false,
+                true,
+                &["enableCopilotRecapInCallSummary", "enableNewCallsRecap"],
+                "",
+                "",
+                false,
+                false,
+            ),
+            // Teams Premium without Calling's recap flag: no recap mode.
+            (false, true, &[], "", "", false, false),
+            // Neither.
+            (
+                false,
+                false,
+                &[
+                    "enableCopilotRecapInCallSummary",
+                    "enableBizChatCopilotForCallingDetails",
+                ],
+                "",
+                "",
+                false,
+                false,
+            ),
+            // The newer container takes over for Copilot or recap mode only.
+            (true, false, &["enableNewCallsRecap2"], "", "", false, true),
+            (
+                false,
+                true,
+                &["enableNewCallsRecap2", "enableCopilotRecapInCallSummary"],
+                "",
+                "",
+                false,
+                true,
+            ),
+            (
+                false,
+                false,
+                &["enableNewCallsRecap2"],
+                "",
+                "",
+                false,
+                false,
+            ),
+        ];
+        for (i, (copilot, tp, on, button, opens, m365, newer)) in cases.iter().enumerate() {
+            let got = call_summary_copilot(*copilot, *tp, |k| on.contains(&k));
+            assert_eq!(
+                (got.button, got.opens, got.m365, got.newer),
+                (*button, *opens, *m365, *newer),
+                "case {i}"
+            );
+        }
     }
 }
