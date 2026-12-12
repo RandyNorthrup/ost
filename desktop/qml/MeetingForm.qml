@@ -290,6 +290,9 @@ Item {
     /// Outlook's reading form); your own channel meeting and one read from
     /// its team's calendar are Teams' channel event page.
     readonly property bool outlookPage: existing && (!channel || (mode === "view" && !teamCalendarEvent))
+    /// Shown in Teams 26334's window over the calendar (CalendarView,
+    /// TASK-0739): the title strip is #EBEBEB with no line under it.
+    property bool windowed: false
     /// A channel meeting read from its team's calendar (not in yours: the
     /// Meetings pane's): Teams' channel event page, Add to calendar and
     /// Copy link in place of the answers.
@@ -938,7 +941,7 @@ Item {
         // 16, Close 48 x 48 at the right, a #D1D1D1 line under it.
         Rectangle {
             visible: root.outlookPage
-            anchors.fill: parent; color: theme.surface
+            anchors.fill: parent; color: root.windowed ? theme.pick("#EBEBEB", theme.surface, theme.surface) : theme.surface
             Text {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - 16 - 56; elide: Text.ElideRight
@@ -968,7 +971,7 @@ Item {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.stroke }
+            Rectangle { visible: !root.windowed; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.stroke }
         }
         Rectangle {
             id: hcFill1
@@ -1158,7 +1161,7 @@ Item {
         visible: !personalNew
         anchors.top: header.bottom; anchors.topMargin: root.outlookPage ? 8 : 0
         x: root.outlookPage ? 16 : 0
-        width: root.outlookPage ? root.width - 16 - 68 : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width; height: personalNew ? 0 : root.outlookPage ? 40 : 41
+        width: root.outlookPage ? (root.windowed && root.paneOpen ? root.width - 32 : root.width - 16 - 68) : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width; height: personalNew ? 0 : root.outlookPage ? 40 : 41
         // Outlook's command bar: a white card, radius 8, padding 4 8; its
         // buttons 31 tall (20 px glyph, 14 px #424242 label, a 12 px ▾).
         // Outlook's command bar (Teams' event page, winpc 2026-11-24):
