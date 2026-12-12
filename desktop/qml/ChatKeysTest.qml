@@ -40,6 +40,7 @@ Item {
             if (root.sectionsCheck) { root.sectionStep(s); return }
             if (root.channelPhase) { root.channelStep(s); return }
             if (root.meetingPhase) { root.meetingStep(s); return }
+            if (root.badgeCheck) { root.badgeStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -524,6 +525,27 @@ Item {
             root.check("and closed", !root.win.discoverWindow)
             console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit()
         }
+    }
+    // --chat-badge-check (TASK-0609 #5): the number badge a section would
+    // show folded, as Teams desktop 26304 shows it (measured 2026-12-11 as
+    // OST Test 2): Chats the unread, unmuted, unhidden chats; Teams and
+    // channels none, and a team row none (only bold), even with an unread
+    // channel post and a mention in it. Logs each section's count for a
+    // side-by-side with Teams; changes nothing.
+    readonly property bool badgeCheck: Qt.application.arguments.indexOf("--chat-badge-check") >= 0
+    function badgeStep(s) {
+        const L = root.list
+        if (s === 0) { root.refs.kRail.current = "chat"; root.win.requestActivate(); L.clearFilters() }
+        else if (s === 12) {
+            for (const f of L.folders) root.log("badge", f.kind, f.title || "", L.sectionBadge(f))
+            const tc = root.folderOf("TeamsAndChannels")
+            root.check("Teams and channels has no number badge", !tc || L.sectionBadge(tc) === 0)
+            const chats = root.folderOf("RecentChats")
+            root.check("Chats counts its unread, unmuted, unhidden chats", !!chats && L.sectionBadge(chats) === L.others.filter(c => c.unread && !c.muted && !c.hidden).length)
+            const unread = L.teams.filter(t => (t.channels || []).some(c => c.unread))
+            root.log("teams with unread channels:", unread.map(t => t.name).join(", "))
+        }
+        else if (s >= 14) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     // --chat-channel-check=<phase> (TASK-0609 #10/#11): a private and a
     // shared channel in OST Test Team. setup (ost-test1, the team's owner):
