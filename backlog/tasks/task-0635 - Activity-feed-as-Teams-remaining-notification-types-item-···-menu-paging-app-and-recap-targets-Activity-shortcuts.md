@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-11T23:14:00Z'
+updated_date: '2026-12-12T00:52:00Z'
 labels:
   - parity
   - desktop
@@ -63,4 +63,11 @@ Side by side, 2026-12-11 (OST as test2 on testpc1 WSL, build b894f5a3; Teams 263
 - Filters: Teams' chips are Unread, @Mentions and Tag mentions, the same as OST's; OST's Unread lists 26, @Mentions 4.
 - Paging: OST pages back to 2026-11-15 (84 items) until the service has no older page.
 - Still differs: opening a calendar item shows Teams' meeting details in Activity's own right pane (Remove from calendar, Show meeting info); OST goes by the item's link.
+
+Calendar items in Activity's right pane, 2026-12-11 (OST as test2 on testpc1 WSL, builds 52d15d0bf8 / 0e218df253; Teams 26304 as test2 on testpc2 by CDP):
+- Teams opens a Calendar app item (link /l/meeting/details?eventId=...) beside the feed: the calendar icon and subject, Chat / Shared / Details / +3, pop-out; Remove from calendar | Copy link, Forward, Show as: Free, Category: None; the time, Show meeting info, Add meeting notes; Tracking. It does so for the newest item Activity opens by itself too. Escape in the feed leaves it open; the window is titled 'Activity | <subject> | ...'.
+- OST now hosts the calendar's own event page there (CalendarView.showEventIn / MeetingForm on Teams' page layout, teamsPage): found by the link's eventId (else start and subject), its week read and the calendar's week put back; Remove from calendar (a canceled invitation), Copy link, Forward, Show as, the pop-out; the newest item too; another item, leaving Activity, or the page closing itself puts the form back; a draft or popped-out form is left alone. The window title names the meeting.
+- --activity-calendar-test: the newest calendar item hosted on its own (auto true), the first and second calendar items' pages in the pane with their subjects, a chat item's conversation replacing it, the page closing (Escape's path) leaving the pane empty with the feed in place. ACTCAL lines; actcal-pane.png beside Teams' teams-actcal.png.
+- Still differs on the page: OST shows the meeting's fields read-only (title, people, time, location, body) where Teams shows the time line, Show meeting info and Add meeting notes; no Shared tab or Category: None; Tracking needs a 1000 px wide page in OST (Teams shows it at 937).
+- Added to a private channel: live items carry sourceThreadType space (not topic), so 928cfb10b never applied. Now the thread is read and a private channel's reads 'OST Test 1 added you to a channel' (verified live); its place line is still empty (the channel isn't in test2's teams list, and the thread OST reads names the channel where Teams' cached conversation names the team).
 <!-- SECTION:NOTES:END -->
