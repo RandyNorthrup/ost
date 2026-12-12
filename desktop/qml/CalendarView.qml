@@ -3252,9 +3252,12 @@ Item {
             ev = e; confirming = false; cancelScope = ""; cancelNote.text = ""; changing = false; emailOrganizer = true; note.text = ""; rsvpSeries = false
             tile = item || null
             if (!item) { x = (root.width - width) / 2; y = 80; open(); return }
+            // Teams 26334 (TASK-0757): right of the tile, 16 apart, or left
+            // of it when it doesn't fit; its top 56 over the tile's, kept 28
+            // clear of the calendar's foot.
             const p = item.mapToItem(root, 0, 0)
-            x = p.x - width - 8 >= 0 ? p.x - width - 8 : Math.min(root.width - width - 8, p.x + item.width + 8)
-            y = Math.max(8, Math.min(root.height - implicitHeight - 8, p.y - 8))
+            x = p.x + item.width + 16 + width <= root.width ? p.x + item.width + 16 : Math.max(8, p.x - 16 - width)
+            y = Math.max(8, Math.min(root.height - implicitHeight - 28, p.y - 56))
             open()
         }
         /// Cancel with a message: Outlook's "Cancel meeting" dialog.
