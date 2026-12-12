@@ -3716,9 +3716,9 @@ Window {
                 onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
                 onRangeChanged: (s, e) => calendarBackend.loadCalendar(s, e)
                 // (Activity's meeting lookups: their own week, as a window's.)
-                windowsJson: calendarBackend.calendarWindowsJson
-                onLookupRange: (key, s, e) => calendarBackend.loadCalendarWindow(key, s, e)
-                onLookupDone: key => calendarBackend.closeCalendarWindow(key)
+                windowsJson: window.calBe.calendarWindowsJson
+                onLookupRange: (key, s, e) => window.calBe.loadCalendarWindow(key, s, e)
+                onLookupDone: key => window.calBe.closeCalendarWindow(key)
                 onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
                 onDeleteEvent: id => backend.deleteEvent(id)
                 onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
