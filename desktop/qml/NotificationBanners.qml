@@ -32,6 +32,10 @@ import QtMultimedia
 Window {
     id: root
     title: qsTr("OST notifications")
+    // Not the main window's transient: Qt moves a transient to its parent's
+    // screen, so a banner followed the main window to another monitor;
+    // Teams' toasts stay on the primary one (issue #401).
+    transientParent: null
     // Teams' toasts never take the keyboard from the window you type in.
     // The window refuses focus until you ask for it (Ctrl+Alt+T, or a click
     // in Send a quick reply) and refuses again once it lets go: on Wayland
