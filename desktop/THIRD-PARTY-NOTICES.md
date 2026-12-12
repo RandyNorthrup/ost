@@ -11129,6 +11129,7 @@ icons/call-mic.svg: 1.1.347 assets/Mic/SVG/ic_fluent_mic_20_regular.svg
 icons/call-missed-16-filled.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_16_filled.svg
 icons/call-missed-16.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_16_regular.svg
 icons/call-missed-20.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_20_regular.svg
+icons/call-missed-24-filled.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_24_filled.svg
 icons/call-monitor-20.svg: 1.1.347 assets/People/SVG/ic_fluent_people_20_filled.svg
 icons/call-more-filled.svg: 1.1.347 assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_filled.svg
 icons/call-more.svg: 1.1.347 assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg

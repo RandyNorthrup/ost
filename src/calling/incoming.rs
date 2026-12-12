@@ -1199,7 +1199,8 @@ async fn cc_request(
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        anyhow::bail!("{what} failed: HTTP {status}");
+        let message = format!("{what} failed: HTTP {status}");
+        return Err(super::signaling::Refused::new(status, message).into());
     }
     tracing::info!("{what}: HTTP {status}");
     Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))

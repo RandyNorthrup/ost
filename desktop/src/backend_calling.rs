@@ -208,6 +208,9 @@ pub mod qobject {
         /// for it: "deniedFromLobby", "notAdmittedForLongTime", "removed"
         /// or "".
         #[qproperty(QString, call_end_reason)]
+        /// Who answered the call on another device or line, for the
+        /// "acceptedElsewhere" end screen ("" when Teams doesn't say who).
+        #[qproperty(QString, call_answered_by)]
         /// The meeting's options as Teams' Controls menu reads them:
         /// {options: [...] (name, type, values, currentValue, isDisabled),
         /// error} or "" before they load.
@@ -1880,6 +1883,9 @@ pub(crate) fn set_call_notes_url(v: QString) {
 pub(crate) fn set_call_end_reason(v: QString) {
     CALL.with(|o| o.set_call_end_reason(v));
 }
+pub(crate) fn set_call_answered_by(v: QString) {
+    CALL.with(|o| o.set_call_answered_by(v));
+}
 pub(crate) fn set_call_controls_json(v: QString) {
     CALL.with(|o| o.set_call_controls_json(v));
 }
@@ -2245,6 +2251,7 @@ pub struct CallRust {
     other_device_call_json: QString,
     call_notes_url: QString,
     call_end_reason: QString,
+    call_answered_by: QString,
     call_controls_json: QString,
     ddv_json: QString,
     voice_isolation_json: QString,
@@ -3573,6 +3580,10 @@ impl qobject::CallBackend {
                 .replacement_muted
                 .take()
                 .is_some_and(|k| k == call_waiting::waiting_key(&call));
+            // Its answer is out: another device taking it first now ends
+            // our window on "Call was answered by …".
+            slot.answering = Some(call.call_id().unwrap_or_default());
+            slot.answer_lost = false;
             drop(slot);
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
@@ -3629,7 +3640,11 @@ impl qobject::CallBackend {
                             }
                         });
                     }
-                    call_slot().lock().await.active = Some(active);
+                    {
+                        let mut slot = call_slot().lock().await;
+                        slot.answering = None;
+                        slot.active = Some(active);
+                    }
                     spawn_call_stats_logger(qt.clone());
                     // What roster updates before the answer said is
                     // presented (they can be newer than the attach's roster).
@@ -3676,6 +3691,13 @@ impl qobject::CallBackend {
                 }
                 Err(e) => {
                     let msg = short_error(&e);
+                    // Another device took it first: its end shows who (the
+                    // window ends there), not this failure.
+                    if answer_lost(teams_cli::calling::signaling::answer_refused_as_taken(&e)).await
+                    {
+                        tracing::info!("answer refused, the call taken elsewhere: {msg}");
+                        return;
+                    }
                     tracing::warn!("answer failed: {msg}");
                     // A waiting call answered over a call: back to that call.
                     let restored = call_waiting::restore(&qt, &mut *call_slot().lock().await);

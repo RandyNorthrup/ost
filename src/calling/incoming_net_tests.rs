@@ -300,6 +300,15 @@ async fn answering_without_media_accepts_with_the_microphone_state() {
     let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
     let e = auth().answer(call, false, true).await.err().unwrap();
     assert!(format!("{e:#}").contains("Call acceptance failed"), "{e:#}");
+    assert!(!crate::calling::signaling::answer_refused_as_taken(&e));
+    // Taken by another device first (412): the answer says so.
+    server.json("POST", &cc("accept"), 412, json!({}));
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let e = auth().answer(call, false, true).await.err().unwrap();
+    assert!(
+        crate::calling::signaling::answer_refused_as_taken(&e),
+        "{e:#}"
+    );
 }
 
 #[tokio::test]
@@ -570,6 +579,16 @@ async fn a_personal_accounts_attach_names_its_application() {
     assert_eq!(
         server.requests_to(&cc("personal-accept"))[0].json()["callAcceptance"]["applicationType"],
         "TFL"
+    );
+    // Another device's accept won: refused as taken (its 412).
+    server.json("POST", &cc("personal-accept"), 412, json!({}));
+    let e = accept_v2(&auth().http, "test-skype", &n, &me(), false)
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        crate::calling::signaling::answer_refused_as_taken(&e),
+        "{e:#}"
     );
 }
 

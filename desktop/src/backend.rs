@@ -1605,6 +1605,15 @@ struct MoveUndo {
 struct CallSlot {
     ringing: Option<IncomingCall>,
     active: Option<ActiveCall>,
+    /// The call accepted here while its answer is out (its id, "" when it
+    /// has none). Teams' window is up from the accept (connecting), so
+    /// another device taking the call first ends it on "Call was answered
+    /// by <name>" (raced on testpc2 2026-12-12: Teams desktop's accept
+    /// lost to OST's, and OST's answer got a 412 when Teams' won).
+    answering: Option<String>,
+    /// That loss's end came: the answer's failure (its 412) is the loss's,
+    /// not an error to show.
+    answer_lost: bool,
     outgoing: Option<OutgoingCall>,
     /// The meeting we're moving out of (to a breakout room or back): its
     /// media is off, and it is left once the next meeting answers.
@@ -1743,6 +1752,14 @@ impl CallSlot {
     /// Whether an event (by its callback tag) is a call's we left.
     fn is_left_call_event(&self, tag: Option<&str>) -> bool {
         tag.is_some_and(|t| self.left_tags.iter().any(|l| l == t))
+    }
+
+    /// Whether an end is the call's whose answer is out (by its id, when
+    /// both have one).
+    fn ends_answering(&self, call_id: Option<&str>) -> bool {
+        self.answering
+            .as_deref()
+            .is_some_and(|a| a.is_empty() || call_id.is_none_or(|id| id == a))
     }
 
     fn ends_unanswered_call(&self, call_id: Option<&str>, tagged: bool) -> bool {
@@ -5124,6 +5141,25 @@ mod superseded_call_tests {
         let mut slot = CallSlot::default();
         slot.supersede_answered(None);
         assert!(slot.superseded_untagged && slot.left_tags.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod answering_tests {
+    use super::*;
+
+    #[test]
+    fn an_end_while_our_answer_is_out_is_that_calls() {
+        let mut slot = CallSlot::default();
+        assert!(!slot.ends_answering(Some("c1")));
+        assert!(!slot.ends_answering(None));
+        slot.answering = Some("c1".into());
+        assert!(slot.ends_answering(Some("c1")));
+        assert!(slot.ends_answering(None));
+        assert!(!slot.ends_answering(Some("c2")));
+        // An answer to an invitation with no call id takes any end.
+        slot.answering = Some(String::new());
+        assert!(slot.ends_answering(Some("c2")));
     }
 }
 
@@ -10502,6 +10538,50 @@ fn shared_call_gone(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     });
 }
 
+/// Teams' "Call was answered by <name>" end screen ("… elsewhere" with no
+/// name; not for meetings).
+fn show_answered_elsewhere(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, name: String) {
+    tracing::info!(named = !name.is_empty(), "the call was answered elsewhere");
+    let _ = qt.queue(move |_| {
+        if calling::call_meeting() {
+            return;
+        }
+        calling::set_call_answered_by(QString::from(name.trim()));
+        // (a repeat of the last reason still shows its screen)
+        calling::set_call_end_reason(QString::default());
+        calling::set_call_end_reason(QString::from("acceptedElsewhere"));
+    });
+}
+
+/// How long an answer refused as already taken waits for the call's end
+/// saying who took it (it came 3 ms before the 412 on testpc2).
+const ANSWER_LOST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// After our answer failed: whether another device took the call first
+/// (its end came, or comes within ANSWER_LOST_WAIT when the answer was
+/// refused as taken). Either way the answer is no longer out.
+async fn answer_lost(refused_as_taken: bool) -> bool {
+    let wait = if refused_as_taken {
+        ANSWER_LOST_WAIT
+    } else {
+        std::time::Duration::ZERO
+    };
+    let until = std::time::Instant::now() + wait;
+    loop {
+        {
+            let mut slot = call_slot().lock().await;
+            if std::mem::take(&mut slot.answer_lost) {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                slot.answering = None;
+                return false;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}
+
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
@@ -12033,10 +12113,51 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         ) {
             return;
         }
+        // The call we took was answered on another device, or by someone
+        // else on its line: Teams' end screen says so ("Call was answered
+        // by <name>", else "Call was answered elsewhere"; calling-app's
+        // CallAcceptedElsewhere, ECS enableCallAcceptedElsewhereCallEndScreen,
+        // on; not for meetings). A call still ringing only loses its toast.
+        let elsewhere = || {
+            api::ecs::setting("calling", "enableCallAcceptedElsewhereCallEndScreen")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)
+                .then(|| {
+                    serde_json::from_str::<serde_json::Value>(json)
+                        .ok()
+                        .and_then(|v| teams_cli::calling::call_toast::answered_elsewhere_end(&v))
+                })
+                .flatten()
+                .map(|(mri, name)| {
+                    Some(name)
+                        .filter(|n| !n.trim().is_empty())
+                        .or_else(|| api::messages::cached_name(&mri))
+                        .unwrap_or_default()
+                })
+        };
+        // Taken while our answer was still out (accepted here, connecting):
+        // our accept lost the race. (Its answer's 412 is this loss's. A
+        // waiting call accepted over a call goes back to that call as
+        // before.)
+        if slot.waiting_held.is_none()
+            && slot.ends_answering(ended_id.as_deref())
+            && let Some(name) = elsewhere()
+        {
+            slot.answering = None;
+            slot.answer_lost = true;
+            drop(slot);
+            tracing::info!("our answer lost to another device's");
+            show_answered_elsewhere(qt, name);
+            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
+            return;
+        }
         if slot.ends_unanswered_call(ended_id.as_deref(), json.contains("\"callTag\"")) {
             tracing::info!("a call that rang while we were busy ended");
             return;
         }
+        // (Shown below only when the window ends: not when a held call or
+        // the consult call carries on in it.)
+        let answered_elsewhere = slot.active.is_some().then(elsewhere).flatten();
         // Denied, not let in, or removed: Teams keeps the window on its
         // retry screen saying so.
         if let Some(r) = teams_cli::calling::incoming::end_reason(json) {
@@ -12122,6 +12243,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             teams_cli::calling::hid_telephony::push_notification(
                 teams_cli::calling::hid_telephony::AspEvent::MissedCall,
             );
+        }
+        if was_active && let Some(name) = answered_elsewhere {
+            show_answered_elsewhere(qt, name);
         }
         if was_ringing || was_active {
             tracing::info!(was_ringing, was_active, "call ended by the other side");
