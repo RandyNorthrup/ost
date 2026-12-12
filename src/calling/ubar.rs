@@ -1095,8 +1095,10 @@ impl Facts {
             Some(CameraReason::InUse)
         } else if off && self.no_camera {
             Some(CameraReason::NoCamera)
-        } else if self.video_policy_blocked
-            || off && (self.ip_video_blocked && !self.p2p || self.meeting_video_blocked)
+        } else if off
+            && (self.video_policy_blocked
+                || self.ip_video_blocked && !self.p2p
+                || self.meeting_video_blocked)
         {
             Some(CameraReason::Admin)
         } else if self.video_restricted {
@@ -2928,14 +2930,19 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(meeting_off.camera_reason(), Some(CameraReason::Admin));
-        // The policy's allowIPVideo off: in a 1:1 call too, and with the
-        // camera on.
+        // The policy's allowIPVideo off: in a 1:1 call too. A camera that
+        // is on anyway (one started before the policy arrived) can still
+        // be turned off.
         let policy_off = Facts {
             video_policy_blocked: true,
             p2p: true,
-            camera_on: true,
             ..Default::default()
         };
         assert_eq!(policy_off.camera_reason(), Some(CameraReason::Admin));
+        let policy_on_camera = Facts {
+            camera_on: true,
+            ..policy_off
+        };
+        assert_eq!(policy_on_camera.camera_reason(), None);
     }
 }

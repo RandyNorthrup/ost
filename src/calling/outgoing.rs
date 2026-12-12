@@ -36,6 +36,9 @@ pub struct OutgoingCall {
     tags: MediaTags,
     /// The join response's roster (people and their streams).
     joined_roster: Vec<super::roster::Participant>,
+    /// A compliance recorder already in the call when we joined (its bot's
+    /// state in the join response's roster; TASK-0642).
+    joined_compliance: Option<super::compliance::ComplianceRecording>,
     skype_token: String,
     end_url: Option<String>,
     call_leg: Option<String>,
@@ -626,6 +629,12 @@ impl OutgoingCall {
     /// (the join response's roster).
     pub fn joined_roster(&self) -> Vec<super::roster::Participant> {
         self.joined_roster.clone()
+    }
+
+    /// A compliance recorder's state from the join response, if one was
+    /// already in the call (later changes come in roster updates).
+    pub fn joined_compliance(&self) -> Option<super::compliance::ComplianceRecording> {
+        self.joined_compliance.clone()
     }
 
     pub async fn participants(&self) -> Result<Vec<super::roster::Participant>> {
@@ -6362,6 +6371,10 @@ async fn start_tagged(
             .map(|l| (l, std::sync::atomic::AtomicU64::new(1))),
         leg_move: LegMove::default(),
         joined_roster: super::roster::joined(&created.response_body),
+        joined_compliance: serde_json::from_str::<serde_json::Value>(&created.response_body)
+            .ok()
+            .as_ref()
+            .and_then(super::compliance::compliance_recording),
         call_id: chain_id.clone(),
         call_tag: call_tag.clone(),
         tags: MediaTags::default(),

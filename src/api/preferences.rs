@@ -603,7 +603,8 @@ async fn calling_policies(client: &TeamsClient, cache_dir: &std::path::Path) -> 
     let file = cache_dir.join(meeting_policy_cache_name(
         crate::config::profile().as_deref(),
     ));
-    with_cached_meeting_policy(fetched, &file)
+    let account = client.object_id().unwrap_or_default();
+    with_cached_meeting_policy(fetched, &file, &account)
 }
 
 /// The cached meeting policy's file: each profile keeps its own (as ECS'
@@ -616,15 +617,18 @@ pub fn meeting_policy_cache_name(profile: Option<&str>) -> String {
 }
 
 /// The effective policies with the last meeting policy fetched: one that
-/// came back is saved to `file` (owner-only) and used; when the fetch
-/// failed, or its reply had no meeting policy, the saved one stands in, as
-/// Teams 26304 keeps the policies it had (PoliciesResolversDataProvider's
-/// parsePolicies replaces only the namespaces a reply has). With nothing
+/// came back is saved to `file` (owner-only, with the `account` it's
+/// for) and used; when the fetch failed, or its reply had no meeting
+/// policy, the one saved for this account stands in, as Teams 26304 keeps
+/// the policies it had (PoliciesResolversDataProvider's parsePolicies
+/// replaces only the namespaces a reply has). Another account's (the
+/// profile signed in again as someone else) is never used. With nothing
 /// saved there's no meeting policy, and [`calling_policy_of`] falls back
 /// as Teams does.
 pub fn with_cached_meeting_policy(
     fetched: Option<serde_json::Value>,
     file: &std::path::Path,
+    account: &str,
 ) -> serde_json::Value {
     let mut p = fetched
         .filter(serde_json::Value::is_object)
@@ -634,7 +638,8 @@ pub fn with_cached_meeting_policy(
             if let Some(dir) = file.parent() {
                 let _ = crate::private_fs::create_private_dir(dir);
             }
-            if let Ok(bytes) = serde_json::to_vec(m) {
+            let saved = serde_json::json!({ "account": account, "teamsMeetingPolicy": m });
+            if let Ok(bytes) = serde_json::to_vec(&saved) {
                 let _ = crate::private_fs::write_private(file, &bytes);
             }
         }
@@ -642,6 +647,8 @@ pub fn with_cached_meeting_policy(
             if let Some(saved) = std::fs::read(file)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .filter(|v| !account.is_empty() && v["account"].as_str() == Some(account))
+                .map(|v| v["teamsMeetingPolicy"].clone())
                 .filter(|m| m.get("value").is_some_and(serde_json::Value::is_object))
             {
                 p["teamsMeetingPolicy"] = saved;
@@ -1016,12 +1023,12 @@ mod tests {
         };
         let fallback = (Some(false), Some("EntireScreen".to_string()), Some(false));
         // No cache, the fetch failed: no meeting policy, Teams' fallback.
-        let p = with_cached_meeting_policy(None, &file);
+        let p = with_cached_meeting_policy(None, &file, "a");
         assert!(p.get("teamsMeetingPolicy").is_none());
         assert_eq!(gates(&p), fallback);
         assert!(!file.exists());
         // Fetched: used and saved (owner-only).
-        let p = with_cached_meeting_policy(Some(policy(true, "SingleApplication")), &file);
+        let p = with_cached_meeting_policy(Some(policy(true, "SingleApplication")), &file, "a");
         assert_eq!(
             gates(&p),
             (Some(true), Some("SingleApplication".into()), Some(true))
@@ -1037,26 +1044,39 @@ mod tests {
         // The fetch failed, or came back without a meeting policy: the
         // saved one, with the rest of the reply kept.
         assert_eq!(
-            gates(&with_cached_meeting_policy(None, &file)),
+            gates(&with_cached_meeting_policy(None, &file, "a")),
             (Some(true), Some("SingleApplication".into()), Some(true))
         );
         let other =
             serde_json::json!({ "teamsCallParkPolicy": { "value": { "allowCallPark": true } } });
-        let p = with_cached_meeting_policy(Some(other), &file);
+        let p = with_cached_meeting_policy(Some(other), &file, "a");
         assert_eq!(
             p.pointer("/teamsCallParkPolicy/value/allowCallPark"),
             Some(&serde_json::json!(true))
         );
         assert_eq!(gates(&p).1.as_deref(), Some("SingleApplication"));
         // The next fetch refreshes it.
-        with_cached_meeting_policy(Some(policy(false, "Disabled")), &file);
+        with_cached_meeting_policy(Some(policy(false, "Disabled")), &file, "a");
         assert_eq!(
-            gates(&with_cached_meeting_policy(None, &file)),
+            gates(&with_cached_meeting_policy(None, &file, "a")),
             (Some(false), Some("Disabled".into()), Some(true))
+        );
+        // Another account signed in to the same profile never gets it,
+        // nor does an unknown one.
+        assert_eq!(
+            gates(&with_cached_meeting_policy(None, &file, "b")),
+            fallback
+        );
+        assert_eq!(
+            gates(&with_cached_meeting_policy(None, &file, "")),
+            fallback
         );
         // A saved file that isn't a policy is ignored.
         std::fs::write(&file, b"[]").unwrap();
-        assert_eq!(gates(&with_cached_meeting_policy(None, &file)), fallback);
+        assert_eq!(
+            gates(&with_cached_meeting_policy(None, &file, "a")),
+            fallback
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

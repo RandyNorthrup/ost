@@ -11517,14 +11517,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         .as_ref()
         .and_then(teams_cli::calling::compliance::compliance_recording)
     {
-        tracing::info!(state = %c.state, targets = c.targets.len(), "compliance recording");
-        let v =
-            serde_json::json!({ "bot": c.bot, "state": c.state, "targets": c.targets }).to_string();
-        let _ = qt.queue(move |_| {
-            if calling::call_compliance_json().to_string() != v {
-                calling::set_call_compliance_json(QString::from(v.as_str()));
-            }
-        });
+        publish_compliance(qt, c);
     }
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
         tracing::info!(changes = delta.len(), "roster update");
@@ -12508,6 +12501,21 @@ async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<calling::qobject::CallBack
     }
 }
 
+/// A compliance recorder's state for the call window (its notice and the
+/// recording indicator; TASK-0642).
+fn publish_compliance(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    c: teams_cli::calling::compliance::ComplianceRecording,
+) {
+    tracing::info!(state = %c.state, targets = c.targets.len(), "compliance recording");
+    let v = serde_json::json!({ "bot": c.bot, "state": c.state, "targets": c.targets }).to_string();
+    let _ = qt.queue(move |_| {
+        if calling::call_compliance_json().to_string() != v {
+            calling::set_call_compliance_json(QString::from(v.as_str()));
+        }
+    });
+}
+
 fn seed_roster(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call: &outgoing::OutgoingCall,
@@ -12524,6 +12532,11 @@ fn seed_roster(
         .map(|p| p.server_muted);
     tracing::info!(count = joined.len(), ?own_server_muted, "joined roster");
     let _ = qt.queue(move |mut this| this.as_mut().apply_roster(joined));
+    // A compliance recorder already recording when we joined (TASK-0642):
+    // its notice now, not at its next update.
+    if let Some(c) = call.joined_compliance() {
+        publish_compliance(qt, c);
+    }
     // Everyone else in the conversation: asked for without waiting, so the
     // call is stored and shown connected first (TASK-0497, TASK-0498), and
     // added once the answer comes, while it's still this call.

@@ -3528,6 +3528,9 @@ impl qobject::CallBackend {
     /// Answer the call in the slot's `ringing` (rung here, or a waiting
     /// call accepted over a call).
     pub(super) fn answer_rung(mut self: Pin<&mut Self>, with_video: bool) {
+        // (Not with video when your meeting policy turned video off: Teams'
+        // isVideoAllowedByPolicy, TASK-0642.)
+        let with_video = with_video && !video_policy_off();
         // A new call (a transfer's replacement too, in the same window)
         // starts peer to peer: its camera is the "remote" frame.
         calling::set_call_remote_frame(QString::default());
@@ -11061,4 +11064,17 @@ mod hand_tests {
         // Nothing pending: the roster's state (lowered by an organizer).
         assert_eq!(hand_after_roster(false, None), (false, None));
     }
+}
+
+/// Your meeting policy turned video off (Settings' mt.callingPolicy
+/// videoAllowedByPolicy false; Teams' isVideoAllowedByPolicy): no camera
+/// starts in a call (TASK-0642).
+pub(crate) fn video_policy_off() -> bool {
+    serde_json::from_str::<serde_json::Value>(&settings::settings_json())
+        .ok()
+        .and_then(|v| {
+            v.pointer("/mt/callingPolicy/videoAllowedByPolicy")
+                .and_then(|b| b.as_bool())
+        })
+        == Some(false)
 }

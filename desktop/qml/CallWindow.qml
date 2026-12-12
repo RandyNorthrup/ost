@@ -1710,8 +1710,8 @@ Window {
         // reactions; a meeting follows its Allow reactions, and a group
         // call (no meeting details) your meeting policy's
         // allowMeetingReactions (Teams' allowMeetingReactions, TASK-0642).
-        reactions: (!isEvent || !!liveEvent.reactions) && !callBackend.callReactionsOff
-            && !(groupCall && callingPolicy.allowMeetingReactions === false),
+        reactions: (!isEvent || !!liveEvent.reactions)
+            && (groupCall ? callingPolicy.allowMeetingReactions !== false : !callBackend.callReactionsOff),
         roomToJoin: roomToJoin, canReturnToMain: canReturnToMain, breakoutRoom: callBackend.callBreakoutRoomJson !== "" || !!heldMeeting,
         centered: newControls, customization: dragPreview || controlsCustomization, echo: testCall, copilot: copilotAllowed,
         canTakeControl: (presenting || (!meeting && shareShown)) && !!controlState.capable,
@@ -5221,6 +5221,9 @@ Window {
             canReport: win.scheduled || win.adhocMeeting
             canLowerHands: win.meeting && win.myRole !== "attendee"
             presenterLimited: win.presenterLimited
+            // (No invited, chat-member or suggested sections when the meeting
+            // hides attendee names: roster_sections.mjs.)
+            masked: win.namesMasked
             canRename: win.meeting && win.calls.callParticipantRenaming
             attendeeRestrictions: win.attendeeRestrictions
             meHidden: win.hideMe
