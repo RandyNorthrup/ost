@@ -3,9 +3,11 @@ id: TASK-0712
 title: >-
   High contrast call window as Teams: black stage, outlined tiles, plain name
   tags
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-12T01:05:00Z'
+updated_date: '2026-12-12T02:47:00Z'
 labels:
   - calls
   - high-contrast
