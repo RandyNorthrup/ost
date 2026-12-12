@@ -121,7 +121,11 @@ Item {
     /// Go in the quick-start dialog: use the app there (Main sets it up).
     signal useAppIn(var app, var place)
 
-    onVisibleChanged: if (visible && !feedCols.length && !busy) load()
+    onVisibleChanged: {
+        if (visible && !feedCols.length && !busy) load()
+        // (And the update badge's count, each time the Store shows.)
+        if (visible) appHostBackend.storeRequest("appUpdates", updatesCall, "{}")
+    }
     // Teams marks the header tab whose menu lists the collection (Popular
     // on Teams' See all: Featured).
     function openPage(id) {
@@ -195,16 +199,43 @@ Item {
         Rectangle {
             id: hb
             required property var modelData
+            readonly property var th: theme
+            readonly property bool yoursOpen: hb.modelData.k === "yours" && root.page === "yours"
             x: root.width - modelData.x; y: 13; width: 32; height: 33.3; radius: 4
-            color: hbHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: hb.modelData.k === "yours" && root.page === "yours" ? "library-20-filled" : hb.modelData.icon; size: 20; color: hb.modelData.k === "yours" && root.page === "yours" ? theme.brand : theme.textStrong }
+            color: hbHover.hovered ? th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: hb.yoursOpen ? "library-20-filled" : hb.modelData.icon; size: 20; color: hb.yoursOpen ? hb.th.brand : hb.th.textStrong }
             HoverHandler { id: hbHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: hb.modelData.k === "manage" ? root.openManage() : root.openYours() }
             ToolTip.visible: hbHover.hovered; ToolTip.delay: 500; ToolTip.text: modelData.tip
             Accessible.role: Accessible.Button; Accessible.name: modelData.tip
         }
     }
-    function openManage() { menu.close(); manage.visible = true; manage.load() }
+    // Teams 26304's update badge (store-v2-manage-apps-update-badge,
+    // testpc1 2026-12-12, TASK-0722): a 6 px #D13438 dot at the Manage your
+    // apps gear's top right (the gear at 48 from the end), named "{n} app
+    // updates available", while apps have updates and Manage your apps
+    // hasn't been opened since.
+    Rectangle {
+        visible: root.updatesBadge
+        x: root.width - 48 + 23; y: 13 + 3.5; width: 6; height: 6; radius: 3
+        color: "#D13438"
+        Accessible.role: Accessible.StaticText
+        Accessible.name: root.updatesLabel
+    }
+    // Your apps with an update (Teams' installedAppsForUser.updateCount),
+    // and how many there were when you last opened Manage your apps.
+    property int updateCount: 0
+    property int updatesSeen: parseInt(settingsBackend.setting("appUpdatesSeen") || "0") || 0
+    readonly property bool updatesBadge: updateCount > updatesSeen
+    // Teams' one message, "{{numberOfUpdates}} app updates available".
+    readonly property string updatesLabel: qsTr("%1 app updates available").arg(updateCount)
+    readonly property string updatesCall: "updates:" + Math.floor(Math.random() * 1e9).toString(36)
+    function openManage() {
+        menu.close(); manage.visible = true; manage.load()
+        // (Opening Manage your apps reads the badge: Teams' appsBadgeRead.)
+        updatesSeen = updateCount
+        settingsBackend.setSetting("appUpdatesSeen", String(updateCount))
+    }
     // "Your agents and apps": your apps as Store cards, with Teams' chips.
     property var yourApps: []
     property string yourChip: ""
@@ -216,6 +247,7 @@ Item {
     Connections {
         target: appHostBackend
         function onStoreReply(id, json) {
+            if (id === root.updatesCall) { try { root.updateCount = JSON.parse(json).count || 0 } catch (e) { root.updateCount = 0 } return }
             if (id !== root.yoursCall) return
             const r = JSON.parse(json)
             root.yourApps = (r.apps || []).filter(a => a.personal).map(a => ({ id: a.id, name: a.name, developer: a.developer, icon: a.icon, installed: true, source: a.source, short: "" }))
