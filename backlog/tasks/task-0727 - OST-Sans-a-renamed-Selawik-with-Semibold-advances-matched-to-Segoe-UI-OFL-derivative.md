@@ -3,9 +3,11 @@ id: TASK-0727
 title: >-
   OST Sans: a renamed Selawik with Semibold advances matched to Segoe UI (OFL
   derivative)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-12T02:21:00Z'
+updated_date: '2026-12-12T02:39:00Z'
 labels:
   - desktop
   - fonts
@@ -31,8 +33,24 @@ The work:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 tools/fonts builds OST Sans reproducibly from upstream Selawik files pinned by SHA-256; all five files are named OST Sans, with the OFL copyright, licence and description fields and our modification notice
-- [ ] #2 Semibold's advance widths are scaled by 1/1.0165 with the outlines untouched; a test checks the sampled strings' widths against Segoe UI's (from TASK-0724) and that the other files' advances are byte-identical to upstream
-- [ ] #3 The OFL text and a FONTLOG ship with the fonts; the licence inventory, the SBOM component and the REUSE/SPDX data cover them
+- [x] #1 tools/fonts builds OST Sans reproducibly from upstream Selawik files pinned by SHA-256; all five files are named OST Sans, with the OFL copyright, licence and description fields and our modification notice
+- [x] #2 Semibold's advance widths are scaled by 1/1.0165 with the outlines untouched; a test checks the sampled strings' widths against Segoe UI's (from TASK-0724) and that the other files' advances are byte-identical to upstream
+- [x] #3 The OFL text and a FONTLOG ship with the fonts; the licence inventory, the SBOM component and the REUSE/SPDX data cover them
 - [ ] #4 OST uses OST Sans where Segoe UI isn't installed; the AppImage's start-up is measured before and after and shows no cost
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Built with tools/fonts/build_ost_sans.py (fontTools 4.60.1, pinned by hash). The inputs are Selawik 1.01's five files, moved to tools/fonts/upstream and pinned by SHA-256. The outputs are byte-identical across builds (tools/fonts/ost-sans.sha256). Each file shrank from 44 KB to 38 KB, mostly from dropping the DSIG table.
+- Names: OST Sans / OSTSans-* (IDs 1, 3, 4, 6, 16); ID 0 keeps Microsoft's notice and adds ours; ID 5 adds "OST Sans 1.0"; ID 10 describes the change; ID 7 (the trademark notice) and DSIG are dropped; IDs 13 and 14 (the OFL) are unchanged. Upstream's Semilight has usWeightClass 300, the same as Light; that's kept as it is.
+- tools/fonts/test_ost_sans.py (standard library only; lint.sh py runs it):
+  - the shipped files match the manifest, and the upstream files match their pins;
+  - Regular, Bold, Semilight and Light keep upstream's hmtx and glyf byte for byte;
+  - Semibold keeps glyf and GPOS, with advances equal to round(upstream / 1.0165);
+  - no name outside the notices says Selawik;
+  - over the 1,200 sampled strings (testdata, Teams 26334's Segoe UI widths), OST Sans Semibold's ratio is 1.0002 at 12, 14 and 16 px, with a 0.32-0.42 px mean difference. Red drill: the unscaled Selawik Semibold gives 1.0167 and 2.0-2.7 px, and fails.
+- Licensing: desktop/assets/fonts has OFL.txt (both copyright lines, then the OFL text), FONTLOG.txt and SPDX .license sidecars (also on the upstream inputs). NOTICE.md and THIRD-PARTY-NOTICES.md are updated; the assets section was regenerated with the generator's own assets_section(), and the rest of the file is unchanged. The bundled-libraries SBOM gets a font:ost-sans@1.0 component: OFL-1.1, the five files' SHA-256, and Selawik 1.01 as its pedigree ancestor with its hashes. Its test is updated.
+- Cost: on testpc2 WSL (Qt 6.10.2, offscreen, 3 runs of 6 alternating loads each), loading the four FontLoader files takes 0-2 ms for either family, and 200 text layouts take 10-11 ms for both. The files are smaller.
+- AC #4 stays open: there's no AppImage build in the agent tooling (ghbuild builds harness, clippy and example only), so the AppImage start-up itself still needs measuring, on a release build or with build-appimage.sh on a build box.
+<!-- SECTION:NOTES:END -->
