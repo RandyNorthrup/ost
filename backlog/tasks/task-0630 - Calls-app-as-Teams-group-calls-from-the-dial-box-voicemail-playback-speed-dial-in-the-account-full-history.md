@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-12T01:50:00Z'
+updated_date: '2026-12-12T09:43:00Z'
 labels:
   - parity
   - desktop
@@ -55,4 +55,10 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC6 (Teams 26304 287061 history row, read 2026-12-09): "View summary" (data-is-pa-summary-button, small subtle) shows on a hovered row when the call was handled by the Personal Attendant (ECS enablePersonalAttendant and the row's attendant data) or, with Copilot (isCopilotEnabled / isCopilotRecapModeEnabled), when it has a transcript. Details' recap area (187223) has View recap / Recording / Transcript buttons only for calls with recordings. The line picker is the row's split Call button (si): only with a delegator you may call for (makeCalls), on-behalf-of users, or more than one multi-line number. None of these exist for the test accounts (no Copilot licence, no PA, no delegations, no phone numbers: TASK-0354), so Teams shows neither for them and neither does OST; building them needs those features in the tenant.
 
 - AC #6 narrowed (coordinator, 2026-12-12): the Calls app's line picker goes to TASK-0631 AC #2 (multi-line, with its line tabs); this task keeps Recap / View summary.
+
+- AC6 live (2026-12-12 09:21–09:33 UTC, Teams desktop 26300 on testpc1 as ost-test1, which now has Copilot: isCopilotEnabled true): OST ost-test3 called ost-test1; Teams recorded 57 s (More → Record → language dialog → Confirm; recording and transcript; no camera, avatars only), then everything was deleted ("Delete recap content" in the recap window: recording, transcript, AI summary; drive item 404, nothing in Recordings or either recycle bin).
+- History row: a 16 px icon cell before the time. Teams 26304 287061 rule: Copilot icon (Copilot users, the call has a transcript), recap icon (no Copilot, recap mode, transcript), recording icon (a recording whose contentTypes is empty, Recording or Recording+Transcript), transcript icon (transcript), voicemail icon (red if missed). Seen: copilot_indicator + transcript_indicator, #242424, 8 px apart.
+- Details (row click; history-item-summary, 359 px): Details h4 + close; avatar 70, name bold; chat/org/video/audio 32 px buttons; quick message; divider; then the recap area. Here enableNewCallsRecap2 is off, so the older container (fn): Copilot users get a "Copilot" button (call-summary-copilot-button, subtle, 42 px, 1 px #f0f0f0 border, radius 4; toggles the Copilot pane for the call); without Copilot, "Recap" (call-summary-copilot-recap-button) only in Copilot recap mode with enableNewCallsRecap off. Below (ECS Host enableRecordingAndTranscribingInCallsAppV2; isNewCallsRecapAvailable): each recording's chat card (control-message-renderer, 325 px): "Call with OST Test 3" 16/600, "Saturday, December 12, 2026 1:22 AM - 1:23 AM" 12 #616161, View recap (primary, 108x32) + Share (32), "1 file" chip, thumbnail 265x147 radius 6 with a "57s" badge (12 px white on 40% black), "Expires in 120 days" 10 px. After deletion the card stays with a video-icon placeholder and no badge or expiry. Then the call timeline card (date bold 12, Incoming / Answered by you / time, Call ended / time, Total call time).
+- View recap opens Teams' recap window (meetingrecap deep link with driveId): title, date picker, player, Speakers/Topics/Chapters, AI summary / Custom summary / Mentions / Transcript; More options → Go to chat, Delete recap content.
+- The recording message (Video.2/CallRecording.1 URIObject) carries the call id (Identifiers callId), RecordingContent contentTypes Recording+Transcript, duration 0:00:57.6, the onedriveForBusinessVideo item (driveId, driveItemId) and AMS views. That is what recap_for_call matches. historyItem.recordings held [{contentTypes Recording+Transcript, linkedMessage {conversationId: the 1:1 chat, linkedMessageId}}].
 <!-- SECTION:NOTES:END -->
