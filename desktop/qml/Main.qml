@@ -3846,6 +3846,7 @@ Window {
             if (kind === "addSpeedDial") { window.addSpeedDial(d.person); return }
             if (kind === "removeSpeedDial") { window.removeSpeedDial(d.contact); return }
             if (kind === "callRecap") { window.openCallRecap(d.ref, d.tab); return }
+            if (kind === "copilotLink") { window.openCopilotLink(d.url); return }
             if (kind === "joinEvent") { needPreJoin().openFor(d.url, d.title, d.start, d.end); return }
             if (kind === "chatWindow") { window.openChatWindow(d.id, d.name, d.photo, d.presence); return }
             if (kind === "tabPicker") { tabPicker.showTabs(d.id, d.kind, d.team); return }
