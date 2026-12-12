@@ -84,7 +84,10 @@ Popup {
     function refresh() {
         const r = root.request
         if (!r) return
-        root.stateName = root.stateOf(r.state)
+        // (Qt deletes a request that's over: nothing more to show then.)
+        let st = -1
+        try { st = r.state } catch (e) { root.over = true; root.close(); return }
+        root.stateName = root.stateOf(st)
         const p = r.pinRequest
         const pin = root.stateName === "CollectPin" && p
             ? { reason: root.reasonOf(p.reason), error: root.pinErrorOf(p.error), minPinLength: p.minPinLength, remainingAttempts: p.remainingAttempts }
@@ -118,7 +121,7 @@ Popup {
         if (!root.over && root.request) {
             root.over = true
             root.called("cancel")
-            root.request.cancel()
+            try { root.request.cancel() } catch (e) {}
         }
     }
 
