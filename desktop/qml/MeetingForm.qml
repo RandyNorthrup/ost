@@ -1226,16 +1226,12 @@ Item {
             // beside Activity's feed has no Close either: Open meeting
             // details in new window, its open icon.)
             FormButton { visible: !root.poppedOut && !root.teamsPage; label: qsTr("Close"); onClicked: root.closed() }
-            Rectangle {
+            BarButton {
                 id: teamsPop
                 visible: root.teamsPage && !root.poppedOut
-                width: 32; height: 32; radius: 4
-                color: teamsPopHover.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: theme.onFill(teamsPop, theme.textStrong) }
-                HoverHandler { id: teamsPopHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.command("popout") }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Open meeting details in new window")
+                anchors.verticalCenter: parent.verticalCenter
+                icon: "open-20"; tip: qsTr("Open meeting details in new window")
+                onClicked: root.command("popout")
             }
         }
         Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
@@ -1547,7 +1543,6 @@ Item {
                 icon: "delete-20"; label: qsTr("Remove from calendar"); strong: true
                 onClicked: root.command("remove")
             }
-            Rectangle { visible: root.teamsPage && root.readOnly && !!root.event.is_cancelled; width: 1; height: 20; y: 10; color: theme.divider }
             // A team calendar's meeting (Teams' channel event page: Add to
             // calendar, a line, Copy link, Forward, Show as greyed).
             BarButton2 {
@@ -1555,7 +1550,8 @@ Item {
                 icon: "add-20"; iconColor: theme.brand; label: qsTr("Add to calendar"); strong: true
                 onClicked: root.addToCalendar()
             }
-            Rectangle { visible: root.readOnly && root.teamCalendarEvent; width: 1; height: 20; y: 10; color: theme.divider }
+            // (Also the line after Remove from calendar on Teams' page.)
+            Rectangle { visible: root.readOnly && (root.teamCalendarEvent || (root.teamsPage && !!root.event.is_cancelled)); width: 1; height: 20; y: 10; color: theme.divider }
             BarButton2 { visible: (root.mode === "edit" || root.forwardable) && !!root.event.join_url; icon: "link-20"; label: qsTr("Copy link"); onClicked: root.copyLink() }
             // A channel meeting you're invited to or read from its team's
             // calendar: Forward (Teams desktop on testpc2 as OST Test 2,
