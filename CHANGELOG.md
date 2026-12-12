@@ -68,6 +68,7 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Fixed
 
+- Channels with legacy `@thread.skype` IDs stay in Teams when opened and show their replies in the channel post or thread view.
 - Calls: incoming call and meeting audio no longer crackles, stalls and
   then sounds sped up on uneven networks such as Wi-Fi (issue #284). OST
   now keeps an adaptive playout buffer, as Teams does: it starts with a
