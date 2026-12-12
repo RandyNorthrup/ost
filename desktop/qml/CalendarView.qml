@@ -910,7 +910,8 @@ Item {
     property var weatherCfg: ({})
     property var weather: null
     function loadWorkPlan() {
-        if (backend.personalAccount || monthView || !rangeStartIso) return
+        // (The month too: its cells show the day's place, TASK-0743.)
+        if (backend.personalAccount || !rangeStartIso) return
         calendarAction("workPlan", JSON.stringify({ start: rangeStartIso, end: rangeEndIso }))
         // (Your recurring plan once, and again while the set-up shows:
         // whether the day button sets one up.)
@@ -971,8 +972,10 @@ Item {
         if (!seg) return { visible: false, icon: "", color: calPrimary }
         if (planSetup) return { visible: today, icon: "location-add-20-filled", color: calPrimary }
         const past = pastDay(i)
+        // (Past days in their outline glyphs, grey: Teams 26334's week
+        // and month, 2026-12-12.)
         return { visible: true, color: past ? theme.textSecondary : calPrimary,
-                 icon: seg.type === "Office" ? "building-20-filled" : seg.type === "Remote" ? "home-20-filled" : past ? "location-off-20" : "location-off-20-filled" }
+                 icon: (seg.type === "Office" ? "building-20" : seg.type === "Remote" ? "home-20" : "location-off-20") + (past ? "" : "-filled") }
     }
     function planPressed(d, seg, item) { if (planSetup) openPlanSetup(item); else openPlanCard(d, seg, item) }
     function openPlanSetup(item) {
@@ -3042,6 +3045,20 @@ Item {
                     font.family: theme.font; font.pixelSize: 14; font.weight: cell.today ? Font.DemiBold : Font.Normal
                     color: theme.onFill(todayDot, cell.today ? theme.pick("#FFFFFF", "#242424", "#000000") : theme.textSecondary)
                 }
+                // The day's work location at the top right, a 16 px glyph 9 in
+                // from the edge and 8 down, as the week's headers draw it
+                // (Teams 26334's month, TASK-0743).
+                HeadButton {
+                    id: cellPlan
+                    readonly property var seg: root.planFor(cell.day)
+                    readonly property var look: root.planLook(seg, cell.index, cell.today, cellPlan)
+                    visible: look.visible
+                    x: parent.width - 7 - width; y: 6
+                    icon: look.icon; iconSize: 16
+                    iconColor: look.color
+                    onClicked: root.planPressed(cell.day, seg, cellPlan)
+                    Accessible.name: qsTr("%1, My work plan: %2").arg(theme.fmtDate(cell.day, "MMMM d")).arg(root.planName(seg))
+                }
                 // (A double click opens a new event on the day, as the
                 // week's slots.)
                 MouseArea {
@@ -3856,10 +3873,11 @@ Item {
         id: hb
         property string icon
         property color iconColor: theme.textSecondary
+        property int iconSize: 20
         signal clicked()
         width: 20; height: 20; radius: 2
         color: hbH.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: hb.iconColor }
+        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: hb.iconSize; color: hb.iconColor }
         HoverHandler { id: hbH; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: hb.clicked() }
         activeFocusOnTab: true
