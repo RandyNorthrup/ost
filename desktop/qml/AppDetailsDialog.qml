@@ -36,8 +36,9 @@ Popup {
     modal: true; focus: true
     // Teams 26304 (testpc1 2026-12-12, CDP): 900 x 720, at most 95 % of
     // the window each way.
-    width: Math.min(900, (parent ? parent.width : 900) * 0.95)
-    height: Math.min(720, (parent ? parent.height : 720) * 0.95)
+    // (Of the window: 95vw and 95vh, not of the view that opens it.)
+    width: Math.min(900, (Overlay.overlay ? Overlay.overlay.width : 900) * 0.95)
+    height: Math.min(720, (Overlay.overlay ? Overlay.overlay.height : 720) * 0.95)
     anchors.centerIn: Overlay.overlay
     padding: 0
     closePolicy: Popup.CloseOnEscape
