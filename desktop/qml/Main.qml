@@ -1561,7 +1561,7 @@ Window {
             if (r === "transferred") { needCallWindow().retryReason = ""; needCallWindow().handoff = true; return }
             // Answered on another device: Teams' "Call was answered by"
             // end screen in the call's window (TASK-0628).
-            if (r === "acceptedElsewhere") { needCallWindow().answeredBy = window.callBe.callAnsweredBy || ""; needCallWindow().retryReason = r; return }
+            if (r === "acceptedElsewhere") { window.needCallWindow().answeredBy = window.callBe.callAnsweredBy || ""; window.needCallWindow().retryReason = r; return }
             // The meeting wants its checks answered (again): Teams' pre-join
             // comes back with the CAPTCHA or the consent (TASK-0625).
             if (r === "captchaRequired" || r === "consentRequired") {
