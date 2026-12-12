@@ -14,11 +14,12 @@ import QtQuick.Controls.Basic
 // Chats, Meetings and Recent images. Headings are 12/17 #616161 in a 37 px
 // band; rows put a 32 px picture at 17.7 and the text (14/20, the typed
 // words bold; second lines 11/16 #424242) at 59.7. At the bottom, over a
-// 0.67 #F0F0F0 line: typing, "Press Enter to view all results" (32, brand
+// 0.67 #F0F0F0 line: "Tip: Go right to a chat or channel (Ctrl+G)" (44)
+// with nothing typed, else "Press Enter to view all results" (32, brand
 // semibold, Enter in a key box); then "Send feedback" with the thumbs
-// (12/20 #616161, 21.3 px buttons, 32 tall). (Teams 26304 on testpc1,
-// 2026-12-12: no "Tip: Go right to a chat or channel" row any more;
-// TASK-0687.)
+// (12/20 #616161, 21.3 px buttons, 32 tall). (Teams 26334 on testpc2,
+// 2026-12-12, shows the Tip in Chat and in Settings; ost-test1's 26304 on
+// testpc1 didn't. TASK-0687.)
 //
 // A scope pill (TASK-0371, Teams 26304 on winpc 2026-11-27) puts
 // "is:<Domain>" in the box: the flyout shows the chosen pill (filled, ×),
@@ -678,6 +679,21 @@ FluentSurface {
         id: footer
         x: 1.7; y: root.height - height - 4; width: parent.width - 3.4
         Rectangle { visible: root.showPills || root.showEnter; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+        Item {
+            id: tip
+            visible: root.mode === "plain" && !root.typed
+            width: parent.width; height: visible ? 44 : 0
+            RowFill { it: ({ kind: "tip" }) }
+            GlyphCircle { x: 16; anchors.verticalCenter: parent.verticalCenter; icon: "lightbulb-20" }
+            Text {
+                x: 58; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: qsTr("Tip: Go right to a chat or channel (%1)").arg("Ctrl+G")
+                font.family: theme.font; font.pixelSize: 14; color: theme.text
+            }
+            Accessible.role: Accessible.ListItem
+            Accessible.name: qsTr("Tip: Go right to a chat or channel (%1)").arg("Ctrl+G")
+        }
         Item {
             visible: root.showEnter
             width: parent.width; height: visible ? 32 : 0

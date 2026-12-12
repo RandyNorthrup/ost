@@ -2,8 +2,10 @@
 //! the box (captured on winpc 2026-11-27, Teams 26304): Substrate's
 //! suggestions service, scenario "powerbar".
 //! - Focused with nothing typed: `GET …/suggestions?scenario=powerbar&query=`
-//!   (its best matches are the "Suggestions" section; the "People" row is
-//!   Teams' top-N people, [`super::search::zero_state_people`]).
+//!   (its best matches are the "Suggestions" section; its People group, in
+//!   the service's order and you among them, is the "People" row: Teams
+//!   26334 on testpc2, 2026-12-12, TASK-0687. Teams' top-N people,
+//!   [`super::search::zero_state_people`], stand in when the reply has none).
 //! - As you type: `POST …/suggestions?scenario=powerbar&setflight=…` with
 //!   people, files, chats, teams, channels, text, messages, events and apps.
 //!
@@ -725,7 +727,8 @@ fn group(id: &str, title: String, items: Vec<Value>) -> Value {
 }
 
 /// The suggestions in Teams' groups; see the module comment. Empty groups
-/// are left out. `people` is the zero-query People row (Teams' top-N).
+/// are left out. With nothing typed the People row is the reply's People
+/// group, or `people` (Teams' top-N) when it has none.
 pub fn arrange(
     reply: &Value,
     query: &str,
@@ -774,7 +777,12 @@ pub fn arrange(
     };
     let mut out = Vec::new();
     if query.trim().is_empty() {
-        let people: Vec<Value> = people
+        let replied: Vec<Value> = by_group
+            .iter()
+            .filter(|(name, _)| name == "People")
+            .flat_map(|(_, items)| items.iter().map(|(_, v)| v.clone()))
+            .collect();
+        let people: Vec<Value> = if replied.is_empty() { people } else { replied }
             .into_iter()
             .map(|mut p| {
                 if p["mri"].is_null() {
@@ -1879,6 +1887,41 @@ mod tests {
         assert_eq!(e[1]["who"], "Bob invited you");
         // Recent images.
         assert_eq!(g[5]["items"][0]["ams"], "0-wus-d4-1");
+    }
+
+    #[test]
+    fn zero_query_people_are_the_replys_people_group_you_among_them() {
+        // ost-test2's zero-query reply on Teams 26334 (testpc2 2026-12-12):
+        // the row shows the group as it comes, you third.
+        let p = |oid: &str, name: &str| {
+            json!({ "DisplayName": name, "PeopleSubtype": "OrganizationUser",
+            "ExternalDirectoryObjectId": oid, "MRI": format!("8:orgid:{oid}"), "EmailAddresses": [format!("{oid}@x.test")], "ReferenceId": oid })
+        };
+        let mut r = reply();
+        r["Groups"].as_array_mut().unwrap().insert(0, json!({ "Type": "People", "Suggestions": [
+            p("t1", "OST Test 1"), p("t3", "OST Test 3"), p("aaaa", "Ada Lovelace"), p("rn", "Randy Northrup")
+        ] }));
+        let topn = vec![json!({ "kind": "person", "oid": "b", "name": "Bob Smith" })];
+        let g = arrange(&r, "", &me(), topn, &Names::new());
+        assert_eq!(g[0]["id"], "PEOPLE");
+        let mris: Vec<&str> = g[0]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["mri"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            mris,
+            ["8:orgid:t1", "8:orgid:t3", "8:orgid:aaaa", "8:orgid:rn"]
+        );
+        assert!(
+            g[0]["items"][2]["name"]
+                .as_str()
+                .unwrap()
+                .starts_with("Ada Lovelace ("),
+            "{}",
+            g[0]["items"][2]
+        );
     }
 
     #[test]

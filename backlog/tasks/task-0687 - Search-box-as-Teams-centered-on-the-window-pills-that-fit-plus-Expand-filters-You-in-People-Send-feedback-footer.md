@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:00:00Z'
-updated_date: '2026-12-12T04:44:00Z'
+updated_date: '2026-12-12T05:15:00Z'
 labels:
   - parity
   - desktop
@@ -45,4 +45,9 @@ Note: the title bar itself is TASK-0632's; coordinate the box position with that
 - Correction (same day): the box's place depends on the app. Teams' captures at a real 984 window show Back at 186.5 and the box centred at 256.5 in Settings, the Store and results opened from Settings, but Back at 68 and the box at 138 in Chat (and results opened from Chat). The rule is in Teams' title bar code; to be read over CDP before changing OST.
 
 - Correction: Teams 26304 shows "OST Test 1 (You)" second (OST Test 2, You, OST Test 3, Randy Northrup), so leaving guests, rooms and groups out of the top-N list isn't Teams' rule. That change is reverted. The box's zero-state request gets read over CDP on 26334 (testpc2) before People is changed.
+
+- Teams 26334 on testpc2 (ost-test2), 2026-12-12, the build to match:
+  - The box is centred in the window at every width from 720: its middle is at (w - 3) / 2. It is 468 wide, 624 at 1300, and it moves left to end 9 before "Settings and more". It starts no further left than 138, where it narrows (436 at 800, 356 at 720). Back and Forward sit 70 and 38 before it (Back at 186.5 at 984 in Chat and in Settings). 26304 kept it at 138 below 1024; OST now follows 26334.
+  - The Tip row ("Tip: Go right to a chat or channel (Ctrl+G)") is there in Chat and in Settings, so it is restored. ost-test1's 26304 didn't show it.
+  - The People row is the People group of the zero-query powerbar GET, in the service's order with you included. For ost-test2 that was OST Test 1, OST Test 3, OST Test 2 (You), Randy Northrup, the popup's order exactly, captured over CDP from the worker. arrange() takes it; the top-N list stays as the fallback when the reply has no People group.
 <!-- SECTION:NOTES:END -->
