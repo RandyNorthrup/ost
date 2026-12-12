@@ -223,12 +223,14 @@ jobs:
       - name: Build dependencies
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
-          # LayerShellQt for the AppImage; the rest builds the pinned
-          # linuxdeploy-plugin-qt (desktop/packaging/build-appimage.sh); the
-          # last line builds its FFmpeg (desktop/packaging/build-ffmpeg.sh).
-          apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
+          # The AppImage (desktop/packaging/build-appimage.sh): 7zip unpacks
+          # Qt's binaries (fetch-qt.sh); the next line builds the pinned
+          # linuxdeploy-plugin-qt; the next FFmpeg (build-ffmpeg.sh); the
+          # last LayerShellQt against that Qt.
+          apt-get install -y -q --no-install-recommends curl file 7zip \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
-            nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev
+            nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev
       # The downloaded crates only: cargo unpacks them itself (see above).
       # Dry runs only: a release restores no cache (any run on main can
       # write one, and cargo unpacks a cached .crate without checking it
@@ -525,6 +527,9 @@ jobs:
     needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    outputs:
+      qtwebengine: ${{ steps.chromium.outputs.qtwebengine }}
+      chromium: ${{ steps.chromium.outputs.chromium }}
     container:
       # flatpak-builder with the KDE 6.11 runtime, pinned to its digest.
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11@sha256:b0a8a2acb9e420dd0e3e083ff552bea5a817e17e41532f1d2287ff49ef9aae0e
@@ -579,6 +584,22 @@ jobs:
           flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --repo=repo --force-clean build "$MANIFEST"
           flatpak build-bundle repo "OST-$V-x86_64.flatpak" io.github.RandyNorthrup.ost \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+      - if: steps.has.outputs.yes == 'true'
+        id: chromium
+        name: The Chromium security level of the BaseApp's QtWebEngine
+        run: |
+          # Flathub's io.qt.qtwebengine.BaseApp at the moment of the build
+          # (the manifest's base-version takes its newest commit): its
+          # QtWebEngine version, and that version's Chromium security level
+          # from docs/security/vex/triage.json (wiki.qt.io/QtWebEngine/
+          # ChromiumVersions), for the release notes and the VEX.
+          b=$(flatpak info --user --show-location "io.qt.qtwebengine.BaseApp//$(sed -n "s/^base-version: '\(.*\)'/\1/p" "$MANIFEST")")
+          we=$(find "$b/files" -name 'libQt6WebEngineCore.so.6.*' | sed -n 's/.*\.so\.\(6\.[0-9]*\.[0-9]*\)$/\1/p' | head -n 1)
+          [ -n "$we" ] || { echo "::error::no QtWebEngine version in the BaseApp ($b)"; exit 1; }
+          cr=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["chromium"]["levels"].get(sys.argv[2], ""))' docs/security/vex/triage.json "$we")
+          [ -n "$cr" ] || { echo "::error::QtWebEngine $we (the Flatpak's BaseApp) has no Chromium security level in docs/security/vex/triage.json: add it (wiki.qt.io/QtWebEngine/ChromiumVersions) and refresh the VEX"; exit 1; }
+          echo "The Flatpak's QtWebEngine: $we, Chromium security fixes to $cr" >> "$GITHUB_STEP_SUMMARY"
+          { echo "qtwebengine=$we"; echo "chromium=$cr"; } >> "$GITHUB_OUTPUT"
       - if: steps.has.outputs.yes == 'true'
         name: Licence files in the bundle
         run: |
@@ -810,9 +831,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - id: web
+        name: The Chromium security level of each package's QtWebEngine (for the release notes)
+        env:
+          FLATPAK_QTWEBENGINE: ${{ needs.flatpak.outputs.qtwebengine }}
+          FLATPAK_CHROMIUM: ${{ needs.flatpak.outputs.chromium }}
+        run: |
+          # SECURITY.md, "Embedded web content". The AppImage's from
+          # fetch-qt.sh and triage.json, the Flatpak's from its job.
+          app_we=$(sh desktop/packaging/fetch-qt.sh --webengine-version)
+          app_cr=$(jq -r --arg v "$app_we" '.chromium.levels[$v] // empty' docs/security/vex/triage.json)
+          [ -n "$app_cr" ] || { echo "::error::QtWebEngine $app_we (the AppImage's) has no Chromium security level in docs/security/vex/triage.json"; exit 1; }
+          [ -n "$FLATPAK_CHROMIUM" ] || { echo "::error::the flatpak job gave no Chromium security level"; exit 1; }
+          web="Embedded web content (sign-in, apps, Loop, Whiteboard, PDF previews) runs in QtWebEngine: the AppImage, the tarball and AUR ost-bin bundle QtWebEngine $app_we (Chromium security fixes up to $app_cr); the Flatpak runs Flathub's QtWebEngine $FLATPAK_QTWEBENGINE (up to $FLATPAK_CHROMIUM); the .deb and .rpm use the distribution's own QtWebEngine, at the level its maintainers ship ([SECURITY.md](https://github.com/RandyNorthrup/ost/blob/main/SECURITY.md#embedded-web-content))."
+          echo "$web" >> "$GITHUB_STEP_SUMMARY"
+          echo "note=$web" >> "$GITHUB_OUTPUT"
       - if: needs.version.outputs.dry_run != 'true'
         id: attach
         name: Attach to the release (created when the tag has none yet)
+        env:
+          WEB_NOTE: ${{ steps.web.outputs.note }}
         run: |
           # A release this job creates starts as a draft and is published
           # only once every file is attached: with immutable releases on,
@@ -828,7 +866,7 @@ jobs:
             pre=""; [ "$PRERELEASE" = true ] && pre=--prerelease
             created=true
             gh release create "$GITHUB_REF_NAME" $pre --draft --verify-tag --title "OST $V" \
-              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages and the upstream releases, at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar; the FFmpeg they bundle is built with x264 and OpenSSL, so it is GPL-3.0-or-later (THIRD-PARTY-NOTICES.md). ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it)."
+              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages and the upstream releases, at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar; the FFmpeg they bundle is built with x264 and OpenSSL, so it is GPL-3.0-or-later (THIRD-PARTY-NOTICES.md). ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it). $WEB_NOTE"
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
           if [ "$created" = true ]; then

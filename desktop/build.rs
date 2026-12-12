@@ -739,7 +739,11 @@ fn main() {
     // (src/ffmpeg_lazy.cpp), so OST doesn't link them: loaded at start,
     // they and their own ~140 libraries held 6.4 MB at idle (TASK-0492).
     // FFmpeg's headers where a distribution keeps them outside the default
-    // include path (openSUSE: /usr/include/ffmpeg), as its pkg-config says.
+    // include path (openSUSE: /usr/include/ffmpeg), as its pkg-config says,
+    // or the AppImage's FFmpeg build's (desktop/packaging/build-ffmpeg.sh,
+    // through PKG_CONFIG_PATH): their major versions are the sonames
+    // ffmpeg_lazy.cpp opens.
+    println!("cargo::rerun-if-env-changed=PKG_CONFIG_PATH");
     let ffmpeg_includes: Vec<String> = std::process::Command::new("pkg-config")
         .arg("--cflags-only-I")
         .args([

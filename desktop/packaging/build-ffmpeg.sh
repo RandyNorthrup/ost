@@ -40,19 +40,22 @@
 # external library is named below (x264, dav1d, libva, libdrm, OpenSSL,
 # zlib, NVIDIA's codec headers).
 #
-# The libraries keep the release's sonames (libavcodec.so.62 for 8.x), so
-# ost-desktop and Qt Multimedia's FFmpeg plugin, built against the
-# distribution's FFmpeg 8.0, use them unchanged (FFmpeg keeps its ABI
-# within a major version). Bump FFMPEG_VERSION and its SHA-256 together
-# with each point release (https://ffmpeg.org/download.html, the release's
-# .asc is signed with FFmpeg's release key B4322F04D67658D8).
+# Its major version is the one the bundled Qt Multimedia's FFmpeg plugin
+# is built for (Qt 6.12: FFmpeg 9, libavcodec.so.63; fetch-qt.sh), so the
+# plugin and ost-desktop (built against this FFmpeg by build-appimage.sh)
+# share one FFmpeg; within a major version FFmpeg keeps its ABI, so the
+# newest release of it is used. Bump FFMPEG_VERSION and its SHA-256
+# together with each release (https://ffmpeg.org/download.html, the
+# release's .asc is signed with FFmpeg's release key B4322F04D67658D8;
+# tools/ci/upstream-releases.sh says when one is out), and the major
+# version with Qt's.
 #
 # Needs a C compiler, make, nasm, pkg-config and the development files of
 # x264, dav1d, libva, libdrm, OpenSSL, zlib and nv-codec-headers
 # (libffmpeg-nvenc-dev); the release workflow's ubuntu job installs them.
 set -eu
-FFMPEG_VERSION=8.1.4
-FFMPEG_SHA256=8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+FFMPEG_VERSION=9.1
+FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 FFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz
 
 case "${1:-}" in

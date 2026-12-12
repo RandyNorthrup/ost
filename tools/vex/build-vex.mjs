@@ -251,7 +251,29 @@ async function main() {
   for (const u of upstreamComponents(sbom)) {
     const t = triage.upstream?.[u.name];
     if (!t) throw new Error(`triage.json: no upstream.${u.name} for the bundled ${u.name} ${u.version}`);
-    if (u.name !== "ffmpeg") throw new Error(`build-vex.mjs: no vulnerability source for the upstream ${u.name}`);
+    if (u.name !== "ffmpeg") {
+      // Qt's components (The Qt Company's binaries, fetch-qt.sh): OSV has no
+      // upstream Qt records, so the vulnerabilities are the ones Qt's
+      // security advisories and post-release patches name
+      // (download.qt.io/official_releases/qt/<x.y>/CVE-*), listed by hand
+      // with the version they were triaged for. QtWebEngine's Chromium is
+      // triaged below.
+      for (const [name, d] of Object.entries(t.ids || {})) {
+        const { reason, notes, versions } = typeof d === "string" ? { reason: d } : d;
+        // A decision made for other versions (a Qt update): the
+        // vulnerability stays in the VEX, under investigation, until it is
+        // triaged for this one (and the run fails until then).
+        if (versions && !versions.includes(u.version)) {
+          untriaged.push(`${u.name}@${u.version} ${name}`);
+          statements.push(statement({ name, aliases: [] }, [u.purl], { status: "under_investigation", status_notes: "Not triaged for this version yet." }));
+          continue;
+        }
+        const r = triage.reasons[reason];
+        if (!r) throw new Error(`triage.json: upstream ${u.name} ${name}: no reason "${reason}"`);
+        statements.push(statement({ name, aliases: [] }, [u.purl], r, { notes }));
+      }
+      continue;
+    }
     for (const id of await ffmpegRecordIds(a.cache, u.version)) {
       const record = await vulnRecord(a.cache, id);
       const vuln = vulnName(record);
@@ -281,6 +303,10 @@ async function main() {
   const webengine = sources.get("qt6-webengine");
   const qtVersion = (v) => /^(\d+\.\d+\.\d+)/.exec(v)?.[1];
   const builds = [];
+  // The AppImage's QtWebEngine from Qt's own binaries (fetch-qt.sh): QtPdf
+  // is built from the same source.
+  const upWeb = upstreamComponents(sbom).find((u) => u.name === "qtwebengine");
+  if (upWeb) builds.push({ qt: upWeb.version, level: chromium.levels[upWeb.version], web: [upWeb.purl], pdf: [upWeb.purl] });
   if (webengine) {
     const v = qtVersion(webengine.version);
     const purl = (name) => webengine.binaries.find((b) => b.name === name)?.purl;
