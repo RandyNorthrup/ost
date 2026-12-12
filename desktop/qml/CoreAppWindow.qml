@@ -237,6 +237,9 @@ Window {
                 contacts: chatBackend.contactsJson ? (JSON.parse(chatBackend.contactsJson).contacts || []) : []
                 onAddSpeedDial: p => win.openInMain("addSpeedDial", { person: p })
                 onRemoveSpeedDial: c => win.openInMain("removeSpeedDial", { contact: c })
+                // A call's recording card: its recap window (Share's menu is
+                // the main window's chat's; not offered here).
+                onOpenCallRecap: (ref, tab) => win.openInMain("callRecap", { ref: ref, tab: tab })
             }
         }
         Loader {
