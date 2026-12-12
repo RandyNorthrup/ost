@@ -1141,6 +1141,24 @@ pub async fn answer_transfer_request(
 
 /// A transfer's outcome from `call/transferCompletion`: Some(Ok) when the
 /// target took the call, Some(Err(phrase)) when it failed.
+/// Whether an event is a transfer's acceptance (`call/transferAcceptance`,
+/// `{transferAcceptance: {}}`): the one transferred has taken the call. A
+/// blind transfer is done then (Teams resolves its BlindTransfer on it);
+/// others wait for the completion ([`transfer_outcome`]).
+pub fn transfer_accepted(json: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return false;
+    };
+    let path = v
+        .get("callAgentPath")
+        .and_then(|p| p.as_str())
+        .unwrap_or_default();
+    path.starts_with("call/transferAcceptance")
+        || (path.is_empty()
+            && (v.pointer("/body/transferAcceptance").is_some()
+                || v.get("transferAcceptance").is_some()))
+}
+
 pub fn transfer_outcome(json: &str) -> Option<std::result::Result<(), String>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let path = v
@@ -3685,6 +3703,23 @@ mod tests {
             park_pickup_code(r#"{"body":{"transferCompletion":{"code":0}}}"#),
             None
         );
+    }
+
+    /// A transfer's acceptance is told apart from its completion and
+    /// from other call events.
+    #[test]
+    fn a_transfer_acceptance_is_told_from_its_completion() {
+        let accepted = r#"{"body":{"debugContent":null,"transferAcceptance":{}},"callAgentPath":"call/transferAcceptance/","callTag":"c919a7f8169f"}"#;
+        assert!(transfer_accepted(accepted));
+        assert_eq!(transfer_outcome(accepted), None);
+        let completed = r#"{"body":{"transferCompletion":{"code":0}},"callAgentPath":"call/transferCompletion/"}"#;
+        assert!(!transfer_accepted(completed));
+        assert_eq!(transfer_outcome(completed), Some(Ok(())));
+        assert!(transfer_accepted(r#"{"transferAcceptance":{}}"#));
+        assert!(!transfer_accepted(
+            r#"{"callAgentPath":"call/end/","body":{"code":0}}"#
+        ));
+        assert!(!transfer_accepted("not json"));
     }
 
     #[test]
