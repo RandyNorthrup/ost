@@ -1173,6 +1173,18 @@ fn toast_default(key: &str) -> bool {
 /// Teams drops a toast for an activity older than five minutes (`SB`).
 pub const BANNER_MAX_AGE_MS: i64 = 5 * 60 * 1000;
 
+/// What makes an Activity item new for a banner: its id and its latest
+/// activity. Teams folds a second reply to your post, or a second reaction
+/// to your message, into the same feed item (same id, a newer time and
+/// preview) and banners each one (Teams 26304 on testpc2, 2026-12-12), so
+/// the id alone isn't enough.
+pub fn banner_key(item: &ActivityItem) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        item.id, item.time, item.title, item.preview
+    )
+}
+
 /// Whether a new Activity item raises Teams' banner (its toast resolvers'
 /// filters, shared worker 26304 `X1t`/`vTe`/`JUt` for channels, `Ext`/`GJ`
 /// for chats, `r1t`/`HUt` for apps): `toast` is userPersonalSettings'
@@ -1436,6 +1448,28 @@ mod tests {
         ));
     }
     use super::*;
+
+    #[test]
+    fn a_second_reaction_or_reply_on_the_same_item_is_new_for_a_banner() {
+        let first = ActivityItem {
+            id: "1797038470979".into(),
+            kind: "reply".into(),
+            title: "OST Test 3 replied in a thread".into(),
+            preview: "first reply".into(),
+            time: "2026-12-12T02:05:59Z".into(),
+            ..Default::default()
+        };
+        let mut again = first.clone();
+        again.time = "2026-12-12T02:08:05Z".into();
+        again.preview = "second reply".into();
+        assert_ne!(banner_key(&first), banner_key(&again));
+        // A re-read of the same activity isn't.
+        assert_eq!(banner_key(&first), banner_key(&first.clone()));
+        // A newer time alone is (a second reaction keeps the message's preview).
+        let mut heart = first.clone();
+        heart.time = "2026-12-12T02:08:45Z".into();
+        assert_ne!(banner_key(&first), banner_key(&heart));
+    }
 
     fn msg(id: &str, activity: serde_json::Value, read: bool) -> serde_json::Value {
         serde_json::json!({

@@ -21583,6 +21583,37 @@ QtObject {
             else { log("done"); Qt.quit() }
         }
     },
+    // --banner-screen-test (issue #401): Teams' toasts use the primary
+    // monitor's corner wherever the main window is, and stay there when it
+    // moves. The main window goes to the right edge of the desktop (the
+    // other monitor where it's right of the primary), a banner shows, then
+    // the window goes back to the left one while it shows. Each line names
+    // the screen each window is on. (On Wayland the compositor places
+    // windows: move the main window from outside.) BANNERSCREEN lines.
+    Timer {
+        running: Qt.application.arguments.indexOf("--banner-screen-test") >= 0
+        interval: 1500; repeat: true
+        property int step: 0
+        onTriggered: {
+            const st = step++
+            const log = (...a) => console.warn("BANNERSCREEN", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            const where = w => (w.screen ? w.screen.name : "") + " " + w.x + "," + w.y + " " + w.width + "x" + w.height
+            if (st === 0) {
+                log("desktop", window.screen.desktopAvailableWidth + "x" + window.screen.desktopAvailableHeight, "banner support", backend.bannerSupport())
+                window.x = window.screen.desktopAvailableWidth - window.width - 60; window.y = 60
+            } else if (st === 1) {
+                log("main", where(window))
+                banners.add({ id: "bs-1", kind: "standard", title: "OST Test", text: "Banner screen check", chatId: "", messageId: "", senderMri: "", senderName: "OST Test", quickReply: false, seconds: 60, silent: true })
+            } else if (st === 3) {
+                log("banner", where(banners))
+                window.x = 60; window.y = 60
+            } else if (st === 5) {
+                log("main", where(window))
+                log("banner after the window moved", where(banners))
+                banners.dismiss("bs-1")
+            } else if (st === 6) { log("done"); Qt.quit() }
+        }
+    },
     // --banner-focus-test: banners never take the keyboard (TASK-0634).
     // Opens OST group test, focuses its compose box (BANNERFOCUS ready),
     // then raises a banner every 700 ms for 25 s while something outside

@@ -315,6 +315,9 @@ struct LayerShell
     // (Optional: older LayerShellQt may lack them.)
     void (*setExclusiveZone)(void *, int32_t);
     void (*setScreenConfiguration)(void *, int);
+    // (LayerShellQt 6.6: an explicit output, and not the active one.)
+    void (*setScreen)(void *, QScreen *);
+    void (*setWantsToBeOnActiveScreen)(void *, bool);
 };
 
 // GNOME's compositor has no layer shell.
@@ -395,6 +398,126 @@ bool compositor_has_layer_shell()
     return has;
 }
 
+// The desktop's primary output on KDE Plasma (Wayland): the first output its
+// kde_output_order_v1 names (System Settings' "Primary"; Qt doesn't read it,
+// so QGuiApplication::primaryScreen() is just the first output there). Read
+// on a queue of our own each time it's asked (the order can change); empty
+// where the compositor doesn't offer it.
+struct WlMessage
+{
+    const char *name;
+    const char *signature;
+    const void **types;
+};
+struct WlInterface
+{
+    const char *name;
+    int version;
+    int method_count;
+    const WlMessage *methods;
+    int event_count;
+    const WlMessage *events;
+};
+struct OutputOrderListener
+{
+    void (*output)(void *, void *, const char *);
+    void (*done)(void *, void *);
+};
+QString kde_primary_output()
+{
+#if QT_CONFIG(wayland)
+    auto *wa = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
+    void *display = wa ? static_cast<void *>(wa->display()) : nullptr;
+    void *lib = display ? dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD) : nullptr;
+    if (!lib)
+        return {};
+    auto create_queue = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_display_create_queue"));
+    auto create_wrapper = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_proxy_create_wrapper"));
+    auto set_queue = reinterpret_cast<void (*)(void *, void *)>(dlsym(lib, "wl_proxy_set_queue"));
+    auto marshal_constructor = reinterpret_cast<void *(*)(void *, uint32_t, const void *, ...)>(
+            dlsym(lib, "wl_proxy_marshal_constructor"));
+    auto marshal_constructor_versioned = reinterpret_cast<void *(*)(void *, uint32_t, const void *, uint32_t, ...)>(
+            dlsym(lib, "wl_proxy_marshal_constructor_versioned"));
+    auto marshal = reinterpret_cast<void (*)(void *, uint32_t, ...)>(dlsym(lib, "wl_proxy_marshal"));
+    auto add_listener = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
+    auto roundtrip_queue = reinterpret_cast<int (*)(void *, void *)>(dlsym(lib, "wl_display_roundtrip_queue"));
+    auto proxy_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_destroy"));
+    auto wrapper_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_wrapper_destroy"));
+    auto queue_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_event_queue_destroy"));
+    const void *registry_interface = dlsym(lib, "wl_registry_interface");
+    if (!create_queue || !create_wrapper || !set_queue || !marshal_constructor || !marshal_constructor_versioned
+        || !marshal || !add_listener || !roundtrip_queue || !proxy_destroy || !wrapper_destroy || !queue_destroy
+        || !registry_interface)
+        return {};
+    static const void *no_types[] = {nullptr};
+    static const WlMessage requests[] = {{"destroy", "", no_types}};
+    static const WlMessage events[] = {{"output", "s", no_types}, {"done", "", no_types}};
+    static const WlInterface order_interface = {"kde_output_order_v1", 1, 1, requests, 2, events};
+    void *queue = create_queue(display);
+    void *wrapper = create_wrapper(display);
+    if (!queue || !wrapper)
+        return {};
+    set_queue(wrapper, queue);
+    struct Found
+    {
+        uint32_t name = 0;
+    } found;
+    void *registry = marshal_constructor(wrapper, 1, registry_interface, nullptr);
+    static const WlRegistryListener listener {
+            [](void *data, void *, uint32_t name, const char *interface, uint32_t) {
+                if (interface && std::strcmp(interface, "kde_output_order_v1") == 0)
+                    static_cast<Found *>(data)->name = name;
+            },
+            [](void *, void *, uint32_t) {},
+    };
+    QStringList order;
+    if (registry) {
+        add_listener(registry, reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&listener)), &found);
+        roundtrip_queue(display, queue);
+        if (found.name) {
+            // wl_registry.bind is request 0: (name, interface name, version, new_id).
+            void *order_proxy = marshal_constructor_versioned(registry, 0, &order_interface, 1, found.name,
+                                                              order_interface.name, 1, nullptr);
+            static const OutputOrderListener order_listener {
+                    [](void *data, void *, const char *output) {
+                        if (output)
+                            static_cast<QStringList *>(data)->append(QString::fromUtf8(output));
+                    },
+                    [](void *, void *) {},
+            };
+            if (order_proxy) {
+                add_listener(order_proxy,
+                             reinterpret_cast<void (**)(void)>(const_cast<OutputOrderListener *>(&order_listener)),
+                             &order);
+                roundtrip_queue(display, queue);
+                marshal(order_proxy, 0); // destroy
+                proxy_destroy(order_proxy);
+            }
+        }
+        proxy_destroy(registry);
+    }
+    wrapper_destroy(wrapper);
+    queue_destroy(queue);
+    return order.isEmpty() ? QString() : order.first();
+#else
+    return {};
+#endif
+}
+
+// The desktop's primary screen: KDE's first output where it says, else Qt's
+// primary (X11's RandR primary; the first output elsewhere on Wayland).
+QScreen *desktop_primary_screen()
+{
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+        const QString name = kde_primary_output();
+        if (!name.isEmpty())
+            for (QScreen *sc : QGuiApplication::screens())
+                if (sc && sc->name() == name)
+                    return sc;
+    }
+    return QGuiApplication::primaryScreen();
+}
+
 // LayerShellQt, where the compositor has a layer shell: never on GNOME
 // (and its relatives), even with the library installed, or every window
 // made a layer-shell surface (the banner, Sharing control bar, Annotate)
@@ -427,6 +550,10 @@ const LayerShell *layer_shell()
                 = reinterpret_cast<void (*)(void *, int32_t)>(sym("_ZN12LayerShellQt6Window16setExclusiveZoneEi"));
         ls.setScreenConfiguration = reinterpret_cast<void (*)(void *, int)>(
                 sym("_ZN12LayerShellQt6Window22setScreenConfigurationENS0_19ScreenConfigurationE"));
+        ls.setScreen
+                = reinterpret_cast<void (*)(void *, QScreen *)>(sym("_ZN12LayerShellQt6Window9setScreenEP7QScreen"));
+        ls.setWantsToBeOnActiveScreen = reinterpret_cast<void (*)(void *, bool)>(
+                sym("_ZN12LayerShellQt6Window26setWantsToBeOnActiveScreenEb"));
         return ls.get && ls.setAnchors && ls.setMargins && ls.setLayer && ls.setKeyboardInteractivity
                 && ls.setActivateOnShow && ls.setScope;
     }();
@@ -515,11 +642,17 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
         return;
     const QByteArray c(corner);
     const bool top = c.startsWith('T'), left = c.endsWith('L');
+    // Teams' toasts show in the primary monitor's corner wherever the main
+    // window is, and stay there when the window moves to another monitor
+    // (Teams 26304 on testpc2 with two monitors, 2026-12-12; issue #401).
+    QScreen *primary = desktop_primary_screen();
     if (QGuiApplication::platformName() == QLatin1String("xcb")) {
-        QScreen *screen = w->screen() ? w->screen() : QGuiApplication::primaryScreen();
+        QScreen *screen = primary ? primary : w->screen();
         // No screen at all (every output unplugged): nowhere to put it.
         if (!screen)
             return;
+        if (w->screen() != screen)
+            w->setScreen(screen);
         const QRect area = screen->availableGeometry();
         const int x = left ? area.left() : area.right() + 1 - w->width();
         const int y = top ? area.top() + margin : area.bottom() + 1 - margin - w->height();
@@ -533,6 +666,30 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
     void *s = ls->get(w);
     if (!s)
         return;
+    // Its output: the primary monitor, named to LayerShellQt (6.6: an
+    // explicit screen, not the active one, which follows the main window:
+    // live on KDE Plasma 2026-12-12); before 6.6, the QWindow's screen
+    // (ScreenFromQWindow, 0), set before the surface first maps.
+    // (Logged when the output it picks changes.)
+    static QString last;
+    const QString picked = QStringLiteral("%1 (6.6 calls: %2)")
+                                   .arg(primary ? primary->name() : QStringLiteral("none"),
+                                        ls->setScreen && ls->setWantsToBeOnActiveScreen ? QStringLiteral("yes")
+                                                                                        : QStringLiteral("no"));
+    if (picked != last) {
+        last = picked;
+        qInfo("banner output: %s", qPrintable(picked));
+    }
+    if (ls->setWantsToBeOnActiveScreen)
+        ls->setWantsToBeOnActiveScreen(s, false);
+    if (ls->setScreen && primary) {
+        ls->setScreen(s, primary);
+    } else {
+        if (primary && !w->isVisible() && w->screen() != primary)
+            w->setScreen(primary);
+        if (ls->setScreenConfiguration)
+            ls->setScreenConfiguration(s, 0);
+    }
     // Anchors: top 1, bottom 2, left 4, right 8.
     ls->setAnchors(s, (top ? 1 : 2) | (left ? 4 : 8));
     ls->setMargins(s, QMargins(0, top ? margin : 0, 0, top ? 0 : margin));
