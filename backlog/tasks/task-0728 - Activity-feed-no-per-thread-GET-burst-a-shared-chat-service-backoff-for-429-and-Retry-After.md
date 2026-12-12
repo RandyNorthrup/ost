@@ -3,7 +3,7 @@ id: TASK-0728
 title: >-
   Activity feed: no per-thread GET burst; a shared chat-service backoff for 429
   and Retry-After
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T02:33:00Z'
 updated_date: '2026-12-12T05:10:00Z'
@@ -45,3 +45,15 @@ Seen 2026-12-12 on testpc1 (ost-test1, spatest log of a 02:28:24 UTC run): 22 HT
 - Live (testpc2 WSL, OST Test 3, first 100 s of a run, RUST_LOG client=debug): main's Activity made 53 chat-service GETs, 8 of them conversations/{id}?view and 14 threads/{id}?view. This branch made 35 GETs, with 0 conversation reads and 6 thread reads (the 6 are other features' title and roster reads: the 14 before, less Activity's 8). No 429s either time. Activity named every place from the teams and chat lists.
 - Settings: Teams' settings app has no failure UI for a preference save (read receipts, locale: optimistic updateUserPreferences; an error only logs and the control reverts). OST's "Couldn't save your setting. Try again." line, which isn't a Teams string, is gone.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Activity no longer bursts thread reads, and one 429 holds back every chat-service caller.
+
+- client::chat_gate: one throttle per chat-service host for every chat_* call (message sends keep their own retry). A 429 closes it for Retry-After or Teams' backoff (0.5·4^n + 0.5·2^n s, at most 144 s). The longer of two deadlines wins. A caller waits out the last 2 s (and looks again after) or is refused at once without sending. Only an answer after the wait reopens it.
+- Activity names places as Teams does, from what OST holds: the teams list for a channel's team and name, the chat list for a chat's topic and backroom kind. A thread is read only for a conversation neither list has had: two at a time, behind the gate, a failure remembered for 2 minutes.
+- Settings: a failed save shows nothing, as in Teams.
+- Tests: the gate holds every caller (and keeps the longest wait), a short wait is waited out, the backoff steps, listed conversations are named without reads. All 1296 net tests pass.
+- Live: OST Test 3's first 100 s went from 53 chat-service GETs (22 per-thread) to 35 (6, none from Activity).
+<!-- SECTION:FINAL_SUMMARY:END -->
