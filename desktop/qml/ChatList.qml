@@ -1101,7 +1101,13 @@ Rectangle {
     function viewKeeps(f, id) { return !root.unreadOnly(f) || root.itemUnread(id) || id === root.keptId || id === root.currentId || id === root.communityOpen }
     /// Teams' Sort ▸ Most recent in Favorites or your sections: by the
     /// last activity, newest first (Custom: your order).
-    function activityOf(id) { const c = root.chatById(id); if (c) return Date.parse(c.time || "") || 0; const ch = root.channelById(id); return ch ? Date.parse(ch.channel.last_active || "") || 0 : 0 }
+    function activityOf(id) {
+        const c = root.chatById(id); if (c) return Date.parse(c.time || "") || 0
+        const ch = root.channelById(id); if (ch) return Date.parse(ch.channel.last_active || "") || 0
+        // (A community a section holds: its last activity.)
+        const cm = root.communities.find(x => x.id === id)
+        return cm ? cm.last_ms || 0 : 0
+    }
     function chatById(id) { return chats.find(c => c.id === id) }
     function channelById(id) {
         for (const t of teams) { const ch = (t.channels || []).find(c => c.id === id); if (ch) return { team: t, channel: ch } }
