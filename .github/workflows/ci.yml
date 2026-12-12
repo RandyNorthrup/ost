@@ -19,10 +19,15 @@ permissions:
   contents: read
 
 concurrency:
-  # (Called from Release, github.workflow is "Release": its run never
-  # cancels, or is cancelled by, main's own CI run of the same commit.)
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+  # A pull request: one group per pull request, and a newer push cancels the
+  # older run. main: one group, never cancelled: a run in progress finishes,
+  # and GitHub keeps one pending run per group, the newest (a newer one
+  # replaces it), so a burst of merges queues one run that tests them all,
+  # not one per merge (TASK-0668: eleven queued at once). Called from Release
+  # (github.workflow is "Release"): a group of the Release run's own, never
+  # shared, so it is never cancelled or replaced.
+  group: ${{ github.workflow == 'CI' && format('ci-{0}', github.event.pull_request.number || github.ref) || format('ci-release-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.workflow == 'CI' && github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
