@@ -21609,7 +21609,7 @@ QtObject {
                 banners.dismiss("bs-1")
             } else if (st === 6) { log("done"); Qt.quit() }
         }
-    }
+    },
     // --banner-focus-test: banners never take the keyboard (TASK-0634).
     // Opens OST group test, focuses its compose box (BANNERFOCUS ready),
     // then raises a banner every 700 ms for 25 s while something outside
