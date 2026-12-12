@@ -3,11 +3,11 @@ id: TASK-0712
 title: >-
   High contrast call window as Teams: black stage, outlined tiles, plain name
   tags
-status: In Progress
+status: Done
 assignee:
   - '@meetx'
 created_date: '2026-12-12T01:05:00Z'
-updated_date: '2026-12-12T03:59:00Z'
+updated_date: '2026-12-12T06:01:00Z'
 labels:
   - calls
   - high-contrast
@@ -38,3 +38,15 @@ In Teams' High contrast theme the meeting stage and every tile are pure black (#
   - OST: stage and both tiles #000000, each with a 1 px white outline, name tags plain text (the remote one followed by its mic-off glyph). Before: dark grey gradients and pills.
   - Screenshots side by side were compared in the session (scratch files, not committed).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+In High contrast, the call stage and meeting tiles now match Teams 26334: a black stage and tiles with no gradient, a 1 px outline on each tile in the HC text colour (the active speaker's in the HC highlight colour), and plain name tags with no pill.
+
+Changes:
+- CallWindow.qml: tilesHighContrast and tileOutlineHighContrast (theme.highContrast / theme.text).
+- MeetingTile.qml: in HC, a 1 px border in the outline colour, no backdrop gradient, and a transparent name tag.
+
+Tests: checked live against Teams 26334 on testpc2 in High contrast, with OST and Teams screenshots side by side in the notes; qmllint_pr_check PASS.
+<!-- SECTION:FINAL_SUMMARY:END -->
