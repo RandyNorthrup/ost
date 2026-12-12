@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-12T05:45:00Z'
+updated_date: '2026-12-12T09:09:00Z'
 labels:
   - parity
   - desktop
@@ -35,7 +35,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [x] #5 While a transfer is in progress the bar's controls are disabled and the outcome is announced as Teams
 - [x] #6 Dial pad is enabled whenever Teams enables it
 - [x] #7 Unit tests for the transfer body fields and a side-by-side check with Teams desktop
-- [ ] #8 After a transfer or park completes, the call handed over is left (its hangup sent) as Teams leaves it (callingService.leaveCall), so it doesn't stay live on the service for either side
+- [x] #8 After a transfer or park completes, the call handed over is left (its hangup sent) as Teams leaves it (callingService.leaveCall), so it doesn't stay live on the service for either side
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -58,4 +58,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Transfer leave (2026-12-12, found by the coverage agent's smoke test: OST ost-test2 transferred OST ost-test3 to ost-test1; after transferAcceptance neither side left the original call and the service kept it, so both accounts showed 'in a call on another device'): Teams 26304's transferCall resolves the transfer (blind: on transferAcceptance; safe: on transferCompletion) and then calls callingService.leaveCall on the call; the one transferred only signals transferAcceptance/transferCompletion and doesn't leave (527114 onTransferringCall). Park is the same: handleCallParkSuccess, then leaveCall. OST's transfer and park completions now leave the call they drop (CallSlot::drop_shown returns it, leave_dropped sends its hangup off the call lock).
 
 - Blind transfers: as Teams resolves a blind transfer on transferAcceptance (onTransferAccepted: BlindTransfer), OST's blind transfer (not to voicemail, no ring back) now leaves the call on the acceptance (CallSlot::blind_transfer_out, incoming::transfer_accepted); voicemail and ring-back transfers end on the completion.
+
+- AC8 live (2026-12-12 09:05 UTC, testpc2 WSL, reserved slot, all locks held): OST ost-test2 called OST ost-test3, which answered; ost-test2 blind-transferred it to ost-test1 (its voicemail answered). The transferor's call ended on the acceptance (call transferred), the completion that followed was dropped as the left call's, and its hangup went out (left the call handed over); the transferee's replacement call connected. The user call store: ost-test2 calls=1 during the call, 0 at 09:06:19 (3 s after) and at 09:07:23 / 09:08:23; ost-test3 1, then 0 from 09:06:23 on, also after the voicemail call ended (09:07:04). The 05:20 leak (calls=1 for both long after) is gone.
 <!-- SECTION:NOTES:END -->
