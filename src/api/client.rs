@@ -1168,6 +1168,17 @@ const RETRY_AFTER_CAP: std::time::Duration = std::time::Duration::from_secs(24 *
 /// fails the request.
 const MAX_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// Whether `e` is a throttle (HTTP 429) under whatever context wraps it:
+/// a service's answer, or the shared chat-service gate refusing at once
+/// (whose error a caller such as `chat_get` wraps, so its outer text
+/// doesn't say 429).
+pub fn is_throttled(e: &anyhow::Error) -> bool {
+    match e.chain().find_map(|c| c.downcast_ref::<HttpError>()) {
+        Some(h) => h.status == 429,
+        None => format!("{e:#}").contains("HTTP 429"),
+    }
+}
+
 /// How long to wait before asking again after the error `e`: for a
 /// throttled request (HTTP 429), the `Retry-After` it gave, else
 /// `fallback`. `None` for any other error, or for a wait longer than
@@ -1227,6 +1238,25 @@ mod tests {
             retry_after,
         })
         .context("Group members unavailable")
+    }
+
+    /// TASK-0728 (Codex on #457): a throttle is one under any context, as
+    /// a gate refusal wrapped by chat_get; other errors aren't.
+    #[test]
+    fn a_wrapped_throttle_is_still_a_throttle() {
+        let e = throttled(None).context("Chat GET https://chat/x failed");
+        assert!(!e.to_string().contains("HTTP 429"));
+        assert!(is_throttled(&e));
+        assert!(is_throttled(&anyhow::anyhow!("HTTP 429 Too Many Requests")));
+        let other = anyhow::Error::new(HttpError {
+            status: 503,
+            url: "https://chat/x".into(),
+            body: String::new(),
+            retry_after: None,
+        })
+        .context("Chat GET https://chat/x failed");
+        assert!(!is_throttled(&other));
+        assert!(!is_throttled(&anyhow::anyhow!("connection reset")));
     }
 
     #[test]
