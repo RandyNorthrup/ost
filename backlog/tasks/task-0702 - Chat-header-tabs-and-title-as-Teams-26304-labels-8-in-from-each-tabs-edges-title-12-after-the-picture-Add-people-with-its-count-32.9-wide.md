@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:07:00Z'
-updated_date: '2026-12-12T02:15:00Z'
+updated_date: '2026-12-12T02:20:00Z'
 labels:
   - parity
   - desktop
@@ -53,6 +53,8 @@ OST today:
 - AC #1 stays open: the remaining drift is font metrics, not layout, and a channel header wasn't checked live.
 
 - The remaining tab drift is Selawik against Segoe UI widths, a cross-app question now tracked as TASK-0724 (#441). AC #1 stays open until that is settled.
+
+- Correction (02:20, measured in Teams 26334 over CDP): the drift was Fluent's reserved space, not the font. Every tab is as wide as its label set semibold plus 16 (a hidden semibold copy), with the regular label centred in it ("Shared": 42.92 regular centred in 44.02). OST now does the same (reservedText). Regular Selawik matches Segoe UI to 0.02 % (TASK-0724). Selawik Semibold is 1.6 % wider than Segoe UI Semibold, so each tab may still run up to about 0.9 px wide; that part is TASK-0724's.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
