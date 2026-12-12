@@ -2027,10 +2027,15 @@ Window {
     /// / Disable voice only. Teams 26304 splits the control
     /// (enableUbarMultiModalAiSplitControls, on live; winpc 2026-11-29):
     /// the item itself turns Facilitator on and off, the chevron holds
-    /// facilitator-speech-button (disabled until Facilitator is on).
-    readonly property var facilitatorItems: [
+    /// facilitator-speech-button (disabled until Facilitator is on), which
+    /// Teams lists only with enableMultiModalAi (ECS calling; off unless
+    /// set: ost-test1's 26304 on testpc1, 2026-12-12, shows Facilitator
+    /// with no chevron). With nothing in the menu there is no chevron (the
+    /// grid item, the More row and the pinned button are plain).
+    readonly property bool facilitatorVoiceOffered: mainApi.ecsSetting("calling", "enableMultiModalAi") === "true"
+    readonly property var facilitatorItems: facilitatorVoiceOffered ? [
         { name: "FacilitatorVoice", label: callBackend.callAiFacilitatorVoice ? qsTr("Disable voice") : qsTr("Enable voice"), icon: "sound-wave-circle-20", enabled: aiFacilitator && organizer }
-    ]
+    ] : []
     /// Facilitator pinned to the bar: its chevron's menu.
     function openFacilitatorMenu(button) {
         if (facilitatorBarMenu.visible) { facilitatorBarMenu.close(); return }
@@ -2131,9 +2136,10 @@ Window {
     // The compact bar: 32 px buttons in 36 px slots, split buttons 54.
     readonly property real ubarButton: compactBar ? 36 : 56
     readonly property real ubarDivider: compactBar ? 9 : 17
-    // (Facilitator pinned is a split button too: its chevron's slot.)
+    // (Facilitator pinned is a split button too when its menu has
+    // anything: its chevron's slot.)
     readonly property var ubarWidths: ({ MicrophoneButton: compactBar ? 54 : 74, VideoButton: compactBar ? 54 : 74,
-                                         FacilitatorButton: compactBar ? 54 : 74,
+                                         FacilitatorButton: facilitatorItems.length > 0 ? (compactBar ? 54 : 74) : ubarButton,
                                          ResumeButton: Math.ceil(resumeMetrics.advanceWidth) + 20 + 8 + 40 + 8,
                                          ReturnToBreakoutRoomButton: Math.ceil(joinRoomMetrics.advanceWidth) + 24.67 + 16,
                                          BreakoutRoomReturnToMainButton: Math.ceil(returnMetrics.advanceWidth) + 24.67 + 16,
@@ -2466,7 +2472,10 @@ Window {
                 if (it.sections) row.submenu = submenuOf(it)
                 // Facilitator: the label part turns it on / off, the
                 // chevron part holds Enable voice (a split row).
-                if (it.name === "FacilitatorButton") { row.submenu = facilitatorItems; row.split = true; row.splitLabel = qsTr("More options for %1").arg(row.label); row.enabled = organizer }
+                if (it.name === "FacilitatorButton") {
+                    row.enabled = organizer
+                    if (facilitatorItems.length > 0) { row.submenu = facilitatorItems; row.split = true; row.splitLabel = qsTr("More options for %1").arg(row.label) }
+                }
                 out.push(forcedRow(row))
             })
             if (i < sections.length - 1 && sec.length > 1) out.push({ separator: true })
@@ -6859,7 +6868,7 @@ Window {
         // "Facilitator"; the item turns Facilitator on and off, organizers
         // only, and the chevron "More options for Facilitator" holds Enable
         // / Disable voice, as enableUbarMultiModalAiSplitControls is on).
-        else if (name === "FacilitatorButton") e = { label: qsTr("Facilitator"), icon: "ai-facilitator", checked: aiFacilitator, submenu: facilitatorItems, enabled: organizer }
+        else if (name === "FacilitatorButton") e = { label: qsTr("Facilitator"), icon: "ai-facilitator", checked: aiFacilitator, submenu: facilitatorItems.length > 0 ? facilitatorItems : undefined, enabled: organizer }
         // Interpreter (Teams' More grid, measured on winpc 2026-11-20).
         else if (name === "AiInterpretationButtonForAll") { e = interpreterShown ? { label: qsTr("Interpreter"), icon: "sound-wave-circle-sparkle-20", checked: interpreterInGroup } : null; if (e && interpreterItems.length) e.submenu = interpreterItems }
         else if (name === "MeetingDetailsButton") e = { label: qsTr("Notes"), icon: "nmc-notes", checked: side === "notes" }
@@ -7856,7 +7865,7 @@ Window {
             enabled: entry.enabled !== false
             premium: backend.personalAccount && ctl === "RecordingButton" && !win.recording
             // Facilitator: a split button, its chevron's menu (Enable voice).
-            split: ctl === "FacilitatorButton"
+            split: ctl === "FacilitatorButton" && win.facilitatorItems.length > 0
             chevronLabel: qsTr("More options for %1").arg(entry.label)
             chevronChecked: facilitatorBarMenu.visible && facilitatorBarMenu.parent === this
             onClicked: win.runControl(ctl)
