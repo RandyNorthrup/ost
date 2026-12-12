@@ -739,6 +739,9 @@ Item {
     /// sends them as files).
     signal mediaPicked(var urls)
     signal emojiRequested(Item anchor)
+    /// Its fun picker is open (MessageHost sets it): the Emoji, GIFs and
+    /// Stickers button shows pressed, as Teams' does (TASK-0700).
+    property bool funOpen: false
     signal attachRequested(Item anchor)
     /// A cloud file's card closed (Remove attachment).
     signal cloudRemoved(string key)
@@ -2202,7 +2205,7 @@ Item {
     readonly property bool personal: backend.personalAccount
     readonly property var toolModel: [
         { id: "expand-compose", icon: "format-20", label: root.formatting ? qsTr("Hide Formatting options") : qsTr("Show Formatting options"), pressed: root.formatting, hidden: root.personal && !root.textOnly },
-        { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers"), hidden: root.textOnly },
+        { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers"), hidden: root.textOnly, pressed: root.funOpen },
         { id: "FilePicker", icon: "attach-20", label: root.personal ? qsTr("Attach files") : qsTr("Attach files") + " (Alt+Shift+O)", hidden: root.textOnly || !root.filesAllowed },
         { id: "AttachMedia", icon: "image-20", label: qsTr("Attach media") + " (Alt+Shift+O)", hidden: !root.personal || root.textOnly || root.editing || !root.picturesAllowed },
         // (Also while editing a sent message: Teams' edit box keeps Write
@@ -2732,7 +2735,7 @@ Item {
     // The post composer's tools under the editor (Teams: Emoji, GIFs and
     // Stickers, Attach files, Actions and apps).
     readonly property var postTools: [
-        { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers") },
+        { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers"), pressed: root.funOpen },
         { id: "FilePicker", icon: "attach-20", label: qsTr("Attach files") },
         { id: "open-compose-copilot", icon: "pen-sparkle-20", label: qsTr("Write with Copilot") + " (Alt+A)", hidden: !root.copilotAllowed, pressed: copilotPopover.opened },
         // (Loop components in posts and their edits too: measured
@@ -2765,9 +2768,12 @@ Item {
     }
 
     // A 32 px Fluent subtle icon button: #424242, hover shows the filled
-    // glyph in brand.
+    // glyph in brand. Pressed (its popup open, its mode on) it keeps that
+    // look; in High contrast pressed is black on a #1AEBFF fill (Teams
+    // 26304's Emoji button with its picker open, TASK-0700).
     component ToolButton32: Item {
         id: tb
+        readonly property Theme th: theme
         property string icon
         property string label
         property bool pressedState: false
@@ -2775,10 +2781,16 @@ Item {
         property bool disabled: false
         signal clicked()
         width: 32; height: 32
+        Rectangle {
+            id: tbHcFill
+            anchors.fill: parent; radius: 4
+            visible: tb.th.highContrast && tb.pressedState && !tb.disabled
+            color: "#1AEBFF"
+        }
         FluentIcon {
             anchors.centerIn: parent; size: 20
             name: !tb.disabled && (tbHover.hovered || tb.pressedState) ? tb.icon.replace(/-filled$/, "") + "-filled" : tb.icon
-            color: tb.disabled ? theme.disabled : tbHover.hovered || tb.pressedState || tb.accent ? theme.brand : theme.textStrong
+            color: tb.disabled ? tb.th.disabled : tb.th.onFill(tbHcFill, tbHover.hovered || tb.pressedState || tb.accent ? tb.th.brand : tb.th.textStrong)
         }
         HoverHandler { id: tbHover; cursorShape: tb.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
         TapHandler { enabled: !tb.disabled; onTapped: tb.clicked() }
@@ -2786,7 +2798,7 @@ Item {
             visible: tbHover.hovered; delay: 500
             y: -height - 4; padding: 8
             background: FluentSurface { depth: 16; radius: 4 }
-            contentItem: Text { textFormat: Text.PlainText; text: tb.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+            contentItem: Text { textFormat: Text.PlainText; text: tb.label; font.family: tb.th.font; font.pixelSize: tb.th.small; color: tb.th.text }
         }
         Accessible.role: Accessible.Button
         Accessible.name: label
