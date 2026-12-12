@@ -504,10 +504,23 @@ Popup {
                                         }
                                     }
                                 }
-                                HoverHandler { cursorShape: modelData.kind === "rating" ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                TapHandler { enabled: modelData.kind === "rating"; onTapped: mainFlick.contentY = Math.min(reviewsHead.y - 24, mainFlick.contentHeight - mainFlick.height) }
-                                Accessible.role: Accessible.StaticText
+                                // Teams' tiles are buttons scrolling to their section
+                                // (571721 t6): the rating (and installs, with a
+                                // rating) to Reviews, the agent and Works in to
+                                // Capabilities, pricing to Details.
+                                readonly property Item target: statTile.modelData.kind === "rating" || (statTile.modelData.kind === "installs" && reviewsHead.shown) ? reviewsHead
+                                    : statTile.modelData.kind === "agent" || statTile.modelData.kind === "works" ? (caps.visible ? caps : null)
+                                    : statTile.modelData.kind === "pricing" ? detailsSec : null
+                                function go() { if (target) mainFlick.contentY = Math.max(0, Math.min(target.y - 24, mainFlick.contentHeight - mainFlick.height)) }
+                                HoverHandler { cursorShape: statTile.target ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                TapHandler { enabled: !!statTile.target; onTapped: statTile.go() }
+                                activeFocusOnTab: !!target
+                                Keys.onReturnPressed: go()
+                                Keys.onSpacePressed: go()
+                                Rectangle { visible: statTile.activeFocus; x: (statTile.width - 100) / 2 - 2; y: -2; width: 104; height: statTile.height + 4; radius: 4; color: "transparent"; border.width: 2; border.color: theme.text }
+                                Accessible.role: target ? Accessible.Button : Accessible.StaticText
                                 Accessible.name: modelData.value + " " + modelData.lines.join(" ")
+                                Accessible.onPressAction: go()
                             }
                         }
                     }
