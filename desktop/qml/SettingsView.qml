@@ -3506,7 +3506,9 @@ Rectangle {
                     accessibleName: qsTr("Microphone")
                     onPicked: i => settingsBackend.setSetting("micDevice", values[i])
                 }
-                SettingsParts.Gap { size: 22 }
+                // (Teams 26304, testpc1 2026-12-12: the switch 31 under the
+                // microphone's box, TASK-0688.)
+                SettingsParts.Gap { size: 31 }
                 SettingsParts.SwitchRow {
                     id: agcRow
                     label: qsTr("Automatically adjust mic sensitivity")
@@ -3515,13 +3517,13 @@ Rectangle {
                 }
                 // Teams 26304's "Sync device buttons" (testpc1 2026-12-12,
                 // TASK-0688; it replaced "Audio device button controls" and
-                // "Sync audio device buttons when in use on this app"), 30
-                // under the row above. The switch is Teams'
+                // "Sync audio device buttons when in use on this app"), its
+                // text 22 under the switch above (the row keeps 15 of it). The switch is Teams'
                 // audioDeviceSyncEnabled, kept on this device (on unless
                 // turned off): off, the headset's call buttons do nothing
                 // and its lights stay as they are; the Teams button still
                 // works.
-                SettingsParts.Gap { size: 30 }
+                SettingsParts.Gap { size: 22 - agcRow.trailingGap }
                 SettingsParts.SwitchRow {
                     id: syncRow
                     label: qsTr("Sync device buttons")
@@ -3532,9 +3534,10 @@ Rectangle {
                 }
                 // Teams' "Make a test call" (start-echo-bot-call, measured
                 // on winpc 2026-11-16): an outlined button with its glyph,
-                // 30 under the row above and 30 over the divider, 12 left
-                // of the card's text. It places Teams' test call.
-                SettingsParts.Gap { size: 30 }
+                // 23 under the row above (testpc1 2026-12-12) and 30 over
+                // the divider, 12 left of the card's text. It places Teams'
+                // test call.
+                SettingsParts.Gap { size: 23 }
                 SettingsParts.Button {
                     x: -12
                     icon: "test-call-20"
