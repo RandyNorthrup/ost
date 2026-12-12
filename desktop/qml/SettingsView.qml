@@ -5542,8 +5542,6 @@ Rectangle {
                                 activeFocusOnTab: true
                                 Keys.onReturnPressed: toggle()
                                 Keys.onSpacePressed: toggle()
-                                Accessible.expandable: true
-                                Accessible.expanded: permAppRow.expanded
                                 Accessible.onPressAction: toggle()
                                 Rectangle { visible: permHead.activeFocus; anchors.fill: parent; anchors.margins: 2; radius: 4; color: "transparent"; border.width: 2; border.color: theme.text }
                                 Image {
