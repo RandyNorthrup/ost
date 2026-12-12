@@ -1730,14 +1730,18 @@ impl CallSlot {
 
     /// The call shown is over for us (parked, transferred away): gone, its
     /// late events (its callback tag, placed or answered: TASK-0661) not
-    /// those of a held call that comes back.
-    fn drop_shown(&mut self) {
-        if let Some(c) = self.active.take() {
+    /// those of a held call that comes back. Returns it, to be left
+    /// ([`leave_dropped`]): the service doesn't end it for us.
+    fn drop_shown(&mut self) -> Dropped {
+        let active = self.active.take();
+        if let Some(c) = &active {
             self.left_tags.extend(c.call_tag().map(str::to_string));
         }
-        if let Some(c) = self.outgoing.take() {
+        let outgoing = self.outgoing.take();
+        if let Some(c) = &outgoing {
             self.left_tags.push(c.call_tag().to_string());
         }
+        Dropped { active, outgoing }
     }
 
     /// Whether an event (by its callback tag) is a call's we left.
@@ -3964,6 +3968,37 @@ async fn answered_call_auth() -> Option<anyhow::Result<CallAuth>> {
     }
 }
 
+/// A call taken out of the slot that's over for us ([`CallSlot::drop_shown`]).
+#[must_use]
+struct Dropped {
+    active: Option<ActiveCall>,
+    outgoing: Option<OutgoingCall>,
+}
+
+/// Leave the calls `dropped` holds (their hangup), off the call lock: a
+/// parked or transferred-away call that we don't leave stays live on the
+/// service (Teams leaves it once its park or transfer resolves).
+fn leave_dropped(dropped: Dropped) {
+    let Dropped { active, outgoing } = dropped;
+    if active.is_none() && outgoing.is_none() {
+        return;
+    }
+    runtime().spawn(async move {
+        if let Some(call) = outgoing
+            && let Err(e) = call.hang_up().await
+        {
+            tracing::warn!("leaving the call handed over: {}", short_error(&e));
+        }
+        if let Some(call) = active
+            && let Ok(auth) = CallAuth::load().await
+            && let Err(e) = auth.hang_up(call).await
+        {
+            tracing::warn!("leaving the call handed over: {}", short_error(&e));
+        }
+        tracing::info!("left the call handed over");
+    });
+}
+
 fn call_slot() -> &'static CallSlotLock {
     static SLOT: OnceLock<CallSlotLock> = OnceLock::new();
     SLOT.get_or_init(Default::default)
@@ -5124,6 +5159,18 @@ mod superseded_call_tests {
         let mut slot = CallSlot::default();
         slot.supersede_answered(None);
         assert!(slot.superseded_untagged && slot.left_tags.is_empty());
+    }
+
+    /// A park or transfer that took the call shown hands it back to be
+    /// left (Teams leaves it once the park or transfer resolves); with no
+    /// call shown there's nothing to leave, and nothing is spawned.
+    #[test]
+    fn a_handed_over_call_comes_back_to_be_left() {
+        let mut slot = CallSlot::default();
+        let dropped = slot.drop_shown();
+        assert!(dropped.active.is_none() && dropped.outgoing.is_none());
+        assert!(slot.left_tags.is_empty());
+        leave_dropped(dropped);
     }
 }
 
@@ -11855,7 +11902,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if let Some(code) = teams_cli::calling::incoming::park_pickup_code(json) {
         tracing::info!("call parked");
         let mut slot = call_slot().lock().await;
-        slot.drop_shown();
+        // Teams leaves it once parked (CallParkService: handleCallParkSuccess,
+        // then leaveCall), so its leg isn't left open on the service.
+        leave_dropped(slot.drop_shown());
         shared_call_gone(qt);
         // A call answered over another: back to the held one, the code
         // said in the status line.
@@ -11888,10 +11937,14 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if let Some(outcome) = teams_cli::calling::incoming::transfer_outcome(json) {
         match outcome {
             Ok(()) => {
-                // They took the call: ours is over.
+                // They took the call: ours is over. Teams leaves it once the
+                // transfer resolves (its transferCall: callingService.leaveCall
+                // after the transfer's promise; the one transferred only
+                // signals the completion), else it stays live on the service
+                // for both sides ("in a call on another device").
                 tracing::info!("call transferred");
                 let mut slot = call_slot().lock().await;
-                slot.drop_shown();
+                leave_dropped(slot.drop_shown());
                 shared_call_gone(qt);
                 // A consult transfer replaced the consult call: it is over.
                 slot.consult_state = Default::default();
