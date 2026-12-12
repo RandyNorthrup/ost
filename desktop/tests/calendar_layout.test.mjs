@@ -10,7 +10,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, OVERFLOW_PADDING });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pageWindow, OVERFLOW_PADDING });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -256,4 +256,9 @@ test("labels and the folded pane follow the frame's width", () => {
     assert.equal(L.paneOverlay(691, false, 1), true);
     assert.equal(L.paneOverlay(1079, true, 7), true);
     assert.equal(L.paneOverlay(1080, true, 7), false);
+});
+
+test("An opened event's window sits where Teams 26334 puts it", () => {
+    // Teams desktop at 1600 x 852: the calendar area 1532 x 804, the window 1122 x 764 at 205, 20.
+    assert.deepEqual(L.pageWindow(1532, 804), { x: 205, y: 20, w: 1122, h: 764 });
 });

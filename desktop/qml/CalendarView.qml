@@ -5322,20 +5322,41 @@ Item {
         id: formLayer
         visible: false
         anchors.fill: parent
-        color: theme.surface
+        // Teams 26334 opens an event over the calendar in a window
+        // (TASK-0739): 1122 x 764 at 1600 x 852 (CalLayout.pageWindow), the
+        // calendar area under 40 % black and the side pane under another
+        // 28 % (Teams' pane is darker there: #FFFFFF to #6E6E6E, the rest
+        // to #999999); its shadow is a dialog's. Teams' older pages (the
+        // scheduling form, a channel meeting's) still fill the calendar.
+        readonly property bool windowed: formLoader.status === Loader.Ready && formLoader.item.outlookPage && !formLoader.item.poppedOut
+        readonly property var win: CalLayout.pageWindow(width, height)
+        color: windowed ? "transparent" : theme.surface
         z: 10
         anchors.rightMargin: root.copilotWidth
+        Rectangle { visible: formLayer.windowed; anchors.fill: parent; color: "#66000000" }
+        Rectangle { visible: formLayer.windowed && root.paneInline; width: pane.width; height: parent.height; color: "#47000000" }
+        // (Nothing behind the window takes the mouse.)
+        MouseArea { visible: formLayer.windowed; anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
+        FluentSurface {
+            visible: formLayer.windowed
+            x: formLayer.win.x; y: formLayer.win.y; width: formLayer.win.w; height: formLayer.win.h
+            depth: 64; radius: 4
+        }
         // Made the first time an event page or the scheduling form opens
         // (TASK-0492): it is over half of the calendar's objects, and the
         // calendar is made ahead of use at idle.
         Loader {
             id: formLoader
-            anchors.fill: parent
+            x: formLayer.windowed ? formLayer.win.x : 0
+            y: formLayer.windowed ? formLayer.win.y : 0
+            width: formLayer.windowed ? formLayer.win.w : parent.width
+            height: formLayer.windowed ? formLayer.win.h : parent.height
             active: false
             sourceComponent: Component {
                 MeetingForm {
                     id: form
                     anchors.fill: parent
+                    windowed: formLayer.windowed
                     onUpgradeRequested: root.upgradeRequested()
                     teams: root.teams
                     people: root.people
