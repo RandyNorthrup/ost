@@ -13,7 +13,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, layLanes, frameRows, OVERFLOW_PADDING });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, layLanes, frameRows, OVERFLOW_PADDING, pageWindow });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -289,4 +289,9 @@ test("The date picker frames each row a range of days covers", () => {
     assert.deepEqual(L.frameRows(7, 7), [{ col: 0, cell: 7, days: 7 }]);
     assert.deepEqual(L.frameRows(6, 3), [{ col: 6, cell: 6, days: 1 }, { col: 0, cell: 7, days: 2 }]);
     assert.deepEqual(L.frameRows(10, 1), [{ col: 3, cell: 10, days: 1 }]);
+});
+
+test("An opened event's window sits where Teams 26334 puts it", () => {
+    // Teams desktop at 1600 x 852: the calendar area 1532 x 804, the window 1122 x 764 at 205, 20.
+    assert.deepEqual(L.pageWindow(1532, 804), { x: 205, y: 20, w: 1122, h: 764 });
 });
