@@ -297,6 +297,7 @@ fn main() {
         "qml/HelpWindow.qml",
         "qml/SearchSuggest.qml",
         "qml/SearchView.qml",
+        "qml/SearchCarousel.qml",
         "qml/OneDriveShare.qml",
         "qml/SharePeoplePicker.qml",
         "qml/SharePointPicture.qml",

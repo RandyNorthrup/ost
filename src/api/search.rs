@@ -631,16 +631,46 @@ pub fn read_reply(page: &mut Page, reply: &serde_json::Value, images: bool) {
             page.events = events;
         }
     }
-    // The All page's order: the ranking's cards, else the sets' positions.
+    // The All page's order, as Teams 26304 lays it out (search-lazy-chunk's
+    // context region and data-resolvers-search, testpc1 2026-12-12,
+    // TASK-0671): People first, in its own region over the page; then the
+    // main line's cards (the ranking with CardPlacement "MainLine") but
+    // People and the answers (EntityResultType "Answer", such as the
+    // meetings answer, which Teams draws after the results); then the
+    // meetings answer. Without a ranking, the sets' positions.
     if page.order.is_empty() {
-        let mut order: Vec<String> = reply["WholePageRankings"][0]["Cards"]
+        let rankings = reply["WholePageRankings"]
             .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let main = rankings
+            .iter()
+            .find(|r| r["CardPlacement"].as_str() == Some("MainLine"))
+            .or_else(|| rankings.first());
+        let cards: Vec<serde_json::Value> = main
+            .and_then(|r| r["Cards"].as_array())
             .into_iter()
             .flatten()
             .flat_map(|c| c["EntityCards"].as_array().cloned().unwrap_or_default())
-            .map(|e| section(e["EntityType"].as_str().unwrap_or_default()).to_string())
-            .filter(|n| !n.is_empty())
             .collect();
+        let mut order: Vec<String> = Vec::new();
+        let has = |t: &str| cards.iter().any(|e| e["EntityType"].as_str() == Some(t));
+        if has("People") {
+            order.push("people".into());
+        }
+        order.extend(
+            cards
+                .iter()
+                .filter(|e| e["EntityResultType"].as_str() != Some("Answer"))
+                .map(|e| section(e["EntityType"].as_str().unwrap_or_default()).to_string())
+                .filter(|n| !n.is_empty() && n != "people"),
+        );
+        if cards.iter().any(|e| {
+            e["EntityResultType"].as_str() == Some("Answer")
+                && e["EntityType"].as_str() == Some("Event")
+        }) {
+            order.push("meetings".into());
+        }
         if order.is_empty() {
             let mut sets: Vec<(u64, String)> = reply["EntitySets"]
                 .as_array()
@@ -2474,6 +2504,35 @@ mod tests {
         assert_eq!(
             b[0]["entityRequests"][0]["query"]["queryAnnotations"],
             serde_json::json!([{"type": "People", "text": "a@b.c", "userId": "o1", "tenantId": "t1", "subtype": ["Sharer"]}])
+        );
+    }
+
+    #[test]
+    fn the_all_page_puts_people_first_and_the_meetings_answer_last() {
+        // OST Test 1's "OST" (testpc1 2026-12-12): the main line ranks the
+        // meetings answer first and People second; Teams 26304 shows People,
+        // Messages, Group chats, Channels, Files, then Meetings.
+        let card = |t: &str, r: &str| serde_json::json!({"EntityType": t, "EntityResultType": r});
+        let reply = serde_json::json!({
+            "WholePageRankings": [
+                {"CardPlacement": "ContextRegion", "Cards": [{"EntityCards": [card("File", "Serp")]}]},
+                {"CardPlacement": "MainLine", "Cards": [{"EntityCards": [
+                    card("Event", "Answer"), card("People", "Serp"), card("Message", "Serp"),
+                    card("Chat", "Serp"), card("TeamsChannel", "Serp"), card("File", "Serp")]}]}
+            ]
+        });
+        let mut p = Page::default();
+        read_reply(&mut p, &reply, false);
+        assert_eq!(
+            p.order,
+            [
+                "people",
+                "messages",
+                "groupchats",
+                "channels",
+                "files",
+                "meetings"
+            ]
         );
     }
 

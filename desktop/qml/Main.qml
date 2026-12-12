@@ -4073,6 +4073,7 @@ Window {
                 chats: chatList.chats
                 teams: { try { return JSON.parse(chatBackend.teamsJson || "[]") } catch (e) { return [] } }
                 members: { try { return JSON.parse(chatBackend.chatMembersJson || "[]") } catch (e) { return [] } }
+                copilotAvailable: !!window.copilotState.search
                 // Teams writes "is:<tab>" for each tab but Communities (measured on
                 // winpc 2026-11-13: the box keeps just the words).
                 onTabChanged2: t => titleBar.setSearchText(query + (t === "all" || !window.searchTabWords[t] ? "" : " is:" + window.searchTabWords[t]))
