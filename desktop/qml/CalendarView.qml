@@ -3004,7 +3004,7 @@ Item {
                     x: cell.today ? 4 : 8; y: 6; width: cell.today ? 22 : implicitWidth; height: cell.today ? 22 : 19
                     horizontalAlignment: cell.today ? Text.AlignHCenter : Text.AlignLeft; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: cell.day.getDate() === 1 ? theme.fmtDate(cell.day, "MMM d") : cell.day.getDate()
+                    text: cell.day.getDate() === 1 || cell.index === 0 ? theme.fmtDate(cell.day, "MMM d") : cell.day.getDate()
                     font.family: theme.font; font.pixelSize: 14; font.weight: cell.today ? Font.DemiBold : Font.Normal
                     color: theme.onFill(todayDot, cell.today ? theme.pick("#FFFFFF", "#242424", "#000000") : theme.textSecondary)
                 }
@@ -3047,13 +3047,26 @@ Item {
                 color: root.fillOf(ev)
                 TileEdge { ev: mb.ev; selected: details.visible && details.ev.id === mb.ev.id }
                 ShowAsBar { ev: mb.ev; height: parent.height }
+                // The time 12/400 and the title 12/600, clipped at the
+                // item's end rather than elided (Teams 26334, TASK-0753);
+                // an all-day item's title centred.
                 Text {
-                    x: mb.allDay ? Math.max(11, (parent.width - implicitWidth) / 2) : 11
+                    id: mbTime
+                    visible: !mb.allDay
+                    x: 11; width: visible ? implicitWidth : 0
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, parent.width - 11 - (mbSeries.visible ? 26 : 9))
-                    elide: Text.ElideRight; textFormat: Text.StyledText
-                    text: (mb.allDay ? "" : theme.time(root.evStart(mb.ev)).replace(":00", "") + " ") + "<b>" + theme.esc(root.evTitle(mb.ev)) + "</b>"
+                    textFormat: Text.PlainText
+                    text: theme.time(root.evStart(mb.ev)).replace(":00", "") + " "
                     font.family: theme.font; font.pixelSize: 12; color: root.textOf(mb.ev, true)
+                }
+                Text {
+                    readonly property real room: parent.width - 11 - mbTime.width - (mbSeries.visible ? 26 : 9)
+                    x: mb.allDay ? Math.max(11, (parent.width - implicitWidth) / 2) : 11 + mbTime.width
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(0, Math.min(implicitWidth, room)); clip: true
+                    textFormat: Text.PlainText
+                    text: root.evTitle(mb.ev)
+                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.textOf(mb.ev, true)
                 }
                 FluentIcon {
                     id: mbSeries
