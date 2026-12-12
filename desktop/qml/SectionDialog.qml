@@ -4,7 +4,8 @@ import QtQuick.Controls.Basic
 // Teams' chat list section dialogs (strings from its simpleCollab
 // namespace; laid out as Teams desktop 26304 draws them, measured
 // 2026-12-11): a 600 px Fluent dialog (padding 24, radius 8), the title
-// 20/28 semibold, 8 down to the row, 10 down to the buttons.
+// 20/28 semibold, 8 down to the row, 10 down to the buttons (Remove: 16
+// from the title to the buttons, 600 x 126).
 // - Create: "Create a new section". The row: the section icon button
 //   (32 x 32, white, a #D1D1D1 edge, radius 4) and, 10 after it, the name
 //   field ("Enter a section name", 32 tall, with a 24 px Clear button 11
@@ -45,9 +46,12 @@ Popup {
     background: FluentSurface { depth: 64; radius: 8; color: root.ui.surface }
     Overlay.modal: Rectangle { color: root.ui.hc("#66000000", "#000000") }
 
-    function create(item_, from_) { mode = "create"; section = null; emoji = ""; item = item_ || ""; from = from_ || ""; field.text = ""; open(); field.forceActiveFocus() }
-    function rename(s) { mode = "rename"; section = s; emoji = s ? (s.emoji || "") : ""; field.text = s ? s.title : ""; open(); field.selectAll(); field.forceActiveFocus() }
-    function remove(s) { mode = "remove"; section = s; open() }
+    // The focus starts where Fluent's dialog puts it (Teams desktop 26304,
+    // 2026-12-11): on the first control, the icon button, in Create and
+    // Rename; on Cancel in Remove.
+    function create(item_, from_) { mode = "create"; section = null; emoji = ""; item = item_ || ""; from = from_ || ""; field.text = ""; open(); iconButton.forceActiveFocus() }
+    function rename(s) { mode = "rename"; section = s; emoji = s ? (s.emoji || "") : ""; field.text = s ? s.title : ""; open(); iconButton.forceActiveFocus() }
+    function remove(s) { mode = "remove"; section = s; open(); hcFill1.forceActiveFocus() }
 
     readonly property string name: field.text.trim()
     readonly property bool taken: mode !== "remove" && name.length > 0
@@ -88,7 +92,7 @@ Popup {
             lineHeight: 28; lineHeightMode: Text.FixedHeight
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
-        Item { width: 1; height: 8 }
+        Item { width: 1; height: root.mode === "remove" ? 0 : 8 }
         Item {
             visible: root.mode !== "remove"
             width: parent.width; height: 32
@@ -166,7 +170,10 @@ Popup {
                 id: hcFill1
                 width: 96; height: 32; radius: 4
                 color: cancelHover.hovered ? root.ui.menuHover : root.ui.surface
-                border.width: 0.67; border.color: root.ui.stroke
+                border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? root.ui.text : root.ui.stroke
+                activeFocusOnTab: true
+                Keys.onReturnPressed: root.close()
+                Keys.onSpacePressed: root.close()
                 Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.onFill(hcFill1, root.ui.text) }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
@@ -184,6 +191,13 @@ Popup {
                 }
                 HoverHandler { id: okHover; cursorShape: root.canConfirm ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { onTapped: root.confirm() }
+                activeFocusOnTab: root.canConfirm
+                Keys.onReturnPressed: root.confirm()
+                Keys.onSpacePressed: root.confirm()
+                Rectangle {
+                    anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"
+                    visible: hcFill2.activeFocus; border.width: 2; border.color: root.ui.text
+                }
                 Accessible.role: Accessible.Button
                 Accessible.name: root.mode === "create" ? qsTr("Create") : root.mode === "rename" ? qsTr("Save") : qsTr("Remove")
             }
@@ -193,6 +207,8 @@ Popup {
     // Teams' "Section icon" menu (128 x 96 under the button).
     MenuPopup {
         id: iconMenu
+        // (Fluent's 128 at the least.)
+        minRowWidth: 128 - 2 * padding
         items: [{ heading: qsTr("Section icon") },
                 { key: "change", label: qsTr("Change"), icon: "edit-20" },
                 { key: "remove", label: qsTr("Remove"), icon: "delete-20" }]
