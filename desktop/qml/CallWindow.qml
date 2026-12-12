@@ -5707,8 +5707,8 @@ Window {
     // Teams' No Microphone calling alert (ufd_NoAvailableMicrophone, read
     // over CDP in 26334 on testpc2, which has no microphone, 2026-12-12):
     // right after joining, a 320 wide card centred over the stage 8 below
-    // its top: NeutralBackground2 with a 1 px NeutralStroke3 border, radius
-    // 8, no shadow; "No Microphone" 12/20 #242424 at 13, 13; Close (a 20 px
+    // its top: #FAFAFA with a 1 px NeutralStroke3 border, radius 8, no
+    // shadow; "No Microphone" 12/20 #242424 at 13, 13; Close (a 20 px
     // dismiss glyph, #616161) at 289, 13; the text 14/20 #616161 at 13, 41,
     // 296 wide, 8 above the bottom (90 tall). It overlays the stage and
     // moves nothing; once closed it stays closed for the call.
@@ -5720,7 +5720,9 @@ Window {
         z: 6
         x: stage.x + (stage.width - width) / 2; y: win.belowBar + 10.7
         width: 320; height: noMicText.y + noMicText.implicitHeight + 9; radius: 8
-        color: theme.quoteFill
+        // (Dark: #242424 with a #3D3D3D border; High contrast: black with a
+        // white border, all text white; read in 26334 the same way.)
+        color: theme.pick("#FAFAFA", "#242424", "#000000")
         border.width: 1; border.color: theme.quoteBorder
         Accessible.role: Accessible.AlertMessage
         Accessible.name: noMicTitle.text
