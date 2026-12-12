@@ -3242,7 +3242,8 @@ Window {
             Accessible.name: qsTr("Meeting controls")
             // A town hall's stream centres its few controls in the slot
             // (measured: Q&A, Captions, More around the window's middle).
-            x: win.newControls || win.streaming ? win.ubarStart + Math.max(0, (win.ubarRoom - implicitWidth) / 2)
+            // (On a whole pixel, so the glyphs in it are crisp.)
+            x: win.newControls || win.streaming ? Math.round(win.ubarStart + Math.max(0, (win.ubarRoom - implicitWidth) / 2))
                                : leaveGroup.x - 17 - implicitWidth
             anchors.top: parent.top
             spacing: 0
@@ -8154,6 +8155,12 @@ Window {
                                            "nmc-more": "call-more-filled", "nmc-rooms": "call-rooms-filled",
                                            "nmc-controls": "call-controls-filled" })
         readonly property string shownIcon: bb.host.newControls && bb.checked && bb.nmcFilled[bb.icon] ? bb.nmcFilled[bb.icon] : bb.icon
+        /// The glyph's place in the button. The new controls put it on
+        /// whole pixels (Teams' glyphs are crisp: the closed-caption box's
+        /// top edge a full #424242 row 3 under the button's top; at a
+        /// half pixel OST's came out a blurred #797979).
+        readonly property real glyphX: bb.host.newControls ? Math.round((bb.bw - 25) / 2) : (bb.bw - 25) / 2
+        readonly property real glyphY: bb.host.newControls ? 3 : 3.5
         /// A count beside the icon (People: how many are in the meeting).
         property int badge: 0
         /// Show the count as Teams' red alert badge (raised hands, lobby).
@@ -8296,7 +8303,7 @@ Window {
             }
             MicLevelIcon {
                 visible: bb.levelIcon
-                x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
+                x: bb.compact ? 6 : bb.glyphX; y: bb.compact ? 6 : bb.glyphY
                 size: bb.compact ? 20 : 25; level: bb.level
                 // Teams' --volumeColor (light, dark, High contrast), and its
                 // hover colour.
@@ -8306,7 +8313,7 @@ Window {
             }
             FluentIcon {
                 visible: !bb.levelIcon && !bb.iconSource
-                x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
+                x: bb.compact ? 6 : bb.glyphX; y: bb.compact ? 6 : bb.glyphY
                 // The new controls draw a checked control's glyph in brand
                 // (white in High contrast).
                 name: bb.shownIcon; size: bb.compact ? 20 : 25; color: bb.skin.onFill(hcFill15, bb.host.newControls && (bb.checked || bb.dropTarget) ? bb.skin.nmcChecked : bb.iconColor)
