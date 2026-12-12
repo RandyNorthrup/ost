@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:00:00Z'
-updated_date: '2026-12-12T05:15:00Z'
+updated_date: '2026-12-12T05:16:00Z'
 labels:
   - parity
   - desktop
@@ -30,8 +30,8 @@ Note: the title bar itself is TASK-0632's; coordinate the box position with that
 <!-- AC:BEGIN -->
 - [ ] #1 The search box is positioned and sized as Teams at rest, focused and with a query
 - [ ] #2 The suggestion pills show the ones that fit and an Expand filters chevron that shows the rest, as Teams
-- [ ] #3 People in the empty-focus popup include you as Teams; the footer is Teams' Send feedback with the thumbs
-- [ ] #4 Checked side by side with Teams desktop in Light, Dark and High contrast
+- [ ] #3 Checked side by side with Teams desktop in Light, Dark and High contrast
+- [ ] #4 People in the empty-focus popup are Teams' zero-query People, you among them; the Tip row and the Send feedback footer as Teams 26334
 <!-- AC:END -->
 
 ## Implementation Notes
