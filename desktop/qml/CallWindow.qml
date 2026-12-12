@@ -454,6 +454,11 @@ Window {
     /// Teams' stage visual refresh (ECS Calling enableStageVisualRefresh):
     /// tile reactions sized by the tile's shorter side.
     readonly property bool stageVisualRefresh: backend.ecsSetting("calling", "enableStageVisualRefresh") === "true"
+    /// High contrast tiles as Teams draws them (TASK-0712, Teams 26304):
+    /// plain black, a 1 px outline in the text colour, the name as plain
+    /// text. (Read by MeetingTile through `call`.)
+    readonly property bool tilesHighContrast: theme.highContrast
+    readonly property color tileOutlineHighContrast: theme.text
     signal reactionFloated(string name, int tone)
     function showReaction(mri, name, tone) {
         if (!Stage.REACTION_ASSETS[name]) return
