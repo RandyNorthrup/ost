@@ -822,13 +822,15 @@ Rectangle {
             // 26334 is the build matched.)
             SettingsParts.Card {
                 id: windowModeCard
+                // (The theme, read once: qualified below.)
+                readonly property var th: theme
                 visible: root.page === "general" && !root.subPage
                 icon: "chat-multiple-20"; title: qsTr("Opening content in OST windows")
                 bodyGap: 16
                 subtitle: qsTr("Choose to open the following content in either the main window or a new window. This will only apply to this account.")
                 property string contentMode: root.local("openContentIn", "main")
                 readonly property bool chatPopout: root.prop("userPersonalSettings", ["messagingSettings", "alwaysPopOutNewChat"], false) === true
-                readonly property string variant: theme.classic ? "classic" : theme.pick("default", "dark", "contrast")
+                readonly property string variant: th.classic ? "classic" : th.pick("default", "dark", "contrast")
                 Row {
                     spacing: 12
                     Repeater {
@@ -837,10 +839,10 @@ Rectangle {
                             id: wmTile
                             required property var modelData
                             width: 164; height: 130; radius: 4
-                            color: theme.surface
-                            border.width: 1; border.color: theme.pick("#E0E0E0", "#525252", "#FFFFFF")
+                            color: windowModeCard.th.surface
+                            border.width: 1; border.color: windowModeCard.th.pick("#E0E0E0", "#525252", "#FFFFFF")
                             Image { x: 9; y: 9; asynchronous: true; width: 148; height: 88; source: "../assets/settings/new-chat-" + wmTile.modelData.key + "-" + windowModeCard.variant + ".svg"; sourceSize: Qt.size(296, 176); fillMode: Image.PreserveAspectFit }
-                            Text { x: 9; y: 101; width: 146; textFormat: Text.PlainText; text: wmTile.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                            Text { x: 9; y: 101; width: 146; textFormat: Text.PlainText; text: wmTile.modelData.label; font.family: windowModeCard.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: windowModeCard.th.text }
                             Accessible.role: Accessible.Graphic
                             Accessible.name: wmTile.modelData.label
                         }
@@ -849,9 +851,9 @@ Rectangle {
                 SettingsParts.Gap { size: 16 }
                 Item {
                     width: parent.width; height: 29
-                    Text { width: 324; height: 29; verticalAlignment: Text.AlignVCenter; text: qsTr("Content"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 324; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("Main window"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 432; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("New window"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+                    Text { width: 324; height: 29; verticalAlignment: Text.AlignVCenter; text: qsTr("Content"); font.family: windowModeCard.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: windowModeCard.th.text }
+                    Text { x: 324; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("Main window"); font.family: windowModeCard.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: windowModeCard.th.text }
+                    Text { x: 432; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("New window"); font.family: windowModeCard.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: windowModeCard.th.text }
                 }
                 Repeater {
                     model: [{ key: "content", label: qsTr("Notifications and links to chats, channels, and messages") },
@@ -865,7 +867,7 @@ Rectangle {
                             if (modelData.key === "content") { settingsBackend.setSetting("openContentIn", p ? "popout" : "main"); windowModeCard.contentMode = p ? "popout" : "main" }
                             else root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", p)
                         }
-                        Text { id: wmLabel; width: 324 - 8; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { id: wmLabel; width: 324 - 8; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: windowModeCard.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: windowModeCard.th.text }
                         Repeater {
                             model: [false, true]
                             Item {
@@ -886,7 +888,7 @@ Rectangle {
                                 Keys.onUpPressed: other()
                                 Keys.onDownPressed: other()
                                 Keys.onSpacePressed: wmRow.choose(wmRadio.modelData)
-                                Rectangle { visible: wmRadio.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: theme.text }
+                                Rectangle { visible: wmRadio.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: windowModeCard.th.text }
                                 Accessible.role: Accessible.RadioButton
                                 Accessible.name: wmRow.modelData.label + ", " + (modelData ? qsTr("New window") : qsTr("Main window"))
                                 Accessible.checked: wmRadio.checked
