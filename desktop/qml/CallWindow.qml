@@ -1469,6 +1469,9 @@ Window {
         else consulting = null
         if (state === "ended" || state === "") { connectedAt = 0; landingShown = false; castJoin = false; announceLeft() }
         if (state === "calling" || state === "connecting") leaving = false
+        // A new call (placed, answered, or a held one back) isn't covered by
+        // the last call's "answered elsewhere" screen.
+        if ((state === "calling" || state === "connecting" || state === "connected") && retryReason === "acceptedElsewhere") retryReason = ""
         // The window closes: the next call opens without a side pane (Teams
         // opens a new call window), so the chat pane never shows the last
         // meeting's chat.
