@@ -606,7 +606,10 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 2); // LayerTop
+    // Above full-screen windows too: Teams 26334's toast shows over a
+    // full-screen window on the primary monitor (testpc2, 2026-12-12), and
+    // KWin keeps the top layer under one.
+    ls->setLayer(s, 3); // LayerOverlay
     // No keyboard at all until you ask for it (ost_banner_keys): KWin
     // focuses an on-demand layer surface as it maps, which took the
     // keyboard from the window you type in.
