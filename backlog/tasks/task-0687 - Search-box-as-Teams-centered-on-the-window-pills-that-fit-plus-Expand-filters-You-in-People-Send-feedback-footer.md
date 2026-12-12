@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:00:00Z'
-updated_date: '2026-12-12T03:15:00Z'
+updated_date: '2026-12-12T03:38:00Z'
 labels:
   - parity
   - desktop
@@ -39,4 +39,6 @@ Note: the title bar itself is TASK-0632's; coordinate the box position with that
 <!-- SECTION:NOTES:BEGIN -->
 - Teams 26304 at a real 984 window (testpc1 2026-12-12 03:10): the box is at 138 (468 wide) with Back 68 and Forward 100 at rest, focused, typing and on the results page, as OST already has; the audit's 256.5 was a measuring artefact (an emulated viewport).
 - Empty focus: the pills that fit and a 28 px "Expand filters" chevron at the band's end (36 in); expanded, the rest wrap under them and the chevron is "Collapse filters". Footer: Send feedback with the thumbs, no Tip row. People include "OST Test 1 (You)".
+
+- People with nothing typed: Teams shows the top-N list's directory people only (no guests, rooms or groups), so ost-test1 gets OST Test 2, OST Test 3, Randy Northrup, OST Test 1 (You) (you are the mailbox's own contact, ranked 10th, 4th once the others are left out). OST showed the guest ost-personal2-0238 second and so never reached you: search::zero_state_suggest_people filters them (the new-chat picker keeps its own list).
 <!-- SECTION:NOTES:END -->
