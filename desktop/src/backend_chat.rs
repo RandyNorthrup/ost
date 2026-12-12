@@ -1157,6 +1157,8 @@ pub mod qobject {
 use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
+#[path = "backend_chat_preview.rs"]
+mod preview;
 
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
 /// them in its people-targeting cache).
@@ -8140,6 +8142,7 @@ impl qobject::ChatBackend {
                         this.as_mut()
                             .set_messages_json(QString::from(json.as_str()));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
+                        this.as_mut().recover_preview(&wanted);
                         // (A message shown from a push after this load kept
                         // its timeline is in the kept one, not in `json`.)
                         if has_pushed(&wanted) {
