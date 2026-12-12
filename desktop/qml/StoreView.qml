@@ -230,11 +230,15 @@ Item {
     // Teams' one message, "{{numberOfUpdates}} app updates available".
     readonly property string updatesLabel: qsTr("%1 app updates available").arg(updateCount)
     readonly property string updatesCall: "updates:" + Math.floor(Math.random() * 1e9).toString(36)
+    // (Opening Manage your apps reads the badge: Teams' appsBadgeRead. Fewer
+    // updates than were seen lower the mark, so a new one shows again.)
+    function markUpdatesSeen(n) {
+        updatesSeen = n
+        settingsBackend.setSetting("appUpdatesSeen", String(n))
+    }
     function openManage() {
         menu.close(); manage.visible = true; manage.load()
-        // (Opening Manage your apps reads the badge: Teams' appsBadgeRead.)
-        updatesSeen = updateCount
-        settingsBackend.setSetting("appUpdatesSeen", String(updateCount))
+        markUpdatesSeen(updateCount)
     }
     // "Your agents and apps": your apps as Store cards, with Teams' chips.
     property var yourApps: []
@@ -247,7 +251,11 @@ Item {
     Connections {
         target: appHostBackend
         function onStoreReply(id, json) {
-            if (id === root.updatesCall) { try { root.updateCount = JSON.parse(json).count || 0 } catch (e) { root.updateCount = 0 } return }
+            if (id === root.updatesCall) {
+                try { root.updateCount = JSON.parse(json).count || 0 } catch (e) { root.updateCount = 0 }
+                if (root.updateCount < root.updatesSeen) root.markUpdatesSeen(root.updateCount)
+                return
+            }
             if (id !== root.yoursCall) return
             const r = JSON.parse(json)
             root.yourApps = (r.apps || []).filter(a => a.personal).map(a => ({ id: a.id, name: a.name, developer: a.developer, icon: a.icon, installed: true, source: a.source, short: "" }))
