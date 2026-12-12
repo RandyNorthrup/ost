@@ -2941,6 +2941,7 @@ Window {
     }
     ChildWindowTitleBar {
         id: titleRow
+        meetingTitle: true
         visible: win.visibility !== Window.FullScreen
         height: visible ? implicitHeight : 0
         title: win.peer
