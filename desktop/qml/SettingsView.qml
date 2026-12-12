@@ -5423,7 +5423,7 @@ Rectangle {
                 RecognitionCard {
                     readonly property bool enrolled: !!recognition.st.voice
                     readonly property bool joined: !!recognition.st.passiveVoice
-                    icon: "mic-20"; title: qsTr("Voice Recognition")
+                    icon: "mic-20-filled"; title: qsTr("Voice Recognition")
                     enabled: !recognition.inCall && !!recognition.st.loaded
                     textWidth: !enrolled && !joined ? 484.3 : enrolled && !joined ? 416.7 : 532.7
                     about: enrolled && !joined
@@ -5455,7 +5455,7 @@ Rectangle {
                 }
                 RecognitionCard {
                     readonly property bool enrolled: !!recognition.st.face
-                    icon: "video-person-20"; title: qsTr("Face Recognition")
+                    icon: "video-person-20-filled"; title: qsTr("Face Recognition")
                     enabled: !recognition.inCall && !!recognition.st.loaded
                     textWidth: enrolled ? 527.7 : 572.7
                     about: qsTr("Microsoft Teams, on behalf of your organization, collects and processes facial data to build and update your unique face profile, which may be considered biometric data. Your face profile is used to automatically recognize you during meetings, display your name, and add your name to the participant list as you walk into a Microsoft Teams Rooms with supported equipment.")
