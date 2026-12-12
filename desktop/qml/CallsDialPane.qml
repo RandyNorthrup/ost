@@ -90,16 +90,16 @@ Flickable {
     /// your main number when you have others), your other numbers, a
     /// divider, the people you call for.
     readonly property var callAsItems: {
-        const me = { name: backend.userName, photo: backend.userMri }
-        const out = []
-        let current = null
-        for (const l of alternateLines) {
-            const it = { label: qsTr("Call as myself: %1", "calling:kc5gg6duq").arg(l.telephoneNumber), avatar: me, enabled: false }
+        var me = { name: backend.userName, photo: backend.userMri }
+        var out = []
+        var current = null
+        for (var l of alternateLines) {
+            var it = { label: qsTr("Call as myself: %1", "calling:kc5gg6duq").arg(l.telephoneNumber), avatar: me, enabled: false }
             if (currentLine && l.telephoneNumber === currentLine.telephoneNumber) current = it
             else out.push(it)
         }
         if (delegators.length > 0) out.push({ separator: true })
-        for (const d of delegators) out.push({ label: qsTr("Call as %1", "calling:kbq6hq65x").arg(d.name), avatar: { name: d.name, photo: d.id }, enabled: false })
+        for (var d of delegators) out.push({ label: qsTr("Call as %1", "calling:kbq6hq65x").arg(d.name), avatar: { name: d.name, photo: d.id }, enabled: false })
         out.unshift({ label: alternateLines.length > 0 && primaryLine ? qsTr("Call as myself: %1", "calling:kc5gg6duq").arg(primaryLine.telephoneNumber) : qsTr("Call as myself", "calling:kzp3sg5o"),
                       avatar: me, self: true })
         if (current) out.unshift(current)

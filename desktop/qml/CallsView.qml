@@ -69,7 +69,7 @@ Item {
     property string lineTab: ""
     readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
     onLineTabsChanged: {
-        const sla = lineTabs.filter(t => t.tabType === "SLA").map(t => t.delegatorId)
+        var sla = lineTabs.filter(t => t.tabType === "SLA").map(t => t.delegatorId)
         if (sla.length) backend.resolveNames(JSON.stringify(sla))
         if (lineTab !== "" && !lineTabs.some(t => t.id === lineTab)) lineTab = ""
     }
@@ -445,8 +445,8 @@ Item {
             attendantOn: root.paOn
             callFromLines: root.callFromLines
             delegators: root.lineTabs.filter(t => t.tabType === "SLA").map(t => ({ id: t.delegatorId, name: root.peopleNames[t.delegatorId] || "" }))
-            tabLine: { const t = root.lineTabs.find(x => x.id === root.lineTab); return t && t.tabType === "PHONELINE" ? t.alternateId : "" }
-            tabDelegator: { const t = root.lineTabs.find(x => x.id === root.lineTab); return t && t.tabType === "SLA" ? t.delegatorId : "" }
+            tabLine: { var t = root.lineTabs.find(x => x.id === root.lineTab); return t && t.tabType === "PHONELINE" ? t.alternateId : "" }
+            tabDelegator: { var t = root.lineTabs.find(x => x.id === root.lineTab); return t && t.tabType === "SLA" ? t.delegatorId : "" }
             onCallPerson: (oid, name) => root.callPerson(oid, name)
             onSearchPeople: q => root.searchPeople(q)
             onOpenSettings: id => root.openSettings(id)
