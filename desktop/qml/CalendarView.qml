@@ -4758,9 +4758,10 @@ Item {
         anchors.fill: parent
         active: meetNowDialog.visible || joinId.visible || proposeDialog.visible
         sourceComponent: Component {
+            // (Dark: #242424 to #121212, 50 % black; Teams 26334.)
             Rectangle {
-                color: "#66000000"
-                Rectangle { visible: root.paneInline; width: pane.width; height: parent.height; color: "#47000000" }
+                color: theme.pick("#66000000", "#80000000", "#80000000")
+                Rectangle { visible: root.paneInline && !theme.dark && !theme.highContrast; width: pane.width; height: parent.height; color: "#47000000" }
                 MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
             }
         }
