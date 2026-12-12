@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic as QC
+import QtQuick.Effects
 import com.ost.desktop
 
 // The pre-join window, as Teams desktop shows it before a meeting
@@ -108,7 +109,7 @@ Window {
     /// The audio choices fill the preview's height (Teams, measured
     /// 2026-11-15): unselected choices are 41 tall under Computer audio's
     /// devices, else 44.7.
-    readonly property real otherCardHeight: audio === "computer" ? 41 : 44.7
+    readonly property real otherCardHeight: audio === "computer" ? (compactLayout ? 43 : 41) : 44.7
     /// Teams' room devices (Backend::room_devices): {devices, select,
     /// suggest}.
     property var rooms: ({ devices: [], select: null, suggest: false })
@@ -335,8 +336,30 @@ Window {
             if (win.lobbyChatOpen) chatBackend.openChatWindow(win.lobbyChatOpen)
         }
     }
-    // The pre-join content shrinks to fit beside the pane, as Teams' does.
-    readonly property real fit: Math.min(1, (contentItem.width - sidePaneW - 48) / (508 + 16 + 449))
+    /// Teams 26334's two wide layouts (testpc2, 2026-12-12, read at 1008,
+    /// 1012, 1020, 1024, 1040 ... 1184 wide): from 1024 the large one (a
+    /// 20/28 heading; the preview 509 and the audio column 449 wide, 16
+    /// apart, centred); below it the compact one (a 16/22 heading; the two
+    /// columns share the width less 20 a side, at most 974, 8 apart, the
+    /// preview 2 wider).
+    readonly property bool compactLayout: contentItem.width - sidePaneW < 1024
+    readonly property real columnsW: compactLayout ? Math.min(974, contentItem.width - sidePaneW - 40) : 974
+    readonly property real previewW: compactLayout ? (columnsW - 8) / 2 + 1 : 509
+    readonly property real audioW: compactLayout ? (columnsW - 8) / 2 - 1 : 449
+    /// Both columns are as tall as the preview: its video 16:9 over the 44
+    /// tall bar (331 at 509 wide, 315 at 481).
+    readonly property real columnH: Math.ceil(previewW * 9 / 16) + 44
+    /// The block (the logo down to the buttons) is centred under the title
+    /// row and any banner: 564 tall in the large layout, 542 in the compact
+    /// one, at least 31 (25) under them (Teams, read at 650, 692, 712 and
+    /// 800 tall).
+    readonly property real blockTop: {
+        const t0 = 32 + bannerHeight
+        return t0 + Math.max(compactLayout ? 25 : 31, (contentItem.height - t0 - (compactLayout ? 542 : 564)) / 2)
+    }
+    /// Computer audio's header (its label centred in it) and the device
+    /// rows under it: 52 and 139 large, 68 and 105 compact (Teams).
+    readonly property real audioHeaderH: compactLayout ? 68 : 52
 
     width: 1280; height: 680
     // (Teams' pre-join reflows below 720, down to its 374 wide window: TASK-0625.)
@@ -921,27 +944,26 @@ Window {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         // (Under the account card when it shows.)
-        y: accountCard.visible ? accountCard.y + accountCard.height + 24 : 73 + win.bannerHeight
+        y: accountCard.visible ? accountCard.y + accountCard.height + 24 : win.blockTop
         spacing: 6
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             source: "../assets/logo.png"; width: 40; height: 40
             sourceSize: Qt.size(80, 80); fillMode: Image.PreserveAspectFit; smooth: true
         }
-        Item { width: 1; height: 8 }
-        // Meet now: Teams' 28 tall heading 139.76 down (the field under it).
-        Item { visible: win.meetNow; width: 1; height: 0.76 }
+        // The heading 65 under the logo's top (compact: 59).
+        Item { width: 1; height: win.compactLayout ? 7 : 13 }
         // The title, or in the lobby Teams' lobby text in its place.
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            height: win.meetNow ? 28 : implicitHeight
+            height: win.meetNow ? (win.compactLayout ? 22 : 28) : implicitHeight
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: win.connecting ? qsTr("Connecting")
                 : win.meetNow ? qsTr("OST meeting") : !win.lobby ? win.subject
                 : win.presenterConnected ? qsTr("Hi, %1. Someone will let you in shortly.").arg(win.firstName)
                 : qsTr("Hi, %1. Someone will let you in when the meeting starts.").arg(win.firstName)
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+            font.family: theme.font; font.pixelSize: win.compactLayout ? 16 : 20; font.weight: Font.DemiBold
             color: theme.text
             // (Room for the dots, so "Connecting" and its dots centre together.)
             rightPadding: win.connecting ? 22 : 0
@@ -978,10 +1000,10 @@ Window {
         Item {
             visible: win.meetNow && !win.connecting
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 301.33; height: visible ? 3 + 33.33 : 0
+            width: 302; height: visible ? 3 + 34 : 0
             Rectangle {
                 id: titleBox
-                y: 3; width: parent.width; height: 33.33; radius: 4
+                y: 3; width: parent.width; height: 34; radius: 4
                 color: theme.surface
                 border.width: theme.highContrast ? 1 : 0.67
                 border.color: titleHover.hovered && !titleField.activeFocus ? theme.strokeHover : theme.stroke
@@ -989,7 +1011,7 @@ Window {
                 HoverHandler { id: titleHover; cursorShape: Qt.IBeamCursor }
                 TextInput {
                     id: titleField
-                    x: 15.67; y: 0.67; width: 270; height: 32
+                    x: 15.67; y: 1; width: 270; height: 32
                     leftPadding: 3; rightPadding: 3
                     verticalAlignment: TextInput.AlignVCenter
                     text: win.subject
@@ -1111,6 +1133,22 @@ Window {
         running: win.connecting && win.visible
         onTriggered: lit = (lit + 1) % 3
     }
+    // Teams' cards carry shadow 2 (0 0.8 1.8 0.13, 0 0.15 0.45 0.11, the
+    // same in every theme), drawn under the panels.
+    Repeater {
+        model: win.narrow ? [] : [cameraPanel, computerCard, phoneCard, roomCard, noneCard]
+        delegate: Item {
+            id: cardShadow
+            required property Item modelData
+            readonly property bool inAudio: modelData !== cameraPanel
+            visible: modelData.visible && panels.visible
+            x: panels.x + (inAudio ? audioColumn.x : 0) + modelData.x
+            y: panels.y + (inAudio ? audioColumn.y : 0) + modelData.y
+            width: modelData.width; height: modelData.height
+            RectangularShadow { anchors.fill: parent; radius: 4; offset.y: 0.8; blur: 1.8; color: Qt.rgba(0, 0, 0, 0.13) }
+            RectangularShadow { anchors.fill: parent; radius: 4; offset.y: 0.15; blur: 0.45; color: Qt.rgba(0, 0, 0, 0.11) }
+        }
+    }
     Grid {
         id: panels
         // Below 720 the camera and the audio stack (Teams' reflow).
@@ -1120,21 +1158,22 @@ Window {
         enabled: !win.connecting
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
-        scale: win.narrow ? 1 : win.fit
-        transformOrigin: Item.Top
-        // (Meet now's field pushes the panels down: Teams' 226.76.)
-        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : (win.meetNow ? 226.76 : 211) + win.bannerHeight
-        columnSpacing: 16
+        // (Teams reflows rather than scales: the compact layout below 1024.)
+        // The panels 152 under the logo's top (compact: 140) under Meet
+        // now's field; without the field, 15.76 higher (winpc, 26304).
+        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : win.blockTop + (win.compactLayout ? 140 : 152) - (win.meetNow ? 0 : 15.76)
+        columnSpacing: win.compactLayout ? 8 : 16
         // Camera: off, or your live preview (Teams' prejoin-v2-video-
         // preview: mirrored, filling the panel above its bar, inside the
         // 1 px edge).
         Rectangle {
             id: cameraPanel
             // (Narrow: the content's width, the video 16:9 over its bar.)
-            width: win.narrow ? win.narrowW : 508
-            readonly property real barY: win.narrow ? Math.round(width * 9 / 16) : 329 - 44
+            width: win.narrow ? win.narrowW : win.previewW
+            readonly property real barY: win.narrow ? Math.round(width * 9 / 16) : win.columnH - 44
             height: barY + 44 + (win.effectsOpen ? picker.height : 0); radius: 4
-            color: theme.surface; border.color: theme.dividerSoft
+            // Teams: a 1 px NeutralStroke2 edge and shadow 2 on each card.
+            color: theme.surface; border.color: theme.divider
             VideoFrame {
                 id: preview
                 visible: (win.cameraOn || win.avatarPreview) && hasFrame
@@ -1164,7 +1203,8 @@ Window {
                 y: (cameraPanel.barY - height) / 2
                 spacing: 8
                 FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "video-off"; size: 20; color: theme.textStrong }
-                Text { text: win.cameraOn ? qsTr("Starting camera...") : qsTr("Your camera is turned off"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.textStrong }
+                // (Teams 26334: 14/700 NeutralForeground3.)
+                Text { text: win.cameraOn ? qsTr("Starting camera...") : qsTr("Your camera is turned off"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; color: theme.textSecondary }
             }
             Rectangle { y: cameraPanel.barY; width: parent.width; height: 1; color: theme.dividerSoft }
             Row {
@@ -1428,35 +1468,39 @@ Window {
         Column {
             id: audioColumn
             visible: !win.narrow
-            width: 449
-            spacing: 6
+            width: win.audioW
+            spacing: win.compactLayout ? 4.5 : 6
             Rectangle {
-                // Teams shows your devices only under Computer audio.
-                width: parent.width; height: win.audio === "computer" ? 189 : win.otherCardHeight; radius: 4
+                id: computerCard
+                // Teams shows your devices only under Computer audio; the
+                // column ends with the preview's bottom.
+                width: parent.width; height: win.audio === "computer" ? win.columnH - 3 * (win.otherCardHeight + audioColumn.spacing) : win.otherCardHeight; radius: 4
                 clip: true
-                color: theme.surface; border.color: theme.dividerSoft
+                color: theme.surface; border.color: theme.divider
                 // High contrast: the chosen option's band is #1AEBFF (Teams).
                 Rectangle {
                     visible: theme.highContrast && win.audio === "computer"
-                    width: parent.width; height: 54; topLeftRadius: 4; topRightRadius: 4
+                    width: parent.width; height: win.audioHeaderH; topLeftRadius: 4; topRightRadius: 4
                     color: theme.hcHighlight
                 }
                 Radio {
-                    x: 16; y: 18; on: win.audio === "computer"; label: qsTr("Computer audio")
+                    x: 16; y: win.compactLayout ? 24 : 16; on: win.audio === "computer"; label: qsTr("Computer audio")
                     highlighted: win.audio === "computer"; unusable: win.lobby
                     opacity: win.lobby && !theme.highContrast ? 0.45 : 1
                     TapHandler { enabled: !win.lobby; onTapped: win.audio = "computer" }
                 }
-                Rectangle { y: 54; width: parent.width; height: 1; color: theme.dividerSoft }
-                Rectangle { y: 55; width: parent.width; height: parent.height - 56; color: theme.pane }
+                // Teams: the header's own edge, then the device rows on
+                // #FAFAFA (Dark #1A1A1A), names 24 under it (compact 10).
+                Rectangle { y: win.audioHeaderH - 1; width: parent.width; height: 1; color: theme.divider }
+                Rectangle { x: 1; y: win.audioHeaderH; width: parent.width - 2; height: parent.height - win.audioHeaderH - 1; color: theme.pick("#FAFAFA", "#1A1A1A", "#000000") }
                 Row {
-                    x: 18; y: 74; spacing: 12
+                    x: 18; y: win.compactLayout ? 76 : 74; spacing: 12
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: win.micOn ? "mic-24" : "mic-off-24"; size: 20; color: win.connecting ? theme.disabled : theme.textStrong }
                     DeviceTrigger { id: micTrigger; anchors.verticalCenter: parent.verticalCenter; maxWidth: 300; label: win.mic; mic: true; onClicked: win.openDeviceFlyout(micTrigger, "mic") }
                 }
                 Toggle {
                     id: micToggle
-                    anchors.right: parent.right; anchors.rightMargin: 18; y: 76
+                    anchors.right: parent.right; anchors.rightMargin: 18; y: win.compactLayout ? 78 : 76
                     on: win.micOn
                     onToggled: v => { win.micOn = v; win.micToggled = true; autoMuteTip.hide() }
                     Accessible.name: qsTr("Microphone")
@@ -1478,7 +1522,7 @@ Window {
                 // here: enablePrejoinComputerAudioVolumeSlider is off for it.)
                 Rectangle {
                     id: speakerButton
-                    x: 17; y: 111; width: 33; height: 36; radius: 4
+                    x: 17; y: win.compactLayout ? 113 : 115; width: 33; height: 36; radius: 4
                     color: spkBtnHover.hovered ? theme.rowHover : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: win.speakerOn ? "speaker" : "speaker-mute-20"; size: 20; color: theme.onFill(speakerButton, win.connecting ? theme.disabled : theme.textStrong) }
                     HoverHandler { id: spkBtnHover; cursorShape: Qt.PointingHandCursor }
@@ -1490,12 +1534,12 @@ Window {
                     Accessible.name: win.speakerTip
                     Accessible.onPressAction: win.speakerOn = !win.speakerOn
                 }
-                DeviceTrigger { id: speakerTrigger; x: 49; y: 112; maxWidth: 300; label: win.speaker; onClicked: win.openDeviceFlyout(speakerTrigger, "speaker") }
+                DeviceTrigger { id: speakerTrigger; x: 49; y: win.compactLayout ? 114 : 116; maxWidth: 300; label: win.speaker; onClicked: win.openDeviceFlyout(speakerTrigger, "speaker") }
                 // Teams' "Test mic and speaker" (its audio test wizard; the
                 // link at the card's end, 17 in, 14 px brand).
                 Text {
                     id: testLink
-                    anchors.right: parent.right; anchors.rightMargin: 17; y: 152
+                    anchors.right: parent.right; anchors.rightMargin: 17; y: win.compactLayout ? 150 : 156
                     text: qsTr("Test mic and speaker")
                     font.family: theme.font; font.pixelSize: 14
                     font.underline: testHover.hovered
@@ -1517,14 +1561,14 @@ Window {
                 id: phoneCard
                 readonly property bool selected: win.audio === "phone"
                 readonly property bool usable: win.phoneAvailable && !win.lobby
-                width: 449; radius: 4
+                width: parent.width; radius: 4
                 height: selected ? phoneHeader.height + 89.3 : win.otherCardHeight
                 color: theme.highContrast && selected ? theme.hcHighlight : theme.surface
-                border.color: theme.dividerSoft; border.width: 0.67
+                border.color: theme.divider; border.width: 1
                 Item {
                     id: phoneHeader
                     width: parent.width
-                    height: phoneCard.selected ? Math.max(44.7, 330.2 - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : parent.height
+                    height: phoneCard.selected ? Math.max(44.7, win.columnH - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : parent.height
                     Radio {
                         x: 16; anchors.verticalCenter: parent.verticalCenter
                         on: phoneCard.selected; label: qsTr("Phone audio")
@@ -1574,13 +1618,13 @@ Window {
                 id: roomCard
                 visible: !backend.personalAccount
                 readonly property bool selected: win.audio === "room"
-                width: 449; radius: 4
+                width: parent.width; radius: 4
                 height: selected ? roomHeader.height + 89.2 : win.otherCardHeight
-                color: theme.surface; border.color: theme.dividerSoft; border.width: 0.67
+                color: theme.surface; border.color: theme.divider; border.width: 1
                 Item {
                     id: roomHeader
                     width: parent.width
-                    height: roomCard.selected ? Math.max(44.7, 330.2 - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.2) : parent.height
+                    height: roomCard.selected ? Math.max(44.7, win.columnH - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.2) : parent.height
                     Radio {
                         id: roomRadio
                         x: 16; anchors.verticalCenter: parent.verticalCenter
@@ -1652,11 +1696,11 @@ Window {
                 readonly property bool selected: win.audio === "none"
                 // (The header's height, worked out here so the card and its
                 // header don't bind to each other.)
-                readonly property real headerHeight: selected ? Math.max(44.7, 330.2 - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : win.otherCardHeight
-                width: 449; radius: 4
+                readonly property real headerHeight: selected ? Math.max(44.7, win.columnH - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : win.otherCardHeight
+                width: parent.width; radius: 4
                 height: selected ? headerHeight + 89.3 : win.otherCardHeight
                 color: theme.highContrast && selected ? theme.hcHighlight : theme.surface
-                border.color: theme.dividerSoft; border.width: 0.67
+                border.color: theme.divider; border.width: 1
                 Item {
                     id: noneHeader
                     width: parent.width
@@ -1699,9 +1743,9 @@ Window {
 
     Row {
         id: buttonsRow
-        x: win.narrow ? panels.x : panels.x + panels.width / 2 + panels.width * win.fit / 2 - width
-        // Under the audio choices (the effects picker may reach lower).
-        y: win.narrow ? panels.y + panels.height + 16 : panels.y + Math.max(329, audioColumn.height) * win.fit + 24
+        x: win.narrow ? panels.x : panels.x + panels.width - width
+        // 24 under the columns (Teams; the effects picker may reach lower).
+        y: win.narrow ? panels.y + panels.height + 16 : panels.y + Math.max(win.columnH, audioColumn.height) + 24
         spacing: 8
         Rectangle {
             id: hcFill2
@@ -2167,7 +2211,7 @@ Window {
             color: "transparent"; border.color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : parent.on ? win.th.brand : win.th.textStrong; border.width: 1
             Rectangle { visible: radio.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : win.th.brand }
         }
-        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: win.th.font; font.pixelSize: win.th.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : radio.off && !radio.on ? win.th.disabled : win.th.text }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: win.th.font; font.pixelSize: win.th.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : radio.off && !radio.on ? win.th.disabled : win.th.textStrong }
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
         Accessible.checked: on
@@ -2396,7 +2440,7 @@ Window {
             textFormat: Text.PlainText
             text: dt.label
             font.family: theme.font; font.pixelSize: theme.base
-            color: win.connecting ? win.th.disabled : dtHover.hovered ? win.th.brandForeground1 : win.th.text
+            color: win.connecting ? win.th.disabled : dtHover.hovered ? win.th.brandForeground1 : win.th.textStrong
         }
         FluentIcon { x: dtText.width + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.connecting ? win.th.disabled : dtHover.hovered ? win.th.brandForeground1 : win.th.textStrong }
         HoverHandler { id: dtHover; cursorShape: Qt.PointingHandCursor }
