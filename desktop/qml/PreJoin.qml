@@ -1050,6 +1050,8 @@ Window {
         Row {
             visible: !win.meetNow && !win.connecting && win.contextShown && win.contextType && (win.timesKnown || win.participantSummary.length > 0)
             anchors.horizontalCenter: parent.horizontalCenter
+            // (Teams 26334: its text 34 under the heading's, compact 30.)
+            topPadding: win.compactLayout ? 2 : 3
             spacing: 0
             FluentIcon {
                 visible: win.meetingType === "Recurring"
@@ -1171,8 +1173,9 @@ Window {
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         // (Teams reflows rather than scales: the compact layout below 1024.)
         // The panels 152 under the logo's top (compact: 140) under Meet
-        // now's field; without the field, 15.76 higher (winpc, 26304).
-        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : win.blockTop + (win.compactLayout ? 140 : 152) - (win.meetNow ? 0 : 15.76)
+        // now's field; under a scheduled meeting's date line 14 higher
+        // (26334, read 2026-12-12).
+        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : win.blockTop + (win.compactLayout ? 140 : 152) - (win.meetNow ? 0 : 14)
         columnSpacing: win.compactLayout ? 8 : 16
         // Camera: off, or your live preview (Teams' prejoin-v2-video-
         // preview: mirrored, filling the panel above its bar, inside the

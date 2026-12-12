@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T01:06:00Z'
-updated_date: '2026-12-12T06:50:00Z'
+updated_date: '2026-12-12T07:08:00Z'
 labels:
   - calls
   - pre-join
@@ -44,4 +44,7 @@ OST (this branch's QML through OST_QML_DIR on a harness build in testpc2 WSL, os
 - Colours: edges #E0E0E0; camera-off 14/700 #616161; labels and device names #424242.
 Screenshots: Teams shots/s2-prejoin-26334.png (1184x692), s6-prejoin-1008.png, s6-prejoin-1184x712.png, s5-prejoin-dark.png, s5-prejoin-hc.png; OST shots/s7-ost-prejoin-1184x712.png, s7-ost-prejoin-1008x712.png (meetx scratch).
 The scheduled-meeting header (no field) wasn't re-read: its cards stay 15.76 higher than Meet now's (26304, winpc).
+
+- Scheduled meeting (re-read 07:04 UTC on 26334: "OST prejoin header check", which OST Test 3 scheduled; OST Test 2 opened it through msteams:/l/meetup-join, at 1184x712 and 1008x712). Glyph rows: the heading at 225 and the date line at 259 (+34; compact 223 to 253, +30); the preview at 291 (heading glyphs +66; compact +62). OST before: date line +31 (+28), cards +64 (+60). So the date line now has 3 px more above it (compact 2), and the cards sit 14 above Meet now's place, not 26304's 15.76. The other-device banner was up on both sides.
+- Teams also shows its account card above the logo for an invitee. OST shows it only for meetings opened from a link. That is filed as its own task.
 <!-- SECTION:NOTES:END -->
