@@ -96,7 +96,7 @@ Item {
     function setPlaces(list) { places = list; location = list.map(p => p.name).join("; ") }
     /// The page lists its places as chips and sends them (your channel
     /// meeting's page, Teams' team event form).
-    readonly property bool placesListed: existing && !!channel && !outlookPage
+    readonly property bool placesListed: existing && (!!channel || teamsPage) && !outlookPage
     property bool online: true
     property var channel: null         // {teamId, teamName, channelId, channelName}
     /// A new event's calendars (Outlook's form shows the picker with two or
@@ -596,7 +596,9 @@ Item {
         channel = ev.channel_id ? { teamId: ev.team_id || "", teamName: ev.team_name || "", channelId: ev.channel_id, channelName: ev.channel_name || "" } : null
         // (A channel meeting's page keeps its "Microsoft Teams Meeting" as a
         // chip, as Teams' form does; Outlook's form hides it.)
-        if (ev.channel_id) setPlaces(placesOf(ev.location, ev.attendees))
+        // (Teams' own page beside Activity's feed lists any meeting's places
+        // as chips too.)
+        if (ev.channel_id || root.teamsPage) setPlaces(placesOf(ev.location, ev.attendees))
         else location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
         roomsKnown = (ev.attendees || []).length > 0; removedPlaces = []
         recurrence = scopedRecurrence(fromGraph(ev.recurrence, startAt))

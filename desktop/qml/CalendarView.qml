@@ -3152,6 +3152,10 @@ Item {
     /// The pending event isn't in its week as read (Teams' "Couldn't find
     /// event"); it shows still if a later read has it.
     property bool hostedMissing: false
+    /// The pending event's week couldn't be read ({host, m}; Try again
+    /// asks again), else null.
+    property var hostedFailed: null
+    function retryHosted() { var f = hostedFailed; hostedFailed = null; if (f) showEventIn(f.host, f.m) }
     signal hostedFormClosed()
     /// Whether the form can go to another pane: not while it's popped out
     /// or holds changes not saved here.
@@ -3185,7 +3189,7 @@ Item {
     /// the view's range read again once it's found or known missing.
     function showEventIn(host, m) {
         if (!formFree()) return false
-        hostedMissing = false
+        hostedMissing = false; hostedFailed = null
         var e = hostedEventOf(m)
         if (e) { hostEvent(host, e); return true }
         var d = new Date(m.start || "")
@@ -3216,8 +3220,10 @@ Item {
         hostedMissing = false
         if (!backend.personalAccount) needForm().teamsPage = true
         // (The same meeting with changes not saved, back from another
-        // view: as it was, not read again.)
-        var kept = form && form.event && form.event.id === e.id && !form.readOnly && (form.dirty || form.outlookChanged)
+        // view: as it was, not read again; not after it was closed or its
+        // changes discarded.)
+        var kept = keepHostedEdits && form && form.event && form.event.id === e.id
+        keepHostedEdits = false
         if (!kept) openPage(e, "")
         if (form) {
             form.parent = host
@@ -3232,14 +3238,25 @@ Item {
         var list = all[pendingHosted.key]
         if (!list) return
         var ph = pendingHosted
+        // (The read failed: say so, with Try again, rather than "deleted".)
+        if (!Array.isArray(list)) {
+            lookupDone(ph.key); pendingHosted = null
+            hostedFailed = { host: ph.host, m: ph.m }
+            return
+        }
         var he = hostedEventOf(ph.m, list)
         if (he) hostEvent(ph.host, he)
         else { lookupDone(ph.key); pendingHosted = null; hostedMissing = true }
     }
     /// The form back in the calendar (its pane closed or left).
+    /// The hosted page held changes when its pane was left (not closed).
+    property bool keepHostedEdits: false
+    property bool closingHosted: false
     function releaseForm() {
+        if (!closingHosted && formHost && form)
+            keepHostedEdits = !form.readOnly && (form.dirty || form.outlookChanged)
         if (pendingHosted) { lookupDone(pendingHosted.key); pendingHosted = null }
-        hostedMissing = false
+        hostedMissing = false; hostedFailed = null
         if (!formHost || !form) return
         form.parent = formLoader
         form.teamsPage = false
@@ -3249,7 +3266,8 @@ Item {
     /// Remove from calendar): its pane closes too when it's elsewhere.
     function closeForm() {
         formLayer.visible = false; layerOpen = false
-        if (formHost) hostedFormClosed()
+        keepHostedEdits = false
+        if (formHost) { closingHosted = true; hostedFormClosed(); closingHosted = false }
     }
     onEventsChanged: {
         loadedRange = requestedRange

@@ -4998,11 +4998,15 @@ Window {
         /// Whether the calendar's page is in this pane now.
         readonly property bool hosting: !!window.calendarView && window.calendarView.formHost === activityMeetingPane
         // (Teams' calendar's words for an event it can't read.)
+        // (A week that couldn't be read: OST's words, and a click tries again.)
         Text {
-            visible: !activityMeetingPane.hosting && !!window.calendarView && window.calendarView.hostedMissing
+            readonly property bool failed: !!window.calendarView && !!window.calendarView.hostedFailed
+            visible: !activityMeetingPane.hosting && !!window.calendarView && (window.calendarView.hostedMissing || failed)
             anchors.centerIn: parent
-            text: qsTr("Couldn't find event. It may have been deleted.")
+            text: failed ? qsTr("Couldn't load this event. Select to try again.") : qsTr("Couldn't find event. It may have been deleted.")
             font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+            TapHandler { enabled: parent.failed; onTapped: window.calendarView.retryHosted() }
+            HoverHandler { enabled: parent.failed; cursorShape: Qt.PointingHandCursor }
         }
     }
     Connections {
