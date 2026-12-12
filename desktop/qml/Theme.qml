@@ -330,6 +330,14 @@ QtObject {
     readonly property color input: pick("#FFFFFF", "#292929", "#000000")          // compose box
     readonly property color selected: pick("#FFFFFF", "#242424", "#1AEBFF")       // the open row in a pane
     readonly property color rowHover: pick("#EBEBEB", "#2E2E2E", "#1AEBFF")
+    /// Teams 26334's tree row fills (fui-TreeItemLayout, the chat list's
+    /// rows; testpc2 2026-12-12): hover and pressed lighten the pane in
+    /// Light (white at 0.7 and 0.5: #FCFCFC and #FAFAFA on #F5F5F5) and
+    /// tint it in Dark (#242424 at 0.8 and 0.5); High contrast fills them
+    /// in Highlight. The open row is `selected`.
+    readonly property color listRowHover: pick("#B3FFFFFF", "#CC242424", hcHighlight)
+    readonly property color listRowPressed: pick("#80FFFFFF", "#80242424", hcHighlight)
+    function listRowFill(isSelected, hovered, pressed) { return isSelected ? selected : pressed ? listRowPressed : hovered ? listRowHover : "transparent" }
     // Teams' New meeting controls (measured on winpc in light, dark and
     // High contrast, 2026-11-16): a hovered bar button or More grid item,
     // the other half of a hovered split button, and Leave's two halves.
