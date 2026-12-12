@@ -3,11 +3,11 @@ id: TASK-0636
 title: >-
   Calendar as Teams: live sync, work week and first day of week from your
   settings, category colours and tile marks, peek Recap and Remove from calendar
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-12T03:36:00Z'
+updated_date: '2026-12-12T03:37:00Z'
 labels:
   - parity
   - desktop
@@ -95,4 +95,6 @@ Checked against Teams on the web and Teams desktop on testpc2. Node and cargo te
 
 Still open:
 - #3: category colours in Dark and High contrast; Teams has no webinar, town hall or channel-meeting tile marks.
+
+Follow-up in #442: category colours and the private mark checked against Teams in light and dark (Teams on the web) and High contrast (Teams desktop's own theme). OST matches within 1–2 per channel, so no change was needed. --cal-theme was added for the check.
 <!-- SECTION:FINAL_SUMMARY:END -->

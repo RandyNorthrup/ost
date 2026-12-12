@@ -3,11 +3,11 @@ id: TASK-0643
 title: >-
   Calendar extras as Teams: weather and work location, calendar search, event
   reminders, target calendar picker, channel calendar tab
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-12T02:20:00Z'
+updated_date: '2026-12-12T03:37:00Z'
 labels:
   - parity
   - desktop
@@ -121,4 +121,10 @@ The requests were captured in Teams on the web and replayed through the harness.
 Still open:
 - #2: a day with colleagues in the office isn't checked.
 - A calendar's own More options.
+
+Follow-ups in #370 and #442:
+- Work plan set-up as Teams' "Which days do you usually go to the office?": day chips, fully remote, building list, Set plan, Add more locations review. Shown while every recurring day is unset; one UpdateFlexibleWorkingHours per day.
+- People in office: other days from colleagues' plans; today from their presence work location ("In office" checked in or set by hand, then "Planned to be in office"), under a fold with presence badges.
+- Today's card: its top line, 6 px shift, before-hours and after-hours layouts. The after-hours line's Office and Remote set your current work location, as the me control does.
+- Checked live against Teams on the web and desktop with the test accounts, under account locks; all test plans and work locations cleared and read back.
 <!-- SECTION:FINAL_SUMMARY:END -->
