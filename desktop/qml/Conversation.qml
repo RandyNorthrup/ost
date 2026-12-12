@@ -1442,7 +1442,7 @@ Rectangle {
     function plainText() { return input.getText(0, input.length) }
     function setPlain(t) { input.clear(); if (t) input.insert(0, root.escapeHtml(t)) }
     function attachForTest(paths) { root.pendingFiles = paths; root.checkFileConflicts(paths) }
-    function openEmojiForTest() { msgHost.emojiPickerNow().open() }
+    function openEmojiForTest() { msgHost.openEmojiFor(compose) }
     function formatForTest(a, b, tag) { input.select(a, b); root.wrapSelection(tag) }
     function openParticipantsForTest() { participants.visible = true }
     function sendForTest() { root.sendCompose() }
