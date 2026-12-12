@@ -678,9 +678,11 @@ FluentSurface {
     Column {
         id: footer
         x: 1.7; y: root.height - height - 4; width: parent.width - 3.4
-        Rectangle { visible: root.showPills || root.showEnter; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { visible: root.showPills || root.showEnter; width: parent.width; height: 0.67; color: tip.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
         Item {
             id: tip
+            // (The theme, read once: qualified below.)
+            readonly property var th: theme
             visible: root.mode === "plain" && !root.typed
             width: parent.width; height: visible ? 44 : 0
             RowFill { it: ({ kind: "tip" }) }
@@ -689,7 +691,7 @@ FluentSurface {
                 x: 58; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: qsTr("Tip: Go right to a chat or channel (%1)").arg("Ctrl+G")
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: tip.th.font; font.pixelSize: 14; color: tip.th.text
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("Tip: Go right to a chat or channel (%1)").arg("Ctrl+G")
