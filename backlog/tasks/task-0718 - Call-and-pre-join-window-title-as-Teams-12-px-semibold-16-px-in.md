@@ -1,11 +1,11 @@
 ---
 id: TASK-0718
 title: 'Call and pre-join window title as Teams: 12 px semibold, 16 px in'
-status: In Progress
+status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T01:07:00Z'
-updated_date: '2026-12-12T06:28:00Z'
+updated_date: '2026-12-12T08:19:00Z'
 labels:
   - calls
 dependencies: []
