@@ -233,7 +233,23 @@ Rectangle {
     function bold(t) { return theme.escMarked(t, theme.termPattern(terms), "$1<b>$2</b>") }
     function marked(t) { return theme.markText(t, terms) }
     function isMe(mri) { return (mri || "").toLowerCase() === (backend.userMri || "").toLowerCase() }
-    function presenceOf(mri) { const m = members.find(m => (m.mri || "").toLowerCase() === (mri || "").toLowerCase()); return m ? m.presence || "" : "" }
+    function presenceOf(mri) {
+        const k = (mri || "").toLowerCase()
+        const m = members.find(m => (m.mri || "").toLowerCase() === k)
+        return m && m.presence ? m.presence : (peoplePresence[k] || "")
+    }
+    // Everyone a results page shows has their presence (Teams 26304: the
+    // people rows, carousel cards and message authors carry a badge;
+    // TASK-0689), asked for once per page.
+    readonly property var peoplePresence: { try { const m = JSON.parse(chatBackend.peoplePresenceJson || "{}"); const out = {}; for (const k in m) out[k.toLowerCase()] = m[k]; return out } catch (e) { return {} } }
+    onPageChanged: {
+        if (!page) return
+        const want = {}
+        for (const p of page.people || []) want[p.mri] = true
+        for (const h of (page.messages ? page.messages.hits : []) || []) want[h.sender_mri] = true
+        const ask = Object.keys(want).filter(m => String(m).toLowerCase().indexOf("8:orgid:") === 0 && !(String(m).toLowerCase() in peoplePresence))
+        if (ask.length) chatBackend.loadPresences(JSON.stringify(ask))
+    }
     function feedback(kind) {
         backend.requestFeedback(kind, "Search", "Search: “" + query + "” (" + backend.englishText(tabNames[tab]) + (hasFilters ? ", filtered" : "") + ")")
     }
@@ -1077,7 +1093,9 @@ Rectangle {
                         onClicked: root.openChatWindow(mc.h.thread, mc.place ? mc.place.channel.name : root.chatName(mc.h.thread))
                     }
                 }
-                Rectangle { x: 16; y: 52; width: parent.width - 32; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                // (One device pixel at least: a 0.67 line at 1x falls between
+                // pixel centres and isn't drawn; TASK-0689.)
+                Rectangle { x: 16; y: 52; width: parent.width - 32; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 Avatar {
                     x: 16; y: 56
                     size: 28
@@ -1352,9 +1370,10 @@ Rectangle {
                 }
                 Row {
                     x: 60; y: 43; spacing: 0
-                    Text { visible: !!pc.p.alias; textFormat: Text.StyledText; text: root.marked(pc.p.alias || ""); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                    Item { visible: !!pc.p.alias; width: 10; height: 16; Rectangle { anchors.centerIn: parent; width: 1; height: 16; color: theme.divider } }
-                    Text { width: Math.min(implicitWidth, card.width - 60 - 16); elide: Text.ElideRight; textFormat: Text.StyledText; text: root.marked(pc.p.mail || ""); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    Text { visible: !!pc.p.alias; textFormat: Text.RichText; text: root.marked(pc.p.alias || ""); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    // (Teams' bar: 8 px either side, 1 x 16.)
+                    Item { visible: !!pc.p.alias; width: 17; height: 16; Rectangle { anchors.centerIn: parent; width: 1; height: 16; color: theme.divider } }
+                    Text { width: Math.min(implicitWidth, card.width - 60 - 16); elide: Text.ElideRight; textFormat: Text.RichText; clip: true; text: root.marked(pc.p.mail || ""); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                 }
                 Text { visible: !!pc.p.office; x: 60; y: 63; textFormat: Text.PlainText; text: pc.p.office || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                 TapHandler { onTapped: root.openPerson(pc.p.mri, pc.p.name) }
