@@ -1708,6 +1708,24 @@ impl CallSlot {
             || self.lobby_return.is_some()
     }
 
+    /// A rosterUpdate that came while we were still joining (no placed call
+    /// in the slot yet): kept for the join to replay (`replay_early_rosters`).
+    /// Only a placed call's (tagged) updates, which the replay matches to
+    /// the call that joined; the newest EARLY_ROSTERS_KEPT, none older than
+    /// EARLY_ROSTER_MAX_AGE.
+    fn keep_early_roster(&mut self, now: std::time::Instant, json: &str) {
+        if json.contains("\"conversation/rosterUpdate")
+            && let Some(tag) = event_call_tag(json)
+        {
+            self.early_rosters
+                .retain(|(at, _, _)| now.duration_since(*at) < EARLY_ROSTER_MAX_AGE);
+            if self.early_rosters.len() >= EARLY_ROSTERS_KEPT {
+                self.early_rosters.remove(0);
+            }
+            self.early_rosters.push((now, tag, json.to_string()));
+        }
+    }
+
     /// Whether `id` is the call ringing or answered now (an invitation can
     /// come again while it rings, and its end is its own).
     fn is_current_call(&self, id: &str) -> bool {
@@ -5094,6 +5112,10 @@ pub(crate) enum FactsLookup {
     Pending,
     Failed,
 }
+
+#[cfg(test)]
+#[path = "backend_early_roster_tests.rs"]
+mod early_roster_tests;
 
 #[cfg(test)]
 mod superseded_call_tests {
@@ -12368,9 +12390,25 @@ fn meeting_mute_turn(
     }
 }
 
+/// Whether the meeting muting us counts toward Teams' "you were muted"
+/// alert: only when it mutes you while you're unmuted, in a call with
+/// audio.
+fn alerts_muted_remotely(server_muted: bool, muted: bool, has_audio: bool) -> bool {
+    server_muted && !muted && has_audio
+}
+
 #[cfg(test)]
 mod meeting_mute_turn_tests {
-    use super::{MeetingMuteTurn, meeting_mute_turn};
+    use super::{MeetingMuteTurn, alerts_muted_remotely, meeting_mute_turn};
+
+    #[test]
+    fn only_a_meeting_mute_of_an_unmuted_call_with_audio_alerts() {
+        assert!(alerts_muted_remotely(true, false, true));
+        // Already muted, no audio, or unmuted by the meeting: no alert.
+        assert!(!alerts_muted_remotely(true, true, true));
+        assert!(!alerts_muted_remotely(true, false, false));
+        assert!(!alerts_muted_remotely(false, false, true));
+    }
 
     /// The meeting lifting its mute opens the mic only for an unmute we
     /// asked for, and never while recording consent is required.
@@ -12410,19 +12448,7 @@ mod meeting_mute_turn_tests {
 async fn own_server_mute(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     let mut slot = call_slot().lock().await;
     let Some(call) = slot.outgoing.as_ref() else {
-        // Only a placed call's (tagged) updates: the replay matches them
-        // to the call that joined.
-        if json.contains("\"conversation/rosterUpdate")
-            && let Some(tag) = event_call_tag(json)
-        {
-            let now = std::time::Instant::now();
-            slot.early_rosters
-                .retain(|(at, _, _)| now.duration_since(*at) < EARLY_ROSTER_MAX_AGE);
-            if slot.early_rosters.len() >= EARLY_ROSTERS_KEPT {
-                slot.early_rosters.remove(0);
-            }
-            slot.early_rosters.push((now, tag, json.to_string()));
-        }
+        slot.keep_early_roster(std::time::Instant::now(), json);
         return;
     };
     // Our sharing server-muted (Share's disabled rules, share_gate): only
@@ -12455,8 +12481,11 @@ async fn own_server_mute(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>
         if calling::call_muted_by_meeting() != server_muted {
             calling::set_call_muted_by_meeting(server_muted);
         }
-        // Teams alerts only when it mutes you while you're unmuted.
-        if server_muted && !calling::call_muted() && calling::call_has_audio() {
+        if alerts_muted_remotely(
+            server_muted,
+            calling::call_muted(),
+            calling::call_has_audio(),
+        ) {
             let n = calling::call_muted_remotely() + 1;
             calling::set_call_muted_remotely(n);
         }
@@ -12498,6 +12527,20 @@ async fn own_server_mute(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>
 const EARLY_ROSTERS_KEPT: usize = 8;
 const EARLY_ROSTER_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// The kept early rosterUpdates the call that joined (`tag`) applies, in
+/// the order they came: its own, none older than EARLY_ROSTER_MAX_AGE.
+fn early_rosters_for(
+    early: Vec<(std::time::Instant, String, String)>,
+    tag: &str,
+    now: std::time::Instant,
+) -> Vec<String> {
+    early
+        .into_iter()
+        .filter(|(at, from, _)| from == tag && now.duration_since(*at) < EARLY_ROSTER_MAX_AGE)
+        .map(|(_, _, json)| json)
+        .collect()
+}
+
 /// The rosterUpdates that came while we were joining, applied to our own
 /// mute once the join shows: only the joined call's (its callback tag),
 /// never those of a join that failed or was withdrawn (the endpoint id is
@@ -12511,11 +12554,8 @@ async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<calling::qobject::CallBack
     let Some(tag) = tag else {
         return;
     };
-    let now = std::time::Instant::now();
-    for (at, from, json) in early {
-        if from == tag && now.duration_since(at) < EARLY_ROSTER_MAX_AGE {
-            own_server_mute(&qt, &json).await;
-        }
+    for json in early_rosters_for(early, &tag, std::time::Instant::now()) {
+        own_server_mute(&qt, &json).await;
     }
 }
 
