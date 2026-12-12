@@ -1623,6 +1623,10 @@ struct CallSlot {
     /// The callback tags of the calls we moved out of: their events
     /// (their conversation ending as we leave) are theirs.
     left_tags: Vec<String>,
+    /// The call shown is being transferred blind (not to voicemail, no
+    /// ring back): its acceptance ends it for us, as Teams' BlindTransfer
+    /// resolves on transferAcceptance; others wait for the completion.
+    blind_transfer_out: bool,
     /// rosterUpdates that came while a meeting was still joining (no call
     /// here yet), with when and their call's callback tag: our own mute in
     /// those of the joined call is applied once the join shows
@@ -1733,6 +1737,7 @@ impl CallSlot {
     /// those of a held call that comes back. Returns it, to be left
     /// ([`leave_dropped`]): the service doesn't end it for us.
     fn drop_shown(&mut self) -> Dropped {
+        self.blind_transfer_out = false;
         let active = self.active.take();
         if let Some(c) = &active {
             self.left_tags.extend(c.call_tag().map(str::to_string));
@@ -11934,7 +11939,21 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         runtime().spawn(take_transfer(qt.clone(), request));
         return;
     }
-    if let Some(outcome) = teams_cli::calling::incoming::transfer_outcome(json) {
+    // A blind transfer is done once it's accepted (Teams' BlindTransfer
+    // resolves on transferAcceptance; a completion may never come); others
+    // wait for the completion.
+    let outcome = match teams_cli::calling::incoming::transfer_outcome(json) {
+        Some(outcome) => Some(outcome),
+        None if teams_cli::calling::incoming::transfer_accepted(json) => {
+            if !call_slot().lock().await.blind_transfer_out {
+                tracing::info!("transfer accepted; its completion ends it");
+                return;
+            }
+            Some(Ok(()))
+        }
+        None => None,
+    };
+    if let Some(outcome) = outcome {
         match outcome {
             Ok(()) => {
                 // They took the call: ours is over. Teams leaves it once the
