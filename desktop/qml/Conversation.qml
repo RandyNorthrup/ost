@@ -4070,7 +4070,10 @@ Rectangle {
                 // Teams 26334 (TASK-0701): the text 16 in from each side, 7
                 // under the top and 9 over the bottom (a one-line bubble is
                 // 36 tall, 38 apart in a run).
-                readonly property real pad: bare || root.compact ? 0 : 16
+                // (A meeting chat pane's bubbles inset their text 12: Teams
+                // 26334's chat-pane-message, padding 6 11 8 inside a 1 px
+                // edge, 1008 x 712 on testpc2, 2026-12-12.)
+                readonly property real pad: bare || root.compact ? 0 : root.pane && root.isMeetingChat ? 12 : 16
                 readonly property var files: msg.modelData.files || []
                 // The sender's link preview (Teams' url-preview, measured on
                 // winpc 2026-11-15): 6 under the text, the bubble ending
