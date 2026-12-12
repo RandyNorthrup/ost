@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-11T23:56:00Z'
-updated_date: '2026-12-12T03:14:00Z'
+updated_date: '2026-12-12T04:02:00Z'
 labels:
   - parity
   - desktop
@@ -40,3 +40,10 @@ OST lists Avatars, Bookable desks, Bulletins, Copilot, Employee ideas, Engage, E
 3. Check the list against Teams' 16 for ost-test1 (perm probe), and the rows' chevrons.
 4. Live check.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Probe as ost-test1 (testpc1, 2026-12-12 03:51): the aggregatedEntitlements reply carries a definition for every team entitlement (178 across both teams), so the "no definition" hypothesis is out. Your own entitlements with device permissions are exactly Teams' 16. The 7 extras OST lists all come from team entitlements in state NotInstalled (Nearpod, ScrumGenius) or InstalledAndDeprecated (Bulletins, Employee ideas, Inspection, Issue reporting, Milestones).
+- Teams' code path has no state filter: getTeamsInstalledApps returns eE(Team, cached entitlements, cached definitions) per team (Team installed apps store, 13cff3baa0014242_0). The teams are those whose conversation is a favourite (141703 BA: properties.favorite, if set, must be "true"; a team without it counts). So the difference has to be in what Teams' team store holds (sync request or cache), and it gets read over CDP before OST changes.
+<!-- SECTION:NOTES:END -->
