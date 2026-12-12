@@ -3485,6 +3485,13 @@ Rectangle {
                 icon: "speaker-settings-20"; title: qsTr("Audio settings")
                 readonly property var list: root.page === "devices" ? JSON.parse(callBackend.audioDevices()) : { inputs: [], outputs: [] }
                 property bool noise: root.local("noiseSuppression", "on") !== "off"
+                // Teams picks its device-button rows by the calling flag
+                // enableSyncDeviceButtonsToggle (its enableAudioDeviceSyncSetting,
+                // read in 26334): on, one "Sync device buttons" switch (ost-test1
+                // on 26304, testpc1); off, "Audio device button controls" and
+                // "Sync audio device buttons when in use on this app" (ost-test2
+                // on 26334, testpc2), both 2026-12-12, TASK-0688.
+                readonly property bool syncToggle: backend.ecsSetting("calling", "enableSyncDeviceButtonsToggle") === "true"
                 SettingsParts.SubHeading { text: qsTr("Speaker", "calling:kp3u3qpn") }
                 SettingsParts.Gap { size: 10.7 }
                 OutlineDropdown {
@@ -3523,9 +3530,10 @@ Rectangle {
                 // turned off): off, the headset's call buttons do nothing
                 // and its lights stay as they are; the Teams button still
                 // works.
-                SettingsParts.Gap { size: 22 - agcRow.trailingGap }
+                SettingsParts.Gap { visible: devices.syncToggle; size: 22 - agcRow.trailingGap }
                 SettingsParts.SwitchRow {
                     id: syncRow
+                    visible: devices.syncToggle
                     label: qsTr("Sync device buttons")
                     sublabel: qsTr("This lets you use all the buttons on your device. The Teams button will always work.")
                     centred: true
@@ -3534,10 +3542,11 @@ Rectangle {
                 }
                 // Teams' "Make a test call" (start-echo-bot-call, measured
                 // on winpc 2026-11-16): an outlined button with its glyph,
-                // 23 under the row above (testpc1 2026-12-12) and 30 over
-                // the divider, 12 left of the card's text. It places Teams'
-                // test call.
-                SettingsParts.Gap { size: 23 }
+                // 23 under the Sync device buttons row (testpc1 2026-12-12)
+                // or 30 under the switch above (testpc2, 26334), 30 over the
+                // divider, 12 left of the card's text. It places Teams' test
+                // call.
+                SettingsParts.Gap { size: devices.syncToggle ? 23 : 30 - agcRow.trailingGap }
                 SettingsParts.Button {
                     x: -12
                     icon: "test-call-20"
@@ -3547,6 +3556,65 @@ Rectangle {
                 }
                 SettingsParts.Gap { size: 30 }
                 Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                // Teams' headset call controls (HID telephony; measured on
+                // winpc 2026-11-17): "Audio device button controls" with
+                // its headset glyph, 30.6 under the divider, and "Transfer
+                // controls to this app" (disabled, with Teams' tooltip,
+                // while this OST already answers the buttons; another OST
+                // may hold them), then "Sync audio device buttons when in
+                // use on this app" 30 under it, its switch centred on its
+                // two lines, 30 over the next divider. The switch is Teams'
+                // audioDeviceSyncEnabled, kept on this device (on unless
+                // turned off): off, the headset's call buttons do nothing
+                // and its lights stay as they are; the Teams button still
+                // works.
+                SettingsParts.Gap { visible: !devices.syncToggle; size: 30.6 }
+                Item {
+                    id: hidRow
+                    visible: !devices.syncToggle
+                    property var status: ({})
+                    function refresh() { try { status = JSON.parse(callBackend.headsetStatus()) } catch (e) { status = {} } }
+                    Component.onCompleted: refresh()
+                    Timer { running: devices.visible && hidRow.visible; interval: 1000; repeat: true; onTriggered: hidRow.refresh() }
+                    readonly property bool hasControl: !!status.has_control
+                    // (As tall as its text when it wraps, so the next row
+                    // never draws over it, TASK-0669.)
+                    width: parent.width; height: Math.max(36, hidText.implicitHeight)
+                    FluentIcon { x: -38; y: 8; name: "headset-20"; size: 20; color: theme.text }
+                    Column {
+                        id: hidText
+                        width: parent.width - transferBtn.width - 28 - 24
+                        Text { width: parent.width; text: qsTr("Audio device button controls"); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { width: parent.width; text: qsTr("Choose whether this OST app responds to buttons on connected audio devices."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    }
+                    Rectangle {
+                        id: transferBtn
+                        readonly property bool usable: !hidRow.hasControl
+                        anchors.right: parent.right; anchors.rightMargin: 28
+                        // (10 under the title's top, testpc2 26334.)
+                        y: 10; width: transferText.implicitWidth + 25.4; height: 31.3; radius: 4
+                        color: !usable ? theme.bgDisabled : tbh.pressed ? theme.menuHover : tbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
+                        border.color: !usable ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
+                        Text { id: transferText; anchors.centerIn: parent; text: qsTr("Transfer controls to this app"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: transferBtn.usable ? theme.onFill(transferBtn, theme.text) : theme.disabled }
+                        HoverHandler { id: tbHover; cursorShape: transferBtn.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                        TapHandler { id: tbh; enabled: transferBtn.usable; onTapped: { callBackend.headsetTakeControl(); hidRow.refresh() } }
+                        ArrowTip { visible: tbHover.hovered && !transferBtn.usable; tipText: qsTr("This app already responds to buttons on your audio device.") }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: transferBtn.usable ? qsTr("Transfer controls to this app") : qsTr("This app already responds to buttons on your audio device.")
+                    }
+                }
+                SettingsParts.Gap { visible: !devices.syncToggle; size: 22 }
+                SettingsParts.SwitchRow {
+                    id: hidSyncRow
+                    visible: !devices.syncToggle
+                    label: qsTr("Sync audio device buttons when in use on this app")
+                    sublabel: qsTr("The Teams buttons will always work when this app is in use. (Recommended)")
+                    centred: true
+                    on: root.local("audioDeviceSyncEnabled", "true") !== "false"
+                    onToggled: v => { settingsBackend.setSetting("audioDeviceSyncEnabled", v ? "true" : "false"); hidSyncRow.on = v }
+                }
+                SettingsParts.Gap { visible: !devices.syncToggle; size: 23 }
+                Rectangle { visible: !devices.syncToggle; x: -44.3; width: devices.width - 25.4; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 // Noise suppression: its title 38.7 under the divider (winpc 2026-11-17).
                 SettingsParts.Gap { size: 30 }
                 SettingsParts.SwitchRow {
