@@ -4644,6 +4644,8 @@ Rectangle {
                     active: !!msg.modelData.quote
                     x: bubble.pad; y: 10.7 + bubble.subjectH
                     sourceComponent: QuoteCard {
+                    inMessage: true
+                    resolvedName: msg.modelData.quote ? root.memberName(msg.modelData.quote.sender_mri) : ""
                     quote: msg.modelData.quote || null
                     maxWidth: msg.maxBubble - 2 * bubble.pad
                     onActivated: root.showMessage(msg.modelData.quote.message_id)
