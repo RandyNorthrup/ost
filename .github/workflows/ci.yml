@@ -251,7 +251,10 @@ jobs:
             clang-format clang-tidy shellcheck nodejs npm python3-venv
           npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
           python3 -m venv "$RUNNER_TEMP/lint-venv"
-          "$RUNNER_TEMP/lint-venv/bin/pip" install --quiet --require-hashes -r tools/lint/requirements.txt
+          # No pip cache: it would live in the container's HOME, which isn't
+          # root's (pip warned and skipped it), and a fresh container has
+          # nothing cached anyway (one wheel, about a second to fetch).
+          "$RUNNER_TEMP/lint-venv/bin/pip" install --quiet --no-cache-dir --require-hashes -r tools/lint/requirements.txt
           echo "$RUNNER_TEMP/lint-venv/bin" >> "$GITHUB_PATH"
       - name: QML (qmllint)
         run: sh tools/lint/lint.sh qml
