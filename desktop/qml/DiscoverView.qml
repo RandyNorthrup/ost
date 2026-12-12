@@ -147,7 +147,7 @@ Rectangle {
                 // A poll: only a non-empty first page counts, its newest
                 // post against the last one's (Teams' hasFirstItemUpdated).
                 const page = r.data || {}
-                if (!r.ok || !root.visible || page.req !== root.pollReq || root.hasNewUpdates) return
+                if (!r.ok || !root.visible || (r.req !== undefined ? r.req : page.req) !== root.pollReq || root.hasNewUpdates) return
                 const first = (page.items || [])[0]
                 if (!first) return
                 // (Teams draws its prompt only over cards: an empty feed
@@ -160,7 +160,8 @@ Rectangle {
                 // Only the latest load's answer counts (an older visit's, or
                 // one after Discover closed, changes nothing).
                 const page = r.data || {}
-                if (r.ok && page.req !== root.feedReq) return
+                // (Failed or not, by the request it names.)
+                if ((r.req !== undefined ? r.req : page.req) !== root.feedReq) return
                 if (!root.visible || !root.loading) return
                 root.loading = false
                 const wasRefresh = root.refreshing
@@ -205,7 +206,7 @@ Rectangle {
             } else if (r.op === "discover-exclude" || r.op === "discover-include") {
                 // Changes answer in order: a failed one is put back.
                 const p = root.pendingPrefs.length ? root.pendingPrefs[0] : null
-                if (!p || p.op !== r.op || (r.ok && (r.data || {}).req !== p.args.req)) return
+                if (!p || p.op !== r.op || (r.req !== undefined ? r.req : (r.ok ? (r.data || {}).req : p.args.req)) !== p.args.req) return
                 root.pendingPrefs = root.pendingPrefs.slice(1)
                 if (!r.ok) {
                     p.undo()
