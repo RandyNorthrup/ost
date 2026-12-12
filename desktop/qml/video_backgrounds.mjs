@@ -55,6 +55,35 @@ export function tiles(o) {
     return out;
 }
 
+/// Whether Teams shows the Background effects button (pre-join, the call
+/// bar, the video flyout) and the quick pickers' backgrounds part (its
+/// `w2` and shouldShowBackgroundsPart, TASK-0721): ECS calling
+/// enableVideoBackground, and a policy other than NoFilters or images from
+/// the organization. `o`: {enabled, policy, tenantCount}.
+export function effectsShown(o) {
+    return !!o.enabled && (o.policy !== NO_FILTERS || (o.tenantCount || 0) > 0);
+}
+
+/// Whether Teams offers the Green screen settings
+/// (useShouldShowGreenScreenSetting): the policy is neither NoFilters nor
+/// BlurOnly.
+export function greenScreenShown(policy) {
+    return policy !== NO_FILTERS && policy !== BLUR_ONLY;
+}
+
+/// Whether Add new is offered
+/// (_getBackgroundsOperationItemsMetaDataBasedOnPolicy): AllFilters and
+/// ECS calling enableVideoBackgroundUserUpload.
+export function addShown(policy, uploadOn) {
+    return (policy === ALL_FILTERS || !policy) && !!uploadOn;
+}
+
+/// Whether animated backgrounds may be offered: AllFilters or
+/// BlurAndDefaultBackgrounds (the policies that show Microsoft's catalog).
+export function animatedAllowed(policy) {
+    return policy === ALL_FILTERS || policy === BLUR_AND_DEFAULT || !policy;
+}
+
 /// The banner under the pane's header (Teams'
 /// enableManagedBackgroundEffectsBanner): "blur" ("Your org sets
 /// background to Blur unless something else is selected."), "custom"

@@ -348,8 +348,10 @@ Rectangle {
             }
             // "Green screen settings" (14/500, brand) and Teams' info
             // button, 8 above the grid's bottom padding ends.
+            // (Not under NoFilters or BlurOnly: Teams'
+            // useShouldShowGreenScreenSetting, TASK-0721.)
             Item {
-                visible: !root.showAll && root.expanded.backgrounds
+                visible: !root.showAll && root.expanded.backgrounds && root.fx.greenScreenShown
                 width: 341.3; height: visible ? 28 : 0
                 Row {
                     x: 18.7; y: -8
