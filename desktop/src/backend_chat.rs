@@ -1483,7 +1483,8 @@ impl qobject::ChatBackend {
                 };
                 let tenant = client.tenant_id().unwrap_or_default();
                 let empty = q.trim().is_empty();
-                // Nothing typed: the People row is Teams' top-N people.
+                // Nothing typed: the People row is the reply's People group
+                // (Teams' top-N people when it has none).
                 let (reply, people) = if empty {
                     let (r, p) = tokio::join!(
                         api::autosuggest::fetch("", &me, &tenant),

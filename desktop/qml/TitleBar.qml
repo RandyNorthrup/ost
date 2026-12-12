@@ -255,7 +255,9 @@ Rectangle {
     // it), 180 wide on a surface flush under the button.
     BarButton {
         id: backButton
-        icon: "chevron-left-20"; x: 68; anchors.verticalCenter: parent.verticalCenter
+        // (Teams 26334: Back and Forward sit just left of the box, 70 and
+        // 38 before it, wherever the box is.)
+        icon: "chevron-left-20"; x: search.visible ? search.x - 70 : 68; anchors.verticalCenter: parent.verticalCenter
         usable: root.canGoBack
         Accessible.name: qsTr("Back")
         onClicked: { backHistory.close(); root.goBack() }
@@ -270,7 +272,7 @@ Rectangle {
     }
     BarButton {
         id: forwardButton
-        icon: "chevron-right-20"; x: 100; anchors.verticalCenter: parent.verticalCenter
+        icon: "chevron-right-20"; x: backButton.x + 32; anchors.verticalCenter: parent.verticalCenter
         usable: root.canGoForward
         Accessible.name: qsTr("Forward")
         onClicked: { forwardHistory.close(); root.goForward() }
@@ -284,12 +286,15 @@ Rectangle {
         }
     }
 
-    // Teams' title-bar search (measured on winpc at 800-1280 px, widths
-    // from its responsiveSearchAndSERPWidths config): below 1024 px it
-    // starts at x 138 and is at most 468 wide, ending 9 px before
-    // "Settings and more"; from 1024 px it is centred in the window, 468
-    // wide, then 624 from 1280, 664 from 1440 and 760 from 1680. Below
-    // 720 px it folds into a search button until clicked.
+    // Teams' title-bar search (Teams 26334 on testpc2, 2026-12-12,
+    // measured at 720-1300 px, TASK-0687; widths from its
+    // responsiveSearchAndSERPWidths config): 468 wide, then 624 from
+    // 1280, 664 from 1440 and 760 from 1680, centred in the window
+    // (its middle at (width - 3) / 2) at any width, but ending at least 9
+    // px before "Settings and more" (it moves left for that) and starting
+    // no further left than 138, where it narrows instead (436 at 800, 356
+    // at 720). (Teams 26304 on winpc and testpc1 kept it at 138 below
+    // 1024.) Below 720 px it folds into a search button until clicked.
     readonly property bool searchFolded: width < 720
     property bool searchOpen: false
     readonly property real searchRoomEnd: (unpinButton.visible ? unpinButton.x : premiumPill.visible ? premiumPill.x : moreButton.x) - 9
@@ -304,8 +309,8 @@ Rectangle {
     Rectangle {
         id: search
         visible: !root.searchFolded || root.searchOpen
-        x: root.width >= 1024 ? Math.max(138, (root.width - root.searchWide - 15) / 2 + 6) : 138
-        width: Math.max(0, Math.min(root.width >= 1024 ? root.searchWide : 468, root.searchRoomEnd - x))
+        x: Math.max(138, Math.min((root.width - root.searchWide - 3) / 2, root.searchRoomEnd - root.searchWide))
+        width: Math.max(0, Math.min(root.searchWide, root.searchRoomEnd - x))
         height: 32; radius: theme.radius
         anchors.verticalCenter: parent.verticalCenter
         color: theme.titleSearchFill
