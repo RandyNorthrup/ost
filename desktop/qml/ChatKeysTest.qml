@@ -665,12 +665,16 @@ Item {
     // (Reads the clipboard's text.)
     TextEdit { id: clipReader; visible: false }
     property var community: null
+    property int communityWaits: 0
     function communityRow(id) { return root.list.rowsForTest[id] }
     function sectionHas(kind, id) { const s = root.list.sections.find(x => x.folder.kind === kind); return !!s && s.rows.some(r => r.type === "community" && r.community.id === id) }
     function communityStep(s) {
         const w = root.win, L = root.list
         if (s === 0) { root.refs.kRail.current = "chat"; w.requestActivate(); L.clearFilters() }
         else if (s === 4) {
+            // (The communities come with the sync: up to 40 s.)
+            if (L.communities.length === 0 && root.communityWaits++ < 50) { root.step = 4; return }
+            root.log("communities:", L.communities.map(c => c.name).join(", "))
             root.community = L.communities.find(c => c.name === "OST Test Community") || L.communities[0] || null
             const c = root.community
             const r = c ? root.communityRow(c.id) : null
@@ -700,6 +704,9 @@ Item {
             const d = L.communityLeaveAskForTest()
             root.check("Leave asks \"Are you sure you want to leave " + root.community.name + "?\" (No / Yes)", !!d && d.opened && d.community.id === root.community.id)
             root.shot("communityleave")
+        }
+        else if (s === 8) {
+            const d = L.communityLeaveAskForTest()
             if (d) d.close()
             const fav = L.favoritesFolder
             root.check("there's a Favorites section to move it to", !!fav && !!fav.id)
