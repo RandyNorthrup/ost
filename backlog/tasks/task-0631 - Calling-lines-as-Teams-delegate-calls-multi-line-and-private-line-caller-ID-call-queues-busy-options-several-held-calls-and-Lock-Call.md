@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T08:32:00Z'
+updated_date: '2026-12-12T01:50:00Z'
 labels:
   - parity
   - desktop
@@ -70,4 +70,6 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 
 - AC #6 live (testpc2, 2026-12-10, OST ost-test3; Teams on the web as ost-test1 and ost-test2, two profiles each; account locks held): four calls in, each later one accepted as a waiting call, so three were held at once. The held-call bar under the call bar listed all three, newest first, each "‹name› · On hold mm:ss" with Resume. Resume on the oldest put the call shown on hold (its Teams showed it held) and brought that one back, resumed (resumeCompletion); the bar again listed three. The call shown hung up: the newest held call came back on hold, the other two still held. Retest (08:30, two people): a call brought back keeps its own clock (03:34, not the other call's), and merging the held call (ost-test2) into the shown one (ost-test1) left the window's title until the add succeeded (addParticipantSuccess 4.5 s later), then "OST Test 1, OST Test 2" with both Teams clients at "Currently in this call (3)".
 - Merge with two calls from the same person (ost-test1 on two Teams web profiles) failed: 404/10202 "Replacement call was not found." The held call kept its other side's merge leg mixed with the other call's, as answered calls' events are untagged and told apart by that person. TASK-0661 gives answered calls their own callback tag, as Teams' calling stack has per-call callbacks.
+
+- The Calls app's line picker (CallsView.qml:261-273), listed under TASK-0630 AC #6 before, belongs here under AC #2 (multi-line), with the line tabs (coordinator, 2026-12-12).
 <!-- SECTION:NOTES:END -->
