@@ -5961,9 +5961,9 @@ Rectangle {
                 return
             }
         }
-        if (chatBackend.messagesHasOlder && seekTries < 40) {
+        if (root.chats.messagesHasOlder && seekTries < 40) {
             seekTries++
-            if (!chatBackend.messagesLoadingOlder) chatBackend.loadOlderMessages()
+            if (!root.chats.messagesLoadingOlder) root.chats.loadOlderMessages()
         } else seekId = ""
     }
     onMessagesChanged: {
