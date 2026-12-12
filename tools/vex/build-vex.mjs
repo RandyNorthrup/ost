@@ -260,7 +260,14 @@ async function main() {
       // triaged below.
       for (const [name, d] of Object.entries(t.ids || {})) {
         const { reason, notes, versions } = typeof d === "string" ? { reason: d } : d;
-        if (versions && !versions.includes(u.version)) continue;
+        // A decision made for other versions (a Qt update): the
+        // vulnerability stays in the VEX, under investigation, until it is
+        // triaged for this one (and the run fails until then).
+        if (versions && !versions.includes(u.version)) {
+          untriaged.push(`${u.name}@${u.version} ${name}`);
+          statements.push(statement({ name, aliases: [] }, [u.purl], { status: "under_investigation", status_notes: "Not triaged for this version yet." }));
+          continue;
+        }
         const r = triage.reasons[reason];
         if (!r) throw new Error(`triage.json: upstream ${u.name} ${name}: no reason "${reason}"`);
         statements.push(statement({ name, aliases: [] }, [u.purl], r, { notes }));
