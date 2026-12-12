@@ -1133,11 +1133,14 @@ Groups are separated by dividers; empty groups are skipped.
   - Tabs All | Emoji | GIFs | Stickers, each only when its policy allows.
   - Search "Find something fun", label "GIFs powered by GIPHY".
   - GIF categories: Trending, Reactions, Greetings, Perfect, Welcome, Congratulations, Thank you, Excited.
-- **Fun picker, measured live** (winpc, `unified-picker-content`, 2026-11-07):
+- **Fun picker, measured live** (winpc, `unified-picker-content`, 2026-11-07; placement and themes from Teams 26304 on testpc2, 2026-12-12, TASK-0700):
+  - **Placement**: the dialog (318 × 487: a 1 px border round the frame) has its right edge on the Emoji, GIFs and Stickers button's right edge and its bottom on the button's top; that button shows its pressed state (the filled glyph in brand: #5B5FC7, Dark #7F85F5; High contrast a #1AEBFF fill) while the picker is open.
+  - **Themes**: Dark: frame #242424, body #292929, search field #1F1F1F, unselected tabs #D6D6D6 and the open one white. High contrast: black throughout, a 1 px white border round the dialog.
   - **Frame**: 316 × 485, background #FAFAFA.
     - Tabs at y 2, 50 tall: All (x 19.1, 40.7 wide), Emoji (78, 59.3), GIFs (155.5, 50.9), Stickers (224.6, 72.4). Labels are 14 px at +10; the open one is 600 #242424, the rest 400 #424242.
     - A white body from y 53 (radius 6 6 0 0).
   - **Search**: 286 × 32 at (15, 68), #F5F5F5, radius 4. With a back button (32, at 15) it shrinks to 242 at x 59.
+    - It has the focus when the picker opens, and while focused shows a 2 px underline along its rounded bottom (its `::after`): #5B5FC7 (Dark #7579EB; High contrast #1AEBFF, with a 1 px #1AEBFF border round the field). The placeholder is NeutralForeground4 (#707070; Dark #999999).
   - **All**:
     - headings "Emoji", "GIFs" and "Stickers" (14/500) at y 122.7 / 217.3 / 352.3, each with "See all ›" (`titlerow-end-button`, 83.2 × 31.3 at x 224.8, which opens that tab);
     - six recent emoticons (46 px cells from x 15, y 150.3);
