@@ -382,8 +382,12 @@ Window {
     /// (The space beside a side pane counts: the effects or lobby pane
     /// leaving under 720 stacks the content too.)
     readonly property bool narrow: contentItem.width - sidePaneW < 720
+    /// The side pane's width the narrow layout leaves free beside it: the
+    /// whole pane while that leaves the narrow minimum (374), else none (the
+    /// pane then lies over the content rather than squeezing it to nothing).
+    readonly property real reservedPaneW: contentItem.width - sidePaneW >= 374 ? sidePaneW : 0
     /// The narrow layout's content width (28 in from each side).
-    readonly property real narrowW: contentItem.width - sidePaneW - 56
+    readonly property real narrowW: contentItem.width - reservedPaneW - 56
     // The content scrolls when it's taller than the window (Teams' pre-join
     // scrolls, in either layout), by the wheel or the scroll bar: narrow,
     // down to "Need help?"; wide, down to the buttons.
@@ -788,7 +792,7 @@ Window {
         // (Hanging from the title row, or the alert under it.)
         y: titleRow.height + alertBar.height - 4
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: -win.sidePaneW / 2
+        anchors.horizontalCenterOffset: -(win.narrow ? win.reservedPaneW : win.sidePaneW) / 2
         width: 13 + 40 + 12 + Math.max(cardName.implicitWidth, cardMail.implicitWidth) + 12 + changeLink.implicitWidth + 13
         height: 65 + 4
         z: 2
@@ -929,7 +933,7 @@ Window {
     Row {
         visible: win.narrow
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: -win.sidePaneW / 2
+        anchors.horizontalCenterOffset: -win.reservedPaneW / 2
         y: 32 + win.bannerHeight + 18 - win.narrowScroll
         spacing: 14
         Image {
@@ -1178,7 +1182,7 @@ Window {
         // Connecting: everything but Cancel is disabled.
         enabled: !win.connecting
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: -win.sidePaneW / 2
+        anchors.horizontalCenterOffset: -(win.narrow ? win.reservedPaneW : win.sidePaneW) / 2
         // (Teams reflows rather than scales: the compact layout below 1024.)
         // The panels 152 under the logo's top (compact: 140) under Meet
         // now's field; under a scheduled meeting's date line 14 higher
