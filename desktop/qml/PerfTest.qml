@@ -681,7 +681,11 @@ Item {
             ["new_items", () => cl.openNewItemsForTest(), () => cl.newItemsMenuForTest().opened, () => cl.newItemsMenuForTest().close()],
             ["list_menu", () => cl.openListMenuForTest(), () => cl.listMenuForTest().opened, () => cl.listMenuForTest().close()],
             ["emoji_picker", () => conv.funPickerForTest().open(), () => conv.funPickerForTest().opened, () => conv.funPickerForTest().close()],
-            ["profile_card", () => win.needProfileCard().show(be.userMri), () => win.needProfileCard().opened, () => win.needProfileCard().close()]
+            ["profile_card", () => win.needProfileCard().show(be.userMri), () => win.needProfileCard().opened, () => win.needProfileCard().close()],
+            // The chat list's New section dialog and a chat's agent picker
+            // (where the build has their hooks).
+            ["section_dialog", () => cl.sectionDialogForTest().create("", ""), () => cl.sectionDialogForTest().opened, () => cl.sectionDialogForTest().close()],
+            ["agent_store", () => refs.kAgentStore.show(chatId, false), () => refs.kAgentStore.opened, () => refs.kAgentStore.close()]
         ]
         var i = 0
         var one = () => {

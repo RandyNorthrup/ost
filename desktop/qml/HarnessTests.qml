@@ -27,6 +27,7 @@ QtObject {
     /// renew step, --perf-renew-split).
     function webProfileForTest() { return webAppsProfile.shared() }
     readonly property var kChatList: chatList
+    readonly property var kAgentStore: agentStore
     readonly property var kMentions: mentionsView
     readonly property var kQuickView: quickView
     readonly property var kConversation: conversation
