@@ -167,8 +167,10 @@ Item {
         p.parent = box
         const b = root.funButtonOf(box)
         if (b) {
-            const at = b.mapToItem(box, b.width, 0)
-            p.x = at.x - 1 - p.width; p.y = at.y - 1 - p.height
+            // (On whole pixels in the window, as Teams' is, however the box
+            // lies.)
+            const at = b.mapToItem(null, b.width, 0), o = box.mapToItem(null, 0, 0)
+            p.x = Math.round(at.x - 1 - p.width) - o.x; p.y = Math.round(at.y - 1 - p.height) - o.y
         } else {
             p.x = box.width - p.width; p.y = -p.height - 8
         }
@@ -182,8 +184,11 @@ Item {
     }
     // A compose box's Emoji, GIFs and Stickers button on show.
     function funButtonOf(item) {
-        for (var c of item.children) {
-            if (c.visible && c.modelData && c.modelData.id === "UnifiedFunPicker") return c
+        var kids = item.children
+        for (var i = 0; i < kids.length; i++) {
+            var c = kids[i]
+            if (!c.visible) continue
+            if (c.modelData && c.modelData.id === "UnifiedFunPicker") return c
             var f = root.funButtonOf(c)
             if (f) return f
         }
