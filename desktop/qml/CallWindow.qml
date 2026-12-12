@@ -5711,9 +5711,13 @@ Window {
         }
     }
     function mismatchCardForTest() { return { visible: mismatchCard.visible, width: mismatchCard.width, height: mismatchCard.height, text: mismatchText.text } }
-    // Teams' No Microphone calling alert (NoMicAlert.qml): right after you
-    // join with no microphone; once closed it stays closed for the call.
+    // Teams' No Microphone calling alert (NoMicAlert.qml), raised by the
+    // calling stack's ZeroCaptureDevicesEnumerated quality event: Bad (no
+    // microphone, at join or when the last one goes) shows it, Good (one
+    // arrives) takes it down, and Close hides it until the microphones
+    // change again (26334's onQualityChanged: no memory of a Close).
     property bool noMicClosed: false
+    onMicDeviceCountChanged: if (micDeviceCount > 0) noMicClosed = false
     // Teams shows one calling alert at a time: the No Microphone card gives
     // way to every other notice in the alert slot under the bar.
     readonly property bool otherCallingAlert: roomNotice.visible || mutedNotice.visible || speakingNotice.visible
