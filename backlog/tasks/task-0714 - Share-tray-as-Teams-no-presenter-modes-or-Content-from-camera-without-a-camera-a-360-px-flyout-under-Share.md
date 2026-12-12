@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-12T01:05:00Z'
-updated_date: '2026-12-12T02:47:00Z'
+updated_date: '2026-12-12T03:59:00Z'
 labels:
   - calls
   - sharing
@@ -23,7 +23,15 @@ With no camera available Teams' share tray has no Presenter mode row and no Cont
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Without a usable camera the tray has no Presenter mode section and no Content from camera, as Teams
-- [ ] #2 The tray is a 360 px flyout under the Share button (clamped to the window), with Teams' radius, shadow and bottom margin
-- [ ] #3 Measured against Teams (26334) with and without a camera
+- [x] #1 Without a usable camera the tray has no Presenter mode section and no Content from camera, as Teams
+- [x] #2 The tray is a 360 px flyout under the Share button (clamped to the window), with Teams' radius, shadow and bottom margin
+- [x] #3 Measured against Teams (26334) with and without a camera
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Teams 26304 on testpc1 (no camera, 2026-12-12 00:5x UTC): the tray has no Presenter mode section and no Content from camera; the rest sits higher (measured from the side-by-side screenshots: the Screen label 90.3 px higher, PowerPoint Live 61 more). OST now leaves both out when the bar's noCamera fact holds (no camera, or video not allowed) and moves the rest up by those amounts.
+- Teams 26334 on testpc2 (a camera present, 03:56 UTC, CDP): share-popup at x 511, y 92, 360 wide, the Share button at x 511: the tray's left edge is the button's (26304 had it 2 px left). OST matches 26334, kept 8 px inside the window. With a camera 26334 shows Presenter mode and Content from camera, as OST does.
+- Live 2026-12-12 03:56 UTC on testpc2 (OST test3 in WSL, no camera): tray at x 816, y 91.3, 360 x 541.7, Presenter mode and Content from camera gone, Screen/Window, Whiteboard, PowerPoint Live, Excel Live and Browse rows in Teams' order.
+<!-- SECTION:NOTES:END -->
