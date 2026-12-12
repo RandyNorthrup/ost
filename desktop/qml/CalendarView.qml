@@ -1106,16 +1106,11 @@ Item {
         const l = daysFor(view, start), last = l[l.length - 1] || start
         const end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
         rangeStartIso = iso(start); rangeEndIso = iso(end)
-        requestedRange = { from: start, to: end }
         rangeChanged(iso(start), iso(end))
         loadExtraEvents()
         loadWorkPlan()
     }
     onStartChanged: { emitRange(); scrollToWorkingHours() }
-    /// The range last asked for, and the one `events` holds (the last
-    /// asked for when they came).
-    property var requestedRange: null
-    property var loadedRange: null
     // ── where the grid opens (Outlook's useScrollToWorkingHours, read from
     // Teams' hosted calendar 2026-11-27) ─────────────────────────────────
     /// Your working hours (Graph mailboxSettings.workingHours: days, and
@@ -3194,11 +3189,8 @@ Item {
         if (e) { hostEvent(host, e); return true }
         var d = new Date(m.start || "")
         if (isNaN(d)) return false
-        // (Its day already read and it isn't there: deleted.)
-        if (!pendingHosted && loadedRange && d >= loadedRange.from && d < loadedRange.to) {
-            hostedMissing = true
-            return true
-        }
+        // (Not in the loaded events: its week read afresh, as the loaded
+        // list may not have caught up with a new or changed meeting.)
         var from = weekOf(d), to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 7)
         if (pendingHosted) lookupDone(pendingHosted.key)
         pendingHosted = { host: host, m: m, key: "activity-lookup-" + (++lookupSeq) }
@@ -3270,7 +3262,6 @@ Item {
         if (formHost) { closingHosted = true; hostedFormClosed(); closingHosted = false }
     }
     onEventsChanged: {
-        loadedRange = requestedRange
         moved = ({})
         if (pendingMeeting) {
             const p = pendingMeeting

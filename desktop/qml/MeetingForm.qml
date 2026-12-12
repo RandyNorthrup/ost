@@ -96,7 +96,7 @@ Item {
     function setPlaces(list) { places = list; location = list.map(p => p.name).join("; ") }
     /// The page lists its places as chips and sends them (your channel
     /// meeting's page, Teams' team event form).
-    readonly property bool placesListed: existing && (!!channel || teamsPage) && !outlookPage
+    readonly property bool placesListed: existing && !!channel && !outlookPage
     property bool online: true
     property var channel: null         // {teamId, teamName, channelId, channelName}
     /// A new event's calendars (Outlook's form shows the picker with two or
@@ -2152,7 +2152,10 @@ Item {
                             Text { x: 33; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.placeStatus(locChip.modelData); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
                                    color: locChip.modelData.room ? root.availabilityColor(root.chipAvailability(locChip.modelData)) : theme.textStrong }
                             Item {
-                                visible: locArea.removable
+                                // (A room goes only where its removal is sent: a
+                                // channel meeting's page; elsewhere the update keeps
+                                // the booking, so the chip stays.)
+                                visible: locArea.removable && (root.placesListed || !locChip.modelData.room)
                                 anchors.right: parent.right; width: 30; height: parent.height
                                 FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.text }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -2185,7 +2188,7 @@ Item {
                         Keys.onPressed: e => {
                             if (e.key !== Qt.Key_Backspace || text) return
                             if (root.outlookPage && root.location) { root.location = ""; root.markDirty(); e.accepted = true }
-                            else if (!root.outlookPage && root.places.length) { root.removePlace(root.places.length - 1); e.accepted = true }
+                            else if (!root.outlookPage && root.places.length && (root.placesListed || !root.places[root.places.length - 1].room)) { root.removePlace(root.places.length - 1); e.accepted = true }
                         }
                         onActiveFocusChanged: if (!activeFocus && text.trim()) root.commitLocation()
                         Accessible.name: qsTr("Add location")
