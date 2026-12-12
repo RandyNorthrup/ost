@@ -5592,7 +5592,7 @@ Rectangle {
                     // Teams' outline button (96 x 32), 8 in from the switches'
                     // end, 6 above the location's line.
                     SettingsParts.Button {
-                        anchors.right: parent.right; anchors.rightMargin: 36; y: -2
+                        anchors.right: parent.right; anchors.rightMargin: 28; y: -2
                         label: qsTr("Change")
                         enabled: !root.locked("downloadDir")
                         onClicked: folderPick.open()
