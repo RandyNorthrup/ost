@@ -5187,7 +5187,9 @@ Rectangle {
                     : seen ? (root.isGroup ? qsTr("Seen by everyone") : qsTr("Seen")) : qsTr("Sent")
                 readonly property int px: root.width >= 480 ? 16 : 12
                 name: (msg.scheduledMsg ? "clock-" : msg.sendPending ? "circle-" : msg.sendFailed ? "warning-" : seen ? "seen-" : "sent-") + px + (msg.sendFailed ? "-filled" : "")
-                size: px; color: msg.sendFailed ? theme.redForeground1 : theme.brand
+                // White in High contrast (Teams desktop 26304/26334's
+                // receipts there, TASK-0705), else brand.
+                size: px; color: msg.sendFailed ? theme.redForeground1 : root.th.hc(root.th.brand, "#FFFFFF")
                 HoverHandler { id: statusHover }
                 Loader {
                     active: statusHover.hovered
