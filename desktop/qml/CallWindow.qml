@@ -4239,13 +4239,16 @@ Window {
                 }
             }
         }
-        Column {
+        // Teams 26334 (testpc2, 2026-12-12): the picture is centred in the
+        // stage on its own and the status text hangs 25 below it (an
+        // absolute row 102 below the stage's middle), not centred with it.
+        Item {
             visible: win.meeting && win.others.length === 0 && !soloSelf.visible && !win.contentShown && !win.manageScreen
-            anchors.centerIn: parent
-            spacing: 24
-            Avatar { ring: false; size: 154; name: win.selfName || qsTr("You"); photoId: "me"; anchors.horizontalCenter: parent.horizontalCenter }
+            anchors.fill: parent
+            Avatar { id: soloAvatar; ring: false; size: 154; name: win.selfName || qsTr("You"); photoId: "me"; anchors.centerIn: parent }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: soloAvatar.bottom; anchors.topMargin: 25
                 // Teams (callParticipant state text, read 2026-11-27): an ad
                 // hoc meeting (a Meet now) asks you to invite people
                 // (calling_screen_onlyOneHere_adhoc), whatever your role; a
