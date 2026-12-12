@@ -10882,6 +10882,104 @@ impl qobject::CallBackend {
     }
 }
 
+/// A transfer to us (Teams' transfer request): the call to the target is
+/// placed, the call we're transferred from hands over to it (its mute
+/// comes along), Teams is told how it went, and the window shows the new
+/// call. The decisions are in `calling_logic` (`transfer_call`,
+/// `transferred_peer`, the completion codes).
+pub(crate) async fn take_transfer(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    request: teams_cli::calling::incoming::TransferRequest,
+) {
+    let auth = match CallAuth::load().await {
+        Ok(a) => a,
+        Err(e) => {
+            tracing::warn!("transfer: {}", short_error(&e));
+            return;
+        }
+    };
+    let my_oid = teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.object_id())
+        .unwrap_or_default();
+    let (chat, extras) = calling_logic::transfer_call(&my_oid, &request);
+    let tag = outgoing::new_call_tag();
+    let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    let result =
+        outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancel_rx).await;
+    match result {
+        Ok(call) => {
+            // The call we're transferred from: its mute goes with us (Teams
+            // keeps it; the window keeps showing it). First, before
+            // anything else waits, as it is now; again at the hand-over
+            // below, where a change made meanwhile counts.
+            let muted = call_slot().lock().await.shown_mute();
+            call.set_muted(muted);
+            tracing::info!(muted, "transferred call connected");
+            if let Some(link) = &request.acceptance_link
+                && let Err(e) =
+                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, None).await
+            {
+                tracing::warn!("transfer acceptance: {}", short_error(&e));
+            }
+            if let Some(link) = &request.completion_link
+                && let Err(e) = teams_cli::calling::incoming::answer_transfer_request(
+                    &auth,
+                    link,
+                    Some(calling_logic::TRANSFER_CONNECTED),
+                )
+                .await
+            {
+                tracing::warn!("transfer completion: {}", short_error(&e));
+            }
+            let e2ee = call.is_e2ee();
+            let e2ee_numbers = call.e2ee_numbers().join(" ");
+            let answered_by = call.answered_by().map(str::to_string);
+            let mut slot = call_slot().lock().await;
+            // The hand-over: the mute (the old call's, which the window
+            // controlled until now), the conversation told when muted; the
+            // calls we leave end on their own, their events not ours.
+            let muted = slot.transfer_hand_over();
+            let tell = call.take_over_mute(muted);
+            // Nothing of a share in it carries over to the new call.
+            shared_call_gone(&qt);
+            slot.outgoing = Some(call);
+            // The window shows it, queued while the slot is still ours: a
+            // mute change made from here on (toggle_mute works on the slot,
+            // then queues its own update) comes after this one, never
+            // under it.
+            let _ = qt.queue(move |_| calling::set_call_muted(muted));
+            drop(slot);
+            if let Err(e) = tell.await {
+                tracing::warn!("transferred call's mute state: {}", short_error(&e));
+            }
+            let name =
+                calling_logic::transferred_peer(&request.target_name, answered_by.as_deref());
+            let mri = request.target_mri.clone();
+            let _ = qt.queue(move |_| {
+                calling::set_call_continues(true);
+                calling::set_call_held(false);
+                calling::set_call_held_by_peer(false);
+                calling::set_call_e2ee(e2ee);
+                calling::set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
+                calling::set_call_peer(QString::from(name.as_str()));
+                calling::set_call_peer_id(QString::from(mri.as_str()));
+            });
+        }
+        Err(e) => {
+            tracing::warn!("transferred call failed: {}", short_error(&e));
+            if let Some(link) = &request.completion_link {
+                let _ = teams_cli::calling::incoming::answer_transfer_request(
+                    &auth,
+                    link,
+                    Some(calling_logic::TRANSFER_FAILED),
+                )
+                .await;
+            }
+        }
+    }
+}
+
 /// `setVideoWidths`' JSON: `[[mri, px], …]` in the stage's order (or an
 /// object `{mri: px}`, unordered): the widths and the order.
 pub(crate) fn parse_video_widths(

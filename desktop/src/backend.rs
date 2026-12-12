@@ -1728,6 +1728,30 @@ impl CallSlot {
         self.left_tags.extend(tag.map(str::to_string));
     }
 
+    /// The mute the window shows for the call shown (answered, else
+    /// placed), which a call that takes over from it carries on.
+    fn shown_mute(&self) -> bool {
+        carried_mute(
+            self.active.as_ref().map(|c| c.is_muted()),
+            self.outgoing.as_ref().map(|c| c.is_muted()),
+        )
+    }
+
+    /// The call a transfer to us placed takes over (`take_transfer`): the
+    /// answered call we leave is superseded (it ends on its own, and its
+    /// late events aren't the new call's), the placed one's events are left
+    /// behind; the mute to carry over, as the window showed it.
+    fn transfer_hand_over(&mut self) -> bool {
+        let muted = self.shown_mute();
+        if let Some(c) = self.active.take() {
+            self.supersede_answered(c.call_tag());
+        }
+        if let Some(old) = self.outgoing.take() {
+            self.left_tags.push(old.call_tag().to_string());
+        }
+        muted
+    }
+
     /// The call shown is over for us (parked, transferred away): gone, its
     /// late events (its callback tag, placed or answered: TASK-0661) not
     /// those of a held call that comes back.
@@ -4754,121 +4778,6 @@ fn carried_mute(active: Option<bool>, outgoing: Option<bool>) -> bool {
     active.or(outgoing).unwrap_or(false)
 }
 
-async fn take_transfer(
-    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    request: teams_cli::calling::incoming::TransferRequest,
-) {
-    let auth = match CallAuth::load().await {
-        Ok(a) => a,
-        Err(e) => {
-            tracing::warn!("transfer: {}", short_error(&e));
-            return;
-        }
-    };
-    let my_oid = teams_cli::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
-        .unwrap_or_default();
-    let target_oid = teams_cli::identity::work_object_id(&request.target_mri)
-        .unwrap_or_default()
-        .to_string();
-    let chat = outgoing::one_to_one_chat_id(&my_oid, &target_oid).unwrap_or_default();
-    let extras = teams_cli::calling::signaling::CallExtras {
-        transferor: Some(request.transferor.clone()),
-        transfer_context: request.transfer_context.clone(),
-        unpark_code: None,
-        voicemail: None,
-        personal_attendant: false,
-    };
-    let tag = outgoing::new_call_tag();
-    let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    let result =
-        outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancel_rx).await;
-    match result {
-        Ok(call) => {
-            // The call we're transferred from: its mute goes with us (Teams
-            // keeps it; the window keeps showing it). First, before
-            // anything else waits, as it is now; again at the hand-over
-            // below, where a change made meanwhile counts.
-            let muted = {
-                let slot = call_slot().lock().await;
-                carried_mute(
-                    slot.active.as_ref().map(|c| c.is_muted()),
-                    slot.outgoing.as_ref().map(|c| c.is_muted()),
-                )
-            };
-            call.set_muted(muted);
-            tracing::info!(muted, "transferred call connected");
-            if let Some(link) = &request.acceptance_link
-                && let Err(e) =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, None).await
-            {
-                tracing::warn!("transfer acceptance: {}", short_error(&e));
-            }
-            if let Some(link) = &request.completion_link
-                && let Err(e) =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, Some(0))
-                        .await
-            {
-                tracing::warn!("transfer completion: {}", short_error(&e));
-            }
-            let e2ee = call.is_e2ee();
-            let e2ee_numbers = call.e2ee_numbers().join(" ");
-            let answered_by = call.answered_by().map(str::to_string);
-            let mut slot = call_slot().lock().await;
-            // The mute at the hand-over (the old call's, which the window
-            // controlled until now), and the conversation told when muted.
-            let muted = carried_mute(
-                slot.active.as_ref().map(|c| c.is_muted()),
-                slot.outgoing.as_ref().map(|c| c.is_muted()),
-            );
-            let tell = call.take_over_mute(muted);
-            // The call we leave ends on its own; its events aren't ours.
-            if let Some(c) = slot.active.take() {
-                slot.supersede_answered(c.call_tag());
-            }
-            // Nothing of a share in it carries over to the new call.
-            shared_call_gone(&qt);
-            if let Some(old) = slot.outgoing.take() {
-                slot.left_tags.push(old.call_tag().to_string());
-            }
-            slot.outgoing = Some(call);
-            // The window shows it, queued while the slot is still ours: a
-            // mute change made from here on (toggle_mute works on the slot,
-            // then queues its own update) comes after this one, never
-            // under it.
-            let _ = qt.queue(move |_| calling::set_call_muted(muted));
-            drop(slot);
-            if let Err(e) = tell.await {
-                tracing::warn!("transferred call's mute state: {}", short_error(&e));
-            }
-            // Teams' request may not name the target: then who answered.
-            let name = Some(request.target_name.clone())
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| answered_by.clone())
-                .unwrap_or_default();
-            let mri = request.target_mri.clone();
-            let _ = qt.queue(move |_| {
-                calling::set_call_continues(true);
-                calling::set_call_held(false);
-                calling::set_call_held_by_peer(false);
-                calling::set_call_e2ee(e2ee);
-                calling::set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
-                calling::set_call_peer(QString::from(name.as_str()));
-                calling::set_call_peer_id(QString::from(mri.as_str()));
-            });
-        }
-        Err(e) => {
-            tracing::warn!("transferred call failed: {}", short_error(&e));
-            if let Some(link) = &request.completion_link {
-                let _ =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, Some(500))
-                        .await;
-            }
-        }
-    }
-}
-
 /// What [`qobject::Backend::place_and_show`] places.
 enum Placement {
     /// A 1:1 call in this chat.
@@ -5124,6 +5033,16 @@ mod superseded_call_tests {
         let mut slot = CallSlot::default();
         slot.supersede_answered(None);
         assert!(slot.superseded_untagged && slot.left_tags.is_empty());
+    }
+
+    /// A transfer's hand-over with nothing shown (the call we were in ended
+    /// meanwhile): unmuted, nothing superseded or left behind.
+    #[test]
+    fn a_transfer_with_no_call_left_hands_over_nothing() {
+        let mut slot = CallSlot::default();
+        assert!(!slot.transfer_hand_over());
+        assert!(!slot.superseded_untagged && slot.left_tags.is_empty());
+        assert!(slot.active.is_none() && slot.outgoing.is_none());
     }
 }
 
@@ -11882,7 +11801,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             park = request.park_type.is_some(),
             "transfer requested of us"
         );
-        runtime().spawn(take_transfer(qt.clone(), request));
+        runtime().spawn(calling::take_transfer(qt.clone(), request));
         return;
     }
     if let Some(outcome) = teams_cli::calling::incoming::transfer_outcome(json) {
