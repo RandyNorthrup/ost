@@ -3416,7 +3416,8 @@ Rectangle {
             readonly property int topPad: dividerH + (isRow ? 0 : grouped ? 2 : 12)
             // A grouped message that was edited: Teams puts "Edited" (12 px
             // #616161) over its bubble, 2 under the group's previous one and
-            // 3 above its own (OST TEST 126's results, edited by Polls).
+            // 2 above its own (Teams desktop 26334, TASK-0701; 3 on the web,
+            // OST TEST 126's results, edited by Polls).
             readonly property bool groupedEdited: !root.compact && !isRow && !showMeta && grouped && modelData.edited === true && !modelData.deleted
             // A grouped message's status bar without "Edited": its Saved and
             // reminder icons (16 px) on a line of their own, 2 under the
@@ -3424,7 +3425,7 @@ Rectangle {
             // 2026-11-27).
             readonly property bool groupedIcons: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted && !groupedEdited
                 && (modelData.saved === true || (modelData.reminder_due || 0) > 0)
-            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 21 : groupedIcons ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
+            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 18 : groupedIcons ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
             // A thread starter's replies line (Threads layout), 28 tall.
             readonly property real threadLineH: root.threadsLayout && (modelData.thread_replies || 0) > 0 ? 30 : 0
             // A thread pane's "{N} replies" divider under its first message
@@ -3700,7 +3701,7 @@ Rectangle {
             Loader {
                 active: (msg.groupedEdited || msg.groupedIcons) && !msg.editingThis
                 x: msg.mine ? bubble.x + bubble.width - width : bubble.x
-                y: msg.groupedEdited ? msg.topPad + 2 : msg.topPad
+                y: msg.topPad
                 sourceComponent: Row {
                 height: 16; spacing: 4
                 Text {
@@ -4114,12 +4115,12 @@ Rectangle {
                 // Bigger text, headings, rules and tables set their own heights.
                 readonly property bool richBody: /line-height:|<h[123]>|<hr|<table|<ol|<ul/.test(msg.modelData.html || "")
                 readonly property real bodyH: !showBody ? 0 : bigEmoticons ? Math.max(1, body.lineCount) * 50 : richBody ? body.contentHeight : Math.max(1, body.lineCount) * 20
-                // A quoted reply's card sits at the top (Teams: 10.7 down, the
-                // text 4 under it).
+                // A quoted reply's card sits at the top (Teams desktop 26334:
+                // 11 down, 53 tall, the text 4 under it; TASK-0701).
                 // A Threads-layout message's subject (Teams: an h2, 18/600 on
                 // a 25.7 line, 8 under it; measured "OST TEST 88").
                 readonly property real subjectH: !root.postsLayout && (msg.modelData.subject || "").length > 0 ? 33.7 : 0
-                readonly property real quoteShift: subjectH + (msg.modelData.quote ? 60.3
+                readonly property real quoteShift: subjectH + (msg.modelData.quote ? 61
                     // A forward card sits 14.7 down; a note 4 under it, else
                     // the bubble ends 9 under it (Teams).
                     : msg.modelData.forward ? fwdCard.height + (showBody ? 12 : 8.4)
@@ -4665,8 +4666,9 @@ Rectangle {
                 Loader {
                     id: quoteCard
                     active: !!msg.modelData.quote
-                    x: bubble.pad; y: 10.7 + bubble.subjectH
+                    x: bubble.pad; y: 11 + bubble.subjectH
                     sourceComponent: QuoteCard {
+                    inMessage: true
                     quote: msg.modelData.quote || null
                     maxWidth: msg.maxBubble - 2 * bubble.pad
                     onActivated: root.showMessage(msg.modelData.quote.message_id)
