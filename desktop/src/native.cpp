@@ -439,8 +439,7 @@ QString kde_primary_output()
     auto marshal_constructor_versioned = reinterpret_cast<void *(*)(void *, uint32_t, const void *, uint32_t, ...)>(
             dlsym(lib, "wl_proxy_marshal_constructor_versioned"));
     auto marshal = reinterpret_cast<void (*)(void *, uint32_t, ...)>(dlsym(lib, "wl_proxy_marshal"));
-    auto add_listener
-            = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
+    auto add_listener = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
     auto roundtrip_queue = reinterpret_cast<int (*)(void *, void *)>(dlsym(lib, "wl_display_roundtrip_queue"));
     auto proxy_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_destroy"));
     auto wrapper_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_wrapper_destroy"));
@@ -450,10 +449,10 @@ QString kde_primary_output()
         || !marshal || !add_listener || !roundtrip_queue || !proxy_destroy || !wrapper_destroy || !queue_destroy
         || !registry_interface)
         return {};
-    static const void *no_types[] = { nullptr };
-    static const WlMessage requests[] = { { "destroy", "", no_types } };
-    static const WlMessage events[] = { { "output", "s", no_types }, { "done", "", no_types } };
-    static const WlInterface order_interface = { "kde_output_order_v1", 1, 1, requests, 2, events };
+    static const void *no_types[] = {nullptr};
+    static const WlMessage requests[] = {{"destroy", "", no_types}};
+    static const WlMessage events[] = {{"output", "s", no_types}, {"done", "", no_types}};
+    static const WlInterface order_interface = {"kde_output_order_v1", 1, 1, requests, 2, events};
     void *queue = create_queue(display);
     void *wrapper = create_wrapper(display);
     if (!queue || !wrapper)
@@ -469,12 +468,11 @@ QString kde_primary_output()
                 if (interface && std::strcmp(interface, "kde_output_order_v1") == 0)
                     static_cast<Found *>(data)->name = name;
             },
-            [](void *, void *, uint32_t) {},
+            [](void *, void *, uint32_t) { },
     };
     QStringList order;
     if (registry) {
-        add_listener(registry, reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&listener)),
-                     &found);
+        add_listener(registry, reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&listener)), &found);
         roundtrip_queue(display, queue);
         if (found.name) {
             // wl_registry.bind is request 0: (name, interface name, version, new_id).
@@ -485,7 +483,7 @@ QString kde_primary_output()
                         if (output)
                             static_cast<QStringList *>(data)->append(QString::fromUtf8(output));
                     },
-                    [](void *, void *) {},
+                    [](void *, void *) { },
             };
             if (order_proxy) {
                 add_listener(order_proxy,
@@ -552,7 +550,8 @@ const LayerShell *layer_shell()
                 = reinterpret_cast<void (*)(void *, int32_t)>(sym("_ZN12LayerShellQt6Window16setExclusiveZoneEi"));
         ls.setScreenConfiguration = reinterpret_cast<void (*)(void *, int)>(
                 sym("_ZN12LayerShellQt6Window22setScreenConfigurationENS0_19ScreenConfigurationE"));
-        ls.setScreen = reinterpret_cast<void (*)(void *, QScreen *)>(sym("_ZN12LayerShellQt6Window9setScreenEP7QScreen"));
+        ls.setScreen
+                = reinterpret_cast<void (*)(void *, QScreen *)>(sym("_ZN12LayerShellQt6Window9setScreenEP7QScreen"));
         ls.setWantsToBeOnActiveScreen = reinterpret_cast<void (*)(void *, bool)>(
                 sym("_ZN12LayerShellQt6Window26setWantsToBeOnActiveScreenEb"));
         return ls.get && ls.setAnchors && ls.setMargins && ls.setLayer && ls.setKeyboardInteractivity
@@ -676,7 +675,7 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
     const QString picked = QStringLiteral("%1 (6.6 calls: %2)")
                                    .arg(primary ? primary->name() : QStringLiteral("none"),
                                         ls->setScreen && ls->setWantsToBeOnActiveScreen ? QStringLiteral("yes")
-                                                                                         : QStringLiteral("no"));
+                                                                                        : QStringLiteral("no"));
     if (picked != last) {
         last = picked;
         qInfo("banner output: %s", qPrintable(picked));
