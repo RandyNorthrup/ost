@@ -218,6 +218,12 @@ impl qobject::Backend {
 
     pub fn sign_in_navigated(mut self: Pin<&mut Self>, url: &QString, silent: bool) -> bool {
         let url = url.to_string();
+        // Where the sign-in page goes, by address alone (no query or
+        // fragment, which can carry hints and codes): which of Microsoft's
+        // steps a sign-in is waiting at, e.g. a passkey prompt (issue #402).
+        if !silent {
+            tracing::info!(page = %sign_in_page_address(&url), "sign-in page");
+        }
         // A personal address on Microsoft's work sign-in page, handed on to
         // login.live.com: Teams' sign-in goes on with the personal account
         // (Teams on the web for personal use's sign-in) for that address,
@@ -5344,5 +5350,28 @@ impl qobject::Backend {
             };
             let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
         });
+    }
+}
+
+/// A sign-in page's address without its query or fragment (for the log).
+fn sign_in_page_address(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod sign_in_page_address_tests {
+    #[test]
+    fn keeps_the_host_and_path_only() {
+        assert_eq!(
+            super::sign_in_page_address(
+                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&login_hint=a%40b.c#frag"
+            ),
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+        );
+        assert_eq!(
+            super::sign_in_page_address("https://login.microsoft.com/x/fido/get"),
+            "https://login.microsoft.com/x/fido/get"
+        );
+        assert_eq!(super::sign_in_page_address("about:blank"), "about:blank");
     }
 }
