@@ -1121,6 +1121,9 @@ Item {
     function viewMonth() { return CalLayout.pickerMonth(view, focusMonth, start) }
     /// The month the date picker shows (harness: --cal-week logs it).
     function pickerMonthForTest() { return month.shown }
+    /// The month view's day in the date picker: today in its month, else
+    /// the month's 1st (Teams 26334 frames it, TASK-0752).
+    readonly property date monthPicked: now.getMonth() === focusMonth.getMonth() && now.getFullYear() === focusMonth.getFullYear() ? now : focusMonth
     function iso(d) { return d.toISOString().replace(/\.\d+Z$/, "Z") }
     /// Local time with its offset, as Teams' form sends times.
     function isoLocal(d) {
@@ -1947,7 +1950,7 @@ Item {
                     readonly property bool today: root.sameDay(day, root.now)
                     // Day: its days; Week and Work week: the whole week
                     // row (Teams shades the week holding them).
-                    readonly property bool inRange: root.monthView ? false
+                    readonly property bool inRange: root.monthView ? root.sameDay(day, root.monthPicked)
                         : root.view === "day" ? root.dayList.some(x => root.sameDay(x, day))
                         : root.sameDay(root.weekOf(day), root.weekOf(root.start))
                     width: 28; height: 28
@@ -1973,8 +1976,8 @@ Item {
         // The selected day or week framed 1 px in the calendar colour over
         // its fill (Teams 26334, TASK-0752).
         Rectangle {
-            readonly property int at: root.monthView ? -1 : LocalDate.dayIndex(mg.first, root.view === "day" ? root.start : root.weekOf(root.start))
-            readonly property int n: root.view === "day" ? Math.max(1, root.dayList.length) : 7
+            readonly property int at: LocalDate.dayIndex(mg.first, root.monthView ? root.monthPicked : root.view === "day" ? root.start : root.weekOf(root.start))
+            readonly property int n: root.monthView ? 1 : root.view === "day" ? Math.max(1, root.dayList.length) : 7
             visible: at >= 0 && at < mg.weeks * 7
             x: mg.gx + (root.weekNumbers ? 28 : 0) + (at % 7) * 28; y: 20 + Math.floor(at / 7) * 28
             width: Math.min(n, 7 - at % 7) * 28; height: 28
