@@ -909,7 +909,8 @@ Rectangle {
                 id: regionalCard
                 visible: root.page === "general" && !root.subPage
                 icon: "local-language-20"; title: qsTr("Language and regional formats")
-                subtitle: qsTr("Please restart OST to apply language settings. Date and time format settings are applied automatically.")
+                // (Teams 26304's note, testpc1 2026-12-11, TASK-0680.)
+                subtitle: qsTr("Restart OST to apply language and regional format settings")
                 property var opts: JSON.parse(backend.regionalOptionsJson())
                 property bool followOs: opts.followOs
                 property string appLanguage: opts.appLanguage
@@ -954,7 +955,9 @@ Rectangle {
                     width: 258.7; height: 30.7
                     enabled: !regionalCard.followOs
                     options: regionalCard.opts.languages.map(l => ({ key: l.code, label: l.nativeName, sublabel: l.name }))
-                    current: regionalCard.followOs ? "" : regionalCard.appLanguage
+                    // Following the OS: the OS's language, greyed (Teams
+                    // 26304 shows "English (United States)", TASK-0680).
+                    current: regionalCard.followOs ? regionalCard.opts.os.appLanguage : regionalCard.appLanguage
                     accessibleName: qsTr("App language")
                     onPicked: code => regionalCard.appLanguage = code
                 }
@@ -1122,6 +1125,9 @@ Rectangle {
                 subtitle: qsTr("Customize Editor to check for spelling and grammar improvements in up to three languages. If you'd like to include a different language or remove an old one, select Manage spellcheck languages.")
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage"); onClicked: root.subPage = "spellcheck" } }
                 property var st: JSON.parse(settingsBackend.editorSettingsJson())
+                /// The languages you saved (Teams 26304 lists only those:
+                /// with none, the card is its text and Manage, TASK-0680).
+                readonly property var saved: st.saved || []
                 property string selected: ""
                 Connections {
                     target: settingsBackend
@@ -1131,14 +1137,14 @@ Rectangle {
                 function nameOf(code) { const l = st.supported.find(x => x.code === code); return l ? l.native : code }
                 Column {
                     width: parent.width
-                    topPadding: editorSpellCard.st.languages.length ? 10 : 0
+                    topPadding: editorSpellCard.saved.length ? 10 : 0
                     Repeater {
-                        model: editorSpellCard.st.languages
+                        model: editorSpellCard.saved
                         SettingsParts.RadioRow {
                             required property string modelData
                             required property int index
                             label: editorSpellCard.nameOf(modelData)
-                            checked: (editorSpellCard.selected || editorSpellCard.st.languages[0]) === modelData
+                            checked: (editorSpellCard.selected || editorSpellCard.saved[0]) === modelData
                             onPicked: editorSpellCard.selected = modelData
                         }
                     }
@@ -1146,7 +1152,7 @@ Rectangle {
                 // The chosen language's options (Teams' measured layout): Correct
                 // words while typing, then each category's switch over its
                 // checkboxes (greyed while the category is off).
-                readonly property string optLang: selected || st.languages[0] || ""
+                readonly property string optLang: selected || saved[0] || ""
                 property var cats: []
                 function loadCats() { cats = optLang ? JSON.parse(settingsBackend.editorCategoriesJson(optLang)).filter(c => c.priority <= 0) : [] }
                 onOptLangChanged: loadCats()
@@ -2785,7 +2791,7 @@ Rectangle {
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage priority contacts"); onClicked: root.subPage = "priority" } }
                 SettingsParts.CheckRow {
                     label: qsTr("Set my status to do not disturb when I'm sharing my screen")
-                    sublabel: qsTr("Turning this setting off will change your status to busy and let you receive calls, as well as urgent and priority contact notifications.")
+                    sublabel: qsTr("Turning this setting off will change your status to busy and let you receive calls and notifications.")
                     checked: root.mt.allowAutoDnd !== false
                     onToggled: on => root.setMt("allowAutoDnd", on)
                 }
