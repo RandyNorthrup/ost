@@ -1265,7 +1265,7 @@ Window {
             const c = window.contactFor(window.speedDialPending)
             if (!c) return
             window.speedDialPending = ""
-            if (!c.speed_dial) peopleApp.op("speedDial", c, { on: true })
+            if (!c.speed_dial) window.contactOp("speedDial", c, { on: true })
         }
         function onTeamsJsonChanged() { window.fixLinkName() }
         function onChatsJsonChanged() { window.fixLinkName() }
@@ -3343,7 +3343,9 @@ Window {
     Binding {
         target: callsHolder.item
         property: "contacts"
-        value: peopleApp.all || []
+        // (Read from the backend's list: the People app is made only when
+        // first opened or used; TASK-0492.)
+        value: window.contacts()
         when: callsHolder.item !== null
     }
     Connections {
@@ -3426,15 +3428,18 @@ Window {
         const mri = String(p.mri || "").toLowerCase()
         const phone = mri.indexOf("4:") === 0 ? mri.slice(2) : ""
         const c = window.contactFor(phone ? "tel:" + window.phoneDigits(phone) : mri)
-        if (c) peopleApp.op("speedDial", c, { on: true })
-        else if (phone) { window.speedDialPending = "tel:" + window.phoneDigits(phone); peopleApp.addPhoneContact(phone) }
-        else { window.speedDialPending = mri; peopleApp.addContactFor(p) }
+        if (c) window.contactOp("speedDial", c, { on: true })
+        else if (phone) { window.speedDialPending = "tel:" + window.phoneDigits(phone); window.needPeopleApp().addPhoneContact(phone) }
+        else { window.speedDialPending = mri; window.needPeopleApp().addContactFor(p) }
     }
-    function removeSpeedDial(c) { peopleApp.op("speedDial", c, { on: false }) }
+    /// A change to a contact, as the People app's op() sends it, without
+    /// making the People app (TASK-0492).
+    function contactOp(name, c, extra) { chatBackend.contactsOp(name, JSON.stringify(Object.assign({ contact: c }, extra || {}))) }
+    function removeSpeedDial(c) { window.contactOp("speedDial", c, { on: false }) }
     function phoneDigits(n) { return String(n || "").replace(/[^0-9]/g, "") }
     /// Your contact by MRI, or by phone number ("tel:<digits>").
     function contactFor(key) {
-        const all = peopleApp.all || []
+        const all = window.contacts()
         if (key.indexOf("tel:") === 0) {
             const d = key.slice(4)
             return d.length > 0 ? all.find(x => (x.phones || []).some(ph => window.phoneDigits(ph) === d)) : undefined
