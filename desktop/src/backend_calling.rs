@@ -373,6 +373,10 @@ pub mod qobject {
         /// {key, transcript, confidence, durationS, audio (its file),
         /// isRead}; {key, error} when it can't be read; empty before.
         #[qproperty(QString, voicemail_json)]
+        /// The recap of the call the Calls history's Details show
+        /// (TASK-0630): {key (its call id), recap (recordings, transcript,
+        /// subject...) or null}; empty before.
+        #[qproperty(QString, call_recap_json)]
         type CallBackend = super::CallRust;
     }
 
@@ -1483,6 +1487,10 @@ pub mod qobject {
         /// and its audio, into voicemail_json.
         #[qinvokable]
         fn load_voicemail(self: Pin<&mut CallBackend>, internet_message_id: &QString);
+        /// Read a call's recap (its recording and transcript cards) from
+        /// its chat, into call_recap_json.
+        #[qinvokable]
+        fn load_call_recap(self: Pin<&mut CallBackend>, thread_id: &QString, call_id: &QString);
         /// Report a call to Microsoft (Teams' Report a concern); `reported`
         /// is the other person's MRI, empty for a group call.
         #[qinvokable]
@@ -2426,6 +2434,7 @@ pub struct CallRust {
     pub(super) incoming_video_off: bool,
     calls_json: QString,
     voicemail_json: QString,
+    call_recap_json: QString,
 }
 
 impl Drop for CallRust {
@@ -10708,6 +10717,40 @@ impl qobject::CallBackend {
             let _ = qt.queue(move |mut this| {
                 this.as_mut()
                     .set_voicemail_json(QString::from(text.as_str()))
+            });
+        });
+    }
+
+    pub fn load_call_recap(self: Pin<&mut Self>, thread_id: &QString, call_id: &QString) {
+        // Only the call asked for last is shown (one that finishes later
+        // doesn't replace it).
+        static LATEST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        let key = call_id.to_string();
+        let thread = thread_id.to_string();
+        key.clone_into(&mut LATEST.lock().unwrap_or_else(|e| e.into_inner()));
+        if key.is_empty() || thread.is_empty() {
+            let text = serde_json::json!({ "key": key, "recap": null }).to_string();
+            self.set_call_recap_json(QString::from(text.as_str()));
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let recap = async {
+                let client = TeamsClient::new().await?;
+                api::messages::call_recap(&client, &thread, &key).await
+            }
+            .await
+            .unwrap_or_else(|e| {
+                tracing::debug!("call recap: {}", short_error(&e));
+                None
+            });
+            if *LATEST.lock().unwrap_or_else(|e| e.into_inner()) != key {
+                return;
+            }
+            let text = serde_json::json!({ "key": key, "recap": recap }).to_string();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut()
+                    .set_call_recap_json(QString::from(text.as_str()))
             });
         });
     }

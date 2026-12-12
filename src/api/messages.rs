@@ -1115,6 +1115,31 @@ fn call_id_of(content: &str) -> String {
 
 /// Fold each call's recordings and transcript into its ended row as
 /// Teams' recap card (only calls that have either get one).
+/// A call's recap (its recordings and transcript) among a chat's views,
+/// as [`attach_recaps`] put it on the call's ended row: what the Calls
+/// app's History details show for it (TASK-0630).
+pub fn recap_for_call(views: &[MessageView], call_id: &str) -> Option<Recap> {
+    if call_id.is_empty() {
+        return None;
+    }
+    views
+        .iter()
+        .rev()
+        .find(|m| m.kind == "call" && m.call_state == "ended" && m.call_id == call_id)
+        .and_then(|m| m.recap.clone())
+}
+
+/// A call's recap, read from its chat's newest messages (its recording
+/// and transcript cards follow the call's ended row there).
+pub async fn call_recap(
+    client: &TeamsClient,
+    chat_id: &str,
+    call_id: &str,
+) -> Result<Option<Recap>> {
+    let views = read_timeline(client, chat_id, 200).await?;
+    Ok(recap_for_call(&views, call_id))
+}
+
 pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: jiff::Timestamp) {
     use std::collections::HashMap;
     let mut recaps: HashMap<String, Recap> = HashMap::new();
@@ -9133,6 +9158,40 @@ mod tests {
     }
 
     use super::*;
+
+    /// History details' recap: the call's ended row's recap, the newest
+    /// such row; none for another call, a row still ringing, or no id.
+    #[test]
+    fn a_calls_recap_is_its_ended_rows() {
+        let row = |id: &str, state: &str, recap: Option<Recap>| MessageView {
+            kind: "call".into(),
+            call_state: state.into(),
+            call_id: id.into(),
+            recap,
+            ..Default::default()
+        };
+        let rec = |subject: &str| Recap {
+            subject: subject.into(),
+            transcript: true,
+            ..Default::default()
+        };
+        let views = vec![
+            row("c1", "ended", Some(rec("old"))),
+            row("c2", "ended", Some(rec("other"))),
+            row("c1", "started", None),
+            row("c1", "ended", Some(rec("new"))),
+        ];
+        assert_eq!(
+            recap_for_call(&views, "c1").map(|r| r.subject),
+            Some("new".into())
+        );
+        assert_eq!(
+            recap_for_call(&views, "c2").map(|r| r.subject),
+            Some("other".into())
+        );
+        assert!(recap_for_call(&views, "c3").is_none());
+        assert!(recap_for_call(&views, "").is_none());
+    }
 
     #[test]
     fn sanitizer_keeps_formatting_and_drops_the_rest() {
