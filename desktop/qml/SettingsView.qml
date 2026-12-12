@@ -311,16 +311,21 @@ Rectangle {
     }
 
     // Recognition's consent line: the text with its <a>Learn More</a>, and
-    // Privacy Policy.
+    // Privacy Policy (Teams' links aren't underlined).
     component RecognitionConsent: Text {
+        id: consent
+        // (The theme, read once: qualified below.)
+        readonly property var th: theme
         property string lead
         property string privacyName
-        textFormat: Text.StyledText
-        text: lead.replace("<a>", "<a href=\"learn\">") + " <a href=\"privacy\">" + qsTr("Privacy Policy") + "</a>"
-        linkColor: theme.brandForeground1
+        textFormat: Text.RichText
+        text: "<style>a { color: " + consent.th.brandForeground1 + "; text-decoration: none; }</style>"
+            + consent.th.esc(consent.lead).replace("&lt;a&gt;", "<a href=\"learn\">").replace("&lt;/a&gt;", "</a>")
+            + " <a href=\"privacy\">" + consent.th.esc(qsTr("Privacy policy")) + "</a>"
+        linkColor: consent.th.brandForeground1
         wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-        color: theme.textSecondary
+        font.family: consent.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+        color: consent.th.textSecondary
         onLinkActivated: link => backend.openExternal(link === "learn"
             ? "https://learn.microsoft.com/en-us/microsoftteams/rooms/voice-and-face-recognition?branch=main#data-retention"
             : "https://myaccount.microsoft.com/settingsandprivacy/privacy")
@@ -378,7 +383,9 @@ Rectangle {
         height: (rowLabel ? rowCol.y + rowCol.height + (rc.rowStacked ? 12 + 31.3 : 0) : optIn ? optInCol.y + optInCol.height : textCol.y + textCol.height) + 16.6
         radius: 8
         color: "transparent"
-        border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+        // (Teams' recognition cards: NeutralStroke3, lighter than the other
+        // pages' cards; TASK-0677.)
+        border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
         FluentIcon { x: 12.7; y: 16.7; name: rc.icon; size: 20; color: theme.text }
 
         Column {
@@ -5512,19 +5519,22 @@ Rectangle {
                 RecognitionCard {
                     readonly property bool enrolled: !!recognition.st.voice
                     readonly property bool joined: !!recognition.st.passiveVoice
-                    icon: "mic-20-filled"; title: qsTr("Voice Recognition")
+                    icon: "mic-20"; title: qsTr("Voice recognition")
                     enabled: !recognition.inCall && !!recognition.st.loaded
-                    textWidth: !enrolled && !joined ? 484.3 : enrolled && !joined ? 416.7 : 532.7
+                    // (Teams 26304, testpc1 2026-12-12: the text 333 wide on a
+                    // 594 card beside Enroll voice; TASK-0677.)
+                    textWidth: !enrolled && !joined ? 529 : enrolled && !joined ? 416.7 : 532.7
                     about: enrolled && !joined
                         ? qsTr("Your voice profile is used to suppress background noises in Teams meetings through voice isolation and to identify you in meeting rooms, transcripts, and notes.")
+                        : !enrolled && !joined ? qsTr("Microsoft Teams, on behalf of your organization, collects and processes your vocal pitch, inflection, and speech patterns from audio during your Teams calls and meetings to build and update your unique voice profile, which may be biometric data. Your voice profile is used to suppress background noises in Teams meetings through voice isolation and to identify you in meeting rooms, transcripts, and notes.")
                         : qsTr("Microsoft Teams, on behalf of your organization, collects and processes your pitch, inflection, and speech patterns to build and update your unique voice profile, which may be considered biometric data. Your voice profile is used to suppress background noises in Teams meetings through voice isolation and to identify you in meeting rooms, transcripts, and notes.")
                     consent: enrolled && !joined ? ""
                         : joined ? qsTr("Your voice profile will be retained as described in the data retention section of this <a>Learn More</a>.")
-                        : qsTr("When you click \u201cStart voice capture\u201d you are consenting to the collection and use of your data. Your voice profile will be retained as described in the data retention section of this <a>Learn More</a>.")
+                        : qsTr("When you click \"Enroll voice\", you are consenting to the collection and use of your data by Microsoft and your organization as described here. Your voice profile will be retained as described in the retention section of this <a>Learn more</a>.")
                     privacyName: qsTr("Privacy policy - Voice recognition")
                     badge: enrolled ? qsTr("Voice profile complete") : joined ? qsTr("Generating voice profile") : ""
                     badgeWave: !enrolled
-                    topButtons: !enrolled && !joined ? [{ label: qsTr("Start voice capture"), x: 591, act: "optin" }]
+                    topButtons: !enrolled && !joined ? [{ label: qsTr("Enroll voice"), x: 636, act: "optin" }]
                         : enrolled && !joined ? [{ label: qsTr("Export"), x: 523.3, act: "export" }, { label: qsTr("Opt out"), x: 634.3, act: "optout" }]
                         : [{ label: qsTr("Opt out"), x: 639.3, act: "optout" }]
                     infoTip: enrolled ? qsTr("Opting out will remove your voice profile, disabling all features that use it.") : ""
@@ -5544,12 +5554,12 @@ Rectangle {
                 }
                 RecognitionCard {
                     readonly property bool enrolled: !!recognition.st.face
-                    icon: "video-person-20-filled"; title: qsTr("Face Recognition")
+                    icon: "video-person-20"; title: qsTr("Face recognition")
                     enabled: !recognition.inCall && !!recognition.st.loaded
                     textWidth: enrolled ? 527.7 : 572.7
                     about: qsTr("Microsoft Teams, on behalf of your organization, collects and processes facial data to build and update your unique face profile, which may be considered biometric data. Your face profile is used to automatically recognize you during meetings, display your name, and add your name to the participant list as you walk into a Microsoft Teams Rooms with supported equipment.")
                     consent: enrolled ? qsTr("Your face profile will be retained as described in the data retention section of this <a>Learn More</a>.")
-                                      : qsTr("When you click \u201cStart face capture\u201d, you are consenting to the collection and use of your data. Your face profile will be retained as described in the data retention section of this <a>Learn More</a>.")
+                                      : qsTr("When you click \"Start face capture\", you are consenting to the collection and use of your data by Microsoft and your organization as described here. Your face profile will be retained as described in the data retention section of this <a>Learn more</a>.")
                     privacyName: qsTr("Privacy policy - Face recognition")
                     badge: enrolled ? qsTr("Face profile complete") : ""
                     topButtons: enrolled ? [{ label: qsTr("Opt out"), x: 634.3, act: "optout" }] : []

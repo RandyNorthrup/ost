@@ -3,9 +3,11 @@ id: TASK-0677
 title: >-
   Settings > Recognition as Teams 26304: sentence-case titles, Enroll voice and
   Start face capture, text inside the cards
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-11T23:56:00Z'
+updated_date: '2026-12-12T03:21:00Z'
 labels:
   - parity
   - desktop
@@ -29,3 +31,11 @@ OST: 'Voice Recognition' / 'Face Recognition', the older 'Start voice capture' t
 - [ ] #2 The text wraps inside the cards at every window width
 - [ ] #3 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams 26304 (testpc1 capture and settings-app): titles in sentence case, the not-enrolled texts ("vocal pitch ... from audio during your Teams calls and meetings", consent naming Enroll voice / Start face capture "by Microsoft and your organization as described here"), Learn more. Privacy policy; Enroll voice (the passive voice opt-in button, Teams' recognition_passive_voice_enrollment_opt_in_button) beside the text; regular icons.
+2. Update the RecognitionCard instances; text widths for 26304 (333 on a 594 card).
+3. qmllint; live check in Light, Dark and High contrast.
+<!-- SECTION:PLAN:END -->
