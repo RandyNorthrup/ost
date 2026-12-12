@@ -3,11 +3,11 @@ id: TASK-0716
 title: >-
   Pre-join layout as Teams: header sizes and offsets, bordered cards, card
   heights, text colours
-status: In Progress
+status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T01:06:00Z'
-updated_date: '2026-12-12T07:08:00Z'
+updated_date: '2026-12-12T08:19:00Z'
 labels:
   - calls
   - pre-join
@@ -48,3 +48,18 @@ The scheduled-meeting header (no field) wasn't re-read: its cards stay 15.76 hig
 - Scheduled meeting (re-read 07:04 UTC on 26334: "OST prejoin header check", which OST Test 3 scheduled; OST Test 2 opened it through msteams:/l/meetup-join, at 1184x712 and 1008x712). Glyph rows: the heading at 225 and the date line at 259 (+34; compact 223 to 253, +30); the preview at 291 (heading glyphs +66; compact +62). OST before: date line +31 (+28), cards +64 (+60). So the date line now has 3 px more above it (compact 2), and the cards sit 14 above Meet now's place, not 26304's 15.76. The other-device banner was up on both sides.
 - Teams also shows its account card above the logo for an invitee. OST shows it only for meetings opened from a link. That is filed as its own task.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST's pre-join now lays out as Teams 26334's, measured live at widths 1008 to 1184 and heights 650 to 800.
+
+Changes:
+- Two wide layouts split at 1024 px. Large: a 20/28 heading and 509 | 16 | 449 columns, centred. Compact: a 16/22 heading and the columns sharing min(974, W - 40), 8 apart. Below 720 beside any side pane, the narrow layout stacks.
+- The block (logo to buttons) is centred under the title row and banner: 564 tall (compact 542), at least 31 (25) under them. The heading, Meet now's 302 x 34 field, the cards and the buttons sit at Teams' offsets. A scheduled meeting's date line and cards follow Teams' too.
+- Cards: the preview is 16:9 over its 44 px bar, and the audio column ends level with it. Every card has a 1 px NeutralStroke2 edge and shadow 2. Computer audio has per-layout header and device-row heights, and the options are 41 (43) tall.
+- Text: the camera-off line is 14/700 NeutralForeground3; labels and device names are NeutralForeground2.
+- Review: the wide layout scrolls when it overflows; the compact card keeps room for its rows; the device and room pickers stay inside their cards; the panels follow the header under the account card.
+
+Tests: live in testpc2 WSL against Teams 26334 (within 1 px at 1184x712 and 1008x712); qmllint_pr_check.
+<!-- SECTION:FINAL_SUMMARY:END -->
