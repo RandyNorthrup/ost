@@ -10572,3 +10572,7 @@ mod more_text_tests;
 #[cfg(test)]
 #[path = "messages_compose_media_tests.rs"]
 mod compose_media_kinds_tests;
+
+#[cfg(test)]
+#[path = "messages_edit_form_tests.rs"]
+mod edit_form_tests;
