@@ -2813,14 +2813,16 @@ Rectangle {
             color: theme.onFill(hcFill2, theme.textSecondary)
         }
         // Unread: bold name plus a brand dot; muted chats keep the bold
-        // name but not the dot (they don't count toward badges).
+        // name but not the dot (they don't count toward badges). Teams
+        // 26334: BrandBackground (#5B5FC7, Dark #4F52B2, High contrast
+        // white), its right edge 15 from the row's.
         Rectangle {
             id: unreadDot
             visible: row.unread && !row.chat.muted && !row.showMore && !row.reorderingThis
             width: 8; height: 8; radius: 4
-            x: parent.width - 16 - 8 - 12
+            x: parent.width - 16 - 8 - 15
             y: row.twoLine ? 30 : (parent.height - height) / 2
-            color: theme.brand
+            color: theme.brandFill
         }
         readonly property bool showMore: (hover.hovered || row.menuOpen || root.kbOn(row.chat.id)) && !row.reorderingThis
         readonly property Item moreForTest: moreButton
