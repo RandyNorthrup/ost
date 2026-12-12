@@ -5522,10 +5522,14 @@ Rectangle {
                             readonly property bool expanded: perms.open === modelData.id
                             width: permList.width
                             height: expanded ? 94.6 + modelData.permissions.length * 48 + 2.5 + 20 + 13 : 65.33
+                            // (One device pixel at least: a 0.67 line at 1x falls
+                            // between pixel centres and most rows lost theirs;
+                            // Teams at 100 % draws 1 px #F0F0F0, live
+                            // 2026-12-12, TASK-0678.)
                             Rectangle {
                                 visible: permAppRow.index > 0
-                                x: 18.6; y: -5.3; width: parent.width - 37.2; height: 0.67
-                                color: theme.pick("#EBEBEB", "#3D3D3D", "#000000")
+                                x: 18.6; y: -5.3; width: parent.width - 37.2; height: Math.max(0.67, 1 / Screen.devicePixelRatio)
+                                color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
                             }
                             Item {
                                 id: permHead
