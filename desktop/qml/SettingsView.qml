@@ -191,6 +191,9 @@ Rectangle {
     function openAppPermForTest(name) { const a = (appPerms.data_.apps || []).find(x => x.name === name); appPerms.open = a ? a.id : "" }
     onPageChanged: {
         subPage = ""
+        // (Teams opens a page at its top, whichever page you came from:
+        // live 2026-12-12, TASK-0681.)
+        content.contentY = 0
         if (page === "accounts") otherAccounts = JSON.parse(backend.otherAccountsJson())
         if (page === "apppermissions") appHostBackend.loadPermissionApps(JSON.stringify((chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
     }
