@@ -3252,7 +3252,10 @@ Rectangle {
         // preview ends over its Block / Accept bar.
         anchors { top: externalBanner.visible ? externalBanner.bottom : header.bottom; bottom: root.readOnly ? undefined : root.chatRequest ? requestView.top : root.selecting ? selectBar.top : root.peerNoteShown ? peerNoteBar.top : compose.top; left: parent.left; right: parent.right }
         height: Math.min(contentHeight + 12, root.height - header.height - 12)
-        anchors.bottomMargin: 12
+        // Over the compose box, Teams 26334 keeps its 25.8 px gutter (where
+        // "… is typing" shows) and 6 more, its newest message's bottom 34
+        // over the box (TASK-0701).
+        anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
@@ -4046,7 +4049,10 @@ Rectangle {
                 readonly property bool botCard: !msg.mine && !root.postsLayout && cards.length > 0 && !showBody
                     && (msg.modelData.files || []).length === 0 && (msg.modelData.images || []).length === 0 && String(msg.modelData.sender_mri || "").startsWith("28:")
                 readonly property bool bare: (imageOnly || bigEmoticons || botCard) && !root.postsLayout
-                readonly property real pad: bare || root.compact ? 0 : 15.7
+                // Teams 26334 (TASK-0701): the text 16 in from each side, 7
+                // under the top and 9 over the bottom (a one-line bubble is
+                // 36 tall, 38 apart in a run).
+                readonly property real pad: bare || root.compact ? 0 : 16
                 readonly property var files: msg.modelData.files || []
                 // The sender's link preview (Teams' url-preview, measured on
                 // winpc 2026-11-15): 6 under the text, the bubble ending
@@ -4162,10 +4168,10 @@ Rectangle {
                     : cards.length > 0 ? cardsTop + cardCol.height + (linkCardFirst ? 8.67 : 10.7) + actionsH + odslH
                     : bare && files.length === 0 ? (bigEmoticons ? bodyH : picsH)
                     : files.length > 0 ? filesTop + (fileCol.item ? fileCol.item.implicitHeight : 0) + 8 + actionsH + odslH
-                    : hasPics ? textEnd + (endsInText || (showBody && !inFlow) ? 8.6 : 8) + actionsH + odslH
+                    : hasPics ? textEnd + (endsInText || (showBody && !inFlow) ? 9 : 8) + actionsH + odslH
                     : urlPreview ? textEnd + 6 + 96 + (root.compact ? 2 : 14.6) + actionsH + odslH
                     : root.compact ? textEnd + 2 + actionsH + odslH
-                    : textEnd + 8.6 + actionsH + odslH
+                    : textEnd + 9 + actionsH + odslH
                 // Teams: 6 px corners, squared on the inner side where a
                 // group's bubbles meet (bottom of the first, top of the rest).
                 readonly property real r: root.postsLayout ? theme.radius : 6
@@ -4703,7 +4709,7 @@ Rectangle {
                 TextEdit {
                     id: body
                     visible: bubble.showBody
-                    x: bubble.pad; y: bubble.bare ? 0 : root.compact ? bubble.quoteShift : 6.7 + bubble.quoteShift
+                    x: bubble.pad; y: bubble.bare ? 0 : root.compact ? bubble.quoteShift : 7 + bubble.quoteShift
                     width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
                     readOnly: true
                     selectByMouse: true
