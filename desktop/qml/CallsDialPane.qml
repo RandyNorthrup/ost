@@ -111,8 +111,10 @@ Flickable {
     function openCallAsForTest() { callAsMenu.open() }
     function closeCallAsForTest() { callAsMenu.close() }
 
-    function startCall() {
-        if (!canCall) return
+    /// Call (Enter in the box too): from your own number only, unless
+    /// `asSelf` (Call as myself picked from the menu).
+    function startCall(asSelf) {
+        if (!canCall || (!callFromSelf && asSelf !== true)) return
         if (chosen.length > 1) callBackend.callPeople(JSON.stringify(chosen.map(p => p.id)), chosen.map(p => p.name).join(", "))
         else if (chosen.length === 1) root.callPerson(chosen[0].id, chosen[0].name)
         else callBackend.callPhoneNumber(nameField.text)
@@ -313,12 +315,12 @@ Flickable {
         x: 16; y: (root.pstn ? 351.3 : 82) + root.grow; width: 347.3; height: 32; radius: 4
         // (Split, each part hovers on its own.)
         readonly property bool usable: root.canCall && root.callFromSelf
-        color: root.callAsShown ? "transparent" : callButton.usable ? (cbh.hovered ? root.skin.brandHover : root.skin.brandFill) : (root.skin.dark ? root.skin.hc("#2E2E2E", "#000000") : root.skin.hc("#F0F0F0", "#000000"))
+        color: "transparent"
         Rectangle {
             id: callMain
             width: root.callAsShown ? parent.width - 33 : parent.width; height: parent.height
             radius: 4; topRightRadius: root.callAsShown ? 0 : 4; bottomRightRadius: root.callAsShown ? 0 : 4
-            color: !root.callAsShown ? "transparent" : callButton.usable ? (cbh.hovered ? root.skin.brandHover : root.skin.brandFill) : (root.skin.dark ? root.skin.hc("#2E2E2E", "#000000") : root.skin.hc("#F0F0F0", "#000000"))
+            color: callButton.usable ? (cbh.hovered ? root.skin.brandHover : root.skin.brandFill) : (root.skin.dark ? root.skin.hc("#2E2E2E", "#000000") : root.skin.hc("#F0F0F0", "#000000"))
             Row {
                 anchors.centerIn: parent
                 spacing: 6
@@ -348,7 +350,9 @@ Flickable {
                 y: parent.height + 4
                 x: parent.width - width
                 items: root.callAsItems
-                onPicked: i => { if (root.callAsItems[i] && root.callAsItems[i].self) root.startCall() }
+                // (The avatars in the icons' column.)
+                labelInset: 30
+                onPicked: i => { if (root.callAsItems[i] && root.callAsItems[i].self) root.startCall(true) }
             }
         }
     }

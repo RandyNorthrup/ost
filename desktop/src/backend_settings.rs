@@ -510,6 +510,12 @@ impl qobject::SettingsBackend {
                 {
                     use teams_cli::calling::phone_lines;
                     let numbers = api::preferences::user_phone_numbers(&client).await.unwrap_or_default();
+                    // (ECS loads beside this at sign-in: without its cache
+                    // it can come later; wait for it a little rather than
+                    // take its flags as off.)
+                    if !api::ecs::loaded() {
+                        api::ecs::wait_loaded(std::time::Duration::from_secs(20)).await;
+                    }
                     let flag = |k: &str, d: bool| api::ecs::setting("calling", k).and_then(|v| v.as_bool()).unwrap_or(d);
                     let (multiline, boss) = (flag("enableMultilineCalling", false), flag("enableBossLineTabs", true));
                     let tabs: Vec<_> = phone_lines::tabs(&numbers, &mt["delegation"])
