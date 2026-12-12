@@ -323,9 +323,18 @@ impl ThreadFacts {
     }
 }
 
-/// A thread's facts, asked once per thread and session.
+/// A thread that didn't answer (throttled, the network) isn't asked again
+/// before this (TASK-0728: each refresh asked every one again).
+const THREAD_RETRY: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// A thread's facts, asked once per thread and session; one that didn't
+/// answer, again after [`THREAD_RETRY`] at the soonest.
 pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts> {
     static KNOWN: std::sync::Mutex<Option<std::collections::HashMap<String, Option<ThreadFacts>>>> =
+        std::sync::Mutex::new(None);
+    // (What a thread that didn't answer gave meanwhile, and until when.)
+    type Retry = (std::time::Instant, Option<ThreadFacts>);
+    static RETRY_AT: std::sync::Mutex<Option<std::collections::HashMap<String, Retry>>> =
         std::sync::Mutex::new(None);
     if let Some(k) = KNOWN
         .lock()
@@ -334,6 +343,15 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
         .and_then(|m| m.get(id).cloned())
     {
         return k;
+    }
+    if let Some((_, meanwhile)) = RETRY_AT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(id))
+        .filter(|(at, _)| std::time::Instant::now() < *at)
+    {
+        return meanwhile.clone();
     }
     let base = client.chat_service_url();
     // The thread itself has a meeting chat's backroom facts; your
@@ -352,6 +370,18 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
     .await;
     let thread = get(format!("{base}/v1/threads/{seg}?view=msnp24Equivalent")).await;
     let gone = |r: &Result<Option<serde_json::Value>, String>| matches!(r, Err(e) if e.contains("HTTP 404") || e.contains("HTTP 403"));
+    let failed_at = |meanwhile: Option<ThreadFacts>| {
+        // (Not before the service's own wait, when it throttled.)
+        let wait = THREAD_RETRY.max(super::client::chat_gate::remaining(&base));
+        RETRY_AT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .insert(
+                id.to_string(),
+                (std::time::Instant::now() + wait, meanwhile),
+            );
+    };
     let facts = match (&conv, &thread) {
         (Ok(Some(c)), t) => {
             let mut f = ThreadFacts::from_props(&c["threadProperties"]);
@@ -366,8 +396,11 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
         }
         (_, Ok(Some(t))) => Some(ThreadFacts::from_props(&t["properties"])),
         _ if gone(&conv) && gone(&thread) => None,
-        // (a network failure: nothing known, and asked again next time)
-        _ => return Some(ThreadFacts::default()),
+        // (a network failure: nothing known, asked again later)
+        _ => {
+            failed_at(Some(ThreadFacts::default()));
+            return Some(ThreadFacts::default());
+        }
     };
     // A meeting chat's backroom kind as the chat list worked it out, when
     // the thread itself didn't say.
@@ -380,10 +413,11 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
         f
     });
     // A thread that didn't answer for another reason (throttled) is asked
-    // again next time.
+    // again later.
     if let Err(e) = &thread
         && !gone(&thread)
     {
+        failed_at(facts.clone());
         tracing::info!(
             "activity: thread {} not read: {}",
             crate::text::truncate_utf8(id, 24),
@@ -480,10 +514,11 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
         return;
     }
     let defs = app_definitions(client, &app_ids).await;
-    // (four at a time: the chat service throttles a burst)
+    // (two at a time: the chat service throttles a burst, and once it has,
+    // the rest wait behind its shared gate rather than ask; TASK-0728)
     let mut facts: std::collections::HashMap<String, Option<ThreadFacts>> =
         std::collections::HashMap::new();
-    for chunk in threads.chunks(4) {
+    for chunk in threads.chunks(2) {
         let got = futures::future::join_all(chunk.iter().map(|t| thread_facts(client, t))).await;
         facts.extend(chunk.iter().cloned().zip(got));
     }

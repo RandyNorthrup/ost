@@ -616,8 +616,7 @@ impl TeamsClient {
             .get(url)
             .header("Authentication", format!("skypetoken={}", token));
         let resp = self
-            .chat_product(resp)
-            .send_timed()
+            .chat_send(url, self.chat_product(resp))
             .await
             .with_context(|| format!("Chat GET {} failed", url))?;
 
@@ -637,10 +636,11 @@ impl TeamsClient {
             .http
             .get(url)
             .header("Authentication", format!("skypetoken={}", token));
-        let resp = headers
+        let req = headers
             .iter()
-            .fold(self.chat_product(req), |r, (k, v)| r.header(*k, *v))
-            .send_timed()
+            .fold(self.chat_product(req), |r, (k, v)| r.header(*k, *v));
+        let resp = self
+            .chat_send(url, req)
             .await
             .with_context(|| format!("Chat GET {} failed", url))?;
         check_response(resp, url).await
@@ -662,8 +662,7 @@ impl TeamsClient {
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
         let resp = self
-            .chat_product(resp)
-            .send_timed()
+            .chat_send(url, self.chat_product(resp))
             .await
             .with_context(|| format!("Chat POST {} failed", url))?;
 
@@ -683,8 +682,7 @@ impl TeamsClient {
             .header("Content-Type", "application/json")
             .body(body.to_string());
         let resp = self
-            .chat_product(resp)
-            .send_timed()
+            .chat_send(url, self.chat_product(resp))
             .await
             .with_context(|| format!("Chat POST {} failed", url))?;
         check_response(resp, url).await
@@ -711,6 +709,8 @@ impl TeamsClient {
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
+        // (Not through the shared throttle: the send pipeline keeps Teams'
+        // own per-message retry, Retry-After included.)
         req.send_timed()
             .await
             .with_context(|| format!("Chat POST {} failed", url))
@@ -925,11 +925,12 @@ impl TeamsClient {
             .request(method.clone(), url)
             .header("Authentication", format!("skypetoken={}", token));
         let req = self.chat_product(req);
-        let resp = headers
+        let req = headers
             .iter()
             .fold(req, |r, (k, v)| r.header(*k, *v))
-            .json(body)
-            .send_timed()
+            .json(body);
+        let resp = self
+            .chat_send(url, req)
             .await
             .with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
@@ -951,11 +952,139 @@ impl TeamsClient {
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
         let resp = self
-            .chat_product(resp)
-            .send_timed()
+            .chat_send(url, self.chat_product(resp))
             .await
             .with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
+    }
+
+    /// Send a chat-service request through the service's shared throttle
+    /// ([`chat_gate`]): while the service has asked for a wait (a 429), a
+    /// call waits out the last two seconds of it or is refused at once as
+    /// throttled (an [`HttpError`] 429 with the time left), without
+    /// reaching the service; a reply's status opens or closes it again.
+    async fn chat_send(
+        &self,
+        url: &str,
+        req: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response> {
+        chat_gate::admit(url).await?;
+        let resp = req.send_timed().await?;
+        chat_gate::note(url, resp.status().as_u16(), retry_after(resp.headers()));
+        Ok(resp)
+    }
+}
+
+/// The chat service's throttle as Teams honours it (TASK-0728): its
+/// retry policy waits after a 429 for the reply's `Retry-After`, or for
+/// its own backoff when there is none (`0.5 × 4^n` s plus up to `2^n`
+/// s, at most 144 s; 26304's `nextDelay`), before the next call. Teams'
+/// calls share one service, so one 429 holds back every caller here:
+/// a host's gate stays closed until then, and each further 429 in a row
+/// lengthens it. Any other reply opens it.
+pub mod chat_gate {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    struct Gate {
+        until: Instant,
+        refusals: u32,
+    }
+
+    static GATES: Mutex<Option<HashMap<String, Gate>>> = Mutex::new(None);
+
+    /// A wait this short is waited out rather than refused.
+    const WAIT_OUT: Duration = Duration::from_secs(2);
+    const MAX_BACKOFF: Duration = Duration::from_secs(144);
+
+    /// The gate a URL goes through: its scheme, host and port (in a test,
+    /// with the test's own server, so tests running side by side don't
+    /// share one).
+    fn key(url: &str) -> String {
+        let k = url::Url::parse(url)
+            .map(|u| {
+                format!(
+                    "{}://{}:{}",
+                    u.scheme(),
+                    u.host_str().unwrap_or_default(),
+                    u.port_or_known_default().unwrap_or(0)
+                )
+            })
+            .unwrap_or_default();
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(addr) = crate::auth::token_hosts::test_route::addr() {
+            return format!("{k}@{addr}");
+        }
+        k
+    }
+
+    /// Teams' backoff after the `n`th 429 in a row that named no wait
+    /// (without its random part: the low end of each step).
+    pub fn backoff(n: u32) -> Duration {
+        let e = n.saturating_sub(1).min(8) as i32;
+        let secs = 0.5 * 4f64.powi(e) + 0.5 * 2f64.powi(e);
+        Duration::from_secs_f64(secs).min(MAX_BACKOFF)
+    }
+
+    /// How long the gate for `url` stays closed from now (zero: open).
+    pub fn remaining(url: &str) -> Duration {
+        let now = Instant::now();
+        GATES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|m| m.get(&key(url)))
+            .map_or(Duration::ZERO, |g| g.until.saturating_duration_since(now))
+    }
+
+    /// Before a call: wait out a short rest, or refuse it as throttled.
+    pub async fn admit(url: &str) -> anyhow::Result<()> {
+        let left = remaining(url);
+        if left.is_zero() {
+            return Ok(());
+        }
+        if left <= WAIT_OUT {
+            tokio::time::sleep(left).await;
+            return Ok(());
+        }
+        Err(super::HttpError {
+            status: 429,
+            url: url.to_string(),
+            body: format!(
+                "throttled: the chat service asked to wait {} s more",
+                left.as_secs()
+            ),
+            retry_after: Some(left),
+        }
+        .into())
+    }
+
+    /// After a reply: a 429 closes the gate (for its Retry-After, else the
+    /// backoff); anything else opens it.
+    pub fn note(url: &str, status: u16, retry_after: Option<Duration>) {
+        let mut gates = GATES.lock().unwrap_or_else(|e| e.into_inner());
+        let gates = gates.get_or_insert_with(HashMap::new);
+        let k = key(url);
+        if status != 429 {
+            gates.remove(&k);
+            return;
+        }
+        let refusals = gates.get(&k).map_or(0, |g| g.refusals) + 1;
+        let wait = retry_after
+            .unwrap_or_else(|| backoff(refusals))
+            .min(super::RETRY_AFTER_CAP);
+        tracing::warn!(
+            "chat service throttled ({k}): holding calls for {} ms",
+            wait.as_millis()
+        );
+        gates.insert(
+            k,
+            Gate {
+                until: Instant::now() + wait,
+                refusals,
+            },
+        );
     }
 }
 
