@@ -9654,17 +9654,17 @@ QtObject {
             else if (!connectedAt && callBackend.callState === "connected") { connectedAt = step; cw().newControls = true; log("connected") }
             // (The invite dialog closed first, as was done in Teams.)
             else if (connectedAt && step === connectedAt + 1) { cw().closeInviteForTest(); log("bar"); shot("bar") }
-            // More stays open two steps (8 s) for a screen capture (its
+            // More stays open five steps (20 s) for a screen capture (its
             // popup isn't in the window's own picture).
             else if (connectedAt && step === connectedAt + 2) { cw().runControl("MoreButton"); log("more open") }
-            else if (connectedAt && step === connectedAt + 4) { shot("more"); cw().runControl("MoreButton") }
-            else if (connectedAt && step === connectedAt + 5) cw().setCaptions(true)
-            else if (connectedAt && step === connectedAt + 6) { log("captions on"); shot("captions-on") }
-            else if (connectedAt && step === connectedAt + 7) cw().setCaptions(false)
-            else if (connectedAt && step === connectedAt + 8) { log("captions off"); shot("captions-off"); cw().runControl("MeetingDetailsButton") }
-            else if (connectedAt && step === connectedAt + 10) { log("notes clicked"); shot("notes"); cw().runControl("MoreButton"); log("more open hoisted") }
-            else if (connectedAt && step === connectedAt + 12) cw().runControl("MoreButton")
-            else if ((connectedAt && step === connectedAt + 13) || step > 50) {
+            else if (connectedAt && step === connectedAt + 7) { shot("more"); cw().runControl("MoreButton") }
+            else if (connectedAt && step === connectedAt + 8) cw().setCaptions(true)
+            else if (connectedAt && step === connectedAt + 9) { log("captions on"); shot("captions-on") }
+            else if (connectedAt && step === connectedAt + 10) cw().setCaptions(false)
+            else if (connectedAt && step === connectedAt + 11) { log("captions off"); shot("captions-off"); cw().runControl("MeetingDetailsButton") }
+            else if (connectedAt && step === connectedAt + 13) { log("notes clicked"); shot("notes"); cw().runControl("MoreButton"); log("more open hoisted") }
+            else if (connectedAt && step === connectedAt + 18) cw().runControl("MoreButton")
+            else if ((connectedAt && step === connectedAt + 19) || step > 60) {
                 if (callBackend.callState !== "") callBackend.hangUp()
                 settingsBackend.setSetting("newMeetingControls", was === "" ? "false" : was)
                 Qt.quit(); return

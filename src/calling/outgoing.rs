@@ -5304,6 +5304,25 @@ impl MeetingLink {
         })
     }
 
+    /// A meeting chat's link with its organizer, from what the chat's
+    /// `meeting` property (or the join answer's meetingChatProperties)
+    /// names: its full join link, else one made from the organizer and
+    /// tenant (GUIDs, as in a link's context).
+    pub fn for_chat(thread: &str, join_url: &str, organizer: &str, tenant: &str) -> Option<Self> {
+        let guid = |g: &str| uuid::Uuid::parse_str(g).is_ok();
+        Self::parse(join_url)
+            .filter(|l| l.thread_id == thread && l.organizer_id.is_some() && l.tenant_id.is_some())
+            .or_else(|| {
+                (thread.starts_with("19:") && guid(organizer) && guid(tenant)).then(|| Self {
+                    thread_id: thread.to_string(),
+                    message_id: "0".into(),
+                    organizer_id: Some(organizer.to_string()),
+                    tenant_id: Some(tenant.to_string()),
+                    meeting_data: None,
+                })
+            })
+    }
+
     /// Teams' meeting options page (Controls), when the link names the
     /// organizer and tenant.
     pub fn options_url(&self) -> Option<String> {
@@ -7235,6 +7254,28 @@ mod tests {
             f.options_url().unwrap(),
             "https://teams.microsoft.com/meetingOptions/?organizerId=4287e791-1b98-4963-8b94-281c50472683&tenantId=2716d134-5614-4856-a48d-2002edd9a570&threadId=19%3Ameeting_YTQy%40thread.v2&messageId=0&language=en-US"
         );
+        // A meeting chat's (or the join answer's): the full link when it
+        // is that chat's, else the organizer and tenant it names.
+        let (o, t) = (
+            "4287e791-1b98-4963-8b94-281c50472683",
+            "2716d134-5614-4856-a48d-2002edd9a570",
+        );
+        assert_eq!(
+            MeetingLink::for_chat("19:meeting_YTQy@thread.v2", full, "", ""),
+            Some(f.clone())
+        );
+        let made = MeetingLink::for_chat("19:meeting_b@thread.v2", full, o, t).unwrap();
+        assert_eq!(
+            (
+                made.thread_id.as_str(),
+                made.message_id.as_str(),
+                made.organizer_id.as_deref(),
+                made.tenant_id.as_deref()
+            ),
+            ("19:meeting_b@thread.v2", "0", Some(o), Some(t))
+        );
+        assert!(MeetingLink::for_chat("19:meeting_b@thread.v2", full, "", t).is_none());
+        assert!(MeetingLink::for_chat("19:meeting_b@thread.v2", "", "o&x=1", t).is_none());
         assert!(
             MeetingLink::parse("https://evil.example/l/meetup-join/19%3ameeting_x%40thread.v2/0")
                 .is_none()
