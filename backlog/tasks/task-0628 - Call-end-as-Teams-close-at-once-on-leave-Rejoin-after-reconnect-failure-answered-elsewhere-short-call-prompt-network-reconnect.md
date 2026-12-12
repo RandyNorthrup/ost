@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T01:07:00Z'
+updated_date: '2026-12-12T03:51:00Z'
 labels:
   - parity
   - desktop
@@ -28,7 +28,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Leaving a call or meeting normally closes the call window at once, as Teams desktop does, checked side by side
+- [x] #1 Leaving a call or meeting normally closes the call window at once, as Teams desktop does, checked side by side
 - [x] #2 After a network loss OST tries to reconnect the call as Teams does, and on failure shows the Rejoin / Call back screen
 - [ ] #3 A call answered on another device shows "Call was answered elsewhere"
 - [x] #4 The short-call prompt shows under Teams' rule and routes like the quality survey
@@ -51,4 +51,8 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - The network-drop check (AC5) waits for linuxlt (quiet window until 13:15 UTC).
 
 - AC5 live drop (linuxlt, 2026-12-10 01:00 UTC): OST (ost-test3) in a call with Teams on the web (ost-test2), OST's UDP cut by an iptables OUTPUT rule on its own cgroup: "Hold on" 10 s later, kept through Teams' ICE restarts (its re-offers fail while cut), and at Teams' 90 s limit "gave up; the call dropped" (Call dropped / Call back). Earlier runs on 2026-12-09 found two flaws, now fixed: the peer's own checks and media counted as a working path (now only answers to our consent checks once the peer answers them; RTP/RTCP only for a peer that never does, as the voicemail service), and each ICE restart's new media session started without a stamp (now it continues the call's; a call's end forgets it). A 20 s cut recovered ("media path back") through Teams' ICE restart.
+
+- AC1 live (2026-12-12 03:45 UTC, Teams desktop 26304 on testpc1 as ost-test1, OST ost-test3 on testpc2 WSL; account, Teams and build locks held): Teams desktop called OST, OST answered. OST hung up: within 1 s OST's window was hidden and its call state idle, and Teams desktop's call window had closed too. Teams desktop's Leave (UIA): OST's window closed at once, no retry screen, and Teams' own window was gone within 1.5 s. (OST in WSL and Teams desktop on the same PC get no media through, DTLS 0 datagrams, so the call crosses PCs.)
+- AC3 built: Teams 26304's call end screen for a call taken elsewhere (calling-app CallAcceptedElsewhere end state, components-calling-call-accepted-elsewhere-screen; ECS enableCallAcceptedElsewhereCallEndScreen, on by default; not for meetings): the end names who took it (acceptedElsewhereBy) or is 487 / 10003. OST shows it in the call window: the filled call-missed glyph (24) and 'Call was answered by <name>' (else 'Call was answered elsewhere') as a bold 24/32 heading, then Dismiss. A ringing call that's answered elsewhere only loses its toast, as in Teams desktop, where the 'answered by' toast is for call queues only (ECS enableCQUpdatableToast on desktop, disableCQOnly off; OST's queue toast already says it). call_toast::answered_elsewhere_end is unit tested.
+- AC3 live, not yet: OST as OST Test 2 answered first and the call ran normally. Teams desktop 26334 on testpc2 showed no incoming toast to UIA, so the near-simultaneous accept that ends one side with 487 / 10003 couldn't be timed. Retry with a Teams web endpoint as the second device.
 <!-- SECTION:NOTES:END -->
