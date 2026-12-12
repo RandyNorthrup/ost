@@ -866,14 +866,23 @@ Item {
         readonly property real recapTop: vmCard.visible ? vmCard.y + vmCard.height + 10 : detDivider.y + 23
         // The recap window's address for the call (Conversation.recapRef's,
         // for a call's own recording: no meeting thread on a 1:1 call).
+        // Its organizer (who the call's Copilot is asked about, Teams'
+        // storageId): the meeting's, as its cards name it; else a group
+        // call's, its originator in the call log; a 1:1 call names none
+        // (the backend then asks as you).
         function recapRef() {
             const r = recap || {}
             const rec = (r.recordings || [])[0] || {}
             const thread = c && c.thread_id ? String(c.thread_id) : ""
-            return { thread_id: thread.indexOf("19:meeting_") === 0 ? thread : "", ical_uid: r.ical_uid || "", organizer_id: "",
+            const organizer = r.organizer_id || (c && c.is_group ? String(c.originator_mri || "").split(":").pop() : "")
+            const ref = { thread_id: thread.indexOf("19:meeting_") === 0 ? thread : "", ical_uid: r.ical_uid || "", organizer_id: organizer,
                      call_id: recapFor, drive_id: rec.drive_id || "", item_id: rec.item_id || "", file_url: rec.odb_url || "",
                      subject: r.subject || label.display, start_ms: new Date(r.start || 0).getTime(), end_ms: new Date(r.end || r.start || 0).getTime(),
                      recap_type: r.transcript && (r.recordings || []).length ? "RecordingAndTranscript" : r.transcript ? "Transcript" : "Recording" }
+            // (the organizer's tenant only when named: the recap window and
+            // Copilot default to yours)
+            if (r.organizer_tenant_id) ref.tenant_id = r.organizer_tenant_id
+            return ref
         }
         // Teams' call Copilot data (328833 `_K`): its call, organizer,
         // thread (the transcript's chat) and vroom (the recording's file).

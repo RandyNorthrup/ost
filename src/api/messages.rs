@@ -1051,6 +1051,13 @@ pub struct Recap {
     pub transcript: bool,
     /// A recording still being saved ("Saving...").
     pub saving: bool,
+    /// The meeting's organizer (object id) and tenant, as its cards name
+    /// them (`MeetingOrganizerId`, `MeetingOrganizerTenantId`): who the
+    /// call's Copilot is asked about. Empty on a 1:1 call's cards.
+    #[serde(default)]
+    pub organizer_id: String,
+    #[serde(default)]
+    pub organizer_tenant_id: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1278,6 +1285,16 @@ fn chat_recaps(raw: &[serde_json::Value], now: jiff::Timestamp) -> ChatRecaps {
             continue;
         }
         let r = recaps.entry(id).or_default();
+        if r.organizer_id.is_empty() {
+            // ("8:orgid:{oid}" or the bare id; Teams keeps the last part)
+            let organizer = xml_attr(content, "MeetingOrganizerId", "value").unwrap_or_default();
+            let organizer = organizer.rsplit(':').next().unwrap_or_default().to_string();
+            if !organizer.is_empty() {
+                r.organizer_tenant_id =
+                    xml_attr(content, "MeetingOrganizerTenantId", "value").unwrap_or_default();
+            }
+            r.organizer_id = organizer;
+        }
         let status = xml_attr(content, "RecordingStatus", "status").unwrap_or_default();
         let types = xml_attr(content, "RecordingContent", "contentTypes").unwrap_or_default();
         if status != "Success" {
@@ -9269,6 +9286,11 @@ mod tests {
         let now = crate::clock::parse_instant("2026-12-12T09:30:00Z").unwrap();
         let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000001", now).unwrap();
         assert_eq!(r.subject, "Call with OST Test 3");
+        // (a 1:1 call's cards name no organizer: Copilot asks as you)
+        assert_eq!(
+            (r.organizer_id.as_str(), r.organizer_tenant_id.as_str()),
+            ("", "")
+        );
         assert_eq!(r.start, "2026-12-12T09:22:20Z");
         assert_eq!(r.end, "2026-12-12T09:23:17Z");
         assert!(r.transcript);
@@ -9296,8 +9318,18 @@ mod tests {
     #[test]
     fn a_meetings_recap_takes_its_end() {
         let end = "<ended/><callId>cccccccc-0000-0000-0000-000000000001</callId><meetingDetails><subject>OST TEST</subject><startTime>12/12/2026 09:00:00</startTime><endTime>12/12/2026 10:00:00</endTime></meetingDetails>";
+        // (a meeting's cards name its organizer)
+        let rec = ONE_TO_ONE_RECORDING
+            .replace(
+                r#"<MeetingOrganizerId value="" />"#,
+                r#"<MeetingOrganizerId value="8:orgid:bbbbbbbb-0000-0000-0000-000000000002" />"#,
+            )
+            .replace(
+                r#"<MeetingOrganizerTenantId value="" />"#,
+                r#"<MeetingOrganizerTenantId value="tttttttt-0000-0000-0000-000000000001" />"#,
+            );
         let raw = vec![
-            serde_json::json!({"messagetype": "RichText/Media_CallRecording", "content": ONE_TO_ONE_RECORDING}),
+            serde_json::json!({"messagetype": "RichText/Media_CallRecording", "content": rec}),
             serde_json::json!({"messagetype": "Event/Call", "content": end}),
         ];
         let now = crate::clock::parse_instant("2026-12-12T09:30:00Z").unwrap();
@@ -9305,6 +9337,11 @@ mod tests {
         assert_eq!(r.subject, "OST TEST");
         assert_eq!(r.start, "2026-12-12T09:00:00Z");
         assert_eq!(r.end, "2026-12-12T10:00:00Z");
+        assert_eq!(r.organizer_id, "bbbbbbbb-0000-0000-0000-000000000002");
+        assert_eq!(
+            r.organizer_tenant_id,
+            "tttttttt-0000-0000-0000-000000000001"
+        );
     }
 
     #[test]
