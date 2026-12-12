@@ -1733,8 +1733,13 @@ Item {
         height: 202.33; radius: 4
         color: theme.surface
         border.width: 0.67; border.color: root.hairline
-        // The header: icon, title, the rule under them.
-        FluentIcon { x: 16.67; y: 16.67; size: 20; name: root.fileIcon(fc.modelData.kind).replace("-32", "-20") }
+        // The header: icon, title, the rule under them. (A Loop file's is
+        // Loop's product logo, brand-icons/product/svg/loop_16x1.svg, as
+        // Teams 26304's For you draws it, TASK-0686.)
+        readonly property string fileGlyph: root.fileIcon(fc.modelData.kind)
+        readonly property bool loopFile: fileGlyph.indexOf("ft-loop") === 0
+        FluentIcon { visible: !fc.loopFile; x: 16.67; y: 16.67; size: 20; name: fc.fileGlyph.replace("-32", "-20") }
+        Image { visible: fc.loopFile; x: 16.67; y: 16.67; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: "../assets/icons/loop-product-16.svg" }
         Text {
             x: 46.17; y: 16.67; width: parent.width - 46.17 - 16.67; height: 20; verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight; textFormat: Text.PlainText; text: fc.modelData.title
