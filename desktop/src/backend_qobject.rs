@@ -1026,6 +1026,12 @@ impl qobject::Backend {
                 if ids.is_empty() {
                     continue;
                 }
+                // A group chat made for you holds only its AddMember, which
+                // the chat service's lists leave out: kept, so it still
+                // reads unread after a restart, as in Teams (TASK-0707).
+                for (id, m) in push.quiet_messages() {
+                    api::quiet_chats::note_pushed(&id, &m, &me);
+                }
                 let unread = push.unread_conversation_ids(&me);
                 tracing::info!(chats = ids.len(), new = unread.len(), "chat push");
                 // (The new messages it carries whole: the open chat's are

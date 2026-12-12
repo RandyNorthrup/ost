@@ -8269,10 +8269,54 @@ impl qobject::ChatBackend {
                             this.as_mut().rust_mut().unread.insert(id);
                         }
                         this.as_mut().publish_chats();
+                        this.as_mut().read_quiet_chats();
                     });
                 }
                 Err(e) => tracing::warn!("unread state failed: {}", short_error(&e)),
             }
+        });
+    }
+
+    /// With the list shown, read the newest message of the chats listed
+    /// without one that OST hasn't seen yet (TASK-0707: a group chat made
+    /// for you holds only its AddMember, which Teams shows unread); kept,
+    /// so a warm start reads none. A chat read or marked meanwhile keeps
+    /// that (UnreadChats::apply_read_back).
+    fn read_quiet_chats(self: Pin<&mut Self>) {
+        let ids = api::quiet_chats::missing_ids();
+        if ids.is_empty() {
+            return;
+        }
+        let marks = self.rust().unread.marks(ids);
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let client = match TeamsClient::new().await {
+                Ok(c) => c,
+                Err(e) => {
+                    tracing::warn!("quiet chats not read: {}", short_error(&e));
+                    return;
+                }
+            };
+            let me = client.self_mri().unwrap_or_default();
+            let states: HashMap<String, bool> = api::quiet_chats::read_missing(&client, &me)
+                .await
+                .into_iter()
+                .map(|id| (id, true))
+                .collect();
+            if states.is_empty() {
+                return;
+            }
+            let _ = qt.queue(move |mut this| {
+                let current = this.rust().current_chat_id.to_string();
+                if this
+                    .as_mut()
+                    .rust_mut()
+                    .unread
+                    .apply_read_back(marks, &states, &current)
+                {
+                    this.as_mut().publish_chats();
+                }
+            });
         });
     }
 

@@ -6359,11 +6359,16 @@ async fn latest_message(client: &TeamsClient, chat_id: &str) -> Result<(String, 
         .json()
         .await
         .context("Conversation reply")?;
-    let last = v.get("lastMessage").context("Chat has no messages")?;
-    let id = last
-        .get("id")
-        .and_then(|i| i.as_str())
-        .context("No message id")?;
+    let listed = v
+        .get("lastMessage")
+        .and_then(|l| Some((l, l.get("id")?.as_str().filter(|i| !i.is_empty())?)));
+    let Some((last, id)) = listed else {
+        // A chat listed without its last message (only the AddMember that
+        // made it, TASK-0707): the one its messages list gives.
+        return super::quiet_chats::newest_of(client, chat_id)
+            .await
+            .context("Chat has no messages");
+    };
     let client_id = last
         .get("clientmessageid")
         .and_then(|i| i.as_str())
@@ -7154,7 +7159,7 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
         client.chat_service_url()
     );
     let me = client.self_mri().unwrap_or_default();
-    let mut out = Vec::new();
+    let mut convs: Vec<serde_json::Value> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for page in 0..pages.max(1) {
         let v: serde_json::Value = match async {
@@ -7180,35 +7185,11 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
             .into_iter()
             .flatten()
         {
-            let Some(id) = c.get("id").and_then(|i| i.as_str()) else {
-                continue;
-            };
-            if !seen.insert(id.to_string()) {
-                continue;
+            if let Some(id) = c.get("id").and_then(|i| i.as_str())
+                && seen.insert(id.to_string())
+            {
+                convs.push(c.clone());
             }
-            let unread = is_unread(c, &me);
-            // OST_DEBUG_UNREAD=1: what decided each chat (TASK-0707).
-            if std::env::var_os("OST_DEBUG_UNREAD").is_some() {
-                let s = |p: &str| {
-                    c.pointer(p)
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string()
-                };
-                tracing::info!(
-                    "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
-                    s("/threadProperties/topic"),
-                    s("/lastMessage/id"),
-                    s("/lastMessage/messagetype"),
-                    s("/lastMessage/from")
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or_default(),
-                    s("/properties/consumptionhorizon"),
-                    s("/properties/consumptionHorizonBookmark"),
-                );
-            }
-            out.push((id.to_string(), unread));
         }
         let back = v
             .pointer("/_metadata/backwardLink")
@@ -7222,6 +7203,36 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
         } else {
             format!("{back}&pageSize=100")
         };
+    }
+    // A chat listed without its last message (a group chat made for you
+    // that only holds its AddMember): the one OST knows (TASK-0707).
+    super::quiet_chats::fill(&mut convs, &me);
+    let mut out = Vec::new();
+    for c in &convs {
+        let id = c.get("id").and_then(|i| i.as_str()).unwrap_or_default();
+        let unread = is_unread(c, &me);
+        // OST_DEBUG_UNREAD=1: what decided each chat (TASK-0707).
+        if std::env::var_os("OST_DEBUG_UNREAD").is_some() {
+            let s = |p: &str| {
+                c.pointer(p)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            tracing::info!(
+                "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
+                s("/threadProperties/topic"),
+                s("/lastMessage/id"),
+                s("/lastMessage/messagetype"),
+                s("/lastMessage/from")
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default(),
+                s("/properties/consumptionhorizon"),
+                s("/properties/consumptionHorizonBookmark"),
+            );
+        }
+        out.push((id.to_string(), unread));
     }
     Ok(out)
 }

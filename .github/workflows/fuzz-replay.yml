@@ -73,6 +73,7 @@ on:
       - src/api/presence.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
+      - src/api/quiet_chats.rs
       - src/api/reader_text.rs
       - src/api/recap_executive_summary_prompt.txt
       - src/api/recap_saved_template_prompt.txt
@@ -272,6 +273,7 @@ on:
       - src/api/presence.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
+      - src/api/quiet_chats.rs
       - src/api/reader_text.rs
       - src/api/recap_executive_summary_prompt.txt
       - src/api/recap_saved_template_prompt.txt
