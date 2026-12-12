@@ -24,6 +24,20 @@ fail=0
 # vgt <a> <b>: whether dotted version a is newer than b.
 vgt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
 get() { curl -fsSL --retry 3 "$@"; }
+# listing <what> <url> <sed expression>: the versions a release listing
+# links to, sorted; an unreadable or unparsable listing fails the check
+# (an unavailable security-update check must not look like "up to date").
+listing() {
+  what=$1; url=$2; expr=$3
+  if ! page=$(get "$url"); then
+    echo "::error::couldn't read $what's release listing ($url)" >&2; return 1
+  fi
+  out=$(printf '%s\n' "$page" | sed -n "$expr" | sort -uV)
+  if [ -z "$out" ]; then
+    echo "::error::no versions found in $what's release listing ($url): its format changed?" >&2; return 1
+  fi
+  printf '%s\n' "$out"
+}
 
 # Flathub's QtWebEngine BaseApp.
 base=$(sed -n "s/^base-version: '\(.*\)'/\1/p" "$P/flatpak/io.github.RandyNorthrup.ost.yml")
@@ -44,20 +58,24 @@ fi
 qt=$(sh "$P/fetch-qt.sh" --version)
 we=$(sh "$P/fetch-qt.sh" --webengine-version)
 branch=${qt%.*}
-latest=$(get "https://download.qt.io/official_releases/qt/$branch/" | sed -n 's/.*href="\([0-9][0-9.]*\)\/".*/\1/p' | sort -V | tail -n 1)
-if [ -n "$latest" ] && vgt "$latest" "$qt"; then
+latest=$(listing Qt "https://download.qt.io/official_releases/qt/$branch/" 's/.*href="\([0-9][0-9.]*\)\/".*/\1/p') || exit 1
+latest=$(echo "$latest" | tail -n 1)
+if vgt "$latest" "$qt"; then
   echo "::error::Qt $latest is out; the AppImage bundles $qt (desktop/packaging/fetch-qt.sh)."
   fail=1
 else
   echo "Qt: $qt is the newest $branch release"
 fi
-newer_branch=$(get "https://download.qt.io/official_releases/qt/" | sed -n 's/.*href="\(6\.[0-9]*\)\/".*/\1/p' | sort -V | tail -n 1)
-if [ -n "$newer_branch" ] && vgt "$newer_branch" "$branch"; then
+newer_branch=$(listing "Qt's branches" "https://download.qt.io/official_releases/qt/" 's/.*href="\(6\.[0-9]*\)\/".*/\1/p') || exit 1
+newer_branch=$(echo "$newer_branch" | tail -n 1)
+if vgt "$newer_branch" "$branch"; then
   echo "::warning::Qt $newer_branch is out; the AppImage bundles $qt."
 fi
-we_latest=$(get "https://download.qt.io/official_releases/qtwebengine/" | sed -n 's/.*href="\(6\.[0-9]*\)\/".*/\1/p' | sort -V | tail -n 1)
-we_rel=$(get "https://download.qt.io/official_releases/qtwebengine/$we_latest/" | sed -n 's/.*href="\([0-9][0-9.]*\)\/".*/\1/p' | sort -V | tail -n 1)
-if [ -n "$we_rel" ] && vgt "$we_rel" "$we"; then
+we_latest=$(listing "QtWebEngine's branches" "https://download.qt.io/official_releases/qtwebengine/" 's/.*href="\(6\.[0-9]*\)\/".*/\1/p') || exit 1
+we_latest=$(echo "$we_latest" | tail -n 1)
+we_rel=$(listing QtWebEngine "https://download.qt.io/official_releases/qtwebengine/$we_latest/" 's/.*href="\([0-9][0-9.]*\)\/".*/\1/p') || exit 1
+we_rel=$(echo "$we_rel" | tail -n 1)
+if vgt "$we_rel" "$we"; then
   echo "::error::QtWebEngine $we_rel is out; the AppImage bundles $we (desktop/packaging/fetch-qt.sh). Its Chromium security level: wiki.qt.io/QtWebEngine/ChromiumVersions."
   fail=1
 else
@@ -67,16 +85,17 @@ fi
 # FFmpeg.
 ff=$(sh "$P/build-ffmpeg.sh" --version)
 ffb=$(echo "$ff" | cut -d. -f1-2)
-rels=$(get https://ffmpeg.org/releases/ | sed -n 's/.*href="ffmpeg-\([0-9][0-9.]*\)\.tar\.xz".*/\1/p' | sort -uV)
+rels=$(listing FFmpeg https://ffmpeg.org/releases/ 's/.*href="ffmpeg-\([0-9][0-9.]*\)\.tar\.xz".*/\1/p') || exit 1
 ff_latest=$(echo "$rels" | awk -v b="$ffb" '{ split($0, v, "."); if (v[1] "." v[2] == b) print }' | sort -V | tail -n 1)
-if [ -n "$ff_latest" ] && vgt "$ff_latest" "$ff"; then
+[ -n "$ff_latest" ] || { echo "::error::no FFmpeg $ffb release in FFmpeg's listing" >&2; exit 1; }
+if vgt "$ff_latest" "$ff"; then
   echo "::error::FFmpeg $ff_latest is out; the AppImage bundles $ff (desktop/packaging/build-ffmpeg.sh)."
   fail=1
 else
   echo "FFmpeg: $ff is the newest $ffb release"
 fi
 ff_newest=$(echo "$rels" | tail -n 1)
-if [ -n "$ff_newest" ] && vgt "$ff_newest" "$ff"; then
+if vgt "$ff_newest" "$ff"; then
   echo "::warning::FFmpeg $ff_newest is the newest release (the AppImage keeps the major version Qt Multimedia is built for: $ff)."
 fi
 exit $fail
