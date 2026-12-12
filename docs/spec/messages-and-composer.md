@@ -1134,7 +1134,7 @@ Groups are separated by dividers; empty groups are skipped.
   - Search "Find something fun", label "GIFs powered by GIPHY".
   - GIF categories: Trending, Reactions, Greetings, Perfect, Welcome, Congratulations, Thank you, Excited.
 - **Fun picker, measured live** (winpc, `unified-picker-content`, 2026-11-07; placement and themes from Teams 26304 on testpc2, 2026-12-12, TASK-0700):
-  - **Placement**: the dialog (318 × 487: a 1 px border round the frame) has its right edge on the Emoji, GIFs and Stickers button's right edge and its bottom on the button's top; that button shows its pressed state (the filled glyph in brand: #5B5FC7, Dark #7F85F5; High contrast a #1AEBFF fill) while the picker is open.
+  - **Placement**: the dialog (318 × 487: a 1 px border round the frame) has its right edge on the Emoji, GIFs and Stickers button's right edge and its bottom on the button's top, on whole pixels; that button shows its pressed state (the filled glyph in brand: #5B5FC7, Dark #7F85F5; High contrast a #1AEBFF fill) while the picker is open.
   - **Themes**: Dark: frame #242424, body #292929, search field #1F1F1F, unselected tabs #D6D6D6 and the open one white. High contrast: black throughout, a 1 px white border round the dialog.
   - **Frame**: 316 × 485, background #FAFAFA.
     - Tabs at y 2, 50 tall: All (x 19.1, 40.7 wide), Emoji (78, 59.3), GIFs (155.5, 50.9), Stickers (224.6, 72.4). Labels are 14 px at +10; the open one is 600 #242424, the rest 400 #424242.
