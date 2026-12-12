@@ -471,7 +471,7 @@ only holds what is left (Merge, Park, Lock).
   - More and its submenus have 230 px rows inside 16.67 padding.
   - The shortcut ends 6 px before the 16 px check.
 - **Window.** A strip under the stage (or under the bar, "At top"), 4 px in from the window's sides and bottom, in the background colour.
-  - Height by Panel height: 118 / 132 / 148 px in windows up to 682 px tall, else 22 / 43 / 72.5 % of the area under the bar.
+  - Height by Panel height (Teams 26304's calling app: Small 180, Medium 300 (`M.vp`), Large 420 px, unless an explicit height is set), held between the renderer's min-height 118 px and max-height min(50 %, 450 px) of the area under the bar. Measured on Teams 26334 (testpc2, 2026-12-12, CDP): `closed-caption-renderer-wrapper` 298 px at Medium in a 597 px area (1184x691 window); on 26304 (testpc1, test1) 184 px. (The 2026-11-09 winpc reading, 118 / 132 / 148 px up to 682 px tall else 22 / 43 / 72.5 %, was an older build.)
   - The stage ends 2.67 px from it.
   - The list is centred, 550 / 620 / 870 / 1000 px wide by Font size, at most 75 px narrower than the strip (then flush left). It scrolls, with the newest at the bottom.
 - **Caption.** 2 px above.
