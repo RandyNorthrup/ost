@@ -3,9 +3,10 @@ id: TASK-0728
 title: >-
   Activity feed: no per-thread GET burst; a shared chat-service backoff for 429
   and Retry-After
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T02:33:00Z'
+updated_date: '2026-12-12T03:53:00Z'
 labels:
   - perf
   - desktop
@@ -27,3 +28,17 @@ Seen 2026-12-12 on testpc1 (ost-test1, spatest log of a 02:28:24 UTC run): 22 HT
 - [ ] #3 A shared chat-service backoff honours 429 and Retry-After for every caller, not just chat_sync
 - [ ] #4 A test shows a 429 makes all chat-service callers back off
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- AC #1, Teams desktop 26304 on testpc2 as OST Test 2 (2026-12-12 03:15 and 03:51 UTC):
+  - Warm open of Activity (Chat ▸ Activity, CDP on every page and worker target): Teams sent no per-item thread reads. On the chat service it made one GET threads/{id}/consumptionhorizons and one PUT conversations/48:notifications/properties (its read horizon).
+  - Its worker names an activity's place from its own conversation store (getConversationFromConversationManager by sourceThreadId), not from a read per item. A chat with a topic gives NamedGroupChat (with backroom variants); an unnamed one gives its members' names; a channel gives locationParams {teamName, channelName}, and failing that "Unavailable conversation".
+  - Its retry policies retry a 429 after max(Retry-After, nextDelay), where nextDelay = (0.5·4^n + random·2^n) s, capped at 144 s.
+  - Cold start: not captured. Teams can't be restarted on the shared PC.
+- Built:
+  - one chat-service gate (client::chat_gate) for every chat_* caller except message sends, which keep their own per-message retry;
+  - Activity names places from the teams list (listed_channel) and the chat list (listed_chat_topic, with backroom_of) before any read;
+  - a thread read only for a conversation neither list has had: two at a time, behind the gate, with a failure remembered for 2 minutes.
+<!-- SECTION:NOTES:END -->
