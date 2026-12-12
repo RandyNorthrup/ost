@@ -126,8 +126,9 @@ Rectangle {
     function moreRingOn(id) { return root.activeFocus && root.keyboardNav && root.focusId === id && root.focusOnMore }
     function kbOn(id) { return root.activeFocus && root.keyboardNav && root.focusId === id }
     /// Fluent's colorStrokeFocus2 (Teams desktop's tree item outline:
-    /// 2 px solid #000000, radius 4; white in the dark themes).
-    readonly property color ringColor: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+    /// 2 px solid #000000, radius 4; white in Dark, Highlight #1AEBFF in
+    /// High contrast, Teams 26334 on testpc2).
+    readonly property color ringColor: theme.pick("#000000", "#FFFFFF", theme.hcHighlight)
     /// Teams 26334's tree row fills (fui-TreeItemLayout, testpc2 2026-12-12):
     /// hover and pressed lighten the pane in Light (white at 0.7 and 0.5:
     /// #FCFCFC and #FAFAFA on #F5F5F5) and tint it in Dark (#242424 at 0.8
