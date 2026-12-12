@@ -253,3 +253,28 @@ function paneOverlay(frameWidth, month, columns) {
     if (month) return frameWidth < 1080;
     return columns >= 4 ? frameWidth < 1000 : frameWidth < 692;
 }
+
+/// A day's timed pieces ({s, e} in minutes) side by side, as Teams lays
+/// them: by start, the longer first when they start together (TASK-0746:
+/// 10:00-11:00 before 10:00-10:30), each in the first lane free by its
+/// start; every piece of a cluster of overlapping ones gets the cluster's
+/// lane count. Sorts the list in place and returns it.
+function layLanes(list) {
+    list.sort(function (x, y) { return x.s - y.s || y.e - x.e; });
+    let cluster = [], laneEnds = [], clusterEnd = -1;
+    function close() {
+        for (let i = 0; i < cluster.length; i++) cluster[i].lanes = laneEnds.length;
+        cluster = []; laneEnds = [];
+    }
+    for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        if (p.s >= clusterEnd) { close(); clusterEnd = -1; }
+        let lane = laneEnds.findIndex(function (t) { return t <= p.s; });
+        if (lane < 0) { lane = laneEnds.length; laneEnds.push(p.e); } else laneEnds[lane] = p.e;
+        p.lane = lane;
+        cluster.push(p);
+        clusterEnd = Math.max(clusterEnd, p.e);
+    }
+    close();
+    return list;
+}
