@@ -3571,6 +3571,8 @@ Rectangle {
                 SettingsParts.Gap { visible: !devices.syncToggle; size: 30.6 }
                 Item {
                     id: hidRow
+                    // (The theme, read once: qualified below.)
+                    readonly property var th: theme
                     visible: !devices.syncToggle
                     property var status: ({})
                     function refresh() { try { status = JSON.parse(callBackend.headsetStatus()) } catch (e) { status = {} } }
@@ -3580,12 +3582,12 @@ Rectangle {
                     // (As tall as its text when it wraps, so the next row
                     // never draws over it, TASK-0669.)
                     width: parent.width; height: Math.max(36, hidText.implicitHeight)
-                    FluentIcon { x: -38; y: 8; name: "headset-20"; size: 20; color: theme.text }
+                    FluentIcon { x: -38; y: 8; name: "headset-20"; size: 20; color: hidRow.th.text }
                     Column {
                         id: hidText
                         width: parent.width - transferBtn.width - 28 - 24
-                        Text { width: parent.width; text: qsTr("Audio device button controls"); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        Text { width: parent.width; text: qsTr("Choose whether this OST app responds to buttons on connected audio devices."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                        Text { width: parent.width; text: qsTr("Audio device button controls"); wrapMode: Text.Wrap; font.family: hidRow.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: hidRow.th.text }
+                        Text { width: parent.width; text: qsTr("Choose whether this OST app responds to buttons on connected audio devices."); wrapMode: Text.Wrap; font.family: hidRow.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: hidRow.th.textSecondary }
                     }
                     Rectangle {
                         id: transferBtn
@@ -3593,9 +3595,9 @@ Rectangle {
                         anchors.right: parent.right; anchors.rightMargin: 28
                         // (10 under the title's top, testpc2 26334.)
                         y: 10; width: transferText.implicitWidth + 25.4; height: 31.3; radius: 4
-                        color: !usable ? theme.bgDisabled : tbh.pressed ? theme.menuHover : tbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-                        border.color: !usable ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
-                        Text { id: transferText; anchors.centerIn: parent; text: qsTr("Transfer controls to this app"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: transferBtn.usable ? theme.onFill(transferBtn, theme.text) : theme.disabled }
+                        color: !usable ? hidRow.th.bgDisabled : tbh.pressed ? hidRow.th.menuHover : tbHover.hovered ? hidRow.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : hidRow.th.surface
+                        border.color: !usable ? hidRow.th.pick("#E0E0E0", "#424242", "#3FF23F") : hidRow.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
+                        Text { id: transferText; anchors.centerIn: parent; text: qsTr("Transfer controls to this app"); font.family: hidRow.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: transferBtn.usable ? hidRow.th.onFill(transferBtn, hidRow.th.text) : hidRow.th.disabled }
                         HoverHandler { id: tbHover; cursorShape: transferBtn.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                         TapHandler { id: tbh; enabled: transferBtn.usable; onTapped: { callBackend.headsetTakeControl(); hidRow.refresh() } }
                         ArrowTip { visible: tbHover.hovered && !transferBtn.usable; tipText: qsTr("This app already responds to buttons on your audio device.") }
