@@ -126,8 +126,9 @@ Rectangle {
     function moreRingOn(id) { return root.activeFocus && root.keyboardNav && root.focusId === id && root.focusOnMore }
     function kbOn(id) { return root.activeFocus && root.keyboardNav && root.focusId === id }
     /// Fluent's colorStrokeFocus2 (Teams desktop's tree item outline:
-    /// 2 px solid #000000, radius 4; white in the dark themes).
-    readonly property color ringColor: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+    /// 2 px solid #000000, radius 4; white in Dark, Highlight #1AEBFF in
+    /// High contrast, Teams 26334 on testpc2).
+    readonly property color ringColor: theme.pick("#000000", "#FFFFFF", theme.hcHighlight)
     // A team's open state: the server's (CSA isCollapsed), or what you set.
     property var teamOpenSet: ({})
     function teamOpen(t) { const o = root.teamOpenSet[t.id]; return o === undefined ? t.expanded !== false : o }
