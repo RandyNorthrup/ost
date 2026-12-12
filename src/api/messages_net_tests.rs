@@ -1070,3 +1070,42 @@ async fn a_known_persons_name_needs_no_lookup() {
     assert_eq!(person_name(&client, "8:orgid:not-a-guid").await, None);
     assert!(server.requests().is_empty());
 }
+
+/// History details (TASK-0630): an older call's recording is looked for in
+/// the chat's older pages, until it turns up or the history ends.
+#[tokio::test]
+async fn a_calls_recap_is_looked_for_in_older_pages() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{CHAT}/v1/users/ME/conversations/19%3Arec%40thread.v2/messages");
+    let older = format!("{url}?syncState=older&pageSize=200");
+    let rec = r#"<URIObject type="Video.2/CallRecording.1"><RecordingStatus status="Success" code="200"></RecordingStatus><Title>Call with Ann</Title><Identifiers><Id type="callId" value="c1" /></Identifiers><RecordingContent contentTypes="Recording" timestamp="2026-12-12T09:22:20Z" duration="0:00:57.6" canVideoExpire="False"><item type="onedriveForBusinessVideo" uri="https://x-my.sharepoint.com/rec" driveId="b!d" driveItemId="01I" /></RecordingContent></URIObject>"#;
+    server.on("GET", &url, move |r| {
+        if r.query("syncState").as_deref() == Some("older") {
+            Reply::json(
+                200,
+                json!({ "messages": [{ "id": "1", "messagetype": "RichText/Media_CallRecording", "content": rec }], "_metadata": {} }),
+            )
+        } else {
+            Reply::json(
+                200,
+                json!({ "messages": [message("2", "8:orgid:a", "<p>later</p>")], "_metadata": { "backwardLink": older.as_str() } }),
+            )
+        }
+    });
+    let r = call_recap(&client, "19:rec@thread.v2", "c1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.subject, "Call with Ann");
+    assert_eq!(r.recordings[0].item_id, "01I");
+    assert_eq!(server.requests_to(&url).len(), 2);
+    // Not in the chat at all: both pages, then none.
+    assert!(
+        call_recap(&client, "19:rec@thread.v2", "c2")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(server.requests_to(&url).len(), 4);
+}
