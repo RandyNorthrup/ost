@@ -3621,7 +3621,8 @@ impl qobject::CallBackend {
                     let msg = short_error(&e);
                     // Another device took it first: its end shows who (the
                     // window ends there), not this failure.
-                    if answer_lost(answer_refused_as_taken(&e)).await {
+                    if answer_lost(teams_cli::calling::signaling::answer_refused_as_taken(&e)).await
+                    {
                         tracing::info!("answer refused, the call taken elsewhere: {msg}");
                         return;
                     }

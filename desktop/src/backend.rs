@@ -5134,16 +5134,6 @@ mod answering_tests {
         slot.answering = Some(String::new());
         assert!(slot.ends_answering(Some("c2")));
     }
-
-    #[test]
-    fn an_answer_refused_as_taken_is_told_by_its_412() {
-        // (as OST's answer failed on testpc2 2026-12-12, Teams' accept first)
-        let taken = anyhow::anyhow!("Call acceptance failed: HTTP 412 Precondition Failed")
-            .context("Call acceptance failed");
-        assert!(answer_refused_as_taken(&taken));
-        let gone = anyhow::anyhow!("Call acceptance failed: HTTP 410 Gone");
-        assert!(!answer_refused_as_taken(&gone));
-    }
 }
 
 #[cfg(test)]
@@ -10513,12 +10503,6 @@ fn show_answered_elsewhere(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBacken
 /// How long an answer refused as already taken waits for the call's end
 /// saying who took it (it came 3 ms before the 412 on testpc2).
 const ANSWER_LOST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// Whether our answer was refused because the call was already taken
-/// (the call controller's 412 Precondition Failed).
-fn answer_refused_as_taken(e: &anyhow::Error) -> bool {
-    format!("{e:#}").contains("HTTP 412")
-}
 
 /// After our answer failed: whether another device took the call first
 /// (its end came, or comes within ANSWER_LOST_WAIT when the answer was
