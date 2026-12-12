@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:07:00Z'
-updated_date: '2026-12-12T02:04:00Z'
+updated_date: '2026-12-12T02:15:00Z'
 labels:
   - parity
   - desktop
@@ -51,6 +51,8 @@ OST today:
   - Group chat: the roster count is 32.89 wide at 1228.11 (Teams 32.91 at 1228.09); Meet now is at 1098.31 (Teams 1098.25) and its chevron at 1200.11 (1200.09).
   - Tabs: Chat and Shared start within 0.5 px of Teams'. Later tabs drift left by up to 3 px, and Add a tab sits at 824.25 against Teams' 829.44 in "OST Test 3", because Selawik sets these labels 1-4 % narrower than Segoe UI (205.3 px of labels in Teams against 200.6 in OST). The insets themselves are Teams'.
 - AC #1 stays open: the remaining drift is font metrics, not layout, and a channel header wasn't checked live.
+
+- The remaining tab drift is Selawik against Segoe UI widths, a cross-app question now tracked as TASK-0724 (#441). AC #1 stays open until that is settled.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
