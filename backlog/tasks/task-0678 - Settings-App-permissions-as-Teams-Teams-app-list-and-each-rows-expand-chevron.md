@@ -3,9 +3,11 @@ id: TASK-0678
 title: >-
   Settings > App permissions as Teams: Teams' app list and each row's expand
   chevron
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-11T23:56:00Z'
+updated_date: '2026-12-12T04:02:00Z'
 labels:
   - parity
   - desktop
@@ -29,3 +31,19 @@ OST lists Avatars, Bookable desks, Bulletins, Copilot, Employee ideas, Engage, E
 - [ ] #2 Each row expands and collapses its permissions with the chevron as Teams (keyboard and screen-reader names too)
 - [ ] #3 Checked side by side with Teams desktop
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams 26304 worker resolver installedAppsPermissions (testpc1): your installed apps with device permissions, then favourite teams' installed apps (getTeamsInstalledApps keeps only entitlements with a definition in the reply), then apps whose permissions you changed; first 100, by name.
+2. Rust permission_apps in that order and rule; tests.
+3. Check the list against Teams' 16 for ost-test1 (perm probe), and the rows' chevrons.
+4. Live check.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Probe as ost-test1 (testpc1, 2026-12-12 03:51): the aggregatedEntitlements reply carries a definition for every team entitlement (178 across both teams), so the "no definition" hypothesis is out. Your own entitlements with device permissions are exactly Teams' 16. The 7 extras OST lists all come from team entitlements in state NotInstalled (Nearpod, ScrumGenius) or InstalledAndDeprecated (Bulletins, Employee ideas, Inspection, Issue reporting, Milestones).
+- Teams' code path has no state filter: getTeamsInstalledApps returns eE(Team, cached entitlements, cached definitions) per team (Team installed apps store, 13cff3baa0014242_0). The teams are those whose conversation is a favourite (141703 BA: properties.favorite, if set, must be "true"; a team without it counts). So the difference has to be in what Teams' team store holds (sync request or cache), and it gets read over CDP before OST changes.
+<!-- SECTION:NOTES:END -->
