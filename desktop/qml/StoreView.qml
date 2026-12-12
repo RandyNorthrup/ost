@@ -812,7 +812,7 @@ Item {
         width: Math.min(1000, root.width - 80); height: Math.min(700, root.height - 40); padding: 0
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
         Loader {
             anchors.fill: parent; anchors.topMargin: 44
             active: checkoutDialog.opened

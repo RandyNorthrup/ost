@@ -56,7 +56,7 @@ Popup {
     padding: 0
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
 
     /// The store answer for this picker (its conversation, mode and kind),
     /// kept once it comes: the call window's Apps pane asks the same
