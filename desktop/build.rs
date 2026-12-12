@@ -191,6 +191,7 @@ fn main() {
         "qml/CallAlert.qml",
         "qml/RecordingConsent.qml",
         "qml/BreakoutInviteAlert.qml",
+        "qml/NoMicAlert.qml",
         "qml/ChatBubble.qml",
         "qml/MeetingReportDialog.qml",
         "qml/CaptionsPopout.qml",
