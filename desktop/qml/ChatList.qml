@@ -1080,9 +1080,10 @@ Rectangle {
         if (!f) return 0
         const n = c => c && c.unread && !c.muted && !c.hidden ? 1 : 0
         if (f.kind === "RecentChats") return root.others.reduce((a, c) => a + n(c), 0)
-        if (f.kind === "Favorites" || root.isUsers(f)) return (f.id ? f.items.map(i => root.chatById(i)) : root.favorites).reduce((a, c) => a + n(c), 0)
+        // (A community a section holds counts there.)
+        if (f.kind === "Favorites" || root.isUsers(f)) return (f.id ? f.items.map(i => root.chatById(i) || root.communities.find(x => x.id === i)) : root.favorites).reduce((a, c) => a + n(c), 0)
         if (f.kind === "QuickViews") return root.quickViewsUnread
-        if (f.kind === "EngageCommunities") return root.communities.filter(c => c.unread).length
+        if (f.kind === "EngageCommunities") return root.communities.filter(c => c.unread && !(c.id in root.sectionedHere)).length
         return 0
     }
     /// Sections with a ··· menu (Right and Shift+F10 reach it).
