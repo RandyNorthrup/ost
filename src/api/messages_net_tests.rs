@@ -865,6 +865,51 @@ async fn mark_all_read_and_unread_use_the_newest_message() {
     assert!(b.starts_with("1759;") && b.ends_with(";9"), "{b}");
 }
 
+// TASK-0707 (Codex on #486): Mark as read on a chat listed without its
+// last message (only its AddMember) writes the horizon up to the message
+// its messages list gives, so it stays read after a restart.
+#[tokio::test]
+async fn a_chat_listed_empty_is_marked_read_up_to_its_newest_message() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let conv = format!("{CHAT}/v1/users/ME/conversations/19%3Aq%40thread.v2");
+    server.json(
+        "GET",
+        &conv,
+        200,
+        json!({ "id": "19:q@thread.v2", "lastMessage": {},
+        "properties": { "isemptyconversation": "True" } }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [
+        { "id": "1797060958665", "messagetype": "ThreadActivity/AddMember",
+          "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>" } ] }),
+    );
+    server.json("PUT", &conv, 200, json!({}));
+    mark_chat_read_to_latest(&client, "19:q@thread.v2")
+        .await
+        .unwrap();
+    let puts: Vec<_> = server
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "PUT")
+        .collect();
+    assert_eq!(puts.len(), 1);
+    let h = puts[0].json()["consumptionhorizon"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(h.starts_with("1797060958665;"), "{h}");
+    // Kept: a second mark reads the messages list no more.
+    mark_chat_read_to_latest(&client, "19:q@thread.v2")
+        .await
+        .unwrap();
+    assert_eq!(server.requests_to(&format!("{conv}/messages")).len(), 1);
+}
+
 #[tokio::test]
 async fn the_newest_message_must_be_there() {
     let server = MockServer::start();
@@ -875,11 +920,13 @@ async fn the_newest_message_must_be_there() {
         .await
         .unwrap_err();
     assert_eq!(e.to_string(), "Chat has no messages");
+    // (An id that isn't text is no id: the chat's messages list, empty
+    // here, is asked instead.)
     server.json("GET", &conv, 200, json!({ "lastMessage": { "id": 5 } }));
     let e = mark_chat_read_to_latest(&client, "19:e@thread.v2")
         .await
         .unwrap_err();
-    assert_eq!(e.to_string(), "No message id");
+    assert_eq!(e.to_string(), "Chat has no messages");
     // Without a client message id the message's own id stands in; an id
     // that isn't a time can't be marked unread.
     server.json("GET", &conv, 200, json!({ "lastMessage": { "id": "x" } }));

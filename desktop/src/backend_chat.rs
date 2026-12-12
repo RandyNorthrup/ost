@@ -8256,38 +8256,67 @@ impl qobject::ChatBackend {
     pub(super) fn load_server_unread(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::messages::unread_chat_ids(&client).await
+            }
+            .await;
+            match result {
+                Ok(ids) => {
+                    let _ = qt.queue(move |mut this| {
+                        let current = this.rust().current_chat_id.to_string();
+                        for id in ids.into_iter().filter(|i| *i != current) {
+                            this.as_mut().rust_mut().unread.insert(id);
+                        }
+                        this.as_mut().publish_chats();
+                        this.as_mut().read_quiet_chats();
+                    });
+                }
+                Err(e) => tracing::warn!("unread state failed: {}", short_error(&e)),
+            }
+        });
+    }
+
+    /// With the list shown, read the newest message of the chats listed
+    /// without one that OST hasn't seen yet (TASK-0707: a group chat made
+    /// for you holds only its AddMember, which Teams shows unread); kept,
+    /// so a warm start reads none. A chat read or marked meanwhile keeps
+    /// that (UnreadChats::apply_read_back).
+    fn read_quiet_chats(self: Pin<&mut Self>) {
+        let ids = api::quiet_chats::missing_ids();
+        if ids.is_empty() {
+            return;
+        }
+        let marks = self.rust().unread.marks(ids);
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
             let client = match TeamsClient::new().await {
                 Ok(c) => c,
                 Err(e) => {
-                    tracing::warn!("unread state failed: {}", short_error(&e));
+                    tracing::warn!("quiet chats not read: {}", short_error(&e));
                     return;
                 }
             };
-            let mark = |ids: Vec<String>| {
-                let _ = qt.queue(move |mut this| {
-                    let current = this.rust().current_chat_id.to_string();
-                    for id in ids.into_iter().filter(|i| *i != current) {
-                        this.as_mut().rust_mut().unread.insert(id);
-                    }
-                    this.as_mut().publish_chats();
-                });
-            };
-            match api::messages::unread_chat_ids(&client).await {
-                Ok(ids) => mark(ids),
-                Err(e) => {
-                    tracing::warn!("unread state failed: {}", short_error(&e));
-                    return;
-                }
-            }
-            // Then, with the list shown, the newest message of the chats
-            // listed without one that OST hasn't seen yet (TASK-0707: a
-            // group chat made for you holds only its AddMember, which
-            // Teams shows unread); kept, so a warm start reads none.
             let me = client.self_mri().unwrap_or_default();
-            let unread = api::quiet_chats::read_missing(&client, &me).await;
-            if !unread.is_empty() {
-                mark(unread);
+            let states: HashMap<String, bool> = api::quiet_chats::read_missing(&client, &me)
+                .await
+                .into_iter()
+                .map(|id| (id, true))
+                .collect();
+            if states.is_empty() {
+                return;
             }
+            let _ = qt.queue(move |mut this| {
+                let current = this.rust().current_chat_id.to_string();
+                if this
+                    .as_mut()
+                    .rust_mut()
+                    .unread
+                    .apply_read_back(marks, &states, &current)
+                {
+                    this.as_mut().publish_chats();
+                }
+            });
         });
     }
 
