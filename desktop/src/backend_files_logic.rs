@@ -60,8 +60,45 @@ pub(crate) fn upload_bytes(path: &std::path::Path) -> u64 {
     walk(path, 0)
 }
 
+/// Where an Office file opens when this device has no choice ("fileOpenIn"
+/// unset): the synced filesSettings.fileOpenPreference ("teamsV2" Teams,
+/// "web" Browser, "desktop" the desktop app), and for an "Unknown" or
+/// missing one Teams' default, the browser (Teams 26304's settings-app
+/// GetUserFileOpenSettings: an Unknown preference takes its default, which
+/// is Web here; Settings ▸ Files and links shows Browser; TASK-0683).
+pub(crate) fn file_open_default(synced: Option<&str>) -> &'static str {
+    match synced.map(str::to_ascii_lowercase).as_deref() {
+        Some("teamsv2") | Some("teams") => "teams",
+        Some("desktop") => "desktop",
+        _ => "web",
+    }
+}
+
+/// The synced file open preference in the account's settings JSON.
+pub(crate) fn synced_file_open(settings_json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(settings_json).ok()?;
+    v.pointer("/props/userPersonalSettings/filesSettings/fileOpenPreference")?
+        .as_str()
+        .map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_unknown_file_open_preference_opens_in_the_browser_as_teams() {
+        use super::{file_open_default, synced_file_open};
+        assert_eq!(file_open_default(Some("teamsV2")), "teams");
+        assert_eq!(file_open_default(Some("Teams")), "teams");
+        assert_eq!(file_open_default(Some("web")), "web");
+        assert_eq!(file_open_default(Some("Desktop")), "desktop");
+        assert_eq!(file_open_default(Some("Unknown")), "web");
+        assert_eq!(file_open_default(None), "web");
+        let j = r#"{"props":{"userPersonalSettings":{"filesSettings":{"fileOpenPreference":"Unknown"}}}}"#;
+        assert_eq!(synced_file_open(j).as_deref(), Some("Unknown"));
+        assert_eq!(synced_file_open("{}"), None);
+        assert_eq!(synced_file_open(""), None);
+    }
+
     use super::*;
     use serde_json::json;
 

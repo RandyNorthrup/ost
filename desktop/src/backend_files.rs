@@ -1796,16 +1796,18 @@ impl qobject::FilesBackend {
         let item: Option<api::drive::DriveItem> = serde_json::from_str(&item_json.to_string())
             .ok()
             .filter(|i: &api::drive::DriveItem| !i.id.is_empty());
-        // Unset: Teams' default choice, Teams. Teams for personal use has
-        // no Teams choice (Settings ▸ Files and links offers Browser), so a
-        // personal account's Teams choice opens in the browser.
+        // Unset: the synced preference, else Teams' default for an Unknown
+        // one, the browser (TASK-0683). Teams for personal use has no Teams
+        // choice (Settings ▸ Files and links offers Browser), so a personal
+        // account's Teams choice opens in the browser.
         let personal = with_core(|b| *b.personal_account()).unwrap_or(false);
+        let synced = files_logic::synced_file_open(&settings::settings_json());
         let choice = load_settings()
             .get("fileOpenIn")
             .and_then(|v| v.as_str())
             .filter(|v| !v.is_empty())
-            .unwrap_or("teams")
-            .to_string();
+            .map(str::to_string)
+            .unwrap_or_else(|| files_logic::file_open_default(synced.as_deref()).to_string());
         let choice = if personal && choice == "teams" {
             "web".to_string()
         } else {
