@@ -3382,6 +3382,8 @@ Window {
         // Share menu.
         function onOpenCallRecap(ref, tab) { window.openCallRecap(ref, tab) }
         function onShareCallRecap(ref, anchor) { window.shareCallRecap(ref, anchor) }
+        // A Source the call's Copilot (Details) opened.
+        function onCopilotLink(url) { window.openCopilotLink(url) }
     }
     // The Calls app, made when first opened (TASK-0492).
     LazyView {

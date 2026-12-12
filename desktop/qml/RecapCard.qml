@@ -20,7 +20,8 @@ import QtQuick.Controls.Basic
 // Each part opens what Teams opens: the chat's Recap (View recap, the
 // thumbnail, the transcript chip), Highlights the event's highlights.
 //
-// Narrow (under 400 wide): the card as Teams' Calls app History details
+// Narrow (`narrow`, set by its host; the Calls app's Details): the card as
+// Teams' Calls app History details
 // show a call's recording (testpc1 2026-12-12, control-message-renderer in
 // a 359 px pane: 306 x 320): the title and date range, View recap (108 x
 // 32) then Share; a line; the files chip (a paperclip and the count, 12 px
@@ -37,7 +38,11 @@ Item {
     signal openHighlights()
     signal share(Item anchor)
     width: 646; height: narrow ? 320 : 162
-    readonly property bool narrow: width < 400
+    /// Teams' Details layout (set by the Calls app; a chat's card keeps its
+    /// own whatever its width, its row reserving 162).
+    property bool narrow: false
+    /// Whether Share is offered (not where nothing can show its menu).
+    property bool shareable: true
     readonly property var recs: (recap && recap.recordings) || []
     readonly property bool hasRec: recs.length > 0 || !!(recap && recap.saving)
     function dateRange() {
@@ -72,6 +77,7 @@ Item {
     }
     Rectangle {
         id: shareBtn
+        visible: root.shareable
         x: root.narrow ? recapBtn.x + recapBtn.width + 4 : recapBtn.x - 4 - width
         y: recapBtn.y; width: 32; height: 32; radius: 4
         color: shareHover.hovered ? theme.menuHover : "transparent"
