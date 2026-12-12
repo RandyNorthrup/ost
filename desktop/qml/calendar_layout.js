@@ -255,10 +255,10 @@ function paneOverlay(frameWidth, month, columns) {
 }
 
 /// Where an opened event's window sits over the calendar area (Teams
-/// 26334's event page and New event, TASK-0739): 1122 wide, or the area
-/// less 20 a side when narrower, 20 under the area's top and 20 over its
-/// bottom, centred. (At 1532 x 804 Teams puts it at 205, 20, 1122 x 764.)
+/// 26334's event page and New event, TASK-0739): 90 % of the area's width
+/// up to 1122 and 95 % of its height, centred (measured from 882 x 529 to
+/// 1532 x 804: 1122 x 764 at 205, 20 in Teams desktop's 1532 x 804).
 function pageWindow(areaWidth, areaHeight) {
-    const w = Math.max(0, Math.min(1122, areaWidth - 40)), h = Math.max(0, areaHeight - 40);
-    return { x: Math.round((areaWidth - w) / 2), y: 20, w: w, h: h };
+    const w = Math.max(0, Math.min(1122, Math.round(areaWidth * 0.9))), h = Math.max(0, Math.round(areaHeight * 0.95));
+    return { x: Math.round((areaWidth - w) / 2), y: Math.round((areaHeight - h) / 2), w: w, h: h };
 }

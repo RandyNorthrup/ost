@@ -261,4 +261,9 @@ test("labels and the folded pane follow the frame's width", () => {
 test("An opened event's window sits where Teams 26334 puts it", () => {
     // Teams desktop at 1600 x 852: the calendar area 1532 x 804, the window 1122 x 764 at 205, 20.
     assert.deepEqual(L.pageWindow(1532, 804), { x: 205, y: 20, w: 1122, h: 764 });
+    // Teams on the web, its calendar 1532 x 742 down to 882 x 529 (2026-12-12).
+    assert.deepEqual(L.pageWindow(1532, 742), { x: 205, y: 19, w: 1122, h: 705 });
+    assert.deepEqual(L.pageWindow(1182, 742), { x: 59, y: 19, w: 1064, h: 705 });
+    assert.deepEqual(L.pageWindow(1082, 629), { x: 54, y: 16, w: 974, h: 598 });
+    assert.deepEqual(L.pageWindow(882, 529), { x: 44, y: 13, w: 794, h: 503 });
 });
