@@ -687,6 +687,7 @@ Window {
     readonly property Item titleBoxForTest: titleBox
     ChildWindowTitleBar {
         id: titleRow
+        meetingTitle: true
         z: 3
         title: win.title
         pinned: win.pinned
