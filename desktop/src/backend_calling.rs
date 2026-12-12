@@ -10958,6 +10958,115 @@ mod stage_video_tests {
 /// before it rolls the change back.
 const HAND_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Teams' reply to a re-offer of ours (camera or screen). Returns false
+/// when it isn't one (some other mediaAnswer), so the event is handled as
+/// before.
+pub(crate) async fn reoffer_reply(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    reply: anyhow::Result<teams_cli::calling::incoming::ReofferAnswer>,
+) -> bool {
+    let generation = call_generation();
+    // The answer is taken by the call whose re-offer waits, at once (a
+    // token refresh for its acknowledgement is awaited only after, and the
+    // acknowledgement goes to that call only).
+    let mut guard = call_slot().lock().await;
+    let slot = &mut *guard;
+    let pending = slot.share_pending.take();
+    let Some(mut call) = MediaCall::of(slot).filter(|c| c.reoffer_pending()) else {
+        slot.share_pending = pending;
+        return false;
+    };
+    let answered = media_call_id(&call);
+    // The answer's acknowledgement link: acknowledged once the slot is let go.
+    let mut ack = None;
+    let outcome = match reply {
+        Ok(answer) => {
+            ack = answer.ack.clone();
+            call.take_reoffer_answer(&answer.sdp)
+        }
+        Err(e) => {
+            call.cancel_reoffer();
+            Err(e)
+        }
+    };
+    // What the UI shows afterwards: (camera, sharing), when they change.
+    // A camera that didn't start counts as Teams counts a busy camera.
+    let mut camera_start = false;
+    let step = outcome.map(|(change, taken)| calling_logic::reoffer_step(change, taken, pending));
+    let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
+        Ok(ReofferStep::StartShare((capture, frames))) => call
+            .start_share(capture, frames)
+            .map(|()| (None, Some(true))),
+        Ok(ReofferStep::StartCamera) => {
+            camera_start = true;
+            call.set_camera(true).map(|()| (Some(true), None))
+        }
+        Ok(ReofferStep::Show(camera, sharing)) => Ok((camera, sharing)),
+        Ok(ReofferStep::Refused(why)) => Err(anyhow::anyhow!(why)),
+        Ok(ReofferStep::Unmixed { asked, taken }) => {
+            tracing::info!(asked, taken, "spatial audio: meeting audio renegotiated");
+            Ok((None, None))
+        }
+        Err(e) => Err(e),
+    };
+    // A meeting is told what our camera and sharing lines now do, as Teams
+    // does, so its roster shows them and others can ask for them.
+    drop(guard);
+    // The window shows it at once, for this call only (the call shown may
+    // change while the acknowledgement is out).
+    match result {
+        Ok((camera, sharing)) => {
+            tracing::info!(?camera, ?sharing, "media changed");
+            let _ = qt.queue(move |mut this| {
+                if call_generation() != generation {
+                    return;
+                }
+                if let Some(c) = camera {
+                    this.as_mut().show_call_camera(c);
+                }
+                if let Some(s) = sharing {
+                    calling::set_call_sharing(s);
+                }
+            });
+            if sharing == Some(true) {
+                spawn_share_watch(qt.clone());
+            }
+        }
+        Err(e) if camera_start => {
+            let _ = qt.queue(move |mut this| {
+                if call_generation() == generation {
+                    this.as_mut().camera_start_failed(&e);
+                }
+            });
+        }
+        Err(e) => {
+            tracing::warn!("re-offer: {}", short_error(&e));
+            let _ = qt.queue(move |_| {
+                if call_generation() != generation {
+                    return;
+                }
+                calling::set_call_sharing(false);
+                core_status(QString::from(short_error(&e).as_str()));
+            });
+        }
+    }
+    if let Some(link) = ack {
+        let auth = answered_call_auth().await;
+        let ack = MediaCall::of(&mut *call_slot().lock().await)
+            .filter(|c| answered.is_some() && media_call_id(c) == answered)
+            .map(|c| c.acknowledge_answer_request(&auth, &link));
+        match ack {
+            Some(ack) => {
+                if let Err(e) = ack.await {
+                    tracing::warn!("re-offer: {}", short_error(&e));
+                }
+            }
+            None => tracing::info!("re-offer: the call changed before its answer was acknowledged"),
+        }
+    }
+    true
+}
+
 /// What the hand shows once the roster says `roster` (raised or not)
 /// while `pending` (raised, turn) waits for confirmation: the pending
 /// state until the roster agrees, then the roster's. Returns (shown, the
