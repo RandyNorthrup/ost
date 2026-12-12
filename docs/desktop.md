@@ -16,6 +16,7 @@ Microsoft branding.
   images, file attachments (send from OneDrive and download), typing
   indicators, read receipts and the "Last read" line. New chat with a
   people picker, including group chats with a name.
+  Avatars show initials while a photo loads.
 - **Channels**: posts as cards with their replies, "Reply in thread",
   "Post in channel", reactions, and the team's picture in the header.
 - **Activity**: the Teams activity feed (mentions, reactions, replies,
