@@ -4914,6 +4914,10 @@ async fn take_transfer(
         }
         Err(e) => {
             tracing::warn!("transferred call failed: {}", short_error(&e));
+            // The call we were transferred from carries on (Teams'
+            // onTransferFailed keeps it); the failed leg's late events (its
+            // end, tagged) are its own, not the call shown's.
+            call_slot().lock().await.left_tags.push(tag.clone());
             if let Some(link) = &request.completion_link {
                 let _ =
                     teams_cli::calling::incoming::answer_transfer_request(&auth, link, Some(500))
