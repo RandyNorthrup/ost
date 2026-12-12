@@ -1,9 +1,11 @@
 ---
 id: TASK-0682
 title: Settings card icons and skin tone swatches as Teams
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-11T23:57:00Z'
+updated_date: '2026-12-12T03:35:00Z'
 labels:
   - parity
   - desktop
@@ -27,3 +29,19 @@ OST shows a keyboard, an eye, sort arrows, a sparkle chat, a filled DND circle a
 - [ ] #2 The skin tone swatches use Teams' colours
 - [ ] #3 Checked side by side with Teams desktop
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams 26304's card SVGs over CDP (probes 2 and 3) matched against @fluentui/svg-icons 1.1.348 by path similarity.
+2. Change the cards whose icon differs (0.9 or above); add the missing Fluent icons; Teams' skin tone swatches (radial gradients).
+3. Live check side by side; qmllint.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Matched by difflib ratio of the whole path data (0.9+), not a prefix: a first prefix match had wrongly given Sound speaker_settings (Devices' Audio settings icon); Sound stays speaker_2 (0.99).
+- Live 2026-12-12 (OST as test3 on testpc1, build ea75fb5): Appearance, Chats, General, Notifications, Accessibility and Calls icons match Teams' captures; the skin tone swatches match.
+- Recognition's icons move to TASK-0677 (which redoes those cards).
+<!-- SECTION:NOTES:END -->
