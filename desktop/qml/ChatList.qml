@@ -2213,7 +2213,7 @@ Rectangle {
             Rectangle {
                 id: crMore
                 visible: cr.showMore
-                x: parent.width - 16 - 32; y: 4.3; width: 24; height: 23.3; radius: 4
+                x: parent.width - 16 - 32; y: 4; width: 24; height: 24; radius: 4
                 color: crMoreHover.hovered ? theme.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: crMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(crMore, theme.textStrong) }
                 FocusRing { visible: root.moreRingOn(cr.community.id) }
@@ -2827,7 +2827,7 @@ Rectangle {
         Rectangle {
             id: moreButton
             visible: row.showMore
-            x: parent.width - 16 - 32; y: row.twoLine ? 14.3 : 4.3; width: 24; height: 23.3; radius: 4
+            x: parent.width - 16 - 32; y: row.twoLine ? 14 : 4; width: 24; height: 24; radius: 4
             color: moreHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: moreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, theme.textStrong) }
             FocusRing { visible: root.moreRingOn(row.chat.id) }
@@ -3416,14 +3416,14 @@ Rectangle {
             // (Not for its ···, which opens the team's menu.)
             TapHandler { onTapped: point => { if (!root.onButton(teamMore, teamMore.parent, point)) { root.keyboardNav = false; root.focusId = "team:" + teamRows.team.id; root.setTeamOpen(teamRows.team, !teamRows.userOpen) } } }
             function openKeyMenu() { root.openTeamMenu(teamRows.team, teamMore, 0, -teamMenu.menu.implicitHeight - 3) }
-            // Its menu: "More team options" (24 x 23.3, 8 from the row's
+            // Its menu: "More team options" (24 x 24, Teams 26334, 8 from the row's
             // end) on hover, or a right-click (Teams' team menu).
             readonly property bool menuOpen: teamMenu.menu.opened && teamMenu.team.id === teamRows.team.id
             Rectangle {
                 id: teamMore
                 visible: (teamHover.hovered || parent.menuOpen || root.kbOn("team:" + teamRows.team.id)) && !teamHeader.reorderingThis
                 x: parent.width - 16 - 8 - 24; anchors.verticalCenter: parent.verticalCenter
-                width: 24; height: 23.3; radius: theme.radius
+                width: 24; height: 24; radius: theme.radius
                 color: teamMoreHover.hovered ? theme.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(teamMore, teamMore.parent.menuOpen ? theme.brand : theme.textStrong) }
                 FocusRing { visible: root.moreRingOn("team:" + teamRows.team.id) }
@@ -3527,7 +3527,7 @@ Rectangle {
         Rectangle {
             id: lrMore
             visible: lr.showMore
-            x: parent.width - 16 - 32; y: 4.3; width: 24; height: 23.3; radius: 4
+            x: parent.width - 16 - 32; y: 4; width: 24; height: 24; radius: 4
             color: lrMoreHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: lrMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(lrMore, theme.textStrong) }
             FocusRing { visible: !!lr.navId && root.moreRingOn(lr.navId) }
