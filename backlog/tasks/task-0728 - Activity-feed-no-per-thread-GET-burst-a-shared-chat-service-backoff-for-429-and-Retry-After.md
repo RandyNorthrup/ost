@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-12T02:33:00Z'
-updated_date: '2026-12-12T05:10:00Z'
+updated_date: '2026-12-12T08:54:00Z'
 labels:
   - perf
   - desktop
@@ -44,6 +44,8 @@ Seen 2026-12-12 on testpc1 (ost-test1, spatest log of a 02:28:24 UTC run): 22 HT
 
 - Live (testpc2 WSL, OST Test 3, first 100 s of a run, RUST_LOG client=debug): main's Activity made 53 chat-service GETs, 8 of them conversations/{id}?view and 14 threads/{id}?view. This branch made 35 GETs, with 0 conversation reads and 6 thread reads (the 6 are other features' title and roster reads: the 14 before, less Activity's 8). No 429s either time. Activity named every place from the teams and chat lists.
 - Settings: Teams' settings app has no failure UI for a preference save (read receipts, locale: optimistic updateUserPreferences; an error only logs and the control reverts). OST's "Couldn't save your setting. Try again." line, which isn't a Teams string, is gone.
+
+- 2026-12-12 (Codex on #457 after the rebase): chat_get wraps the gate's at-once refusal in its context, so the chat list's roster reads (generated_titles) didn't see HTTP 429 in its text and dropped those chats from their retry. client::is_throttled now finds the HttpError in the chain; unit test a_wrapped_throttle_is_still_a_throttle and the gate net test cover it.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
