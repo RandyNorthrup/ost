@@ -2186,7 +2186,9 @@ Rectangle {
                         visible: tabItem.sel
                         x: 8; width: tabText.width + (tabItem.menuable ? 20 : 0); height: 3; radius: 1.5
                         anchors.bottom: parent.bottom
-                        color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.brand
+                        // CompoundBrandStroke: #5B5FC7, Dark #7579EB (Teams
+                        // desktop 26334), High contrast #1AEBFF.
+                        color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.pick("#5B5FC7", "#7579EB", "#1AEBFF")
                     }
                     // qmllint disable unqualified
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered && tabItem.channelTab) root.warmWeb() }
