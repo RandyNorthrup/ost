@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:00:00Z'
-updated_date: '2026-12-12T03:38:00Z'
+updated_date: '2026-12-12T03:40:00Z'
 labels:
   - parity
   - desktop
@@ -41,4 +41,6 @@ Note: the title bar itself is TASK-0632's; coordinate the box position with that
 - Empty focus: the pills that fit and a 28 px "Expand filters" chevron at the band's end (36 in); expanded, the rest wrap under them and the chevron is "Collapse filters". Footer: Send feedback with the thumbs, no Tip row. People include "OST Test 1 (You)".
 
 - People with nothing typed: Teams shows the top-N list's directory people only (no guests, rooms or groups), so ost-test1 gets OST Test 2, OST Test 3, Randy Northrup, OST Test 1 (You) (you are the mailbox's own contact, ranked 10th, 4th once the others are left out). OST showed the guest ost-personal2-0238 second and so never reached you: search::zero_state_suggest_people filters them (the new-chat picker keeps its own list).
+
+- Correction (same day): the box's place depends on the app. Teams' captures at a real 984 window show Back at 186.5 and the box centred at 256.5 in Settings, the Store and results opened from Settings, but Back at 68 and the box at 138 in Chat (and results opened from Chat). The rule is in Teams' title bar code; to be read over CDP before changing OST.
 <!-- SECTION:NOTES:END -->
