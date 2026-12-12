@@ -594,7 +594,16 @@ Item {
         if (s && !isNaN(s)) form.setTimesForTest(s, new Date(s.getTime() + (minutes || 30) * 60000))
         form.prefill(subject, body)
     }
+    /// A page left in Activity with changes not saved (keepHostedEdits) is
+    /// about to be reused here: Teams' "Discard event" first; `then` runs
+    /// once it's discarded (true: wait for the answer).
+    function guardRetained(then) {
+        if (!keepHostedEdits || !form || form.readOnly || !(form.dirty || form.outlookChanged)) return false
+        form.confirmLeave(function () { keepHostedEdits = false; then() })
+        return true
+    }
     function openForm(at, people, channel) {
+        if (guardRetained(function () { openForm(at, people, channel) })) return
         needForm()
         formLayer.visible = true; layerOpen = true
         form.detail = ({})
@@ -626,6 +635,7 @@ Item {
     function openPage(e, scope) {
         // (someone's free/busy has no event to open)
         if (!e || e.free_busy || !e.id) return
+        if (guardRetained(function () { openPage(e, scope) })) return
         // A personal account's event page (Teams for personal use's).
         if (backend.personalAccount) {
             personalPage.detail = ({})
@@ -3215,6 +3225,8 @@ Item {
         // view: as it was, not read again; not after it was closed or its
         // changes discarded.)
         var kept = keepHostedEdits && form && form.event && form.event.id === e.id
+        // (Another meeting in place of one left with changes: Discard event first.)
+        if (!kept && guardRetained(function () { hostEvent(host, e) })) return
         keepHostedEdits = false
         if (!kept) openPage(e, "")
         if (form) {
