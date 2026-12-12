@@ -117,7 +117,7 @@ Item {
                             group: root.kind === "groupChat"
                             meeting: !!slot.modelData.meeting
                             square: root.kind === "teamsChannel"; squareRadius: 4
-                            opensProfile: root.kind === "people"
+                            opensProfile: false
                         }
                         readonly property real textX: root.kind === "people" ? 72 : root.kind === "groupChat" ? 68.5 : 60
                         Text {

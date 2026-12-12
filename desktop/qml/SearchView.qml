@@ -273,6 +273,8 @@ Rectangle {
         Accessible.name: qsTr("Open Copilot")
         Accessible.onPressAction: root.askCopilot(root.query)
     }
+    // (Teams' aria-keyshortcuts="Alt+C" on the button.)
+    Shortcut { sequence: "Alt+C"; enabled: openCopilot.visible && root.visible; onActivated: root.askCopilot(root.query) }
 
     // Tabs.
     Row {
@@ -742,8 +744,10 @@ Rectangle {
     readonly property bool serpAligned: windowWidth >= 1280 && previewWidth === 0
     readonly property real serpWidth: windowWidth >= 1680 ? 760 : windowWidth >= 1440 ? 664 : 624
     readonly property real contentX: serpAligned ? windowWidth / 2 - 3 - serpWidth / 2 - (windowWidth - width)
-                                                 : Math.max(16, (resultsWidth - 14 - 816) / 2 + (tab === "files" ? 32 : 30))
-    readonly property real contentWidth: serpAligned ? serpWidth : Math.max(0, Math.min(tab === "all" ? 778 : 760, resultsWidth - contentX - 16))
+                                                 : Math.max(0, (resultsWidth - 14 - 816) / 2) + (tab === "files" ? 32 : 30)
+    // (The list's 8 right padding and the scrollbar after the content: with
+    // the preview or Copilot beside it, the content takes what is left.)
+    readonly property real contentWidth: serpAligned ? serpWidth : Math.max(0, Math.min(tab === "all" ? 778 : 760, resultsWidth - contentX - 22))
     readonly property real columnWidth: contentWidth + 32
     // Teams' file grid (760, centred past a 62 margin and the same 112
     // padding, then 54 left) starts at width / 2 - 323: 34 right of the list.
