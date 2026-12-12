@@ -429,9 +429,11 @@ QtObject {
     readonly property color leaveHover: highContrast ? hcHighlight : "#B12C44"
 
     // Teams' font is Segoe UI. OST can't ship it (it comes with Windows), so
-    // it ships Microsoft's open Selawik, made to match it, and uses Segoe UI
-    // itself when the machine has it installed.
-    readonly property string font: Qt.fontFamilies().indexOf("Segoe UI") >= 0 ? "Segoe UI" : "Selawik"
+    // it ships OST Sans, Microsoft's open Selawik (made to match it) renamed
+    // and with its Semibold's widths brought to Segoe UI's (TASK-0727,
+    // desktop/assets/fonts/FONTLOG.txt), and uses Segoe UI itself when the
+    // machine has it installed.
+    readonly property string font: Qt.fontFamilies().indexOf("Segoe UI") >= 0 ? "Segoe UI" : "OST Sans"
     // Teams' code font (code blocks, inline code).
     readonly property string mono: "Cascadia Mono"
     readonly property int base: 14
