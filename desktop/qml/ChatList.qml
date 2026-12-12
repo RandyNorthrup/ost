@@ -1083,7 +1083,13 @@ Rectangle {
     /// the chosen conversation stays while chosen (see keptId), the rest
     /// behind its "See read" button.
     function unreadOnly(f) { return !!f && f.view === "UnreadOnly" }
-    function itemUnread(id) { const c = root.chatById(id); if (c) return !!c.unread; const ch = root.channelById(id); return !!ch && !!ch.channel.unread }
+    function itemUnread(id) {
+        const c = root.chatById(id); if (c) return !!c.unread
+        const ch = root.channelById(id); if (ch) return !!ch.channel.unread
+        // (A community a section holds.)
+        const cm = root.communities.find(x => x.id === id)
+        return !!cm && !!cm.unread
+    }
     function viewKeeps(f, id) { return !root.unreadOnly(f) || root.itemUnread(id) || id === root.keptId || id === root.currentId }
     /// Teams' Sort ▸ Most recent in Favorites or your sections: by the
     /// last activity, newest first (Custom: your order).
@@ -1127,7 +1133,9 @@ Rectangle {
             const c = chatById(id)
             if (c) { if (chatShown(c)) out.push({ type: "chat", chat: c }); continue }
             const ch = channelById(id)
-            if (ch && channelShown(ch.team, ch.channel)) out.push({ type: "channel", channel: ch.channel, team: ch.team })
+            if (ch) { if (channelShown(ch.team, ch.channel)) out.push({ type: "channel", channel: ch.channel, team: ch.team }); continue }
+            const cm = root.communities.find(x => x.id === id)
+            if (cm && root.communityShown(cm)) out.push({ type: "community", community: cm })
         }
         return out
     }
@@ -2258,6 +2266,10 @@ Rectangle {
         if (!communityLeaveAsk.item) communityLeaveAsk.active = true
         communityLeaveAsk.item.community = c
         communityLeaveAsk.item.open()
+        // (The keyboard starts on No, the first button, where Fluent's
+        // dialog puts it, as on Teams' Remove section's Cancel; Tab reaches
+        // Yes, Enter or Space presses.)
+        communityLeaveAsk.item.focusNo()
     }
     function communityLeaveAskForTest() { return communityLeaveAsk.item }
     Loader {
@@ -2266,6 +2278,8 @@ Rectangle {
         sourceComponent: Popup {
             id: leaveAsk
             property var community: ({ id: "", name: "" })
+            function focusNo() { leaveNo.forceActiveFocus() }
+            function leave() { leaveAsk.close(); root.backendRef.communityAction("leave", leaveAsk.community.id) }
             parent: Overlay.overlay
             modal: true; focus: true
             anchors.centerIn: Overlay.overlay
@@ -2291,7 +2305,12 @@ Rectangle {
                         id: leaveNo
                         width: 96; height: 32; radius: 4
                         color: leaveNoHover.hovered ? theme.menuHover : theme.surface
-                        border.width: 0.67; border.color: theme.stroke
+                        border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? theme.text : theme.stroke
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: leaveAsk.close()
+                        Keys.onEnterPressed: leaveAsk.close()
+                        Keys.onSpacePressed: leaveAsk.close()
+                        Accessible.onPressAction: leaveAsk.close()
                         Text { anchors.centerIn: parent; text: qsTr("No"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(leaveNo, theme.text) }
                         HoverHandler { id: leaveNoHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: leaveAsk.close() }
@@ -2303,7 +2322,16 @@ Rectangle {
                         color: leaveYesHover.hovered ? theme.brandHover : theme.brandFill
                         Text { anchors.centerIn: parent; text: qsTr("Yes"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(leaveYes, theme.textOnBrand) }
                         HoverHandler { id: leaveYesHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { leaveAsk.close(); root.backendRef.communityAction("leave", leaveAsk.community.id) } }
+                        TapHandler { onTapped: leaveAsk.leave() }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: leaveAsk.leave()
+                        Keys.onEnterPressed: leaveAsk.leave()
+                        Keys.onSpacePressed: leaveAsk.leave()
+                        Accessible.onPressAction: leaveAsk.leave()
+                        Rectangle {
+                            anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"
+                            visible: leaveYes.activeFocus; border.width: 2; border.color: theme.text
+                        }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Yes")
                     }
                 }
@@ -2518,20 +2546,21 @@ Rectangle {
                 required property var modelData
                 width: seeReadList.width; height: 32; radius: 4
                 color: srHover.hovered ? theme.rowHover : "transparent"
-                readonly property string itemId: modelData.type === "chat" ? modelData.chat.id : modelData.channel.id
-                readonly property string itemName: modelData.type === "chat" ? modelData.chat.name || "" : root.channelTitle(modelData.channel, modelData.team, true, false)
+                readonly property string itemId: modelData.type === "chat" ? modelData.chat.id : modelData.type === "community" ? modelData.community.id : modelData.channel.id
+                readonly property string itemName: modelData.type === "chat" ? modelData.chat.name || "" : modelData.type === "community" ? modelData.community.name || "" : root.channelTitle(modelData.channel, modelData.team, true, false)
                 Avatar {
                     x: 16; y: 6; size: 20
                     name: sr.itemName
                     square: sr.modelData.type !== "chat"
-                    photoId: sr.modelData.type === "chat" ? (sr.modelData.chat.peerMri || "") : "team:" + sr.modelData.team.id
+                    colorful: sr.modelData.type === "community"
+                    photoId: sr.modelData.type === "chat" ? (sr.modelData.chat.peerMri || "") : sr.modelData.type === "community" ? "" : "team:" + sr.modelData.team.id
                     group: sr.modelData.type === "chat" && sr.modelData.chat.isGroup === true && !sr.modelData.chat.peerMri
                 }
                 Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: sr.itemName; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
                 HoverHandler { id: srHover; cursorShape: Qt.PointingHandCursor }
                 // (Opened by its own name: a channel's shown title can be its
                 // team's, or carry the team.)
-                TapHandler { onTapped: { seeReadPopup.close(); root.rowClicked(sr.itemId, sr.modelData.type === "chat" ? sr.itemName : sr.modelData.channel.name || "") } }
+                TapHandler { onTapped: { seeReadPopup.close(); if (sr.modelData.type === "community") root.openCommunity(sr.modelData.community); else root.rowClicked(sr.itemId, sr.modelData.type === "chat" ? sr.itemName : sr.modelData.channel.name || "") } }
                 Accessible.role: Accessible.TreeItem
                 Accessible.name: sr.itemName
             }

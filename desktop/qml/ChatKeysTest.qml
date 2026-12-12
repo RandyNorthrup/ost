@@ -702,7 +702,7 @@ Item {
         }
         else if (s === 7) {
             const d = L.communityLeaveAskForTest()
-            root.check("Leave asks \"Are you sure you want to leave " + root.community.name + "?\" (No / Yes)", !!d && d.opened && d.community.id === root.community.id)
+            root.check("Leave asks \"Are you sure you want to leave " + root.community.name + "?\" (No / Yes), the keyboard on No", !!d && d.opened && d.community.id === root.community.id && root.win.activeFocusItem && root.win.activeFocusItem.Accessible.name === "No")
             root.shot("communityleave")
         }
         else if (s === 8) {
