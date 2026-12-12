@@ -3,9 +3,11 @@ id: TASK-0714
 title: >-
   Share tray as Teams: no presenter modes or Content from camera without a
   camera; a 360 px flyout under Share
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-12T01:05:00Z'
+updated_date: '2026-12-12T02:47:00Z'
 labels:
   - calls
   - sharing
