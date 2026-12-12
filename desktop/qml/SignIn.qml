@@ -13,8 +13,10 @@ Rectangle {
     property var webProfile
     property bool busy
     property string error
+    /// The window's theme (typed, for this file's newer code).
+    readonly property Theme th: theme
     signal signIn()
-    color: theme.pane
+    color: root.th.pane
     // Straight to Microsoft's page, as Teams: after signing out (at start-up
     // the backend begins it once it knows nobody is signed in).
     onVisibleChanged: if (visible && !page && !busy && !backend.hasCredentials) Qt.callLater(root.signIn)
@@ -97,7 +99,7 @@ Rectangle {
 
     WebAuthDialog {
         id: webAuth
-        th: theme
+        th: root.th
     }
 
     // While the sign-in is redeemed, or after it failed: OST's card.
@@ -107,8 +109,8 @@ Rectangle {
         width: 440
         height: content.implicitHeight + 88
         radius: 8
-        color: theme.surface
-        border.color: theme.dividerSoft
+        color: root.th.surface
+        border.color: root.th.dividerSoft
         Column {
             id: content
             x: 44; y: 44
@@ -122,8 +124,8 @@ Rectangle {
             }
             Text {
                 text: root.busy ? qsTr("Signing in…") : qsTr("Sign in to OST")
-                font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 24; font.weight: Font.DemiBold
+                color: root.th.text
             }
             Text {
                 visible: root.error.length > 0
@@ -131,14 +133,14 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
                 text: root.error
-                font.family: theme.font; font.pixelSize: theme.small
-                color: theme.danger
+                font.family: root.th.font; font.pixelSize: root.th.small
+                color: root.th.danger
             }
             Rectangle {
                 visible: !root.busy
-                width: parent.width; height: 32; radius: theme.radius
-                color: tryHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Sign in"); color: theme.onFill(parent, theme.textOnBrand); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+                width: parent.width; height: 32; radius: root.th.radius
+                color: tryHover.hovered ? root.th.brandHover : root.th.brandFill
+                Text { anchors.centerIn: parent; text: qsTr("Sign in"); color: root.th.onFill(parent, root.th.textOnBrand); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
                 HoverHandler { id: tryHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.signIn() }
                 Accessible.role: Accessible.Button
