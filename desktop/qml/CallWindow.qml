@@ -1683,7 +1683,7 @@ Window {
             nextConnectedAt = 0; seconds = Math.floor((Date.now() - connectedAt) / 1000)
         }
         else consulting = null
-        if (state === "ended" || state === "") { connectedAt = 0; landingShown = false; castJoin = false; announceLeft() }
+        if (state === "ended" || state === "") { connectedAt = 0; landingShown = false; castJoin = false; noMicClosed = false; announceLeft() }
         if (state === "calling" || state === "connecting") leaving = false
         // The window closes: the next call opens without a side pane (Teams
         // opens a new call window), so the chat pane never shows the last
@@ -5704,6 +5704,53 @@ Window {
         }
     }
     function mismatchCardForTest() { return { visible: mismatchCard.visible, width: mismatchCard.width, height: mismatchCard.height, text: mismatchText.text } }
+    // Teams' No Microphone calling alert (ufd_NoAvailableMicrophone, read
+    // over CDP in 26334 on testpc2, which has no microphone, 2026-12-12):
+    // right after joining, a 320 wide card centred over the stage 8 below
+    // its top: NeutralBackground2 with a 1 px NeutralStroke3 border, radius
+    // 8, no shadow; "No Microphone" 12/20 #242424 at 13, 13; Close (a 20 px
+    // dismiss glyph, #616161) at 289, 13; the text 14/20 #616161 at 13, 41,
+    // 296 wide, 8 above the bottom (90 tall). It overlays the stage and
+    // moves nothing; once closed it stays closed for the call.
+    property bool noMicClosed: false
+    Rectangle {
+        id: noMicCard
+        visible: win.live && win.hasAudio && win.micDeviceCount === 0 && !win.noMicClosed
+            && recordingConsent.noticeHeight === 0 && !win.mismatchShown && !win.breakoutAlert && !greenRoomAlert.visible
+        z: 6
+        x: stage.x + (stage.width - width) / 2; y: win.belowBar + 10.7
+        width: 320; height: noMicText.y + noMicText.implicitHeight + 9; radius: 8
+        color: theme.quoteFill
+        border.width: 1; border.color: theme.quoteBorder
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: noMicTitle.text
+        Accessible.description: noMicText.text
+        Text {
+            id: noMicTitle
+            x: 13; y: 13; width: 270; height: 20; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText; elide: Text.ElideRight
+            text: qsTr("No Microphone")
+            font.family: theme.font; font.pixelSize: 12; color: theme.text
+        }
+        FluentIcon {
+            x: 289; y: 13; size: 20; name: "dismiss-20"; color: noMicClose.hovered ? theme.text : theme.textSecondary
+            HoverHandler { id: noMicClose; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: win.noMicClosed = true }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Close")
+            Accessible.onPressAction: win.noMicClosed = true
+        }
+        Text {
+            id: noMicText
+            x: 13; y: 41; width: 296
+            textFormat: Text.PlainText
+            text: qsTr("No microphone was found, plug one in or enjoy just listening in.")
+            wrapMode: Text.Wrap
+            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: theme.textSecondary
+        }
+    }
+    function noMicCardForTest() { const p = noMicCard.mapToItem(null, 0, 0); return { visible: noMicCard.visible, x: p.x, y: p.y, width: noMicCard.width, height: noMicCard.height } }
     CallAlert {
         readonly property string takenBy: win.contentState.takenBy || ""
         visible: takenBy !== "" && win.pptTakenDismissed !== takenBy && !win.breakoutAlert && win.pptViewed
