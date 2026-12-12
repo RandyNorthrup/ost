@@ -38,11 +38,27 @@ Item {
         text: qsTr("No Microphone")
         font.family: root.th.font; font.pixelSize: 12; color: root.th.text
     }
-    FluentIcon {
-        x: 289; y: 13; size: 20; name: "dismiss-20"
-        color: closeHover.hovered ? root.th.text : root.th.textSecondary
+    // Close: Tab reaches it; Enter, Space or Escape closes the card (as
+    // CallAlert's dismiss).
+    Item {
+        id: closeButton
+        x: 285; y: 9; width: 28; height: 28
+        activeFocusOnTab: true
+        Keys.onReturnPressed: root.closed()
+        Keys.onEnterPressed: root.closed()
+        Keys.onSpacePressed: root.closed()
+        Keys.onEscapePressed: root.closed()
+        FluentIcon {
+            anchors.centerIn: parent; size: 20; name: "dismiss-20"
+            color: closeHover.hovered ? root.th.text : root.th.textSecondary
+        }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.closed() }
+        Rectangle {
+            visible: closeButton.activeFocus
+            anchors.fill: parent; anchors.margins: -2; radius: 6
+            color: "transparent"; border.width: 2; border.color: root.th.text
+        }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close")
         Accessible.onPressAction: root.closed()
