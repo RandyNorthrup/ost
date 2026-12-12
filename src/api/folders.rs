@@ -211,16 +211,8 @@ fn base(client: &TeamsClient) -> String {
         return "https://teams.live.com/api/csa/api/v1/teams/users/me/conversationFolders".into();
     }
     // Teams' CSA through the AFD front door, by region.
-    let region = client
-        .chat_service_url()
-        .split("//")
-        .nth(1)
-        .and_then(|h| h.split('.').next())
-        .unwrap_or("amer")
-        .to_string();
-    format!(
-        "https://teams.microsoft.com/api/csa/{region}/api/v1/teams/users/me/conversationFolders"
-    )
+    let csa = client.csa_base();
+    format!("{csa}/api/v1/teams/users/me/conversationFolders")
 }
 
 async fn token() -> Result<String> {

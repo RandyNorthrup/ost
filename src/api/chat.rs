@@ -4009,14 +4009,8 @@ pub const CALL_HISTORY_PAGE: usize = 100;
 /// with the voicemail left on it; at most `limit` logs (Teams'
 /// callHistoryItemLimits.personal).
 pub async fn call_history_service(client: &TeamsClient, limit: usize) -> Result<Vec<CallRecord>> {
-    let region = client
-        .chat_service_url()
-        .split("//")
-        .nth(1)
-        .and_then(|h| h.split('.').next())
-        .unwrap_or("amer")
-        .to_string();
-    let url = call_history_url(&region);
+    let csa = client.csa_base();
+    let url = call_history_url(&csa);
     let token =
         crate::auth::oauth::access_token_for("https://chatsvcagg.teams.microsoft.com/.default")
             .await?;
@@ -4065,11 +4059,10 @@ pub async fn call_history_service(client: &TeamsClient, limit: usize) -> Result<
     ))
 }
 
-/// The call history service's URL for a region (Teams' `Rpr`).
-pub fn call_history_url(region: &str) -> String {
-    format!(
-        "https://teams.microsoft.com/api/csa/{region}/api/v1/calling/users/me/callhistory?pageSize={CALL_HISTORY_PAGE}"
-    )
+/// The call history service's URL under the account's CSA base
+/// ([`TeamsClient::csa_base`]; Teams' `Rpr`).
+pub fn call_history_url(csa: &str) -> String {
+    format!("{csa}/api/v1/calling/users/me/callhistory?pageSize={CALL_HISTORY_PAGE}")
 }
 
 /// Remove a call from your history (Teams' Remove from view): its log
