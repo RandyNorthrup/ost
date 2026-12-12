@@ -1123,10 +1123,10 @@ Window {
     Edge { edges: Qt.TopEdge | Qt.RightEdge; x: parent.width - 6; y: 0; width: 6; height: 6; cursorShape: Qt.SizeBDiagCursor }
     Edge { edges: Qt.BottomEdge | Qt.LeftEdge; x: 0; y: parent.height - 6; width: 6; height: 6; cursorShape: Qt.SizeBDiagCursor }
     Edge { edges: Qt.BottomEdge | Qt.RightEdge; x: parent.width - 6; y: parent.height - 6; width: 6; height: 6; cursorShape: Qt.SizeFDiagCursor }
-    FontLoader { source: "../assets/fonts/selawk.ttf" }
-    FontLoader { source: "../assets/fonts/selawksb.ttf" }
-    FontLoader { source: "../assets/fonts/selawkb.ttf" }
-    FontLoader { source: "../assets/fonts/selawksl.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Regular.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Semibold.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Bold.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Semilight.ttf" }
     FontLoader { source: "../assets/fonts/CascadiaMono-Regular.ttf" }
 
     // The chat list, parsed once per change and shared by every view (each
