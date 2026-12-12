@@ -21,6 +21,44 @@ pub(crate) fn spatial_placements(
         .collect()
 }
 
+/// Teams' code for a transfer's completion link: the transferred call
+/// connected.
+pub(crate) const TRANSFER_CONNECTED: u64 = 0;
+/// Teams' code for a transfer's completion link: placing the call failed.
+pub(crate) const TRANSFER_FAILED: u64 = 500;
+
+/// The call a transfer to us places (Teams' transfer request, a call event
+/// naming the target): in our 1:1 chat with the target (`my_oid` ours), with
+/// the transferor and its transfer context, which the new call's invitation
+/// carries back.
+pub(crate) fn transfer_call(
+    my_oid: &str,
+    request: &teams_cli::calling::incoming::TransferRequest,
+) -> (String, teams_cli::calling::signaling::CallExtras) {
+    let target_oid = teams_cli::identity::work_object_id(&request.target_mri).unwrap_or_default();
+    let chat =
+        teams_cli::calling::outgoing::one_to_one_chat_id(my_oid, target_oid).unwrap_or_default();
+    let extras = teams_cli::calling::signaling::CallExtras {
+        transferor: Some(request.transferor.clone()),
+        transfer_context: request.transfer_context.clone(),
+        unpark_code: None,
+        voicemail: None,
+        personal_attendant: false,
+    };
+    (chat, extras)
+}
+
+/// Who the window names for the call we were transferred into: the target
+/// the request names, else (Teams' request may not name it) who answered,
+/// else nobody.
+pub(crate) fn transferred_peer(target_name: &str, answered_by: Option<&str>) -> String {
+    Some(target_name)
+        .filter(|n| !n.trim().is_empty())
+        .or(answered_by)
+        .unwrap_or_default()
+        .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,5 +79,46 @@ mod tests {
         };
         assert_eq!(spatial_placements(&tiles, source), [(7, -0.5, 0.25)]);
         assert!(spatial_placements(&[], source).is_empty());
+    }
+
+    fn request(target: &str, name: &str) -> teams_cli::calling::incoming::TransferRequest {
+        teams_cli::calling::incoming::TransferRequest {
+            target_mri: target.into(),
+            target_name: name.into(),
+            transferor: json!({"details": {"id": "8:orgid:t"}, "authorizationToken": "tok"}),
+            transfer_context: Some(json!({"replaces": "call-1"})),
+            park_type: None,
+            acceptance_link: None,
+            completion_link: None,
+        }
+    }
+
+    #[test]
+    fn a_transfer_calls_the_target_in_our_chat_with_the_transferor() {
+        let me = "11111111-2222-3333-4444-555555555555";
+        let target = "66666666-7777-8888-9999-000000000000";
+        let (chat, extras) = transfer_call(me, &request(&format!("8:orgid:{target}"), "Ann"));
+        assert_eq!(
+            chat,
+            teams_cli::calling::outgoing::one_to_one_chat_id(me, target).unwrap()
+        );
+        assert_eq!(
+            extras.transferor,
+            Some(json!({"details": {"id": "8:orgid:t"}, "authorizationToken": "tok"}))
+        );
+        assert_eq!(extras.transfer_context, Some(json!({"replaces": "call-1"})));
+        assert!(extras.unpark_code.is_none() && extras.voicemail.is_none());
+        assert!(!extras.personal_attendant);
+        // A target that isn't a work account (a phone number): no chat.
+        let (chat, _) = transfer_call(me, &request("4:+15551234567", ""));
+        assert_eq!(chat, "");
+    }
+
+    #[test]
+    fn the_transferred_call_is_named_for_its_target_else_who_answered() {
+        assert_eq!(transferred_peer("Ann Lee", Some("Bob")), "Ann Lee");
+        assert_eq!(transferred_peer("  ", Some("Bob")), "Bob");
+        assert_eq!(transferred_peer("", None), "");
+        assert_eq!((TRANSFER_CONNECTED, TRANSFER_FAILED), (0, 500));
     }
 }
