@@ -42,6 +42,12 @@ Item {
     signal toastError(string text)
     /// Open Settings at Teams' section id (launchSection).
     signal openSettings(string id)
+    /// A call's recording card (Details): its recap window, at a tab
+    /// ("transcript", else its recording), and its Share menu.
+    signal openCallRecap(var ref, string tab)
+    signal shareCallRecap(var ref, Item anchor)
+    // The call backend's newer members, read untyped (TASK-0630).
+    readonly property var callsBe: callBackend
 
     // Teams' calling settings (SettingsView's synced settings), loaded when
     // the app first shows.
@@ -827,6 +833,31 @@ Item {
         // A draft is for this call's person or chat only (the list being
         // reloaded or another row removed doesn't change the call).
         property string draftFor: ""
+        // The call's recording (TASK-0630), as Teams' Details show it under
+        // the voicemail (Teams 26300 on testpc1, 2026-12-12): a Copilot
+        // user's Copilot button, then the recording's chat card. Read from
+        // the call's chat (a 1:1 call's: the chat with its person).
+        readonly property string recapFor: !!c && (c.is_group ? !!c.thread_id : String(c.peer_mri || "").startsWith("8:")) ? String(c.call_id || "") : ""
+        onRecapForChanged: if (recapFor) root.callsBe.loadCallRecap(c.is_group ? String(c.thread_id) : "", c.is_group ? "" : String(c.peer_mri), recapFor)
+        readonly property var recapJson: {
+            const j = root.callsBe.callRecapJson ? JSON.parse(root.callsBe.callRecapJson) : null
+            return j && recapFor && j.key === recapFor ? j : null
+        }
+        readonly property var recap: recapJson && recapJson.recap ? recapJson.recap : null
+        // Where the recording's items start: under the voicemail, else 23
+        // under the divider (Teams' first section after it).
+        readonly property real recapTop: vmCard.visible ? vmCard.y + vmCard.height + 10 : detDivider.y + 23
+        // The recap window's address for the call (Conversation.recapRef's,
+        // for a call's own recording: no meeting thread on a 1:1 call).
+        function recapRef() {
+            const r = recap || {}
+            const rec = (r.recordings || [])[0] || {}
+            const thread = c && c.thread_id ? String(c.thread_id) : ""
+            return { thread_id: thread.indexOf("19:meeting_") === 0 ? thread : "", ical_uid: r.ical_uid || "", organizer_id: "",
+                     call_id: recapFor, drive_id: rec.drive_id || "", item_id: rec.item_id || "", file_url: rec.odb_url || "",
+                     subject: r.subject || label.display, start_ms: new Date(r.start || 0).getTime(), end_ms: new Date(r.end || r.start || 0).getTime(),
+                     recap_type: r.transcript && (r.recordings || []).length ? "RecordingAndTranscript" : r.transcript ? "Transcript" : "Recording" }
+        }
         onCChanged: {
             const id = c ? c.message_id : ""
             if (id !== draftFor) quick.text = ""
@@ -968,12 +999,47 @@ Item {
             // message box, 21 under the buttons without one)
             x: 20; y: details.canMessage ? 237 : 194; width: parent.width - 35; height: 1; color: theme.dividerSoft
         }
+        // Copilot (Teams' call-summary-copilot-button, 187223 `fn`: Copilot
+        // users; a subtle 42-high button, 1 px #F0F0F0, radius 4). Teams opens
+        // the call's Copilot beside its Details; here it opens the call's
+        // recap, so it shows only when the call has one. (Without Copilot,
+        // Teams' Recap button needs Copilot recap mode: OST has no signal for
+        // it, so none shows.)
+        Rectangle {
+            id: recapCopilot
+            visible: !!details.recap && !!details.recapJson.copilot
+            x: 20; y: details.recapTop; width: parent.width - 35; height: 42; radius: 4
+            color: rcopHover.hovered ? theme.rowHover : "transparent"
+            border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 1
+            Row {
+                anchors.centerIn: parent; spacing: 6
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "copilot-color-48"; size: 20; color: theme.onFill(recapCopilot, theme.textStrong) }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copilot"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(recapCopilot, theme.textStrong) }
+            }
+            HoverHandler { id: rcopHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.openCallRecap(details.recapRef(), "") }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Copilot")
+        }
+        // The recording's chat card (Teams' control-message-renderer: 10
+        // under the Copilot button, the card 14 into it; 306 wide).
+        RecapCard {
+            id: recapCard
+            visible: !!details.recap
+            x: 20; y: (recapCopilot.visible ? recapCopilot.y + recapCopilot.height + 10 : details.recapTop) + 14
+            width: 306
+            recap: details.recap || ({})
+            fallbackTitle: details.label.display
+            onOpenRecap: tab => root.openCallRecap(details.recapRef(), tab === "transcript" ? "transcript" : "")
+            onShare: anchor => root.shareCallRecap(details.recapRef(), anchor)
+        }
         // The timeline card: the day, the call (direction, time, who made
         // or answered it), when it ended, and its total time.
         Rectangle {
             id: timeline
             // (under the call's voicemail when it has one, 10 apart)
-            x: 20; y: vmCard.visible ? vmCard.y + vmCard.height + 10 : detDivider.y + 23; width: parent.width - 35
+            x: 20; y: recapCard.visible ? recapCard.y + recapCard.height + 10 : recapCopilot.visible ? recapCopilot.y + recapCopilot.height + 10 : details.recapTop
+            width: parent.width - 35
             height: tlCol.implicitHeight + 16
             radius: 4
             color: theme.surface

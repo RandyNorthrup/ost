@@ -1304,6 +1304,12 @@ Rectangle {
         recapShareMenu.ref = root.recapRef(m, recap)
         recapShareMenu.popup(anchor, 0, anchor.height + 4)
     }
+    // A recap's Share menu for an address made elsewhere (a call's
+    // recording card in the Calls app's Details).
+    function openRecapShareRef(ref, anchor) {
+        recapShareMenu.ref = ref
+        recapShareMenu.popup(anchor, 0, anchor.height + 4)
+    }
     Menu {
         id: recapShareMenu
         property var ref: null

@@ -3378,6 +3378,10 @@ Window {
         ignoreUnknownSignals: true
         function onAddSpeedDial(p) { window.addSpeedDial(p) }
         function onRemoveSpeedDial(c) { window.removeSpeedDial(c) }
+        // A call's recording card in Details: the chat's recap window and
+        // Share menu.
+        function onOpenCallRecap(ref, tab) { window.openCallRecap(ref, tab) }
+        function onShareCallRecap(ref, anchor) { window.shareCallRecap(ref, anchor) }
     }
     // The Calls app, made when first opened (TASK-0492).
     LazyView {
@@ -3441,6 +3445,10 @@ Window {
         }
     }
     readonly property var callsView: callsHolder.item
+    // A call's recording card in the Calls app's Details (TASK-0630): the
+    // recap window and Share menu a chat's recap card opens.
+    function openCallRecap(ref, tab) { conversation.openRecapRef(ref, tab) }
+    function shareCallRecap(ref, anchor) { conversation.openRecapShareRef(ref, anchor) }
     // Add to speed dial for someone not yet a contact: their Add contact
     // form first, then the tag once the contact is there (Teams' editor in
     // speed dial mode).
@@ -3835,6 +3843,7 @@ Window {
             if (kind === "callsHistory") { rail.current = "calls"; needCalls().showFilter(d.filter); return }
             if (kind === "addSpeedDial") { window.addSpeedDial(d.person); return }
             if (kind === "removeSpeedDial") { window.removeSpeedDial(d.contact); return }
+            if (kind === "callRecap") { window.openCallRecap(d.ref, d.tab); return }
             if (kind === "joinEvent") { needPreJoin().openFor(d.url, d.title, d.start, d.end); return }
             if (kind === "chatWindow") { window.openChatWindow(d.id, d.name, d.photo, d.presence); return }
             if (kind === "tabPicker") { tabPicker.showTabs(d.id, d.kind, d.team); return }
