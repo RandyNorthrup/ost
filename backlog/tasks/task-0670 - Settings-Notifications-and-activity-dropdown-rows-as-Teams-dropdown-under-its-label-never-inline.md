@@ -3,9 +3,11 @@ id: TASK-0670
 title: >-
   Settings > Notifications and activity: dropdown rows as Teams (dropdown under
   its label, never inline)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-11T23:54:00Z'
+updated_date: '2026-12-12T03:19:00Z'
 labels:
   - parity
   - desktop
@@ -29,3 +31,11 @@ OST puts the dropdown to the right of a truncated label ('Channel and team @...'
 - [ ] #2 No label is truncated or overlaps another row at 984x780 or at a wide window
 - [ ] #3 Checked side by side with Teams desktop
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams 26304 (testpc1): notification dropdown rows stack under their labels below a 768 page (@container slot-container), inline from 768; Sound rows split in halves.
+2. SettingsParts.Card stackTrailing; the card-level dropdown cards, @Mentions rows, Meetings chat rows and Calendar rows stack (x, 7 gap, widths to 10/11 from the card end, 96 row step); SoundPicker halves.
+3. qmllint; live check at 984 and wide.
+<!-- SECTION:PLAN:END -->
