@@ -4487,22 +4487,26 @@ QtObject {
                 else if (arg("cal-theme") === "contrast") { theme.dark = true; theme.highContrast = true }
                 if (arg("cal-view")) needCalendar().view = arg("cal-view")
                 if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00"))
-            } else if (args.indexOf("--cal-card-test") >= 0 && step >= 2 && step <= 5) {
+            } else if (args.indexOf("--cal-card-test") >= 0 && step >= 2 && step <= 6) {
                 // --cal-card-test (TASK-0742): a Teams meeting's card, then a
                 // card without buttons, then the meeting's again; the button
                 // row and Join must show both times (the row used to stay
-                // hidden from the first card without buttons on). Made-up
-                // events, never sent anywhere. CALTEST card-buttons PASS/FAIL.
+                // hidden from the first card without buttons on). Then a
+                // canceled invitation's: its row (Remove event) without Join,
+                // as Teams 26334. Made-up events, never sent anywhere.
+                // CALTEST card-buttons PASS/FAIL.
                 const c = needCalendar(), t0 = Date.now() + 86400000
                 const at = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z")
                 const meeting = { id: "ost-card-test-meeting", subject: "OST card test meeting", start_utc: at(t0), end_utc: at(t0 + 1800000), is_organizer: true, attendees: [],
                     join_url: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_ostcardtest%40thread.v2/0" }
                 const plain = { id: "ost-card-test-plain", subject: "OST card test plain", start_utc: at(t0), end_utc: at(t0 + 1800000), is_organizer: false, response_requested: false, attendees: [] }
+                const canceled = Object.assign({}, meeting, { id: "ost-card-test-canceled", subject: "Canceled: OST card test", is_organizer: false, is_cancelled: true })
                 if (step > 2) calTest.cardSeen.push(c.cardButtonsForTest())
                 if (step === 2 || step === 4) c.detailsForTest.show(meeting, null)
                 else if (step === 3) c.detailsForTest.show(plain, null)
+                else if (step === 5) c.detailsForTest.show(canceled, null)
                 else {
-                    const s = calTest.cardSeen, ok = s.length === 3 && s[0].row && s[0].join && !s[1].row && s[2].row && s[2].join
+                    const s = calTest.cardSeen, ok = s.length === 4 && s[0].row && s[0].join && !s[1].row && s[2].row && s[2].join && s[3].row && !s[3].join
                     console.warn("CALTEST card-buttons", ok ? "PASS" : "FAIL", JSON.stringify(s))
                     c.detailsForTest.close(); cap("card-buttons"); Qt.quit()
                 }
