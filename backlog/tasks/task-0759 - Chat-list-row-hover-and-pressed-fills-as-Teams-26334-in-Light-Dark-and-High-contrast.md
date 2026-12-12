@@ -1,0 +1,37 @@
+---
+id: TASK-0759
+title: >-
+  Chat list row hover and pressed fills as Teams 26334 in Light, Dark and High
+  contrast
+status: To Do
+assignee: []
+created_date: '2026-12-12T08:47:00Z'
+labels:
+  - parity
+  - desktop
+  - chat
+dependencies: []
+priority: high
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Gold-polish audit, 2026-12-12 07:31–08:45 UTC: Teams desktop 26334 on testpc2 (OST Test 2, window 1600 x 852, list 369.94 from its saved width) beside OST (main + #420/#454/#457/#448, audit build) at the same window size. Measured through Teams' WebView2 (CDP: computed styles, rects) and PrintWindow pixels of Teams' window (its panes are translucent over Mica, so CDP screenshots show the wrong colours), in Light, Dark and High contrast via teams_theme.sh.
+
+Teams (every tree row: chats, channels, teams, communities, quick views, Copilot, See more, See all channels; fui-TreeItemLayout, radius 4):
+- Light: hover rgba(255,255,255,0.7) over the #F5F5F5 pane = #FCFCFC (pixel-checked), pressed rgba(255,255,255,0.5) = #FAFAFA, the open row #FFFFFF.
+- Dark: hover rgba(36,36,36,0.8) over the #121212 pane = #212121 (pixel-checked), pressed rgba(36,36,36,0.5), the open row #242424.
+- High contrast: hover, pressed and the open row #1AEBFF with black text.
+- See all channels: its hover box is 24 tall (the row 28), its label 2 above a channel name's.
+
+OST today (ChatList.qml): rows hover in theme.rowHover (#EBEBEB Light, darker than the pane where Teams lightens it; #2E2E2E Dark) and have no pressed state; See all channels hovers in theme.hover (#E0E0E0), 28 tall. (theme.rowHover is used well outside the list, so the list needs its own fills.)
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Chat list rows hover and press in Teams' fills (Light #FCFCFC / #FAFAFA on the pane, Dark rgba(36,36,36,0.8) / 0.5, High contrast #1AEBFF with black text), checked on chat, channel, team, community, quick view, See more and See all channels rows
+- [ ] #2 See all channels hovers in a 24-tall box with its label where Teams draws it
+- [ ] #3 Section header rows hover as Teams does (measure it first)
+- [ ] #4 Compared side by side with Teams desktop 26334 on testpc2 in Light, Dark and High contrast
+<!-- AC:END -->
