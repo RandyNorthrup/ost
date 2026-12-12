@@ -1488,9 +1488,15 @@ pub mod qobject {
         #[qinvokable]
         fn load_voicemail(self: Pin<&mut CallBackend>, internet_message_id: &QString);
         /// Read a call's recap (its recording and transcript cards) from
-        /// its chat, into call_recap_json.
+        /// its chat (a 1:1 call's: the chat with `peer_mri`), into
+        /// call_recap_json.
         #[qinvokable]
-        fn load_call_recap(self: Pin<&mut CallBackend>, thread_id: &QString, call_id: &QString);
+        fn load_call_recap(
+            self: Pin<&mut CallBackend>,
+            thread_id: &QString,
+            peer_mri: &QString,
+            call_id: &QString,
+        );
         /// Report a call to Microsoft (Teams' Report a concern); `reported`
         /// is the other person's MRI, empty for a group call.
         #[qinvokable]
@@ -10721,23 +10727,57 @@ impl qobject::CallBackend {
         });
     }
 
-    pub fn load_call_recap(self: Pin<&mut Self>, thread_id: &QString, call_id: &QString) {
+    pub fn load_call_recap(
+        self: Pin<&mut Self>,
+        thread_id: &QString,
+        peer_mri: &QString,
+        call_id: &QString,
+    ) {
         // Only the call asked for last is shown (one that finishes later
         // doesn't replace it).
         static LATEST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
         let key = call_id.to_string();
         let thread = thread_id.to_string();
+        let peer = peer_mri.to_string();
         key.clone_into(&mut LATEST.lock().unwrap_or_else(|e| e.into_inner()));
-        if key.is_empty() || thread.is_empty() {
+        if key.is_empty() || (thread.is_empty() && peer.is_empty()) {
             let text = serde_json::json!({ "key": key, "recap": null }).to_string();
             self.set_call_recap_json(QString::from(text.as_str()));
             return;
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let recap = async {
+            let found = async {
                 let client = TeamsClient::new().await?;
-                api::messages::call_recap(&client, &thread, &key).await
+                // A 1:1 call's log names no chat: it's the 1:1 chat with
+                // its person.
+                let thread = if thread.is_empty() {
+                    let oid = |m: &str| m.rsplit(':').next().unwrap_or_default().to_string();
+                    let me = oid(&client.self_mri().unwrap_or_default());
+                    let Some(chat) = teams_cli::calling::outgoing::one_to_one_chat_id(&me, &oid(&peer))
+                    else {
+                        return anyhow::Ok(None);
+                    };
+                    chat
+                } else {
+                    thread
+                };
+                let Some(recap) = api::messages::call_recap(&client, &thread, &key).await? else {
+                    return anyhow::Ok(None);
+                };
+                // Its thumbnail cached as a chat's recap card's is; Copilot
+                // users get Teams' Copilot button over it.
+                let mut view = api::messages::MessageView {
+                    id: format!("call-{key}"),
+                    recap: Some(recap),
+                    ..Default::default()
+                };
+                localize_recap(&client, &mut view).await;
+                let copilot = api::ecs::license(&client)
+                    .await
+                    .and_then(|l| l["isCopilot"].as_bool())
+                    .unwrap_or(false);
+                Ok(view.recap.map(|r| (r, copilot)))
             }
             .await
             .unwrap_or_else(|e| {
@@ -10747,7 +10787,9 @@ impl qobject::CallBackend {
             if *LATEST.lock().unwrap_or_else(|e| e.into_inner()) != key {
                 return;
             }
-            let text = serde_json::json!({ "key": key, "recap": recap }).to_string();
+            let (recap, copilot) = found.unzip();
+            let text = serde_json::json!({ "key": key, "recap": recap, "copilot": copilot.unwrap_or(false) })
+                .to_string();
             let _ = qt.queue(move |mut this| {
                 this.as_mut()
                     .set_call_recap_json(QString::from(text.as_str()))
