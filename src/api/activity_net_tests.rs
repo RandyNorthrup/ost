@@ -485,4 +485,11 @@ async fn listed_conversations_are_named_without_reading_their_threads() {
         ("OST Test Team", "Design")
     );
     assert!(server.requests().is_empty(), "{:?}", server.requests());
+    // A channel only the chat list had isn't named as a chat.
+    let only_listed_as_chat = "19:actchatlistchannel@thread.tacv2";
+    super::super::chat::remember_listed_topics([(
+        only_listed_as_chat.to_string(),
+        "Design".to_string(),
+    )]);
+    assert_eq!(listed_facts(only_listed_as_chat), None);
 }

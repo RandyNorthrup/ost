@@ -1039,13 +1039,15 @@ pub mod chat_gate {
     }
 
     /// Before a call: wait out a short rest, or refuse it as throttled.
+    /// (After a wait the gate is looked at again: another call's 429 may
+    /// have lengthened it meanwhile.)
     pub async fn admit(url: &str) -> anyhow::Result<()> {
-        let left = remaining(url);
-        if left.is_zero() {
-            return Ok(());
-        }
-        if left <= WAIT_OUT {
+        let mut left = remaining(url);
+        while !left.is_zero() && left <= WAIT_OUT {
             tokio::time::sleep(left).await;
+            left = remaining(url);
+        }
+        if left.is_zero() {
             return Ok(());
         }
         Err(super::HttpError {
@@ -1082,13 +1084,12 @@ pub mod chat_gate {
             "chat service throttled ({k}): holding calls for {} ms",
             wait.as_millis()
         );
-        gates.insert(
-            k,
-            Gate {
-                until: Instant::now() + wait,
-                refusals,
-            },
-        );
+        // (Never shorter than a wait already running: an earlier 429 may
+        // have asked for longer.)
+        let until = gates.get(&k).map_or(Instant::now() + wait, |g| {
+            g.until.max(Instant::now() + wait)
+        });
+        gates.insert(k, Gate { until, refusals });
     }
 }
 

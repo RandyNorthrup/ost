@@ -693,8 +693,10 @@ async fn a_chat_service_429_holds_back_every_caller() {
     assert!(client.chat_post(&b, &json!({})).await.is_err());
     assert!(server.requests_to(&b).is_empty());
     assert!(chat_gate::remaining(&b) > Duration::from_secs(25));
-    // An answer to a call sent before the 429 doesn't end the wait.
+    // An answer to a call sent before the 429 doesn't end the wait, and
+    // a shorter 429 meanwhile doesn't shorten it.
     chat_gate::note(&b, 200, None);
+    chat_gate::note(&b, 429, Some(Duration::from_secs(1)));
     assert!(chat_gate::remaining(&b) > Duration::from_secs(25));
 }
 
