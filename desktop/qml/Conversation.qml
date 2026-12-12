@@ -4110,7 +4110,9 @@ Rectangle {
                 readonly property real picsTop: showBody ? body.y + bodyH + (inFlow ? 0 : 8) : (bare ? 0 : 8)
                 readonly property bool hasPics: imgs.length > 0 || inFlow
                 // A code card spans the bubble (Teams).
-                readonly property bool hasCode: flow.some(p => !!p.code)
+                // (A plain <pre> box keeps the bubble's own width; only Teams'
+                // code block card spans it, TASK-0711.)
+                readonly property bool hasCode: flow.some(p => !!p.code && p.code.header !== false)
                 readonly property real picsH: hasPics && pics.item ? pics.item.implicitHeight : 0
                 // The text, pictures and an agent's command cards end here,
                 // before and after the see-more cut.
@@ -4418,10 +4420,10 @@ Rectangle {
                             // Teams: a picture after text or another picture
                             // sits 4 below it (the GIF's margin); text follows
                             // a picture directly; a code card 6 under text.
-                            readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? 6 : 0
+                            readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? (modelData.flowCode.header === false ? 10 : 6) : 0
                             width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - 2 * bubble.pad : pic.width
                             height: gap + (isText ? (richText ? flowText.contentHeight : Math.max(1, flowText.lineCount) * 20)
-                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
+                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height + (modelData.flowCode.header === false ? 11 : 0) : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
                             Loader {
                                 active: part.isLoop
                                 y: 9
@@ -4494,7 +4496,8 @@ Rectangle {
                                 visible: part.isCode
                                 y: part.gap
                                 code: part.isCode ? part.modelData.flowCode : ({})
-                                width: part.isCode ? msg.maxBubble - 2 * bubble.pad : 0
+                                maxWidth: msg.maxBubble - 2 * bubble.pad
+                                width: part.isCode ? implicitWidth : 0
                                 height: part.isCode ? implicitHeight : 0
                             }
                             TextEdit {
