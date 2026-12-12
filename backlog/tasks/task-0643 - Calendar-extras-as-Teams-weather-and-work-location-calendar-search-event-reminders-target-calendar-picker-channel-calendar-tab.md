@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-12T01:12:00Z'
+updated_date: '2026-12-12T02:20:00Z'
 labels:
   - parity
   - desktop
@@ -101,6 +101,8 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
 
 - 2026-12-12 01:02 UTC (17:02 PT), the after-hours line (Teams on the web, OST Test 2, under acct-ost-test2 and teams-testpc2): picking Office there sends no work plan request. It sets your current work location: test2's presence became `workLocation {location: Office, locationSource: ForcedLocation, isForced: true}` until the local day's end, the same as the me control's "Set work location". The card then shows "In office" on the top line, "Office ▾ / After working hours", and a "Checked-in here" pill under it. test2's work location was cleared with the me control afterwards and read back as "Set work location".
 - OST: the after-hours line's Office and Remote now call the me control's `setWorkLocationToday`. The line shows your current location, and the top line and the pill follow it. To be checked live in OST after hours.
+
+- 2026-12-12 02:12–02:19 UTC, OST checked live as test2 after hours (testpc2, under acct-ost-test2): the after-hours menu's Office set the current location (`myWorkLocation` Office). The card then showed "In office" on top, "Office ▾ / After working hours" and "Checked-in here", as Teams does. The work location was cleared afterwards with Teams' me control and read back. The card's footer now starts at its line, as Teams', so the heights match (it was 1 px taller).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
