@@ -3715,10 +3715,6 @@ Window {
                 // Join with an ID: Teams' meeting link for the ID and passcode.
                 onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
                 onRangeChanged: (s, e) => calendarBackend.loadCalendar(s, e)
-                // (Activity's meeting lookups: their own week, as a window's.)
-                windowsJson: window.calBe.calendarWindowsJson
-                onLookupRange: (key, s, e) => window.calBe.loadCalendarWindow(key, s, e)
-                onLookupDone: key => window.calBe.closeCalendarWindow(key)
                 onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
                 onDeleteEvent: id => backend.deleteEvent(id)
                 onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
@@ -5169,6 +5165,15 @@ Window {
         // (Closed by its own action: nothing open beside the feed, not
         // the chat that was open before.)
         function onHostedFormClosed() { window.activityMeeting = null; activityView.selectedId = "" }
+        // (Activity's meeting lookups: their own week, as a window's.)
+        function onLookupRange(key, s, e) { calendarBackend.loadCalendarWindow(key, s, e) }
+        function onLookupDone(key) { calendarBackend.closeCalendarWindow(key) }
+    }
+    Binding {
+        target: window.calendarView
+        when: !!window.calendarView
+        property: "windowsJson"
+        value: calendarBackend.calendarWindowsJson
     }
     readonly property var activityPostView: activityPostHolder.item
     function needActivityPost() { return activityPostHolder.get() }
