@@ -873,9 +873,8 @@ Window {
     Component.onCompleted: {
         refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom)
         if (globalKeysWanted) callBackend.startGlobalShortcuts()
-        // Your read receipts setting (Settings ▸ Privacy, which is made on
-        // first use), as Teams reads it at start.
-        settingsBackend.loadReadReceipts()
+        // (Your read receipts setting loads with the signed-in start:
+        // Backend's overview, TASK-0685.)
         // The speaker volume as last set in a call (Teams' starts at 50).
         const speaker = parseInt(settingsBackend.setting("speakerVolume"))
         if (speaker > 0) callBackend.setSpeakerVolume(Math.min(100, speaker))

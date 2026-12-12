@@ -1435,6 +1435,11 @@ impl qobject::Backend {
                         this.as_mut().set_user_name(QString::from(name.as_str()));
                         this.as_mut().load_profile();
                         this.as_mut().load_engagement();
+                        // Your read receipts setting, as Teams reads it at
+                        // start: on every signed-in start, so also after a
+                        // sign-in from a signed-out start (the one asked
+                        // before it failed, TASK-0685).
+                        SETTINGS_BACKEND.with(|s| s.load_read_receipts());
                         let cfg = teams_cli::config::Config::load().ok();
                         // This device's accounts (Teams' Accounts and orgs).
                         if let Some(c) = &cfg
