@@ -304,12 +304,14 @@ Rectangle {
     }
 
     // Recognition's consent line: the text with its <a>Learn More</a>, and
-    // Privacy Policy.
+    // Privacy Policy (Teams' links aren't underlined).
     component RecognitionConsent: Text {
         property string lead
         property string privacyName
-        textFormat: Text.StyledText
-        text: lead.replace("<a>", "<a href=\"learn\">") + " <a href=\"privacy\">" + qsTr("Privacy policy") + "</a>"
+        textFormat: Text.RichText
+        text: "<style>a { color: " + theme.brandForeground1 + "; text-decoration: none; }</style>"
+            + theme.esc(lead).replace("&lt;a&gt;", "<a href=\"learn\">").replace("&lt;/a&gt;", "</a>")
+            + " <a href=\"privacy\">" + theme.esc(qsTr("Privacy policy")) + "</a>"
         linkColor: theme.brandForeground1
         wrapMode: Text.Wrap
         font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -363,7 +365,9 @@ Rectangle {
         height: (rowLabel ? rowCol.y + rowCol.height : optIn ? optInCol.y + optInCol.height : textCol.y + textCol.height) + 16.6
         radius: 8
         color: "transparent"
-        border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+        // (Teams' recognition cards: NeutralStroke3, lighter than the other
+        // pages' cards; TASK-0677.)
+        border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
         FluentIcon { x: 12.7; y: 16.7; name: rc.icon; size: 20; color: theme.text }
 
         Column {
