@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-11T23:57:00Z'
-updated_date: '2026-12-12T03:12:00Z'
+updated_date: '2026-12-12T05:20:00Z'
 labels:
   - parity
   - desktop
@@ -39,3 +39,9 @@ Teams (ost-test1, whose synced filesSettings.fileOpenPreference is 'Unknown', no
 3. The Change button as Teams' outline button.
 4. Spec; qmllint; live check.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Teams 26334 on testpc2 (ost-test2), 2026-12-12, CDP at 984 in Light: Files and links is the same (Browser chosen for an unknown preference; the Change button where OST now puts it).
+<!-- SECTION:NOTES:END -->
