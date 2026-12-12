@@ -21789,7 +21789,10 @@ QtObject {
     // passkey (navigator.credentials.get) in a web view wired as the
     // sign-in's: Qt's own request opens WebAuthDialog; Cancel then has to
     // reject the page's request, so a page like Microsoft's can fall back.
-    // Logs WEBAUTHN-LIVE lines and captures -webauthn-live.png.
+    // (Qt hands its request over only at the first state after it starts:
+    // an account to choose, a PIN, a touch or a failure, so only with a
+    // security key in.) Logs WEBAUTHN-LIVE lines and captures
+    // -webauthn-live.png.
     Timer {
         id: webAuthLiveTest
         readonly property string url: (Qt.application.arguments.find(a => a.startsWith("--webauthn-live-test=")) || "").slice(21)
