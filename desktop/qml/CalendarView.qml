@@ -2645,12 +2645,11 @@ Item {
             // Your working day's start and end lines, darker on work days
             // that haven't passed (Teams 26334, TASK-0756).
             Repeater {
-                model: root.nCols
+                // (Only the columns that have them.)
+                model: [...Array(root.nCols).keys()].filter(c => root.isWorkDay(root.dayAt(root.dayOfCol(c))) && !root.pastDay(root.dayOfCol(c)))
                 Item {
-                    required property int index
-                    readonly property int d: root.dayOfCol(index)
-                    visible: root.isWorkDay(root.dayAt(d)) && !root.pastDay(d)
-                    x: root.colX(index); width: root.colW(index)
+                    required property int modelData
+                    x: root.colX(modelData); width: root.colW(modelData)
                     Rectangle { y: root.workStartMin / 60 * root.hourHeight; width: parent.width; height: 1; color: root.calWorkEdge }
                     Rectangle { visible: root.workEndMin < 1440; y: root.workEndMin / 60 * root.hourHeight; width: parent.width; height: 1; color: root.calWorkEdge }
                 }
