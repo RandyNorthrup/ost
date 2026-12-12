@@ -561,6 +561,12 @@ Rectangle {
         : (isSelf ? ["Chat", "Shared", "Notes", "Storyline"] : isMeetingChat ? meetingTabNames : isGroup ? ["Chat", "Shared", "Notes", "Recap"] : ["Chat", "Shared", "Notes", "Recap", "Storyline"])
             .concat(channelTabs.map(t => t.name))
     readonly property bool isMeetingChat: chatId.indexOf("19:meeting_") === 0
+    /// The meeting chat pane's event and call rows (Teams 26334's
+    /// chat-pane-item, testpc2 2026-12-12, 1008 x 712): 12 px text on a
+    /// 20 px line, its line box 8 below the row's top, the row 8 + 20 per
+    /// line (28, 48 for two), and the last row ends 15 higher over the
+    /// compose box than in a chat (Teams 35 there, 20 in OST before).
+    readonly property bool paneRows: pane && isMeetingChat
     // A meeting chat's tabs (chat-app `Zv`, measured on winpc 2026-11-16):
     // Chat, Shared, Recap, then Attendance (organizers, once the meeting
     // has a report), Breakout Rooms (the organizer, chattabs.breakoutrooms:
@@ -3252,7 +3258,8 @@ Rectangle {
         // preview ends over its Block / Accept bar.
         anchors { top: externalBanner.visible ? externalBanner.bottom : header.bottom; bottom: root.readOnly ? undefined : root.chatRequest ? requestView.top : root.selecting ? selectBar.top : root.peerNoteShown ? peerNoteBar.top : compose.top; left: parent.left; right: parent.right }
         height: Math.min(contentHeight + 12, root.height - header.height - 12)
-        anchors.bottomMargin: 12
+        // (The meeting chat pane's last row ends 35 over its compose box.)
+        anchors.bottomMargin: root.paneRows ? 27 : 12
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
@@ -3423,7 +3430,7 @@ Rectangle {
             readonly property bool recapCard: isCall && modelData.call_state === "ended" && !!modelData.recap
             readonly property bool attendanceCard: isCall && !recapCard && root.showsAttendanceCard(modelData)
             // (A control row whose text wraps, in a narrow pane, grows.)
-            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : Math.max(28, (rowLoader.item ? rowLoader.item.rowHeight : 0) + 12))
+            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : Math.max(28, (rowLoader.item ? rowLoader.item.rowHeight : 0) + (root.paneRows ? 8 : 12)))
                 : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
             readonly property real bubbleHeight: bubble.height
@@ -3499,8 +3506,11 @@ Rectangle {
                 id: rowLoader
                 active: msg.isRow
                 sourceComponent: Item {
-                readonly property string label: rowLabel.text
-                readonly property real rowHeight: callRow.height
+                readonly property string label: rowLabel.rowText
+                // (Pane rows: 20 a line, whatever the text's format; rich
+                // text's first line is 16, the others 20, and its lineCount
+                // reads 1.)
+                readonly property real rowHeight: root.paneRows && rowLabel.textFormat === Text.RichText ? rowLabel.height + 4 : callRow.height
             FluentIcon {
                 x: root.rowIconX; y: msg.topPad + 8
                 size: 20
@@ -3519,7 +3529,11 @@ Rectangle {
             Row {
                 id: callRow
                 objectName: "callRow"
-                x: root.gutContent; y: msg.topPad + 10
+                // (Pane rows: Teams' 20 px line box starts 8 down with the
+                // text centred in it; Qt draws a fixed line's text at its
+                // top, and rich text's first line at its own height, so the
+                // text goes 10 down, rich text 7, to land on Teams' glyphs.)
+                x: root.gutContent; y: msg.topPad + (root.paneRows && rowLabel.textFormat === Text.RichText ? 7 : 10)
                 spacing: 12
                 // A call row's screen reader text (Teams 121919 `$a`):
                 // "Call ended at 3:04 PM after 2 minutes 6 seconds"; a
@@ -3531,6 +3545,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time)
                     font.family: theme.font; font.pixelSize: theme.small
+                    lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
                     color: theme.textSecondary
                 }
                 Text {
@@ -3568,7 +3583,7 @@ Rectangle {
                         if (who) theme.hoverCard.hoverEnter(who.mri, rowLabel, who.name); else theme.hoverCard.hoverLeave()
                     }
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    text: {
+                    readonly property string rowText: {
                         if (msg.recordingRow) {
                             const e = msg.modelData.event
                             const t = root.escapeHtml(msg.modelData.text)
@@ -3620,6 +3635,10 @@ Rectangle {
                         if (root.isMeetingChat) return qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>"
                         return (msg.modelData.call_huddle ? qsTr("Meeting ended", "messaging:k1wmbpk3x") : qsTr("Call ended", "messaging:k4276a36f")) + "&nbsp;<b>" + parts + "</b>"
                     }
+                    // In the meeting chat pane the text sits on a 20 px line (rich text
+                    // takes it as a block's CSS line-height).
+                    text: root.paneRows && textFormat === Text.RichText ? "<div style=\"line-height: 20px\">" + rowText + "</div>" : rowText
+                    lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
                     font.family: theme.font; font.pixelSize: theme.small
                     color: theme.textSecondary
                 }
