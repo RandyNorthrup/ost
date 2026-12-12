@@ -355,14 +355,26 @@ Window {
     /// 800 tall).
     readonly property real blockTop: {
         const t0 = 32 + bannerHeight
-        return t0 + Math.max(compactLayout ? 25 : 31, (contentItem.height - t0 - (compactLayout ? 542 : 564)) / 2)
+        return t0 + Math.max(compactLayout || !meetNow ? 25 : 31, (contentItem.height - t0 - blockH) / 2)
     }
+    /// The block's height: Meet now's 564 (compact 542); a scheduled
+    /// meeting's, with no title field, 550 (528) (Teams 26334, read at 650,
+    /// 712 and 800 tall under the account card, 2026-12-12).
+    readonly property real blockH: meetNow ? (compactLayout ? 542 : 564) : (compactLayout ? 528 : 550)
     /// Computer audio's header (its label centred in it) and the device
     /// rows under it: 52 and 139 large, 68 and 105 compact (Teams).
     readonly property real audioHeaderH: compactLayout ? 68 : 52
     /// The header column's top: under the account card when it shows,
     /// else the centred block's top; the panels follow it.
-    readonly property real headerTop: accountCard.visible ? accountCard.y + accountCard.height + 24 : blockTop
+    /// The narrow layout's top: under the account card when it shows.
+    readonly property real narrowTop: accountCard.visible ? accountCard.y + accountCard.height : 32 + bannerHeight
+    readonly property real headerTop: {
+        if (!accountCard.visible) return blockTop
+        // Under the account card the block is centred below it, at least 25
+        // under it (Teams 26334).
+        const t0 = accountCard.y + accountCard.height
+        return t0 + Math.max(25, (contentItem.height - t0 - blockH) / 2)
+    }
 
     width: 1280; height: 680
     // (Teams' pre-join reflows below 720, down to its 374 wide window: TASK-0625.)
@@ -775,7 +787,10 @@ Window {
     // Change opens "Change account or org" (accountsDialog).
     FluentSurface {
         id: accountCard
-        visible: win.fromLink && !win.lobby
+        // Teams 26334 shows it for a scheduled meeting too (an invitee's,
+        // opened from its calendar or a link; none for Meet now), as its
+        // code's meetings-only rule says (testpc2, 2026-12-12).
+        visible: (win.fromLink || (!win.meetNow && win.contextType)) && !win.lobby
         depth: 4; radius: 4
         color: theme.surface
         // (Hanging from the title row, or the alert under it.)
@@ -783,7 +798,7 @@ Window {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -(win.narrow ? win.reservedPaneW : win.sidePaneW) / 2
         width: 13 + 40 + 12 + Math.max(cardName.implicitWidth, cardMail.implicitWidth) + 12 + changeLink.implicitWidth + 13
-        height: 65 + 4
+        height: 66 + 4
         z: 2
         Avatar {
             x: 13; y: 4 + 12.5; size: 40
@@ -923,7 +938,7 @@ Window {
         visible: win.narrow
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.reservedPaneW / 2
-        y: 32 + win.bannerHeight + 18 - win.narrowScroll
+        y: win.narrowTop + 18 - win.narrowScroll
         spacing: 14
         Image {
             anchors.verticalCenter: parent.verticalCenter
@@ -963,8 +978,9 @@ Window {
             source: "../assets/logo.png"; width: 40; height: 40
             sourceSize: Qt.size(80, 80); fillMode: Image.PreserveAspectFit; smooth: true
         }
-        // The heading 65 under the logo's top (compact: 59).
-        Item { width: 1; height: win.compactLayout ? 7 : 13 }
+        // The heading 65 under the logo's top for Meet now in the large
+        // layout, 59 otherwise (Teams 26334).
+        Item { width: 1; height: win.meetNow && !win.compactLayout ? 13 : 7 }
         // The title, or in the lobby Teams' lobby text in its place.
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1174,9 +1190,9 @@ Window {
         anchors.horizontalCenterOffset: -(win.narrow ? win.reservedPaneW : win.sidePaneW) / 2
         // (Teams reflows rather than scales: the compact layout below 1024.)
         // The panels 152 under the logo's top (compact: 140) under Meet
-        // now's field; under a scheduled meeting's date line 14 higher
-        // (26334, read 2026-12-12).
-        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : win.headerTop + (win.compactLayout ? 140 : 152) - (win.meetNow ? 0 : 14) - win.narrowScroll
+        // now's field; a scheduled meeting's 132 (126), 73 (67) under its
+        // heading (26334, read 2026-12-12).
+        y: win.narrow ? win.narrowTop + 78 - win.narrowScroll : win.headerTop + (win.meetNow ? (win.compactLayout ? 140 : 152) : (win.compactLayout ? 126 : 132)) - win.narrowScroll
         columnSpacing: win.compactLayout ? 8 : 16
         // Camera: off, or your live preview (Teams' prejoin-v2-video-
         // preview: mirrored, filling the panel above its bar, inside the
