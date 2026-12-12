@@ -998,6 +998,60 @@ async fn unread_chats_follow_teams_rule() {
 // only the latest hundred (OST Test 2's "OST TEST 348 invite" and "Event
 // group: Quarterly all-hands" were past them, read in OST and unread in
 // Teams); a pushed change still reads just the first slice.
+// TASK-0707: a group chat made for you is listed without its AddMember
+// (isemptyconversation, no lastMessage), as OST Test 2's are. Once its
+// newest message is read after the list it's unread, as Teams desktop
+// shows it, and that is kept, so the next list read asks for none. A
+// meeting's chat is never read so.
+#[tokio::test]
+async fn a_chat_listed_empty_reads_by_its_newest_message() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let me = client.self_mri().unwrap_or_default();
+    let url = format!("{CHAT}/v1/users/ME/conversations");
+    server.json(
+        "GET",
+        &url,
+        200,
+        json!({ "conversations": [
+        { "id": "19:quiet@thread.v2", "lastMessage": {},
+          "properties": { "isemptyconversation": "True" } },
+        { "id": "19:meeting_q@thread.v2", "lastMessage": {},
+          "properties": { "isemptyconversation": "True" } },
+    ], "_metadata": {} }),
+    );
+    let msgs = format!("{CHAT}/v1/users/ME/conversations/19%3Aquiet%40thread.v2/messages");
+    server.json(
+        "GET",
+        &msgs,
+        200,
+        json!({ "messages": [
+        { "id": "1797060958665", "messagetype": "ThreadActivity/AddMember",
+          "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+          "from": "x/contacts/19:quiet@thread.v2",
+          "originalarrivaltime": "2026-12-12T07:35:58.665Z" },
+    ] }),
+    );
+    assert!(unread_chat_ids(&client).await.unwrap().is_empty());
+    assert_eq!(
+        crate::api::quiet_chats::read_missing(&client, &me).await,
+        ["19:quiet@thread.v2"]
+    );
+    let sent = server.requests_to(&msgs);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].query("pageSize").as_deref(), Some("1"));
+    assert_eq!(
+        unread_chat_ids(&client).await.unwrap(),
+        ["19:quiet@thread.v2"]
+    );
+    assert!(
+        crate::api::quiet_chats::read_missing(&client, &me)
+            .await
+            .is_empty()
+    );
+    assert_eq!(server.requests_to(&msgs).len(), 1);
+}
+
 #[tokio::test]
 async fn unread_chats_come_from_every_slice() {
     let server = MockServer::start();

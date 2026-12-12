@@ -85,6 +85,7 @@ pub mod profile;
 pub mod project_agent;
 pub mod quick_access;
 pub mod quick_views;
+pub mod quiet_chats;
 pub mod reader_text;
 pub mod recaps;
 pub mod recent_files;

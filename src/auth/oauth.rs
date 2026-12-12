@@ -1276,6 +1276,7 @@ fn clear_stored_sign_in() -> Result<()> {
     // list and group chats' names) goes with the sign-in, from the CLI's
     // logout too.
     crate::api::forget_kept_names();
+    crate::api::quiet_chats::forget();
     if let Some(path) = crate::config::kept_chat_list_path() {
         let _ = std::fs::remove_file(path);
     }

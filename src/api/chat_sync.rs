@@ -368,7 +368,19 @@ async fn sync(client: &TeamsClient, token: Option<&str>) -> Result<serde_json::V
         }
         .into());
     }
-    Ok(resp.json().await?)
+    let v: serde_json::Value = resp.json().await?;
+    // A chat it says is empty yet names a last message for (a delta after
+    // the chat was made can): kept for the unread rule (TASK-0707).
+    let me = client.self_mri().unwrap_or_default();
+    for c in v
+        .get("chats")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+    {
+        super::quiet_chats::note_synced(c, &me);
+    }
+    Ok(v)
 }
 
 /// The backroom kind of each of `wanted` (titled meeting chats) that a
