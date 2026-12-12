@@ -306,16 +306,19 @@ Rectangle {
     // Recognition's consent line: the text with its <a>Learn More</a>, and
     // Privacy Policy (Teams' links aren't underlined).
     component RecognitionConsent: Text {
+        id: consent
+        // (The theme, read once: qualified below.)
+        readonly property var th: theme
         property string lead
         property string privacyName
         textFormat: Text.RichText
-        text: "<style>a { color: " + theme.brandForeground1 + "; text-decoration: none; }</style>"
-            + theme.esc(lead).replace("&lt;a&gt;", "<a href=\"learn\">").replace("&lt;/a&gt;", "</a>")
-            + " <a href=\"privacy\">" + theme.esc(qsTr("Privacy policy")) + "</a>"
-        linkColor: theme.brandForeground1
+        text: "<style>a { color: " + consent.th.brandForeground1 + "; text-decoration: none; }</style>"
+            + consent.th.esc(consent.lead).replace("&lt;a&gt;", "<a href=\"learn\">").replace("&lt;/a&gt;", "</a>")
+            + " <a href=\"privacy\">" + consent.th.esc(qsTr("Privacy policy")) + "</a>"
+        linkColor: consent.th.brandForeground1
         wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-        color: theme.textSecondary
+        font.family: consent.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+        color: consent.th.textSecondary
         onLinkActivated: link => backend.openExternal(link === "learn"
             ? "https://learn.microsoft.com/en-us/microsoftteams/rooms/voice-and-face-recognition?branch=main#data-retention"
             : "https://myaccount.microsoft.com/settingsandprivacy/privacy")
