@@ -334,6 +334,11 @@ pub fn listed_facts(id: &str) -> Option<ThreadFacts> {
             backroom: String::new(),
         });
     }
+    // (A channel the chat list also had is named only from the teams list:
+    // its topic alone isn't its team and channel.)
+    if id.ends_with("@thread.tacv2") || id.ends_with("@thread.skype") {
+        return None;
+    }
     let topic = super::chat::listed_chat_topic(id)?;
     Some(ThreadFacts {
         topic,
