@@ -34,8 +34,11 @@ Popup {
     signal addedTo(var result)
     readonly property var adding: { const a = appHostBackend.appAddedJson ? JSON.parse(appHostBackend.appAddedJson) : null; return a && a.app === appId ? a : null }
     modal: true; focus: true
-    width: Math.min(899, (parent ? parent.width : 899) - 32)
-    height: Math.min(564, (parent ? parent.height : 564) - 32)
+    // Teams 26304 (testpc1 2026-12-12, CDP): 900 x 720, at most 95 % of
+    // the window each way.
+    // (Of the window: 95vw and 95vh, not of the view that opens it.)
+    width: Math.min(900, (Overlay.overlay ? Overlay.overlay.width : 900) * 0.95)
+    height: Math.min(720, (Overlay.overlay ? Overlay.overlay.height : 720) * 0.95)
     anchors.centerIn: Overlay.overlay
     padding: 0
     closePolicy: Popup.CloseOnEscape
@@ -390,19 +393,29 @@ Popup {
 
                 Item {
                     id: page
-                    width: 899
+                    width: 900
                     height: moreLike.y + moreLike.height
                     readonly property bool canAdd: !!root.d && (!root.d.installed || root.offerOpen || !!root.addTo)
                     readonly property real heroX: root.history.length > 0 || (root.addTo && root.storeBack) ? 88 : 56
 
                     IconButton { visible: root.history.length > 0 || (!!root.addTo && root.storeBack); x: 56; y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.history.length > 0 ? root.back() : root.leaveToStore() }
-                    AppTile { id: heroTile; x: page.heroX; y: root.history.length > 0 || (root.addTo && root.storeBack) ? 24 : 29; width: 64; height: 64; src: root.d ? root.d.icon : "" }
+                    AppTile { id: heroTile; x: page.heroX; y: 24; width: 64; height: 64; src: root.d ? root.d.icon : "" }
                     Text {
+                        id: heroName
                         x: page.heroX + 86; y: heroTile.y + 4; height: 29
                         textFormat: Text.PlainText
                         text: root.name
                         font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
                         Accessible.role: Accessible.Heading; Accessible.name: text
+                    }
+                    // An app with an agent: Teams' sparkle (agent-details-
+                    // header-sparkle-icon, 14 px, NeutralForeground1, 10
+                    // after the name; not read out).
+                    FluentIcon {
+                        visible: !!root.d && root.d.agent
+                        x: heroName.x + heroName.implicitWidth + 10; y: heroName.y + 5.3
+                        size: 14; name: "sparkle-20"; color: theme.text
+                        Accessible.ignored: true
                     }
                     Text { x: page.heroX + 86; y: heroTile.y + 33; textFormat: Text.PlainText; text: root.d ? root.d.developer : ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     Row {
@@ -421,14 +434,14 @@ Popup {
                         }
                         IconButton { width: 32; height: 32; icon: "share-20"; tip: qsTr("Share"); onClicked: root.shareApp(root.appId) }
                     }
-                    IconButton { x: 811; y: 24; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.close() }
+                    IconButton { x: 812; y: 24; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.close() }
 
                     // A blocked app's bar (Teams' message bar: info, or success
                     // once sent).
                     Rectangle {
                         id: requestBar
                         visible: root.blocked
-                        x: 56; y: heroTile.y + 122; width: 771
+                        x: 56; y: heroTile.y + 122; width: 773
                         height: Math.max(36, barText.implicitHeight + 16); radius: 4
                         readonly property bool success: root.justRequested
                         color: success ? root.ui.pick("#F1FAF1", "#052505", "#000000") : root.ui.pick("#F5F5F5", "#292929", "#000000")
@@ -445,7 +458,7 @@ Popup {
                         }
                         Accessible.role: Accessible.AlertMessage; Accessible.name: barText.text
                     }
-                    Rectangle { id: heroRule; x: 56; y: root.blocked ? requestBar.y + requestBar.height + 16 : page.canAdd ? 180 : 148; width: 771; height: 1; color: root.ui.quoteBorder }
+                    Rectangle { id: heroRule; x: 56; y: root.blocked ? requestBar.y + requestBar.height + 16 : page.canAdd ? 180 : 148; width: 773; height: 1; color: root.ui.quoteBorder }
 
                     // Stats: rating, installs, Works in, pricing.
                     Row {
@@ -456,25 +469,31 @@ Popup {
                             const out = []
                             if (root.d.rating.count > 0) out.push({ kind: "rating", value: root.d.rating.average, lines: [qsTr("%1 ratings").arg(root.d.rating.count_text)].concat(root.d.reviews_count > 1 ? [qsTr("%1 reviews").arg(root.d.reviews_count_text)] : []) })
                             out.push({ kind: "installs", value: root.d.installs_text, lines: [qsTr("Installs in the last month")] })
+                            if (root.d.agent) out.push({ kind: "agent", value: "", lines: [qsTr("Includes an agent and uses AI")] })
                             out.push({ kind: "works", value: qsTr("Works in"), lines: [root.d.works_in] })
                             out.push({ kind: "pricing", value: root.d.pricing_label, lines: [root.d.pricing_sublabel] })
                             return out
                         }
                         visible: items.length >= 3
+                        // (Teams 26304: the tiles share 806 evenly, each 100
+                        // wide in the middle of its share and as tall as its
+                        // text.)
                         Repeater {
                             model: stats.items
                             Item {
+                                id: statTile
                                 required property var modelData
                                 required property int index
-                                width: 201; height: 63
+                                width: 806 / Math.max(1, stats.items.length); height: statCol.height + 12
                                 Rectangle { visible: parent.index > 0; x: 0; y: 20; width: 1; height: 24; color: theme.quoteBorder }
                                 Column {
-                                    x: 50; width: 100; y: 6
+                                    id: statCol
+                                    x: (statTile.width - 100) / 2; width: 100; y: 6
                                     Row {
                                         anchors.horizontalCenter: parent.horizontalCenter
-                                        spacing: 4
-                                        FluentIcon { visible: modelData.kind === "rating"; anchors.verticalCenter: parent.verticalCenter; name: "star-16"; size: 16; color: theme.textSecondary }
-                                        Text { textFormat: Text.PlainText; text: modelData.value; height: 20; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary }
+                                        height: 20; spacing: 4
+                                        FluentIcon { visible: statTile.modelData.kind === "rating" || statTile.modelData.kind === "agent"; anchors.verticalCenter: parent.verticalCenter; name: statTile.modelData.kind === "agent" ? "sparkle-20" : "star-16"; size: 16; color: theme.textSecondary }
+                                        Text { visible: text !== ""; textFormat: Text.PlainText; text: statTile.modelData.value; height: 20; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary }
                                     }
                                     Item { width: 1; height: 4 }
                                     Repeater {
@@ -489,17 +508,41 @@ Popup {
                                         }
                                     }
                                 }
-                                HoverHandler { cursorShape: modelData.kind === "rating" ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                TapHandler { enabled: modelData.kind === "rating"; onTapped: mainFlick.contentY = Math.min(reviewsHead.y - 24, mainFlick.contentHeight - mainFlick.height) }
-                                Accessible.role: Accessible.StaticText
-                                Accessible.name: modelData.value + " " + modelData.lines.join(" ")
+                                // Teams' tiles are buttons scrolling to their section
+                                // (571721 t6): the rating (and installs, with a
+                                // rating) to Reviews, the agent and Works in to
+                                // Capabilities, pricing to Details.
+                                readonly property Item target: statTile.modelData.kind === "rating" || (statTile.modelData.kind === "installs" && reviewsHead.shown) ? reviewsHead
+                                    : statTile.modelData.kind === "agent" || statTile.modelData.kind === "works" ? (caps.visible ? caps : null)
+                                    : statTile.modelData.kind === "pricing" ? detailsSec : null
+                                function go() { if (target) mainFlick.contentY = Math.max(0, Math.min(target.y - 24, mainFlick.contentHeight - mainFlick.height)) }
+                                HoverHandler { cursorShape: statTile.target ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                TapHandler { enabled: !!statTile.target; onTapped: statTile.go() }
+                                activeFocusOnTab: !!target
+                                Keys.onReturnPressed: go()
+                                Keys.onSpacePressed: go()
+                                Rectangle { visible: statTile.activeFocus; x: (statTile.width - 100) / 2 - 2; y: -2; width: 104; height: statTile.height + 4; radius: 4; color: "transparent"; border.width: 2; border.color: theme.text }
+                                Accessible.role: target ? Accessible.Button : Accessible.StaticText
+                                Accessible.name: [statTile.modelData.value].concat(statTile.modelData.lines).filter(x => !!x).join(" ")
+                                Accessible.onPressAction: go()
                             }
                         }
                     }
 
+                    // The screenshots (Teams 26304: 24 under the tiles, the
+                    // short description 36 under the dots).
+                    AppScreenshots {
+                        id: shots
+                        th: root.ui
+                        key: root.appId
+                        appName: root.name
+                        x: 56; y: stats.y + stats.height + 24
+                        shots: { backend.emoticonsVersion; return (root.d ? root.d.screenshots : []).map(u => backend.appPicture(u)) }
+                    }
+
                     Text {
                         id: shortDesc
-                        x: 56; y: heroRule.y + 100; width: 771; height: 36
+                        x: 56; y: shots.visible ? shots.y + shots.height + 36 : heroRule.y + 100; width: 773; height: 36
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
                         text: root.d ? root.d.short_description : ""
@@ -508,7 +551,7 @@ Popup {
                     }
                     Text {
                         id: longDesc
-                        x: 56; y: shortDesc.y + 44; width: 771
+                        x: 56; y: shortDesc.y + 44; width: 773
                         wrapMode: Text.Wrap
                         textFormat: Text.RichText
                         text: root.d ? theme.linkCss(linkColor) + root.d.description : ""
@@ -522,7 +565,7 @@ Popup {
                     Rectangle {
                         id: caps
                         visible: !!root.d && root.d.capabilities.length > 0
-                        x: 56; y: longDesc.y + longDesc.height + 48; width: 771
+                        x: 56; y: longDesc.y + longDesc.height + 48; width: 773
                         height: visible ? 62 + 1 + capList.height + 16 : 0
                         radius: 12; color: theme.quoteFill
                         Text { x: 16; height: 62; verticalAlignment: Text.AlignVCenter; text: qsTr("Capabilities in Teams"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
@@ -548,7 +591,7 @@ Popup {
                     Item {
                         id: reviewsHead
                         readonly property bool shown: !!root.d && root.d.rating.count > 0
-                        x: 56; y: caps.y + caps.height + 13; width: 771
+                        x: 56; y: caps.y + caps.height + 13; width: 773
                         height: shown ? Math.max(rightCol.y + rightCol.height, 302) : 0
                         visible: shown
                         Text { height: 22; text: qsTr("Reviews"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
@@ -585,7 +628,7 @@ Popup {
                     // Permissions overview.
                     Item {
                         id: perms
-                        x: 56; y: reviewsHead.y + reviewsHead.height + (reviewsHead.shown ? 49 : 13); width: 771
+                        x: 56; y: reviewsHead.y + reviewsHead.height + (reviewsHead.shown ? 49 : 13); width: 773
                         visible: !!root.d && root.d.permissions.length > 0
                         height: visible ? 46 + permCards.height : 0
                         Text { height: 26; verticalAlignment: Text.AlignVCenter; text: qsTr("Permissions overview"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
@@ -631,7 +674,7 @@ Popup {
                     // Details.
                     Item {
                         id: detailsSec
-                        x: 56; y: perms.y + perms.height + 60; width: 771
+                        x: 56; y: perms.y + perms.height + 60; width: 773
                         height: langCell.y + langCell.height
                         Text { height: 22; text: qsTr("Details"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
                         Column {
@@ -680,7 +723,7 @@ Popup {
                     // More like this.
                     Item {
                         id: moreLike
-                        x: 56; y: detailsSec.y + detailsSec.height + 52; width: 771
+                        x: 56; y: detailsSec.y + detailsSec.height + 52; width: 773
                         visible: root.similar.length > 0
                         height: visible ? 42 + Math.ceil(root.similar.length / 2) * 100 - 16 : 0
                         Text { height: 22; text: qsTr("More like this"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
