@@ -91,6 +91,75 @@ async fn the_work_feed_names_channels_from_their_threads() {
 }
 
 #[tokio::test]
+async fn being_added_to_a_private_channel_reads_from_its_thread() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    // (Both threads are spaces in the feed, as live: the private
+    // channel's tells itself apart once read.)
+    let private = "19:actaddedpriv@thread.tacv2";
+    let team = "19:actaddedteam@thread.tacv2";
+    server.json(
+        "GET",
+        &feed_url(),
+        200,
+        json!({"messages": [
+            msg("200", json!({"activityType": "teamMembershipChange", "activitySubtype": "addedToTeam",
+                "activityTimestamp": ago(2), "sourceThreadType": "space",
+                "sourceThreadTopic": "OST leave check private", "sourceThreadId": private,
+                "sourceUserId": "8:orgid:a", "sourceUserImDisplayName": "OST Test 1"}), false),
+            msg("201", json!({"activityType": "teamMembershipChange", "activitySubtype": "addedToTeam",
+                "activityTimestamp": ago(3), "sourceThreadType": "space",
+                "sourceThreadTopic": "OST Test Team", "sourceThreadId": team,
+                "sourceUserId": "8:orgid:a", "sourceUserImDisplayName": "OST Test 1"}), false)
+        ]}),
+    );
+    let conv = |seg: &str| format!("{CHAT}/v1/users/ME/conversations/{seg}");
+    let thread = |seg: &str| format!("{CHAT}/v1/threads/{seg}");
+    server.json(
+        "GET",
+        &conv("19%3Aactaddedpriv%40thread.tacv2"),
+        200,
+        json!({"threadProperties": {"threadType": "space", "spaceThreadTopic": "OST leave check private",
+            "substrateGroupId": "g1", "threadSubType": "PrivateChannel"}}),
+    );
+    server.json(
+        "GET",
+        &thread("19%3Aactaddedpriv%40thread.tacv2"),
+        200,
+        json!({"properties": {}}),
+    );
+    server.json(
+        "GET",
+        &conv("19%3Aactaddedteam%40thread.tacv2"),
+        200,
+        json!({"threadProperties": {"threadType": "space", "topic": "OST Test Team", "spaceTypes": "0"}}),
+    );
+    server.json(
+        "GET",
+        &thread("19%3Aactaddedteam%40thread.tacv2"),
+        200,
+        json!({"properties": {}}),
+    );
+    let items = feed(&client, 20).await.unwrap();
+    let got: Vec<_> = items
+        .iter()
+        .map(|i| (i.title.as_str(), i.context.as_str(), i.channel.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            // (its team from your teams list, in the app)
+            (
+                "OST Test 1 added you to a channel",
+                "",
+                "OST leave check private"
+            ),
+            ("OST Test 1 added you to OST Test Team", "", "")
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_channel_that_cant_be_read_is_unavailable() {
     let server = MockServer::start();
     let client = server.sign_in();
@@ -150,7 +219,8 @@ async fn thread_facts_are_kept_unless_the_thread_didnt_answer() {
             topic: "Planning".into(),
             team: String::new(),
             channel: String::new(),
-            backroom: "meeting".into()
+            backroom: "meeting".into(),
+            private_channel: false
         }
     );
     assert_eq!(chat_place(&f), "Planning Group: Planning");

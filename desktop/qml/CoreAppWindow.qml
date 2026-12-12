@@ -153,7 +153,7 @@ Window {
             ActivityView {
                 // Teams' Activity window keeps the feed 280 wide.
                 width: 280
-                items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
+                items: theme.activityItems(chatBackend.activityJson, chatBackend.teamsJson)
                 onMarkAllRead: {
                     for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
                     chatBackend.markActivityRead()

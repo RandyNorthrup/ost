@@ -95,6 +95,9 @@ struct Pending {
     /// An @team or @channel mention: its title names the team or channel,
     /// known once the thread is read ("team" / "channel", in a thread).
     group_mention: Option<(&'static str, bool)>,
+    /// Added to a team's thread: the channel wording and the thread's
+    /// name, should the thread be a private channel's.
+    added_to_channel: Option<(String, String)>,
 }
 
 /// The newest notifications, newest first.
@@ -286,6 +289,10 @@ pub struct ThreadFacts {
     pub team: String,
     pub channel: String,
     pub backroom: String,
+    /// A private channel's own thread (Teams' getChannelType: a space
+    /// with a substrateGroupId whose threadSubType is a private
+    /// channel's, else Private in its spaceTypes bits).
+    pub private_channel: bool,
 }
 
 impl ThreadFacts {
@@ -314,11 +321,22 @@ impl ThreadFacts {
         } else {
             "General".to_string()
         };
+        let space_types = p
+            .get("spaceTypes")
+            .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
+            .unwrap_or(0);
+        let private_channel = s("threadType") == "space"
+            && if s("substrateGroupId").is_empty() {
+                space_types & 1 == 1
+            } else {
+                s("threadSubType").eq_ignore_ascii_case("privatechannel")
+            };
         Self {
             team: s("spaceThreadTopic"),
             channel,
             backroom: super::chat::backroom_kind(&map).to_string(),
             topic,
+            private_channel,
         }
     }
 }
@@ -529,7 +547,20 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
             it.icon = app_icon(def);
         }
         let mut team = it.context.clone();
-        if p.channel_thread.is_some() {
+        if let Some((words, name)) = p.added_to_channel {
+            // (A private channel's thread is a space of its own: its name
+            // is its space's, and it doesn't name its team, which the
+            // app fills in from your teams.)
+            if let Some(f) = thread.as_ref().filter(|f| f.private_channel) {
+                it.title = words;
+                it.context = String::new();
+                it.channel = [&f.topic, &f.team, &name]
+                    .into_iter()
+                    .find(|n| !n.is_empty())
+                    .cloned()
+                    .unwrap_or_default();
+            }
+        } else if p.channel_thread.is_some() {
             team = std::mem::take(&mut it.context);
             (it.context, it.channel) = channel_place(thread.as_ref(), &team);
         }
@@ -1039,6 +1070,24 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         ) || (kind == "addedToTeam" && thread_type == "topic"))
     {
         pending.channel_thread = Some(s("sourceThreadId"));
+    }
+    // Added to a private channel: its own thread is a space too (live,
+    // 2026-12-11), so the thread tells (Teams' UC() reads it as well);
+    // a team's keeps its words and no place.
+    if kind_raw == "teamMembershipChange" && sub == "addedToTeam" && thread_type == "space" {
+        pending.channel_thread = Some(s("sourceThreadId"));
+        let words = if is_app || actor.is_empty() {
+            tr_id(
+                "A channel owner added you to a channel",
+                "activity:kah43o5g2",
+            )
+        } else {
+            fill(
+                &tr_id("%1 added you to a channel", "activity:k9jx411fx"),
+                &[&who],
+            )
+        };
+        pending.added_to_channel = Some((words, topic.clone()));
     }
     // `isread` is a JSON boolean until the item is opened, then "true".
     let unread = match props.get("isread") {
@@ -1942,6 +1991,25 @@ mod tests {
             &serde_json::json!({"threadType":"meeting","topic":"OST TEST 212 recap long"}),
         );
         assert_eq!(chat_place(&m), "OST TEST 212 recap long");
+        // A private channel's thread: by its group and sub-type, or (no
+        // group) Private in its space types; a team's isn't one.
+        let pc = |v: serde_json::Value| ThreadFacts::from_props(&v).private_channel;
+        assert!(pc(
+            serde_json::json!({"threadType":"space","substrateGroupId":"g","threadSubType":"privatechannel"})
+        ));
+        assert!(!pc(
+            serde_json::json!({"threadType":"space","substrateGroupId":"g","threadSubType":"SharedChannel"})
+        ));
+        assert!(pc(
+            serde_json::json!({"threadType":"space","spaceTypes":"1"})
+        ));
+        assert!(pc(serde_json::json!({"threadType":"space","spaceTypes":3})));
+        assert!(!pc(
+            serde_json::json!({"threadType":"space","spaceTypes":"0"})
+        ));
+        assert!(!pc(
+            serde_json::json!({"threadType":"topic","spaceTypes":"1"})
+        ));
         let ev = ThreadFacts {
             topic: "OST TEST 217 town hall".into(),
             backroom: "event".into(),

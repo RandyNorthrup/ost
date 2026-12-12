@@ -3156,7 +3156,7 @@ Window {
         property string last: ""
         interval: 3000; running: backend.signedIn
         onTriggered: {
-            const acts = (chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []).filter(a => a.unread).map(a => ({
+            const acts = theme.activityItems(chatBackend.activityJson, chatBackend.teamsJson).filter(a => a.unread).map(a => ({
                 kind: "activity", activity: a.kind, id: a.id, time: a.time, title: a.title, unread: true,
                 subtitle: theme.activityPlace(a.context) + (a.channel ? " > " + a.channel : ""),
                 thread: a.thread_id || "", actorName: a.actor_name || "", actorOid: (a.actor_mri || "").startsWith("8:orgid:") ? a.actor_mri.slice(8) : "",
@@ -4682,7 +4682,7 @@ Window {
         id: mentionsView
         visible: rail.current === "chat" && chatList.mentionsOpen
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
-        items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
+        items: theme.activityItems(chatBackend.activityJson, chatBackend.teamsJson)
         chats: chatList.chats
         teams: quickView.teams
         myName: backend.userName
@@ -5163,7 +5163,7 @@ Window {
         id: activityView
         visible: rail.current === "activity"
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
-        items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
+        items: theme.activityItems(chatBackend.activityJson, chatBackend.teamsJson)
         more: window.cb.activityMore
         onLoadOlder: window.cb.loadOlderActivity()
         enterToOpen: window.enterToShow
