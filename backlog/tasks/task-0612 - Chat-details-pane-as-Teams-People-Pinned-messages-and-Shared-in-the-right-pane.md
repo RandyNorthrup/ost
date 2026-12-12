@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-09T14:44:00Z'
+updated_date: '2026-12-12T00:26:00Z'
 labels:
   - parity
   - desktop
@@ -55,6 +55,8 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Live: --chat-details-test on testpc1 WSL.
 
 - AC5: Teams web (2026-12-09): pinning a message opens "In this chat"; with two pins the banner's ··· adds See all, which opens Pinned's own view (Back, Esc). OST does both (MessageHost.pinnedByMe, Conversation.pinnedSeeAll, ChatDetailsPane view "pinned"). Test pins were unpinned and the second test message deleted.
+
+- Gold-polish audit against Teams desktop 26304 on testpc2 (2026-12-11): "In this chat", Pinned's heading and the empty cards' titles are NeutralForeground1 (#242424); the empty cards start 93 down in a 1:1 (9 higher) with their text centred beside the picture; the header keeps the details button, pressed, while the pane is open and drops the 1:1 Add people (also while Find is open), the call buttons closing up 64 before Find.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

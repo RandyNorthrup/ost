@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-10T18:03:00Z'
+updated_date: '2026-12-12T00:26:00Z'
 labels:
   - parity
   - desktop
@@ -68,6 +68,8 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC7: right-clicking Send opens Schedule send at Send (Teams web); the date picker stops at today + 119 days (Teams web: Dec 9 → Apr 7); Attach off with no network; drafts saved 400 ms after the last change.
 
 - (Correction) Offline now comes from main's network state (TASK-0633, NetworkManager: backend.networkOffline); this task's own QNetworkInformation watcher was removed when main gained it.
+
+- Gold-polish audit against Teams desktop 26304 (2026-12-11): / command rows are 57 tall there (53 on Teams web): the icon square at (20, 12.5), "/name" at (64, 8.5), the description at 30.5.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

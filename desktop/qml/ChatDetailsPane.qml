@@ -100,7 +100,7 @@ Rectangle {
             x: 45; y: 13.5; height: 20; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: qsTr("Pinned")
-            font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.textStrong
+            font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -135,7 +135,7 @@ Rectangle {
         visible: pane.view === ""
         x: 21; y: 20; height: 20; verticalAlignment: Text.AlignVCenter
         text: qsTr("In this chat")
-        font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.textStrong
+        font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -248,11 +248,13 @@ Rectangle {
                     }
                 }
             }
-            // Nothing pinned or shared: Teams' three cards (102 from the
-            // pane's top without People, 32 under See all with it).
+            // Nothing pinned or shared: Teams' three cards (93 from the
+            // pane's top without People, measured on Teams 26304 2026-12-11;
+            // 32 under See all with it), their text centred beside the
+            // picture.
             Column {
                 visible: pane.empty
-                topPadding: pane.group && pane.members.length > 0 ? 16 : 27
+                topPadding: pane.group && pane.members.length > 0 ? 16 : 18
                 spacing: 20
                 Repeater {
                     model: [{ pic: "chat-info-pane-search-keywords.svg", title: qsTr("Find in chat"), body: qsTr("Search for messages and content shared in the group.") },
@@ -261,18 +263,19 @@ Rectangle {
                     Item {
                         id: card
                         required property var modelData
-                        width: col.width; height: 64
+                        width: col.width; height: Math.max(64, cardText.height)
                         Image {
-                            x: 16; width: 64; height: 64; sourceSize: Qt.size(128, 128)
+                            x: 16; y: (card.height - 64) / 2; width: 64; height: 64; sourceSize: Qt.size(128, 128)
                             source: pane.visible ? "../assets/illustrations/" + card.modelData.pic : ""
                         }
                         Column {
-                            x: 92; y: 2; width: card.width - 108
+                            id: cardText
+                            x: 92; y: (card.height - height) / 2; width: card.width - 108
                             Text {
                                 width: parent.width; height: 20; verticalAlignment: Text.AlignVCenter
                                 textFormat: Text.PlainText
                                 text: card.modelData.title
-                                font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.textStrong
+                                font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.text
                             }
                             Text {
                                 width: parent.width; wrapMode: Text.Wrap

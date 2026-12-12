@@ -11,10 +11,10 @@ import QtQuick.Controls.Basic
 //   part bold). Its left edge is at the typed ":", its bottom on the line.
 // - commands: 378 wide, at most 400 tall, "Recently used" (or
 //   "Suggestions" once letters are typed; 14 px) at (21, 11) in a 41 px
-//   header, then 53 px rows: a 32 px icon square (NeutralBackground2,
-//   NeutralStroke2, radius 4) at (21, 10.5), "/name" at 65 (14/20) and
-//   its description under it (12/16). 14 in from the box, its bottom on
-//   the line.
+//   header, then 57 px rows (Teams desktop 26304, 2026-12-11): a 32 px
+//   icon square (NeutralBackground2, NeutralStroke2, radius 4) at (20,
+//   12.5), "/name" at (64, 8.5) (14/20) and its description at 30.5
+//   (12/16). 14 in from the box, its bottom on the line.
 // The picked row is NeutralBackground1Selected (#E6E6E6), 2.5 in from the
 // row's top and bottom, radius 2.5. Enter or Tab picks it, Up and Down
 // move, Escape closes.
@@ -33,7 +33,7 @@ Popup {
     signal picked(int index)
     readonly property bool slash: mode === "slash"
     readonly property real headerH: slash ? 41 : 37
-    readonly property real rowH: slash ? 53 : 38
+    readonly property real rowH: slash ? 57 : 38
     readonly property real listMax: slash ? 400 - 41 : 300
     readonly property real listH: Math.min(listMax, rows.length * rowH)
     width: slash ? 378 : 300
@@ -106,7 +106,7 @@ Popup {
             // Command row: the icon square, the command and what it does.
             Rectangle {
                 visible: root.slash
-                x: 20; y: 10.5; width: 32; height: 32; radius: 4
+                x: 20; y: 12.5; width: 32; height: 32; radius: 4
                 color: root.th.pick("#FAFAFA", "#141414", "#000000")
                 border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
                 FluentIcon { anchors.centerIn: parent; size: 20; name: root.slash ? row.modelData.icon : ""; color: root.th.textStrong }
@@ -122,7 +122,7 @@ Popup {
             }
             Text {
                 visible: root.slash
-                x: 64; y: 27.5; height: 16; width: parent.width - x - 8
+                x: 64; y: 30.5; height: 16; width: parent.width - x - 8
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 textFormat: Text.PlainText

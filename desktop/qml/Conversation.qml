@@ -773,7 +773,9 @@ Rectangle {
     readonly property bool rosterInMenu: width < 720 && isGroup && !isChannel && !isSelf
     // A Threads-layout channel's Open threads button sits before Find; under
     // 640 its channel details move to the ··· menu (Teams, measured).
-    readonly property int contextInline: pane ? 2 : threadsLayout ? (width >= 640 ? 2 : 1) : isChannel ? 2 : width >= 640 ? 2 : width >= 480 ? 1 : 0
+    // While a chat's details pane is open its button stays, pressed, however
+    // narrow the header (Teams 26304, measured 2026-12-11).
+    readonly property int contextInline: pane ? 2 : threadsLayout ? (width >= 640 ? 2 : 1) : isChannel ? 2 : detailsPaneOpen || width >= 640 ? 2 : width >= 480 ? 1 : 0
     readonly property int threadsButton: threadsLayout && !pane && tab === "" ? 1 : 0
     // Open Copilot (chat-copilot-button, TASK-0260; measured on winpc
     // 2026-11-23): the first of a chat's context buttons, before Find, for
@@ -2551,9 +2553,13 @@ Rectangle {
         }
         HeaderAction {
             id: oneToOnePeople
-            // Teams' channel header has no people button.
-            visible: !root.isSelf && !root.isGroup && !root.isChannel
-            x: root.isChannel ? parent.width - 151 : root.actionRight - 28; width: 28
+            // Teams' channel header has no people button; nor has a chat's
+            // while Find or its details pane is open (Teams 26304, measured
+            // 2026-12-11).
+            visible: !root.isSelf && !root.isGroup && !root.isChannel && !root.finding && !root.detailsPaneOpen
+            // (Hidden, the call buttons close up to the context buttons: Teams'
+            // Audio call 64 before Find.)
+            x: root.isChannel ? parent.width - 151 : root.actionRight - (visible ? 28 : 0); width: 28
             icon: "people-add-20"
             Accessible.name: root.isChannel ? qsTr("View participants") : qsTr("Start a group chat")
             onClicked: participants.visible = !participants.visible
