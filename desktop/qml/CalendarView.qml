@@ -4706,12 +4706,26 @@ Item {
     }
 
     // ── Meet now: "Start a meeting now" ─────────────────────────────────
+    // Teams 26334's calendar dialogs (Start a meeting now, Join with an
+    // ID) sit centred on the calendar area with a dialog's shadow, and
+    // only the calendar is dimmed (dialogDim, TASK-0749).
     component Dialog600: Popup {
-        anchors.centerIn: Overlay.overlay
-        modal: true; padding: 24
+        anchors.centerIn: parent
+        modal: true; dim: false; padding: 24
         width: 600
-        background: Rectangle { radius: 8; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        background: FluentSurface { depth: 64; radius: 8; color: theme.menu; borderColor: theme.hc("transparent", "#FFFFFF") }
+    }
+    // Behind a calendar dialog: the calendar under 40 % black and its side
+    // pane under a further 28 % (Teams 26334: #FFFFFF to #999999, the
+    // pane's to #6E6E6E); Teams' title bar and app bar stay as they are.
+    Rectangle {
+        id: dialogDim
+        z: 50
+        anchors.fill: parent
+        visible: meetNowDialog.visible || joinId.visible || proposeDialog.visible
+        color: "#66000000"
+        Rectangle { visible: root.paneInline; width: pane.width; height: parent.height; color: "#47000000" }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
     }
     component Field600: Rectangle {
         id: f6
@@ -4731,6 +4745,8 @@ Item {
     }
     Dialog600 {
         id: meetNowDialog
+        // (Teams': 218 tall, 35 under its buttons.)
+        bottomPadding: 35
         property bool linkOnly: false
         property string link: ""
         function openFresh() { linkOnly = false; link = ""; meetName.text = qsTr("Meeting with %1").arg(root.me.name || ""); open() }
