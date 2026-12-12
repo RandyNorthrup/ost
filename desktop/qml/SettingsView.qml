@@ -1976,16 +1976,21 @@ Rectangle {
                                     required property var modelData
                                     property string mode: modelData.notify || "mentions"
                                     width: tnTeam.width; height: 47.33
-                                    Text { y: 13.7; width: 326.7; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    // Customize at the row's end, the dropdown 12 before it
+                                    // (294 wide, narrower down to 120 when the row is short),
+                                    // the channel's name up to 24 before the dropdown.
+                                    readonly property real dropWidth: Math.max(120, Math.min(294, width - 268))
+                                    readonly property real dropX: width - 108 - dropWidth
+                                    Text { y: 13.7; width: Math.max(0, Math.min(326.7, tnRow.dropX - 24)); height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                     OutlineDropdown {
-                                        x: 350.6 + parent.width - 752.6; y: 8; width: 294; height: 31.3
+                                        x: tnRow.dropX; y: 8; width: tnRow.dropWidth; height: 31.3
                                         options: chanNotifs.modes.map(m => ({ label: m.label, sublabel: m.hint }))
                                         current: Math.max(0, chanNotifs.modes.findIndex(m => m.mode === tnRow.mode))
                                         accessibleName: tnRow.modelData.name
                                         onPicked: i => { const m = chanNotifs.modes[i].mode; if (m !== tnRow.mode) { tnRow.mode = m; chatBackend.channelAction("notify", tnTeam.modelData.id, tnRow.modelData.id, m) } }
                                     }
                                     SettingsParts.Button {
-                                        x: 656.6 + parent.width - 752.6; y: 8; label: qsTr("Customize")
+                                        x: tnRow.width - 96; y: 8; label: qsTr("Customize")
                                         onClicked: { chanNotifyDialog.teamId = tnTeam.modelData.id; chanNotifyDialog.teamName = tnTeam.modelData.name; chanNotifyDialog.start(tnRow.modelData) }
                                     }
                                 }
