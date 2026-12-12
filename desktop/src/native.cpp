@@ -671,6 +671,16 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
     // explicit screen, not the active one, which follows the main window:
     // live on KDE Plasma 2026-12-12); before 6.6, the QWindow's screen
     // (ScreenFromQWindow, 0), set before the surface first maps.
+    // (Logged when the output it picks changes.)
+    static QString last;
+    const QString picked = QStringLiteral("%1 (6.6 calls: %2)")
+                                   .arg(primary ? primary->name() : QStringLiteral("none"),
+                                        ls->setScreen && ls->setWantsToBeOnActiveScreen ? QStringLiteral("yes")
+                                                                                         : QStringLiteral("no"));
+    if (picked != last) {
+        last = picked;
+        qInfo("banner output: %s", qPrintable(picked));
+    }
     if (ls->setWantsToBeOnActiveScreen)
         ls->setWantsToBeOnActiveScreen(s, false);
     if (ls->setScreen && primary) {
