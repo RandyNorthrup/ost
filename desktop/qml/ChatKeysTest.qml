@@ -515,9 +515,74 @@ Item {
     readonly property string iconPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-icon-check=")); return a ? a.split("=")[1] : "" }
     readonly property string iconName: "OST icon check " + Qt.formatDateTime(new Date(), "MMdd-hhmm")
     function iconFolder() { return root.list.folders.find(f => f.title === root.iconName) }
+    // --chat-icon-check=limits (TASK-0609 #9): the service's limits as
+    // Teams words them. Sections named "OST limit check NN" are made one at
+    // a time, each once the last is back from the server, until one is
+    // refused with MaxFolderThreshold ("You've reached the 50-section
+    // limit…"). One of them is removed again, and chats are added to
+    // another one by one until one is refused with
+    // MaxItemsPerFolderThreshold ("…50-item limit in this section…").
+    // Then every "OST limit check" section is removed (its chats go back to
+    // Chats). Watches folderLimit ("n|code").
+    property int limitMade: 0
+    property int limitAdded: 0
+    property string limitSeen: ""
+    property int limitWait: 0
+    property string limitPhase: "sections"
+    property var limitChats: []
+    Connections {
+        target: root.refs ? root.refs.kChatBackend : null
+        enabled: root.iconPhase === "limits"
+        function onFolderLimitChanged() { root.limitSeen = (root.refs.kChatBackend.folderLimit || "").split("|")[1] || ""; root.log("limit:", root.limitSeen) }
+    }
+    function limitSections() { return root.list.folders.filter(f => f.title.indexOf("OST limit check") === 0) }
+    function limitStep(s) {
+        const L = root.list, B = root.refs.kChatBackend
+        if (s < 3) return
+        if (root.limitPhase === "sections") {
+            if (root.limitSeen === "MaxFolderThreshold") {
+                root.check("the 51st section is refused: MaxFolderThreshold, Teams' 50-section message", true)
+                root.log("sections now:", L.folders.length, "of them OST limit checks:", root.limitSections().length)
+                root.shot("limitsections")
+                root.limitPhase = "items"; root.limitSeen = ""
+                const f = root.limitSections()[0]
+                B.folderAction("delete", JSON.stringify({ id: f.id }))
+                root.limitWait = 0
+                return
+            }
+            // One at a time: the next once the last is listed.
+            if (root.limitSections().length < root.limitMade && root.limitWait++ < 15) return
+            if (root.limitMade >= 60) { root.check("a section limit within 60", false); root.limitPhase = "cleanup"; return }
+            root.limitMade++; root.limitWait = 0
+            B.folderAction("create", JSON.stringify({ name: "OST limit check " + (root.limitMade < 10 ? "0" : "") + root.limitMade, item: "", from: "" }))
+        } else if (root.limitPhase === "items") {
+            if (root.limitSeen === "MaxItemsPerFolderThreshold") {
+                root.check("the 51st item is refused: MaxItemsPerFolderThreshold, Teams' 50-item message", true)
+                root.shot("limititems")
+                root.limitPhase = "cleanup"; root.limitWait = 0
+                return
+            }
+            const f = root.limitSections()[0]
+            if (!f) return
+            if (root.limitChats.length === 0) root.limitChats = L.chats.filter(c => !(c.id in L.sectioned)).map(c => c.id)
+            if (f.items.length < root.limitAdded && root.limitWait++ < 15) return
+            if (root.limitAdded >= root.limitChats.length || root.limitAdded >= 60) { root.check("an item limit within " + root.limitAdded + " chats", false); root.limitPhase = "cleanup"; return }
+            root.limitWait = 0
+            B.folderAction("move", JSON.stringify({ item: root.limitChats[root.limitAdded++], to: f.id, from: "" }))
+        } else if (root.limitPhase === "cleanup") {
+            const left = root.limitSections()
+            if (left.length === 0) {
+                root.check("every OST limit check section is gone again", true)
+                console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit()
+                return
+            }
+            if (root.limitWait++ % 3 === 0) B.folderAction("delete", JSON.stringify({ id: left[0].id }))
+        }
+    }
     function iconStep(s) {
         const w = root.win, L = root.list, d = L.sectionDialogForTest()
         if (s === 0) { root.refs.kRail.current = "chat"; w.requestActivate(); L.clearFilters() }
+        else if (root.iconPhase === "limits") { root.limitStep(s) }
         else if (root.iconPhase === "cleanup") {
             if (s === 2) {
                 const mine = L.folders.filter(f => f.kind === "UserCreated" && f.title.indexOf("OST icon check") === 0)
