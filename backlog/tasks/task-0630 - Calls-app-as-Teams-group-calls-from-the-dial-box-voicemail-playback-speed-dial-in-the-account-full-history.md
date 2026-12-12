@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-12T09:55:00Z'
+updated_date: '2026-12-12T10:08:00Z'
 labels:
   - parity
   - desktop
@@ -69,4 +69,27 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Unverified, not live-checked: OST's rendering next to Teams' Details; the card after the recording is deleted (the message may not tell; Teams shows a placeholder with no pill or expiry); Details doesn't scroll, so a tall card plus timeline can clip in a short window.
 - Differences: Teams' Copilot button shows on every call for Copilot users and opens the call's Copilot; OST opens the recap, so it shows only with one. Teams' Recap button (no Copilot, recap mode, enableNewCallsRecap off) isn't shown: OST has no recap-mode signal. Teams gates the card on ECS Host enableRecordingAndTranscribingInCallsAppV2; OST doesn't read it. Share isn't offered from the popped-out Calls window.
 - Remaining for AC6: the History row icons (Copilot / recap / recording / transcript; they need the call log's transcript and recordings fields, not yet seen raw) and the hovered row's "View summary".
+
+- Copilot area reworked to Teams' rule (coordinator, 2026-12-12). It comes from Teams' code plus a table test; the live side-by-side is to follow.
+  - Source: Teams 26304 187223 `fn` and its context: isCopilotEnabled is the AI licence for CallSummary; isCopilotRecapModeEnabled is isTPManagement && calling.enableCopilotRecapInCallSummary; enableNewCallsRecap2 with either shows the newer container (`un`, not built here).
+  - Copilot user: "Copilot". It opens Microsoft 365 Copilot (bizChat) when enableBizChatCopilotForCallingDetails is on and enableBizChatM365CopilotForCallDetails off, else the Copilot pane. The second flag adds a "Microsoft 365 Copilot" button.
+  - Recap mode without Copilot: "Recap" while enableNewCallsRecap is off. Otherwise nothing.
+  - The rule is computed in Rust (call_summary_copilot, table test) and shown on every call's Details.
+- What opens:
+  - Copilot (pane or bizChat) opens the call's Copilot in Details' place, as Teams' `rn` does: a Back header over OST's Copilot pane (Microsoft 365 Copilot), with request {kind "meeting", chat: the call's chat, recap: the call's ref, transcript, live false}.
+  - Like Teams (`_K` needs callId, organizer, thread and vroom), it opens only with a recording and a transcript.
+  - Recap opens the recap window.
+- Differences, unverified:
+  - Teams' `rn` body is its meeting collab panel (triggeringControl CallSummary); OST hosts its Copilot pane with the meeting-chat entry id.
+  - Teams' bizChat path opens Microsoft 365 Copilot via Compose (CallsApp entry point, meetingCallsApp CMM id); OST opens the same in-Details pane.
+  - The organizer is OST's own fallback (Teams reads the transcript message's storage id).
+  - The "Microsoft 365 Copilot" and "Recap" labels are guesses: Teams' strings are hashed and not mapped.
+  - Recap mode's pane shows Teams' intelligent recap; OST opens its recap window.
+- ost-test1's entitlement: OST reads the licence's isCopilot (the same as its other Copilot entry points; TASK-0188 notes ost-test1 licensed since 2026-11-15), so it should match Teams' isCopilotEnabled true seen today. Not checked live.
+- Codex on #487 (all fixed):
+  - Older chat pages are searched (10 x 200).
+  - Details scroll.
+  - Each Calls view keeps its own answer.
+  - No Share in the popped-out window.
+  - Narrow card is explicit (chat rows unchanged).
 <!-- SECTION:NOTES:END -->
