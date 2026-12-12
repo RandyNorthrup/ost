@@ -1260,11 +1260,19 @@ Item {
         for (let i = 0; i < days; i++) out.push(layDay(shown, dayAt(i), dayEnd(i)))
         return out
     }
-    /// A day column's timed events wholly above or below the minutes in
-    /// view ({above, below}: their pieces), for its "+N" chips (TASK-0755).
-    function outOfView(col, top, bottom) {
-        const list = splitActive ? splitPieces.filter(p => p.col === col) : (dayPieces[col] || [])
-        return { above: list.filter(p => p.e <= top), below: list.filter(p => p.s >= bottom) }
+    /// The "+N" chips (TASK-0755): per day column, its timed events wholly
+    /// above or below the hours in view, [{col, top, n, near}] (near: the
+    /// closest one's start, in minutes).
+    readonly property var moreChips: {
+        if (monthView) return []
+        const top = grid.contentY / hourHeight * 60, bottom = (grid.contentY + grid.height) / hourHeight * 60, out = []
+        for (let c = 0; c < nCols; c++) {
+            const list = splitActive ? splitPieces.filter(p => p.col === c) : (dayPieces[c] || [])
+            const above = list.filter(p => p.e <= top), below = list.filter(p => p.s >= bottom)
+            if (above.length) out.push({ col: c, top: true, n: above.length, near: Math.max(...above.map(p => p.s)) })
+            if (below.length) out.push({ col: c, top: false, n: below.length, near: Math.min(...below.map(p => p.s)) })
+        }
+        return out
     }
     /// The all-day strip's bars: [{ev, c0, c1, row}].
     readonly property var stripBars: {
@@ -2914,44 +2922,28 @@ Item {
         // A day's events out of view: "+N" at the top or the foot of its
         // column (Teams 26334, TASK-0755: 55 x 24, radius 4, #F0F0F0,
         // 12/400 #424242, flush with the column's right edge and the grid's
-        // edge); it scrolls to the nearest of them.
+        // edge); it scrolls to the nearest of them. Made only for the
+        // chips there are (moreChips).
         Repeater {
-            model: root.monthView ? 0 : root.nCols
-            Item {
-                id: moreCol
-                required property int index
-                readonly property real topMin: grid.contentY / root.hourHeight * 60
-                readonly property real bottomMin: (grid.contentY + grid.height) / root.hourHeight * 60
-                readonly property var hidden: root.outOfView(index, topMin, bottomMin)
-                x: root.colX(index) - grid.contentX; y: grid.y; width: root.colW(index); height: grid.height
-                visible: hidden.above.length > 0 || hidden.below.length > 0
-                Repeater {
-                    model: [{ list: moreCol.hidden.above, top: true }, { list: moreCol.hidden.below, top: false }]
-                    Rectangle {
-                        id: moreChip
-                        required property var modelData
-                        visible: modelData.list.length > 0
-                        x: parent.width - width; y: modelData.top ? 0 : parent.height - height
-                        width: 55; height: 24; radius: 4
-                        color: theme.pick("#F0F0F0", "#141414", "#000000")
-                        border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
-                        Text {
-                            anchors.centerIn: parent
-                            textFormat: Text.PlainText
-                            text: "+" + moreChip.modelData.list.length
-                            font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
-                        }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: {
-                                const l = moreChip.modelData.list, near = moreChip.modelData.top ? Math.max(...l.map(p => p.s)) : Math.min(...l.map(p => p.s))
-                                grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, near / 60 * root.hourHeight - 8))
-                            }
-                        }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: moreChip.modelData.list.length === 1 ? qsTr("+1 more event") : qsTr("+%1 more events").arg(moreChip.modelData.list.length)
-                    }
+            model: root.moreChips
+            Rectangle {
+                id: moreChip
+                required property var modelData
+                x: root.colX(modelData.col) + root.colW(modelData.col) - width - grid.contentX
+                y: modelData.top ? grid.y : grid.y + grid.height - height
+                width: 55; height: 24; radius: 4
+                color: theme.pick("#F0F0F0", "#141414", "#000000")
+                border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
+                Text {
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: "+" + moreChip.modelData.n
+                    font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
                 }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, moreChip.modelData.near / 60 * root.hourHeight - 8)) }
+                Accessible.role: Accessible.Button
+                Accessible.name: moreChip.modelData.n === 1 ? qsTr("+1 more event") : qsTr("+%1 more events").arg(moreChip.modelData.n)
             }
         }
     }
