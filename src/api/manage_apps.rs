@@ -275,7 +275,9 @@ pub fn apps_with_updates(agg: &serde_json::Value) -> std::collections::HashSet<S
         .filter_map(|l| l.as_array())
         .flatten()
     {
-        let Some(id) = e.get("id").and_then(|v| v.as_str()) else { continue };
+        let Some(id) = e.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
         let Some(def) = defs.get(id) else { continue };
         let version = e
             .get("installedVersion")
