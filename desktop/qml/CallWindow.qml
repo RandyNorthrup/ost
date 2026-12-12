@@ -7273,7 +7273,10 @@ Window {
             c.pinned = c.pinned.filter(n => n !== name)
         } else if (action === "pin") {
             if (c.unpinned.indexOf(name) >= 0) c.unpinned = c.unpinned.filter(n => n !== name)
-            else if (ubar.overflowed.indexOf(name) < 0 && c.pinned.indexOf(name) < 0) c.pinned.push(name)
+            // (An overflowed bar control is the bar's already; a hoisted
+            // one, overflowed or not, is More's for this call only, so
+            // pinning it keeps it.)
+            else if ((ubar.overflowed.indexOf(name) < 0 || hoistedControls.indexOf(name) >= 0) && c.pinned.indexOf(name) < 0) c.pinned.push(name)
         } else {
             const order = ubar.movable.map(g => g.slice())
             const g = order.find(g => g.indexOf(name) >= 0)
