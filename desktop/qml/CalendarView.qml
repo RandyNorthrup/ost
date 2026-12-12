@@ -1106,8 +1106,12 @@ Item {
         const l = daysFor(view, start), last = l[l.length - 1] || start
         const end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
         rangeStartIso = iso(start); rangeEndIso = iso(end)
-        requestedRange = { from: start, to: end }
-        rangeChanged(iso(start), iso(end))
+        // (Not while Activity's meeting lookup reads its own week: a newer
+        // range would drop that answer. Its settling asks again.)
+        if (!pendingHosted) {
+            requestedRange = { from: start, to: end }
+            rangeChanged(iso(start), iso(end))
+        }
         loadExtraEvents()
         loadWorkPlan()
     }
