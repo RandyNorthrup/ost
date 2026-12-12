@@ -89,13 +89,21 @@ OST now uses #FAFAFA / #242424 / #000000 with NeutralStroke3 (#F0F0F0 / #3D3D3D 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-OST now shows Teams' in-call "No Microphone" notice (ufd_NoAvailableMicrophone) when you're connected with computer audio and no microphone.
+OST now shows Teams' in-call "No Microphone" notice (ufd_NoAvailableMicrophone) whenever it's connected with computer audio and no microphone, and follows Teams' rule as microphones come and go.
 
 Changes:
-- NoMicAlert.qml: Teams 26334's card, 320 x 90, centred 8 px under the stage's top. Colours: #FAFAFA (Dark #242424, HC black) with a 1 px NeutralStroke3 edge and shadow 4. "No Microphone" 12/20, the text 14/20 NeutralForeground3, and Close.
-- CallWindow.qml: shows it while connected with computer audio and no microphone. It gives way to every other calling alert in that slot (Teams shows one at a time) and stays closed for the rest of the call once closed.
-- docs/spec/call-and-meeting-window.md: the notice.
+- NoMicAlert.qml: Teams 26334's card, 320 x 90, centred 8 px under the stage's top.
+  - Colours: #FAFAFA (Dark #242424, HC black), a 1 px NeutralStroke3 edge and shadow 4.
+  - Text: "No Microphone" 12/20, the text 14/20 NeutralForeground3.
+  - Close is keyboard-accessible.
+- CallWindow.qml: shows it while connected with computer audio and no microphone.
+  - It gives way to every other calling alert in that slot (Teams shows one at a time).
+  - It follows Teams' ZeroCaptureDevicesEnumerated rule: a microphone arriving takes it down, and Close holds only until the microphones change.
+- docs/spec/call-and-meeting-window.md: the notice and the rule.
 
-Tests: Teams read live in Light, Dark and HC on testpc2. OST checked in all three themes (patched QML) and on a real integration build (Light, with the shadow); qmllint_pr_check.
-Open: AC #3's microphone arriving or leaving mid-call can't be produced on the test PCs, which have no microphone.
+Tests:
+- Teams read live in Light, Dark and HC on testpc2, and its rule read from its code.
+- OST checked in all three themes and on a real integration build.
+- The microphone arriving and leaving mid-call was checked live on linuxlt, through a private PipeWire with a virtual mic.
+- qmllint_pr_check.
 <!-- SECTION:FINAL_SUMMARY:END -->
