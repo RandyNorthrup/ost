@@ -3,6 +3,9 @@
 # so an advisory published for a crate OST already ships fails a run (and
 # notifies the maintainers) without waiting for the next push. CI's
 # "Dependency audit" job runs the same check on every push and pull request.
+# Also every day: whether Qt, QtWebEngine, FFmpeg or Flathub's QtWebEngine
+# BaseApp has a release newer than the packages use
+# (tools/ci/upstream-releases.sh), each a security update to make.
 name: Advisories
 
 on:
@@ -28,3 +31,16 @@ jobs:
           persist-credentials: false
       - name: cargo deny and cargo audit against today's advisory database
         run: sh tools/ci/dependency-audit.sh --install "$RUNNER_TEMP/audit-tools"
+
+  upstream:
+    name: Newer Qt, QtWebEngine, FFmpeg or Flatpak BaseApp (daily)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The packages' upstream releases against the newest ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh tools/ci/upstream-releases.sh

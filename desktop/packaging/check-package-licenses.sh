@@ -149,7 +149,9 @@ for f in "$DIR"/*; do
         nup=$((nup + 1))
         lc=$(echo "$name" | tr '[:upper:]' '[:lower:]')
         need "$b" "$r" "usr/share/doc/$lc/BUILD-INFO"
-        ls "$r/usr/share/doc/$lc"/COPYING* "$r/usr/share/doc/$lc"/LICENSE* >/dev/null 2>&1 \
+        # (Either name: Qt's are LICENSE.*.txt only, FFmpeg's COPYING.* and
+        # LICENSE.md; ls with both globs fails when one matches nothing.)
+        [ -n "$(find "$r/usr/share/doc/$lc" -maxdepth 1 -type f \( -name 'COPYING*' -o -name 'LICENSE*' \) 2>/dev/null | head -n 1)" ] \
           || { echo "::error::$b has no licence file in usr/share/doc/$lc"; fail=1; }
         script=$(echo "$by" | grep -o 'desktop/packaging/[a-z0-9-]*\.sh' | head -n 1)
         for sf in "${url##*/}" "${script##*/}"; do

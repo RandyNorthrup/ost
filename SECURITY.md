@@ -300,6 +300,26 @@ their findings, e.g. `grype sbom:ost-0.6.0-bundled-libraries.cdx.json
 --vex ost-0.6.0.openvex.json`. How it is made and kept current:
 [docs/security/vex](docs/security/vex/README.md).
 
+## Embedded web content
+
+OST shows Microsoft's web pages (sign-in, apps and tabs, Loop, Whiteboard)
+and PDF previews in QtWebEngine, which is Chromium. How current its
+Chromium security fixes are depends on the package (each release's notes
+say it for that release; the levels are from
+[wiki.qt.io/QtWebEngine/ChromiumVersions](https://wiki.qt.io/QtWebEngine/ChromiumVersions)):
+
+| Package | QtWebEngine | Chromium security fixes up to |
+|---|---|---|
+| AppImage, tarball, AUR `ost-bin` | The Qt Company's own release, bundled (`desktop/packaging/fetch-qt.sh`; 6.140.0 since 0.6.0) | Qt's level for that release (157.0.8103.50 for 6.140.0) |
+| Flatpak | Flathub's `io.qt.qtwebengine.BaseApp` for the KDE runtime the Flatpak uses (6.11, at 6.11.3 plus Flathub's backports on 2026-12-10), taken at build time | 155.0.8059.85 for 6.11.3, plus the CVE fixes Flathub backports |
+| .deb, .rpm, AUR `ost` | The distribution's own QtWebEngine package | Whatever the distribution ships and updates. Ubuntu 26.04 doesn't update `qt6-webengine` (6.10.2: 144.0.7559.96); Debian testing, Ubuntu 26.10, Fedora and openSUSE Tumbleweed move to Qt's newer releases on their own schedules. OST can't change it: install your distribution's updates, or use the AppImage or Flatpak for a newer Chromium. |
+
+A daily check (`tools/ci/upstream-releases.sh`, in the Advisories workflow)
+fails when Qt publishes a newer Qt or QtWebEngine release than the AppImage
+bundles, or when Flathub publishes a newer BaseApp branch (6.12) than the
+Flatpak uses, so each moves as soon as it can; the same check covers the
+AppImage's FFmpeg.
+
 ## How the releases are built
 
 - Each package is built in a container of the distribution it is for, from

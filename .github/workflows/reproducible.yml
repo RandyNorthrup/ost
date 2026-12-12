@@ -102,9 +102,10 @@ jobs:
       - name: Build dependencies (as release.yml's ubuntu job)
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
-          apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
+          apt-get install -y -q --no-install-recommends curl file 7zip \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
-            nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev
+            nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev
       # As release.yml's version job: the version from Cargo.toml, and the
       # commit's time as SOURCE_DATE_EPOCH; both builds read the same commit.
       # (Here rather than in a job of its own, which cost the run a whole
