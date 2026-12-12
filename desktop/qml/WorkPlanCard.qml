@@ -292,7 +292,8 @@ Item {
             Rectangle { y: body.ruleY + body.officeHeight; width: 336; height: 1; color: card.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
             Item {
                 id: footer
-                y: body.ruleY + 1 + body.officeHeight; width: 336; height: 44
+                // (The line is its top edge, as Teams' footer border: 44 with it.)
+                y: body.ruleY + body.officeHeight; width: 336; height: 44
                 Row {
                     anchors.centerIn: parent; spacing: 4
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "building-20"; size: 16; color: card.th.pick("#4F52B2", "#7F85F5", "#1AEBFF") }
