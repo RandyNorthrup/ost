@@ -1106,12 +1106,8 @@ Item {
         const l = daysFor(view, start), last = l[l.length - 1] || start
         const end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
         rangeStartIso = iso(start); rangeEndIso = iso(end)
-        // (Not while Activity's meeting lookup reads its own week: a newer
-        // range would drop that answer. Its settling asks again.)
-        if (!pendingHosted) {
-            requestedRange = { from: start, to: end }
-            rangeChanged(iso(start), iso(end))
-        }
+        requestedRange = { from: start, to: end }
+        rangeChanged(iso(start), iso(end))
         loadExtraEvents()
         loadWorkPlan()
     }
@@ -3168,16 +3164,17 @@ Item {
     /// The event `m` names ({eventId, start (ISO), subject}) among the
     /// loaded ones: by id (Outlook's URL-safe or not), else by its start
     /// and subject (an invitee's canceled copy's is "Canceled: …").
-    function hostedEventOf(m) {
+    function hostedEventOf(m, list) {
+        var evs = list || root.events
         var norm = function (id) { return String(id || "").replace(/-/g, "/").replace(/_/g, "+") }
         var want = norm(m.eventId)
-        var byId = want ? root.events.find(function (x) { return norm(x.id) === want }) : null
+        var byId = want ? evs.find(function (x) { return norm(x.id) === want }) : null
         if (byId) return byId
         var t = Date.parse(m.start || "")
         // (The whole subject, either side's "Canceled: " aside.)
         var bare = function (s) { return String(s || "").toLowerCase().replace(/^cancell?ed:\s*/, "").trim() }
         var subject = bare(m.subject)
-        return root.events.find(function (x) {
+        return evs.find(function (x) {
             return !isNaN(t) && Math.abs(Date.parse(x.start_utc || "") - t) < 60000 && (!subject || bare(x.subject) === subject)
         }) || null
     }
@@ -3199,44 +3196,49 @@ Item {
             return true
         }
         var from = weekOf(d), to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 7)
-        pendingHosted = { host: host, m: m }
-        requestedRange = { from: from, to: to }
-        rangeChanged(iso(from), iso(to))
-        pendingHostedTimer.restart()
+        if (pendingHosted) lookupDone(pendingHosted.key)
+        pendingHosted = { host: host, m: m, key: "activity-lookup-" + (++lookupSeq) }
+        lookupRange(pendingHosted.key, iso(from), iso(to))
         return true
     }
+    /// Activity's meeting lookups read the event's week on their own (a
+    /// calendar window's range under `key`, new each time, so its answer
+    /// always arrives, even an empty one), leaving the view's range alone.
+    signal lookupRange(string key, string startUtc, string endUtc)
+    signal lookupDone(string key)
+    property int lookupSeq: 0
+    /// The calendar windows' events (calendarWindowsJson), where a
+    /// lookup's answer comes.
+    property string windowsJson: ""
+    onWindowsJsonChanged: settlePendingHosted()
     function hostEvent(host, e) {
-        var fetched = !!pendingHosted
-        pendingHosted = null
+        if (pendingHosted) { lookupDone(pendingHosted.key); pendingHosted = null }
         hostedMissing = false
         if (!backend.personalAccount) needForm().teamsPage = true
-        openPage(e, "")
+        // (The same meeting with changes not saved, back from another
+        // view: as it was, not read again.)
+        var kept = form && form.event && form.event.id === e.id && !form.readOnly && (form.dirty || form.outlookChanged)
+        if (!kept) openPage(e, "")
         if (form) {
             form.parent = host
             formLayer.visible = false; layerOpen = false
             formHost = host
         }
-        // (The view's own range again, after the event's week.)
-        if (fetched) emitRangeNow()
-    }
-    // (A week whose events read the same as the last one's sends no
-    // change: settle it from what's loaded after a while.)
-    Timer {
-        id: pendingHostedTimer
-        interval: 8000
-        onTriggered: root.settlePendingHosted()
     }
     function settlePendingHosted() {
         if (!pendingHosted) return
+        var all = {}
+        try { all = windowsJson ? JSON.parse(windowsJson) : {} } catch (err) { all = {} }
+        var list = all[pendingHosted.key]
+        if (!list) return
         var ph = pendingHosted
-        var he = hostedEventOf(ph.m)
+        var he = hostedEventOf(ph.m, list)
         if (he) hostEvent(ph.host, he)
-        else { pendingHosted = null; hostedMissing = true; emitRangeNow() }
+        else { lookupDone(ph.key); pendingHosted = null; hostedMissing = true }
     }
     /// The form back in the calendar (its pane closed or left).
     function releaseForm() {
-        pendingHostedTimer.stop()
-        if (pendingHosted) { pendingHosted = null; emitRangeNow() }
+        if (pendingHosted) { lookupDone(pendingHosted.key); pendingHosted = null }
         hostedMissing = false
         if (!formHost || !form) return
         form.parent = formLoader
@@ -3252,7 +3254,6 @@ Item {
     onEventsChanged: {
         loadedRange = requestedRange
         moved = ({})
-        if (pendingHosted) { pendingHostedTimer.stop(); settlePendingHosted() }
         if (pendingMeeting) {
             const p = pendingMeeting
             const e = root.events.find(x => (p.joinUrl && x.join_url === p.joinUrl) || (p.icalUid && x.ical_uid === p.icalUid))
