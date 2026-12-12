@@ -121,6 +121,11 @@ pub(crate) fn live_meetings_json() -> String {
         .unwrap_or_default()
 }
 
+/// The clock in ms, for how long a made event has waited (TASK-0768).
+fn now_ms() -> u64 {
+    u64::try_from(teams_cli::clock::now_ms()).unwrap_or_default()
+}
+
 /// Load the shown calendars again (after a change made elsewhere).
 pub(crate) fn refresh() {
     CALENDAR.with(|c| c.refresh_calendar());
@@ -136,6 +141,8 @@ pub struct CalendarRust {
     attendance_json: QString,
     /// The calendar range last shown (UTC start, end), for refreshing.
     calendar_range: Option<(String, String)>,
+    /// Events you just made, shown until a read has them (TASK-0768).
+    pending_created: Vec<calendar_logic::Pending>,
     /// The calendar windows' ranges by window key, and their events.
     calendar_window_ranges: HashMap<String, (String, String)>,
     calendar_window_events: HashMap<String, serde_json::Value>,
@@ -369,6 +376,44 @@ impl qobject::CalendarBackend {
         });
     }
 
+    /// A new event shown at once, as Teams shows it (TASK-0768): what the
+    /// create call answered goes into the calendar until a read has it (a
+    /// minute at most), and the range on view is read again shortly after
+    /// until one does. (With no range on view yet, the view's first read
+    /// takes it.)
+    pub(super) fn show_created(mut self: Pin<&mut Self>, answer: &str) {
+        let answer: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
+        let Some(event) = api::calendar::created_event(&answer) else {
+            return;
+        };
+        let now = now_ms();
+        self.as_mut()
+            .rust_mut()
+            .pending_created
+            .push(calendar_logic::Pending {
+                event: serde_json::to_value(&event).unwrap_or_default(),
+                made_ms: now,
+            });
+        let shown: serde_json::Value = serde_json::from_str(&self.rust().calendar_json.to_string())
+            .unwrap_or_else(|_| json!([]));
+        let (shown, keep) =
+            calendar_logic::merge_pending(&shown, &self.rust().pending_created, now);
+        self.as_mut().rust_mut().pending_created = keep;
+        self.as_mut()
+            .set_calendar_json(QString::from(shown.to_string().as_str()));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            for wait in [3u64, 5, 12, 25] {
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                let _ = qt.queue(|mut this| {
+                    if !this.rust().pending_created.is_empty() {
+                        this.as_mut().refresh_calendar();
+                    }
+                });
+            }
+        });
+    }
+
     /// Reload the calendar range last shown (after scheduling something),
     /// and each calendar window's.
     pub(super) fn refresh_calendar(mut self: Pin<&mut Self>) {
@@ -475,8 +520,18 @@ impl qobject::CalendarBackend {
                         if this.rust().calendar_range.as_ref() != Some(&range) {
                             return;
                         }
+                        // (With the events you just made that it doesn't
+                        // have yet, TASK-0768.)
+                        let read: serde_json::Value =
+                            serde_json::from_str(&text).unwrap_or_else(|_| json!([]));
+                        let (shown, keep) = calendar_logic::merge_pending(
+                            &read,
+                            &this.rust().pending_created,
+                            now_ms(),
+                        );
+                        this.as_mut().rust_mut().pending_created = keep;
                         this.as_mut()
-                            .set_calendar_json(QString::from(text.as_str()))
+                            .set_calendar_json(QString::from(shown.to_string().as_str()))
                     });
                 }
                 Err(e) => tracing::warn!("calendar failed: {}", short_error(&e)),
@@ -950,6 +1005,9 @@ impl qobject::CalendarBackend {
                 if calendar_logic::changes_events(&op2) {
                     set_status(&error);
                     if error.is_empty() {
+                        if op2 == "schedule" {
+                            this.as_mut().show_created(&text);
+                        }
                         this.as_mut().refresh_calendar();
                     }
                 }

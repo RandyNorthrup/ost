@@ -127,9 +127,94 @@ pub(crate) fn attendance_done(
     Some(state)
 }
 
+/// An event you just made, kept on show until a read of the calendar has
+/// it (TASK-0768): the event as the calendar shows it, and when it was made
+/// (ms).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Pending {
+    pub event: Value,
+    pub made_ms: u64,
+}
+
+/// How long a made event waits for a read to have it: past that, reads
+/// alone say what the calendar holds.
+pub(crate) const PENDING_MS: u64 = 60_000;
+
+/// Whether `read` (an event of a read) is `made`: the same iCalUId (the
+/// middle tier's create and Graph's read name it alike) or the same id.
+fn same_event(read: &Value, made: &Value) -> bool {
+    let key = |e: &Value, k: &str| {
+        e.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (a, b) = (key(read, "ical_uid"), key(made, "ical_uid"));
+    if !a.is_empty() && !b.is_empty() {
+        return a == b;
+    }
+    let (a, b) = (key(read, "id"), key(made, "id"));
+    !a.is_empty() && a == b
+}
+
+/// A read of the calendar (a JSON array of events) with the events just
+/// made that it doesn't have yet, and those still waiting (a read that has
+/// one ends its wait, and so does a minute).
+pub(crate) fn merge_pending(
+    read: &Value,
+    pending: &[Pending],
+    now_ms: u64,
+) -> (Value, Vec<Pending>) {
+    let mut events = read.as_array().cloned().unwrap_or_default();
+    let mut keep = Vec::new();
+    for p in pending {
+        if now_ms.saturating_sub(p.made_ms) > PENDING_MS
+            || events.iter().any(|e| same_event(e, &p.event))
+        {
+            continue;
+        }
+        events.push(p.event.clone());
+        keep.push(p.clone());
+    }
+    (Value::Array(events), keep)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_made_event_shows_until_a_read_has_it() {
+        let made = Pending {
+            event: json!({ "id": "AAMkMT1", "ical_uid": "040000-1", "subject": "New" }),
+            made_ms: 1_000,
+        };
+        // A read without it yet: shown, and still waiting.
+        let read = json!([{ "id": "g1", "ical_uid": "040000-0", "subject": "Old" }]);
+        let (shown, keep) = merge_pending(&read, std::slice::from_ref(&made), 5_000);
+        assert_eq!(shown.as_array().unwrap().len(), 2);
+        assert_eq!(shown[1]["subject"], "New");
+        assert_eq!(keep, vec![made.clone()]);
+        // A read with it (Graph's id, the same iCalUId): the read's copy only.
+        let read = json!([{ "id": "AAMkGraph", "ical_uid": "040000-1", "subject": "New" }]);
+        let (shown, keep) = merge_pending(&read, &[made.clone()], 9_000);
+        assert_eq!(shown, read);
+        assert!(keep.is_empty());
+    }
+
+    #[test]
+    fn a_made_event_waits_a_minute_at_most_and_matches_by_id_without_a_uid() {
+        let made = Pending {
+            event: json!({ "id": "AQMk2", "subject": "New" }),
+            made_ms: 0,
+        };
+        let (shown, keep) = merge_pending(&json!([]), &[made.clone()], PENDING_MS + 1);
+        assert_eq!(shown, json!([]));
+        assert!(keep.is_empty());
+        let (shown, keep) = merge_pending(&json!([{ "id": "AQMk2" }]), &[made], 10);
+        assert_eq!(shown.as_array().unwrap().len(), 1);
+        assert!(keep.is_empty());
+    }
 
     #[test]
     fn from_is_taken_out_of_the_args() {

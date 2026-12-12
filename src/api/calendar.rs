@@ -735,6 +735,20 @@ fn all_day_date(t: &str) -> String {
     )
 }
 
+/// The event a create call answered with, as the calendar shows it
+/// (TASK-0768): the middle tier's (its objectId) or Graph's (an id and a
+/// start), or None.
+pub fn created_event(v: &serde_json::Value) -> Option<CalendarEvent> {
+    let list = serde_json::json!({ "value": [v] });
+    if v.get("objectId").is_some_and(|x| x.is_string()) {
+        parse_mt_events(&list).into_iter().next()
+    } else if v.get("id").is_some_and(|x| x.is_string()) && v.get("start").is_some() {
+        parse_events(&list).into_iter().next()
+    } else {
+        None
+    }
+}
+
 /// The middle tier's calendar events (Teams free's calendarView).
 fn parse_mt_events(v: &serde_json::Value) -> Vec<CalendarEvent> {
     let s = |e: &serde_json::Value, k: &str| {
@@ -5774,6 +5788,35 @@ mod tests {
         // The service's answer is a bare array.
         let bare = serde_json::json!([{"id": "19:meeting_A@thread.v2", "properties": {"meeting": meeting.to_string()}}]);
         assert_eq!(super::parse_meeting_links(&bare).len(), 1);
+    }
+
+    #[test]
+    fn a_created_event_is_read_from_the_middle_tiers_answer_or_graphs() {
+        // The middle tier's create answers with the event (its value).
+        let mt = serde_json::json!({"objectId": "AAMkMT1", "iCalUID": "040000008200E0", "subject": "OST TEST 768",
+            "startTime": "2026-12-14T18:00:00+00:00", "endTime": "2026-12-14T18:30:00+00:00", "isOnlineMeeting": true,
+            "skypeTeamsMeetingUrl": "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0",
+            "isOrganizer": true, "myResponseType": "Organizer", "showAs": "Busy"});
+        let e = super::created_event(&mt).unwrap();
+        assert_eq!(
+            (e.id.as_str(), e.subject.as_str(), e.start_utc.as_str()),
+            ("AAMkMT1", "OST TEST 768", "2026-12-14T18:00:00Z")
+        );
+        assert_eq!(e.ical_uid, "040000008200E0");
+        assert!(e.join_url.is_some() && e.is_organizer);
+        // Graph's create (another of your calendars) answers with Graph's event.
+        let graph = serde_json::json!({"id": "AAMkGraph1", "iCalUId": "040000008200E1", "subject": "OST TEST 768 b",
+            "start": {"dateTime": "2026-12-14T18:00:00.0000000", "timeZone": "UTC"},
+            "end": {"dateTime": "2026-12-14T18:30:00.0000000", "timeZone": "UTC"}, "isOrganizer": true});
+        let e = super::created_event(&graph).unwrap();
+        assert_eq!(
+            (e.id.as_str(), e.ical_uid.as_str()),
+            ("AAMkGraph1", "040000008200E1")
+        );
+        assert_eq!(e.start_utc, "2026-12-14T18:00:00Z");
+        // Anything else (an empty answer): nothing to show.
+        assert!(super::created_event(&serde_json::Value::Null).is_none());
+        assert!(super::created_event(&serde_json::json!({"value": []})).is_none());
     }
 
     #[test]
