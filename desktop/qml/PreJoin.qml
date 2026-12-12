@@ -371,6 +371,9 @@ Window {
     /// Computer audio's header (its label centred in it) and the device
     /// rows under it: 52 and 139 large, 68 and 105 compact (Teams).
     readonly property real audioHeaderH: compactLayout ? 68 : 52
+    /// The header column's top: under the account card when it shows,
+    /// else the centred block's top; the panels follow it.
+    readonly property real headerTop: accountCard.visible ? accountCard.y + accountCard.height + 24 : blockTop
 
     width: 1280; height: 680
     // (Teams' pre-join reflows below 720, down to its 374 wide window: TASK-0625.)
@@ -955,7 +958,7 @@ Window {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         // (Under the account card when it shows.)
-        y: accountCard.visible ? accountCard.y + accountCard.height + 24 : win.blockTop
+        y: win.headerTop
         spacing: 6
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1175,7 +1178,7 @@ Window {
         // The panels 152 under the logo's top (compact: 140) under Meet
         // now's field; under a scheduled meeting's date line 14 higher
         // (26334, read 2026-12-12).
-        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : win.blockTop + (win.compactLayout ? 140 : 152) - (win.meetNow ? 0 : 14)
+        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : win.headerTop + (win.compactLayout ? 140 : 152) - (win.meetNow ? 0 : 14)
         columnSpacing: win.compactLayout ? 8 : 16
         // Camera: off, or your live preview (Teams' prejoin-v2-video-
         // preview: mirrored, filling the panel above its bar, inside the
@@ -1488,7 +1491,10 @@ Window {
                 id: computerCard
                 // Teams shows your devices only under Computer audio; the
                 // column ends with the preview's bottom.
-                width: parent.width; height: win.audio === "computer" ? win.columnH - 3 * (win.otherCardHeight + audioColumn.spacing) : win.otherCardHeight; radius: 4
+                // (Never shorter than its header and device rows: in a
+                // narrow compact window the column then ends below the
+                // preview.)
+                width: parent.width; height: win.audio === "computer" ? Math.max(win.audioHeaderH + (win.compactLayout ? 105 : 139), win.columnH - 3 * (win.otherCardHeight + audioColumn.spacing)) : win.otherCardHeight; radius: 4
                 clip: true
                 color: theme.surface; border.color: theme.divider
                 // High contrast: the chosen option's band is #1AEBFF (Teams).
@@ -1510,7 +1516,7 @@ Window {
                 Row {
                     x: 18; y: win.compactLayout ? 76 : 74; spacing: 12
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: win.micOn ? "mic-24" : "mic-off-24"; size: 20; color: win.connecting ? theme.disabled : theme.textStrong }
-                    DeviceTrigger { id: micTrigger; anchors.verticalCenter: parent.verticalCenter; maxWidth: 300; label: win.mic; mic: true; onClicked: win.openDeviceFlyout(micTrigger, "mic") }
+                    DeviceTrigger { id: micTrigger; anchors.verticalCenter: parent.verticalCenter; maxWidth: Math.min(300, computerCard.width - 50 - 12 - micToggle.width - 18); label: win.mic; mic: true; onClicked: win.openDeviceFlyout(micTrigger, "mic") }
                 }
                 Toggle {
                     id: micToggle
@@ -1548,7 +1554,7 @@ Window {
                     Accessible.name: win.speakerTip
                     Accessible.onPressAction: win.speakerOn = !win.speakerOn
                 }
-                DeviceTrigger { id: speakerTrigger; x: 49; y: win.compactLayout ? 114 : 116; maxWidth: 300; label: win.speaker; onClicked: win.openDeviceFlyout(speakerTrigger, "speaker") }
+                DeviceTrigger { id: speakerTrigger; x: 49; y: win.compactLayout ? 114 : 116; maxWidth: Math.min(300, computerCard.width - 49 - 18); label: win.speaker; onClicked: win.openDeviceFlyout(speakerTrigger, "speaker") }
                 // Teams' "Test mic and speaker" (its audio test wizard; the
                 // link at the card's end, 17 in, 14 px brand).
                 Text {
