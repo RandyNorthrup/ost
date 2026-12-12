@@ -2135,6 +2135,9 @@ Window {
     readonly property string endLabel: isEvent ? qsTr("End event") : qsTr("End meeting")
     // The compact bar: 32 px buttons in 36 px slots, split buttons 54.
     readonly property real ubarButton: compactBar ? 36 : 56
+    /// No microphone to use (Teams' NoDevices / NoDeviceSelected): Teams
+    /// is muted then, its Mic glyph the muted one.
+    readonly property bool noMicrophone: ["NoDevices", "NoDeviceSelected"].indexOf(ubar.micReason || "") >= 0
     readonly property real ubarDivider: compactBar ? 9 : 17
     // (Facilitator pinned is a split button too when its menu has
     // anything: its chevron's slot.)
@@ -7991,9 +7994,12 @@ Window {
             // Teams' getIconTitle: "speaker-mute" while the audio is off,
             // Mic Prohibited for a restricted attendee, and while the mic
             // is on its level in the glyph (enableMicVolumeIndicatorInUbarMicIcon).
+            // Without a microphone Teams is muted: the glyph is the muted
+            // one (testpc1 26304, testpc2 26334: "Unmute mic", disabled).
+            readonly property bool micOff: host.muted || host.noMicrophone
             icon: !host.hasAudio ? (host.newControls ? "speaker-mute-20" : "speaker-mute-20-filled")
                 : host.muted && host.micRestricted ? (host.newControls ? "mic-prohibited-20" : "mic-prohibited-20-filled")
-                : host.newControls ? (host.muted ? "nmc-mic-off" : "nmc-mic") : host.muted ? "call-mic-off-filled" : "call-mic-filled"
+                : host.newControls ? (micOff ? "nmc-mic-off" : "nmc-mic") : micOff ? "call-mic-off-filled" : "call-mic-filled"
             label: qsTr("Mic"); strong: !host.newControls
             readonly property string disabledReason: host.micReasonText(host.ubar.micReason || "")
             tip: !host.hasAudio ? qsTr("Turn audio on")
@@ -8140,6 +8146,14 @@ Window {
         property bool dropTarget: false
         readonly property bool hovered: bbHover.hovered
         property color iconColor: bb.strong || bbHover.hovered ? bb.skin.text : bb.skin.textStrong
+        /// The new controls draw a checked control's glyph filled (Teams'
+        /// bundled icons: Captions on, Notes or People open, More open;
+        /// measured on testpc1, Teams 26304, 2026-12-12).
+        readonly property var nmcFilled: ({ "nmc-captions": "nmc-captions-filled", "nmc-notes": "call-notes-filled",
+                                           "nmc-chat": "call-chat-filled", "nmc-people": "call-people-filled",
+                                           "nmc-more": "call-more-filled", "nmc-rooms": "call-rooms-filled",
+                                           "nmc-controls": "call-controls-filled" })
+        readonly property string shownIcon: bb.host.newControls && bb.checked && bb.nmcFilled[bb.icon] ? bb.nmcFilled[bb.icon] : bb.icon
         /// A count beside the icon (People: how many are in the meeting).
         property int badge: 0
         /// Show the count as Teams' red alert badge (raised hands, lobby).
@@ -8163,7 +8177,7 @@ Window {
             : bb.usable
         /// The Mic's glyph with the voice's level in it (MicLevelIcon)
         /// while the mic is on (Teams' volume renderer).
-        readonly property bool levelIcon: control === "MicrophoneButton" && bb.host.hasAudio && !bb.host.muted
+        readonly property bool levelIcon: control === "MicrophoneButton" && bb.host.hasAudio && !bb.host.muted && !bb.host.noMicrophone
         readonly property int level: levelIcon ? bb.host.micLevelNow : 0
         /// Teams' tooltip and its keyboard shortcut ("{tip} ({shortcut})").
         property string tip: ""
@@ -8295,7 +8309,7 @@ Window {
                 x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
                 // The new controls draw a checked control's glyph in brand
                 // (white in High contrast).
-                name: bb.icon; size: bb.compact ? 20 : 25; color: bb.skin.onFill(hcFill15, bb.host.newControls && (bb.checked || bb.dropTarget) ? bb.skin.nmcChecked : bb.iconColor)
+                name: bb.shownIcon; size: bb.compact ? 20 : 25; color: bb.skin.onFill(hcFill15, bb.host.newControls && (bb.checked || bb.dropTarget) ? bb.skin.nmcChecked : bb.iconColor)
                 // Teams' alert badge (roster-button-badge): 18 px with a
                 // 2 px white ring, #C50F1F, 10/700 white, 16 px right of
                 // and 1.8 px above the glyph's corner.
@@ -8340,10 +8354,12 @@ Window {
                 font.family: bb.skin.font; font.pixelSize: 11
             }
             // Teams' open-panel bar: 2 px, 66 % of the button, 5 px under it
-                // (the compact bar keeps it inside its 40 px).
+                // (the new controls: 1 px under it, 2 px above the bar's
+                // edge, measured on testpc1, Teams 26304, 2026-12-12; the
+                // compact bar keeps it inside its 40 px).
             Rectangle {
                 visible: bb.checked
-                x: bb.compact ? 0.7 : bb.bw * 0.17; y: bb.compact ? 34.3 : 53
+                x: bb.compact ? 0.7 : bb.bw * 0.17; y: bb.compact ? 34.3 : bb.host.newControls ? 49 : 53
                 width: bb.compact ? bb.bw - 1.3 : bb.bw * 0.66; height: 2; radius: 1
                 color: bb.host.newControls ? bb.skin.nmcChecked : bb.skin.brand
             }
