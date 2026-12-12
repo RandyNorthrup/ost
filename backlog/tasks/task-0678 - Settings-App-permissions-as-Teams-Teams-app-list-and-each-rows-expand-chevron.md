@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-11T23:56:00Z'
-updated_date: '2026-12-12T04:02:00Z'
+updated_date: '2026-12-12T05:20:00Z'
 labels:
   - parity
   - desktop
@@ -46,4 +46,6 @@ OST lists Avatars, Bookable desks, Bulletins, Copilot, Employee ideas, Engage, E
 <!-- SECTION:NOTES:BEGIN -->
 - Probe as ost-test1 (testpc1, 2026-12-12 03:51): the aggregatedEntitlements reply carries a definition for every team entitlement (178 across both teams), so the "no definition" hypothesis is out. Your own entitlements with device permissions are exactly Teams' 16. The 7 extras OST lists all come from team entitlements in state NotInstalled (Nearpod, ScrumGenius) or InstalledAndDeprecated (Bulletins, Employee ideas, Inspection, Issue reporting, Milestones).
 - Teams' code path has no state filter: getTeamsInstalledApps returns eE(Team, cached entitlements, cached definitions) per team (Team installed apps store, 13cff3baa0014242_0). The teams are those whose conversation is a favourite (141703 BA: properties.favorite, if set, must be "true"; a team without it counts). So the difference has to be in what Teams' team store holds (sync request or cache), and it gets read over CDP before OST changes.
+
+- Teams 26334 on testpc2 (ost-test2), 2026-12-12: Teams' IndexedDB team store (team-installed-apps-manager) holds every team entitlement, NotInstalled and InstalledAndDeprecated ones included, each with its definition. App permissions lists them: 22 apps for ost-test2, including Bulletins, Employee ideas, Inspection, Issue reporting, Milestones, Nearpod and ScrumGenius. So the rule read from Teams' code (your apps, then your favourite teams' entitlements with a definition, any state) is what 26334 shows. ost-test1's 16 on testpc1's 26304 came from that client's own team cache, not from a rule.
 <!-- SECTION:NOTES:END -->
