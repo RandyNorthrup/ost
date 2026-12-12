@@ -2550,6 +2550,25 @@ pub fn backroom_kind(
     }
 }
 
+/// The chats the chat list last read: chat id → its topic ("" unnamed).
+/// Activity names a chat's place from it, as Teams does from its own
+/// store, rather than reading the thread (TASK-0728).
+static LISTED_TOPICS: std::sync::RwLock<Option<std::collections::HashMap<String, String>>> =
+    std::sync::RwLock::new(None);
+
+/// A chat's topic as the chat list last read it ("" unnamed); `None`
+/// when the list hasn't had the chat.
+pub fn listed_chat_topic(chat_id: &str) -> Option<String> {
+    LISTED_TOPICS.read().ok()?.as_ref()?.get(chat_id).cloned()
+}
+
+/// Remember the chats a list read (each list adds to what's kept).
+pub fn remember_listed_topics(topics: impl IntoIterator<Item = (String, String)>) {
+    if let Ok(mut m) = LISTED_TOPICS.write() {
+        m.get_or_insert_with(Default::default).extend(topics);
+    }
+}
+
 /// The backroom chats seen in the chat list: chat id → (kind, title).
 static BACKROOMS: std::sync::RwLock<Option<std::collections::HashMap<String, (String, String)>>> =
     std::sync::RwLock::new(None);
@@ -2970,6 +2989,13 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         if is_system_stream(&id, conv.thread_properties.as_ref().map(|p| &p.extra)) {
             continue;
         }
+        remember_listed_topics([(
+            id.clone(),
+            conv.thread_properties
+                .as_ref()
+                .and_then(|p| p.topic.clone())
+                .unwrap_or_default(),
+        )]);
         let unread = raw_convs
             .get(i)
             .is_some_and(|c| super::messages::is_unread(c, &me));
