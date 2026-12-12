@@ -11548,6 +11548,7 @@ icons/nmc-bubbles.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_20_regular.svg
 icons/nmc-callme.svg: 1.1.347 assets/Call/SVG/ic_fluent_call_20_regular.svg
 icons/nmc-camera-off.svg: 1.1.347 assets/Video Off/SVG/ic_fluent_video_off_20_regular.svg
 icons/nmc-camera.svg: 1.1.347 assets/Video/SVG/ic_fluent_video_20_regular.svg
+icons/nmc-captions-filled.svg: 1.1.347 assets/Closed Caption/SVG/ic_fluent_closed_caption_20_filled.svg
 icons/nmc-captions.svg: 1.1.347 assets/Closed Caption/SVG/ic_fluent_closed_caption_20_regular.svg
 icons/nmc-chat.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_20_regular.svg
 icons/nmc-controls.svg: 1.1.347 assets/Shield Settings/SVG/ic_fluent_shield_settings_20_regular.svg
