@@ -378,8 +378,7 @@ impl qobject::CalendarBackend {
 
     /// A new event shown at once, as Teams shows it (TASK-0768): what the
     /// create call answered goes into the calendar until a read has it (a
-    /// minute at most), and the range on view is read again shortly after
-    /// until one does. (With no range on view yet, the view's first read
+    /// minute at most). (With no range on view yet, the view's first read
     /// takes it.)
     pub(super) fn show_created(mut self: Pin<&mut Self>, answer: &str) {
         let answer: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
@@ -401,16 +400,17 @@ impl qobject::CalendarBackend {
         self.as_mut().rust_mut().pending_created = keep;
         self.as_mut()
             .set_calendar_json(QString::from(shown.to_string().as_str()));
+        // The calendar's live sync (TASK-0636) reads the range again when
+        // the server says the calendar changed; only if no read has the
+        // event 30 s on, one more read.
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            for wait in [3u64, 5, 12, 25] {
-                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-                let _ = qt.queue(|mut this| {
-                    if !this.rust().pending_created.is_empty() {
-                        this.as_mut().refresh_calendar();
-                    }
-                });
-            }
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let _ = qt.queue(|mut this| {
+                if !this.rust().pending_created.is_empty() {
+                    this.as_mut().refresh_calendar();
+                }
+            });
         });
     }
 
