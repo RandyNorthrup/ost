@@ -3,11 +3,11 @@ id: TASK-0735
 title: >-
   In-call No Microphone notice as Teams: the diagnostic card under the call bar
   when no microphone is found
-status: In Progress
+status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T05:21:00Z'
-updated_date: '2026-12-12T08:26:00Z'
+updated_date: '2026-12-12T10:18:00Z'
 labels:
   - calls
   - audio
@@ -25,7 +25,7 @@ Teams desktop 26334 on testpc2 (ost-test2, no microphone), read over CDP 2026-12
 <!-- AC:BEGIN -->
 - [x] #1 Joining a call or meeting with no microphone available shows OST's No Microphone notice where Teams shows it, with Teams' size, colours, text and fonts, in Light, Dark and High contrast
 - [x] #2 The notice's Close button dismisses it as Teams' does, and the notice moves nothing else on the stage
-- [ ] #3 The notice appears and goes away under the same conditions as Teams' (joining without a microphone; check a microphone arriving or leaving mid-call)
+- [x] #3 The notice appears and goes away under the same conditions as Teams' (joining without a microphone; check a microphone arriving or leaving mid-call)
 - [x] #4 Side-by-side screenshots (Teams 26334 and OST, same window size) in the notes
 <!-- AC:END -->
 
@@ -66,6 +66,24 @@ OST now uses #FAFAFA / #242424 / #000000 with NeutralStroke3 (#F0F0F0 / #3D3D3D 
 
 - Teams' rule for AC #3, from its code (26334 bundle 85707, the calling alert service's onQualityChanged and getQualityAlert): the alert comes from the calling stack's ZeroCaptureDevicesEnumerated quality event. Level Bad (no capture device enumerated: at join, or when the last microphone goes mid-call) creates NoAvailableMicrophone (dismissable, Error). Level Good (a device appears) dismisses an existing one (dismissLocal). shouldCreateAlert keeps no record of an earlier Close, so the next Bad shows it again. OST now matches: Close hides it until a microphone arrives (micDeviceCount > 0 clears noMicClosed).
 - The live mid-call check (a private PipeWire instance on linuxlt with a virtual mic added and removed during an OST call) is scheduled for the 10:10-10:40 UTC slot.
+
+- AC #3 checked live on linuxlt (2026-12-12 10:15-10:17 UTC, its 10:10-10:40 slot). Setup:
+  - A private PipeWire (/tmp/meetx-pw, own conf: no ALSA, Bluetooth, D-Bus or session manager; a dummy driver, a null sink and module-access for its own socket).
+  - OST (integration harness build plus this branch's QML, profile meetx3 signed in as ost-test3) on that PipeWire only, with PulseAudio blocked.
+  - OST saw no inputs and only the private sink as output. Meet now, connected, 1184x692.
+  - The virtual mic was an Audio/Source null-audio-sink added (pw-cli create-node) and removed (pw-cli destroy) mid-call.
+
+  | UTC | Step | micDeviceCount | Card |
+  |---|---|---|---|
+  | 10:15:45 | no microphone | 0 | shown, 432, 102.7, 320 x 90 |
+  | 10:16:36 | microphone arrives | 1 | hidden |
+  | 10:16:47 | microphone leaves | 0 | shown |
+  | 10:16:53 | Close | 0 | hidden (closed) |
+  | 10:17:02 | microphone arrives | 1 | hidden, the closed flag cleared |
+  | 10:17:11 | microphone leaves again | 0 | shown again |
+
+  That is Teams' ZeroCaptureDevicesEnumerated rule: Bad shows it, Good dismisses it, and nothing remembers a Close. Screenshots: meetx scratch shots/lt-A-mic.png, lt-B-nomic.png, lt-E-reshown.png.
+  - Afterwards OST and the private PipeWire were stopped by pid and /tmp/meetx-pw removed. The main PipeWire session had 7 nodes before and after.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
