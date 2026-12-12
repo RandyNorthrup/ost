@@ -244,10 +244,40 @@ Rectangle {
     }
     FontMetrics { id: fm14; font.family: theme.font; font.pixelSize: 14 }
 
+    // "Open Copilot" at the tab row's end (Teams 26304 with Copilot search,
+    // testpc1 2026-12-12: an outline button 100 x 32, 2 above the tabs and
+    // 30 from the results' end, Copilot's mark 20 and "Copilot" 14/600):
+    // asks Copilot about the words, in the pane beside the results.
+    property bool copilotAvailable: false
+    Rectangle {
+        id: openCopilot
+        readonly property Theme th: theme
+        visible: root.copilotAvailable && !root.copilotOpen && !!root.query
+        x: root.resultsWidth - 30 - width; y: 14.2
+        width: copilotRow.implicitWidth + 26; height: 32; radius: 4
+        color: ocTap.pressed ? th.pressed : ocHover.hovered ? th.menuHover : th.surface
+        border.width: 1; border.color: ocTap.pressed ? th.strokeAccessiblePressed : ocHover.hovered ? th.strokeAccessibleHover : th.stroke
+        activeFocusOnTab: visible
+        Keys.onReturnPressed: root.askCopilot(root.query)
+        Keys.onSpacePressed: root.askCopilot(root.query)
+        Row {
+            id: copilotRow
+            anchors.centerIn: parent; spacing: 4
+            Image { anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: "../assets/icons/copilot-color-48.svg" }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Copilot"); font.family: openCopilot.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: openCopilot.th.onFill(openCopilot, openCopilot.th.text) }
+        }
+        Rectangle { visible: openCopilot.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"; border.width: 2; border.color: openCopilot.th.text }
+        HoverHandler { id: ocHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { id: ocTap; onTapped: root.askCopilot(root.query) }
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Open Copilot")
+        Accessible.onPressAction: root.askCopilot(root.query)
+    }
+
     // Tabs.
     Row {
         id: tabRow
-        x: Math.max(16, (root.resultsWidth - 692) / 2); y: 16.2; spacing: 12
+        x: root.contentX + (root.serpAligned ? 2 : 0); y: 16.2; spacing: 12
         Repeater {
             model: root.shownTabs.concat(root.hiddenTabs.length ? ["+"] : [])
             Rectangle {
@@ -314,8 +344,9 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: fb.label + " filter"
         }
+        // (Teams 26304: the first filter 1.5 in from the content's start.)
         Row {
-            x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            x: 17.5; anchors.verticalCenter: parent.verticalCenter; spacing: 8
             Repeater {
                 model: root.filterKeys
                 FilterButton {
@@ -699,38 +730,54 @@ Rectangle {
         }
     }
 
-    // The results.
-    readonly property real columnWidth: tab === "files" ? 760 : 692
+    // The results. Teams 26304's column (testpc1 2026-12-12, CDP with the
+    // window's width emulated, TASK-0671): from a 1280-wide window it is
+    // as wide as the title bar's search box (responsiveSearchAndSERPWidths:
+    // 624, 664 from 1440, 760 from 1680), centred 3 left of the window's
+    // middle, the tabs 2 further in; narrower, an 816 list centred past
+    // the 14 px scrollbar with its content 30 in (778 wide on All, 760 on
+    // the other tabs; Files' cards 32 in), the tabs where the content
+    // starts.
+    readonly property real windowWidth: Window.window ? Window.window.width : width
+    readonly property bool serpAligned: windowWidth >= 1280 && previewWidth === 0
+    readonly property real serpWidth: windowWidth >= 1680 ? 760 : windowWidth >= 1440 ? 664 : 624
+    readonly property real contentX: serpAligned ? windowWidth / 2 - 3 - serpWidth / 2 - (windowWidth - width)
+                                                 : Math.max(16, (resultsWidth - 14 - 816) / 2 + (tab === "files" ? 32 : 30))
+    readonly property real contentWidth: serpAligned ? serpWidth : Math.max(0, Math.min(tab === "all" ? 778 : 760, resultsWidth - contentX - 16))
+    readonly property real columnWidth: contentWidth + 32
     // Teams' file grid (760, centred past a 62 margin and the same 112
     // padding, then 54 left) starts at width / 2 - 323: 34 right of the list.
     readonly property real gridShift: fileGrid ? Math.max(0, Math.min(34, resultsWidth - column.x - column.width - 16)) : 0
     Item {
         id: column
-        // Files: Teams centres its 816 list (760 + 32 / 24 padding) in the
-        // page past a 112 left padding and the 14 px scrollbar, then moves
-        // it 30 left: the cards start at width / 2 - 357.
-        x: root.tab === "files" ? Math.max(16, root.resultsWidth / 2 - 357) : Math.max(16, (root.resultsWidth - root.columnWidth) / 2)
-        width: Math.min(root.columnWidth, root.resultsWidth - 32)
+        // (16 in from the content's start, where the cards begin.)
+        x: root.contentX - 16
+        width: root.columnWidth
         y: filterRow.visible ? 101.7 : 61.4; height: root.height - y
     }
     // Messages without apps' and bots' (Hide apps & bots: the service
     // leaves them out of the page it sends; this keeps any it missed off).
     function visibleMessages(hits) { return hideBots ? (hits || []).filter(h => !String(h.sender_mri || "").startsWith("28:")) : (hits || []) }
-    // What the list shows: [{t: "heading"|"message"|"chat"|"channel"|"file"|"person"|"event"|"image-row"|"more"|"none"|"chatrow"|"channelrow", …}].
+    // What the list shows: [{t: "heading"|"message"|"chat"|"channel"|"file"|"person"|"event"|"image-row"|"more"|"none"|"carousel", …}].
     readonly property var rows: {
         const out = []
         if (!page) return out
         const msgs = visibleMessages(page.messages ? page.messages.hits : [])
-        const heading = (title, feedbackToo) => out.push({ t: "heading", title: title, feedback: feedbackToo })
+        const heading = (title, feedbackToo, carousel) => out.push({ t: "heading", title: title, feedback: feedbackToo, carousel: carousel || "" })
         if (tab === "all") {
-            let first = true
+            // Teams 26304 (testpc1 2026-12-12, TASK-0671): "Send feedback"
+            // over the page, then each section; People, Group chats and
+            // Channels as carousels (Previous and Next at the heading's end,
+            // a "More ..." card at the end, the link under them).
+            let first = false
+            heading("", true)
             for (const s of (page.order && page.order.length ? page.order : ["messages", "groupchats", "channels", "files", "meetings", "people"])) {
                 if (s === "messages" && msgs.length) { heading(qsTr("Messages"), first); for (const h of msgs.slice(0, 8)) out.push({ t: "message", h: h }); out.push({ t: "more", label: qsTr("More messages"), tab: "messages" }); first = false }
-                else if (s === "groupchats" && page.chats.length) { heading(qsTr("Group chats"), first); out.push({ t: "chatrow", items: page.chats.slice(0, 2) }); out.push({ t: "more", label: qsTr("More group chats"), tab: "groupchats" }); first = false }
-                else if (s === "channels" && page.channels.length) { heading(qsTr("Channels"), first); out.push({ t: "channelrow", items: page.channels.slice(0, 3) }); out.push({ t: "more", label: qsTr("More channels"), tab: "channels" }); first = false }
+                else if (s === "groupchats" && page.chats.length) { heading(qsTr("Group chats"), first, "groupChat"); out.push({ t: "carousel", kind: "groupChat", items: page.chats, more: qsTr("More group chats"), tab: "groupchats" }); out.push({ t: "more", label: qsTr("More group chats"), tab: "groupchats" }); first = false }
+                else if (s === "channels" && page.channels.length) { heading(qsTr("Channels"), first, "teamsChannel"); out.push({ t: "carousel", kind: "teamsChannel", items: page.channels, more: qsTr("More channels"), tab: "channels" }); out.push({ t: "more", label: qsTr("More channels"), tab: "channels" }); first = false }
                 else if (s === "files" && page.files && page.files.hits.length) { heading(qsTr("Files"), first); for (const f of page.files.hits.slice(0, 3)) out.push({ t: "file", h: f }); out.push({ t: "more", label: qsTr("More files"), tab: "files" }); first = false }
                 else if (s === "meetings" && page.events.length) { heading(qsTr("Meetings"), first); for (const e of page.events.slice(0, 3)) out.push({ t: "event", e: e }); out.push({ t: "more", label: qsTr("More meetings"), tab: "meetings" }); first = false }
-                else if (s === "people" && page.people.length) { heading(qsTr("People"), first); for (const p of page.people.slice(0, 3)) out.push({ t: "person", p: p }); out.push({ t: "more", label: qsTr("More people"), tab: "people" }); first = false }
+                else if (s === "people" && page.people.length) { heading(qsTr("People"), first, "people"); out.push({ t: "carousel", kind: "people", items: page.people.slice(0, 8), more: qsTr("More people"), tab: "people" }); out.push({ t: "more", label: qsTr("More people"), tab: "people" }); first = false }
             }
         } else if (tab === "messages") {
             if (msgs.length) heading(qsTr("Top results"), true)
@@ -787,8 +834,8 @@ Rectangle {
             required property var modelData
             width: list.width
             sourceComponent: ({ heading: headingRow, message: messageCard, chat: chatCard, channel: channelCard, file: fileCard, person: personCard,
-                                event: eventCard, more: moreLink, none: noneRow, chatrow: chatRowCards, channelrow: channelRowCards, "image-row": imageRow,
-                                "grid-heading": gridHeading, "file-grid": fileGridRow, community: communityCard })[modelData.t]
+                                event: eventCard, more: moreLink, none: noneRow, "image-row": imageRow,
+                                "grid-heading": gridHeading, "file-grid": fileGridRow, community: communityCard, carousel: carouselRow })[modelData.t]
             property var row: modelData
         }
     }
@@ -898,8 +945,9 @@ Rectangle {
     Component {
         id: headingRow
         Item {
-            // Files' feedback row is 28 (20 + 8), the cards right under it.
-            height: !row.title && root.tab === "files" ? 28 : 48
+            // Files' and All's feedback row is 28 (20 + 8), the cards or the
+            // first heading right under it.
+            height: !row.title && (root.tab === "files" || root.tab === "all") ? 28 : 48
             Text {
                 visible: !!row.title
                 x: 16; y: 0; height: 20
@@ -908,6 +956,33 @@ Rectangle {
                 Accessible.role: Accessible.Heading
             }
             FeedbackThumbs { visible: row.feedback; anchors.right: parent.right; anchors.rightMargin: 16 }
+        }
+    }
+    // Teams' carousels (People, Group chats, Channels; SearchCarousel.qml,
+    // TASK-0671): the cards' texts made here (the terms bold).
+    function carouselCards(kind, items) {
+        if (kind === "people") return items.map(p => ({ title: (isMe(p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(bold(p.name || "")),
+                                                     sub: bold(p.mail || p.upn || ""), name: p.name || "", mri: p.mri || "", presence: presenceOf(p.mri),
+                                                     accessible: qsTr("People chat card is selected. Press Enter to open the one on one chat and press Tab to navigate to the menu items.") }))
+        if (kind === "groupChat") return items.map(c => ({ title: bold(c.name || ""), sub: bold(membersLine(c)), date: chatDate(c.last_message), name: c.name || "",
+                                                         meeting: String(c.thread).indexOf("meeting_") >= 0,
+                                                         accessible: qsTr("group chat card from %1 is selected. Press Enter to open the group chat and press Tab to navigate within the group chat card.").arg(c.name || "") }))
+        return items.map(c => ({ title: bold(c.name || ""), sub: c.team || "", name: c.team || "", photo: c.group ? "team:" + c.group : "",
+                                 accessible: qsTr("%1 channel in %2 team card is selected. Press Enter to open the channel and press Tab to navigate within the card.").arg(c.name || "").arg(c.team || "") }))
+    }
+    function openCarouselItem(kind, item) {
+        if (kind === "people") openPerson(item.mri, item.name)
+        else if (kind === "groupChat") openChat(item.thread, item.name, "", [])
+        else openChannel(item.thread, item.name, "", "", [])
+    }
+    Component {
+        id: carouselRow
+        SearchCarousel {
+            th: theme
+            entry: row
+            cards: root.carouselCards(entry.kind, entry.items)
+            onOpened: i => root.openCarouselItem(entry.kind, entry.items[i])
+            onMoreTapped: root.setTab(entry.tab)
         }
     }
     Component {
@@ -1109,54 +1184,6 @@ Rectangle {
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("%1 channel in %2 team. Press enter to select the card.").arg(c.name).arg(c.team)
-        }
-    }
-    // All: group chats and channels side by side (294 x 82, 8 apart).
-    Component {
-        id: chatRowCards
-        Item {
-            height: 82 + 14
-            Row {
-                x: 16; spacing: 8
-                Repeater {
-                    model: row.items
-                    FluentSurface {
-                        required property var modelData
-                        width: 294; height: 82; depth: 2; radius: 8; color: theme.surface
-                        Avatar { x: 16; y: 16; size: 32; name: parent.modelData.name; group: true; meeting: String(parent.modelData.thread).indexOf("meeting_") >= 0 }
-                        Text { x: 60; y: 16; width: parent.width - 60 - 50; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                        Text { x: 60; y: 40; width: parent.width - 60 - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.membersLine(parent.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: 42; textFormat: Text.PlainText; text: root.chatDate(parent.modelData.last_message); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-                        TapHandler { onTapped: root.openChat(parent.modelData.thread, parent.modelData.name, "", []) }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        Accessible.role: Accessible.ListItem
-                        Accessible.name: qsTr("Group chat %1").arg(modelData.name)
-                    }
-                }
-            }
-        }
-    }
-    Component {
-        id: channelRowCards
-        Item {
-            height: 82 + 14
-            Row {
-                x: 16; spacing: 8
-                Repeater {
-                    model: row.items
-                    FluentSurface {
-                        required property var modelData
-                        width: (list.width - 32 - 16) / 3; height: 82; depth: 2; radius: 8; color: theme.surface
-                        Avatar { x: 16; y: 16; size: 32; square: true; squareRadius: 4; name: parent.modelData.team; photoId: parent.modelData.group ? "team:" + parent.modelData.group : "" }
-                        Text { x: 60; y: 16; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.name); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                        Text { x: 60; y: 40; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.team; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                        TapHandler { onTapped: root.openChannel(parent.modelData.thread, parent.modelData.name, "", "", []) }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        Accessible.role: Accessible.ListItem
-                        Accessible.name: qsTr("%1 channel in %2 team. Press enter to select the card.").arg(modelData.name).arg(modelData.team)
-                    }
-                }
-            }
         }
     }
     // A file (Files tab, measured on winpc 2026-11-11): 760 wide, padding
