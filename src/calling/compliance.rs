@@ -154,6 +154,14 @@ mod tests {
         assert!(!c.active() && c.targets.is_empty());
         // A bot without it, or a person, says nothing.
         assert_eq!(compliance_recording(&roster(serde_json::json!({}))), None);
+        // The join response's roster (`roster.participants`), for a
+        // recorder already in the call when we join.
+        let join = serde_json::json!({ "roster": { "participants": {
+            BOT: { "endpoints": { "e1": { "endpointMetadata": { "__platform": { "recording": { "compliance": {
+                "state": "Active", "targets": { "8:orgid:ann": {} } } } } } } } } } } });
+        let c = compliance_recording(&join).unwrap();
+        assert!(c.active());
+        assert_eq!(c.targets, ["8:orgid:ann"]);
     }
 
     #[test]
