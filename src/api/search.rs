@@ -1392,41 +1392,6 @@ pub async fn zero_state_people(
     ))
 }
 
-/// The title bar search's People row with nothing typed: the top-N list's
-/// people in its order, you among them, but no guests, rooms or groups
-/// (Teams 26304 on testpc1, 2026-12-12, TASK-0687: ost-test1's list ranks
-/// a guest second and OST Test Room seventh; Teams shows OST Test 2, OST
-/// Test 3, Randy Northrup, OST Test 1 (You)).
-pub async fn zero_state_suggest_people(
-    my_oid: &str,
-    my_mail: &str,
-    my_name: &str,
-) -> Result<Vec<serde_json::Value>> {
-    let reply = with_me(top_n_reply(my_oid).await?, my_oid, my_mail, my_name);
-    Ok(people_only(
-        parse_recipients(&suggest_people_only(reply), my_oid),
-        ZERO_STATE_COUNT,
-    ))
-}
-
-/// The reply with only directory people in its People group (Person, and
-/// neither a guest nor a room).
-pub fn suggest_people_only(mut reply: serde_json::Value) -> serde_json::Value {
-    for g in reply["Groups"].as_array_mut().into_iter().flatten() {
-        if g["Type"] != "People" {
-            continue;
-        }
-        if let Some(list) = g["Suggestions"].as_array_mut() {
-            list.retain(|r| {
-                r["PeopleType"] == "Person"
-                    && r["PeopleSubtype"] != "Guest"
-                    && r["PeopleSubtype"] != "Room"
-            });
-        }
-    }
-    reply
-}
-
 /// The status message's people for an "@" alone (Teams 26304's status-note
 /// editor asks its worker's `zeroStateSuggestions` with
 /// zeroStateSuggestionsTopNCacheStartRank/EndRank, 1 and 20, TASK-0439):
@@ -2318,24 +2283,6 @@ mod tests {
         assert_eq!(z["EntityRequests"].as_array().unwrap().len(), 1);
         assert_eq!(z["EntityRequests"][0]["EntityType"], "People");
         assert_eq!(z["EntityRequests"][0]["Query"]["QueryString"], "");
-    }
-
-    #[test]
-    fn the_title_bar_people_leave_out_guests_rooms_and_groups() {
-        // ost-test1's top-N list (testpc1 2026-12-12), you already mapped.
-        let p = |name: &str, t: &str, sub: &str| serde_json::json!({"DisplayName": name, "PeopleType": t, "PeopleSubtype": sub});
-        let reply = serde_json::json!({"Groups": [{"Type": "People", "Suggestions": [
-            p("OST Test 2", "Person", "OrganizationUser"), p("ost-personal2-0238", "Other", "Guest"),
-            p("OST Test 3", "Person", "OrganizationUser"), p("OST Test Room", "Other", "Room"),
-            p("OST Test Team", "Group", "UnifiedGroup"), p("Me", "Person", "OrganizationUser")
-        ]}]});
-        let names: Vec<String> = suggest_people_only(reply)["Groups"][0]["Suggestions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| r["DisplayName"].as_str().unwrap().to_string())
-            .collect();
-        assert_eq!(names, ["OST Test 2", "OST Test 3", "Me"]);
     }
 
     #[test]

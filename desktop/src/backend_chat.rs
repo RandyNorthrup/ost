@@ -1481,7 +1481,7 @@ impl qobject::ChatBackend {
                 let (reply, people) = if empty {
                     let (r, p) = tokio::join!(
                         api::autosuggest::fetch("", &me, &tenant),
-                        api::search::zero_state_suggest_people(&me.oid, &me.mail, &me.name)
+                        api::search::zero_state_people(&me.oid, &me.mail, &me.name)
                     );
                     (r?, p.unwrap_or_default())
                 } else {
