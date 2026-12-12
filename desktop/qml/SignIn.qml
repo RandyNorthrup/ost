@@ -74,6 +74,10 @@ Rectangle {
                 req.reject()
         }
         onPermissionRequested: p => p.deny()
+        // A passkey on a security key (WebAuthn): Qt asks for a dialog and
+        // has none of its own, so OST shows one; its Cancel lets
+        // Microsoft's page offer its other ways to sign in (issue #402).
+        onWebAuthUxRequested: request => webAuth.show(request)
         // --seti-signin --shots=<dir> (TASK-0078): a new profile's sign-in
         // page, logged and pictured once Microsoft's page has loaded.
         onLoadingChanged: info => {
@@ -89,6 +93,11 @@ Rectangle {
                 window.contentItem.grabToImage(r => { r.saveToFile(dir + "si-signin.png"); console.warn("SETI signin shot"); Qt.quit() })
             }
         }
+    }
+
+    WebAuthDialog {
+        id: webAuth
+        th: theme
     }
 
     // While the sign-in is redeemed, or after it failed: OST's card.
