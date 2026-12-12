@@ -3513,6 +3513,23 @@ Rectangle {
                     on: root.local("autoGainControl", "on") !== "off"
                     onToggled: v => { settingsBackend.setSetting("autoGainControl", v ? "on" : "off"); agcRow.on = v }
                 }
+                // Teams 26304's "Sync device buttons" (testpc1 2026-12-12,
+                // TASK-0688; it replaced "Audio device button controls" and
+                // "Sync audio device buttons when in use on this app"), 30
+                // under the row above. The switch is Teams'
+                // audioDeviceSyncEnabled, kept on this device (on unless
+                // turned off): off, the headset's call buttons do nothing
+                // and its lights stay as they are; the Teams button still
+                // works.
+                SettingsParts.Gap { size: 30 }
+                SettingsParts.SwitchRow {
+                    id: syncRow
+                    label: qsTr("Sync device buttons")
+                    sublabel: qsTr("This lets you use all the buttons on your device. The Teams button will always work.")
+                    centred: true
+                    on: root.local("audioDeviceSyncEnabled", "true") !== "false"
+                    onToggled: v => { settingsBackend.setSetting("audioDeviceSyncEnabled", v ? "true" : "false"); syncRow.on = v }
+                }
                 // Teams' "Make a test call" (start-echo-bot-call, measured
                 // on winpc 2026-11-16): an outlined button with its glyph,
                 // 30 under the row above and 30 over the divider, 12 left
@@ -3526,62 +3543,6 @@ Rectangle {
                     onClicked: callBackend.makeTestCall()
                 }
                 SettingsParts.Gap { size: 30 }
-                Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
-                // Teams' headset call controls (HID telephony; measured on
-                // winpc 2026-11-17): "Audio device button controls" with
-                // its headset glyph, 30.6 under the divider, and "Transfer
-                // controls to this app" (disabled, with Teams' tooltip,
-                // while this OST already answers the buttons; another OST
-                // may hold them), then "Sync audio device buttons when in
-                // use on this app" 30 under it, its switch centred on its
-                // two lines, 30 over the next divider. The switch is Teams'
-                // audioDeviceSyncEnabled, kept on this device (on unless
-                // turned off): off, the headset's call buttons do nothing
-                // and its lights stay as they are; the Teams button still
-                // works.
-                SettingsParts.Gap { size: 30.6 }
-                Item {
-                    id: hidRow
-                    property var status: ({})
-                    function refresh() { try { status = JSON.parse(callBackend.headsetStatus()) } catch (e) { status = {} } }
-                    Component.onCompleted: refresh()
-                    Timer { running: devices.visible; interval: 1000; repeat: true; onTriggered: hidRow.refresh() }
-                    readonly property bool hasControl: !!status.has_control
-                    // (As tall as its text when it wraps, so the next row
-                    // never draws over it, TASK-0669.)
-                    width: parent.width; height: Math.max(36, hidText.implicitHeight)
-                    FluentIcon { x: -38; y: 8; name: "headset-20"; size: 20; color: theme.text }
-                    Column {
-                        id: hidText
-                        width: parent.width - transferBtn.width - 28 - 24
-                        Text { width: parent.width; text: qsTr("Audio device button controls"); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        Text { width: parent.width; text: qsTr("Choose whether this OST app responds to buttons on connected audio devices."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                    }
-                    Rectangle {
-                        id: transferBtn
-                        readonly property bool usable: !hidRow.hasControl
-                        anchors.right: parent.right; anchors.rightMargin: 28
-                        y: 2.4; width: transferText.implicitWidth + 25.4; height: 31.3; radius: 4
-                        color: !usable ? theme.bgDisabled : tbh.pressed ? theme.menuHover : tbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-                        border.color: !usable ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
-                        Text { id: transferText; anchors.centerIn: parent; text: qsTr("Transfer controls to this app"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: transferBtn.usable ? theme.onFill(transferBtn, theme.text) : theme.disabled }
-                        HoverHandler { id: tbHover; cursorShape: transferBtn.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                        TapHandler { id: tbh; enabled: transferBtn.usable; onTapped: { callBackend.headsetTakeControl(); hidRow.refresh() } }
-                        ArrowTip { visible: tbHover.hovered && !transferBtn.usable; tipText: qsTr("This app already responds to buttons on your audio device.") }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: transferBtn.usable ? qsTr("Transfer controls to this app") : qsTr("This app already responds to buttons on your audio device.")
-                    }
-                }
-                SettingsParts.Gap { size: 22 }
-                SettingsParts.SwitchRow {
-                    id: syncRow
-                    label: qsTr("Sync audio device buttons when in use on this app")
-                    sublabel: qsTr("The Teams buttons will always work when this app is in use. (Recommended)")
-                    centred: true
-                    on: root.local("audioDeviceSyncEnabled", "true") !== "false"
-                    onToggled: v => { settingsBackend.setSetting("audioDeviceSyncEnabled", v ? "true" : "false"); syncRow.on = v }
-                }
-                SettingsParts.Gap { size: 23 }
                 Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 // Noise suppression: its title 38.7 under the divider (winpc 2026-11-17).
                 SettingsParts.Gap { size: 30 }
@@ -3694,6 +3655,7 @@ Rectangle {
                 property bool previewing: false
                 property bool picking: false
                 property var cameras: []
+                readonly property bool noCamera: cameras.length === 0
                 /// The camera that opens (its preview and controls): "" while
                 /// the chosen one is missing, so no other camera is touched.
                 property string currentCamera: ""
@@ -3770,11 +3732,15 @@ Rectangle {
                     running: videoCard.showing && videoEffects.greenScreen && videoEffects.greenScreenColor === ""
                     onTriggered: { const c = backend.greenScreenDetected(); if (c) videoEffects.detectedColor = c }
                 }
+                // (No camera: Teams shows no preview, Camera "None" and the
+                // camera's own rows off; TASK-0688. The preview fits the
+                // card: 640 x 360 at most, 16:9.)
                 Item {
-                    x: -12.3; width: 640; height: 360 + 30
+                    visible: !videoCard.noCamera
+                    x: -12.3; width: devicePreview.width; height: devicePreview.height + 30
                     Rectangle {
                         id: devicePreview
-                        width: 640; height: 360
+                        width: Math.min(640, videoCard.width - 57 - 29 + 12.3 + 16); height: width * 9 / 16
                         color: theme.stage
                         clip: true
                         VideoFrame {
@@ -3848,8 +3814,9 @@ Rectangle {
                 OutlineDropdown {
                     id: cameraDropdown
                     width: 292.7; height: 30
-                    options: videoCard.cameras.map(c => ({ label: c.name }))
+                    options: videoCard.noCamera ? [{ label: qsTr("None") }] : videoCard.cameras.map(c => ({ label: c.name }))
                     current: Math.max(0, videoCard.cameras.findIndex(c => c.path === videoCard.currentCamera))
+                    enabled: !videoCard.noCamera
                     accessibleName: qsTr("Camera")
                     onPicked: i => {
                         const c = videoCard.cameras[i]
@@ -3871,27 +3838,29 @@ Rectangle {
                 // (Teams' automaticCameraSettingsSelected).
                 SettingsParts.SwitchRow {
                     id: autoCamRow
+                    visible: !videoCard.noCamera
                     label: qsTr("Automatically adjust camera controls")
                     rowHeight: on ? 66 : 36
                     on: videoCard.showing && videoCard.autoCamera()
                     onToggled: v => { callBackend.setCameraAutoControls(videoCard.currentCamera, v); on = v }
                 }
                 SettingsParts.Link {
-                    visible: !autoCamRow.on
+                    visible: !autoCamRow.on && !videoCard.noCamera
                     height: 16.1
                     verticalAlignment: Text.AlignVCenter
                     text: qsTr("Open camera settings")
                     onClicked: cameraSettings.show(videoCard.currentCamera, (videoCard.cameras.find(c => c.path === videoCard.currentCamera) || {}).name || "")
                 }
                 Text {
-                    visible: !autoCamRow.on
+                    visible: !autoCamRow.on && !videoCard.noCamera
                     text: qsTr("Some settings might not be available for all camera types.")
                     font.family: theme.font; font.pixelSize: 12; lineHeight: 17.1; lineHeightMode: Text.FixedHeight
                     color: theme.textSecondary
                 }
-                SettingsParts.Gap { visible: !autoCamRow.on; size: 30.1 }
+                SettingsParts.Gap { visible: !autoCamRow.on && !videoCard.noCamera; size: 30.1 }
                 SettingsParts.SwitchRow {
                     id: greenScreenRow
+                    usable: !videoCard.noCamera
                     label: qsTr("Green Screen")
                     sublabel: qsTr("Turn on Green screen for a better look when you're using a virtual background.")
                     on: videoEffects.greenScreen
@@ -3909,12 +3878,14 @@ Rectangle {
                 SettingsParts.SwitchRow {
                     label: qsTr("Adjust brightness")
                     sublabel: qsTr("Enhance the quality of your video in low light conditions.")
+                    usable: !videoCard.noCamera
                     on: videoEffects.brightness
                     onToggled: v => videoEffects.setBrightness(v)
                 }
                 SettingsParts.SwitchRow {
                     label: qsTr("Soft focus")
                     sublabel: qsTr("Smoothen your appearance for a polished look.")
+                    usable: !videoCard.noCamera
                     on: videoEffects.softFocus
                     onToggled: v => videoEffects.setSoftFocus(v)
                 }
@@ -6041,15 +6012,17 @@ Rectangle {
         Qt.callLater(cameraDropdown.openList)
     }
     function pageForTest(p, sub) { page = p; subPage = sub || ""; content.contentY = 0 }
-    /// --headset-take-at: Devices' "Transfer controls to this app" as its
-    /// tap does it, when it's enabled; returns whether it was.
+    /// --headset-take-at: take the headset's buttons as the old "Transfer
+    /// controls to this app" did, when another app holds them; returns
+    /// whether it did. (Teams 26304's Devices page no longer has the row,
+    /// TASK-0688; the take-over prompt still does it.)
+    function headsetStatusForTest() { try { return JSON.parse(callBackend.headsetStatus()) } catch (e) { return {} } }
     function transferControlsForTest() {
-        hidRow.refresh()
-        if (!transferBtn.usable) return false
-        callBackend.headsetTakeControl(); hidRow.refresh()
+        if (headsetStatusForTest().has_control) return false
+        callBackend.headsetTakeControl()
         return true
     }
-    function transferButtonUsableForTest() { hidRow.refresh(); return transferBtn.usable }
+    function transferButtonUsableForTest() { return !headsetStatusForTest().has_control }
     // --work-location-test: the work location card's state and geometry,
     // its dialog, and the stationary location list.
     function workLocationForTest(what) {

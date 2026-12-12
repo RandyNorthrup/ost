@@ -307,6 +307,13 @@ Everything below is in userPersonalSettings unless marked local.
 
 ## Devices ▸ Audio device button controls and Sync device buttons (measured 2026-11-17)
 
+- Teams 26304.1215 on testpc1 (2026-12-12, TASK-0688; neither `enableSyncDeviceButtonsToggle` nor
+  `hid2MultiCloudMultiAppEnabled` is in its ECS reply, so their defaults apply) shows the switch alone: "Sync device
+  buttons" ("This lets you use all the buttons on your device. The Teams button will always work."), 30 under
+  "Automatically adjust mic sensitivity" and 30 over "Make a test call". OST shows that. Taking the buttons from
+  another OST stays in the "Transfer audio device buttons to this app?" prompt. The two-row form below is the earlier
+  measurement.
+
 - Teams (desktop, outside VDI: `enableSyncDeviceButtonsToggle`) shows two rows in the Audio settings card between
   "Make a test call" and Noise suppression (dividers above and below, at 30): "Audio device button controls" ("Choose
   whether this Teams app responds to buttons on connected audio devices.", headset glyph) with "Transfer controls to
