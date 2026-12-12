@@ -162,7 +162,8 @@ async fn thread_facts_are_kept_unless_the_thread_didnt_answer() {
         1
     );
 
-    // Neither answered: nothing known, and asked again next time.
+    // Neither answered: nothing known, and not asked again for a while
+    // (TASK-0728: every refresh asked again).
     let b = "19:actfactsb@thread.v2";
     let seg_b = "19%3Aactfactsb%40thread.v2";
     server.json(
@@ -178,11 +179,12 @@ async fn thread_facts_are_kept_unless_the_thread_didnt_answer() {
         server
             .requests_to(&format!("{CHAT}/v1/threads/{seg_b}"))
             .len(),
-        2
+        1
     );
 
     // The conversation answered but the thread was throttled: the facts,
-    // the topic from the conversation, and asked again next time.
+    // the topic from the conversation, kept meanwhile and not asked again
+    // for a while.
     let c = "19:actfactsc@thread.v2";
     let seg_c = "19%3Aactfactsc%40thread.v2";
     server.json(
@@ -194,12 +196,12 @@ async fn thread_facts_are_kept_unless_the_thread_didnt_answer() {
     server.json("GET", &format!("{CHAT}/v1/threads/{seg_c}"), 429, json!({}));
     let f = thread_facts(&client, c).await.unwrap();
     assert_eq!(f.topic, "Chat C");
-    thread_facts(&client, c).await.unwrap();
+    assert_eq!(thread_facts(&client, c).await.unwrap().topic, "Chat C");
     assert_eq!(
         server
             .requests_to(&format!("{CHAT}/v1/threads/{seg_c}"))
             .len(),
-        2
+        1
     );
 
     // The conversation has no topic: the thread's, and its event backroom.
