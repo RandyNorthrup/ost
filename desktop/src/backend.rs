@@ -1305,6 +1305,7 @@ mod calendar_logic;
 pub(crate) mod calling;
 #[path = "backend_calling_logic.rs"]
 mod calling_logic;
+use calling_logic::ReofferStep;
 #[path = "backend_chat.rs"]
 mod chat;
 #[path = "backend_chat_logic.rs"]
@@ -2567,31 +2568,22 @@ async fn reoffer_reply(
     // What the UI shows afterwards: (camera, sharing), when they change.
     // A camera that didn't start counts as Teams counts a busy camera.
     let mut camera_start = false;
-    let result: anyhow::Result<(Option<bool>, Option<bool>)> = match (outcome, pending) {
-        (Ok((Reoffer::Share(true), true)), Some((capture, frames))) => call
+    let step = outcome.map(|(change, taken)| calling_logic::reoffer_step(change, taken, pending));
+    let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
+        Ok(ReofferStep::StartShare((capture, frames))) => call
             .start_share(capture, frames)
             .map(|()| (None, Some(true))),
-        (Ok((Reoffer::Share(true), _)), _) => {
-            Err(anyhow::anyhow!("The call didn't take your screen"))
-        }
-        (Ok((Reoffer::Share(false), _)), _) => Ok((None, Some(false))),
-        (Ok((Reoffer::Camera(true), true)), _) => {
+        Ok(ReofferStep::StartCamera) => {
             camera_start = true;
             call.set_camera(true).map(|()| (Some(true), None))
         }
-        (Ok((Reoffer::Camera(true), false)), _) => {
-            Err(anyhow::anyhow!("The call didn't take your camera"))
-        }
-        (Ok((Reoffer::Camera(false), _)), _) => Ok((Some(false), None)),
-        (Ok((Reoffer::Unmixed(on), taken)), _) => {
-            tracing::info!(
-                asked = on,
-                taken,
-                "spatial audio: meeting audio renegotiated"
-            );
+        Ok(ReofferStep::Show(camera, sharing)) => Ok((camera, sharing)),
+        Ok(ReofferStep::Refused(why)) => Err(anyhow::anyhow!(why)),
+        Ok(ReofferStep::Unmixed { asked, taken }) => {
+            tracing::info!(asked, taken, "spatial audio: meeting audio renegotiated");
             Ok((None, None))
         }
-        (Err(e), _) => Err(e),
+        Err(e) => Err(e),
     };
     // A meeting is told what our camera and sharing lines now do, as Teams
     // does, so its roster shows them and others can ask for them.
