@@ -5518,7 +5518,8 @@ Rectangle {
                             id: permAppRow
                             required property var modelData
                             required property int index
-                            readonly property bool expanded: appPerms.open === modelData.id
+                            readonly property var perms: appPerms
+                            readonly property bool expanded: perms.open === modelData.id
                             width: permList.width
                             height: expanded ? 94.6 + modelData.permissions.length * 48 + 2.5 + 20 + 13 : 65.33
                             Rectangle {
@@ -5527,7 +5528,20 @@ Rectangle {
                                 color: theme.pick("#EBEBEB", "#3D3D3D", "#000000")
                             }
                             Item {
+                                id: permHead
                                 width: parent.width; height: 65.33
+                                // (Teams' row is a button, "<app> app device
+                                // permissions panel", expanded or not; Tab
+                                // reaches it, Enter or Space opens it;
+                                // TASK-0678.)
+                                function toggle() { permAppRow.perms.open = permAppRow.expanded ? "" : permAppRow.modelData.id }
+                                activeFocusOnTab: true
+                                Keys.onReturnPressed: toggle()
+                                Keys.onSpacePressed: toggle()
+                                Accessible.expandable: true
+                                Accessible.expanded: permAppRow.expanded
+                                Accessible.onPressAction: toggle()
+                                Rectangle { visible: permHead.activeFocus; anchors.fill: parent; anchors.margins: 2; radius: 4; color: "transparent"; border.width: 2; border.color: theme.text }
                                 Image {
                                     x: 18.6; y: 16.6; width: 32; height: 32
                                     source: { backend.emoticonsVersion; return backend.appPicture(permAppRow.modelData.icon || "") }
@@ -5537,9 +5551,9 @@ Rectangle {
                                 Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: permAppRow.modelData.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                                 FluentIcon { x: 754; y: 22.6; size: 20; name: permAppRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: theme.textStrong }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: appPerms.open = permAppRow.expanded ? "" : permAppRow.modelData.id }
+                                TapHandler { onTapped: permHead.toggle() }
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("App permissions for %1").arg(permAppRow.modelData.name)
+                                Accessible.name: qsTr("%1 app device permissions panel").arg(permAppRow.modelData.name)
                             }
                             Column {
                                 visible: permAppRow.expanded
