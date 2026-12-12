@@ -4107,7 +4107,8 @@ Window {
         w.openChannel.connect((id, name) => { window.show(); window.raise(); window.requestActivate(); rail.current = "chat"; chatList.chatSelected(id, name) })
         w.tellUsWhy.connect(() => window.openFeedback("problem", "Discover", ""))
         w.openImage.connect((l, i, m) => { window.show(); window.raise(); window.requestActivate(); conversation.openImageViewer(l, i, m) })
-        w.closing.connect(() => { window.discoverWindow = null; w.destroy() })
+        w.closing.connect(() => { window.discoverWindow = null; w.finish() })
+        w.gone.connect(() => w.destroy())
         window.discoverWindow = w
         w.show()
         return w

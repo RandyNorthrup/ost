@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import "hover_bar.js" as HoverPlace
+import "discover_ids.js" as DiscoverIds
 
 // Quick views ▸ Discover: Teams' feed of suggested channel posts (its
 // discover surface; measured on Teams web as OST Test 2, 2026-11-27, at
@@ -62,9 +63,9 @@ Rectangle {
     property bool failed: false
     property bool loaded: false
     /// The latest feed request (its answer echoes it).
-    // (A Discover window's requests are numbered apart from the main
-    // window's: both hear every answer.)
-    property int feedReq: inWindow ? 1000000 : 0
+    // (Every Discover view's requests take their ids from one counter:
+    // discover_ids.js.)
+    property int feedReq: 0
     /// Feedback given, by feedbackId: "yes", "no" or "tell".
     property var feedback: ({})
     /// Hidden cards, by feedbackId: {kind: "POST"|"AUTHOR"|"CHANNEL", name}.
@@ -78,7 +79,7 @@ Rectangle {
         loading = true; failed = false
         refreshing = !more && !!keep && items.length > 0
         if (!more && !refreshing) clearFeed()
-        feedReq++
+        feedReq = DiscoverIds.next()
         chatBackend.channelAction("discover-feed", "", "", JSON.stringify({ continuation: more ? continuation : "", req: feedReq }))
     }
     function clearFeed() { closeThreads(); items = []; cardModel.clear(); continuation = ""; feedback = ({}); hidden = ({}) }
@@ -94,7 +95,7 @@ Rectangle {
     property bool hasNewUpdates: false
     /// The newest post of the last first page (Teams' stored feed).
     property string topPostId: ""
-    property int pollReq: inWindow ? 1000000 : 0
+    property int pollReq: 0
     readonly property int pollInterval: Number(backend.ecsSetting("discoverSurface", "discoverPollingInterval")) || 300000
     Timer {
         id: pollTimer
@@ -105,7 +106,7 @@ Rectangle {
     }
     function poll() {
         if (hasNewUpdates || loading) return
-        pollReq++
+        pollReq = DiscoverIds.next()
         console.info("DISCOVER poll", pollReq)
         // (Channel "poll" marks the answer, a failed one too.)
         chatBackend.channelAction("discover-feed", "", "poll", JSON.stringify({ continuation: "", req: pollReq }))
@@ -130,12 +131,9 @@ Rectangle {
         opened = []
     }
     onVisibleChanged: if (visible) { hasNewUpdates = false; load(false) } else { closeThreads(); loading = false }
-    // (A window closed with changes still waiting sends them now: their
-    // answers have no one to hear them, but they're kept.)
-    Component.onDestruction: {
-        root.closeThreads()
-        for (const p of root.pendingPrefs.slice(1)) root.sendHead(p)
-    }
+    // (A Discover window with changes still waiting stays, hidden, until
+    // they're done: see DiscoverWindow.)
+    Component.onDestruction: closeThreads()
     readonly property var threads: chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : ({})
     readonly property var teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
     function channelName(item) {
@@ -234,17 +232,16 @@ Rectangle {
     /// Preference changes sent and not yet answered, oldest first, each
     /// with how to put the screen back if it fails.
     property var pendingPrefs: []
-    property int prefReq: inWindow ? 1000000 : 0
+    property int prefReq: 0
     // One at a time (the backend answers each call on its own, and a
     // result names no request), so each answer is the head's.
     function sendPref(op, args, undo) {
-        prefReq++
+        prefReq = DiscoverIds.next()
         pendingPrefs = pendingPrefs.concat([{ op: op, args: Object.assign({ req: prefReq }, args), undo: undo }])
         if (pendingPrefs.length === 1) sendHead()
     }
-    /// The queue's head (or the change given).
-    function sendHead(change) {
-        const p = change || pendingPrefs[0]
+    function sendHead() {
+        const p = pendingPrefs[0]
         if (p) chatBackend.channelAction(p.op, "", "", JSON.stringify(p.args))
     }
     /// Why a card is hidden: its own "Don't show …", or another card's
