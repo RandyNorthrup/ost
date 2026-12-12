@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-12T09:43:00Z'
+updated_date: '2026-12-12T09:55:00Z'
 labels:
   - parity
   - desktop
@@ -61,4 +61,12 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Details (row click; history-item-summary, 359 px): Details h4 + close; avatar 70, name bold; chat/org/video/audio 32 px buttons; quick message; divider; then the recap area. Here enableNewCallsRecap2 is off, so the older container (fn): Copilot users get a "Copilot" button (call-summary-copilot-button, subtle, 42 px, 1 px #f0f0f0 border, radius 4; toggles the Copilot pane for the call); without Copilot, "Recap" (call-summary-copilot-recap-button) only in Copilot recap mode with enableNewCallsRecap off. Below (ECS Host enableRecordingAndTranscribingInCallsAppV2; isNewCallsRecapAvailable): each recording's chat card (control-message-renderer, 325 px): "Call with OST Test 3" 16/600, "Saturday, December 12, 2026 1:22 AM - 1:23 AM" 12 #616161, View recap (primary, 108x32) + Share (32), "1 file" chip, thumbnail 265x147 radius 6 with a "57s" badge (12 px white on 40% black), "Expires in 120 days" 10 px. After deletion the card stays with a video-icon placeholder and no badge or expiry. Then the call timeline card (date bold 12, Incoming / Answered by you / time, Call ended / time, Total call time).
 - View recap opens Teams' recap window (meetingrecap deep link with driveId): title, date picker, player, Speakers/Topics/Chapters, AI summary / Custom summary / Mentions / Transcript; More options → Go to chat, Delete recap content.
 - The recording message (Video.2/CallRecording.1 URIObject) carries the call id (Identifiers callId), RecordingContent contentTypes Recording+Transcript, duration 0:00:57.6, the onedriveForBusinessVideo item (driveId, driveItemId) and AMS views. That is what recap_for_call matches. historyItem.recordings held [{contentTypes Recording+Transcript, linkedMessage {conversationId: the 1:1 chat, linkedMessageId}}].
+
+- Built so far (AC6 part 1, Details recap area):
+  - Data: recap_of_call reads the chat's raw messages for the cards carrying the call's id (a 1:1 call's chat has no end of the call, so the recording's Title and span name the card); load_call_recap(thread, peer, call) finds a 1:1 call's chat from its person, caches the thumbnail, and returns {key, recap, copilot}.
+  - UI: Details shows a Copilot user's Copilot button and the recording's card (RecapCard's new narrow layout, Teams' measured 306 x 320) between the voicemail and the timeline. View recap, the recording and Share open what a chat's card opens.
+  - Tests: recap_of_call on today's recording message (ids replaced) and on a meeting's end. qmllint: nothing above the baseline.
+- Unverified, not live-checked: OST's rendering next to Teams' Details; the card after the recording is deleted (the message may not tell; Teams shows a placeholder with no pill or expiry); Details doesn't scroll, so a tall card plus timeline can clip in a short window.
+- Differences: Teams' Copilot button shows on every call for Copilot users and opens the call's Copilot; OST opens the recap, so it shows only with one. Teams' Recap button (no Copilot, recap mode, enableNewCallsRecap off) isn't shown: OST has no recap-mode signal. Teams gates the card on ECS Host enableRecordingAndTranscribingInCallsAppV2; OST doesn't read it. Share isn't offered from the popped-out Calls window.
+- Remaining for AC6: the History row icons (Copilot / recap / recording / transcript; they need the call log's transcript and recordings fields, not yet seen raw) and the hovered row's "View summary".
 <!-- SECTION:NOTES:END -->
