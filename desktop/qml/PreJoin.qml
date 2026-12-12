@@ -49,6 +49,17 @@ Window {
     /// speaker off (TASK-0605).
     property bool speakerOn: true
     readonly property string speakerTip: speakerOn ? qsTr("Turn speaker off (%1)").arg("Ctrl+Shift+U") : qsTr("Turn speaker on (%1)").arg("Ctrl+Shift+U")
+    /// Your meeting policy turned video off (Teams' isVideoAllowedByPolicy,
+    /// Settings' mt.callingPolicy): the camera switch off and disabled with
+    /// Teams' reason (calling-app's camera toggle: on `u&&g`,
+    /// `disabled:!u||…`, tooltip calling_video_disabled_by_admin; TASK-0642).
+    readonly property bool videoPolicyOff: {
+        let s = {}
+        try { s = JSON.parse(win.settings.settingsJson || "{}") } catch (e) {}
+        return ((s.mt || {}).callingPolicy || {}).videoAllowedByPolicy === false
+    }
+    onVideoPolicyOffChanged: if (videoPolicyOff) cameraOn = false
+    readonly property string videoAdminTip: qsTr("Video sharing is disabled by the administrator")
     Shortcut {
         sequence: "Ctrl+Shift+U"
         enabled: win.visible && win.audio === "computer" && !win.connecting
@@ -72,7 +83,7 @@ Window {
         micOn = win.settings.setting("prejoinMicState") !== "false"
         // (Not while it's covered by the companion choice: no camera
         // running behind it.)
-        cameraOn = !companion && win.settings.setting("prejoinVideoState") === "true"
+        cameraOn = !companion && !videoPolicyOff && win.settings.setting("prejoinVideoState") === "true"
     }
     /// Join now was pressed (Teams' Connecting state, preset aN): the
     /// title reads "Connecting" with its animated dots, everything but
@@ -588,7 +599,7 @@ Window {
         // your camera stays the camera.
         const avatar = win.avatarsOffered && videoEffects.avatarCamera && !!videoEffects.avatarId
         if (videoEffects.avatarCamera && !videoEffects.avatarId) videoEffects.setAvatarCamera(false)
-        win.join(computer && win.micOn, computer, win.cameraOn || avatar)
+        win.join(computer && win.micOn, computer, !win.videoPolicyOff && (win.cameraOn || avatar))
     }
     /// Preview as Attendee: Connecting too, until the call connects.
     function previewAsAttendee() {
@@ -1186,8 +1197,15 @@ Window {
                 Toggle {
                     anchors.verticalCenter: parent.verticalCenter
                     on: win.cameraOn
+                    blocked: win.videoPolicyOff
+                    usable: !win.videoPolicyOff
                     onToggled: v => win.cameraOn = v
                     Accessible.name: qsTr("Camera")
+                    Accessible.description: win.videoPolicyOff ? win.videoAdminTip : ""
+                    HoverHandler { id: camToggleHover }
+                    QC.ToolTip.visible: win.videoPolicyOff && camToggleHover.hovered
+                    QC.ToolTip.delay: 500
+                    QC.ToolTip.text: win.videoAdminTip
                 }
                 // Teams' divider (18 x 32) and its effects button (14/600,
                 // brand while the picker is open). Teams calls it "Effects
@@ -2125,10 +2143,12 @@ Window {
         id: tg
         property bool on
         property bool usable: true
+        /// Turned off for good (your policy): drawn disabled.
+        property bool blocked: false
         signal toggled(bool on)
         width: 40; height: 20; radius: 10
         // (Disabled while connecting: Fluent's disabled switch.)
-        readonly property bool off: win.connecting
+        readonly property bool off: win.connecting || tg.blocked
         color: off ? (on ? win.th.disabled : "transparent") : on ? win.th.checkedFill : "transparent"
         border.color: off ? (on ? "transparent" : win.th.disabled) : on ? "transparent" : win.th.textStrong
         Rectangle {

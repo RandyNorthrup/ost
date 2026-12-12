@@ -116,8 +116,10 @@ Popup {
             return out
         }
         // Someone else.
-        if (presenter && !c.oneOnOne && String(w.id || "").indexOf("28:") !== 0) add({ k: "mute", t: qsTr("Mute participant"), icon: "mic-off-20", off: !!w.muted })
-        if (presenter && !!w.hand && c.lowerHandsOffered) add({ k: "lowerHand", t: qsTr("Lower hand"), icon: "hand-right-off-20" })
+        // (Not for a presenter the tenant limits: Teams'
+        // getRestrictiveMenuItems, TASK-0642.)
+        if (presenter && !c.presenterLimited && !c.oneOnOne && String(w.id || "").indexOf("28:") !== 0) add({ k: "mute", t: qsTr("Mute participant"), icon: "mic-off-20", off: !!w.muted })
+        if (presenter && !c.presenterLimited && !!w.hand && c.lowerHandsOffered) add({ k: "lowerHand", t: qsTr("Lower hand"), icon: "hand-right-off-20" })
         // Pin for me: disabled once the pin area is full, or while they're
         // spotlighted.
         const pinOff = !pinned && (c.pinningFull || spotlit || managed)

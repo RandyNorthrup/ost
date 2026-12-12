@@ -3010,8 +3010,9 @@ QtObject {
     // display name and an invite with the People pane open), camflyout (the
     // camera flyout and Don't use audio, captured), consent (the
     // meeting's checks from the preheat, Join now, the pre-meeting consent
-    // dialog captured and accepted, then the join). REVIEW lines,
-    // -review-*.png.
+    // dialog captured and accepted, then the join), policy (TASK-0642: the
+    // meeting policy's gates in the pre-join, on the bar and in the share
+    // tray). REVIEW lines, -review-*.png.
     Timer {
         id: prejoinReview
         readonly property string scenario: (Qt.application.arguments.find(a => a.startsWith("--prejoin-review=")) || "").slice(17)
@@ -3173,6 +3174,28 @@ QtObject {
                 else if (mark2 > 0 && t === mark2 + 70) { log("after cancel", sections()); callBackend.participantAction("rename", cw.selfId, "", ""); }
                 else if (mark2 > 0 && t === mark2 + 78) callBackend.hangUp()
                 else if (mark2 > 0 && t === mark2 + 86) Qt.quit()
+                break
+            }
+            case "policy": {
+                const cw = needCallWindow()
+                if (mark > 0 && t === mark + 8 && mark2 < 0) { log("prejoin camera", pj.cameraOn, "policy", JSON.stringify(cw.callingPolicy)); grabPj("policy-prejoin") }
+                else if (mark > 0 && t === mark + 10 && mark2 < 0) pj.joinNow()
+                else if (mark2 < 0 && st === "connected") { mark2 = t; log("connected") }
+                else if (mark2 > 0 && t === mark2 + 16) {
+                    log("policy", JSON.stringify(cw.callingPolicy), "reactionsOff", callBackend.callReactionsOff, "facts.reactions", cw.ubarFacts.reactions)
+                    log("bar", JSON.stringify(cw.ubar.bar), "more", JSON.stringify(cw.ubar.more), "disabled", JSON.stringify(cw.ubar.disabled))
+                    grabCw("policy-call")
+                }
+                else if (mark2 > 0 && t === mark2 + 18) cw.openShareTray()
+                else if (mark2 > 0 && t === mark2 + 26) {
+                    const tray = cw.shareTrayForTest()
+                    log("tray mode", tray.screenSharingMode, "screensOff", tray.screensOff, "windowsOff", tray.windowsOff, "tip", tray.screensOffTip)
+                    grabCw("policy-share")
+                }
+                else if (mark2 > 0 && t === mark2 + 28) cw.shareTrayForTest().close()
+                else if (mark2 > 0 && t === mark2 + 30) callBackend.hangUp()
+                else if (mark2 > 0 && t === mark2 + 38) Qt.quit()
+                else if (mark2 < 0 && t === 400) { log("never connected; state", st); Qt.quit() }
                 break
             }
             }

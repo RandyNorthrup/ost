@@ -487,14 +487,20 @@ impl qobject::SettingsBackend {
                 }
                 // Teams' voice settings store: the ringtone and the
                 // voicemail settings (electedSettings).
+                // (The meeting policy kept in the cache: TASK-0642.)
+                let cache = crate::backend::cache_base();
                 if let Ok(admin) = api::preferences::voice_admin_settings(&client).await {
                     mt["voice"]["ringtoneSettings"] = admin["ringtoneSettings"].clone();
                     mt["vm"] = api::preferences::voicemail_settings_of(&admin);
-                    mt["callingPolicy"] = api::preferences::calling_policy(&client, &admin).await;
+                    mt["callingPolicy"] = api::preferences::calling_policy(&client, &admin, &cache).await;
                     // Manage delegates and Intelligent call delegation
                     // read the same store (Teams' voiceAdminSettings).
                     mt["delegation"] = admin["delegationSettings"].clone();
                     mt["attendant"] = admin["personalAttendantSettings"].clone();
+                } else {
+                    // Without them, still the meeting policy's call gates
+                    // (a call reads them from here).
+                    mt["callingPolicy"] = api::preferences::meeting_gates(&client, &cache).await;
                 }
                 // Notifications ▸ Apps (api::app_notifications): the apps
                 // from your feed and saved settings, with their rows.

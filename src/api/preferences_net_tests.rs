@@ -484,7 +484,8 @@ async fn calling_policy_combines_the_policies_and_voice_aggregates() {
             "userResourcesSettings": { "value": { "isSfbCloud": true } },
         }),
     );
-    let p = calling_policy(&client, &json!({ "isEvEnabled": true })).await;
+    let cache = std::env::temp_dir().join(format!("ost-mpol-net-{}", uuid::Uuid::new_v4()));
+    let p = calling_policy(&client, &json!({ "isEvEnabled": true }), &cache).await;
     assert_eq!(p["pstn"], true);
     assert_eq!(p["park"], true);
     assert_eq!(p["forwarding"], true);
@@ -507,10 +508,11 @@ async fn calling_policy_combines_the_policies_and_voice_aggregates() {
 
     // Both fail: nothing allowed.
     server.json("POST", MT, 500, json!({}));
-    let p = calling_policy(&client, &json!({})).await;
+    let p = calling_policy(&client, &json!({}), &cache).await;
     assert_eq!(p["pstn"], false);
     assert_eq!(p["park"], false);
     assert_eq!(p["forwarding"], false);
+    let _ = std::fs::remove_dir_all(&cache);
 }
 
 #[tokio::test]

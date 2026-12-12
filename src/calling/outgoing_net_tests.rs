@@ -60,6 +60,7 @@ fn call() -> OutgoingCall {
         call_tag: "1234".into(),
         tags: MediaTags::default(),
         joined_roster: Vec::new(),
+        joined_compliance: None,
         skype_token: "test-skype".into(),
         end_url: Some(leg("end")),
         call_leg: Some(leg("callLeg")),
@@ -2286,6 +2287,7 @@ async fn the_call_tells_who_and_where_it_is() {
     assert!(!c.shows_ai_indicator());
     assert!(!c.is_group_call());
     assert!(c.joined_roster().is_empty());
+    assert!(c.joined_compliance().is_none());
     assert!(c.joined_details().is_none());
     assert!(c.meeting_info().is_none());
     assert!(c.dial_in().is_none());

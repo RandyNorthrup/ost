@@ -56,7 +56,9 @@ Rectangle {
         // NetworkReconnectError: the call-missed glyph, "Call back" for a
         // call, "Rejoin" for a meeting).
         networkReconnect: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't reconnect your call. Make sure you have an internet connection and try calling back."), retry: qsTr("Call back") },
-        networkReconnectMeeting: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't get you back into the meeting. Make sure you have an internet connection and try to rejoin."), retry: qsTr("Rejoin") }
+        networkReconnectMeeting: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't get you back into the meeting. Make sure you have an internet connection and try to rejoin."), retry: qsTr("Rejoin") },
+        // A meeting over its capacity (413; TASK-0642): Dismiss only.
+        meetingFull: { icon: "", title: qsTr("This meeting is full", "calling:k3l1vogvk"), description: qsTr("Try contacting the organizer for help.", "calling:kckz1kmjl"), retry: "" }
     })[reason] || { icon: "", title: "", description: "", retry: "" }
 
     Column {
