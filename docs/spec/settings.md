@@ -441,16 +441,20 @@ How OST does it:
 Teams changed these pages since the 2026-11-10/14 captures (ost-test1 now also has Teams Phone
 and a Copilot licence, and is in Targeted release):
 
-- **General ▸ Opening content in Teams windows** (`window-mode-section`, card 331.7 tall): it
-  absorbed the old "Starting chats" card. Under the subtitle ("Choose to open the following
-  content in either the main window or a new window. This will only apply to this account.") the
-  two pictures (`evergreen-assets/settings/new-chat/new-chat-{mainwindow,popout}-{default,dark,
-  contrast,classic}.svg`, 148 x 88, 24.6 under the header, their labels 4 under them), then a
-  table 24.7 lower: "Content" (14/700) with "Main window" and "New window" columns (108 wide from
-  346.5 in), a 29 tall header and 32 tall rows, each row a radio pair centred in the columns:
+- **General ▸ Opening content in Teams windows** (`window-mode-section`; re-measured on Teams
+  26334 on testpc2, 2026-12-12, TASK-0675): it absorbed the old "Starting chats" card. Under the
+  subtitle ("Choose to open the following content in either the main window or a new window. This
+  will only apply to this account."), 16 lower, two preview tiles 12 apart (164 x 130, a 1 px
+  NeutralStroke2 frame, radius 4; the picture `evergreen-assets/settings/new-chat/new-chat-
+  {mainwindow,popout}-{default,dark,contrast,classic}.svg`, 148 x 88, 9 in; its label 4 under
+  it), then a table 16 lower: "Content" (14/700, 324 wide) with "Main window" and "New window"
+  columns 108 wide, a 29 tall header and a row per content as tall as its text (32; 48 for two
+  lines), each a radio group of two radios centred in the columns:
   - "Notifications and links to chats, channels, and messages": the client preference
     windowing.shouldOpenContentInNewWindow (device).
   - "New chats": the synced messagingSettings.alwaysPopOutNewChat.
+  (ost-test1 on testpc1's 26304 still showed the older two cards, "Opening content in Teams
+  windows" and "Starting chats", each with Main window and New window as image radio tiles.)
 - **General ▸ Language and regional formats**: the subtitle is now "Please restart Teams to apply
   language settings. Date and time format settings are applied automatically."
   (`restart_teams_to_apply_language_and_regional_settings_autoapplied`, when the host applies OS

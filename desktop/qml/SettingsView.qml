@@ -849,42 +849,55 @@ Rectangle {
                     onToggled: on => { settingsBackend.setSetting("keepRunning", on ? "true" : "false"); checked = on }
                 }
             }
-            // Teams' "Opening content in Teams windows" (measured on winpc
-            // 2026-11-20, Teams 26304): the two pictures (148 x 88, 24.6
-            // under the header, labels 4 under them), then a table (24.7
-            // under the labels): "Content" (14/700) with Main window and New
-            // window columns 108 wide from 346.5 in, a 29 tall header and
-            // 32 tall rows, each row a radio pair centred in its columns.
-            // Rows: notifications and links (Teams' client preference
-            // windowing.shouldOpenContentInNewWindow, kept on this device)
-            // and new chats (the synced alwaysPopOutNewChat).
+            // Teams' "Opening content in Teams windows" (26334 on testpc2,
+            // ost-test2, 2026-12-12, TASK-0675; the same form winpc's 26304
+            // showed on 2026-11-20): Main window and New window as two
+            // preview tiles (164 x 130, a 1 px NeutralStroke2 frame, radius
+            // 4, the picture 148 x 88 9 in, its label 4 under it), 12
+            // apart and 16 under the subtitle; then, 16 under them, a table:
+            // "Content" (14/700, 324 wide) with Main window and New window
+            // columns 108 wide, a 29 tall header and a row per content, as
+            // tall as its text (32, 48 for two lines), each a radio pair
+            // centred in its columns. Rows: notifications and links (Teams'
+            // client preference windowing.shouldOpenContentInNewWindow,
+            // kept on this device) and new chats (the synced
+            // alwaysPopOutNewChat). (ost-test1 on testpc1's 26304 showed two
+            // tile cards instead, "Opening content" and "Starting chats";
+            // 26334 is the build matched.)
             SettingsParts.Card {
                 id: windowModeCard
+                // (The theme, read once: qualified below.)
+                readonly property var th: theme
                 visible: root.page === "general" && !root.subPage
                 icon: "chat-multiple-20"; title: qsTr("Opening content in OST windows")
-                bodyGap: 24.6
+                bodyGap: 16
                 subtitle: qsTr("Choose to open the following content in either the main window or a new window. This will only apply to this account.")
                 property string contentMode: root.local("openContentIn", "main")
                 readonly property bool chatPopout: root.prop("userPersonalSettings", ["messagingSettings", "alwaysPopOutNewChat"], false) === true
-                readonly property string variant: theme.classic ? "classic" : theme.pick("default", "dark", "contrast")
+                readonly property string variant: th.classic ? "classic" : th.pick("default", "dark", "contrast")
                 Row {
-                    x: 8.3; spacing: 28
+                    spacing: 12
                     Repeater {
                         model: [{ key: "mainwindow", label: qsTr("Main window") }, { key: "popout", label: qsTr("New window") }]
-                        Column {
+                        Rectangle {
+                            id: wmTile
                             required property var modelData
-                            spacing: 4
-                            Image { asynchronous: true; width: 148; height: 88; source: "../assets/settings/new-chat-" + modelData.key + "-" + windowModeCard.variant + ".svg"; sourceSize: Qt.size(296, 176); fillMode: Image.PreserveAspectFit }
-                            Text { width: 146.7; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                            width: 164; height: 130; radius: 4
+                            color: windowModeCard.th.surface
+                            border.width: 1; border.color: windowModeCard.th.pick("#E0E0E0", "#525252", "#FFFFFF")
+                            Image { x: 9; y: 9; asynchronous: true; width: 148; height: 88; source: "../assets/settings/new-chat-" + wmTile.modelData.key + "-" + windowModeCard.variant + ".svg"; sourceSize: Qt.size(296, 176); fillMode: Image.PreserveAspectFit }
+                            Text { x: 9; y: 101; width: 146; textFormat: Text.PlainText; text: wmTile.modelData.label; font.family: windowModeCard.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: windowModeCard.th.text }
+                            Accessible.role: Accessible.Graphic
+                            Accessible.name: wmTile.modelData.label
                         }
                     }
                 }
-                SettingsParts.Gap { size: 24.7 }
+                SettingsParts.Gap { size: 16 }
                 Item {
                     width: parent.width; height: 29
-                    Text { width: 346.5; height: 29; verticalAlignment: Text.AlignVCenter; text: qsTr("Content"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 346.5; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("Main window"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 454.5; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("New window"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+                    Text { width: 324; height: 29; verticalAlignment: Text.AlignVCenter; text: qsTr("Content"); font.family: windowModeCard.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: windowModeCard.th.text }
+                    Text { x: 324; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("Main window"); font.family: windowModeCard.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: windowModeCard.th.text }
+                    Text { x: 432; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("New window"); font.family: windowModeCard.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: windowModeCard.th.text }
                 }
                 Repeater {
                     model: [{ key: "content", label: qsTr("Notifications and links to chats, channels, and messages") },
@@ -892,24 +905,38 @@ Rectangle {
                     Item {
                         id: wmRow
                         required property var modelData
-                        width: parent.width; height: 32
+                        width: parent.width; height: Math.max(32, wmLabel.implicitHeight + 8)
                         readonly property bool popout: modelData.key === "content" ? windowModeCard.contentMode === "popout" : windowModeCard.chatPopout
                         function choose(p) {
                             if (modelData.key === "content") { settingsBackend.setSetting("openContentIn", p ? "popout" : "main"); windowModeCard.contentMode = p ? "popout" : "main" }
                             else root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", p)
                         }
-                        Text { width: 346.5; height: 32; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { id: wmLabel; width: 324 - 8; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: windowModeCard.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: windowModeCard.th.text }
                         Repeater {
                             model: [false, true]
                             Item {
+                                id: wmRadio
                                 required property bool modelData
-                                x: 346.5 + (modelData ? 108 : 0) + 38; width: 32; height: 32
-                                SettingsParts.Dot { anchors.centerIn: parent; checked: wmRow.popout === parent.modelData; hovered: wmHover.hovered }
+                                readonly property bool checked: wmRow.popout === modelData
+                                x: 324 + (modelData ? 108 : 0) + 38; width: 32; height: 32
+                                anchors.verticalCenter: parent.verticalCenter
+                                SettingsParts.Dot { anchors.centerIn: parent; checked: wmRadio.checked; hovered: wmHover.hovered }
                                 HoverHandler { id: wmHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: wmRow.choose(parent.modelData) }
+                                TapHandler { onTapped: wmRow.choose(wmRadio.modelData) }
+                                // (Each row is a radio group: Tab reaches its
+                                // chosen radio, the arrows choose the other.)
+                                activeFocusOnTab: checked
+                                function other() { wmRow.choose(!wmRadio.modelData) }
+                                Keys.onLeftPressed: other()
+                                Keys.onRightPressed: other()
+                                Keys.onUpPressed: other()
+                                Keys.onDownPressed: other()
+                                Keys.onSpacePressed: wmRow.choose(wmRadio.modelData)
+                                Rectangle { visible: wmRadio.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: windowModeCard.th.text }
                                 Accessible.role: Accessible.RadioButton
                                 Accessible.name: wmRow.modelData.label + ", " + (modelData ? qsTr("New window") : qsTr("Main window"))
-                                Accessible.checked: wmRow.popout === modelData
+                                Accessible.checked: wmRadio.checked
+                                Accessible.onPressAction: wmRow.choose(wmRadio.modelData)
                             }
                         }
                     }
