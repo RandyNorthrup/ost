@@ -13,20 +13,22 @@ import QtQuick.Effects
 // nothing.
 Item {
     id: root
+    /// The window's theme (handed in: the card reads no globals of its own).
+    property var th
     signal closed()
     width: 320
     height: body.y + body.implicitHeight + 9
     Accessible.role: Accessible.AlertMessage
     Accessible.name: title.text
     Accessible.description: body.text
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: theme.shadowAmbient }
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: theme.shadowKey }
+    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: root.th.shadowAmbient }
+    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: root.th.shadowKey }
     Rectangle {
         id: surface
         anchors.fill: parent
         radius: 8
-        color: theme.pick("#FAFAFA", "#242424", "#000000")
-        border.width: 1; border.color: theme.quoteBorder
+        color: root.th.pick("#FAFAFA", "#242424", "#000000")
+        border.width: 1; border.color: root.th.quoteBorder
     }
     Text {
         id: title
@@ -34,11 +36,11 @@ Item {
         verticalAlignment: Text.AlignVCenter
         textFormat: Text.PlainText; elide: Text.ElideRight
         text: qsTr("No Microphone")
-        font.family: theme.font; font.pixelSize: 12; color: theme.text
+        font.family: root.th.font; font.pixelSize: 12; color: root.th.text
     }
     FluentIcon {
         x: 289; y: 13; size: 20; name: "dismiss-20"
-        color: closeHover.hovered ? theme.text : theme.textSecondary
+        color: closeHover.hovered ? root.th.text : root.th.textSecondary
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.closed() }
         Accessible.role: Accessible.Button
@@ -51,7 +53,7 @@ Item {
         textFormat: Text.PlainText
         text: qsTr("No microphone was found, plug one in or enjoy just listening in.")
         wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-        color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+        color: root.th.textSecondary
     }
 }

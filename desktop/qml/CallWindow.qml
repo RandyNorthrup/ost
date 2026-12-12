@@ -5723,6 +5723,7 @@ Window {
         || greenRoomAlert.visible || recordingConsent.noticeHeight > 0 || controlAlertCard.visible
     NoMicAlert {
         id: noMicCard
+        th: theme
         visible: win.live && win.hasAudio && win.micDeviceCount === 0 && !win.noMicClosed && !win.otherCallingAlert
         z: 6
         x: stage.x + (stage.width - width) / 2; y: win.belowBar + 10.7
