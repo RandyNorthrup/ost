@@ -243,7 +243,11 @@ Window {
     /// window waits until then.
     property bool prejoinConnecting: false
     // Teams' People pane reads its invitees and suggestions as it opens.
-    onSideChanged: if (side === "people" && meeting) win.calls.loadRosterExtras()
+    onSideChanged: {
+        if (side === "people" && meeting) win.calls.loadRosterExtras()
+        // Rooms open: hoisted onto the bar (Teams' WhenActive).
+        if (side === "rooms") hoistWhen("StartBreakoutRoomButton", "WhenActive")
+    }
     // Teams' camera-off tile backgrounds: four soft radial gradients,
     // random per tile but kept for the call (its gradientKey).
     // Written in place: not an object literal (TASK-0518, qml_maps.test.mjs).
@@ -817,6 +821,7 @@ Window {
     /// Copilot runs (the recorder's copilot processing mode).
     property bool copilotRunning: false
     property bool aiFacilitator: false
+    onAiFacilitatorChanged: if (aiFacilitator) hoistWhen("FacilitatorButton", "WhenActive")
     property bool aiOn: false
     /// Teams' Meeting info pane: {title, hours, schedule, location, body,
     /// canCopy} once loaded.
@@ -1691,7 +1696,7 @@ Window {
         if (state === "") { side = ""; closeAllPrivateTabs(); pendingPrivateChat = null; chatTab = "everyone" }
         // A new call: lobby notifications are on again.
         if (state === "calling") lobbyToast.resetForCall()
-        if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false }
+        if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false; hoistedControls = [] }
         // The speaker's mute is the call's (Teams' toggleMuteSpeaker): a
         // call that ends muted gives the volume back. The volume itself
         // (as last set, loaded at start; Teams' starts at 50) carries into
@@ -1801,7 +1806,7 @@ Window {
         // A town hall or webinar shows React only where the meeting allows reactions.
         reactions: !isEvent || !!liveEvent.reactions,
         roomToJoin: roomToJoin, canReturnToMain: canReturnToMain, breakoutRoom: callBackend.callBreakoutRoomJson !== "" || !!heldMeeting,
-        centered: newControls, customization: dragPreview || controlsCustomization, echo: testCall, copilot: copilotAllowed,
+        centered: newControls, customization: Object.assign({}, dragPreview || controlsCustomization, { hoisted: hoistedControls }), echo: testCall, copilot: copilotAllowed,
         canTakeControl: (presenting || (!meeting && shareShown)) && !!controlState.capable,
         callMe: !!phone.available && !!phone.dialIn && !!phone.dial, facilitator: copilotAllowed,
         townHall: !!liveEvent.townHall, webinar: !!liveEvent.webinar, attendee: myRole === "attendee" || streaming, streaming: streaming,
@@ -2223,7 +2228,18 @@ Window {
         })[name] || null
     }
     // What each control does, from the bar or from More.
+    // Teams' hoisting (the new controls): More's controls used in this call
+    // come onto the bar just before More and stay for the call (its session
+    // settings): WhenActive ones while on (Captions, Rooms, RTT,
+    // Facilitator), WhenClicked / WhenNotified ones once clicked (Timer,
+    // Notes). Pinned or unpinned controls stay where the user put them.
+    property var hoistedControls: []
+    function hoistWhen(name, how) {
+        if (!newControls || (ubar.hoisting || {})[name] !== how || hoistedControls.indexOf(name) >= 0) return
+        hoistedControls = hoistedControls.concat([name])
+    }
     function runControl(name) {
+        if ((ubar.hoisting || {})[name] === "WhenClicked" || (ubar.hoisting || {})[name] === "WhenNotified") hoistWhen(name, ubar.hoisting[name])
         // An overflowed meeting app (More's PlatformTabOverflowSection).
         // (Its side panel already open: closed, as its bar button does.)
         if (name.indexOf("app:") === 0) {
@@ -3562,6 +3578,8 @@ Window {
     // Captions in a window of their own (Open captions in new window).
     property bool captionsPoppedOut: false
     onCaptionsOnChanged: {
+        // Captions on: hoisted onto the bar (Teams' WhenActive).
+        if (captionsOn) hoistWhen("ClosedCaptionsButton", "WhenActive")
         if (!captionsOn && !rttOn) captionsPoppedOut = false
         if (captionsOn && smallView) { smallView = false; showNormal(); raise() }
     }
@@ -6064,7 +6082,10 @@ Window {
     /// window once RTT or captions are on.
     property bool smallView: false
     onVisibleChanged: { if (!visible) smallView = false; else if (barMounted) readDeviceCounts() }
-    onRttOnChanged: if (rttOn && smallView) { smallView = false; showNormal(); raise() }
+    onRttOnChanged: {
+        if (rttOn) hoistWhen("RealTimeTextButton", "WhenActive")
+        if (rttOn && smallView) { smallView = false; showNormal(); raise() }
+    }
     /// The window is minimized. X11 says so (`visibility`); a Wayland
     /// client is never told (KWin, GNOME and Hyprland only stop drawing
     /// the window: minimized, on another workspace), so there it is the

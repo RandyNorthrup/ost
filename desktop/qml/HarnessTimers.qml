@@ -9630,6 +9630,44 @@ QtObject {
             step++
         }
     },
+    // --call-bar-test=newcontrols:<join URL>: Teams' New meeting controls
+    // on (this profile's setting, put back at the end): join, picture the
+    // bar, More's grid and list, Captions on (hoisted), off (stays), Notes
+    // clicked (hoisted next), then leave. CALLBAR newcontrols lines;
+    // pictures -nmc-*.png.
+    Timer {
+        readonly property string arg: Qt.application.arguments.find(a => a.startsWith("--call-bar-test=newcontrols:")) || ""
+        running: arg !== "" && backend.signedIn
+        interval: 4000; repeat: true
+        property int step: 0
+        property int connectedAt: 0
+        property string was: ""
+        function cw() { return needCallWindow() }
+        function log(t) { console.warn("CALLBAR newcontrols", t, step, JSON.stringify(callBackend.callState ? { dump: cw().barDumpForTest(), bar: cw().ubar.bar, hoisted: cw().hoistedControls, grid: (cw().ubar.more[0] || { items: [] }).items.map(i => i.name) } : { state: "" })) }
+        function shot(n) { cw().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nmc-" + n + ".png"))) }
+        onTriggered: {
+            if (step === 0) {
+                was = settingsBackend.setting("newMeetingControls")
+                settingsBackend.setSetting("newMeetingControls", "true")
+                callBackend.joinMeeting(arg.slice("--call-bar-test=newcontrols:".length), "")
+            }
+            else if (!connectedAt && callBackend.callState === "connected") { connectedAt = step; cw().newControls = true; log("connected") }
+            else if (connectedAt && step === connectedAt + 1) { log("bar"); shot("bar") }
+            else if (connectedAt && step === connectedAt + 2) cw().runControl("MoreButton")
+            else if (connectedAt && step === connectedAt + 3) { shot("more"); cw().runControl("MoreButton") }
+            else if (connectedAt && step === connectedAt + 4) cw().setCaptions(true)
+            else if (connectedAt && step === connectedAt + 5) { log("captions on"); shot("captions-on") }
+            else if (connectedAt && step === connectedAt + 6) cw().setCaptions(false)
+            else if (connectedAt && step === connectedAt + 7) { log("captions off"); shot("captions-off"); cw().runControl("MeetingDetailsButton") }
+            else if (connectedAt && step === connectedAt + 9) { log("notes clicked"); shot("notes") }
+            else if ((connectedAt && step === connectedAt + 10) || step > 45) {
+                if (callBackend.callState !== "") callBackend.hangUp()
+                settingsBackend.setSetting("newMeetingControls", was === "" ? "false" : was)
+                Qt.quit(); return
+            }
+            step++
+        }
+    },
     // --call-bar-test=restart:<join URL>: an event's organizer joins its
     // green room, starts it, opens Leave ▾ ▸ Restart event (its dialog
     // pictured) and restarts it; the bar and the event's state logged
@@ -9676,7 +9714,7 @@ QtObject {
         }
     },
     Timer {
-        readonly property string arg: ["--call-bar-test=busy"].indexOf(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") >= 0 || /^--call-bar-test=(watch|restart):/.test(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
+        readonly property string arg: ["--call-bar-test=busy"].indexOf(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") >= 0 || /^--call-bar-test=(watch|restart|newcontrols):/.test(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
         readonly property bool meetNow: arg === "--call-bar-test=meetnow"
         running: arg !== "" && backend.signedIn && (!meetNow || chatList.chats.some(c => c.name === "OST group test"))
         interval: 2000; repeat: true
