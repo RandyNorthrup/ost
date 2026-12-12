@@ -22,7 +22,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
     contentItem: Column {
         spacing: 0
         Item {
