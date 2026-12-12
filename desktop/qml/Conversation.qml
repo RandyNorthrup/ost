@@ -1178,6 +1178,17 @@ Rectangle {
     // history again; agy on #359.)
     readonly property bool historyCut: chatHistoryHidden > 0 && historyRevealed[chatId] !== chatHistoryHidden && !isChannel && !threadPane
         && (messages || []).some(m => Date.parse(m.time) <= chatHistoryHidden)
+    // Teams' rule for the row (26334's shared worker, eQ4; TASK-0706): the
+    // synthetic ThreadActivity/ShowChatHistory goes in only when the reply
+    // chains Teams just loaded and filtered out include one from before the
+    // hiding time, and Teams never pages back past that time (the sync's
+    // messageVisibilityStartTime). So it shows only when the client had the
+    // chat's earlier messages before it was hidden (its cache); on a client
+    // that meets the chat after the hiding there is no row and no hidden
+    // history ("OST group test" on testpc2, 2026-12-11). OST's cache is this
+    // session's: when it first loaded each chat's messages.
+    property var chatLoadedAt: ({})
+    readonly property bool historyRow: historyCut && (chatLoadedAt[chatId] || Infinity) < chatHistoryHidden
     function showHiddenHistory() {
         const r = Object.assign({}, historyRevealed); r[chatId] = chatHistoryHidden; historyRevealed = r
         chatBackend.setChatHidden(chatId, false)
@@ -1675,7 +1686,7 @@ Rectangle {
             .filter(m => !(cut > 0 && Date.parse(m.time) <= cut)).map(m => Object.assign({}, m))
         // What you hid stays under Teams' "Show hidden chat history" (its
         // row at the hiding time, over everything after it).
-        if (cut > 0)
+        if (cut > 0 && root.historyRow)
             out.unshift({ id: "show_chat_history", kind: "event", event: { kind: "ShowChatHistory" }, text: "", sender: "", mine: false,
                           time: new Date(cut).toISOString() })
         // Teams' retention notice (212529 `an`, TASK-0614): over the whole
@@ -3512,7 +3523,7 @@ Rectangle {
                          MemberRenamed: "person-edit-20", AddCustomApp: "apps-20", AgentAdded: "apps-20", DeleteCustomApp: "apps-20",
                          RecordingStarted: "record-20", RecordingStopped: "record-stop-20", RecordingSaved: "cloud-arrow-up-20",
                          Transcript: "slide-text-20", NotesCreated: "document-edit-20", RetentionDeleted: "chat-20",
-                         ShowChatHistory: "history-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
+                         ShowChatHistory: "eye-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
                 // Recording started is brand (Teams).
                 color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? theme.brand : theme.textSecondary
             }
@@ -3591,7 +3602,7 @@ Rectangle {
                             const learn = "<a href=\"https://go.microsoft.com/fwlink/?linkid=2099839\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Learn more") + "</a>"
                             return (root.externalChat ? qsTr("Older messages were deleted due to an org's retention policy. %1") : qsTr("We've deleted older messages due to your org's retention policy. %1")).arg(learn)
                         }
-                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
+                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; font-size: 14px; font-weight: 600; color: " + theme.textStrong + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
                         if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + theme.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
                         if (msg.isEvent) return msg.modelData.text
                         // Meet now (Teams: "You started a meeting." /
@@ -5822,6 +5833,9 @@ Rectangle {
     onMessagesChanged: {
         // (A call end that just came is judged by the time now.)
         attendanceClock = Date.now()
+        if (messages.length > 0 && chatId !== "" && chatLoadedAt[chatId] === undefined) {
+            const loaded = Object.assign({}, chatLoadedAt); loaded[chatId] = Date.now(); chatLoadedAt = loaded
+        }
         if (seekId) Qt.callLater(seek)
         Qt.callLater(root.askSenderPresences)
     }
