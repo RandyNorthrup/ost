@@ -3,7 +3,7 @@ id: TASK-0634
 title: >-
   Notification banners as Teams: activity banners per type, desktop Do not
   disturb, Ctrl+Alt+T, jump list
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
@@ -70,3 +70,17 @@ Live side by side (2026-12-12, account locks held): Teams 26304 on testpc2 and O
 - The banners' content differs from Teams' toasts (header, avatar badges, some headlines): TASK-0725.
 - (Teams-side toast screenshots between 02:58 and 03:14 were taken while testpc2's Teams was in High contrast; the ones kept for the notes are from 03:19 on, in Light.)
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Activity banners, desktop Do not disturb, Ctrl+Alt+T and the launcher's jump list matched to Teams 26304.
+
+Changes:
+- Each Activity type banners exactly when its Settings choice is Show in Activity and banner (displayBannerV2/displayBanner first, then toastSettings with Teams' defaults; apps by their own settings; read, older than 5 min or paused: none). A second reply or reaction folded into an existing item banners again, as Teams' toast does.
+- Banners never take the keyboard until Ctrl+Alt+T or a click in Send a quick reply; meeting-started banners follow Teams' rules under Do not disturb and Mute all.
+- Optional: banners held while the desktop's Do not disturb is on (freedesktop Inhibited, GNOME show-banners).
+- OST's launcher entry: Schedule Meeting, New Message and today's Up next meetings.
+
+Tests: unit tests per activity type and setting (api::activity), banner_key, --banner-focus-test; live side by side with Teams desktop on testpc1/testpc2 (notes).
+<!-- SECTION:FINAL_SUMMARY:END -->
