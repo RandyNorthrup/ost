@@ -554,6 +554,7 @@ only holds what is left (Merge, Park, Lock).
   - "Live Captions" (20/28.57 bold) sits 20 in, with caption settings 18 from the right. Then the captions, 15 in.
   - The strip under the stage goes away while it's out. Pop in, or closing the window, brings it back.
   - In the strip, the pop-out button sits between settings and close; when the strip is narrow it moves under "…".
+- **The meeting chat pane's event rows** (Teams 26334's `chat-pane-item`, testpc2, 1008 x 712, 2026-12-12; TASK-0717). Joined, named the meeting, chat turned on and Meeting started are 12/400 NeutralForeground3 on a 20 px line. Each row is 8 + 20 per line (28, or 48 for two lines), and its line box starts 8 down at x 32 in the item (277 wide), with the 20 px glyph beside it. The last row ends 35 over the compose box: 569 against the compose box at 604.
 - **Chat bubbles** (ufd_chatBubble). Someone else's message in the call's chat shows while the chat pane is closed.
   - One bubble at a time; a newer message replaces it. It lasts about 4 s (measured) and fades over 300 ms.
   - Placement: 320 wide, centred over the stage, 10.67 under the bar.
