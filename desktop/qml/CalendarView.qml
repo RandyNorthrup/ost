@@ -2438,7 +2438,7 @@ Item {
                     color: root.dayFill(root.busyDay(dayIndex), root.pastDay(dayIndex) ? root.calOff : root.calDay)
                     Rectangle { visible: parent.today; width: parent.width; height: 3; color: root.calPrimary }
                     Text { x: 13; y: 8; textFormat: Text.PlainText; text: parent.day.getDate(); font.family: theme.font; font.pixelSize: 20; color: root.calPrimary }
-                    Text { x: 13; y: 33; textFormat: Text.PlainText; text: theme.fmtDate(parent.day, root.wideLayout ? "dddd" : "ddd"); font.family: theme.font; font.pixelSize: theme.small; color: parent.today ? root.calPrimary : theme.textSecondary }
+                    Text { x: 13; y: 33; textFormat: Text.PlainText; text: theme.fmtDate(parent.day, root.wideLayout || root.view === "day" ? "dddd" : "ddd"); font.family: theme.font; font.pixelSize: theme.small; color: parent.today ? root.calPrimary : theme.textSecondary }
                     // The day's work plan and weather (20 px buttons, 2
                     // apart, 5 from the right; Teams on the web 2026-12-09).
                     Row {
