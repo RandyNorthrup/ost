@@ -1014,6 +1014,14 @@ Rectangle {
         for (const f of folders) if (f.kind === "Favorites" || root.isUsers(f)) for (const i of f.items) m[i] = f.id || f.kind
         return m
     }
+    /// The conversations a section shown in this pane holds (Separate
+    /// view's Teams pane has no Favorites or your sections: a community
+    /// held there stays in its Communities).
+    readonly property var sectionedHere: {
+        const m = {}
+        for (const f of folders) if ((f.kind === "Favorites" || root.isUsers(f)) && root.folderInPane(f)) for (const i of f.items) m[i] = true
+        return m
+    }
     readonly property var userSections: folders.filter(f => root.isUsers(f))
     function isUsers(f) { return f.kind === "UserCreated" || f.kind === "UserDefined" }
     /// A section's name: Teams' own sections (whose names come from the
@@ -1090,7 +1098,7 @@ Rectangle {
         const cm = root.communities.find(x => x.id === id)
         return !!cm && !!cm.unread
     }
-    function viewKeeps(f, id) { return !root.unreadOnly(f) || root.itemUnread(id) || id === root.keptId || id === root.currentId }
+    function viewKeeps(f, id) { return !root.unreadOnly(f) || root.itemUnread(id) || id === root.keptId || id === root.currentId || id === root.communityOpen }
     /// Teams' Sort ▸ Most recent in Favorites or your sections: by the
     /// last activity, newest first (Custom: your order).
     function activityOf(id) { const c = root.chatById(id); if (c) return Date.parse(c.time || "") || 0; const ch = root.channelById(id); return ch ? Date.parse(ch.channel.last_active || "") || 0 : 0 }
@@ -1129,7 +1137,7 @@ Rectangle {
         const out = []
         for (const id of f.items) {
             if (root.viewKeeps(f, id) && root.unreadOnly(f) === false) continue
-            if (root.itemUnread(id) || id === root.keptId || id === root.currentId) continue
+            if (root.itemUnread(id) || id === root.keptId || id === root.currentId || id === root.communityOpen) continue
             const c = chatById(id)
             if (c) { if (chatShown(c)) out.push({ type: "chat", chat: c }); continue }
             const ch = channelById(id)
@@ -1307,7 +1315,7 @@ Rectangle {
                 .filter(r => r.team.channels.length > 0)
             if (rows.length && !filtered) rows.push({ type: "seeAllTeams" })
         } else if (f.kind === "EngageCommunities") {
-            var shown = root.communities.filter(c => root.communityShown(c) && !(c.id in root.sectioned))
+            var shown = root.communities.filter(c => root.communityShown(c) && !(c.id in root.sectionedHere))
             // Sort ▸ A-Z (Most recent: Teams' order).
             if (f.sort === "NameAlphabetical") shown.sort((a, b) => (a.name || "").localeCompare(b.name || ""))
             var pg = root.page(f.kind, shown)
