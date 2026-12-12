@@ -491,3 +491,38 @@ fn a_sections_view_display_and_slices_are_read() {
     assert_eq!(f.folders[1].view, "UnreadOnly");
     assert!(!f.folders[2].hierarchical);
 }
+
+// Issue #400: the CSA base is the profile's chatSvcAggAfd when it names
+// one. The reporter's chat service is on se.ng.msg… and its CSA on
+// /api/csa/emea; OST called /api/csa/se and got 401.
+#[tokio::test]
+async fn the_sections_come_from_the_profiles_csa_region() {
+    let server = MockServer::start();
+    let mut c = signed_in_config();
+    c.set_identity(crate::identity::AccountIdentity::work(
+        &uuid::Uuid::new_v4().to_string(),
+        Some(TENANT.into()),
+        Some("Test User".into()),
+        Some("u-400@contoso.test".into()),
+    ));
+    c.set_region_gtms(json!({
+        "chatService": "https://se.ng.msg.teams.microsoft.com",
+        "chatSvcAggAfd": "https://teams.microsoft.com/api/csa/emea",
+    }));
+    server.json(
+        "POST",
+        "https://login.microsoftonline.com/",
+        200,
+        json!({ "access_token": "test-csa", "token_type": "Bearer", "expires_in": 3600 }),
+    );
+    let client = server.sign_in_with(c);
+    let emea = "https://teams.microsoft.com/api/csa/emea/api/v1/teams/users/me/conversationFolders";
+    server.json("GET", emea, 200, json!({"folderHierarchyVersion": 7, "conversationFolders": [], "conversationFolderOrder": []}));
+    assert_eq!(folders(&client).await.unwrap().version, 7);
+    assert_eq!(server.requests_to(emea).len(), 1);
+    assert!(
+        server
+            .requests_to("https://teams.microsoft.com/api/csa/se/")
+            .is_empty()
+    );
+}
