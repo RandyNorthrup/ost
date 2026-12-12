@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-12T03:51:00Z'
+updated_date: '2026-12-12T09:39:00Z'
 labels:
   - parity
   - desktop
@@ -57,4 +57,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC3 live, not yet: OST as OST Test 2 answered first and the call ran normally. Teams desktop 26334 on testpc2 showed no incoming toast to UIA, so the near-simultaneous accept that ends one side with 487 / 10003 couldn't be timed. Retry with a Teams web endpoint as the second device.
 
 Built so far: ACs #1, #2, #4 and #5 are done: the window closes at once on a normal leave (live against Teams desktop), the reconnect watch with Teams' 90 s limit and the Call dropped / Rejoin screens, the short-call prompt, and the end-reason tests. For AC #3, the call-queue toast's 'answered by' line and the call end screen for a call taken elsewhere ('Call was answered by <name>' / 'Call was answered elsewhere') are built and unit tested. Open: AC #3's live check (a near-simultaneous accept on two endpoints of one account, next via CDP into Teams desktop's WebView2).
+
+- Race live (2026-12-12 09:10–09:15 UTC, reserved slot): Teams desktop 26334 (testpc2, ost-test2) vs OST ost-test2 (testpc2 WSL), rung by Teams testpc1 (ost-test1). At 1.9 s OST won: Teams showed its own "Call was answered by OST Test 2" (filled call-missed glyph, bold title, Dismiss), as #450 draws it. At 0.8 / 1.5 s Teams won: OST's answer got a 412 and the end (3 ms before) carried acceptedElsewhereBy, but OST showed nothing and put "Call acceptance failed: HTTP 412" in the status bar. The screen was gated on slot.active, which is set only once the answer returns.
+- Fix: the slot marks the call whose answer is out (answering). Its end, if it says answered elsewhere, shows the screen and ends the window; the answer's failure is then that loss, not an error (a 412 waits up to 3 s for that end, which can come after it). A waiting call accepted over a call keeps its restore path. Unit tests: an_end_while_our_answer_is_out_is_that_calls, an_answer_refused_as_taken_is_told_by_its_412. Live re-run pending.
 <!-- SECTION:NOTES:END -->
