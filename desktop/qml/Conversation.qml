@@ -1178,6 +1178,17 @@ Rectangle {
     // history again; agy on #359.)
     readonly property bool historyCut: chatHistoryHidden > 0 && historyRevealed[chatId] !== chatHistoryHidden && !isChannel && !threadPane
         && (messages || []).some(m => Date.parse(m.time) <= chatHistoryHidden)
+    // Teams' rule for the row (26334's shared worker, eQ4; TASK-0706): the
+    // synthetic ThreadActivity/ShowChatHistory goes in only when the reply
+    // chains Teams just loaded and filtered out include one from before the
+    // hiding time, and Teams never pages back past that time (the sync's
+    // messageVisibilityStartTime). So it shows only when the client had the
+    // chat's earlier messages before it was hidden (its cache); on a client
+    // that meets the chat after the hiding there is no row and no hidden
+    // history ("OST group test" on testpc2, 2026-12-11). OST's cache is this
+    // session's: when it first loaded each chat's messages.
+    property var chatLoadedAt: ({})
+    readonly property bool historyRow: historyCut && (chatLoadedAt[chatId] || Infinity) < chatHistoryHidden
     function showHiddenHistory() {
         const r = Object.assign({}, historyRevealed); r[chatId] = chatHistoryHidden; historyRevealed = r
         chatBackend.setChatHidden(chatId, false)
@@ -1675,7 +1686,7 @@ Rectangle {
             .filter(m => !(cut > 0 && Date.parse(m.time) <= cut)).map(m => Object.assign({}, m))
         // What you hid stays under Teams' "Show hidden chat history" (its
         // row at the hiding time, over everything after it).
-        if (cut > 0)
+        if (cut > 0 && root.historyRow)
             out.unshift({ id: "show_chat_history", kind: "event", event: { kind: "ShowChatHistory" }, text: "", sender: "", mine: false,
                           time: new Date(cut).toISOString() })
         // Teams' retention notice (212529 `an`, TASK-0614): over the whole
@@ -5822,6 +5833,9 @@ Rectangle {
     onMessagesChanged: {
         // (A call end that just came is judged by the time now.)
         attendanceClock = Date.now()
+        if (messages.length > 0 && chatId !== "" && chatLoadedAt[chatId] === undefined) {
+            const loaded = Object.assign({}, chatLoadedAt); loaded[chatId] = Date.now(); chatLoadedAt = loaded
+        }
         if (seekId) Qt.callLater(seek)
         Qt.callLater(root.askSenderPresences)
     }
