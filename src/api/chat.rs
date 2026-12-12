@@ -2973,6 +2973,31 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         let unread = raw_convs
             .get(i)
             .is_some_and(|c| super::messages::is_unread(c, &me));
+        // OST_DEBUG_UNREAD=1: each chat's read state and what decided it
+        // (TASK-0707: comparing OST's unread chats with Teams').
+        if std::env::var_os("OST_DEBUG_UNREAD").is_some()
+            && let Some(c) = raw_convs.get(i)
+        {
+            let last = c.get("lastMessage");
+            let s = |v: Option<&serde_json::Value>| {
+                v.and_then(|v| v.as_str()).unwrap_or_default().to_string()
+            };
+            tracing::info!(
+                "UNREAD-DEBUG {} unread={} topic={:?} last.id={} type={} from={} compose={} horizon={:?} bookmark={:?}",
+                id,
+                unread,
+                s(c.pointer("/threadProperties/topic")),
+                s(last.and_then(|l| l.get("id"))),
+                s(last.and_then(|l| l.get("messagetype"))),
+                s(last.and_then(|l| l.get("from")))
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default(),
+                s(last.and_then(|l| l.get("composetime"))),
+                s(c.pointer("/properties/consumptionhorizon")),
+                s(c.pointer("/properties/consumptionHorizonBookmark")),
+            );
+        }
 
         let one_on_one_thread = conv
             .thread_properties
