@@ -48,6 +48,8 @@ pub struct InstalledApp {
     /// `built` (Built for your org: your org's own app), `shared` (Shared
     /// with you), or `team` (only in your teams).
     pub source: String,
+    /// It has an update (Teams' isUpdateAvailable; TASK-0722).
+    pub update: bool,
 }
 
 /// Teams' burnt-in multimodal AI bot (config-prod multiModalAiBotId).
@@ -254,8 +256,73 @@ pub fn sort(apps: &mut [InstalledApp], how: &str, mru: &[String]) {
     }
 }
 
+/// Your apps that have an update, as Teams 26304's appEntitlementsToApps
+/// (worker module 89568 `eE`, read on testpc1 2026-12-12, TASK-0722)
+/// marks isUpdateAvailable: an entitlement with an installedVersion other
+/// than its definition's version, whose installed definition (keyed
+/// "{id}_{installedVersion}", else by id) exists and can't be upgraded
+/// without asking (`appUpgradeInfo.canBeContextlessAutoUpgraded`). Ids in
+/// lower case. Teams' installedAppsForUser.updateCount counts them.
+pub fn apps_with_updates(agg: &serde_json::Value) -> std::collections::HashSet<String> {
+    let defs = &agg["value"]["definitions"];
+    let installed = &agg["value"]["installedDefinitions"];
+    let mut out = std::collections::HashSet::new();
+    for e in agg
+        .pointer("/value/userEntitlements")
+        .and_then(|u| u.as_object())
+        .into_iter()
+        .flat_map(|o| o.values())
+        .filter_map(|l| l.as_array())
+        .flatten()
+    {
+        let Some(id) = e.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(def) = defs.get(id) else { continue };
+        let version = e
+            .get("installedVersion")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let key = format!("{}_{version}", id.to_lowercase());
+        let Some(inst) = installed.get(&key).or_else(|| installed.get(id)) else {
+            continue;
+        };
+        let auto = inst
+            .pointer("/appUpgradeInfo/canBeContextlessAutoUpgraded")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !version.is_empty()
+            && def.get("version").and_then(|v| v.as_str()) != Some(version)
+            && !auto
+        {
+            out.insert(id.to_lowercase());
+        }
+    }
+    out
+}
+
+/// How many of your apps have an update (the Store's Manage your apps
+/// badge; Teams' installedAppsForUser.updateCount).
+pub async fn update_count(client: &TeamsClient) -> Result<usize> {
+    let (base, token) = tabs::middle_tier(client).await?;
+    let agg: serde_json::Value = client
+        .http()
+        .post(format!(
+            "{base}/beta/users/apps/aggregatedEntitlements?appbarview=userpinned"
+        ))
+        .bearer_auth(&token)
+        .json(&serde_json::json!([]))
+        .send()
+        .await?
+        .error_for_status()
+        .context("Your apps")?
+        .json()
+        .await?;
+    Ok(apps_with_updates(&agg).len())
+}
+
 /// Your installed apps for Manage your apps, sorted `how` ("recent",
-/// "az", "za").
+/// "az", "za"), the ones with an update first (as Teams lists them).
 pub async fn installed(client: &TeamsClient, how: &str) -> Result<Vec<InstalledApp>> {
     let (base, token) = tabs::middle_tier(client).await?;
     let agg: serde_json::Value = client
@@ -406,8 +473,14 @@ pub async fn installed(client: &TeamsClient, how: &str) -> Result<Vec<InstalledA
         Vec::new()
     };
     let mut apps = merge(&personal, &definitions, &shared, &teams, &hidden);
+    let updates = apps_with_updates(&agg);
+    for a in apps.iter_mut() {
+        a.update = updates.contains(&a.id.to_lowercase());
+    }
     let mru = super::tab_add::apps_usage(client).await;
     sort(&mut apps, how, &mru);
+    // (A stable sort: each part keeps its order.)
+    apps.sort_by_key(|a| !a.update);
     Ok(apps)
 }
 
@@ -535,6 +608,31 @@ mod tests {
         assert_eq!(apps[0].name, "Surveys");
         sort(&mut apps, "az", &[]);
         assert_eq!(apps[0].name, "Lists");
+    }
+
+    #[test]
+    fn updates_as_teams_marks_them() {
+        // An app on an older version than its definition, with its installed
+        // definition; one that upgrades by itself; one up to date; one with
+        // no installed definition; one with no installed version.
+        let agg = serde_json::json!({"value": {
+            "userEntitlements": {"p": [
+                {"id": "Old", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "auto", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "same", "state": "Installed", "installedVersion": "2.0"},
+                {"id": "lost", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "none", "state": "Installed"}
+            ]},
+            "definitions": {"Old": {"version": "2.0"}, "auto": {"version": "2.0"}, "same": {"version": "2.0"}, "lost": {"version": "2.0"}, "none": {"version": "2.0"}},
+            "installedDefinitions": {
+                "old_1.0": {"version": "1.0"},
+                "auto_1.0": {"appUpgradeInfo": {"canBeContextlessAutoUpgraded": true}},
+                "same_2.0": {},
+                "none": {}
+            }
+        }});
+        let got = apps_with_updates(&agg);
+        assert_eq!(got.into_iter().collect::<Vec<_>>(), ["old"]);
     }
 
     #[test]

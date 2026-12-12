@@ -737,6 +737,8 @@ impl qobject::AppHostBackend {
                     "devices" => json!(api::devices::collection(&c, &s("key")).await?),
                     "device" => json!(api::devices::details(&c, &s("id")).await?),
                     "manageApps" => json!({ "sort": s("sort"), "apps": api::manage_apps::installed(&c, &s("sort")).await? }),
+                    // The Store gear's update badge (TASK-0722).
+                    "appUpdates" => json!({ "count": api::manage_apps::update_count(&c).await? }),
                     "appBar" | "appBarChange" => {
                         let mut apps = if kind == "appBar" {
                             api::app_bar::load(&c).await?
