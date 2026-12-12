@@ -2097,7 +2097,7 @@ Rectangle {
             const names = root.tabNames
             const selIdx = Math.max(0, names.indexOf(root.tab))
             const maxW = root.width >= 768 ? 150 : 70
-            const w = names.map((n, i) => Math.min(maxW, (i === selIdx ? tabFontSel : tabFont).advanceWidth(root.tabLabel(i)) + 16 + 20 * (i === selIdx && !!root.channelTabs.find(t => t.name === n && t.menu.length > 0))))
+            const w = names.map((n, i) => Math.min(maxW, tabFontSel.advanceWidth(root.tabLabel(i)) + 16 + 20 * (i === selIdx && !!root.channelTabs.find(t => t.name === n && t.menu.length > 0))))
             // The "+" (Add a tab, 32 wide) follows the tabs and "+N".
             const avail = (root.isChannel ? header.width - 160 : root.pane ? header.width - 48 : header.toolbarLeft) - tabs.x - 2 - 10 - (root.canAddTab ? 32 : 0)
             if (w.reduce((a, b) => a + b, 0) <= avail) return names.map((n, i) => i)
@@ -2150,13 +2150,25 @@ Rectangle {
                     // enableResponsiveFwDeprecation, TASK-0613), the label
                     // cut with an ellipsis.
                     readonly property real maxW: root.width >= 768 ? 150 : 70
-                    width: Math.min(maxW, tabText.implicitWidth + 16 + (menuable ? 20 : 0)); height: parent.height
+                    // Fluent's tab keeps its semibold label's width whether
+                    // selected or not (a hidden semibold copy reserves it),
+                    // the label centred in it (Teams desktop 26334, measured:
+                    // "Shared" 42.92 regular in 44.02; TASK-0702).
+                    readonly property real labelW: Math.min(reservedText.implicitWidth, maxW - 16 - (menuable ? 20 : 0))
+                    width: Math.min(maxW, labelW + 16 + (menuable ? 20 : 0)); height: parent.height
                     // Tabs that don't fit go under "+N".
                     visible: tabsFit.shown.indexOf(index) >= 0
                     Text {
+                        id: reservedText
+                        visible: false
+                        textFormat: Text.PlainText
+                        text: tabText.text
+                        font.family: tabText.font.family; font.pixelSize: tabText.font.pixelSize; font.weight: Font.DemiBold
+                    }
+                    Text {
                         id: tabText
-                        x: 8; anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, tabItem.maxW - 16 - (tabItem.menuable ? 20 : 0))
+                        x: 8 + Math.max(0, (tabItem.labelW - width) / 2); anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, tabItem.labelW)
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: root.tabLabel(tabItem.index)
@@ -2173,7 +2185,7 @@ Rectangle {
                     // bottom (Teams desktop 26304: as wide as the label).
                     Rectangle {
                         visible: tabItem.sel
-                        x: 8; width: tabText.width + (tabItem.menuable ? 20 : 0); height: 3; radius: 1.5
+                        x: 8; width: tabItem.labelW + (tabItem.menuable ? 20 : 0); height: 3; radius: 1.5
                         anchors.bottom: parent.bottom
                         // CompoundBrandStroke: #5B5FC7, Dark #7579EB (Teams
                         // desktop 26334), High contrast #1AEBFF.
