@@ -601,6 +601,7 @@ Item {
         // (The calendars you can add to, when two or more are ticked.)
         form.mailbox = root.me.mail || ""
         form.targetCalendars = selectedCalendars > 1 ? [{ id: "", name: qsTr("Calendar"), color: "" }].concat(otherCalendars.filter(c => c.section_kind === "mine" && c.can_share && otherSelected.indexOf(c.id) >= 0).map(c => ({ id: c.id, name: c.name, color: c.color }))) : []
+        form.channelForm = false
         form.openNew(at, people, channel)
     }
     /// New ▸ Virtual appointment: the meeting form with Teams' Virtual
@@ -2376,7 +2377,7 @@ Item {
                                 { heading: true, label: qsTr("Organization templates") },
                                 { label: qsTr("Webinar"), icon: "board-person-20" }, { label: qsTr("Town hall"), icon: "megaphone-loud-20" },
                                 { label: qsTr("Virtual appointment"), icon: "desktop-20" }, { label: qsTr("Live Event"), icon: "live-20" }]
-                        onPicked: i => { if (i === 0) root.openEventForm(); else if (i === 1) root.openForm(null, [], null)
+                        onPicked: i => { if (i === 0) root.openEventForm(); else if (i === 1) root.openChannelMeetingForm()
                                          else if (i === 4) root.newEventTemplate("webinar"); else if (i === 5) root.newEventTemplate("townhall")
                                          else if (i === 6) root.openVirtualAppointment(); else if (i === 7) liveEventsRetiring.open() }
                     }
@@ -5475,8 +5476,17 @@ Item {
     }
     /// The event page in a window of its own (Outlook's form's Open in new
     /// window): the form moves into the window and back when it closes.
-    function popOutForm() {
-        const w = formWindow.createObject(null, { title: (form.event.subject || qsTr("(No title)")) + " | " + qsTr("Calendar") })
+    /// New ▸ Channel meeting: Teams' New meeting form in a window of its
+    /// own, 1225 x 712 and titled "New meeting", closed by the window
+    /// (Teams 26334, TASK-0758).
+    function openChannelMeetingForm() {
+        openForm(null, [], null)
+        form.channelForm = true
+        popOutForm(qsTr("New meeting"), 1225, 712)
+    }
+    function popOutForm(title, w0, h0) {
+        const w = formWindow.createObject(null, { title: title || (form.event.subject || qsTr("(No title)")) + " | " + qsTr("Calendar") })
+        if (w0) { w.width = w0; w.height = h0 }
         form.parent = w.contentItem
         form.poppedOut = true
         formLayer.visible = false

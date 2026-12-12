@@ -293,6 +293,9 @@ Item {
     /// Shown in Teams 26334's window over the calendar (CalendarView,
     /// TASK-0739): the title strip is #EBEBEB with no line under it.
     property bool windowed: false
+    /// New ▸ Channel meeting's form (Teams 26334's New meeting window):
+    /// its bar is Show as ▾, "Category: None ▾" and … (TASK-0758).
+    property bool channelForm: false
     /// A channel meeting read from its team's calendar (not in yours: the
     /// Meetings pane's): Teams' channel event page, Add to calendar and
     /// Copy link in place of the answers.
@@ -1147,7 +1150,9 @@ Item {
                 icon: ({ join: "video-20", send: "send-20", save: "save-20" })[root.primaryKind] || ""
                 onClicked: root.primaryAction()
             }
-            FormButton { label: qsTr("Close"); onClicked: root.closed() }
+            // (In a window of its own the window closes it: Teams 26334's
+            // New meeting window has Save only, TASK-0758.)
+            FormButton { visible: !root.poppedOut; label: qsTr("Close"); onClicked: root.closed() }
         }
         Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
     }
@@ -1442,7 +1447,7 @@ Item {
             // a chevron after Busy ▾, 2026-12-09); sent with the event.
             BarButton2 {
                 id: newReminderBtn
-                visible: root.mode === "new" && !root.channel
+                visible: root.mode === "new" && !root.channel && !root.channelForm
                 icon: "clock-alarm-20"; label: ""; chevron: true
                 accessible: qsTr("Reminder, %1 selected").arg(root.reminderLabel(root.reminder))
                 onClicked: newReminderMenu.open()
@@ -1455,8 +1460,9 @@ Item {
             }
             BarButton2 {
                 id: categoryBtn
-                visible: root.mode === "new" && !root.channel
-                icon: "tag-20"; label: ""; chevron: true
+                visible: root.mode === "new" && (!root.channel || root.channelForm)
+                icon: root.channelForm ? "" : "tag-20"; chevron: true
+                label: root.channelForm ? qsTr("Category: %1").arg(root.eventCategories.length ? root.eventCategories.join(", ") : qsTr("None")) : ""
                 accessible: qsTr("Categories") + (root.eventCategories.length ? ", " + root.eventCategories.join(", ") : "")
                 onClicked: categoryMenu.open()
                 MenuPopup {
@@ -1474,7 +1480,7 @@ Item {
             }
             BarButton2 {
                 id: newPrivateBtn
-                visible: root.mode === "new" && !root.channel
+                visible: root.mode === "new" && !root.channel && !root.channelForm
                 icon: root.sensitivity === "private" ? "lock-closed-20" : "lock-open-20"; label: ""; chevron: true
                 accessible: root.sensitivity === "private" ? qsTr("Private") : qsTr("Not private")
                 onClicked: newPrivateMenu.open()
@@ -1869,7 +1875,8 @@ Item {
                 // Facilitator (not with a channel, not on an invitation;
                 // Teams for personal use has none)
                 FieldRow {
-                    visible: !root.channel && !root.readOnly && !root.existing && !root.virtualAppointment && !backend.personalAccount
+                    // (Copilot's: Teams 26334 shows it only with Copilot.)
+                    visible: !root.channel && !root.readOnly && !root.existing && !root.virtualAppointment && !backend.personalAccount && root.copilot
                     icon: ""; height: 38
                     Rectangle {
                         width: scroller.fieldW; height: 38; radius: 4
