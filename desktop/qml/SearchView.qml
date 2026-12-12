@@ -233,7 +233,23 @@ Rectangle {
     function bold(t) { return theme.escMarked(t, theme.termPattern(terms), "$1<b>$2</b>") }
     function marked(t) { return theme.markText(t, terms) }
     function isMe(mri) { return (mri || "").toLowerCase() === (backend.userMri || "").toLowerCase() }
-    function presenceOf(mri) { const m = members.find(m => (m.mri || "").toLowerCase() === (mri || "").toLowerCase()); return m ? m.presence || "" : "" }
+    function presenceOf(mri) {
+        const k = (mri || "").toLowerCase()
+        const m = members.find(m => (m.mri || "").toLowerCase() === k)
+        return m && m.presence ? m.presence : (peoplePresence[k] || "")
+    }
+    // Everyone a results page shows has their presence (Teams 26304: the
+    // people rows, carousel cards and message authors carry a badge;
+    // TASK-0689), asked for once per page.
+    readonly property var peoplePresence: { try { const m = JSON.parse(chatBackend.peoplePresenceJson || "{}"); const out = {}; for (const k in m) out[k.toLowerCase()] = m[k]; return out } catch (e) { return {} } }
+    onPageChanged: {
+        if (!page) return
+        const want = {}
+        for (const p of page.people || []) want[p.mri] = true
+        for (const h of (page.messages ? page.messages.hits : []) || []) want[h.sender_mri] = true
+        const ask = Object.keys(want).filter(m => String(m).toLowerCase().indexOf("8:orgid:") === 0 && !(String(m).toLowerCase() in peoplePresence))
+        if (ask.length) chatBackend.loadPresences(JSON.stringify(ask))
+    }
     function feedback(kind) {
         backend.requestFeedback(kind, "Search", "Search: “" + query + "” (" + backend.englishText(tabNames[tab]) + (hasFilters ? ", filtered" : "") + ")")
     }
@@ -1039,6 +1055,12 @@ Rectangle {
             readonly property var place: root.channelOf(h.thread)
             readonly property bool notes: String(h.thread).startsWith("48:")
             readonly property bool posted: !!place && (!h.parent_id || h.parent_id === h.id)
+            // Teams 26304 (testpc1 2026-12-12, TASK-0689): a meeting's chat
+            // is "Meeting chat" with the calendar picture; a named group
+            // chat its name, a divider and who's in it ("You and OST").
+            readonly property bool meetingChat: !place && String(h.thread).indexOf("meeting_") >= 0
+            readonly property var chat: root.chats.find(c => c.id === h.thread) || null
+            readonly property string members: !place && !notes && !meetingChat && chat && (chat.members || []).length && chat.name ? root.membersLine(chat) : ""
             height: card.height + 16
             HoverHandler { id: mch2 }
             Card {
@@ -1052,12 +1074,15 @@ Rectangle {
                     square: !!mc.place; squareRadius: 4
                     photoId: mc.place ? "team:" + mc.place.team.id : mc.notes ? (backend.userMri || "") : ""
                     group: !mc.place && !mc.notes && String(mc.h.thread).indexOf("@thread") > 0
+                    meeting: mc.meetingChat
                 }
                 Text {
                     x: 52; y: 17; width: parent.width - 52 - 16 - (mch2.hovered ? 220 : 0); height: 17.1
                     textFormat: Text.StyledText; elide: Text.ElideRight
                     text: mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bold(mc.place.channel.name)
-                        : mc.notes ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(theme.esc(backend.userName)) : root.bold(root.chatName(mc.h.thread) || mc.h.sender_name || "")
+                        : mc.notes ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(theme.esc(backend.userName))
+                        : mc.meetingChat ? qsTr("Meeting chat")
+                        : root.bold(root.chatName(mc.h.thread) || mc.h.sender_name || "") + (mc.members ? "&nbsp;&nbsp;<font color=\"" + theme.stroke + "\">|</font>&nbsp;&nbsp;" + theme.esc(mc.members) : "")
                     font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                 }
                 Row {
@@ -1072,7 +1097,9 @@ Rectangle {
                         onClicked: root.openChatWindow(mc.h.thread, mc.place ? mc.place.channel.name : root.chatName(mc.h.thread))
                     }
                 }
-                Rectangle { x: 16; y: 52; width: parent.width - 32; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                // (One device pixel at least: a 0.67 line at 1x falls between
+                // pixel centres and isn't drawn; TASK-0689.)
+                Rectangle { x: 16; y: 52; width: parent.width - 32; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 Avatar {
                     x: 16; y: 56
                     size: 28
@@ -1300,9 +1327,20 @@ Rectangle {
             }
         }
     }
+    // Teams' file times (date-fns formatDistanceStrict with a suffix,
+    // rounded down: "29 days ago" a little under 30 days back, "14 days
+    // ago" for 14 and a half; TASK-0689): seconds, minutes, hours, days
+    // under 30, months under 12, then years.
     function ago(iso) {
-        const d = new Date(iso), days = Math.round((dayStart(new Date()) - dayStart(d)) / 86400000)
-        return days <= 0 ? qsTr("today") : days === 1 ? qsTr("yesterday") : days < 30 ? qsTr("%1 days ago").arg(days) : theme.date(d)
+        const ms = Math.max(0, Date.now() - new Date(iso).getTime())
+        const unit = (n, one, many) => n === 1 ? one : many.arg(n)
+        const min = Math.floor(ms / 60000)
+        if (min < 1) return unit(Math.floor(ms / 1000), qsTr("1 second ago"), qsTr("%1 seconds ago"))
+        if (min < 60) return unit(min, qsTr("1 minute ago"), qsTr("%1 minutes ago"))
+        if (min < 1440) return unit(Math.floor(min / 60), qsTr("1 hour ago"), qsTr("%1 hours ago"))
+        if (min < 43200) return unit(Math.floor(min / 1440), qsTr("1 day ago"), qsTr("%1 days ago"))
+        if (min < 525600) return unit(Math.floor(min / 43200), qsTr("1 month ago"), qsTr("%1 months ago"))
+        return unit(Math.floor(min / 525600), qsTr("1 year ago"), qsTr("%1 years ago"))
     }
     function fileIcon(type, name) {
         const t = String(type || String(name || "").split(".").pop()).toLowerCase()
@@ -1313,22 +1351,41 @@ Rectangle {
         return "ft-" + kind + "-32"
     }
     // A person.
+    // A person (Teams 26304's People results, testpc1 2026-12-12,
+    // TASK-0689): a 79.6 card, 16 apart; the picture 32 at 16, 16 with
+    // presence; the name (terms bold, a guest's mark after it) at 60, 16;
+    // under it the alias and the address (12, NeutralForeground3, the
+    // terms marked) split by a 16 px divider 10 apart; a room's office on
+    // a third line.
     Component {
         id: personCard
         Item {
+            id: pc
             readonly property var p: row.p
-            height: 64 + 16
+            height: card.height + 16
             Card {
-                height: 64
-                // Teams: hovering the picture opens the person's card.
-                Avatar { x: 16; y: 16; size: 32; name: parent.parent.p.name; photoId: parent.parent.p.mri; presence: root.presenceOf(parent.parent.p.mri); opensProfile: true }
-                Text { x: 60; y: 11.3; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.StyledText; text: (root.isMe(parent.parent.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(root.bold(parent.parent.p.name)); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { x: 60; y: 32; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.PlainText; text: [parent.parent.p.title, parent.parent.p.department, parent.parent.p.mail].filter(x => !!x).join(" · "); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                TapHandler { onTapped: root.openPerson(parent.parent.p.mri, parent.parent.p.name) }
+                id: card
+                height: pc.p.office ? 99.6 : 79.6
+                Avatar { x: 16; y: 16; size: 32; name: pc.p.name; photoId: pc.p.mri; presence: root.presenceOf(pc.p.mri); opensProfile: true }
+                Row {
+                    x: 60; y: 16; spacing: 6
+                    Text { width: Math.min(implicitWidth, card.width - 60 - 16 - (guestMark.visible ? 22 : 0)); elide: Text.ElideRight; textFormat: Text.StyledText; text: (root.isMe(pc.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(root.bold(pc.p.name)); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    FluentIcon { id: guestMark; visible: !!pc.p.guest; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: theme.textSecondary }
+                }
+                Row {
+                    x: 60; y: 43; spacing: 0
+                    Text { visible: !!pc.p.alias; textFormat: Text.RichText; text: root.marked(pc.p.alias || ""); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    // (Teams' bar: 8 px either side, 1 x 16.)
+                    Item { visible: !!pc.p.alias; width: 17; height: 16; Rectangle { anchors.centerIn: parent; width: 1; height: 16; color: theme.divider } }
+                    Text { width: Math.min(implicitWidth, card.width - 60 - 16); elide: Text.ElideRight; textFormat: Text.RichText; clip: true; text: root.marked(pc.p.mail || ""); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                }
+                Text { visible: !!pc.p.office; x: 60; y: 63; textFormat: Text.PlainText; text: pc.p.office || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                TapHandler { onTapped: root.openPerson(pc.p.mri, pc.p.name) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Accessible.role: Accessible.ListItem
-            Accessible.name: p.name
+            Accessible.name: qsTr("People chat card is selected. Press Enter to open the one on one chat and press Tab to navigate to the menu items.")
+            Accessible.description: [p.name, p.alias, p.mail, p.office].filter(x => !!x).join(", ")
         }
     }
     // A meeting (75.3 tall): the date box, subject, times, Chat or Edit.

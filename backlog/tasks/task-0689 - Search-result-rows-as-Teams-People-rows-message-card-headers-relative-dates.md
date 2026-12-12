@@ -1,9 +1,11 @@
 ---
 id: TASK-0689
 title: 'Search result rows as Teams: People rows, message card headers, relative dates'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-12T00:00:00Z'
+updated_date: '2026-12-12T03:26:00Z'
 labels:
   - parity
   - desktop
@@ -27,3 +29,11 @@ OST: People rows show only the email (no highlight, presence, guest icon or offi
 - [ ] #2 Relative dates use Teams' rules and rounding
 - [ ] #3 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams 26304 (testpc1 captures): People rows (alias | address with the terms marked, presence, guest mark, office line), message headers ("Meeting chat"; a named group chat's name | members), file times (formatDistanceStrict, rounded down).
+2. Rust PersonHit alias/guest/office with a test; QML rows.
+3. qmllint; live check in Light, Dark and High contrast.
+<!-- SECTION:PLAN:END -->

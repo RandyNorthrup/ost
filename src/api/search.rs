@@ -372,6 +372,13 @@ pub struct PersonHit {
     pub title: String,
     pub department: String,
     pub company: String,
+    /// The alias Teams shows before the address (the sign-in name's local
+    /// part, for people in your organization), or "".
+    pub alias: String,
+    /// A guest (Teams' guest mark after the name).
+    pub guest: bool,
+    /// The office (Teams' third line, e.g. a room's "OST lab").
+    pub office: String,
 }
 
 /// A meeting found (the Event answer).
@@ -579,9 +586,18 @@ pub fn read_reply(page: &mut Page, reply: &serde_json::Value, images: bool) {
                             .map(s)
                             .filter(|m| !m.is_empty())
                             .unwrap_or_else(|| s(&src["UserPrincipalName"]));
+                        let upn = s(&src["UserPrincipalName"]);
+                        let guest = s(&src["PeopleSubtype"]) == "Guest";
                         PersonHit {
                             mri: s(&src["MRI"]),
                             name: s(&src["DisplayName"]),
+                            alias: if guest || upn.contains("#EXT#") {
+                                String::new()
+                            } else {
+                                upn.split('@').next().unwrap_or_default().to_string()
+                            },
+                            guest,
+                            office: s(&src["OfficeLocation"]),
                             mail,
                             title: s(&src["JobTitle"]),
                             department: s(&src["Department"]),
@@ -2504,6 +2520,49 @@ mod tests {
         assert_eq!(
             b[0]["entityRequests"][0]["query"]["queryAnnotations"],
             serde_json::json!([{"type": "People", "text": "a@b.c", "userId": "o1", "tenantId": "t1", "subtype": ["Sharer"]}])
+        );
+    }
+
+    #[test]
+    fn people_hits_carry_teams_alias_guest_mark_and_office() {
+        // OST Test 1's "OST" (testpc1 2026-12-12): "ost-test2 | ost-test2@…";
+        // a guest shows the address alone with the guest mark; a room its
+        // office.
+        let person = |src: serde_json::Value| serde_json::json!({"Source": src});
+        let reply = serde_json::json!({"EntitySets": [{"EntityType": "People", "ResultSets": [{"Total": 3, "Results": [
+            person(serde_json::json!({"DisplayName": "OST Test 2", "EmailAddresses": ["ost-test2@scnetsolutions.com"],
+                "UserPrincipalName": "ost-test2@scnetsolutions.com", "PeopleSubtype": "OrganizationUser"})),
+            person(serde_json::json!({"DisplayName": "OST Guest 02", "EmailAddresses": ["ostguest02@osttestlab2611.onmicrosoft.com"],
+                "UserPrincipalName": "ostguest02_osttestlab2611.onmicrosoft.com#EXT#@scnetsolutions.onmicrosoft.com", "PeopleSubtype": "Guest"})),
+            person(serde_json::json!({"DisplayName": "OST Test Room", "EmailAddresses": ["ost-test-room@scnetsolutions.com"],
+                "UserPrincipalName": "ost-test-room@scnetsolutions.com", "PeopleSubtype": "Room", "OfficeLocation": "OST lab"}))
+        ]}]}]});
+        let mut p = Page::default();
+        read_reply(&mut p, &reply, false);
+        let got: Vec<(&str, bool, &str, &str)> = p
+            .people
+            .iter()
+            .map(|h| {
+                (
+                    h.alias.as_str(),
+                    h.guest,
+                    h.office.as_str(),
+                    h.mail.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("ost-test2", false, "", "ost-test2@scnetsolutions.com"),
+                ("", true, "", "ostguest02@osttestlab2611.onmicrosoft.com"),
+                (
+                    "ost-test-room",
+                    false,
+                    "OST lab",
+                    "ost-test-room@scnetsolutions.com"
+                )
+            ]
         );
     }
 
