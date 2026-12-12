@@ -875,9 +875,13 @@ Item {
             const rec = (r.recordings || [])[0] || {}
             const thread = c && c.thread_id ? String(c.thread_id) : ""
             const organizer = r.organizer_id || (c && c.is_group ? String(c.originator_mri || "").split(":").pop() : "")
+            // (A transcript-only 1:1 call's cards give no time: the call log's,
+            // which chatCopilot needs to find its transcript's file.)
+            const start = r.start ? new Date(r.start).getTime() : c && c.start_time ? new Date(c.start_time).getTime() : 0
+            const end = r.end ? new Date(r.end).getTime() : r.start ? start : start + (c && c.duration_ms > 0 ? c.duration_ms : 0)
             const ref = { thread_id: thread.indexOf("19:meeting_") === 0 ? thread : "", ical_uid: r.ical_uid || "", organizer_id: organizer,
                      call_id: recapFor, drive_id: rec.drive_id || "", item_id: rec.item_id || "", file_url: rec.odb_url || "",
-                     subject: r.subject || label.display, start_ms: new Date(r.start || 0).getTime(), end_ms: new Date(r.end || r.start || 0).getTime(),
+                     subject: r.subject || label.display, start_ms: start, end_ms: end,
                      recap_type: r.transcript && (r.recordings || []).length ? "RecordingAndTranscript" : r.transcript ? "Transcript" : "Recording" }
             // (the organizer's tenant only when named: the recap window and
             // Copilot default to yours)
@@ -885,12 +889,11 @@ Item {
             return ref
         }
         // Teams' call Copilot data (328833 `_K`): its call, organizer,
-        // thread (the transcript's chat) and vroom (the recording's file).
-        // Without all of them Teams' Copilot pane doesn't open.
-        readonly property bool copilotData: {
-            const rec = recap && (recap.recordings || [])[0]
-            return !!recap && !!recap.transcript && !!rec && !!rec.drive_id && !!rec.item_id && !!(recapResult && recapResult.thread)
-        }
+        // thread (the transcript's chat) and vroom (its recording's file, or
+        // a transcript-only call's transcript file, which chatCopilot
+        // resolves by the call's time as the conversation's Copilot does).
+        // Without a transcript Teams' Copilot pane doesn't open.
+        readonly property bool copilotData: !!recap && !!recap.transcript && !!(recapResult && recapResult.thread)
         // The call's Copilot (Teams' `rn`: Details' place, Back to them).
         property bool copilotOpen: false
         readonly property var copilotRequest: copilotOpen && recapResult
