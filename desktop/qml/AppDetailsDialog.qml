@@ -519,7 +519,7 @@ Popup {
                                 Keys.onSpacePressed: go()
                                 Rectangle { visible: statTile.activeFocus; x: (statTile.width - 100) / 2 - 2; y: -2; width: 104; height: statTile.height + 4; radius: 4; color: "transparent"; border.width: 2; border.color: theme.text }
                                 Accessible.role: target ? Accessible.Button : Accessible.StaticText
-                                Accessible.name: modelData.value + " " + modelData.lines.join(" ")
+                                Accessible.name: [statTile.modelData.value].concat(statTile.modelData.lines).filter(x => !!x).join(" ")
                                 Accessible.onPressAction: go()
                             }
                         }
