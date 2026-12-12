@@ -11516,7 +11516,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // The meeting muting (or unmuting) us: Teams mutes you when the
     // meeting does, and opens the mic once a requested unmute goes through.
-    own_server_mute(qt, json).await;
+    calling::own_server_mute(qt, json).await;
     // Teams' test call ends once the Echo bot, having played your
     // recording back, leaves.
     if let Some(active) = teams_cli::calling::echo_report::echo_bot_active(json) {
@@ -12441,87 +12441,6 @@ mod meeting_mute_turn_tests {
     }
 }
 
-/// Our endpoint muted (or unmuted) by the meeting, from a rosterUpdate.
-/// One that comes while we are still joining (no call in the slot yet,
-/// such as the service muting us as we join after Mute all) is kept and
-/// applied once the join shows (`replay_early_rosters`).
-async fn own_server_mute(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
-    let mut slot = call_slot().lock().await;
-    let Some(call) = slot.outgoing.as_ref() else {
-        slot.keep_early_roster(std::time::Instant::now(), json);
-        return;
-    };
-    // Our sharing server-muted (Share's disabled rules, share_gate): only
-    // updates that list a shared-screen stream are read again.
-    if let Some(ep) = call.endpoint_id()
-        && json.contains("\"applicationsharing-video\"")
-        && json.contains(ep)
-        && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
-        && let Some(m) = teams_cli::calling::share_gate::own_sharing_server_muted(&v, ep)
-    {
-        let _ = qt.queue(move |_| {
-            if calling::call_sharing_server_muted() != m {
-                calling::set_call_sharing_server_muted(m);
-            }
-        });
-    }
-    let Some(server_muted) = call
-        .endpoint_id()
-        .and_then(|id| teams_cli::calling::roster::own_server_muted(json, id))
-    else {
-        return;
-    };
-    let was = call.is_server_muted();
-    call.set_server_muted(server_muted);
-    if server_muted != was {
-        tracing::info!(server_muted, "the meeting changed our mute");
-    }
-    drop(slot);
-    let _ = qt.queue(move |mut this| {
-        if calling::call_muted_by_meeting() != server_muted {
-            calling::set_call_muted_by_meeting(server_muted);
-        }
-        if alerts_muted_remotely(
-            server_muted,
-            calling::call_muted(),
-            calling::call_has_audio(),
-        ) {
-            let n = calling::call_muted_remotely() + 1;
-            calling::set_call_muted_remotely(n);
-        }
-        let turn = meeting_mute_turn(
-            server_muted,
-            calling::call_muted(),
-            this.rust().unmute_pending,
-            calling::call_recording_consent_required(),
-        );
-        if turn == MeetingMuteTurn::Mute {
-            calling::set_call_muted(true);
-            runtime().spawn(async {
-                if let Some(call) = call_slot().lock().await.outgoing.as_ref() {
-                    call.set_muted(true);
-                }
-            });
-        } else if turn == MeetingMuteTurn::DropPending {
-            this.as_mut().rust_mut().unmute_pending = false;
-        } else if turn == MeetingMuteTurn::Unmute {
-            this.as_mut().rust_mut().unmute_pending = false;
-            calling::set_call_muted(false);
-            // Then our own endpoint state says unmuted too.
-            runtime().spawn(async {
-                let published = outgoing_request(|call| {
-                    call.set_muted(false);
-                    call.publish_mute_request(false)
-                })
-                .await;
-                if let Some(Err(e)) = published {
-                    tracing::warn!("mute state: {}", short_error(&e));
-                }
-            });
-        }
-    });
-}
-
 /// How many rosterUpdates that came before a join finished are kept, and
 /// for how long.
 const EARLY_ROSTERS_KEPT: usize = 8;
@@ -12539,24 +12458,6 @@ fn early_rosters_for(
         .filter(|(at, from, _)| from == tag && now.duration_since(*at) < EARLY_ROSTER_MAX_AGE)
         .map(|(_, _, json)| json)
         .collect()
-}
-
-/// The rosterUpdates that came while we were joining, applied to our own
-/// mute once the join shows: only the joined call's (its callback tag),
-/// never those of a join that failed or was withdrawn (the endpoint id is
-/// the same from call to call).
-async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
-    let (early, tag) = {
-        let mut slot = call_slot().lock().await;
-        let tag = slot.outgoing.as_ref().map(|c| c.call_tag().to_string());
-        (std::mem::take(&mut slot.early_rosters), tag)
-    };
-    let Some(tag) = tag else {
-        return;
-    };
-    for json in early_rosters_for(early, &tag, std::time::Instant::now()) {
-        own_server_mute(&qt, &json).await;
-    }
 }
 
 fn seed_roster(
