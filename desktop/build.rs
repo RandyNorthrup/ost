@@ -1,5 +1,8 @@
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
+#[path = "src/qml_cache_key.rs"]
+mod qml_cache_key;
+
 fn main() {
     let mut qml = vec![
         "qml/Main.qml",
@@ -450,6 +453,16 @@ fn main() {
     for file in qml.iter().chain(&singletons) {
         watch(file);
     }
+    // The QML disk cache's folder is named by the shipped QML and JS
+    // sources (src/qml_cache_key.rs, TASK-0766): Qt checks a cached unit
+    // only by its resource's time stamp, so another build's cached code
+    // must never be in reach. watch("qml") above reruns this on any edit.
+    let qml_sources =
+        qml_cache_key::sources(std::path::Path::new("qml")).expect("read qml/ for the cache key");
+    println!(
+        "cargo::rustc-env=OST_QML_SOURCES_KEY={}",
+        qml_cache_key::key(&qml_sources)
+    );
     let mut resources: Vec<String> = Vec::new();
     for dir in [
         "assets/icons",
