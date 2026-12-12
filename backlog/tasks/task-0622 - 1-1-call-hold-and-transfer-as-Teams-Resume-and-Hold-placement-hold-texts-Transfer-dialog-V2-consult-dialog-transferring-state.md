@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T11:52:00Z'
+updated_date: '2026-12-12T05:42:00Z'
 labels:
   - parity
   - desktop
@@ -35,6 +35,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [x] #5 While a transfer is in progress the bar's controls are disabled and the outcome is announced as Teams
 - [x] #6 Dial pad is enabled whenever Teams enables it
 - [x] #7 Unit tests for the transfer body fields and a side-by-side check with Teams desktop
+- [ ] #8 After a transfer or park completes, the call handed over is left (its hangup sent) as Teams leaves it (callingService.leaveCall), so it doesn't stay live on the service for either side
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -53,4 +54,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC2: the holder reads "On hold 00:04", the held side plain "On hold" (Teams on the web); OST matches.
 - AC3: dialog measured (600 x 218 empty, 258 picked; picker, suggestions, destination dropdown audio/work voicemail, call topic 48 chars); Ring back shows only with ECS enableSafeTransfer, off for the test tenant, so not live; voicemail transfer sends target.endpointType voicemail (unit tested), live not yet.
 - Live transfer 2026-12-09 10:40 UTC: OST (ost-test3, testpc1 WSL) -> ost-test1 (Teams web, testpc1), Transfer to ost-test2 with topic: transfer requested ok, transferAcceptance from ost-test1's client, ost-test1 moved onto a call to ost-test2, OST's call ended "call transferred". Test PCs: testpc1 Teams desktop = ost-test1, testpc2 = ost-test2.
+
+- Transfer leave (2026-12-12, found by the coverage agent's smoke test: OST ost-test2 transferred OST ost-test3 to ost-test1; after transferAcceptance neither side left the original call and the service kept it, so both accounts showed 'in a call on another device'): Teams 26304's transferCall resolves the transfer (blind: on transferAcceptance; safe: on transferCompletion) and then calls callingService.leaveCall on the call; the one transferred only signals transferAcceptance/transferCompletion and doesn't leave (527114 onTransferringCall). Park is the same: handleCallParkSuccess, then leaveCall. OST's transfer and park completions now leave the call they drop (CallSlot::drop_shown returns it, leave_dropped sends its hangup off the call lock).
 <!-- SECTION:NOTES:END -->
