@@ -607,9 +607,11 @@ impl Layout {
                 g.controls.sort_by_key(|c| key(&c.name));
             }
         }
-        // Hoisted controls (Teams' hoistControl): onto the bar in More's own
-        // group, in the order hoisted, just before More (measured in Teams
-        // 26304: Controls, Captions, Notes, More).
+        // Hoisted controls (Teams' hoistControl): onto the bar in the group
+        // More's grid section names as its placeholder ("secondary", the
+        // first customizable one), each last there (positionAsLastInGroup),
+        // in the order hoisted: measured in Teams 26304 as Controls,
+        // Captions, Notes, then More with no divider.
         let hoisted: Vec<String> = custom
             .hoisted
             .iter()
@@ -622,26 +624,14 @@ impl Layout {
             })
             .cloned()
             .collect();
-        if let Some(g) = self
-            .middle
-            .iter_mut()
-            .find(|g| g.controls.iter().any(|c| c.name == "MoreButton"))
-        {
+        if let Some(g) = first_custom.and_then(|i| self.middle.get_mut(i)) {
             for n in &hoisted {
                 if !g.controls.iter().any(|c| &c.name == n) {
-                    let more = g
-                        .controls
-                        .iter()
-                        .position(|c| c.name == "MoreButton")
-                        .unwrap_or(g.controls.len());
-                    g.controls.insert(
-                        more,
-                        BarControl {
-                            name: n.clone(),
-                            overflow: Overflow::AsLast,
-                            on_hold: false,
-                        },
-                    );
+                    g.controls.push(BarControl {
+                        name: n.clone(),
+                        overflow: Overflow::AsLast,
+                        on_hold: false,
+                    });
                 }
             }
         }
