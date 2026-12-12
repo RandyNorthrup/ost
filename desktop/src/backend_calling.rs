@@ -7965,7 +7965,9 @@ impl qobject::CallBackend {
         runtime().spawn(async move {
             let auth = answered_call_auth().await;
             let request = {
-                let slot = call_slot().lock().await;
+                let mut slot = call_slot().lock().await;
+                // (set before it goes out: its acceptance may come first)
+                slot.blind_transfer_out = !how.to_voicemail && !how.ring_back;
                 match (slot.active.as_ref(), slot.outgoing.as_ref()) {
                     (Some(call), _) => {
                         loaded_auth(&auth).map(|auth| call.transfer_request(auth, &target, &how))
@@ -7978,6 +7980,9 @@ impl qobject::CallBackend {
                 Ok(request) => request.await,
                 Err(e) => Err(e),
             };
+            if result.is_err() {
+                call_slot().lock().await.blind_transfer_out = false;
+            }
             if let Err(e) = &result {
                 tracing::warn!("transfer: {}", short_error(e));
             }

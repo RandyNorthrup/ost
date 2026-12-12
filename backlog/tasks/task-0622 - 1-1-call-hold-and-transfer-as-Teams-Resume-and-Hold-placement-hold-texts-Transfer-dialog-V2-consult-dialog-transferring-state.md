@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-12T05:42:00Z'
+updated_date: '2026-12-12T05:44:00Z'
 labels:
   - parity
   - desktop
@@ -56,4 +56,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Live transfer 2026-12-09 10:40 UTC: OST (ost-test3, testpc1 WSL) -> ost-test1 (Teams web, testpc1), Transfer to ost-test2 with topic: transfer requested ok, transferAcceptance from ost-test1's client, ost-test1 moved onto a call to ost-test2, OST's call ended "call transferred". Test PCs: testpc1 Teams desktop = ost-test1, testpc2 = ost-test2.
 
 - Transfer leave (2026-12-12, found by the coverage agent's smoke test: OST ost-test2 transferred OST ost-test3 to ost-test1; after transferAcceptance neither side left the original call and the service kept it, so both accounts showed 'in a call on another device'): Teams 26304's transferCall resolves the transfer (blind: on transferAcceptance; safe: on transferCompletion) and then calls callingService.leaveCall on the call; the one transferred only signals transferAcceptance/transferCompletion and doesn't leave (527114 onTransferringCall). Park is the same: handleCallParkSuccess, then leaveCall. OST's transfer and park completions now leave the call they drop (CallSlot::drop_shown returns it, leave_dropped sends its hangup off the call lock).
+
+- The coverage agent's 05:20 run: the transferor got call/transferAcceptance but never a transferCompletion, so leaving only on the completion still leaked. As Teams resolves a blind transfer on transferAcceptance (onTransferAccepted: BlindTransfer), OST's blind transfer (not to voicemail, no ring back) now leaves the call on the acceptance (CallSlot::blind_transfer_out, incoming::transfer_accepted); voicemail and ring-back transfers end on the completion.
 <!-- SECTION:NOTES:END -->
