@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T11:57:00Z'
+updated_date: '2026-12-12T00:28:00Z'
 labels:
   - parity
   - desktop
@@ -58,6 +58,18 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - The new event form: Reminder ▾, Categories ▾ and Private ▾ after Busy ▾, as Teams' New event has them. The event is created with them (checked: "OST cal form F3" arrived Red category, private, with a 60-minute reminder). The form's submit used to drop every field it didn't list; it now passes them.
 - Open (#3): Teams draws no webinar, town hall or channel-meeting marks on tiles (checked on a webinar and a town hall). Category colours in Dark and High contrast aren't checked against Teams, because a theme change roams to the shared test PCs.
 - PR #349.
+
+- 2026-12-11, category colours by theme (Teams on the web, OST Test 3, events on Mon 12/14, busy; pixels sampled; the fills are drawn at 90 % opacity):
+  - Default (light): Red bar #C91F2E, fill #F0B4BA. Orange #AE4E19 / #E8C2AD. Yellow #EBA911 / #FAE5B6. Green #22A71E / #B0E6AE. Blue #12C1F2 / #B8ECFB. Purple #7B6BE9 / #D6D1F9. Private (no category) #666ACA / #CCCEF0 with a lock. Titles 600, near-black (#282828–#414141).
+  - Dark: Red #BC0E1D / #6E0C15. Orange #A03E08 / #5E2709. Yellow #DF9B00 / #825C04. Green #12990D / #0E5B0B. Blue #00B4E7 / #046A87. Purple #6C5CDD / #413881. Private #7A7FEA / #494C89. Titles white to #D2D2D2.
+  - High contrast: Teams on the web has no high-contrast theme of its own; it follows the system's forced colours. Under emulated forced colours (theme-contrast) every category tile is the same: black fill, white outline, a cyan bar, white title, the lock for private. Teams desktop's own High contrast theme without forced colours can't be chosen on the web, so it is unmeasured here.
+  - test3's theme was restored to "Follow operating system theme" and read back. The test events were deleted (none left).
+- Next: OST in dark and contrast (`--cal-theme`) against these numbers.
+
+- 2026-12-12 00:20–00:28 UTC, OST against these numbers (testpc2, OST Test 3, the same seven events, --cal-theme; pixels sampled; events deleted afterwards, none left):
+  - light: Red bar #C71E2E / fill #EFB4B9. Orange #AD4E19 / #E7C1AD. Yellow #EBA912 / #F9E4B6. Green #22A71E / #AFE5AE. Blue #12C0F3 / #B7ECFB. Purple #7B6AE9 / #D6D1F8. All within 2 of Teams.
+  - dark: Red #BD1020 / #6E0C15. Orange #9F3F09 / #5E2709. Yellow #E09C00 / #825C04. Green #129A0E / #0E5B0B. Blue #00B3E7 / #046A87. Purple #6C5BDE / #413881. All within 1 of Teams.
+  - contrast: OST tints the category fills (Red #BE111E / #6A0811 …), following Teams desktop's own High contrast theme. Teams on the web under the system's forced colours draws every category black with a white outline and a cyan bar. Categories in Teams desktop's own High contrast theme are unmeasured, which needs a theme change on a Teams desktop account; asked the coordinator.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

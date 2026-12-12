@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-11T17:00:00Z'
+updated_date: '2026-12-11T22:49:00Z'
 labels:
   - parity
   - desktop
@@ -96,6 +96,8 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
   - **Live check:** test1 and test3 were set to Office through Teams' me control. As test2, Teams showed "People in office" ▸ "In office" with O3 and O1, with presence badges; folded, the pictures sat 23 px apart in list order, the later on top, ending at 318. OST showed the same (its log: 2 collaborators, both Office/ForcedLocation, both in office; screenshots match, expanded and folded).
   - **Cleared:** both with the me control's "Clear work location", which Teams offers while one is set. Read back: "Set work location", presence `workLocation: null`. Yesterday's Office had lapsed at its 01:00 UTC expiry, and was confirmed clear at 15:50 and 16:01 before this check.
 - Still open: the after-hours line's Office and Remote (their request, at 17:00 PT).
+
+- 2026-12-11 22:26–22:49 UTC, three-person fold: test1, test3 and OST Test Room were set to Office with the me control (four locks held). As OST Test 2, Teams' today card listed only OST Tests 3 and 1, also after a reload. The room account isn't among test2's suggested collaborators, so no fold with more than two people can be produced with the test accounts. OST shows up to three in the folded row; Teams' cap or "+N" beyond two is unmeasured. All three were cleared and read back as "Set work location".
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
