@@ -748,6 +748,9 @@ fn main() {
     }
     // The allocator's limits, before any thread exists (TASK-0492).
     mem_trim::tune();
+    // Sign-in errors in the desktop app's words: it signs in in its own
+    // window, so they don't say "Run 'teams-cli login'" (TASK-0737).
+    teams_cli::api::client::use_desktop_wording();
     prepare_private_folders();
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;

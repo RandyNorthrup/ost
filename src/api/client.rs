@@ -9,6 +9,53 @@ use crate::auth::token_hosts::{self, Audience};
 use crate::config::Config;
 use crate::net::TimedSend;
 
+/// Whether sign-in errors use the desktop app's words. The TUI and
+/// teams-cli tell someone to run `teams-cli login`; the desktop app signs
+/// in in its own window, so it says so instead (and tells "not signed in"
+/// apart from "expired"). The desktop app sets it at start
+/// ([`use_desktop_wording`]).
+static DESKTOP_WORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Word sign-in errors for the desktop app from now on (see
+/// [`DESKTOP_WORDING`]).
+pub fn use_desktop_wording() {
+    DESKTOP_WORDING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn desktop_wording() -> bool {
+    DESKTOP_WORDING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The error when the stored sign-in needs renewing and has no refresh
+/// token. The TUI and teams-cli keep their wording; the desktop app tells
+/// "never signed in" (no token at all, a fresh profile) apart from
+/// "expired", and doesn't name teams-cli.
+fn no_refresh_token_message(desktop: bool, has_access_token: bool) -> &'static str {
+    match (desktop, has_access_token) {
+        (false, _) => "Token expired and no refresh token. Run 'teams-cli login'.",
+        (true, false) => "Not signed in.",
+        (true, true) => "The sign-in has expired and can't be renewed. Sign in to OST again.",
+    }
+}
+
+/// The end of a sign-in error: how to sign in again.
+pub(crate) fn sign_in_again() -> &'static str {
+    if desktop_wording() {
+        "Sign in to OST again."
+    } else {
+        "Run 'teams-cli login'."
+    }
+}
+
+/// The end of a "no token" error: how to sign in.
+pub(crate) fn sign_in_first() -> &'static str {
+    if desktop_wording() {
+        "Sign in to OST first."
+    } else {
+        "Run 'teams-cli login' first."
+    }
+}
+
 const GRAPH_BASE: &str = "https://graph.microsoft.com/v1.0";
 /// Teams web's User-Agent on Linux. AMS reads the platform from its
 /// `Teams/{version}/{platform}` part; SharePoint words friendly dates only
@@ -113,14 +160,20 @@ impl TeamsClient {
                         tracing::info!("Token refreshed");
                     }
                     Ok(false) => {
-                        bail!("No refresh token available. Run 'teams-cli login'.");
+                        bail!("No refresh token available. {}", sign_in_again());
                     }
                     Err(e) => {
-                        bail!("Token refresh failed: {:#}. Run 'teams-cli login'.", e);
+                        bail!("Token refresh failed: {:#}. {}", e, sign_in_again());
                     }
                 }
             } else {
-                bail!("Token expired and no refresh token. Run 'teams-cli login'.");
+                bail!(
+                    "{}",
+                    no_refresh_token_message(
+                        desktop_wording(),
+                        config.get_access_token().is_some()
+                    )
+                );
             }
         }
 
@@ -147,9 +200,9 @@ impl TeamsClient {
         let token = self
             .config
             .get_graph_token()
-            .context("No Graph token. Run 'teams-cli login' first.")?;
+            .with_context(|| format!("No Graph token. {}", sign_in_first()))?;
         if token.is_expired() {
-            bail!("Graph token expired. Run 'teams-cli login'.");
+            bail!("Graph token expired. {}", sign_in_again());
         }
         Ok(token.token)
     }
@@ -161,9 +214,9 @@ impl TeamsClient {
         let token = self
             .config
             .get_access_token()
-            .context("Not signed in. Run 'teams-cli login' first.")?;
+            .with_context(|| format!("Not signed in. {}", sign_in_first()))?;
         if token.is_expired() {
-            bail!("Access token expired. Run 'teams-cli login'.");
+            bail!("Access token expired. {}", sign_in_again());
         }
         Ok(token.token)
     }
@@ -177,9 +230,9 @@ impl TeamsClient {
         let token = self
             .config
             .get_skype_token()
-            .context("No Skype token. Run 'teams-cli login' first.")?;
+            .with_context(|| format!("No Skype token. {}", sign_in_first()))?;
         if token.is_expired() {
-            bail!("Skype token expired. Run 'teams-cli login'.");
+            bail!("Skype token expired. {}", sign_in_again());
         }
         Ok(token.token)
     }
@@ -941,6 +994,12 @@ impl TeamsClient {
 async fn check_response(resp: reqwest::Response, url: &str) -> Result<reqwest::Response> {
     let status = resp.status();
     if status == reqwest::StatusCode::UNAUTHORIZED {
+        if desktop_wording() {
+            bail!(
+                "401 Unauthorized for {}. The sign-in may be invalid: sign in to OST again.",
+                url
+            );
+        }
         bail!(
             "401 Unauthorized for {}. Token may be invalid -- run 'teams-cli login'.",
             url
@@ -1062,6 +1121,24 @@ where
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn the_desktop_app_words_a_missing_sign_in_without_teams_cli() {
+        // The TUI and teams-cli keep theirs.
+        for signed_in in [false, true] {
+            assert_eq!(
+                no_refresh_token_message(false, signed_in),
+                "Token expired and no refresh token. Run 'teams-cli login'."
+            );
+        }
+        // The desktop app: a fresh profile isn't "expired".
+        assert_eq!(no_refresh_token_message(true, false), "Not signed in.");
+        let expired = no_refresh_token_message(true, true);
+        assert!(
+            expired.contains("expired") && !expired.contains("teams-cli"),
+            "{expired}"
+        );
+    }
 
     fn throttled(retry_after: Option<Duration>) -> anyhow::Error {
         anyhow::Error::new(HttpError {

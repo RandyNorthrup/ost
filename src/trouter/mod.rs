@@ -472,13 +472,25 @@ where
     // first if the Skype token has lapsed (long-running hosts outlive it).
     let config = config_with_live_token().await?;
 
-    let skype_token = config
-        .get_skype_token()
-        .context("No skype token found. Run `teams-cli login` first.")?;
-    anyhow::ensure!(
-        !skype_token.is_expired(),
-        "Skype token expired. Run `teams-cli login` to refresh."
-    );
+    let skype_token = config.get_skype_token().with_context(|| {
+        if crate::api::client::desktop_wording() {
+            format!(
+                "No skype token found. {}",
+                crate::api::client::sign_in_first()
+            )
+        } else {
+            "No skype token found. Run `teams-cli login` first.".to_string()
+        }
+    })?;
+    if skype_token.is_expired() {
+        if crate::api::client::desktop_wording() {
+            anyhow::bail!(
+                "Skype token expired. {}",
+                crate::api::client::sign_in_again()
+            );
+        }
+        anyhow::bail!("Skype token expired. Run `teams-cli login` to refresh.");
+    }
 
     let skype_token_str = &skype_token.token;
     // The shared https-only client (see `calling_session`).
