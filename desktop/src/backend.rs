@@ -12006,6 +12006,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!(%phrase, "transfer failed");
                 {
                     let mut slot = call_slot().lock().await;
+                    // (no longer out: a later transfer's acceptance isn't this one's)
+                    slot.blind_transfer_out = false;
                     let (next, _) = slot
                         .consult_state
                         .step(teams_cli::calling::consult::Event::Failed);

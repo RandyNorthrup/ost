@@ -8137,6 +8137,9 @@ impl qobject::CallBackend {
             if action != Action::SendTransfer {
                 return;
             }
+            // A consult transfer ends on its completion, not its acceptance
+            // (Teams' ConsultativeTransfer).
+            slot.blind_transfer_out = false;
             // Teams' Transferring state for the held call (its outcome comes
             // back on transferCompletion).
             let _ = qt.queue(|_| calling::set_call_transfer("transferring"));
