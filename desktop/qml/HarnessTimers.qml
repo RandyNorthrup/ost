@@ -9652,7 +9652,8 @@ QtObject {
                 callBackend.joinMeeting(arg.slice("--call-bar-test=newcontrols:".length), "")
             }
             else if (!connectedAt && callBackend.callState === "connected") { connectedAt = step; cw().newControls = true; log("connected") }
-            else if (connectedAt && step === connectedAt + 1) { log("bar"); shot("bar") }
+            // (The invite dialog closed first, as was done in Teams.)
+            else if (connectedAt && step === connectedAt + 1) { cw().closeInviteForTest(); log("bar"); shot("bar") }
             else if (connectedAt && step === connectedAt + 2) cw().runControl("MoreButton")
             else if (connectedAt && step === connectedAt + 3) { shot("more"); cw().runControl("MoreButton") }
             else if (connectedAt && step === connectedAt + 4) cw().setCaptions(true)

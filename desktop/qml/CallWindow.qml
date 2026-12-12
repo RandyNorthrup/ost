@@ -8568,6 +8568,7 @@ Window {
     }
     property int eventFailures: 0
     function startEventForTest() { startEventDialog.close(); callBackend.setEventLive(true) }
+    function closeInviteForTest() { inviteDialog.close() }
     function restartEventForTest() { restartEventAsk.open(); return { title: restartEventAsk.title, body: restartEventAsk.body, confirm: restartEventAsk.confirmText } }
     function confirmRestartForTest() { restartEventAsk.close(); restartEventAsk.confirmed() }
     function streamForTest() { return { playing: streamPlayer.playing, waiting: streamPlayer.waiting, error: streamPlayer.error, staging: stagingScreen.visible } }
