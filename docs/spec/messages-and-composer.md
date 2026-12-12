@@ -218,7 +218,7 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
   - Pending messages show `sending`/`retrying`, scheduled ones `scheduled`, failed ones `failed`.
 - **Seen rule**: `arrival ≤ min(other members' consumptionhorizon first field) && arrival ≥ max(their messageVisibilityTime)`. It is evaluated only once every other member has a horizon (298781 `a`): the horizons are those of the chat's current members other than you, and when there are fewer of them than the other members ("consumption horizons mismatch with members"), nothing is Seen. A member with read receipts off publishes no horizon, so such a group chat shows Sent, never Seen by everyone (TASK-0405, audit C-16: "Release planning" has 3 members and 2 horizons). A horizon counts only with a `messageVisibilityTime` and is parsed as Teams does (three fields, the first two numbers, else 0); with none that counts OST shows no Seen (Teams' sentinels would call everything Seen). OST reads the members from the chat service (`/v1/threads/{id}`) or its last copy of them.
 
-| status | tooltip | icon (12px; 16px ≥480; `--colorBrandForeground1`) |
+| status | tooltip | icon (12px; 16px ≥480; `--colorBrandForeground1`, white in High contrast on Teams desktop 26304/26334, TASK-0705) |
 |---|---|---|
 | sending / retrying | Sending... / Retrying... | Circle |
 | sent | Sent | CheckmarkCircle |
