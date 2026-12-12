@@ -1156,6 +1156,9 @@ pub mod qobject {
 
 use super::*;
 
+#[path = "backend_open_timeline.rs"]
+mod open_timeline;
+
 domain::domain_slot!(CHAT, qobject::ChatBackend);
 
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
@@ -7983,29 +7986,6 @@ impl qobject::ChatBackend {
         self.publish_open_timeline();
     }
 
-    /// Draw the open chat's timeline as kept (`server_timelines`), with
-    /// what is being sent over it; nothing when that changes nothing.
-    pub(super) fn publish_open_timeline(mut self: Pin<&mut Self>) {
-        let chat_id = self.rust().current_chat_id.to_string();
-        if chat_id.is_empty() {
-            return;
-        }
-        // A chat whose timeline could not load still shows what is being sent.
-        let timeline = server_timelines()
-            .lock()
-            .unwrap()
-            .get(&chat_id)
-            .cloned()
-            .unwrap_or_default();
-        let Ok(json) = serde_json::to_string(&with_lies(&chat_id, timeline)) else {
-            return;
-        };
-        if self.rust().messages_json.to_string() != json {
-            self.as_mut()
-                .set_messages_json(QString::from(json.as_str()));
-        }
-    }
-
     /// Retry a failed message (Teams: same clientmessageid, sent again).
     pub fn retry_failed_message(self: Pin<&mut Self>, client_message_id: &QString) {
         let chat_id = self.rust().current_chat_id.to_string();
@@ -8140,6 +8120,7 @@ impl qobject::ChatBackend {
                         this.as_mut()
                             .set_messages_json(QString::from(json.as_str()));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
+                        this.as_mut().recover_direct_title(&wanted);
                         // (A message shown from a push after this load kept
                         // its timeline is in the kept one, not in `json`.)
                         if has_pushed(&wanted) {
