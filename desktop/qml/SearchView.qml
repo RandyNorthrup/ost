@@ -949,9 +949,10 @@ Rectangle {
     Component {
         id: headingRow
         Item {
-            // Files' and All's feedback row is 28 (20 + 8), the cards or the
-            // first heading right under it.
-            height: !row.title && (root.tab === "files" || root.tab === "all") ? 28 : 48
+            // Teams 26304 (testpc1 captures, every tab): a heading or the
+            // feedback row is 28 (20 + 8), the cards right under it (a
+            // carousel's strip 34 under: SearchCarousel).
+            height: 28
             Text {
                 visible: !!row.title
                 x: 16; y: 0; height: 20

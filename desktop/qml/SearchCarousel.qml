@@ -57,13 +57,13 @@ Item {
     function move(dir) { at = Math.max(0, Math.min(last, at + dir)) }
 
     width: parent ? parent.width : 0
-    // The heading's row over it is 48 tall: the strip starts 14 up in it,
-    // 34 under the heading.
-    height: 92 - 14
+    // The heading's row over it is 28 tall: the strip starts 6 down, 34
+    // under the heading.
+    height: 92 + 6
 
     // Previous and Next, on the heading's line.
     Row {
-        anchors.right: parent.right; anchors.rightMargin: 16; y: -14 - 36
+        anchors.right: parent.right; anchors.rightMargin: 16; y: 6 - 36
         Repeater {
             model: [-1, 1]
             Rectangle {
@@ -89,7 +89,7 @@ Item {
     }
 
     Item {
-        x: 16; y: -14; width: parent.width - 32; height: 82
+        x: 16; y: 6; width: parent.width - 32; height: 82
         clip: true
         Row {
             x: (root.people ? 0 : 2) - root.offset
