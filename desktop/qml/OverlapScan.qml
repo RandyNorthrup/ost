@@ -56,6 +56,24 @@ QtObject {
         return rectOf(t, t.leftPadding + (aw - pw) * fx, t.topPadding + (ah - ph) * fy, pw, ph)
     }
 
+    // What a text field paints: its laid-out text, kept inside the field (a long line scrolls
+    // inside it); nothing while it's empty, so a placeholder drawn in its place isn't an overlap.
+    // TextInput and TextEdit share these properties.
+    function inputRect(f: var): rect {
+        if ((f instanceof TextInput ? f.displayText : f.text) == "" && f.preeditText == "") return rectOf(f, f.leftPadding, f.topPadding, 0, 0)
+        var aw = f.width - f.leftPadding - f.rightPadding, ah = f.height - f.topPadding - f.bottomPadding
+        var pw = Math.min(f.contentWidth, aw), ph = Math.min(f.contentHeight, ah)
+        var h = f.effectiveHorizontalAlignment, v = f.verticalAlignment
+        var fx = h === Text.AlignRight ? 1 : (h === Text.AlignHCenter ? 0.5 : 0)
+        var fy = v === Text.AlignBottom ? 1 : (v === Text.AlignVCenter ? 0.5 : 0)
+        return rectOf(f, f.leftPadding + (aw - pw) * fx, f.topPadding + (ah - ph) * fy, pw, ph)
+    }
+
+    // How much an item is scaled in window coordinates (a zoomed window scales its content).
+    function scaleOf(it: Item): real {
+        return rectOf(it, 0, 0, 0, 100).height / 100
+    }
+
     // What an Image paints (PreserveAspectFit and Pad leave space around it).
     function imageRect(im: Image): rect {
         // no picture loaded (an empty source, still loading, an error): it paints nothing, so a
@@ -107,7 +125,11 @@ QtObject {
                 n.px = tr.x; n.py = tr.y; n.pw = tr.width; n.ph = tr.height
                 n.text = String(t.text).replace(/<[^>]*>/g, "").slice(0, 60)
                 n.elide = t.elide !== Text.ElideNone; n.wrap = t.wrapMode !== Text.NoWrap
-                n.truncated = t.truncated; n.lines = t.lineCount; n.fpx = fontPx(t.font)
+                // the font size in window pixels, as the painted rectangle is (app zoom scales both)
+                n.truncated = t.truncated; n.lines = t.lineCount; n.fpx = fontPx(t.font) * scaleOf(t)
+            } else if (kind === "input") {
+                var fr = inputRect(it)
+                n.px = fr.x; n.py = fr.y; n.pw = fr.width; n.ph = fr.height
             } else if (kind === "image") {
                 var ir = imageRect(it as Image)
                 n.px = ir.x; n.py = ir.y; n.pw = ir.width; n.ph = ir.height

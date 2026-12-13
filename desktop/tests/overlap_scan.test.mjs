@@ -223,6 +223,25 @@ test("an image with no picture loaded paints nothing, so a placeholder in its pl
     assert.deepEqual(kinds(analyze(s)), ["overlap"]);
 });
 
+test("an empty input paints nothing, so a placeholder over it is fine; typed text is content", () => {
+    const s = snap(root => {
+        const box = node(root.i, "item", 0, 0, 300, 32, { type: "Rectangle" });
+        return [box,
+            node(box.i, "input", 8, 6, 284, 20, { type: "TextInput", px: 8, py: 6, pw: 0, ph: 0 }),
+            node(box.i, "text", 8, 6, 120, 20, { px: 8, py: 6, pw: 90, ph: 20, fpx: 14, lines: 1, text: "Type a name" })];
+    });
+    assert.deepEqual(analyze(s).findings, []);
+    Object.assign(s.nodes[2], { pw: 60, ph: 20 }); // typed text under a still-visible placeholder
+    assert.deepEqual(kinds(analyze(s)), ["overlap"]);
+});
+
+test("at an app zoom, font size and line boxes are both in window pixels: stacked labels stay clean", () => {
+    const z = 0.6, at = (y, t) => node(0, "text", 0, y * z, 200 * z, 24 * z,
+        { px: 0, py: y * z, pw: 150 * z, ph: 24 * z, fpx: 14 * z, lines: 1, text: t });
+    const s = snap(() => [at(0, "Name"), at(21, "Title")]);
+    assert.deepEqual(analyze(s).findings.filter(f => f.kind === "overlap"), []);
+});
+
 test("clip edges keep where they came from", () => {
     assert.equal(axisEdges("v"), "tb"); assert.equal(axisEdges("h"), "lr"); assert.equal(axisEdges("vh"), "tblr"); assert.equal(axisEdges(""), "");
     const view = clipWith(null, { x: 0, y: 0, w: 300, h: 200 }, "tb", 1);
