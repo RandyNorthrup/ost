@@ -477,8 +477,7 @@
    "unqualified": 25
   },
   "desktop/qml/FeedbackWindow.qml": {
-   "missing-property": 1,
-   "unqualified": 123
+   "unqualified": 15
   },
   "desktop/qml/FileActions.qml": {
    "import": 2,
@@ -544,8 +543,7 @@
    "unused-imports": 4
   },
   "desktop/qml/HelpView.qml": {
-   "missing-property": 6,
-   "unqualified": 100
+   "unqualified": 13
   },
   "desktop/qml/HelpWindow.qml": {
    "unqualified": 2
@@ -577,7 +575,7 @@
    "unqualified": 95
   },
   "desktop/qml/KeyboardShortcuts.qml": {
-   "unqualified": 75
+   "unqualified": 3
   },
   "desktop/qml/LeaveChatDialog.qml": {
    "unqualified": 23
@@ -875,7 +873,7 @@
    "unqualified": 236
   },
   "desktop/qml/PremiumDialog.qml": {
-   "unqualified": 106
+   "unqualified": 13
   },
   "desktop/qml/PresenceBadge.qml": {
    "import": 2,
@@ -1091,7 +1089,7 @@
    "unqualified": 7
   },
   "desktop/qml/TagsView.qml": {
-   "unqualified": 109
+   "unqualified": 8
   },
   "desktop/qml/TaskModuleDialog.qml": {
    "missing-property": 3,
@@ -1204,9 +1202,8 @@
   },
   "desktop/qml/WebApp.qml": {
    "import": 3,
-   "missing-property": 5,
-   "unqualified": 106,
-   "unresolved-type": 5
+   "missing-property": 4,
+   "unqualified": 27
   },
   "desktop/qml/WhoReacted.qml": {
    "unqualified": 32
