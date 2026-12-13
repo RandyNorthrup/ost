@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T07:23:00Z'
-updated_date: '2026-12-13T16:48:00Z'
+updated_date: '2026-12-13T19:12:00Z'
 labels:
   - calling
 dependencies: []
@@ -25,7 +25,7 @@ Give answered calls a callback tag as placed calls have: forked answers build th
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every answered call (forked or not) answers with its own callback tag, and its events carry it as callTag
+- [x] #1 Every answered call (forked or not) answers with its own callback tag, and its events carry it as callTag
 - [x] #2 Two calls with the same person at once (two endpoints of one account): each call's roster, merge leg, hold, re-offer and end events go to that call only; Merge Calls of one into the other's held call succeeds (live, test accounts only)
 - [x] #3 Transfer, consult transfer and consult merge of an answered call: the superseded call's late events don't end or change the call that replaced it (tests)
 - [x] #4 Call waiting with answered calls: accept, restore after the second call ends, Resume of a held call and a held call's own end behave as before (tests and a live check)
@@ -51,4 +51,6 @@ Built so far: #382 (which carries the #347, #353, #373 and #380 stack) ships ACs
 - Change: a non-forked invitation is answered in the same form as a forked one. `answer()` builds our identity for it (incoming.rs `local_participant_for`, tagged by its call id via `call_tag_of`), so its media answer (mediaAnswer with mediaAcknowledgement) and acceptance (callAcceptance with links) carry our callbacks under `…/x<tag>/callAgent/<endpoint>/`, and its events come back with callTag. `IncomingCall::callback_tag` works for both kinds. Hang-up uses the acceptance's leg, else the invitation's end link (`ActiveCall.forked` removed). The v1 form's endpointMetadata.isMicrophoneOn is no longer sent, as Teams sends none.
 - Tests: incoming_net_tests `a_legacy_call_is_answered_accepted_and_hung_up_in_order` (tag == call_tag_of("call-9"); answer and accept carry tagged callbacks; v2 bodies), `answering_without_media_accepts_as_teams_does`, `an_unparsable_offer_is_logged_and_the_call_still_accepted`, `ringing_calls_are_declined_and_answered_calls_hung_up_on_their_legs` (no leg: the end link), `an_answered_calls_tag_is_its_call_ids`.
 - Live: our tenant's calls are all forked (attach), so a non-forked invitation can't be produced live; the net tests cover it.
+
+- AC1 checked (2026-12-13): CI "Build and test" passes on 7b1418aa5 (the full teams-cli lib suite, including the updated incoming net tests); the desktop call tests (call_waiting, superseded_call_tests, answering: 16 passed) pass on testpc2.
 <!-- SECTION:NOTES:END -->
