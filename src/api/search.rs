@@ -1397,7 +1397,10 @@ pub async fn zero_state_people(
 /// 4 Teams users (8: MRIs) from your pinned items, in their order. A pinned
 /// person is taken as is; a pinned chat gives its members in order. You and
 /// the call's people (`excluded`) are never listed, nor anyone twice.
-/// `members_of` reads a pinned chat's members.
+/// `members_of` reads a pinned chat's members. (Teams 26304 reads `pinned`
+/// from its calling store's user preferences, whose query never selects it:
+/// its list is always empty, as OST's is; the rule is kept for when it
+/// does.)
 pub fn suggested_transfer_targets(
     pinned: &[String],
     members_of: impl Fn(&str) -> Vec<String>,
