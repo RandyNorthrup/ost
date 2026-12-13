@@ -4153,10 +4153,15 @@ Rectangle {
                 // Teams 26334 (TASK-0701): the text 16 in from each side, 7
                 // under the top and 9 over the bottom (a one-line bubble is
                 // 36 tall, 38 apart in a run).
-                // (A meeting chat pane's bubbles inset their text 12: Teams
-                // 26334's chat-pane-message, padding 6 11 8 inside a 1 px
-                // edge, 1008 x 712 on testpc2, 2026-12-12.)
-                readonly property real pad: bare || root.compact ? 0 : root.pane && root.isMeetingChat ? 12 : 16
+                // pad is the text's inset on the left, padR on the right.
+                // (A meeting chat pane's bubbles, Teams 26334's
+                // chat-pane-message inside a 1 px edge, 1008 x 712 on testpc2,
+                // 2026-12-12: yours padding 6 11 8, so 12 each side; others'
+                // 6 11 8 15, so 16 on the left and 12 on the right.)
+                readonly property bool paneBubble: root.pane && root.isMeetingChat
+                readonly property real pad: bare || root.compact ? 0 : paneBubble ? (msg.mine ? 12 : 16) : 16
+                readonly property real padR: bare || root.compact ? 0 : paneBubble ? 12 : pad
+                readonly property real padH: pad + padR
                 readonly property var files: msg.modelData.files || []
                 // The sender's link preview (Teams' url-preview, measured on
                 // winpc 2026-11-15): 6 under the text, the bubble ending
@@ -4267,9 +4272,9 @@ Rectangle {
                 readonly property real seeExtra: !seeCut ? 0 : seeOpen ? 8 + seeButtonH : seeLimit - fullText
                 width: root.postsLayout ? msg.maxBubble
                     : botCard ? cardCol.width
-                    : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + 2 * pad) : 0)
+                    : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + padH) : 0)
                     : hasCode || (!!odslCards.item && odslCards.item.shown) ? msg.maxBubble
-                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + 2 * pad : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + 2 * pad)
+                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + padH : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + padH)
                 height: botCard ? cardCol.height
                     : cards.length > 0 ? cardsTop + cardCol.height + (linkCardFirst ? 8.67 : 10.7) + actionsH + odslH
                     : bare && files.length === 0 ? (bigEmoticons ? bodyH : picsH)
@@ -4330,7 +4335,7 @@ Rectangle {
                     active: bubble.subjectH > 0
                     x: bubble.pad; y: root.compact ? 0 : 6.7
                     sourceComponent: Text {
-                    width: Math.min(implicitWidth, msg.maxBubble - 2 * bubble.pad)
+                    width: Math.min(implicitWidth, msg.maxBubble - bubble.padH)
                     height: 25.7; verticalAlignment: Text.AlignVCenter
                     text: msg.modelData.subject || ""
                     textFormat: Text.PlainText
@@ -4531,17 +4536,17 @@ Rectangle {
                             // sits 4 below it (the GIF's margin); text follows
                             // a picture directly; a code card 6 under text.
                             readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? (modelData.flowCode.header === false ? 10 : 6) : 0
-                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - 2 * bubble.pad : pic.width
+                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - bubble.padH : pic.width
                             height: gap + (isText ? (richText ? flowText.contentHeight : Math.max(1, flowText.lineCount) * 20)
                                 : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height + (modelData.flowCode.header === false ? 11 : 0) : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
                             Loader {
                                 active: part.isLoop
                                 y: 9
-                                width: msg.maxBubble - 2 * bubble.pad
+                                width: msg.maxBubble - bubble.padH
                                 sourceComponent: LoopCard {
                                     id: embedLoop
                                     mode: "embed"
-                                    width: msg.maxBubble - 2 * bubble.pad
+                                    width: msg.maxBubble - bubble.padH
                                     componentUrl: String(part.modelData.flowLoop || "")
                                     onPinRequested: chatBackend.setMessagePinned(msg.modelData.id, true)
                                     Component.onCompleted: appHostBackend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
@@ -4565,7 +4570,7 @@ Rectangle {
                                 active: part.isVideo
                                 sourceComponent: VideoClipCard {
                                     videoClip: part.modelData.flowVideo
-                                    maxWidth: msg.maxBubble - 2 * bubble.pad - 2
+                                    maxWidth: msg.maxBubble - bubble.padH - 2
                                     background: bubble.bare ? root.color : bubble.color
                                     canReply: root.canRecordClips
                                     onReplyWithClip: root.replyWithVideoClip()
@@ -4577,7 +4582,7 @@ Rectangle {
                                 id: quoteBox
                                 visible: part.isQuote
                                 y: 7
-                                width: part.isQuote ? Math.min(msg.maxBubble - 2 * bubble.pad, quoteText.implicitWidth + 30 + 1.3) : 0
+                                width: part.isQuote ? Math.min(msg.maxBubble - bubble.padH, quoteText.implicitWidth + 30 + 1.3) : 0
                                 height: part.isQuote ? quoteText.contentHeight + 14 + 1.3 : 0
                                 radius: 4
                                 color: theme.surface
@@ -4586,7 +4591,7 @@ Rectangle {
                                 TextEdit {
                                     id: quoteText
                                     x: 15.7; y: 7.7
-                                    width: Math.min(msg.maxBubble - 2 * bubble.pad - 31.3, implicitWidth)
+                                    width: Math.min(msg.maxBubble - bubble.padH - 31.3, implicitWidth)
                                     readOnly: true; selectByMouse: true
                                     selectionColor: theme.selectionFill; selectedTextColor: theme.text
                                     text: part.isQuote ? bubble.textStyle + theme.messageHtml(part.modelData.flowQuote) : ""
@@ -4606,14 +4611,14 @@ Rectangle {
                                 visible: part.isCode
                                 y: part.gap
                                 code: part.isCode ? part.modelData.flowCode : ({})
-                                maxWidth: msg.maxBubble - 2 * bubble.pad
+                                maxWidth: msg.maxBubble - bubble.padH
                                 width: part.isCode ? implicitWidth : 0
                                 height: part.isCode ? implicitHeight : 0
                             }
                             TextEdit {
                                 id: flowText
                                 visible: part.isText
-                                width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
+                                width: Math.min(msg.maxBubble - bubble.padH, implicitWidth)
                                 readOnly: true
                                 selectByMouse: true
                                 persistentSelection: false
@@ -4642,7 +4647,7 @@ Rectangle {
                             readonly property bool fun: !!modelData.kind
                             // Teams' image component scales anything wider
                             // than 404 down to 404.
-                            readonly property real maxW: fun ? Math.min(404, msg.maxBubble - 2 * bubble.pad) : msg.maxBubble - 2 * bubble.pad
+                            readonly property real maxW: fun ? Math.min(404, msg.maxBubble - bubble.padH) : msg.maxBubble - bubble.padH
                             readonly property real w0: modelData.width > 0 ? modelData.width : 240
                             readonly property real h0: modelData.height > 0 ? modelData.height : 160
                             width: Math.min(maxW, w0); height: fun ? Math.floor(width * h0 / w0) : width * h0 / w0
@@ -4743,7 +4748,7 @@ Rectangle {
                     x: bubble.pad; y: 14.7 + bubble.subjectH
                     sourceComponent: ForwardCard {
                     forward: msg.modelData.forward || null
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     onOpenOriginal: {
                         const f = msg.modelData.forward
                         if (f.thread_id === root.chatId) root.showMessage(f.message_id)
@@ -4760,7 +4765,7 @@ Rectangle {
                     inMessage: true
                     resolvedName: msg.modelData.quote ? root.memberName(msg.modelData.quote.sender_mri) : ""
                     quote: msg.modelData.quote || null
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     onActivated: root.showMessage(msg.modelData.quote.message_id)
                     }
                 }
@@ -4777,7 +4782,7 @@ Rectangle {
                     sourceComponent: SuggestedActionsRow {
                     message: msg.modelData
                     host: root
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     }
                 }
                 Loader {
@@ -4785,7 +4790,7 @@ Rectangle {
                     active: !msg.mine && !msg.modelData.deleted && (msg.modelData.suggested || []).length > 0
                     visible: bubble.hasOdsl
                     x: bubble.pad; y: bubble.contentEnd + bubble.actionsH + 8
-                    width: bubble.width - 2 * bubble.pad
+                    width: bubble.width - bubble.padH
                     sourceComponent: OdslBlock {
                     message: msg.modelData
                     rules: root.seeMore
@@ -4806,7 +4811,7 @@ Rectangle {
                     id: odslCards
                     active: (msg.modelData.suggested || []).length > 0
                     x: bubble.pad; y: bubble.rawEnd
-                    width: msg.maxBubble - 2 * bubble.pad
+                    width: msg.maxBubble - bubble.padH
                     sourceComponent: OdslCards {
                     visible: shown && !msg.mine && !msg.modelData.deleted && !bubble.bare
                     message: msg.modelData
@@ -4819,7 +4824,7 @@ Rectangle {
                     id: body
                     visible: bubble.showBody
                     x: bubble.pad; y: bubble.bare ? 0 : root.compact ? bubble.quoteShift : 7 + bubble.quoteShift
-                    width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
+                    width: Math.min(msg.maxBubble - bubble.padH, implicitWidth)
                     readOnly: true
                     selectByMouse: true
                     persistentSelection: false
@@ -4862,7 +4867,7 @@ Rectangle {
                 Loader {
                     active: bubble.seeCut && !bubble.seeOpen
                     x: bubble.pad; y: body.y + bubble.seeLimit - 80
-                    width: bubble.width - 2 * bubble.pad; height: 80
+                    width: bubble.width - bubble.padH; height: 80
                     sourceComponent: Rectangle {
                     gradient: Gradient {
                         GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
@@ -4874,7 +4879,7 @@ Rectangle {
                     active: bubble.seeCut
                     x: bubble.pad
                     y: bubble.seeOpen ? body.y + bubble.fullText : body.y + bubble.seeLimit - height
-                    width: bubble.width - 2 * bubble.pad; height: 8 + bubble.seeButtonH
+                    width: bubble.width - bubble.padH; height: 8 + bubble.seeButtonH
                     sourceComponent: Rectangle {
                     color: bubble.color
                     Item {
@@ -4936,7 +4941,7 @@ Rectangle {
                     x: bubble.pad; y: bubble.showBody ? body.y + bubble.bodyH + 6 : 8
                     sourceComponent: UrlPreviewCard {
                     // Inside the bubble, as Teams keeps it in a narrow one.
-                    width: Math.min(460, bubble.width - 2 * bubble.pad)
+                    width: Math.min(460, bubble.width - bubble.padH)
                     preview: bubble.urlPreview
                     clickable: true
                     // (Not before it's sent: the service's copy is what
@@ -4955,7 +4960,7 @@ Rectangle {
                     sourceComponent: Grid {
                     id: fileGrid
                     spacing: 8
-                    columns: root.personal ? Math.max(1, Math.min(bubble.files.length, Math.floor((msg.maxBubble - 2 * bubble.pad + 8) / 262))) : 1
+                    columns: root.personal ? Math.max(1, Math.min(bubble.files.length, Math.floor((msg.maxBubble - bubble.padH + 8) / 262))) : 1
                     Repeater {
                         model: bubble.files
                         Item {
@@ -4982,7 +4987,7 @@ Rectangle {
                                 active: fc.video
                                 sourceComponent: Item {
                                 id: videoBox
-                                width: Math.min(364, msg.maxBubble - 2 * bubble.pad); height: videoPlayer.height + 4 + videoChip.height
+                                width: Math.min(364, msg.maxBubble - bubble.padH); height: videoPlayer.height + 4 + videoChip.height
                                 FluentSurface { anchors.fill: parent; depth: 2; radius: 6; color: "transparent" }
                                 Loader {
                                     id: videoLoader
@@ -5024,7 +5029,7 @@ Rectangle {
                                 readonly property real pw: fc.modelData.preview_width || photoPic.implicitWidth || 180
                                 readonly property real ph: fc.modelData.preview_height || photoPic.implicitHeight || 180
                                 // Its share of the bubble when the files sit side by side.
-                                readonly property real cell: (msg.maxBubble - 2 * bubble.pad - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
+                                readonly property real cell: (msg.maxBubble - bubble.padH - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
                                 readonly property real fit: Math.min(1, 180 / ph, cell / pw)
                                 width: Math.min(cell, Math.max(180, pw * fit)); height: 180
                                 radius: 4
@@ -5056,7 +5061,7 @@ Rectangle {
                                 id: fileCard
                                 visible: !fc.tabLink && !fc.photo && !fc.video
                                 compact: root.personal
-                                width: Math.min(root.personal ? 254 : 320, msg.maxBubble - 2 * bubble.pad)
+                                width: Math.min(root.personal ? 254 : 320, msg.maxBubble - bubble.padH)
                                 file: fc.modelData
                                 thumbnail: {
                                     root.thumbsRev
@@ -5079,7 +5084,7 @@ Rectangle {
                                 active: fc.tabLink
                                 sourceComponent: Rectangle {
                                 id: tabCard
-                                width: Math.min(318, msg.maxBubble - 2 * bubble.pad)
+                                width: Math.min(318, msg.maxBubble - bubble.padH)
                                 height: 52.3
                                 radius: 4
                                 color: theme.surface
