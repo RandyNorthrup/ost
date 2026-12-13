@@ -7941,8 +7941,11 @@ Window {
             anchors.centerIn: parent
             width: btbRow.implicitWidth + 24.67; height: 31.33; radius: 4
             color: btb.primary ? (!btb.live ? btb.skin.pick("#F0F0F0", "#333333", "#000000") : btbHover.hovered ? btb.skin.brandHover : btb.skin.brandFill)
-                : btbHover.hovered ? btb.skin.menuHover : btb.skin.surface
-            border.color: btb.primary ? "transparent" : btb.skin.stroke; border.width: 0.67
+                : btbHover.hovered && btb.live ? btb.skin.menuHover : btb.skin.menu
+            // Fluent's secondary button: NeutralBackground1 (#FFFFFF,
+            // #292929 dark, black in High contrast) on NeutralStroke1, its
+            // hover NeutralBackground1Hover on NeutralStroke1Hover.
+            border.color: btb.primary ? "transparent" : btbHover.hovered && btb.live ? btb.skin.strokeHover : btb.skin.stroke; border.width: 0.67
             Row {
                 id: btbRow
                 anchors.centerIn: parent
