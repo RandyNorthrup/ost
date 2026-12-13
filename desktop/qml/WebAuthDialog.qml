@@ -59,6 +59,45 @@ Popup {
     property alias pinField: pinBox.input
     property alias confirmField: confirmBox.input
 
+    // Test harness only (a release build refuses the flag at launch):
+    // --webauthn-auto-pin-test=<pin> (or =@<file>: the PIN read from that
+    // file, so a real one is never on the command line; ost-signin's file
+    // mode writes it) answers as a person would, a moment after each state
+    // shows: the key's PIN (set, when it asks for a new one), and the first
+    // account. Logs WEBAUTHN-AUTO lines (never the PIN) and pictures each
+    // state (*-autopin-<n>-<state>.png) where the window has a picture
+    // path. For signing in with a security key end to end.
+    readonly property string autoPinArg: (Qt.application.arguments.find(a => a.startsWith("--webauthn-auto-pin-test=")) || "").slice(25)
+    property string autoPin: ""
+    property int autoStep: 0
+    Component.onCompleted: {
+        if (root.autoPinArg.indexOf("@") !== 0) { root.autoPin = root.autoPinArg; return }
+        const x = new XMLHttpRequest()
+        x.onreadystatechange = () => { if (x.readyState === XMLHttpRequest.DONE) root.autoPin = String(x.responseText || "").trim() }
+        x.open("GET", "file://" + root.autoPinArg.slice(1))
+        x.send()
+    }
+    Timer {
+        id: autoAnswer
+        interval: 1500
+        onTriggered: {
+            if (!root.opened || !root.view || !root.request) return
+            const n = ++root.autoStep
+            console.warn("WEBAUTHN-AUTO", n, root.stateName, root.view.kind, root.view.title || "")
+            const win = root.Window.window
+            if (win && win.shotPath) win.contentItem.grabToImage(r => r.saveToFile(win.shotPath.replace(".png", "-autopin-" + n + "-" + root.stateName + ".png")))
+            if (root.view.kind === "pin") {
+                root.pinField.text = root.autoPin
+                root.confirmField.text = root.autoPin
+                Qt.callLater(root.primary)
+            } else if (root.view.kind === "account") {
+                root.chosen = 0
+                Qt.callLater(root.primary)
+            }
+        }
+    }
+    onStateNameChanged: if (root.autoPin.length > 0) autoAnswer.restart()
+
     // Qt's enums by name (WebEngineWebAuthUxRequest's scoped enums).
     function stateOf(s) {
         const S = WebEngineWebAuthUxRequest.WebAuthUxState
