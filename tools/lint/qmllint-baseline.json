@@ -33,8 +33,7 @@
    "unqualified": 102
   },
   "desktop/qml/AiInterpreterDialog.qml": {
-   "missing-property": 4,
-   "unqualified": 64
+   "unqualified": 1
   },
   "desktop/qml/AiInterpreterModeDialog.qml": {
    "unqualified": 58
@@ -83,8 +82,7 @@
    "unqualified": 4
   },
   "desktop/qml/AssignRoomsDialog.qml": {
-   "missing-property": 1,
-   "unqualified": 69
+   "unqualified": 1
   },
   "desktop/qml/AttachMenu.qml": {
    "unqualified": 52
@@ -93,8 +91,7 @@
    "unqualified": 5
   },
   "desktop/qml/AttendanceView.qml": {
-   "missing-property": 1,
-   "unqualified": 99
+   "unqualified": 6
   },
   "desktop/qml/AudioFlyout.qml": {
    "unqualified": 83
@@ -159,8 +156,8 @@
    "unqualified": 40
   },
   "desktop/qml/BreakoutTab.qml": {
-   "missing-property": 2,
-   "unqualified": 84
+   "missing-property": 1,
+   "unqualified": 5
   },
   "desktop/qml/BreakoutTextDialog.qml": {
    "unqualified": 29
@@ -650,7 +647,7 @@
    "unqualified": 4
   },
   "desktop/qml/MeetView.qml": {
-   "unqualified": 130
+   "unqualified": 2
   },
   "desktop/qml/MeetingChatOptions.qml": {
    "unqualified": 26
@@ -677,7 +674,7 @@
   },
   "desktop/qml/MeetingOptionsDialog.qml": {
    "missing-property": 2,
-   "unqualified": 116
+   "unqualified": 3
   },
   "desktop/qml/MeetingPeoplePicker.qml": {
    "unqualified": 43
@@ -686,7 +683,7 @@
    "unqualified": 13
   },
   "desktop/qml/MeetingReportDialog.qml": {
-   "unqualified": 79
+   "unqualified": 7
   },
   "desktop/qml/MeetingTabDialog.qml": {
    "unqualified": 39
