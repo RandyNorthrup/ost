@@ -8655,6 +8655,16 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // The chat sync first (at start, its delta from the kept
+                // token, as Teams asks before it counts unread chats): an
+                // empty chat made while OST was closed brings its AddMember
+                // in it (TASK-0707). The Communities section asks for the
+                // same sync, so this adds no request.
+                if !client.is_personal()
+                    && let Err(e) = api::engage_communities(&client).await
+                {
+                    tracing::debug!("chat sync before the unread read: {}", short_error(&e));
+                }
                 client.wait_for_chat_gate().await;
                 api::messages::unread_chat_ids(&client).await
             }
