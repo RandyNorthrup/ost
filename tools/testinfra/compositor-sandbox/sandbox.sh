@@ -269,17 +269,26 @@ cmd_shot() {
 
 cmd_input() { local id=$1; shift; load "$id"; "$WLINJECT" "$@"; }
 
+# signal the process group a recorded pid leads (everything the sandbox starts runs under setsid,
+# so a client's children share its group), and the pid itself; only plain pids above 1
+signal_group() {
+  local sig=$1 p=$2
+  [[ $p =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] || return 0
+  kill "-$sig" -- "-$p" 2>/dev/null || true
+  kill "-$sig" "$p" 2>/dev/null || true
+}
+
 cmd_stop() {
   local d; d=$(sdir "$1"); [ -d "$d" ] || die "no sandbox '$1'"
   local f p
   for f in clients hold hypr sway kwin weston; do
     [ -f "$d/$f.pid" ] || continue
-    while read -r p; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done < "$d/$f.pid"
+    while read -r p; do signal_group TERM "$p"; done < "$d/$f.pid"
   done
   sleep 0.5
   for f in clients hold hypr sway kwin weston; do
     [ -f "$d/$f.pid" ] || continue
-    while read -r p; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null || true; done < "$d/$f.pid"
+    while read -r p; do signal_group KILL "$p"; done < "$d/$f.pid"
   done
   [ -f "$d/dbus.pid" ] && kill "$(head -1 "$d/dbus.pid")" 2>/dev/null || true
   rm -f "$d/env"; echo "stopped $1 (logs kept in $d)"
