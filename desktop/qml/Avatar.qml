@@ -139,6 +139,7 @@ Rectangle {
         return (words[0][0] + words[words.length - 1][0]).toUpperCase()
     }
 
+    // Teams keeps the initials visible until the picture is painted.
     // (Made only for an avatar with a picture: TASK-0484.)
     readonly property bool picShown: !!photoLoader.item && photoLoader.item.shown
     Loader {
@@ -165,21 +166,28 @@ Rectangle {
                 smooth: true
                 antialiasing: true
                 visible: !root.meeting && root.photo.length > 0
+                readonly property size wantedSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio),
+                                                            Math.ceil(height * Screen.devicePixelRatio))
+                property size requestedSize: Qt.size(0, 0)
                 property string requestedPhoto: ""
                 property string drawnPhoto: ""
                 property string presentedPhoto: ""
                 readonly property bool shown: visible && presentedPhoto !== "" && presentedPhoto === root.photo
                 function loadPhoto() {
-                    if (!available || requestedPhoto === root.photo) return
+                    if (!available || (requestedPhoto === root.photo && requestedSize === wantedSize)) return
                     if (requestedPhoto) unloadImage(requestedPhoto)
                     requestedPhoto = root.photo
+                    requestedSize = wantedSize
+                    drawnPhoto = ""
                     presentedPhoto = ""
                     // Photo fetches go through the backend; Canvas only reads its local file.
                     if (requestedPhoto.startsWith("file:///"))
-                        loadImage(requestedPhoto, Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio)))
+                        loadImage(requestedPhoto, requestedSize)
                     requestPaint()
                 }
                 Connections { target: root; function onPhotoChanged() { pic.loadPhoto() } }
+                // Coalesce width, height and screen changes into one decode.
+                onWantedSizeChanged: Qt.callLater(pic.loadPhoto)
                 onAvailableChanged: loadPhoto()
                 Component.onCompleted: loadPhoto()
                 onImageLoaded: requestPaint()
