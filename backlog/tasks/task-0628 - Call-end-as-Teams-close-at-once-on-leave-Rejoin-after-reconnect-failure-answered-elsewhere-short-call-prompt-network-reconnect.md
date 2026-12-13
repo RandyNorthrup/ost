@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-12T09:39:00Z'
+updated_date: '2026-12-13T16:29:00Z'
 labels:
   - parity
   - desktop
@@ -30,7 +30,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 <!-- AC:BEGIN -->
 - [x] #1 Leaving a call or meeting normally closes the call window at once, as Teams desktop does, checked side by side
 - [x] #2 After a network loss OST tries to reconnect the call as Teams does, and on failure shows the Rejoin / Call back screen
-- [ ] #3 A call answered on another device shows "Call was answered elsewhere"
+- [x] #3 A call answered on another device shows "Call was answered elsewhere"
 - [x] #4 The short-call prompt shows under Teams' rule and routes like the quality survey
 - [x] #5 Unit tests for end-reason mapping; live check with a dropped network on linuxlt
 <!-- AC:END -->
@@ -60,4 +60,10 @@ Built so far: ACs #1, #2, #4 and #5 are done: the window closes at once on a nor
 
 - Race live (2026-12-12 09:10–09:15 UTC, reserved slot): Teams desktop 26334 (testpc2, ost-test2) vs OST ost-test2 (testpc2 WSL), rung by Teams testpc1 (ost-test1). At 1.9 s OST won: Teams showed its own "Call was answered by OST Test 2" (filled call-missed glyph, bold title, Dismiss), as #450 draws it. At 0.8 / 1.5 s Teams won: OST's answer got a 412 and the end (3 ms before) carried acceptedElsewhereBy, but OST showed nothing and put "Call acceptance failed: HTTP 412" in the status bar. The screen was gated on slot.active, which is set only once the answer returns.
 - Fix: the slot marks the call whose answer is out (answering). Its end, if it says answered elsewhere, shows the screen and ends the window; the answer's failure is then that loss, not an error (a 412 waits up to 3 s for that end, which can come after it). A waiting call accepted over a call keeps its restore path. Unit tests: an_end_while_our_answer_is_out_is_that_calls, an_answer_refused_as_taken_is_told_by_its_412. Live re-run pending.
+
+- AC3 live re-run (2026-12-13 16:08–16:13 UTC; build main + #450 at fdaa972db + #464 + #487, QML_DISABLE_DISK_CACHE=1): Teams desktop 26334 on testpc2 (ost-test2, CDP) vs OST ost-test2 on testpc2 WSL, both rung by Teams desktop 26304 on testpc1 (ost-test1).
+  - Teams won while OST's answer was out (1.15 s: Teams clicked 40 ms before OST's accept went out): OST logged "our answer lost to another device's", showed "Call was answered by OST Test 2" (filled call-missed glyph, bold title, Dismiss: window visible, retryReason acceptedElsewhere, answeredBy "OST Test 2"), and took the 412 that followed as the loss ("answer refused, the call taken elsewhere"), no status error. Same look as Teams' own screen (12-12 1.9 s run).
+  - OST won (1.5 s): Teams 26334 showed its end screen, this time "Call was answered elsewhere" (no name).
+  - OST's accept after the end (0.8 s): the call only rang here, so no screen, as Teams.
+- AC1 re-check with the cache off (same runs): the caller left a connected call and OST's window closed at once with no retry screen (window hidden, no reason).
 <!-- SECTION:NOTES:END -->
