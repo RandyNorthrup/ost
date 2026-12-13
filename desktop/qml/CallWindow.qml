@@ -5072,7 +5072,11 @@ Window {
             onWantedChanged: if (wanted) made = true
             visible: wanted
             active: made || wanted
-            anchors.fill: parent; anchors.margins: 1
+            // Teams 26334's meeting chat pane (message-pane-footer: x 649 to
+            // the window's right edge, its margin reaching the bottom, at
+            // 1008 x 712, testpc2 2026-12-13) is 1 in on the left only (and
+            // the top, unread). Its private and lobby tabs alike.
+            anchors.fill: parent; anchors.leftMargin: 1; anchors.topMargin: 1
             sourceComponent: Component {
                 Conversation {
                     id: chatPane
@@ -5116,7 +5120,7 @@ Window {
             onWantedChanged: if (wanted) made = true
             visible: wanted
             active: made || wanted
-            anchors.fill: parent; anchors.margins: 1
+            anchors.fill: parent; anchors.leftMargin: 1; anchors.topMargin: 1
             sourceComponent: Component {
                 Conversation {
                     id: privatePane
@@ -5150,7 +5154,7 @@ Window {
             onWantedChanged: if (wanted) made = true
             visible: wanted
             active: made || wanted
-            anchors.fill: parent; anchors.margins: 1
+            anchors.fill: parent; anchors.leftMargin: 1; anchors.topMargin: 1
             sourceComponent: Component {
                 Conversation {
                     id: lobbyPane
