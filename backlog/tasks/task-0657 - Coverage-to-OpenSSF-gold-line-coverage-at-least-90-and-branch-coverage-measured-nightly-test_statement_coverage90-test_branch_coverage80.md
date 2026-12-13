@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-12T07:31:00Z'
+updated_date: '2026-12-13T17:25:00Z'
 labels:
   - testing
   - openssf
@@ -68,4 +68,6 @@ Built so far (#397): engine tests batch 5: a meeting's invitees from your calend
 Built so far (#409): batch 6: the room remote's controller side against the test server (session start, the room's acceptance, pairing with the beacon's salt, commands, the room's updates, ending), room devices' PipeWire endpoints (mapping extracted, tested), Better Together's commands from unknown phones, and edge cases in messages (names, compose media, the edit box), calendar (another calendar, team events, all-day dates), chat call logs, search queries and bodies, suggestions (files, people, channels), status notes, JS strings, OAuth renewal and small backend helpers.
 
 Built so far (#459): call-handler extraction 1, take_transfer. Its decisions are tested functions in backend_calling_logic.rs (the transfer call's chat and extras, who the window names, the completion codes) and CallSlot (the carried mute, the hand-over); the handler moves verbatim to backend_calling.rs as Qt glue. Live transfer checks with test accounts: connected with Teams desktop answering (OST on linuxlt), and the failure path.
+
+Built so far (#469): call-handler extraction 2, reoffer_reply. What a re-offer's answer does (start the share or camera, show a change, refused, spatial audio's renegotiation) is calling_logic::reoffer_step, tested arm by arm; the handler moves verbatim to backend_calling.rs as Qt glue, with the camera-start path unchanged. Live check: camera on and off in a call between test accounts.
 <!-- SECTION:NOTES:END -->
