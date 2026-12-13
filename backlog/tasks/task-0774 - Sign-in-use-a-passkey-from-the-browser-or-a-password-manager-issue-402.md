@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-13T17:16:00Z'
-updated_date: '2026-12-13T17:16:00Z'
+updated_date: '2026-12-13T19:20:00Z'
 labels:
   - sign-in
   - desktop
@@ -24,8 +24,8 @@ Built so far: TASK-0723 (#447), OST's WebAuthn dialog for the embedded sign-in, 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 OST's WebAuthn dialog on the sign-in offers Use a passkey from your browser or password manager; choosing it cancels the page's request and shows a code, Open browser, Copy code and Sign in here instead
-- [ ] #2 Completing Microsoft's device-code sign-in in the browser signs OST in and loads the app as the built-in sign-in does
-- [ ] #3 A declined, expired, blocked (Conditional Access) or failed attempt says why, with Try again where it can help and a way back to Microsoft's page
+- [x] #2 Completing Microsoft's device-code sign-in in the browser signs OST in and loads the app as the built-in sign-in does
+- [x] #3 A declined, expired, blocked (Conditional Access) or failed attempt says why, with Try again where it can help and a way back to Microsoft's page
 - [ ] #4 Embedded apps' NAA tokens work for that sign-in (brokered through Teams desktop's client)
 - [ ] #5 Every embedded web page that can show Microsoft's sign-in shows OST's WebAuthn dialog for a passkey or security key request, and a password or security-key sign-in completes there
 - [ ] #6 The limit for web-session pages (no passkey from a password manager there) is documented in docs/desktop.md and the PR
@@ -41,3 +41,11 @@ Built so far: TASK-0723 (#447), OST's WebAuthn dialog for the embedded sign-in, 
 4. Live: a device-code sign-in through OST as a test account under its lock; an embedded web page's in-page sign-in for that session.
 5. Docs (docs/desktop.md) with the limit stated plainly; PR on main after #447 merges.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-13 18:28–18:33 UTC, live on testpc2 (build 0005433899, --device-signin-live, ost-test3 under its lock): the card showed the code, the code was entered and approved at Microsoft's page in a throwaway browser profile, OST logged "device sign-in complete" and the app loaded (chat list). The throwaway profiles were removed.
+- --device-signin-test (same build): the card in each state over Microsoft's page (starting, waiting, declined, expired, blocked, failed); the card's z fix makes it show above the page.
+- --webauthn-dialog-test now makes the dialog as the sign-in does (offerBrowser) and takes the browser's way at the end (cancel, then browserChosen).
+<!-- SECTION:NOTES:END -->
