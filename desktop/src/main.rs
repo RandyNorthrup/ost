@@ -749,6 +749,8 @@ Options:
       --room       Run as a Teams Rooms device (also OST_ROOM=1)
       --print-policy  Show the organization's policy in force
                    (/etc/ost/policy.json) and exit
+      --check-web  Load a local page in Qt WebEngine and exit: 0 if it
+                   works (for checking an installed package)
 
 Environment:
   OST_PROFILE=<name>   Use another signed-in account's profile, side by side
@@ -778,6 +780,12 @@ const QT_OPTIONS: &[(&str, bool)] = &[
 /// application in background" then keeps the window in the tray.
 const AUTOSTART_FLAG: &str = "--autostart";
 
+/// The packaging checks' flag (TASK-0794): a local page in Qt WebEngine and a
+/// script run in it (src/check_web.qml), then exit 0, or 1 when it fails.
+/// Without it, a package missing Qt WebEngine's helper process, resources or
+/// locales starts fine and aborts only at its first web page.
+const CHECK_WEB_FLAG: &str = "--check-web";
+
 /// Why a build without the test harness won't start with these arguments
 /// (None: it will). Only OST's own options (--help, --version, --room),
 /// Qt's and one Teams link are taken; the harness's flags and positional
@@ -790,8 +798,8 @@ fn release_argument_error(args: &[String]) -> Option<String> {
     while i < args.len() {
         let a = args[i].as_str();
         match a {
-            "-h" | "--help" | "-V" | "--version" | "--room" | "--print-policy" | AUTOSTART_FLAG => {
-            }
+            "-h" | "--help" | "-V" | "--version" | "--room" | "--print-policy" | AUTOSTART_FLAG
+            | CHECK_WEB_FLAG => {}
             _ if teams_link::parse(a).is_some() && links == 0 => links += 1,
             _ => match QT_OPTIONS.iter().find(|(o, _)| *o == a) {
                 Some((_, true)) if i + 1 < args.len() => i += 1,
@@ -869,6 +877,14 @@ fn print_and_exit_for(arg: Option<&str>) -> bool {
     true
 }
 
+/// --check-web's page (src/check_web.qml) in place of Main.qml (TASK-0794).
+fn load_check_web(engine: core::pin::Pin<&mut QQmlApplicationEngine>) {
+    engine.load_data(
+        &cxx_qt_lib::QByteArray::from(include_str!("check_web.qml")),
+        &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/CheckWeb.qml"),
+    );
+}
+
 /// The Teams link among the arguments (the desktop entry's `%u`).
 fn link_argument(args: &[String]) -> Option<&str> {
     args.iter()
@@ -944,6 +960,7 @@ fn main() {
         return;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let check_web = args.iter().any(|a| a == CHECK_WEB_FLAG);
     // Release builds: the test harness's flags aren't there to take.
     #[cfg(not(feature = "test-harness"))]
     if let Some(arg) = release_argument_error(&args) {
@@ -1100,7 +1117,10 @@ fn main() {
     QGuiApplication::set_desktop_file_name(&QString::from("io.github.RandyNorthrup.ost"));
     // An OST without an installed desktop entry (a tarball, an AppImage, a
     // build folder) writes its own, or the taskbar shows no unread badge.
-    launcher_badge::register_desktop_entry();
+    // (Not for --check-web, which only checks Qt WebEngine.)
+    if !check_web {
+        launcher_badge::register_desktop_entry();
+    }
     // The cache's pictures, previews and videos are trimmed to a size cap
     // now and then, least recently used first.
     teams_cli::api::disk_cache::spawn_sweeper();
@@ -1118,6 +1138,7 @@ fn main() {
             || a.starts_with("--video-item-")
             || a.starts_with("--net-guard-test")
             || a == "--glue-test"
+            || a == CHECK_WEB_FLAG
     }) {
         backend::prefetch_overview();
     }
@@ -1224,15 +1245,29 @@ fn main() {
                 &cxx_qt_lib::QByteArray::from(include_str!("glue_test.qml")),
                 &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/GlueTest.qml"),
             );
+        } else if check_web {
+            load_check_web(engine.as_mut());
         } else {
             engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
         }
         #[cfg(not(feature = "test-harness"))]
-        engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
+        if check_web {
+            load_check_web(engine.as_mut());
+        } else {
+            engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
+        }
     }
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // --check-web: its page's verdict is the exit status.
+    if check_web {
+        drop(engine);
+        drop(app);
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        // SAFETY: as exit_without_static_teardown, with the check's status.
+        unsafe { libc::_exit(_qml_status) };
+    }
     #[cfg(feature = "test-harness")]
     if let Some(run) = guard_test {
         let status = net_guard_test::finish(run, _qml_status);
@@ -1463,6 +1498,7 @@ mod tests {
             &["--help"],
             &["--print-policy"],
             &["--autostart"],
+            &["--check-web"],
             &["-V"],
             &["-platform", "xcb"],
             &["-session", "1234_5678", "-reverse"],

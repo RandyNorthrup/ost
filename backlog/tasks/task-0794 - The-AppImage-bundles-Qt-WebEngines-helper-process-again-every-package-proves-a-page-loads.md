@@ -3,9 +3,11 @@ id: TASK-0794
 title: >-
   The AppImage bundles Qt WebEngine's helper process again; every package proves
   a page loads
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-13T23:16:00Z'
+updated_date: '2026-12-13T23:20:00Z'
 labels:
   - packaging
   - bug
@@ -27,3 +29,12 @@ Since 4ebd49da5 (TASK-0492, #339: Qt WebEngine loaded when a web page is first s
 - [ ] #3 ost-desktop --check-web loads a local page in Qt WebEngine offscreen, runs script in it and exits 0, or exits non-zero on a failure, an abort or a timeout
 - [ ] #4 The built AppImage, the installed .deb and .rpm and the Flatpak each pass --check-web in CI
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. build-appimage.sh: name webenginecore in EXTRA_QT_MODULES so linuxdeploy-plugin-qt deploys QtWebEngineProcess, its resources and locales.
+2. build-appimage.sh: fail unless the AppDir has QtWebEngineProcess, every resource Qt's WebEngine installs (but DevTools) and every locale.
+3. ost-desktop --check-web (release builds too): src/check_web.qml loads a data: page in a WebEngineView, runs script, exits 0; load failure, renderer end, abort or 60 s timeout exit non-zero.
+4. Run --check-web on the built AppImage (build-appimage.sh), in test-installed-app.sh (.deb, .rpm) and in release.yml's Flatpak test.
+<!-- SECTION:PLAN:END -->
