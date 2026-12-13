@@ -504,17 +504,39 @@ QString kde_primary_output()
 #endif
 }
 
-// The desktop's primary screen: KDE's first output where it says, else Qt's
-// primary (X11's RandR primary; the first output elsewhere on Wayland).
-QScreen *desktop_primary_screen()
+// The desktop's primary screen, as Teams uses Windows' primary monitor for
+// its toasts: KDE Plasma's primary (its output order) on Wayland; on other
+// Wayland compositors (Hyprland, Sway, ...), which have no primary output,
+// the leftmost one (then the topmost), since Qt's primaryScreen() there is
+// only the first output the compositor announced; on X11 RandR's primary
+// (Qt's primaryScreen()). `rule` names the rule that picked it.
+QScreen *desktop_primary_screen(QString *rule = nullptr)
 {
     if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
         const QString name = kde_primary_output();
         if (!name.isEmpty())
             for (QScreen *sc : QGuiApplication::screens())
-                if (sc && sc->name() == name)
+                if (sc && sc->name() == name) {
+                    if (rule)
+                        *rule = QStringLiteral("KDE's primary output");
                     return sc;
+                }
+        QScreen *left = nullptr;
+        for (QScreen *sc : QGuiApplication::screens()) {
+            if (!sc)
+                continue;
+            const QPoint p = sc->geometry().topLeft(), q = left ? left->geometry().topLeft() : QPoint();
+            if (!left || p.x() < q.x() || (p.x() == q.x() && p.y() < q.y()))
+                left = sc;
+        }
+        if (left) {
+            if (rule)
+                *rule = QStringLiteral("leftmost output");
+            return left;
+        }
     }
+    if (rule)
+        *rule = QStringLiteral("Qt's primary screen");
     return QGuiApplication::primaryScreen();
 }
 
@@ -648,7 +670,8 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
     // Teams' toasts show in the primary monitor's corner wherever the main
     // window is, and stay there when the window moves to another monitor
     // (Teams 26304 on testpc2 with two monitors, 2026-12-12; issue #401).
-    QScreen *primary = desktop_primary_screen();
+    QString rule;
+    QScreen *primary = desktop_primary_screen(&rule);
     if (QGuiApplication::platformName() == QLatin1String("xcb")) {
         QScreen *screen = primary ? primary : w->screen();
         // No screen at all (every output unplugged): nowhere to put it.
@@ -675,8 +698,8 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
     // (ScreenFromQWindow, 0), set before the surface first maps.
     // (Logged when the output it picks changes.)
     static QString last;
-    const QString picked = QStringLiteral("%1 (6.6 calls: %2)")
-                                   .arg(primary ? primary->name() : QStringLiteral("none"),
+    const QString picked = QStringLiteral("%1 (%2; LayerShellQt 6.6 calls: %3)")
+                                   .arg(primary ? primary->name() : QStringLiteral("none"), rule,
                                         ls->setScreen && ls->setWantsToBeOnActiveScreen ? QStringLiteral("yes")
                                                                                         : QStringLiteral("no"));
     if (picked != last) {
