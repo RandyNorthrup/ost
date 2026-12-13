@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-13T17:16:00Z'
-updated_date: '2026-12-13T19:20:00Z'
+updated_date: '2026-12-13T19:40:00Z'
 labels:
   - sign-in
   - desktop
@@ -48,4 +48,6 @@ Built so far: TASK-0723 (#447), OST's WebAuthn dialog for the embedded sign-in, 
 - 2026-12-13 18:28–18:33 UTC, live on testpc2 (build 0005433899, --device-signin-live, ost-test3 under its lock): the card showed the code, the code was entered and approved at Microsoft's page in a throwaway browser profile, OST logged "device sign-in complete" and the app loaded (chat list). The throwaway profiles were removed.
 - --device-signin-test (same build): the card in each state over Microsoft's page (starting, waiting, declined, expired, blocked, failed); the card's z fix makes it show above the page.
 - --webauthn-dialog-test now makes the dialog as the sign-in does (offerBrowser) and takes the browser's way at the end (cancel, then browserChosen).
+
+- 2026-12-13 19:38–19:40 UTC, linuxlt (Randy's slot, input-guarded; ~/scratch-ost402 removed after): Qt 6.12.1's own qml runtime (the pinned archives #432 uses) with OST's WebAuthDialog over a localhost page that asks for a passkey as Microsoft's passkey step does, with no key present. The page asked at 844 ms; the request reached the dialog at 1001 ms in Discovery (state 7), so the dialog showed at once ("Use your security key ... Or cancel to choose another way to sign in"). Cancel called the request's cancel, and the page's navigator.credentials.get() rejected with NotAllowedError (1696 ms after it asked); the dialog closed (Cancelled). So with Qt 6.12, Cancel leads to Microsoft's other ways to sign in end to end.
 <!-- SECTION:NOTES:END -->
