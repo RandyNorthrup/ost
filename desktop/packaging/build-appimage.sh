@@ -128,7 +128,9 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 keep_debug=${NO_STRIP:-}
 export NO_STRIP=1
 export QML_SOURCES_PATHS="$SRC/desktop/qml"
-export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so"
+# Offscreen too: OST without a display (ost-desktop --check-web below, a
+# test machine's headless runs); Qt picks it only when QT_QPA_PLATFORM asks.
+export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so;libqoffscreen.so"
 # webenginecore by name: the Qt plugin deploys Qt WebEngine's helper process
 # (QtWebEngineProcess), its resources and its locales only for it, and
 # ost-desktop doesn't link Qt WebEngine, which it loads when a web page is
