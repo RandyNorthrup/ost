@@ -143,7 +143,28 @@ pub(crate) fn wanted() -> bool {
         && !teams_cli::auth::is_personal_flow(flow.as_deref())
 }
 
-/// The tenant's SharePoint hosts' cookies (its root site and OneDrive
+/// `host`'s cookie, if it is one of the tenant's SharePoint hosts (its root
+/// site or OneDrive host), from a token of OST's own session for it.
+pub(crate) async fn tenant_cookie(host: &str) -> anyhow::Result<SpCookie> {
+    use teams_cli::api;
+    let client = api::client::TeamsClient::new().await?;
+    let hosts =
+        api::app_host::tenant_sharepoint_hosts(&api::app_host::sharepoint_host(&client).await);
+    anyhow::ensure!(
+        hosts.iter().any(|h| h == host),
+        "not one of the tenant's SharePoint hosts"
+    );
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let token =
+        teams_cli::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+    sign_in(&http, &format!("https://{host}"), host, &token).await
+}
+
+/// The tenant's SharePoint hosts' cookies (its root site and OneDrive/// The tenant's SharePoint hosts' cookies (its root site and OneDrive
 /// host), each from a token of OST's own session for that host. A host
 /// whose sign-in fails is left out (logged by host only); an error when
 /// none is signed in.

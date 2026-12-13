@@ -65,6 +65,25 @@ pub mod qobject {
         unsafe fn attach(self: Pin<&mut WebSso>, profile: *mut QObject, upn: &QString);
     }
 
+    #[auto_cxx_name]
+    unsafe extern "RustQt" {
+        /// Sign `profile` in to the tenant's SharePoint host `host` from
+        /// OST's own token (SharePoint's NativeClient/Authenticate, its
+        /// cookie put into the profile natively; sp_session.rs), whatever
+        /// the session; answered by `share_point_signed_in`. Only the
+        /// tenant's own SharePoint hosts. Without the plugin, answered at
+        /// once with `ok` false (the caller signs in as before).
+        #[qinvokable]
+        unsafe fn sign_in_share_point(
+            self: Pin<&mut WebSso>,
+            profile: *mut QObject,
+            host: &QString,
+        );
+        /// `sign_in_share_point`'s answer for `host`.
+        #[qsignal]
+        fn share_point_signed_in(self: Pin<&mut WebSso>, host: QString, ok: bool);
+    }
+
     impl cxx_qt::Threading for WebSso {}
 }
 
@@ -518,6 +537,38 @@ impl qobject::WebSso {
     }
 }
 
+impl qobject::WebSso {
+    /// # Safety
+    /// `profile` is null or a live QObject, on the UI thread (QML's call).
+    unsafe fn sign_in_share_point(
+        mut self: Pin<&mut Self>,
+        profile: *mut cxx_qt::QObject,
+        host: &QString,
+    ) {
+        let host = host.to_string().to_ascii_lowercase();
+        if profile.is_null() || plugin().is_none() || !crate::sp_session::sharepoint_host(&host) {
+            self.as_mut()
+                .share_point_signed_in(QString::from(host.as_str()), false);
+            return;
+        }
+        // SAFETY: a live QObject on the UI thread (above); the C++ side
+        // keeps only a QPointer to it.
+        unsafe { ost_websso_hold(profile.cast()) };
+        let thread = self.qt_thread();
+        crate::backend::runtime().spawn(async move {
+            let got = crate::sp_session::tenant_cookie(&host).await;
+            if let Err(e) = &got {
+                let why: String = format!("{e:#}").chars().take(160).collect();
+                tracing::info!(host = %host, "SharePoint sign-in failed: {why}");
+            }
+            let _ = thread.queue(move |this| {
+                let ok = got.as_ref().is_ok_and(set_cookie);
+                this.share_point_signed_in(QString::from(host.as_str()), ok);
+            });
+        });
+    }
+}
+
 /// Look for the broker for `upn` and keep its header fresh, unless that
 /// is already under way (or there is no broker, or no plugin).
 fn start(thread: CxxQtThread<qobject::WebSso>, upn: String) {
@@ -646,8 +697,9 @@ async fn sharepoint(thread: CxxQtThread<qobject::WebSso>) {
     }
 }
 
-/// On the UI thread: `c` into the held profiles' cookie stores.
-fn set_cookie(c: &crate::sp_session::SpCookie) {
+/// On the UI thread: `c` into the held profiles' cookie stores; whether
+/// one took it.
+fn set_cookie(c: &crate::sp_session::SpCookie) -> bool {
     let (Some(path), Ok(name), Ok(value), Ok(host), Ok(at)) = (
         plugin(),
         CString::new(c.name.as_str()),
@@ -655,7 +707,7 @@ fn set_cookie(c: &crate::sp_session::SpCookie) {
         CString::new(c.host.as_str()),
         CString::new(c.path.as_str()),
     ) else {
-        return;
+        return false;
     };
     // SAFETY: on the UI thread (queued there); the strings outlive the
     // call and the plugin copies them.
@@ -670,6 +722,7 @@ fn set_cookie(c: &crate::sp_session::SpCookie) {
         )
     };
     tracing::info!(host = %c.host, set = ok, "SharePoint sign-in for the web pages");
+    ok
 }
 
 #[cfg(test)]

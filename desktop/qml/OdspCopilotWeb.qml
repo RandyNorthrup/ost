@@ -17,13 +17,37 @@ WebEngineView {
     function runInApp(code) { web.runJavaScript(code, WebEngineScript.ApplicationWorld) }
     backgroundColor: "transparent"
     Component.onCompleted: profile = web.webProfile.shared()
+    /// Main's WebSso, while it signs this page's OneDrive host in.
+    property var sso: null
+    Connections {
+        target: web.sso
+        function onSharePointSignedIn(host, ok) {
+            if (String(host).toLowerCase() !== String(web.pane.mySite).toLowerCase()) return
+            web.sso = null
+            if (ok) {
+                console.info("ODSPCHAT OneDrive sign-in ok (native)")
+                web.runJavaScript(web.pane.hostScript(), WebEngineScript.ApplicationWorld)
+            } else web.signInInPage()
+        }
+    }
+    /// The page's own world asks for the cookie (OST's token), as before.
+    function signInInPage() {
+        web.appHost.appHostRequest("", "", "", "", "odspToken", web.pane.tag + ":spsignin", JSON.stringify({ type: "SharePoint", resource: "https://" + web.pane.mySite }))
+    }
     onLoadingChanged: r => {
         if (r.status === WebEngineView.LoadSucceededStatus && web.pane.state_ === "loading" && !web.pane.framed) {
             web.pane.framed = true
             // Signed in to your OneDrive's host first, as Teams' frames
             // are (its SPOIDCRL cookie), so chat.aspx comes with your
-            // page context; then the page.
-            web.appHost.appHostRequest("", "", "", "", "odspToken", web.pane.tag + ":spsignin", JSON.stringify({ type: "SharePoint", resource: "https://" + web.pane.mySite }))
+            // page context; then the page. OST asks SharePoint for the
+            // cookie itself and puts it into the profile (WebSso, no page
+            // script); only where that isn't available (no web sign-in
+            // plugin) does the page's own world ask, as before.
+            const sso = web.webProfile.ssoObject ? web.webProfile.ssoObject() : null
+            if (sso) {
+                web.sso = sso
+                sso.signInSharePoint(web.profile, web.pane.mySite)
+            } else web.signInInPage()
         } else if (r.status === WebEngineView.LoadFailedStatus && web.pane.state_ === "loading") web.pane.state_ = "failed"
     }
     onJavaScriptConsoleMessage: (level, message, line, sourceId) => {
