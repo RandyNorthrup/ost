@@ -1,0 +1,300 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# sandbox.sh: a headless Wayland compositor with outputs where you want them, for checking OST's
+# windows, layer-shell banners and input on compositors other than the desktop's own, without
+# touching the real screen. Nothing it starts is visible: it uses its own XDG_RUNTIME_DIR and its
+# own D-Bus session bus, and renders to memory.
+#
+#   sandbox.sh start <sway|hyprland|kwin|weston> [--id ID] [--out WxH@X,Y[*S]]... [--xwayland]
+#        Outputs are created in the order given (Qt's first screen is the first one); default:
+#        --out 1920x1080@0,0 --out 1920x1080@-1920,0 (the leftmost output is not the first).
+#        *S is a scale, e.g. 1920x1080@0,0*1.5. weston gets one output (it has no layer shell;
+#        use it for OST's no-layer-shell fallback). Prints the ID (default: the compositor name).
+#   sandbox.sh env ID                  export lines for a shell: eval "$(sandbox.sh env ID)"
+#   sandbox.sh run ID [--log F] -- CMD...   start CMD inside (background, own session); prints its pid
+#   sandbox.sh outputs ID              name x y w h scale, in creation order
+#   sandbox.sh windows ID              one JSON object per window: app_id, title, x, y, w, h, output, focused
+#   sandbox.sh layers ID               layer-shell surfaces: namespace, layer, output, x, y, w, h (sway, hyprland)
+#   sandbox.sh focus ID APP_ID         activate the window whose app_id/class is APP_ID
+#   sandbox.sh to-output ID APP_ID OUT move that window to output OUT
+#   sandbox.sh shot ID FILE.png [OUT]  screenshot of one output (default: the whole layout)
+#   sandbox.sh input ID ARGS...        wlinject ARGS inside the sandbox (pointer/keys; see wlinject)
+#   sandbox.sh stop ID                 stop everything this sandbox started (by recorded pid only)
+#   sandbox.sh selftest [COMPOSITOR]   start, inject into an event viewer, check, stop
+#
+# Needs: sway (and grim) | Hyprland + sway (Hyprland runs nested in an invisible headless sway,
+# since Hyprland 0.53 has no headless-only mode, and needs a GPU render node) | kwin_wayland
+# (+ kscreen-doctor from libkscreen-bin, spectacle for shots) | weston; jq; wlinject built from
+# ../wlinject (WLINJECT=path to override). State: ${XDG_STATE_HOME:-~/.local/state}/ost-sandbox/ID
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+state_root=${XDG_STATE_HOME:-$HOME/.local/state}/ost-sandbox
+WLINJECT=${WLINJECT:-$(command -v wlinject 2>/dev/null || echo "$HOME/.local/libexec/ost-testinfra/wlinject")}
+[ -x "$WLINJECT" ] || WLINJECT=$here/../wlinject/out/wlinject
+
+die() { echo "sandbox: $*" >&2; exit 1; }
+sdir() { echo "$state_root/${1:?sandbox id}"; }
+need_sandbox() { [ -f "$(sdir "$1")/env" ] || die "no sandbox '$1' (start one first)"; }
+load() { need_sandbox "$1"; set -a; . "$(sdir "$1")/env"; set +a; }
+wait_for() { local i; for i in $(seq 100); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+
+# --out WxH@X,Y[*S] -> "W H X Y S"
+parse_out() {
+  [[ $1 =~ ^([0-9]+)x([0-9]+)@(-?[0-9]+),(-?[0-9]+)(\*([0-9.]+))?$ ]] || die "bad --out '$1' (want WxH@X,Y[*S])"
+  echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]} ${BASH_REMATCH[3]} ${BASH_REMATCH[4]} ${BASH_REMATCH[6]:-1}"
+}
+
+start() {
+  local comp=${1:?compositor}; shift
+  local id=$comp xwl=0 outs=()
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --id) id=$2; shift 2;;
+      --out) outs+=("$(parse_out "$2")"); shift 2;;
+      --xwayland) xwl=1; shift;;
+      *) die "unknown option $1";;
+    esac
+  done
+  [ ${#outs[@]} -gt 0 ] || outs=("1920 1080 0 0 1" "1920 1080 -1920 0 1")
+  local d; d=$(sdir "$id")
+  [ -f "$d/env" ] && die "sandbox '$id' exists; stop it first"
+  rm -rf "$d"; mkdir -p "$d/run"; chmod 700 "$d/run"
+  local run=$d/run
+  # private session bus, so nothing reaches the real desktop's notifications, portals or KWin
+  dbus-daemon --session --fork --nopidfile --print-pid=3 --print-address=4 --address="unix:path=$run/bus" 3>"$d/dbus.pid" 4>"$d/dbus.addr"
+  local bus; bus=$(head -1 "$d/dbus.addr")
+  local base=(env -u WAYLAND_DISPLAY -u DISPLAY -u WAYLAND_SOCKET -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK
+              XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS="$bus" XDG_SESSION_TYPE=wayland)
+  local i n=${#outs[@]} w h x y s
+  case $comp in
+    sway|hyprland)
+      : > "$d/sway.cfg"
+      if [ "$comp" = sway ]; then
+        for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"
+          echo "output HEADLESS-$((i + 1)) mode ${w}x${h} position $x $y scale $s" >> "$d/sway.cfg"; done
+        echo "xwayland $([ $xwl = 1 ] && echo enable || echo disable)" >> "$d/sway.cfg"
+      else
+        echo "output HEADLESS-1 mode 1280x720 position 0 0" >> "$d/sway.cfg"; echo "xwayland disable" >> "$d/sway.cfg"
+      fi
+      echo "seat seat0 hide_cursor never" >> "$d/sway.cfg"
+      local renderer=pixman; [ "$comp" = hyprland ] && renderer=gles2
+      "${base[@]}" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=$([ "$comp" = sway ] && echo "$n" || echo 1) \
+        WLR_RENDERER=${SANDBOX_RENDERER:-$renderer} WLR_LIBINPUT_NO_DEVICES=1 \
+        setsid sway -c "$d/sway.cfg" >"$d/sway.log" 2>&1 < /dev/null &
+      echo $! > "$d/sway.pid"
+      wait_for "[ -S '$run/wayland-1' ]" || { cat "$d/sway.log" >&2; die "sway did not start"; }
+      local sock; sock=$(ls "$run"/sway-ipc.*.sock | head -1)
+      if [ "$comp" = sway ]; then
+        printf 'WAYLAND_DISPLAY=wayland-1\nSWAYSOCK=%s\n' "$sock" > "$d/env.comp"
+        [ $xwl = 1 ] && { wait_for "ls '$run'/../ >/dev/null && SWAYSOCK=$sock swaymsg -t get_version >/dev/null" || true; }
+      else
+        { echo 'monitor=WAYLAND-1,disable'
+          for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"
+            echo "monitor=HEADLESS-$((i + 2)),${w}x${h}@60,${x}x${y},$s"; done
+          echo 'misc {'; echo '  disable_hyprland_logo = true'; echo '  disable_splash_rendering = true'; echo '}'
+          echo "xwayland {"; echo "  enabled = $([ $xwl = 1 ] && echo true || echo false)"; echo "}"
+          echo 'ecosystem {'; echo '  no_update_news = true'; echo '  no_donation_nag = true'; echo '}'
+        } > "$d/hypr.conf"
+        "${base[@]}" WAYLAND_DISPLAY=wayland-1 setsid Hyprland -c "$d/hypr.conf" >"$d/hypr.log" 2>&1 < /dev/null &
+        echo $! > "$d/hypr.pid"
+        wait_for "ls '$run'/hypr/*/.socket.sock >/dev/null 2>&1" || { tail -20 "$d/hypr.log" >&2; die "Hyprland did not start"; }
+        local sig; sig=$(basename "$(dirname "$(ls "$run"/hypr/*/.socket.sock | head -1)")")
+        wait_for "[ -S '$run/wayland-2' ]" || die "Hyprland's socket did not appear"
+        printf 'WAYLAND_DISPLAY=wayland-2\nHYPRLAND_INSTANCE_SIGNATURE=%s\n' "$sig" > "$d/env.comp"
+        for i in $(seq 0 $((n - 1))); do
+          XDG_RUNTIME_DIR=$run HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl output create headless "HEADLESS-$((i + 2))" >/dev/null
+        done
+      fi ;;
+    kwin)
+      read -r w h x y s <<<"${outs[0]}"
+      # KWIN_WAYLAND_NO_PERMISSION_CHECKS / KWIN_SCREENSHOT_NO_PERMISSION_CHECKS: this private KWin
+      # lets wlinject (fake input) and spectacle in without .desktop entries
+      "${base[@]}" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_XKB_DEFAULT_KEYMAP=1 \
+        QT_QPA_PLATFORM=offscreen setsid kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --socket wayland-1 \
+        --width "$w" --height "$h" --output-count "$n" $([ $xwl = 1 ] && echo --xwayland) >"$d/kwin.log" 2>&1 < /dev/null &
+      echo $! > "$d/kwin.pid"
+      wait_for "[ -S '$run/wayland-1' ]" || { tail -20 "$d/kwin.log" >&2; die "kwin did not start"; }
+      printf 'WAYLAND_DISPLAY=wayland-1\n' > "$d/env.comp"
+      sleep 1
+      # sizes, positions and scales through KWin's output management (kscreen-doctor)
+      if command -v kscreen-doctor >/dev/null; then
+        local names; mapfile -t names < <(XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=$bus kscreen-doctor -j 2>/dev/null | jq -r '.outputs | sort_by(.id) | .[].name')
+        local args=()
+        for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"; local o=${names[$i]:-}
+          [ -n "$o" ] || continue
+          args+=("output.$o.mode.${w}x${h}@60" "output.$o.position.$x,$y" "output.$o.scale.$s"); done
+        [ ${#args[@]} -gt 0 ] && XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=$bus kscreen-doctor "${args[@]}" >>"$d/kwin.log" 2>&1 || true
+      else
+        echo "sandbox: kscreen-doctor (libkscreen-bin) missing: KWin's outputs keep their default placement" >&2
+      fi ;;
+    weston)
+      read -r w h x y s <<<"${outs[0]}"
+      "${base[@]}" setsid weston --backend=headless --renderer=pixman --socket=wayland-1 --width="$w" --height="$h" \
+        $([ $xwl = 1 ] && echo --xwayland) >"$d/weston.log" 2>&1 < /dev/null &
+      echo $! > "$d/weston.pid"
+      wait_for "[ -S '$run/wayland-1' ]" || { tail -20 "$d/weston.log" >&2; die "weston did not start"; }
+      printf 'WAYLAND_DISPLAY=wayland-1\n' > "$d/env.comp" ;;
+    *) die "unknown compositor '$comp' (sway, hyprland, kwin, weston)";;
+  esac
+  # a standing virtual pointer and keyboard, so the seat offers both before any client starts
+  if [ "$comp" != weston ]; then
+    (set -a; . "$d/env.comp"; XDG_RUNTIME_DIR=$run DBUS_SESSION_BUS_ADDRESS=$bus setsid "$WLINJECT" --quiet --hold >"$d/hold.log" 2>&1 < /dev/null & echo $! > "$d/hold.pid")
+    wait_for "grep -q holding '$d/hold.log'" || { cat "$d/hold.log" >&2; die "wlinject --hold did not start"; }
+  fi
+  { echo "SANDBOX_ID=$id"; echo "SANDBOX_COMPOSITOR=$comp"; echo "XDG_RUNTIME_DIR=$run"
+    echo "DBUS_SESSION_BUS_ADDRESS=$bus"; echo "XDG_SESSION_TYPE=wayland"; echo "QT_QPA_PLATFORM=wayland"
+    cat "$d/env.comp"; } > "$d/env"
+  if [ $xwl = 1 ]; then
+    local xd; wait_for "ls /tmp/.X11-unix/ >/dev/null && [ -n \"\$(newest_x '$d')\" ]" 2>/dev/null || true
+  fi
+  echo "$id"
+}
+
+cmd_env() { need_sandbox "$1"; sed 's/^/export /' "$(sdir "$1")/env"; }
+
+cmd_run() {
+  local id=$1; shift; local log; log=$(sdir "$id")/client-$(date +%s%N).log
+  [ "${1:-}" = --log ] && { log=$2; shift 2; }
+  [ "${1:-}" = -- ] && shift
+  load "$id"
+  setsid "$@" >"$log" 2>&1 < /dev/null &
+  local pid=$!; echo "$pid" >> "$(sdir "$id")/clients.pid"; echo "$pid"
+}
+
+cmd_outputs() {
+  load "$1"
+  case $SANDBOX_COMPOSITOR in
+    sway) swaymsg -t get_outputs -r | jq -r '.[] | "\(.name) \(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height) \(.scale)"';;
+    hyprland) hyprctl monitors -j | jq -r '.[] | "\(.name) \(.x) \(.y) \((.width/.scale)|floor) \((.height/.scale)|floor) \(.scale)"';;
+    *) "$WLINJECT" --quiet outputs | sed 's/^output //';;
+  esac
+}
+
+kwin_script() { # run a KWin script in the sandbox's KWin, print its tagged output lines
+  local d; d=$(sdir "$1"); local js=$2 tag="sbx$RANDOM$RANDOM"
+  local f="$d/kwin-$tag.js"; sed "s/__TAG__/$tag/g" > "$f" <<<"$js"
+  local idn; idn=$(dbus-send --session --print-reply=literal --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript string:"$f" string:"$tag" | awk '{print $2}')
+  dbus-send --session --dest=org.kde.KWin "/Scripting/Script$idn" org.kde.kwin.Script.run >/dev/null 2>&1 \
+    || dbus-send --session --dest=org.kde.KWin "/$idn" org.kde.kwin.Script.run >/dev/null 2>&1 || true
+  sleep 0.3
+  dbus-send --session --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript string:"$tag" >/dev/null 2>&1 || true
+  grep -a "$tag " "$d/kwin.log" | sed "s/.*$tag //"; rm -f "$f"
+}
+
+cmd_windows() {
+  load "$1"
+  case $SANDBOX_COMPOSITOR in
+    sway) swaymsg -t get_tree -r | jq -c '.nodes[] | .name as $out | .. | objects | select((.type=="con" or .type=="floating_con") and (.pid != null))
+            | {app_id: (.app_id // .window_properties.class), title: .name, x: .rect.x, y: .rect.y, w: .rect.width, h: .rect.height, output: $out, focused: .focused}';;
+    hyprland) hyprctl clients -j | jq -c --argjson mons "$(hyprctl monitors -j)" '.[] | . as $c | {app_id: .class, title: .title, x: .at[0], y: .at[1], w: .size[0], h: .size[1],
+            output: ($mons[] | select(.id == $c.monitor) | .name), focused: (.focusHistoryID == 0)}';;
+    kwin) kwin_script "$1" 'for (const w of workspace.windowList()) { if (!w.normalWindow && !w.dialog) continue; const g = w.frameGeometry;
+            print("__TAG__ " + JSON.stringify({app_id: w.resourceClass, title: w.caption, x: g.x, y: g.y, w: g.width, h: g.height, output: w.output ? w.output.name : null, focused: workspace.activeWindow === w})); }';;
+    *) die "windows: not supported on $SANDBOX_COMPOSITOR";;
+  esac
+}
+
+cmd_layers() {
+  load "$1"
+  case $SANDBOX_COMPOSITOR in
+    sway) swaymsg -t get_outputs -r >/dev/null; swaymsg -t get_tree -r | jq -c '.. | objects | select(.type? == "layer_surface")' 2>/dev/null
+          # sway's tree has no layer surfaces; read them from the log of `swaymsg -t get_outputs` is not possible either
+          ;;
+    hyprland) hyprctl layers -j | jq -c 'to_entries[] | .key as $out | .value.levels | to_entries[] | .key as $lvl | .value[]
+            | {namespace: .namespace, layer: ($lvl|tonumber), output: $out, x: .x, y: .y, w: .w, h: .h}';;
+    kwin) kwin_script "$1" 'for (const w of workspace.windowList()) { if (!w.dock && !w.notification && !w.criticalNotification && !w.onScreenDisplay && !w.specialWindow) continue; const g = w.frameGeometry;
+            print("__TAG__ " + JSON.stringify({namespace: w.resourceClass, caption: w.caption, output: w.output ? w.output.name : null, x: g.x, y: g.y, w: g.width, h: g.height})); }';;
+    *) die "layers: not supported on $SANDBOX_COMPOSITOR";;
+  esac
+}
+
+cmd_focus() {
+  load "$1"
+  case $SANDBOX_COMPOSITOR in
+    sway) swaymsg "[app_id=\"^$2\$\"] focus" >/dev/null 2>&1 || swaymsg "[class=\"^$2\$\"] focus" >/dev/null;;
+    hyprland) hyprctl dispatch focuswindow "class:^($2)\$" >/dev/null;;
+    kwin) kwin_script "$1" "for (const w of workspace.windowList()) if (w.resourceClass == '$2') { workspace.activeWindow = w; print('__TAG__ ok'); break; }";;
+    *) die "focus: not supported on $SANDBOX_COMPOSITOR";;
+  esac
+}
+
+cmd_to_output() {
+  load "$1"
+  case $SANDBOX_COMPOSITOR in
+    sway) swaymsg "[app_id=\"^$2\$\"] move container to output $3" >/dev/null 2>&1 || swaymsg "[class=\"^$2\$\"] move container to output $3" >/dev/null;;
+    hyprland) hyprctl dispatch focuswindow "class:^($2)\$" >/dev/null; hyprctl dispatch movewindow "mon:$3" >/dev/null;;
+    kwin) kwin_script "$1" "const o = workspace.screens.find(s => s.name == '$3'); for (const w of workspace.windowList()) if (w.resourceClass == '$2' && o) { workspace.sendClientToScreen(w, o); print('__TAG__ ok'); }";;
+    *) die "to-output: not supported on $SANDBOX_COMPOSITOR";;
+  esac
+}
+
+cmd_shot() {
+  load "$1"; local f=$2 out=${3:-}
+  case $SANDBOX_COMPOSITOR in
+    sway|hyprland) if [ -n "$out" ]; then grim -o "$out" "$f"; else grim "$f"; fi;;
+    kwin) command -v spectacle >/dev/null || die "shot on kwin needs spectacle (kde-spectacle)"
+          if [ -n "$out" ]; then die "shot on kwin: per-output shots not supported yet; omit OUT"; fi
+          spectacle --background --nonotify --fullscreen --output "$f" >/dev/null 2>&1;;
+    *) die "shot: not supported on $SANDBOX_COMPOSITOR";;
+  esac
+  [ -s "$f" ] || die "no screenshot written"; echo "$f"
+}
+
+cmd_input() { local id=$1; shift; load "$id"; "$WLINJECT" "$@"; }
+
+cmd_stop() {
+  local d; d=$(sdir "$1"); [ -d "$d" ] || die "no sandbox '$1'"
+  local f p
+  for f in clients hold hypr sway kwin weston; do
+    [ -f "$d/$f.pid" ] || continue
+    while read -r p; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done < "$d/$f.pid"
+  done
+  sleep 0.5
+  for f in clients hold hypr sway kwin weston; do
+    [ -f "$d/$f.pid" ] || continue
+    while read -r p; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null || true; done < "$d/$f.pid"
+  done
+  [ -f "$d/dbus.pid" ] && kill "$(head -1 "$d/dbus.pid")" 2>/dev/null || true
+  rm -f "$d/env"; echo "stopped $1 (logs kept in $d)"
+}
+
+selftest() {
+  local comp=${1:-sway}; SELFTEST_ID="selftest-$comp-$$"; local id=$SELFTEST_ID
+  command -v wev >/dev/null || die "selftest needs wev (apt install wev)"
+  trap 'cmd_stop "$SELFTEST_ID" >/dev/null 2>&1 || true' EXIT
+  start "$comp" --id "$id" --out 1280x720@0,0 --out 1024x768@-1024,0 >/dev/null
+  local d; d=$(sdir "$id")
+  echo "outputs:"; cmd_outputs "$id" | sed 's/^/  /'
+  cmd_run "$id" --log "$d/wev.log" -- stdbuf -oL wev >/dev/null
+  wait_for "cmd_windows '$id' 2>/dev/null | grep -q wev" || die "wev's window did not appear"
+  local win; win=$(cmd_windows "$id" | grep wev | head -1); echo "window: $win"
+  local x y w h; x=$(jq -r .x <<<"$win"); y=$(jq -r .y <<<"$win"); w=$(jq -r .w <<<"$win"); h=$(jq -r .h <<<"$win")
+  local cx=$((x + w / 2)) cy=$((y + h / 2))
+  cmd_input "$id" --quiet move "$cx" "$cy" click wheel 1 key ctrl+a type 'Hi!' key Escape
+  sleep 1
+  local ok=1 checks=("wl_pointer.*enter" "button: 272 \\(left\\), state: 1" "wl_pointer.*axis" "sym: Control_L" "sym: a " "sym: H " "sym: i " "sym: exclam" "sym: Escape")
+  for c in "${checks[@]}"; do
+    if grep -E -q "$c" "$d/wev.log"; then echo "  ok   $c"; else echo "  FAIL $c"; ok=0; fi
+  done
+  # the pointer lands where it was sent: wev prints surface-local coordinates on enter/motion
+  local lx ly; read -r lx ly < <(grep -E -o "x, y: [0-9.]+, [0-9.]+" "$d/wev.log" | tail -1 | grep -E -o "[0-9.]+" | tr '\n' ' ')
+  echo "  pointer at surface ${lx:-?},${ly:-?} (sent window centre $((w / 2)),$((h / 2)))"
+  if [ "$comp" != weston ]; then local shot="$d/selftest.png"; cmd_shot "$id" "$shot" >/dev/null && echo "  ok   screenshot $(file -b "$shot" | cut -d, -f1-2)" || { echo "  FAIL screenshot"; ok=0; }; fi
+  [ $ok = 1 ] && echo "SELFTEST PASS ($comp)" || { echo "SELFTEST FAIL ($comp); wev log: $d/wev.log"; return 1; }
+}
+
+case ${1:-} in
+  start) shift; start "$@";;
+  env) cmd_env "${2:?id}";;
+  run) shift; cmd_run "$@";;
+  outputs) cmd_outputs "${2:?id}";;
+  windows) cmd_windows "${2:?id}";;
+  layers) cmd_layers "${2:?id}";;
+  focus) cmd_focus "${2:?id}" "${3:?app_id}";;
+  to-output) cmd_to_output "${2:?id}" "${3:?app_id}" "${4:?output}";;
+  shot) cmd_shot "${2:?id}" "${3:?file}" "${4:-}";;
+  input) shift; cmd_input "$@";;
+  stop) cmd_stop "${2:?id}";;
+  selftest) selftest "${2:-sway}";;
+  *) sed -n '2,32p' "$0"; exit 2;;
+esac
