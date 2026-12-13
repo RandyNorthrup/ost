@@ -18,7 +18,6 @@ Microsoft branding.
   people picker, including group chats with a name.
 - **Channels**: posts as cards with their replies, "Reply in thread",
   "Post in channel", reactions, and the team's picture in the header.
-  Hide and Show also apply to legacy channels in the loaded channel list.
 - **Activity**: the Teams activity feed (mentions, reactions, replies,
   missed calls, team changes), live as it changes, with unread state
   synced to Teams.

@@ -419,13 +419,13 @@ pub async fn set_hidden(
     if let Err(error) = result {
         // Some topic threads reject permanent NotInterested for inherited
         // members. The user's conversation favorite still controls the sidebar.
-        let topic_rejected_interest = hidden
-            && error.downcast_ref::<super::client::HttpError>().is_some_and(|http| {
-                http.status == 400 && http.body.contains(
-                    "InvalidMemberUpdateRequest-NotInterested with perm expiry is not allowed on topic thread",
-                )
-            });
-        if !topic_rejected_interest {
+        let http = error.downcast_ref::<super::client::HttpError>();
+        let rejected = http.filter(|h| hidden && h.status == 400).is_some_and(|h| {
+            h.body
+                .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+                .any(|code| code == "InvalidMemberUpdateRequest-NotInterested")
+        });
+        if !rejected {
             return Err(error);
         }
     }
