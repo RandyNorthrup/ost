@@ -53,16 +53,19 @@ cargo test --features audio,video --lib   # engine
 cargo test -p ost-desktop                 # desktop backend
 cargo test -p ost-vfx                     # video effects
 node --test desktop/tests/*.test.mjs      # the desktop app's page scripts (Node 20+, no packages)
+sh tools/ci/qml-tests.sh                  # the QML unit tests (qmltestrunner, offscreen)
 ```
 
 **Tests come with the change.** New functionality, and every bug fix, comes
 with automated tests that fail without it: Rust unit tests next to the code
 (`#[cfg(test)]`), Node tests in `desktop/tests` for the desktop app's page
-scripts and other JavaScript, and for UI behaviour a test-harness check
-([docs/desktop.md](docs/desktop.md#test-harness)) described in the pull
-request. CI runs the unit and JavaScript tests on every pull request; a
-change to a parser of network input also adds its fuzz target or seeds
-([docs/fuzzing.md](docs/fuzzing.md)).
+scripts and other JavaScript, QML unit tests (`desktop/tests/tst_*.qml`,
+[docs/testing/qml-tests.md](docs/testing/qml-tests.md)) for a QML
+component's keys, focus and bindings, and for UI behaviour a test-harness
+check ([docs/desktop.md](docs/desktop.md#test-harness)) described in the
+pull request. CI runs the unit, QML and JavaScript tests on every pull
+request; a change to a parser of network input also adds its fuzz target
+or seeds ([docs/fuzzing.md](docs/fuzzing.md)).
 
 **Coverage target: 80% of statements** in the Rust code (the engine, the
 desktop backend and the video effects), measured with
@@ -87,7 +90,7 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 
 | When | What runs | Workflow |
 |---|---|---|
-| Every pull request and every push to `main` | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters, the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, `codeql.yml` |
+| Every pull request and every push to `main` | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters and the QML unit tests (qmltestrunner, offscreen, in the Lint job; failing when none is found), the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, `codeql.yml` |
 | A pull request that changes code a fuzz target reaches, and `main` after one merges | Each fuzz target's seeds and fixed crashes, replayed | `fuzz-replay.yml` |
 | A pull request that changes the packaging, the build settings or the dependencies, and every Monday | The release packages built twice and compared byte for byte | `reproducible.yml` |
 | Every push to `main` and every Monday | The unit tests under coverage, failing below the floor | `coverage.yml` |
@@ -196,8 +199,8 @@ Every pull request is reviewed before it's merged. The maintainer
 ([GOVERNANCE.md](GOVERNANCE.md)) reviews it, helped by automated checks and
 an automated review; a pull request merges when:
 
-- CI passes: format, Clippy with warnings as errors, the build, the unit
-  and JavaScript tests, the dependency audit and the package builds;
+- CI passes: format, Clippy with warnings as errors, the build, the unit,
+  QML and JavaScript tests, the dependency audit and the package builds;
   CodeQL reports nothing new;
 - every review comment is answered and its thread resolved;
 - the change does what its description says, and nothing else, and is
