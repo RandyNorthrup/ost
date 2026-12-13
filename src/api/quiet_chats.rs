@@ -108,7 +108,10 @@ fn load(q: &mut Quiet, me: &str) {
     }
 }
 
-fn save(q: &Quiet) {
+/// Write the kept state, only while the sign-in `session` that learned it
+/// still holds (a sign-out in between clears the file; nothing writes it
+/// back).
+fn save(q: &Quiet, session: u64) {
     let (Some(p), Some(me)) = (path(), q.loaded_for.clone()) else {
         return;
     };
@@ -116,14 +119,14 @@ fn save(q: &Quiet) {
         me,
         newest: q.newest.clone(),
     };
-    match serde_json::to_vec(&kept) {
-        Ok(bytes) => {
-            if let Err(e) = crate::private_fs::write_private(&p, &bytes) {
-                tracing::debug!("quiet chats not kept: {e}");
-            }
+    let Ok(bytes) = serde_json::to_vec(&kept) else {
+        return;
+    };
+    crate::auth::save_in_session(session, || {
+        if let Err(e) = crate::private_fs::write_private(&p, &bytes) {
+            tracing::debug!("quiet chats not kept: {e}");
         }
-        Err(e) => tracing::debug!("quiet chats not kept: {e}"),
-    }
+    });
 }
 
 /// Remove the kept state (signing out).
@@ -157,7 +160,7 @@ fn readable(id: &str) -> bool {
 /// The conversation rows of a list read, as the unread rule should see
 /// them: a row listed without a last message gets the newest one OST
 /// keeps; kept messages of chats that now list one are dropped.
-pub fn fill(convs: &mut [serde_json::Value], me: &str) {
+pub fn fill(convs: &mut [serde_json::Value], me: &str, session: u64) {
     with(|q| {
         load(q, me);
         let mut changed = false;
@@ -174,7 +177,7 @@ pub fn fill(convs: &mut [serde_json::Value], me: &str) {
             }
         }
         if changed {
-            save(q);
+            save(q, session);
         }
     })
 }
@@ -183,6 +186,11 @@ pub fn fill(convs: &mut [serde_json::Value], me: &str) {
 /// resource): kept for a chat OST knows as quiet or hasn't listed yet, so
 /// the AddMember of a chat made for you counts as Teams counts it.
 pub fn note_pushed(chat_id: &str, resource: &serde_json::Value, me: &str) {
+    note(chat_id, resource, me, crate::auth::session())
+}
+
+/// [`note_pushed`] for what a request begun in sign-in `session` brought.
+fn note(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
     if !readable(chat_id) {
         return;
     }
@@ -202,14 +210,15 @@ pub fn note_pushed(chat_id: &str, resource: &serde_json::Value, me: &str) {
         };
         if newer {
             q.newest.insert(chat_id.to_string(), m);
-            save(q);
+            save(q, session);
         }
     })
 }
 
 /// A chat as CSA's sync gives it: kept when it says the chat is empty yet
 /// names a last message (a delta after the chat was made can).
-pub fn note_synced(chat: &serde_json::Value, me: &str) {
+/// (`session`: the sign-in the sync was asked in.)
+pub fn note_synced(chat: &serde_json::Value, me: &str, session: u64) {
     let empty = chat.get("isEmptyConversation").is_some_and(|e| {
         e.as_bool() == Some(true) || e.as_str().is_some_and(|s| s.eq_ignore_ascii_case("true"))
     });
@@ -230,7 +239,7 @@ pub fn note_synced(chat: &serde_json::Value, me: &str) {
         "from": pick("from"),
         "originalarrivaltime": pick("originalArrivalTime"),
     });
-    note_pushed(id, &m, me);
+    note(id, &m, me, session);
 }
 
 fn id_of(m: &serde_json::Value) -> u64 {
@@ -319,7 +328,7 @@ mod tests {
             conv("19:c@thread.v2", json!({}), ""),
             conv("19:meeting_x@thread.v2", json!({}), ""),
         ];
-        fill(&mut rows, me);
+        fill(&mut rows, me, crate::auth::session());
         assert!(crate::api::messages::is_unread(&rows[0], me));
         assert!(!crate::api::messages::is_unread(&rows[1], me));
         // One OST was never told about stays read (Teams hides it).
@@ -327,11 +336,11 @@ mod tests {
         // Kept on disk for the next start, for this account only.
         reset();
         let mut again = vec![conv("19:a@thread.v2", json!({}), "")];
-        fill(&mut again, me);
+        fill(&mut again, me, crate::auth::session());
         assert!(crate::api::messages::is_unread(&again[0], me));
         reset();
         let mut other = vec![conv("19:a@thread.v2", json!({}), "")];
-        fill(&mut other, "8:orgid:someone-else");
+        fill(&mut other, "8:orgid:someone-else", crate::auth::session());
         assert!(!crate::api::messages::is_unread(
             &other[0],
             "8:orgid:someone-else"
@@ -339,7 +348,7 @@ mod tests {
         // Read up to it: read.
         reset();
         let mut read = vec![conv("19:a@thread.v2", json!({}), "100;1;0")];
-        fill(&mut read, me);
+        fill(&mut read, me, crate::auth::session());
         assert!(!crate::api::messages::is_unread(&read[0], me));
         // Once the service lists a message, the kept one goes.
         let mut listed = vec![conv(
@@ -347,8 +356,34 @@ mod tests {
             add_member("300", "8:orgid:other"),
             "",
         )];
-        fill(&mut listed, me);
+        fill(&mut listed, me, crate::auth::session());
         assert!(with(|q| !q.newest.contains_key("19:a@thread.v2")));
+        forget();
+        DIR.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // TASK-0707 (Codex on #486): what a request begun before a sign-out
+    // brings is not written back after it cleared the file.
+    #[test]
+    fn nothing_is_kept_for_a_sign_in_that_ended() {
+        let dir = fresh_dir();
+        let me = "8:orgid:me";
+        let gone = crate::auth::session().wrapping_add(1);
+        note(
+            "19:late@thread.v2",
+            &add_member("100", "8:orgid:other"),
+            me,
+            gone,
+        );
+        assert!(!dir.join("quiet-chats.json").exists());
+        note(
+            "19:late@thread.v2",
+            &add_member("101", "8:orgid:other"),
+            me,
+            crate::auth::session(),
+        );
+        assert!(dir.join("quiet-chats.json").exists());
         forget();
         DIR.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(dir);

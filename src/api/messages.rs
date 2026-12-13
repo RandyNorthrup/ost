@@ -7432,6 +7432,8 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
         client.chat_service_url()
     );
     let me = client.self_mri().unwrap_or_default();
+    // (The sign-in this read is for: a sign-out meanwhile keeps nothing.)
+    let session = crate::auth::session();
     let mut convs: Vec<serde_json::Value> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for page in 0..pages.max(1) {
@@ -7479,7 +7481,7 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
     }
     // A chat listed without its last message (a group chat made for you
     // that only holds its AddMember): the one OST knows (TASK-0707).
-    super::quiet_chats::fill(&mut convs, &me);
+    super::quiet_chats::fill(&mut convs, &me, session);
     let mut out = Vec::new();
     for c in &convs {
         let id = c.get("id").and_then(|i| i.as_str()).unwrap_or_default();
