@@ -307,8 +307,7 @@
    "unqualified": 27
   },
   "desktop/qml/CloudPicker.qml": {
-   "missing-property": 1,
-   "unqualified": 265,
+   "unqualified": 11,
    "use-proper-function": 2
   },
   "desktop/qml/CodeBoxes.qml": {
@@ -416,8 +415,7 @@
    "unqualified": 134
   },
   "desktop/qml/DetailsPane.qml": {
-   "missing-property": 6,
-   "unqualified": 167
+   "unqualified": 12
   },
   "desktop/qml/DeviceCartDialog.qml": {
    "unqualified": 52
@@ -493,8 +491,8 @@
   },
   "desktop/qml/FileActions.qml": {
    "import": 2,
-   "missing-property": 12,
-   "unqualified": 507,
+   "missing-property": 4,
+   "unqualified": 36,
    "use-proper-function": 1
   },
   "desktop/qml/FileCard.qml": {
@@ -771,9 +769,8 @@
   },
   "desktop/qml/OneDriveShare.qml": {
    "import": 2,
-   "incompatible-type": 1,
-   "missing-property": 11,
-   "unqualified": 496
+   "missing-property": 9,
+   "unqualified": 23
   },
   "desktop/qml/OneDriveView.qml": {
    "missing-property": 4,
