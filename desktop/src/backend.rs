@@ -6424,6 +6424,18 @@ fn notify_prefs(
     }
 }
 
+/// The chat list's name for a chat, for one opened without its name (from a
+/// notification, a call or a link): without it the conversation shows no
+/// header or compose box (TASK-0785). None when the list hasn't the chat.
+fn listed_chat_name(chats: &[serde_json::Value], id: &str) -> Option<String> {
+    chats
+        .iter()
+        .find(|c| c["id"].as_str() == Some(id))
+        .and_then(|c| c["name"].as_str())
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+}
+
 /// Whether you muted the chat (the chat list's `muted`).
 fn chat_muted(chats: &[serde_json::Value], id: &str) -> bool {
     chats
@@ -15030,6 +15042,23 @@ mod tests {
         ];
         assert!(chat_muted(&chats, "19:a@thread.v2"));
         assert!(!chat_muted(&chats, "19:b@thread.v2"));
+    }
+
+    #[test]
+    fn a_chat_opened_without_its_name_takes_the_lists() {
+        // (TASK-0785: a chat opened from a call or a notification with no
+        // name showed its messages under "Select a chat to start messaging",
+        // with no header or compose box.)
+        let chats = vec![
+            json!({"id": "19:a@thread.v2", "name": "OST Test 1"}),
+            json!({"id": "19:b@thread.v2", "name": ""}),
+        ];
+        assert_eq!(
+            listed_chat_name(&chats, "19:a@thread.v2").as_deref(),
+            Some("OST Test 1")
+        );
+        assert_eq!(listed_chat_name(&chats, "19:b@thread.v2"), None);
+        assert_eq!(listed_chat_name(&chats, "19:c@thread.v2"), None);
     }
 
     #[test]
