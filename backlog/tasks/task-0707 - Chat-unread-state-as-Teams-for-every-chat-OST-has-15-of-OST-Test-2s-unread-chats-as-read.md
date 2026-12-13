@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-13T16:10:00Z'
+updated_date: '2026-12-13T16:18:00Z'
 labels:
   - parity
   - desktop
@@ -57,4 +57,6 @@ It makes every count built on unread wrong: the bold rows, the dots, the folded 
 - Fixture for the live check: 19:79cf887206924c7bb604fbd52e82a7e7@thread.v2 (OST Test 3 + OST Test 2, no topic, only its AddMember). On 2026-12-12 at 08:28 its record was dropped from Teams' local store on testpc2 for the start-up capture, so Teams no longer lists it. To restore it, OST Test 3 sends one message there and OST Test 2 opens it, so it's read. Once the fix is verified, hide it from test2's list.
 
 - 2026-12-13: the chat sync is kept from one start to the next, as Teams keeps it (src/api/chat_sync.rs, chat-sync.json with the profile, per account): the token, the chats' kinds, meeting rosters, the chats asked about and the communities. A new start knows the kept chats without asking and its first sync (the communities' at start) is a delta (CSA v3 teams/users/me/updates) from the kept token, as a restarted Teams 26334 asks only that. A chat made while OST was closed comes in that delta, and an empty chat's last message from it goes to quiet_chats, so the per-chat reads stay a fallback. A token the service refuses (a 4xx other than 401/403/429) is dropped, so the next sync is clean. The kept file goes on sign-out. Test: chat_sync_net_tests a_new_start_goes_on_from_the_kept_token.
+
+- Codex on #486: the chat list notes meeting roster versions before it asks for kinds, so note_meeting_rosters now reads the kept syncs in first. A roster that changed while OST was closed then makes the first sync after the start (a delta) due, and a noted version is kept at once. Test: a_roster_changed_while_closed_is_synced_at_the_next_start.
 <!-- SECTION:NOTES:END -->
