@@ -3,9 +3,10 @@ id: TASK-0762
 title: >-
   Chat list unread dot as Teams 26334: Dark #4F52B2, High contrast white, 15
   from the row's end
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T08:48:00Z'
+updated_date: '2026-12-13T17:43:00Z'
 labels:
   - parity
   - desktop
@@ -26,6 +27,12 @@ OST: theme.brand (#5B5FC7 / #7F85F5 / #1AEBFF); 12 from the row's right edge (x 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The unread dot is #5B5FC7 Light, #4F52B2 Dark and #FFFFFF High contrast
-- [ ] #2 Its right edge is 15 from the row's right edge, as Teams
+- [x] #2 Its right edge is 15 from the row's right edge, as Teams
 - [ ] #3 Compared side by side with Teams desktop 26334 on testpc2 in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-13 16:56–17:20 UTC, testpc2: an OST build of main plus #481–#485 (int3), run as OST Test 2 with QML_DISABLE_DISK_CACHE=1, read through its item tree in Light, Dark and High contrast (--theme): the dot is 8 x 8 at y 12, its right edge 15 from the row's (row fill 16–343, dot at 320); #5B5FC7 in Light and #4F52B2 in Dark, as Teams. High contrast uses theme.brandFill (#FFFFFF, the same as Teams) by code, but its rest-state row wasn't caught in the High contrast run, so AC #1 and #3 wait for that check.
+<!-- SECTION:NOTES:END -->
