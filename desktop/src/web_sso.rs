@@ -43,8 +43,6 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
-        include!(<QtCore/QObject>);
-        type QObject;
     }
 
     extern "RustQt" {
@@ -457,7 +455,7 @@ impl qobject::WebSso {
 
     /// # Safety
     /// `profile` is null or a live QObject, on the UI thread (QML's call).
-    unsafe fn attach(self: Pin<&mut Self>, profile: *mut qobject::QObject, upn: &QString) {
+    unsafe fn attach(self: Pin<&mut Self>, profile: *mut cxx_qt::QObject, upn: &QString) {
         if profile.is_null() || plugin().is_none() || shared().broker == Some(false) {
             return;
         }
