@@ -289,6 +289,7 @@ extern "C" void ost_quit_application() noexcept
 }
 
 #include <QtCore/QMargins>
+#include <QtCore/QPointer>
 #include <QtGui/QScreen>
 #include <QtGui/qguiapplication_platform.h>
 #include <cstdint>
@@ -590,6 +591,44 @@ QWindow *window_titled(const char *title)
     return nullptr;
 }
 
+// X11: the window you were typing in when a banner took the keyboard, given
+// the keyboard back when the banner lets it go. Qt moves the keyboard to a
+// window itself (SetInputFocus) only when it takes it from one of that
+// window's transients, and the banner isn't the main window's (issue #401);
+// otherwise it asks the window manager (_NET_ACTIVE_WINDOW), which still
+// counts the main window as active (the banner is override-redirect, outside
+// it) and does nothing, so the keys went nowhere. Moving the keyboard between
+// our own windows while one of them holds it is ours to do (ICCCM 4.1.7).
+QPointer<QWindow> &banner_keys_from()
+{
+    static QPointer<QWindow> from;
+    return from;
+}
+void x11_give_keyboard(QWindow *to)
+{
+#if QT_CONFIG(xcb)
+    auto *x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+    xcb_connection_t *c = x11 ? x11->connection() : nullptr;
+    void *lib = c ? dlopen("libxcb.so.1", RTLD_NOW | RTLD_NOLOAD) : nullptr;
+    if (!lib)
+        return;
+    struct XcbVoidCookie
+    {
+        unsigned int sequence;
+    };
+    auto set_input_focus = reinterpret_cast<XcbVoidCookie (*)(xcb_connection_t *, uint8_t, uint32_t, uint32_t)>(
+            dlsym(lib, "xcb_set_input_focus"));
+    auto flush = reinterpret_cast<int (*)(xcb_connection_t *)>(dlsym(lib, "xcb_flush"));
+    if (!set_input_focus || !flush)
+        return;
+    // (revert to the parent, as Qt's own; the current server time)
+    set_input_focus(c, 2, static_cast<uint32_t>(to->winId()), 0);
+    flush(c);
+#else
+    Q_UNUSED(to);
+#endif
+}
+
 } // namespace
 
 // How OST can place its banner window: 2 on X11 (it moves it), 1 on
@@ -640,14 +679,29 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
 
 // Let the banner window titled `title` take the keyboard (`on`: Ctrl+Alt+T,
 // a click in Send a quick reply) or refuse it again (Wayland layer shell).
+// On X11, the window it took the keyboard from gets it back as it lets go,
+// unless another window has taken it already (a click there).
 extern "C" void ost_banner_keys(const char *title, bool on) noexcept
 {
     if (!onGuiThread())
         return;
+    QWindow *w = window_titled(title);
+    if (QGuiApplication::platformName() == QLatin1String("xcb")) {
+        QWindow *focus = QGuiApplication::focusWindow();
+        if (on) {
+            if (focus && focus != w)
+                banner_keys_from() = focus;
+            return;
+        }
+        QWindow *back = banner_keys_from();
+        banner_keys_from() = nullptr;
+        if (back && back->isVisible() && (!focus || focus == w))
+            x11_give_keyboard(back);
+        return;
+    }
     const LayerShell *ls = layer_shell();
     if (!ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
         return;
-    QWindow *w = window_titled(title);
     void *s = w ? ls->get(w) : nullptr;
     if (s)
         ls->setKeyboardInteractivity(s, on ? 2 : 0); // OnDemand : None
