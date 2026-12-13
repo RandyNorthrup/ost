@@ -2782,7 +2782,9 @@ Rectangle {
         Text {
             id: previewText
             visible: row.twoLine && !row.typingHere
-            readonly property real room: parent.width - x - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)
+            // (With the ··· showing on hover it ends before the ···, as the
+            // name does.)
+            readonly property real room: (row.showMore ? moreButton.x - 10 : parent.width - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)) - x
             x: 80; y: 26
             width: Math.min(implicitWidth, room - (externalTag.visible ? externalTag.implicitWidth + (text ? 4 : 0) : 0))
             // One line, as Teams (a message's line breaks read as spaces).
@@ -2842,6 +2844,7 @@ Rectangle {
         readonly property bool showMore: (hover.hovered || row.menuOpen || root.kbOn(row.chat.id)) && !row.reorderingThis
         readonly property Item moreForTest: moreButton
         readonly property Item nameForTest: rowName
+        readonly property Item previewForTest: previewText
         Rectangle {
             id: moreButton
             visible: row.showMore
