@@ -791,10 +791,10 @@ Popup {
                     id: hcFill3
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: settingsLabel.implicitWidth + 41.33; height: 32; radius: 4
-                    color: setHover.pressed ? root.th.pick("#444791", "#444791", "#1AEBFF") : setHover.hovered ? root.th.brandHover : root.th.brand
+                    color: setTap.pressed ? root.th.pick("#383966", "#383966", "#1AEBFF") : setHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text { id: settingsLabel; anchors.centerIn: parent; text: qsTr("Check your own settings"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, "#FFFFFF") }
                     HoverHandler { id: setHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal("https://aka.ms/LinkedInVisibility") }
+                    TapHandler { id: setTap; onTapped: backend.openExternal("https://aka.ms/LinkedInVisibility") }
                     Accessible.role: Accessible.Button
                     Accessible.name: settingsLabel.text
                 }
