@@ -3229,7 +3229,7 @@ Rectangle {
         Text {
             id: chName
             x: chRow.flat ? 64 : chRow.indent; y: chRow.flat ? 6 : 4
-            width: Math.min(implicitWidth, parent.width - x - 24 - (newBadge.visible ? newBadge.width + 8 : 0) - (privateLock.visible ? privateLock.width + 4 : 0))
+            width: Math.max(0, Math.min(implicitWidth, (chMore.visible ? chMore.x - 10 : parent.width - 24) - x - (newBadge.visible ? newBadge.width + 8 : 0) - (privateLock.visible ? privateLock.width + 4 : 0)))
             textFormat: Text.PlainText
             text: root.channelTitle(chRow.channel, chRow.team, !!chRow.section || chRow.flat, chRow.flat)
             elide: Text.ElideRight
@@ -3302,6 +3302,7 @@ Rectangle {
         // channel row menu, as in the channel's header).
         readonly property bool menuOpen: channelMenu.menu.opened && channelMenu.channel.id === chRow.channel.id
         readonly property Item moreForTest: chMore
+        readonly property Item nameForTest: chName
         Rectangle {
             id: chMore
             visible: (chHover.hovered || chRow.menuOpen || root.kbOn(chRow.navId)) && !chRow.reorderingThis
@@ -3423,7 +3424,7 @@ Rectangle {
             Text {
                 id: teamName
                 x: 64; y: 6
-                width: Math.min(implicitWidth, parent.width - 64 - 24 - (teamNew.visible ? teamNew.width + 8 : 0))
+                width: Math.max(0, Math.min(implicitWidth, (teamMore.visible ? teamMore.x - 10 : parent.width - 24) - 64 - (teamNew.visible ? teamNew.width + 8 : 0)))
                 textFormat: Text.PlainText
                 text: teamRows.team.name
                 elide: Text.ElideRight
@@ -3441,6 +3442,8 @@ Rectangle {
             // Its menu: "More team options" (24 x 24, Teams 26334, 8 from the row's
             // end) on hover, or a right-click (Teams' team menu).
             readonly property bool menuOpen: teamMenu.menu.opened && teamMenu.team.id === teamRows.team.id
+            readonly property Item nameForTest: teamName
+            readonly property Item moreForTest: teamMore
             Rectangle {
                 id: teamMore
                 visible: (teamHover.hovered || parent.menuOpen || root.kbOn("team:" + teamRows.team.id)) && !teamHeader.reorderingThis

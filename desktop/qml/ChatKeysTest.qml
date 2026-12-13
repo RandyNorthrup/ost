@@ -799,8 +799,12 @@ Item {
             const chat = L.chats.find(c => !c.isSelf && rowOf(c.id) && rowOf(c.id).nameForTest)
             const community = (L.communities || []).find(c => rowOf(c.id))
             const links = Object.keys(L.rowsForTest).filter(k => { var r = rowOf(k); return r && r.newForTest !== undefined && r.moreLabel !== "" && r.moreForTest && r.moreForTest.parent === r })
-            root.overlapRows = [chat ? { kind: "chat", id: chat.id } : null, community ? { kind: "community", id: community.id } : null]
+            const team = L.teams.find(t => rowOf("team:" + t.id))
+            const channel = team ? (team.channels || []).find(c => rowOf(c.id) && rowOf(c.id).nameForTest) : null
+            root.overlapRows = [chat ? { kind: "chat", id: chat.id } : null, community ? { kind: "community", id: community.id } : null,
+                team ? { kind: "team", id: "team:" + team.id } : null, channel ? { kind: "channel", id: channel.id } : null]
                 .concat(links.map(k => ({ kind: "link", id: k }))).filter(x => !!x)
+            root.check("a team and a channel row to check", !!team && !!channel)
             root.log("rows to check", JSON.stringify(root.overlapRows))
             root.check("a chat row to check", !!chat)
             root.check("a link row with a ··· to check", links.some(k => rowOf(k).moreForTest))
@@ -810,7 +814,7 @@ Item {
             if (!r) return
             r.nameForTest.text = long
             if (it.kind === "link") r.isNew = true
-            L.forceActiveFocus(); L.keyboardNav = true; L.focusId = it.id
+            L.forceActiveFocus(); L.keyboardNav = true; L.focusId = it.kind === "channel" && r.navId ? r.navId : it.id
         }
         else if (s >= 8 && s < 8 + 2 * root.overlapRows.length) {
             const it = root.overlapRows[(s - 9) / 2], r = rowOf(it.id)
