@@ -184,7 +184,10 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
     let accept = server.requests_to(&cc("accept"))[0].json();
     let acceptance = &accept["callAcceptance"];
     assert_eq!(acceptance["acceptedCallModalities"], json!(["Audio"]));
-    assert_eq!(acceptance["acceptedBy"]["id"], "8:orgid:me");
+    assert_eq!(
+        acceptance["acceptedBy"]["id"],
+        format!("8:orgid:{}", crate::test_support::ME_OID)
+    );
     assert_eq!(acceptance["acceptedBy"]["endpointId"], "ep-1");
     // (Teams' acceptance says nothing of the microphone: qV has no
     // endpointMetadata.)
