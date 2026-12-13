@@ -3,7 +3,7 @@ id: TASK-0628
 title: >-
   Call end as Teams: close at once on leave, Rejoin after reconnect failure,
   answered elsewhere, short-call prompt, network reconnect
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
@@ -67,3 +67,15 @@ Built so far: ACs #1, #2, #4 and #5 are done: the window closes at once on a nor
   - OST's accept after the end (0.8 s): the call only rang here, so no screen, as Teams.
 - AC1 re-check with the cache off (same runs): the caller left a connected call and OST's window closed at once with no retry screen (window hidden, no reason).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Call end as Teams desktop.
+
+- AC1: leaving a call or meeting closes the call window at once (checked side by side with Teams desktop 26304; re-checked with the QML cache off).
+- AC3: Teams' "Call was answered by <name>" / "Call was answered elsewhere" end screen (calling-app CallAcceptedElsewhere, ECS enableCallAcceptedElsewhereCallEndScreen, not for meetings) for a call this device answered, including an accept that lost the race while its answer was out (CallSlot.answering; the answer's 412, told by its status from either acceptance via signaling::Refused, is that loss, not an error). A call that only rang loses its toast. Checked live both ways against Teams desktop 26334.
+- New icon call-missed-24-filled (Fluent 1.1.347).
+
+Tests: call_toast an_end_answered_elsewhere_is_told_by_who_or_its_code; backend answering_tests; signaling/incoming net tests drive both acceptances to a 412.
+<!-- SECTION:FINAL_SUMMARY:END -->
