@@ -141,7 +141,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "HelpView.qml", id: "fe17c867e2", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Help articles for OST, built into the app so they work offline. 
   // KeyboardShortcuts.qml
   { file: "KeyboardShortcuts.qml", id: "f5d925c81f", why: "OST's own shortcut table" }, // srow.marked ? "<span style=\"background-color:" + srow.markFill + "\">
-  { file: "KeyboardShortcuts.qml", id: "c6038ba0a8", why: "every outside string in it is escaped in QML first" }, // srow.marked ? root.keysOf(srow.modelData).split("+").map(k => "<span s
+  { file: "KeyboardShortcuts.qml", id: "95f182a463", why: "every outside string in it is escaped in QML first" }, // srow.marked ? root.keysOf(srow.modelData).split("+").map(k => "<span s
   // LobbyToast.qml
   { file: "LobbyToast.qml", id: "ee201da12d", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Lobby notifications are muted for the rest of the meeting.") + "
   // Main.qml
