@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T06:24:00Z'
+updated_date: '2026-12-13T20:44:00Z'
 labels:
   - parity
   - desktop
@@ -72,4 +72,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - #8, 2026-12-10, under the account locks for ost-test1/2/3:
   - ost-test1 scheduled "OST declined meeting check" with OST Test 2 and 3, and cancelled it afterwards.
   - The meeting chat never reached anyone's list, in OST or Teams desktop. Posting from OST didn't take: ost-test1's chat service was throttled (429), and OST Test 2's post didn't surface the chat either. So the decline couldn't be seen live; the rule stays covered by Rust tests only.
+
+- #4, 2026-12-13 (Teams web bundles of 26334's era, read from the public CDN): the channel row (simple-collab item, chunk 140724) puts LockClosed (private-lock-icon) or ChannelShare (shared-channel-icon) in its iconAfter slot after the name, fontSize small with a 2 px margin (Griffel f1hzsgrp/frqbfng). An archived channel (isArchived) gets Archive in the row's aside, where the time stamp goes, which then isn't shown (padding 0, colour --icon-after-color). The icons are bundleIcon(Filled, Regular) pairs. OST now draws channel-share for shared channels in the lock's place and archive-20 in the aside for archived ones, with the name kept clear of it.
+- Still to see live: no shared or archived channel is in the test accounts' lists, so a shared channel and an archived one are needed for the Light, Dark and High contrast check; and which variant (Filled or Regular) Teams shows at rest is still to read from the private lock in a live session.
 <!-- SECTION:NOTES:END -->
