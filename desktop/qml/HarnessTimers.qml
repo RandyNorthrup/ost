@@ -21856,6 +21856,61 @@ QtObject {
             else if (st === 4) { var from2 = indexOf(pinned[0]); rail.dropAt(from2, yOf(indexOf(pinned[1]))) }
             else if (st === 6) { log("restored", order(), "same", JSON.stringify(order()) === JSON.stringify(pinned)); log("done"); Qt.quit() }
         }
+    },
+    // --inner-pages-test=<url>|<url>... (issue #402): once signed in, each
+    // https page in a web view on OST's shared web profile (as an embedded
+    // page loads): INNERPAGE lines with each main-frame address (host and
+    // path, no query), whether Microsoft's sign-in came up, the title, and
+    // -inner-<n>.png. The view is from a string, so Qt WebEngine isn't
+    // imported at start-up (TASK-0492).
+    Timer {
+        id: innerPagesTest
+        readonly property var urls: {
+            const a = Qt.application.arguments.find(x => x.startsWith("--inner-pages-test="))
+            return a ? a.slice(19).split("|").filter(u => /^https:\/\//.test(u)) : []
+        }
+        running: urls.length > 0 && backend.signedIn
+        interval: 20000; repeat: true
+        property int i: -1
+        property var view: null
+        property bool sawSignIn: false
+        function where(u) { const m = /^https:\/\/([^/?#]+)([^?#]*)/.exec(String(u)); return m ? m[1] + m[2].slice(0, 80) : String(u).slice(0, 20) }
+        // Main-frame sign-ins are what the user sees as Microsoft's page; a
+        // frame's (an MSAL app's silent sign-in) is logged too.
+        property int frameSignIns: 0
+        function nav(u, main) {
+            const login = /^https:\/\/login\.(microsoftonline|microsoft)\.com\//.test(String(u))
+            if (main) {
+                console.warn("INNERPAGE nav", where(u))
+                if (login) sawSignIn = true
+            } else if (login) {
+                frameSignIns++
+                console.warn("INNERPAGE frame-signin", where(u))
+            }
+        }
+        function next() {
+            i++
+            if (i >= urls.length) { console.warn("INNERPAGE done"); stop(); Qt.quit(); return }
+            sawSignIn = false; frameSignIns = 0
+            view = Qt.createQmlObject('import QtQuick; import QtWebEngine; WebEngineView { anchors.fill: parent; z: 100 }', window.contentItem, "innerPage")
+            view.profile = webAppsProfile.shared()
+            view.navigationRequested.connect(r => innerPagesTest.nav(r.url, r.isMainFrame))
+            console.warn("INNERPAGE", i, "open", where(urls[i]))
+            view.url = urls[i]
+            start()
+        }
+        onTriggered: {
+            if (!view) { next(); return }
+            stop()
+            console.warn("INNERPAGE", i, "end", where(view.url), "signin", sawSignIn, "frame-signins", frameSignIns, "title", String(view.title).slice(0, 60))
+            const n = i, v = view
+            // The picture first, then the view goes (and the next page).
+            window.contentItem.grabToImage(r => {
+                r.saveToFile(window.shotPath.replace(".png", "-inner-" + n + ".png"))
+                v.destroy(); innerPagesTest.view = null
+                innerPagesTest.next()
+            })
+        }
     }
     ]
 }
