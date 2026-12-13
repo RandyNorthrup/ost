@@ -176,7 +176,14 @@ start() {
   echo "$id"
 }
 
-cmd_env() { need_sandbox "$1"; sed 's/^/export /' "$(sdir "$1")/env"; }
+# for eval "$(sandbox.sh env ID)": first drop the caller's display connections (a Wayland client
+# takes an inherited WAYLAND_SOCKET over WAYLAND_DISPLAY), then the sandbox's own, DISPLAY included
+# when it has Xwayland
+cmd_env() {
+  need_sandbox "$1"
+  echo "unset WAYLAND_SOCKET WAYLAND_DISPLAY DISPLAY XAUTHORITY HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK I3SOCK"
+  sed 's/^/export /' "$(sdir "$1")/env"
+}
 
 cmd_run() {
   local id=$1; shift; local log; log=$(sdir "$id")/client-$(date +%s%N).log
