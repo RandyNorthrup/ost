@@ -794,8 +794,10 @@ Item {
         const L = root.list
         const longName = "Overlap check " + "W".repeat(60)
         const rowOf = id => L.rowsForTest[id] || null
-        if (s === 0) { root.refs.kRail.current = "chat"; root.win.requestActivate(); L.clearFilters() }
+        // (At the list's narrowest, 280; widthVw is set here only, not saved.)
+        if (s === 0) { root.refs.kRail.current = "chat"; root.win.requestActivate(); L.clearFilters(); L.widthVw = 280 * 100 / L.windowWidth }
         else if (s === 6) {
+            root.check("the list at its narrowest", L.width === 280)
             const chat = L.chats.find(c => !c.isSelf && rowOf(c.id) && rowOf(c.id).nameForTest)
             const community = (L.communities || []).find(c => rowOf(c.id))
             const links = Object.keys(L.rowsForTest).filter(k => { var r = rowOf(k); return r && r.newForTest !== undefined && r.moreLabel !== "" && r.moreForTest && r.moreForTest.parent === r })
@@ -813,6 +815,7 @@ Item {
             const it = root.overlapRows[(s - 8) / 2], r = rowOf(it.id)
             if (!r) return
             r.nameForTest.text = longName
+            if (it.kind === "chat" && r.twoLine) r.previewForTest.text = longName
             if (it.kind === "link") r.isNew = true
             L.forceActiveFocus(); L.keyboardNav = true; L.focusId = it.kind === "channel" && r.navId ? r.navId : it.id
         }
@@ -824,6 +827,11 @@ Item {
             root.log(it.kind, it.id, "name ends", nameEnd, "··· starts", m.visible ? m.x : "hidden", "row", r.width)
             root.check(it.kind + ": its ··· shows with the keyboard focus", m.visible)
             root.check(it.kind + ": a long name ends before the ···", nameEnd <= m.x)
+            if (it.kind === "chat" && r.twoLine) {
+                const p = r.previewForTest, previewEnd = p.mapToItem(r, p.width, 0).x
+                root.log("chat preview ends", previewEnd)
+                root.check("chat: a long preview ends before the ···", previewEnd <= m.x)
+            }
             if (it.kind === "community") root.check("community: the name ends 58 from the list's edge", nameEnd <= r.width - 58 + 0.5)
             if (it.kind === "link" && r.newForTest.visible) root.check("link: the New badge ends before the ···", r.newForTest.x + r.newForTest.width <= m.x)
         }
