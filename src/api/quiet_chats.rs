@@ -108,18 +108,23 @@ fn load(q: &mut Quiet, me: &str) {
     }
 }
 
-/// Write the kept state, only while the sign-in `session` that learned it
-/// still holds (a sign-out in between clears the file; nothing writes it
-/// back).
-fn save(q: &Quiet, session: u64) {
-    let (Some(p), Some(me)) = (path(), q.loaded_for.clone()) else {
-        return;
-    };
+/// The kept state's file and bytes, taken under the lock; written by
+/// [`write`] after it is let go.
+fn snapshot(q: &Quiet) -> Option<(std::path::PathBuf, Vec<u8>)> {
+    let (p, me) = (path()?, q.loaded_for.clone()?);
     let kept = Kept {
         me,
         newest: q.newest.clone(),
     };
-    let Ok(bytes) = serde_json::to_vec(&kept) else {
+    Some((p, serde_json::to_vec(&kept).ok()?))
+}
+
+/// Write a [`snapshot`], only while the sign-in `session` that learned it
+/// still holds (a sign-out in between clears the file; nothing writes it
+/// back). Never called with the state's lock held: a sign-out holds the
+/// session while it clears the state, so the locks go session, then state.
+fn write(snap: Option<(std::path::PathBuf, Vec<u8>)>, session: u64) {
+    let Some((p, bytes)) = snap else {
         return;
     };
     crate::auth::save_in_session(session, || {
@@ -161,7 +166,7 @@ fn readable(id: &str) -> bool {
 /// them: a row listed without a last message gets the newest one OST
 /// keeps; kept messages of chats that now list one are dropped.
 pub fn fill(convs: &mut [serde_json::Value], me: &str, session: u64) {
-    with(|q| {
+    let snap = with(|q| {
         load(q, me);
         let mut changed = false;
         for c in convs.iter_mut() {
@@ -176,10 +181,9 @@ pub fn fill(convs: &mut [serde_json::Value], me: &str, session: u64) {
                 c["lastMessage"] = m.clone();
             }
         }
-        if changed {
-            save(q, session);
-        }
-    })
+        changed.then(|| snapshot(q)).flatten()
+    });
+    write(snap, session);
 }
 
 /// The newest message of a chat pushed to OST (a `NewMessage` event's
@@ -197,7 +201,7 @@ fn note(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
     let Some(m) = message(resource) else {
         return;
     };
-    with(|q| {
+    let snap = with(|q| {
         load(q, me);
         let newer = match q
             .newest
@@ -208,11 +212,13 @@ fn note(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
             Some(old) => old.parse::<u64>().unwrap_or(0) < id_of(&m),
             None => true,
         };
-        if newer {
-            q.newest.insert(chat_id.to_string(), m);
-            save(q, session);
+        if !newer {
+            return None;
         }
-    })
+        q.newest.insert(chat_id.to_string(), m);
+        snapshot(q)
+    });
+    write(snap, session);
 }
 
 /// A chat as CSA's sync gives it: kept when it says the chat is empty yet
