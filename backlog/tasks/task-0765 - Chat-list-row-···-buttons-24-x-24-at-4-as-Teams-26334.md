@@ -1,9 +1,10 @@
 ---
 id: TASK-0765
 title: Chat list row ··· buttons 24 x 24 at 4, as Teams 26334
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T08:49:00Z'
+updated_date: '2026-12-13T17:43:00Z'
 labels:
   - parity
   - desktop
@@ -23,5 +24,17 @@ OST: 24 x 23.3 at y 4.3 (ChatList.qml moreButton, teamMore).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Row ··· buttons are 24 x 24 at y 4, 8 from the row's end, as Teams 26334
+- [x] #1 Row ··· buttons are 24 x 24 at y 4, 8 from the row's end, as Teams 26334
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-13 16:56–17:20 UTC, testpc2: an OST build of main plus #481–#485 (int3), run as OST Test 2 with QML_DISABLE_DISK_CACHE=1, read through its item tree in Light, Dark and High contrast (--theme): the hovered/focused row's More chat options button is 24 x 24 at y 4 with its right edge 8 from the row's end (row fill ends at 343, button 311–335), as Teams 26334's More chat options.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The chat list rows' ··· buttons (chat, community, team, link rows) are 24 x 24 at y 4 (14 on two-line rows), 8 from the row's end, as Teams 26334; they were 24 x 23.3 at 4.3. Checked live in OST against Teams desktop on testpc2.
+<!-- SECTION:FINAL_SUMMARY:END -->
