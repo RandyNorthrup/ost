@@ -97,13 +97,13 @@
    "unqualified": 99
   },
   "desktop/qml/AudioFlyout.qml": {
-   "unqualified": 83
+   "unqualified": 27
   },
   "desktop/qml/AudioRecapPlayer.qml": {
    "unqualified": 40
   },
   "desktop/qml/AudioSettingsPane.qml": {
-   "unqualified": 94
+   "unqualified": 24
   },
   "desktop/qml/AudioTestDialog.qml": {
    "unqualified": 54
@@ -191,8 +191,7 @@
    "unresolved-type": 4
   },
   "desktop/qml/CallsDialPane.qml": {
-   "missing-property": 3,
-   "unqualified": 95
+   "unqualified": 22
   },
   "desktop/qml/CallsView.qml": {
    "unqualified": 382,
@@ -811,8 +810,8 @@
   },
   "desktop/qml/PaPane.qml": {
    "import": 2,
-   "missing-property": 3,
-   "unqualified": 147
+   "missing-property": 1,
+   "unqualified": 17
   },
   "desktop/qml/PauseNotificationsDialog.qml": {
    "unqualified": 23
@@ -859,7 +858,7 @@
    "unqualified": 22
   },
   "desktop/qml/PhoneAudioDialog.qml": {
-   "unqualified": 74
+   "unqualified": 12
   },
   "desktop/qml/PlainToolTips.qml": {
    "missing-property": 1
@@ -1199,7 +1198,7 @@
   "desktop/qml/VideoFlyout.qml": {
    "import": 3,
    "missing-property": 5,
-   "unqualified": 108,
+   "unqualified": 45,
    "unresolved-type": 1
   },
   "desktop/qml/VideoItemTest.qml": {
