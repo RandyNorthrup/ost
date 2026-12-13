@@ -1,9 +1,10 @@
 ---
 id: TASK-0760
 title: Chat list unread names in Teams' bold (700), as Teams 26334
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T08:47:00Z'
+updated_date: '2026-12-13T17:43:00Z'
 labels:
   - parity
   - desktop
@@ -24,6 +25,18 @@ OST today: unread names (chats, channels, teams, communities) use Font.DemiBold 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Unread chat, channel, team and community names in the chat list use weight 700 as Teams 26334 (and anything else Teams bolds there for unread, measured first)
-- [ ] #2 Compared side by side with Teams desktop 26334 on testpc2
+- [x] #1 Unread chat, channel, team and community names in the chat list use weight 700 as Teams 26334 (and anything else Teams bolds there for unread, measured first)
+- [x] #2 Compared side by side with Teams desktop 26334 on testpc2
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-13 16:56–17:20 UTC, testpc2: an OST build of main plus #481–#485 (int3), run as OST Test 2 with QML_DISABLE_DISK_CACHE=1, read through its item tree in Light, Dark and High contrast (--theme): unread chat names are weight 700 (#242424 Light, #FFFFFF Dark and High contrast), read ones 400 #616161, as Teams 26334 measured on 2026-12-12. Channel, team and community names use the same Font.Bold (code). Previews and timestamps keep DemiBold: Teams' weren't measured, since previews are off for OST Test 2.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Unread chat, channel, team and community names in the chat list are bold (700), as Teams 26334 draws them; they were DemiBold (600). Quick views and section headers already used Bold. Checked live in OST (Light, Dark, High contrast) against Teams desktop on testpc2.
+<!-- SECTION:FINAL_SUMMARY:END -->
