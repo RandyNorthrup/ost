@@ -202,7 +202,7 @@ def run_once(args, i, mode, extra):
             sys.exit("cold run: dropping the page cache failed (needs passwordless sudo); no cold results recorded")
         time.sleep(2)
     log_path = f"{args.out}.run{i}.{mode}.log"
-    t0 = int(time.time() * 1000)
+    t0 = time.time_ns() // 1_000_000  # exact integer ms (docs/perf/benchmarks.md, Launch time)
     cmd = [args.binary, "--perf-test", f"--perf-t0={t0}", f"--perf-suite={args.suite}"] + extra
     with open(log_path, "w") as log:
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
