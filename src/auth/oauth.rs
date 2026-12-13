@@ -862,10 +862,19 @@ async fn mint_brokered(
     scope: &str,
     claims: Option<&str>,
 ) -> Result<TokenSet> {
-    anyhow::ensure!(
-        config.auth_flow.as_deref() == Some(super::TEAMS_WEB_FLOW),
-        "Embedded apps' tokens need the browser sign-in"
-    );
+    // The hub that brokers: Teams on the web's client for the browser
+    // sign-in; Teams desktop's own client (its native return address) for a
+    // work account's device-code sign-in, as Teams desktop's host brokers
+    // (issue #402: measured against Azure AD, 2026-12-13). A personal
+    // account's device-code sign-in brokers nothing.
+    let (hub_client, hub_redirect) = match config.auth_flow.as_deref() {
+        Some(super::TEAMS_WEB_FLOW) => (super::spa::CLIENT_ID, super::spa::REDIRECT_URI),
+        None => {
+            let work = super::AuthConfig::work();
+            (work.client_id, work.redirect_uri)
+        }
+        _ => anyhow::bail!("Embedded apps' tokens need a work account's sign-in"),
+    };
     let rt = config
         .get_refresh_token()
         .context("Not signed in (no refresh token)")?;
@@ -890,8 +899,8 @@ async fn mint_brokered(
             app_client_id,
             &rt,
             &full_scope,
-            super::spa::CLIENT_ID,
-            super::spa::REDIRECT_URI,
+            hub_client,
+            hub_redirect,
             &super::spa::app_redirect_uri(app_origin),
             claims,
         ),
@@ -931,6 +940,55 @@ pub fn personal_session() -> bool {
 /// Wait for the user to approve the sign-in, then store every token OST
 /// needs. Returns the names of the secondary tokens that could not be
 /// acquired (empty on full success); fails if sign-in itself failed.
+/// Why a device-code sign-in didn't finish, as OST desktop's sign-in card
+/// tells it (issue #402's "Use a passkey from your browser or password
+/// manager"), from the error [`begin_sign_in`] or [`finish_sign_in`] gave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceSignInFailure {
+    /// "This wasn't me" on Microsoft's page, or the sign-in declined there.
+    Declined,
+    /// The code ran out before the sign-in finished.
+    Expired,
+    /// The organization doesn't allow it: Conditional Access (its
+    /// authentication flows, a compliant device, an approved app).
+    Blocked,
+    /// Anything else.
+    Failed,
+}
+
+impl DeviceSignInFailure {
+    /// Its name for the sign-in card.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Declined => "declined",
+            Self::Expired => "expired",
+            Self::Blocked => "blocked",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// [`DeviceSignInFailure`] for a device-code sign-in's error text (its
+/// OAuth error and the AADSTS line Azure AD answered).
+pub fn device_sign_in_failure(error: &str) -> DeviceSignInFailure {
+    // AADSTS53000-53003: a Conditional Access policy refused it (not a
+    // compliant device, not an approved app, blocked, which includes the
+    // authentication flows condition that blocks device code).
+    let blocked = ["AADSTS53000", "AADSTS53001", "AADSTS53002", "AADSTS53003"];
+    if blocked.iter().any(|c| error.contains(c)) {
+        DeviceSignInFailure::Blocked
+    } else if error.contains("authorization_declined") || error.contains("access_denied") {
+        DeviceSignInFailure::Declined
+    } else if error.contains("expired_token")
+        || error.contains("AADSTS70020")
+        || error.contains("Device code expired")
+    {
+        DeviceSignInFailure::Expired
+    } else {
+        DeviceSignInFailure::Failed
+    }
+}
+
 pub async fn finish_sign_in(pending: PendingSignIn) -> Result<Vec<&'static str>> {
     let PendingSignIn {
         client,
@@ -1330,6 +1388,49 @@ fn remove_desktop_account_files(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => tracing::warn!("couldn't remove {}: {e}", f.display()),
         }
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod device_sign_in_failure_tests {
+    use super::{DeviceSignInFailure as F, device_sign_in_failure as kind};
+
+    /// What OST's sign-in card says when a device-code sign-in stops, from
+    /// Azure AD's answers (their OAuth error and first AADSTS line).
+    #[test]
+    fn the_card_says_why_the_code_sign_in_stopped() {
+        assert_eq!(
+            kind("authorization_declined: AADSTS70000: The user declined."),
+            F::Declined
+        );
+        assert_eq!(kind("access_denied: AADSTS70000"), F::Declined);
+        assert_eq!(
+            kind("expired_token: AADSTS70020: The provided value has expired."),
+            F::Expired
+        );
+        assert_eq!(
+            kind("Device code expired before sign-in was completed"),
+            F::Expired
+        );
+        assert_eq!(
+            kind(
+                "invalid_grant: AADSTS53003: Access has been blocked by Conditional Access policies."
+            ),
+            F::Blocked
+        );
+        assert_eq!(
+            kind("invalid_grant: AADSTS53000: Device is not in required device state"),
+            F::Blocked
+        );
+        assert_eq!(
+            kind("Failed to request device code: connection refused"),
+            F::Failed
+        );
+        assert_eq!(
+            [F::Declined, F::Expired, F::Blocked, F::Failed].map(F::name),
+            ["declined", "expired", "blocked", "failed"]
+        );
     }
 }
 
