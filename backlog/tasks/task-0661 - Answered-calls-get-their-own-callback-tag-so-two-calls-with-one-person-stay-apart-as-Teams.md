@@ -3,10 +3,10 @@ id: TASK-0661
 title: >-
   Answered calls get their own callback tag, so two calls with one person stay
   apart, as Teams
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T07:23:00Z'
-updated_date: '2026-12-13T19:12:00Z'
+updated_date: '2026-12-13T19:19:00Z'
 labels:
   - calling
 dependencies: []
@@ -53,4 +53,21 @@ Built so far: #382 (which carries the #347, #353, #373 and #380 stack) ships ACs
 - Live: our tenant's calls are all forked (attach), so a non-forked invitation can't be produced live; the net tests cover it.
 
 - AC1 checked (2026-12-13): CI "Build and test" passes on 7b1418aa5 (the full teams-cli lib suite, including the updated incoming net tests); the desktop call tests (call_waiting, superseded_call_tests, answering: 16 passed) pass on testpc2.
+
+- Done (2026-12-13, coordinator): all five ACs checked. AC #1's non-forked (v1) path can't be produced live: this tenant's calls always arrive forked (an attach link), so it is covered by tests only:
+  - src/calling/incoming_net_tests.rs a_legacy_call_is_answered_accepted_and_hung_up_in_order (a v1 invitation is answered in Teams' callAcceptance form; the call's tag is call_tag_of("call-9"); its media answer and acceptance carry our callbacks under /x<tag>/callAgent/; it hangs up on the leg or the invitation's end link), answering_without_media_accepts_as_teams_does (no v1 endpointMetadata, as Teams' qV), and the other legacy-invitation net tests, now with the test Trouter endpoint;
+  - src/calling/incoming.rs an_answered_calls_tag_is_its_call_ids (call_tag_of for both kinds);
+  - desktop/src/call_waiting_logic_tests.rs a_held_answered_calls_untagged_events_are_told_by_its_other_side (untagged events, still produced elsewhere, keep working).
+- Teams source: calling-pluginless qV is Teams' only acceptance; its links are lt(session, path) = ${baseMessagingChannelUrl}/callAgent/${sessionId}/${uuid}${path}.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Answered calls get their own callback tag, as Teams gives every call its own callbacks, so two calls with the same person stay apart.
+
+- Forked answers (#382 stack): answered_call_tag/tagged_surl, ActiveCall::call_tag, IncomingCall::callback_tag; call waiting, merge, transfer and consult tell calls by the tag; superseded and left calls keep their tags in left_tags.
+- Non-forked (v1) answers (#511): answered in Teams' callAcceptance form with our tagged callback links (calling-pluginless qV, the only acceptance Teams has), the tag from the call id (call_tag_of); the v1 top-level acceptance and its endpointMetadata are no longer sent.
+
+Tests: incoming net tests (legacy and forked answers, tags in the bodies), call_waiting and superseded_call_tests; AC #2 and #4 live with two calls with ost-test1. The v1 path can't be produced live on this tenant (calls always arrive forked).
+<!-- SECTION:FINAL_SUMMARY:END -->
