@@ -277,10 +277,6 @@
   "desktop/qml/ChatRequestView.qml": {
    "unqualified": 35
   },
-  "desktop/qml/ChatSharedTab.qml": {
-   "missing-property": 2,
-   "unqualified": 104
-  },
   "desktop/qml/ChatWindow.qml": {
    "unqualified": 11
   },
@@ -506,7 +502,7 @@
    "unqualified": 5
   },
   "desktop/qml/FilePreview.qml": {
-   "unqualified": 81
+   "unqualified": 11
   },
   "desktop/qml/FileViewer.qml": {
    "unqualified": 20
@@ -836,14 +832,13 @@
    "use-proper-function": 1
   },
   "desktop/qml/PersonalCloudPicker.qml": {
-   "missing-property": 4,
-   "unqualified": 69
+   "unqualified": 3
   },
   "desktop/qml/PersonalEventPage.qml": {
    "unqualified": 166
   },
   "desktop/qml/PersonalFilesTab.qml": {
-   "unqualified": 111
+   "unqualified": 12
   },
   "desktop/qml/PersonalPeopleView.qml": {
    "import": 2,
@@ -868,7 +863,7 @@
    "unqualified": 35
   },
   "desktop/qml/PlaylistPicker.qml": {
-   "unqualified": 120
+   "unqualified": 4
   },
   "desktop/qml/PostBody.qml": {
    "missing-property": 3,
@@ -1046,10 +1041,10 @@
   "desktop/qml/ShareFileDialog.qml": {
    "import": 5,
    "missing-property": 6,
-   "unqualified": 104
+   "unqualified": 17
   },
   "desktop/qml/ShareForm.qml": {
-   "unqualified": 99
+   "unqualified": 22
   },
   "desktop/qml/ShareMeetingInviteDialog.qml": {
    "unqualified": 37
