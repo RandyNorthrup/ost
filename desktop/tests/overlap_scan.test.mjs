@@ -104,7 +104,7 @@ test("content cut by a clipping parent is reported; inside a scroll viewport it 
         const view = node(root.i, "item", 200, 0, 100, 50, { ownClip: true, type: "ListView" });
         return [box, view,
             node(box.i, "text", 0, 30, 100, 40, { px: 0, py: 30, pw: 80, ph: 40, clip: { x: 0, y: 0, w: 100, h: 50 }, clipBy: box.i }),
-            node(view.i, "text", 200, 30, 100, 40, { px: 200, py: 30, pw: 80, ph: 40, clip: { x: 200, y: 0, w: 100, h: 50 }, clipBy: view.i, scroll: true })];
+            node(view.i, "text", 200, 30, 100, 40, { px: 200, py: 30, pw: 80, ph: 40, clip: { x: 200, y: 0, w: 100, h: 50 }, clipBy: view.i, scroll: "v" })];
     });
     const r = analyze(s);
     assert.deepEqual(kinds(r), ["clipped"]);
@@ -190,4 +190,35 @@ test("a count badge on an icon's corner is Teams' design; over its middle it is 
     s.nodes[2].x = 32; s.nodes[2].y = 54; Object.assign(s.nodes[3], { x: 35, y: 56, px: 35, py: 56 });
     assert.deepEqual(kinds(analyze(s, { reportOffscreen: false })), ["cover", "overlap"]);
     assert.equal(badgeOnIcon(s.nodes, s.nodes[1], s.nodes[3]), "");
+});
+
+test("a vertical list may cut a row at its foot, never at its sides", () => {
+    const s = snap(root => {
+        const view = node(root.i, "item", 0, 0, 300, 200, { ownClip: true, type: "ListView" });
+        const clip = { x: 0, y: 0, w: 300, h: 200 };
+        return [view,
+            node(view.i, "text", 10, 190, 100, 20, { px: 10, py: 190, pw: 100, ph: 20, clip, clipBy: view.i, scroll: "v" }),
+            node(view.i, "text", 250, 40, 100, 20, { px: 250, py: 40, pw: 100, ph: 20, clip, clipBy: view.i, scroll: "v", text: "Call ended 1h 28m" })];
+    });
+    const r = analyze(s);
+    assert.deepEqual(kinds(r), ["clipped"]);
+    assert.equal(r.findings[0].cut, "x");
+    assert.match(r.findings[0].detail, /at a side/);
+    // a horizontal carousel may cut at its sides
+    s.nodes[3].scroll = "h"; s.nodes[2].scroll = "h";
+    assert.deepEqual(kinds(analyze(s)), ["clipped"]); // now the foot cut counts
+});
+
+test("a short calendar tile's line cut at its right edge is Teams' design; cut at its foot it is not", () => {
+    const s = snap(root => {
+        const tile = node(root.i, "item", 240, 460, 60, 16, { ownClip: true, type: "Item", path: "CalendarView/Item/Flickable/Item/Rectangle/Item" });
+        const clip = { x: 240, y: 460, w: 60, h: 16 };
+        return [tile, node(tile.i, "text", 245, 461, 135, 14, { px: 245, py: 461, pw: 135, ph: 14, clip, clipBy: tile.i,
+            path: "Flickable/Item/Rectangle/Item/Row/Text", text: "Microsoft Teams Meeting" })];
+    });
+    const r = analyze(s, { allow: ALLOW, reportOffscreen: false });
+    assert.deepEqual(r.findings, []);
+    assert.match(r.allowed[0].reason, /calendar tile/);
+    s.nodes[2].py = 470; s.nodes[2].y = 470;
+    assert.deepEqual(kinds(analyze(s, { allow: ALLOW, reportOffscreen: false })), ["clipped"]);
 });

@@ -12,7 +12,8 @@
 //   px py pw ph  what it paints (text: the laid-out text; image: the painted picture), window coords
 //   op     effective opacity; vis: effectively visible
 //   clip   the effective clip rectangle from clipping ancestors {x, y, w, h} or null
-//   clipBy the nearest clipping ancestor's index (-1 none); scroll: that ancestor is a scroll viewport
+//   clipBy the nearest clipping ancestor's index (-1 none); scroll: the ways that ancestor scrolls
+//          its contents ("v", "h", "vh"; "" when it isn't a scroll viewport)
 //   ownClip: the item clips itself
 //   layer  "main", or "popup:<n>" for each popup/overlay (pairs across layers are intended)
 //   layout the parent arranges its children (Row, Column, Grid, Flow, *Layout)
@@ -84,12 +85,14 @@ function shows(n, o) {
     return n.vis && n.op >= o.minOpacity && n.w > 0 && n.h > 0;
 }
 
-/** Allowlist entries: { kind, a, b?, reason } where a/b are regular expressions (strings) matched
- * against describe(node); b is optional for single-item findings. Order-insensitive for pairs. */
+/** Allowlist entries: { kind, a, b?, cut?, reason } where a/b are regular expressions (strings)
+ * matched against describe(node); b is optional for single-item findings; cut ("x" or "y")
+ * limits a clipped entry to cuts on that axis only. Order-insensitive for pairs. */
 export function allowed(finding, allow, nodes) {
     const da = describe(nodes[finding.a]), db = finding.b === undefined ? "" : describe(nodes[finding.b]);
     for (const e of allow || []) {
         if (e.kind && e.kind !== finding.kind && e.kind !== "*") continue;
+        if (e.cut && e.cut !== finding.cut) continue;
         const ra = new RegExp(e.a), rb = e.b ? new RegExp(e.b) : null;
         if (finding.b === undefined) { if (ra.test(da)) return e.reason || "allowlisted"; continue; }
         if (!rb) { if (ra.test(da) || ra.test(db)) return e.reason || "allowlisted"; continue; }
@@ -172,19 +175,24 @@ export function analyze(snapshot, options = {}) {
         if (o.reportElided && n.truncated) add({ kind: "text-elided", severity: "info", a: n.i, rect: box, detail: "elided" });
     }
 
-    // 2. content cut off by a clipping ancestor that is not a scroll viewport; content partly
-    //    outside the window
+    // 2. content cut off by a clipping ancestor (a scroll viewport only along the ways it
+    //    scrolls: a vertical list may cut a row at its top or foot, never at its sides);
+    //    content partly outside the window
     for (const n of live) {
         if (!CONTENT.has(n.kind)) continue;
         const p = painted(n);
-        if (n.clip && !n.scroll) {
+        const scroll = typeof n.scroll === "string" ? n.scroll : (n.scroll ? "vh" : "");
+        if (n.clip) {
             const v = intersect(p, n.clip);
-            if (v && (v.w < p.w - o.tol || v.h < p.h - o.tol)) {
+            const cutX = v && v.w < p.w - o.tol && !scroll.includes("h");
+            const cutY = v && v.h < p.h - o.tol && !scroll.includes("v");
+            if (cutX || cutY) {
                 add({ kind: "clipped", severity: "error", a: n.i, b: n.clipBy >= 0 ? n.clipBy : undefined, rect: p,
-                      detail: `${(p.w * p.h - v.w * v.h).toFixed(0)} px² cut off by ${n.clipBy >= 0 ? describe(nodes[n.clipBy]) : "a clipping ancestor"}` });
+                      cut: (cutX ? "x" : "") + (cutY ? "y" : ""),
+                      detail: `${(p.w * p.h - v.w * v.h).toFixed(0)} px² cut off ${cutX && cutY ? "on both axes" : cutX ? "at a side" : "at the top or foot"} by ${n.clipBy >= 0 ? describe(nodes[n.clipBy]) : "a clipping ancestor"}` });
             }
         }
-        if (o.reportOffscreen && win && !n.scroll) {
+        if (o.reportOffscreen && win && !scroll) {
             const v = intersect(p, { x: 0, y: 0, w: win.w, h: win.h });
             if (v && (v.w < p.w - o.tol || v.h < p.h - o.tol)) {
                 add({ kind: "offscreen", severity: "warn", a: n.i, rect: p, detail: "partly outside the window" });
@@ -250,4 +258,6 @@ export const ALLOW = [
     { kind: "cover", a: ".*", b: "FocusRing|focusRing|#focusRing", reason: "keyboard focus ring drawn around the focused control" },
     { kind: "overlap", a: "BusyIndicator|Spinner", reason: "a spinner over content while it loads" },
     { kind: "cover", a: ".*", b: "Tooltip|ToolTip", reason: "tooltips float over content" },
+    { kind: "clipped", cut: "x", a: "Rectangle/Item/Row/Text", b: "CalendarView/.*Rectangle/Item$",
+      reason: "a short calendar tile's one line (subject, location, organizer) is cut at the tile's right edge, not elided, as Teams 26334 and Outlook draw it" },
 ];
