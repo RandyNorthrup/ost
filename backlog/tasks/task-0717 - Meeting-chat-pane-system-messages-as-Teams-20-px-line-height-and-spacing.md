@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T01:06:00Z'
-updated_date: '2026-12-12T08:19:00Z'
+updated_date: '2026-12-13T16:56:00Z'
 labels:
   - calls
   - chat
@@ -40,6 +40,8 @@ OST now (this branch's QML through OST_QML_DIR on a harness build in testpc2 WSL
 
 - Re-read after a regular message (07:49-07:53 UTC, 1008x712). Teams 26334: ost-test2 sent "OST spacing check (test accounts only)" in its Meet now. Its own bubble item ended at 569 and the compose box started at 603, the same as after event rows (569 / 604). OST (this branch's QML, ost-test3, the same message sent from the pane): the bubble ends about 572 and the compose box starts at 605, a 33 px gap against Teams' 34. The 27 px list margin holds after a message too (shots/s9-teams-msg.png, s9-ost-msg.png).
 - Separate difference seen there: OST's own bubble wraps that text onto two lines where Teams' fits it on one at the same bubble width. Filed as its own task.
+
+- 2026-12-13 16:40 UTC: re-read on a tree with main's newer compose layout. There the compose item starts flush with its box, where the older base had it 9 px above. With a message last, 27 left OST's bubble 8 px low (28 over the box against Teams' 34). Main's own 34 (TASK-0701) puts it 34 over the box, as Teams: time and text glyphs within 2 px, and OST's compose box itself sits 2 px lower (605 against 603). So the pane now uses main's 34, and the 27 special case is gone. The event rows are positioned from the same bottom, so they keep Teams' spacing.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

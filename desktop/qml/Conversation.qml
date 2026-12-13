@@ -3296,10 +3296,9 @@ Rectangle {
         height: Math.min(contentHeight + 12, root.height - header.height - 12)
         // Over the compose box, Teams 26334 keeps its 25.8 px gutter (where
         // "… is typing" shows) and 6 more, its newest message's bottom 34
-        // over the box (TASK-0701). (The meeting chat pane's compose item
-        // starts 9 above its box: 27 there puts the last row where Teams'
-        // ends, TASK-0717.)
-        anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : root.paneRows ? 27 : 34
+        // over the box (TASK-0701); the meeting chat pane's last row or
+        // message too (TASK-0717, read 2026-12-13).
+        anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
