@@ -652,6 +652,7 @@ Item {
     /// New ▸ Virtual appointment: the meeting form with Teams' Virtual
     /// appointment template (external guests, its options).
     function openVirtualAppointment() {
+        if (guardRetained(function () { openVirtualAppointment() })) return
         needForm()
         formLayer.visible = true; layerOpen = true
         form.detail = ({})
