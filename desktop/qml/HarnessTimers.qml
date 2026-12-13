@@ -21078,8 +21078,13 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 1) { console.warn("HOLD can dtmf", callBackend.callCanDtmf); callBackend.toggleHold() }
-            else if (step === 2) { console.warn("HOLD held", callBackend.callHeld, backend.statusText); cap("held") }
+            // --hold-newcontrols: the new meeting controls' bar (TASK-0622),
+            // its controls logged before and while held.
+            const nmc = Qt.application.arguments.indexOf("--hold-newcontrols") >= 0
+            if (step === 0 && nmc) needCallWindow().newControls = true
+            if (step === 0) { console.warn("HOLD bar", JSON.stringify(needCallWindow().barDumpForTest())); cap("before") }
+            else if (step === 1) { console.warn("HOLD can dtmf", callBackend.callCanDtmf); callBackend.toggleHold() }
+            else if (step === 2) { console.warn("HOLD held", callBackend.callHeld, backend.statusText); console.warn("HOLD bar held", JSON.stringify(needCallWindow().barDumpForTest())); cap("held") }
             else if (step === 7) { callBackend.toggleHold() }
             else if (step === 8) { console.warn("HOLD resumed", !callBackend.callHeld, backend.statusText) }
             else if (step === 9) { needCallWindow().dialPadForTest(); needCallWindow().pressForTest("123#") }

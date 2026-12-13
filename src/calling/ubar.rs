@@ -926,6 +926,10 @@ pub struct Facts {
     /// Copilot in meetings for this user (a Copilot licence; Teams'
     /// shouldEnableMeetingCollabButton with useAIFeatureLicense).
     pub copilot: bool,
+    /// Copilot in 1:1 calls too (ECS meetingCollaboration.
+    /// isGroupCallSupportedInCopilot, on for the test tenant: Teams 26304
+    /// shows Copilot on a 1:1 call's bar).
+    pub copilot_calls: bool,
     /// Someone else shares and can be controlled from here (their
     /// AvailableAck came: Teams' ScreensharingControlButton).
     pub can_take_control: bool,
@@ -1240,8 +1244,10 @@ impl Facts {
             "ReactionButton" => !self.p2p && self.reactions,
             // Not for town halls (Teams' isTownhall hides Controls).
             "OrganizerControlButton" => self.organizer && !self.town_hall,
-            // Copilot: meetings and group calls (not 1:1 calls), licensed.
-            "MeetingCollabButton" => self.copilot && !self.p2p,
+            // Copilot: meetings and group calls, licensed; 1:1 calls with
+            // isGroupCallSupportedInCopilot (Teams'
+            // shouldEnableMeetingCollabButton).
+            "MeetingCollabButton" => self.copilot && (!self.p2p || self.copilot_calls),
             // Private meetings and scheduled channel meetings: Teams'
             // `(!isAdhocMeeting || enableMeetingNotesInMeetNowCall &&
             // !isChannelMeeting) && (isPrivateMeeting || channel notes)`, so
@@ -2602,6 +2608,74 @@ mod tests {
             5000.0,
         );
         assert_eq!(held.end, ["ResumeButton", "CallButton"]);
+    }
+
+    /// A 1:1 call you hold, as Teams 26304 shows it (testpc1, 2026-12-13,
+    /// ost-test1 holding OST): Mic (and its audio options), Chat, More,
+    /// Resume and Leave stay usable (`isOnHold`); Camera, Share, Copilot,
+    /// Dial pad, Consult, Transfer and People are disabled; Hold gives way
+    /// to Resume. Copilot is on a 1:1 call's bar with
+    /// isGroupCallSupportedInCopilot.
+    #[test]
+    fn a_held_one_to_one_call_as_teams() {
+        let call = Facts {
+            p2p: true,
+            centered: true,
+            copilot: true,
+            copilot_calls: true,
+            ..Default::default()
+        };
+        let w = |_: &str| 56.0;
+        let live = arrange(&call, &w, 17.0, 5000.0);
+        assert!(live.bar.contains(&"MeetingCollabButton".to_string()));
+        assert!(live.bar.contains(&"HoldButton".to_string()));
+        assert!(live.disabled.is_empty());
+        let held = arrange(
+            &Facts {
+                on_hold: true,
+                ..call.clone()
+            },
+            &w,
+            17.0,
+            5000.0,
+        );
+        assert!(!held.bar.contains(&"HoldButton".to_string()));
+        assert_eq!(held.end, ["ResumeButton", "CallButton"]);
+        for off in [
+            "VideoButton",
+            "ShareButton",
+            "MeetingCollabButton",
+            "DialpadButton",
+            "CallConsultativeTransferButtonV2",
+            "CallTransferButtonV2",
+            "RosterButton",
+        ] {
+            assert_eq!(
+                held.disabled.get(off),
+                Some(&ForceDisabled::OnHold),
+                "{off}"
+            );
+        }
+        for on in [
+            "MicrophoneButton",
+            "ChatButton",
+            "MoreButton",
+            "ResumeButton",
+            "CallButton",
+        ] {
+            assert_eq!(held.disabled.get(on), None, "{on}");
+        }
+        // Without the flag (or a licence) a 1:1 call has no Copilot.
+        let plain = arrange(
+            &Facts {
+                copilot_calls: false,
+                ..call.clone()
+            },
+            &w,
+            17.0,
+            5000.0,
+        );
+        assert!(!plain.bar.contains(&"MeetingCollabButton".to_string()));
     }
 
     #[test]
