@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-13T18:35:00Z'
+updated_date: '2026-12-13T18:42:00Z'
 labels:
   - parity
   - desktop
@@ -68,4 +68,6 @@ It makes every count built on unread wrong: the bold rows, the dots, the folded 
   - a warm start used the kept sync state and made no clean sync.
 
 - The start-up unread read runs the chat sync first (engage_communities, the same sync the Communities section asks for), so an empty chat made while OST was closed has its AddMember from the kept-token delta before unread is counted, as Teams syncs before it counts.
+
+- Codex on #486: a sync or list read begun before a sign-out could write quiet-chats.json or chat-sync.json back after the sign-out cleared them. Both files are now written only while the sign-in session the request began in still holds (crate::auth::save_in_session, as the kept chat names are). Test: quiet_chats nothing_is_kept_for_a_sign_in_that_ended.
 <!-- SECTION:NOTES:END -->

@@ -117,7 +117,10 @@ fn load_kept(s: &mut SyncState, me: &str) {
         .map(|list| list.into_iter().map(|c| (c.id.clone(), c)).collect());
 }
 
-fn save_kept(s: &SyncState) {
+/// Write the kept syncs, only while the sign-in `session` they were asked
+/// in still holds (a sign-out in between clears the file; nothing writes
+/// it back).
+fn save_kept(s: &SyncState, session: u64) {
     let (Some(p), Some(me)) = (kept_path(), s.loaded_for.clone()) else {
         return;
     };
@@ -133,14 +136,14 @@ fn save_kept(s: &SyncState) {
             .as_ref()
             .map(|m| m.values().cloned().collect()),
     };
-    match serde_json::to_vec(&kept) {
-        Ok(bytes) => {
-            if let Err(e) = crate::private_fs::write_private(&p, &bytes) {
-                tracing::debug!("chat sync not kept: {e}");
-            }
+    let Ok(bytes) = serde_json::to_vec(&kept) else {
+        return;
+    };
+    crate::auth::save_in_session(session, || {
+        if let Err(e) = crate::private_fs::write_private(&p, &bytes) {
+            tracing::debug!("chat sync not kept: {e}");
         }
-        Err(e) => tracing::debug!("chat sync not kept: {e}"),
-    }
+    });
 }
 
 /// A delta its token no longer answers (a client error other than a
@@ -374,7 +377,7 @@ pub(crate) fn note_meeting_rosters(me: &str, versions: impl IntoIterator<Item = 
         load_kept(s, me);
         // (Kept, so a start compares the next list's versions with these.)
         if note_rosters(s, versions) {
-            save_kept(s);
+            save_kept(s, crate::auth::session());
         }
     })
 }
@@ -467,6 +470,7 @@ fn due(s: &SyncState, wanted: &[String], now: Instant) -> bool {
 }
 
 async fn sync(client: &TeamsClient, token: Option<&str>) -> Result<serde_json::Value> {
+    let session = crate::auth::session();
     let (base, aad) = super::teams::csa(client).await?;
     let url = match token {
         Some(_) => format!("{base}/v3/teams/users/me/updates?{QUERY}"),
@@ -499,7 +503,7 @@ async fn sync(client: &TeamsClient, token: Option<&str>) -> Result<serde_json::V
         .into_iter()
         .flatten()
     {
-        super::quiet_chats::note_synced(c, &me);
+        super::quiet_chats::note_synced(c, &me, session);
     }
     Ok(v)
 }
@@ -518,6 +522,7 @@ pub(crate) async fn meeting_kinds(
             .collect::<HashMap<_, _>>()
     };
     let me = client.self_mri().unwrap_or_default();
+    let session = crate::auth::session();
     with_state(|s| load_kept(s, &me));
     if !with_state(|s| due(s, wanted, Instant::now())) {
         return with_state(pick);
@@ -567,7 +572,7 @@ pub(crate) async fn meeting_kinds(
                 s.synced_at = Some(now);
                 s.retry_at = None;
                 s.failures = 0;
-                save_kept(s);
+                save_kept(s, session);
             }
             Err(e) => {
                 s.failures += 1;
@@ -575,7 +580,7 @@ pub(crate) async fn meeting_kinds(
                 // next.)
                 if delta && token_refused(&e) {
                     s.token = None;
-                    save_kept(s);
+                    save_kept(s, session);
                 }
                 let retry_after = e
                     .chain()
@@ -610,6 +615,7 @@ fn communities_due(s: &SyncState, now: Instant) -> bool {
 /// ten minutes; in between, and after a refused sync, the ones known.
 pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> {
     let me = client.self_mri().unwrap_or_default();
+    let session = crate::auth::session();
     with_state(|s| load_kept(s, &me));
     if !with_state(|s| communities_due(s, Instant::now())) {
         return Ok(with_state(|s| communities_list(s)));
@@ -639,7 +645,7 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 s.synced_at = Some(now);
                 s.retry_at = None;
                 s.failures = 0;
-                save_kept(s);
+                save_kept(s, session);
                 tracing::info!(
                     delta,
                     communities = s.communities.as_ref().map_or(0, |c| c.len()),
@@ -652,7 +658,7 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 s.failures += 1;
                 if delta && token_refused(&e) {
                     s.token = None;
-                    save_kept(s);
+                    save_kept(s, session);
                 }
                 let retry_after = e
                     .chain()
