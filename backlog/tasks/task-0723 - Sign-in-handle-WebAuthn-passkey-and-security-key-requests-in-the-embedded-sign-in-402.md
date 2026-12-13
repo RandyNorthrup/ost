@@ -3,11 +3,11 @@ id: TASK-0723
 title: >-
   Sign-in: handle WebAuthn (passkey and security key) requests in the embedded
   sign-in (#402)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-12T01:57:00Z'
-updated_date: '2026-12-13T16:41:00Z'
+updated_date: '2026-12-13T18:07:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -54,4 +54,25 @@ Issue #402: embedded Entra passkey sign-in stalls at the passkey prompt. SignIn.
 - Randy (2026-12-13): "make it work the same as Teams". The follow-ups are separate PRs: the passkey dialog's "Use a passkey from your browser or password manager" option, and the end-to-end Cancel check.
 
 - Flatpak (2026-12-13): it gets the immediate dialog when its runtime moves to Qt 6.12. Not possible yet: Flathub publishes org.kde.Platform//6.11 and io.qt.qtwebengine.BaseApp//6.11 but no 6.12 of either (dl.flathub.org refs 404). KDE's packaging/flatpak-kde-runtime already has a qt6.12 branch; the BaseApp's newest is branch/6.11. Until then, the Flatpak shows the dialog at Microsoft's 10-minute timeout. A backport of qtwebengine 9cbb184662 to the BaseApp's branch/6.11 would be an outside contribution to Flathub, for Randy to decide.
+
+- Live, 2026-12-13 (testpc2 WSL, an integration build of this head with #425):
+  - --webauthn-dialog-test: all 17 steps pass. Discovery (7) shows the insert-key view with the keyboard on Cancel. The keyboard path goes first account, second account, Cancel, Continue, sending setSelectedAccount bo@…. Then a wrong PIN, PIN too short, setPin 4 and 6, mismatched new PIN, Try again focused then retry, a PIN locked for good, cancel, and a request the page completes closing the dialog.
+  - Password sign-in through SignInWeb.qml: ost-test3 (under its lock) in a throwaway profile went from Microsoft's page to "browser sign-in complete"; the profile was removed afterwards.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST's embedded sign-in now handles Qt WebEngine's WebAuthn requests in its own dialog (no script injected into Microsoft's page).
+
+Changes:
+- WebAuthDialog.qml (in the lazily loaded SignInWeb.qml) follows QWebEngineWebAuthUxRequest through every state: Qt 6.12's Discovery and NotStarted (insert the key), touch, choose an account, the key's PIN (challenge, set, change, with Qt's error and the tries left), and failures with Try again. Cancel, Close and Escape cancel the request, so Microsoft's page offers its other ways to sign in.
+- Keyboard and screen-reader use: Tab focus, Return and Space, press actions; the accounts are a radio group with Up and Down.
+- web_auth.mjs holds the views and calls (node tests). "sign-in page" log lines give each sign-in address without query or fragment.
+
+User impact: a security key works at sign-in. With Qt 6.12 (the AppImage, from #432) a passkey Qt can't reach gets the dialog at once, and its Cancel leads to Microsoft's other options. On Qt 6.10 and 6.11 (the Flatpak, older system Qt) the dialog shows at Microsoft's 10-minute timeout; before this change the page waited forever.
+
+Tests: node tests; --webauthn-dialog-test on testpc2 (all states and calls, the keyboard path); the password sign-in regression as ost-test3.
+
+Follow-ups: TASK-0774 (a passkey from the browser or a password manager) and TASK-0773 (SSO through Microsoft's identity broker).
+<!-- SECTION:FINAL_SUMMARY:END -->
