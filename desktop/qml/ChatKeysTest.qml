@@ -790,6 +790,7 @@ Item {
     // in place (nothing is written to the service).
     readonly property bool overlapCheck: Qt.application.arguments.indexOf("--chat-overlap-check") >= 0
     property var overlapRows: []
+    property int overlapWaits: 0
     function overlapStep(s) {
         const L = root.list
         const longName = "Overlap check " + "W".repeat(60)
@@ -797,7 +798,9 @@ Item {
         // (At the list's narrowest, 280; widthVw is set here only, not saved.)
         if (s === 0) { root.refs.kRail.current = "chat"; root.win.requestActivate(); L.clearFilters(); L.widthVw = 280 * 100 / L.windowWidth }
         else if (s === 6) {
-            root.check("the list at its narrowest", L.width === 280)
+            // (Waits up to 40 s for the chats and teams to be listed.)
+            if ((!L.chats.length || !L.teams.length) && root.overlapWaits++ < 50) { root.step = 6; return }
+            root.check("the list at its narrowest", Math.abs(L.width - 280) < 0.01)
             const chat = L.chats.find(c => !c.isSelf && rowOf(c.id) && rowOf(c.id).nameForTest)
             const community = (L.communities || []).find(c => rowOf(c.id))
             const links = Object.keys(L.rowsForTest).filter(k => { var r = rowOf(k); return r && r.newForTest !== undefined && r.moreLabel !== "" && r.moreForTest && r.moreForTest.parent === r })
@@ -807,7 +810,7 @@ Item {
                 team ? { kind: "team", id: "team:" + team.id } : null, channel ? { kind: "channel", id: channel.id } : null]
                 .concat(links.map(k => ({ kind: "link", id: k }))).filter(x => !!x)
             root.check("a team and a channel row to check", !!team && !!channel)
-            root.log("rows to check", JSON.stringify(root.overlapRows))
+            root.log("rows to check", JSON.stringify(root.overlapRows), "community", !!community)
             root.check("a chat row to check", !!chat)
             root.check("a link row with a ··· to check", links.some(k => rowOf(k).moreForTest))
         }
