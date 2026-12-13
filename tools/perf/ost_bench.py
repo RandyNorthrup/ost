@@ -13,8 +13,8 @@ RAM and CPU are sampled from /proc over the app's whole process tree
 chats20_done (ram_20chats_mb), idle_sample/idle_end (idle_ram_mb,
 idle_cpu_pct), call_cpu_start/call_cpu_end (call_cpu_pct).
 
-An idle result carries "activity", what the account did from idle_start
-on (the app's idle_activity lines: a banner, a call, a call on another
+Both idle results carry "activity", what the account did from idle_start
+to idle_end (the app's idle_activity lines: a banner, a call, a call on another
 device; and the backend's chat pushes, "chat_push new=N", which the
 default RUST_LOG here logs), and "valid": false when there was any.
 The account lock keeps other runs from signing in as the test account,
@@ -258,10 +258,16 @@ def run_once(args, i, mode, extra):
                 acts = list(activity or [])
                 add("idle_ram_mb", m["pss"], unit="mb", mem=m, activity=acts, valid=not acts)
                 marks["idle"] = (time.time(), cpu_ticks(proc.pid))
+                marks["idle_ram"] = results[-1]
             elif word == "idle_end" and "idle" in marks:
                 t, c = marks.pop("idle")
                 acts = list(activity or [])
                 add("idle_cpu_pct", cpu_pct((t, c), proc.pid), unit="pct", activity=acts, valid=not acts)
+                # The RAM result answers for the whole idle run too: activity
+                # up to idle_end (right after the sample included) voids it.
+                ram = marks.pop("idle_ram", None)
+                if ram is not None:
+                    ram["activity"], ram["valid"] = list(acts), not acts
             elif word == "call_cpu_start":
                 marks["call"] = (time.time(), cpu_ticks(proc.pid))
             elif word == "call_cpu_end" and "call" in marks:
