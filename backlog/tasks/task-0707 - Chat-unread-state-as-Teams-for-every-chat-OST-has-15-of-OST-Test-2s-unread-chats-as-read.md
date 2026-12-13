@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-12T09:00:00Z'
+updated_date: '2026-12-13T16:10:00Z'
 labels:
   - parity
   - desktop
@@ -55,4 +55,6 @@ It makes every count built on unread wrong: the bold rows, the dots, the folded 
   - Cold start: an empty group chat made by OST Test 3 while Teams was closed (19:79cf887206924c7bb604fbd52e82a7e7@thread.v2, 07:35:58) was bold in Teams right after it started. Teams' start-up asks CSA v3 teams/users/me/updates with its kept sync token and no per-chat messages; the full sync OST does leaves the AddMember out.
 - Fix (this PR): src/api/quiet_chats.rs keeps the newest message of chats listed without one (on disk with the profile, per account). It learns them from pushed ThreadActivity/Event/Call messages, from CSA syncs that name one for an empty chat, and otherwise by reading messages?pageSize=1 once per chat after the list is shown, through the chat-service gate, at most 25 per load, never for meeting chats. chat_unread_pages fills those rows before Teams' rule, and a warm start reads none.
 - Fixture for the live check: 19:79cf887206924c7bb604fbd52e82a7e7@thread.v2 (OST Test 3 + OST Test 2, no topic, only its AddMember). On 2026-12-12 at 08:28 its record was dropped from Teams' local store on testpc2 for the start-up capture, so Teams no longer lists it. To restore it, OST Test 3 sends one message there and OST Test 2 opens it, so it's read. Once the fix is verified, hide it from test2's list.
+
+- 2026-12-13: the chat sync is kept from one start to the next, as Teams keeps it (src/api/chat_sync.rs, chat-sync.json with the profile, per account): the token, the chats' kinds, meeting rosters, the chats asked about and the communities. A new start knows the kept chats without asking and its first sync (the communities' at start) is a delta (CSA v3 teams/users/me/updates) from the kept token, as a restarted Teams 26334 asks only that. A chat made while OST was closed comes in that delta, and an empty chat's last message from it goes to quiet_chats, so the per-chat reads stay a fallback. A token the service refuses (a 4xx other than 401/403/429) is dropped, so the next sync is clean. The kept file goes on sign-out. Test: chat_sync_net_tests a_new_start_goes_on_from_the_kept_token.
 <!-- SECTION:NOTES:END -->
