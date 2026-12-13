@@ -3,9 +3,11 @@ id: TASK-0786
 title: >-
   Web pages: inner pages signed in from OST's own tokens after a sign-in in the
   browser (#402)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-13T21:37:00Z'
+updated_date: '2026-12-13T21:38:00Z'
 labels:
   - sign-in
 dependencies: []
@@ -24,3 +26,12 @@ After the browser (device-code) sign-in that a passkey kept in a password manage
 - [ ] #3 Every inner page type is measured live after a device-code sign-in (--inner-pages-test) and the PR carries a table of page type -> mechanism -> signed in today / waits on TASK-0783
 - [ ] #4 Unit tests for the cookie parsing, the host checks, the request to NativeClient/Authenticate and the redacted Debug; the packages install libost-websso.so beside the binary and a CI check fails without it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-13 21:15-21:33 UTC, testpc2, ost-test1 (lock held), integration build (TASK-0773 + this + TASK-0774), real device-code sign-in in a throwaway profile:
+  - Before the plugin was beside the binary (ghbuild ships only ost-desktop), OST correctly never tried: SharePoint root, OneDrive and Lists all showed Microsoft's sign-in.
+  - With libost-websso.so beside it: "SharePoint sign-in for the web pages host=scnetsolutions.sharepoint.com set=true" and the same for -my. OneDrive loaded signed in ("Home - OneDrive", For you and recent files); Lists loaded signed in ("Lists"); Planner loaded (title "Microsoft Planner", no main-frame sign-in; signed-in state to be pictured). SharePoint's root start page accepted the cookie (no Authenticate.aspx step) but then signs itself in with MSAL (oauth2/v2.0/authorize, "Enter password"): the in-page MSAL class, TASK-0783.
+- Harness fixed (picture before the view goes; frames' silent sign-ins logged). Re-measure booked 2026-12-14 01:05-01:25 UTC on winpc (acct-ost-test1).
+<!-- SECTION:NOTES:END -->
