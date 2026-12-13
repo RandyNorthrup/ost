@@ -1206,8 +1206,9 @@ Rectangle {
     // chat's earlier messages before it was hidden (its cache); on a client
     // that meets the chat after the hiding there is no row and no hidden
     // history ("OST group test" on testpc2, 2026-12-11). OST's cache is this
-    // session's: when it first loaded each chat's messages.
-    property var chatLoadedAt: ({})
+    // session's: when any view first loaded each chat's messages
+    // (ChatSession, shared with pop-outs).
+    readonly property var chatLoadedAt: ChatSession.loadedAt
     readonly property bool historyRow: historyCut && (chatLoadedAt[chatId] || Infinity) < chatHistoryHidden
     function showHiddenHistory() {
         const r = Object.assign({}, historyRevealed); r[chatId] = chatHistoryHidden; historyRevealed = r
@@ -5932,9 +5933,7 @@ Rectangle {
     onMessagesChanged: {
         // (A call end that just came is judged by the time now.)
         attendanceClock = Date.now()
-        if (messages.length > 0 && chatId !== "" && chatLoadedAt[chatId] === undefined) {
-            const loaded = Object.assign({}, chatLoadedAt); loaded[chatId] = Date.now(); chatLoadedAt = loaded
-        }
+        if (messages.length > 0) ChatSession.noteLoaded(chatId)
         if (seekId) Qt.callLater(seek)
         Qt.callLater(root.askSenderPresences)
     }
