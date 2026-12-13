@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-13T19:38:00Z'
-updated_date: '2026-12-13T19:40:00Z'
+updated_date: '2026-12-13T19:41:00Z'
 labels:
   - calls
   - meetings
@@ -27,7 +27,7 @@ Starting a Meet now in OST and opening Chat before anyone else joins leaves the 
 <!-- AC:BEGIN -->
 - [ ] #1 Teams 26334's solo Meet now chat is recorded live: whether the pane shows the compose box at once, and where the thread id comes from
 - [ ] #2 OST's meeting chat pane in a solo Meet now shows the meeting chat and its compose box as Teams does, and a message typed there is sent to the meeting chat (checked from Teams)
-- [ ] #3 The cause is named in the notes, with a test that fails without the fix
+- [x] #3 The cause is named in the notes, with a test that fails without the fix
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -38,4 +38,12 @@ Code reading (2026-12-13 19:40 UTC, main a73c5623d):
 - The pane's Conversation binds chatBackend.currentChatId and currentChatName. The meeting chat is selected only by CallWindow's openChat() signal (Main.qml onOpenChat: chatBackend.selectChat(callThreadId, callPeer)). The bar's Chat button runs `side = "chat"; openChat()`; onThreadIdChanged re-runs openChat() when the thread id arrives while the pane is open.
 - The 19:33 run set callWindow.side = "chat" over RC without openChat(), with the thread id already set, so nothing selected the chat. That alone explains the empty pane. Next: a live check through the bar's Chat button (runControl "ChatButton"): does the pane show the meeting chat and compose at once, and does a message reach the meeting chat as Teams sees it?
 - Teams 26334 (test2 alone in a Meet now, s15 17:31 and s16 19:23-19:28 UTC): its pane shows the "Meeting started" row and the compose box at once.
+
+- Found while checking every path that opens the chat pane: CallWindow's ChatBubble had `onOpenChat: win.side = "chat"` without openChat(). Clicking a meeting chat bubble (someone else's message while the pane is closed) opened the pane on whatever chat the main window had selected, or on "Select a chat to start messaging" if none, not the meeting chat. Same defect as the RC shortcut. Teams opens the call's chat. Fixed: the bubble selects the Everyone tab, opens the pane and runs openChat().
+- The other openers are fine: the bar's Chat button and the lobby Chat call openChat(); the transfer consult (Main.qml) opens the person's chat with openChatWith() first.
+- desktop/tests/meeting_chat_open.test.mjs: every line in CallWindow.qml that opens the chat pane must also call openChat(); the bubble opens Everyone; onThreadIdChanged re-selects; Main.qml's openChat selects callThreadId for a meeting; the pane follows chatBackend.currentChatId. Without the fix it fails 2 of 5 and names CallWindow.qml:3800.
+- Live check (window 2026-12-14 01:50-02:20 UTC):
+  - OST test3 solo Meet now, Chat through runControl("ChatButton"): the pane should show the meeting chat and compose at once.
+  - Send a test message; test2 opens the link in Teams and sees it.
+  - Then test2 posts while OST's pane is closed, and clicking OST's bubble should open the meeting chat.
 <!-- SECTION:NOTES:END -->
