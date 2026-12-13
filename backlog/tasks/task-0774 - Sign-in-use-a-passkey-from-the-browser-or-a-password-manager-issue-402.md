@@ -1,9 +1,11 @@
 ---
 id: TASK-0774
 title: 'Sign-in: use a passkey from the browser or a password manager (issue #402)'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-13T17:16:00Z'
+updated_date: '2026-12-13T17:16:00Z'
 labels:
   - sign-in
   - desktop
@@ -29,3 +31,13 @@ Built so far: TASK-0723 (#447), OST's WebAuthn dialog for the embedded sign-in, 
 - [ ] #6 The limit for web-session pages (no passkey from a password manager there) is documented in docs/desktop.md and the PR
 - [ ] #7 Tested: unit tests (failure kinds, NAA parameters), node tests (the card), harness pictures of each state, and a live device-code sign-in through OST as a test account
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Backend: device-code sign-in from the desktop (begin/cancel, state JSON, failure kinds), NAA brokered through Teams desktop's client for device-code sessions.
+2. QML: the dialog's browser option; DeviceSignInCard over Microsoft's page; WebAuthDialog in every web view that can show Microsoft's sign-in.
+3. Tests: Rust unit tests, node tests, --device-signin-test pictures.
+4. Live: a device-code sign-in through OST as a test account under its lock; an embedded web page's in-page sign-in for that session.
+5. Docs (docs/desktop.md) with the limit stated plainly; PR on main after #447 merges.
+<!-- SECTION:PLAN:END -->
