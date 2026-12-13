@@ -4499,75 +4499,30 @@ QtObject {
         property string splitSaved: ""
         function cap(tag) { window.contentItem.grabToImage(r => r.saveToFile(dir + "cal-" + tag + ".png")); console.warn("CALTEST shot", tag) }
         function ev(subject) { return JSON.parse(calendarBackend.calendarJson).find(e => e.subject === subject) }
-        // --cal-overlaps: what's drawn on top of what. Every visible text
-        // (Text, TextInput, TextEdit with text) and icon (an Item with a
-        // name and a size, as FluentIcon) under `top`, as painted (a text
-        // without elide or wrap paints past its box), cut by its ancestors'
-        // clips; then each pair that overlaps by 2 x 2 px or more, where
-        // neither holds the other. Popups aren't under `top`: check their
-        // contentItem on its own. Returns {n, overlaps: [...], cut: [...]}
-        // ("cut": a text past its box with no elide, clipped by an
-        // ancestor).
-        function overlaps(top) {
-            var found = []
-            var cut = []
-            function isect(a, b) {
-                if (!a) return b
-                if (!b) return a
-                var x = Math.max(a.x, b.x), y = Math.max(a.y, b.y)
-                var w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y
-                return w > 0 && h > 0 ? { x: x, y: y, w: w, h: h } : null
-            }
-            function walk(it, clipRect, dead) {
-                if (!it || !it.visible || it.opacity <= 0.01) return
-                var p = it.mapToItem(top, 0, 0)
-                var box = { x: p.x, y: p.y, w: it.width, h: it.height }
-                var c = it.clip ? isect(clipRect, box) : clipRect
-                if (it.clip && !c) return
-                var isText = typeof it.text === "string" && it.text.length > 0 && it.contentWidth !== undefined && it.contentHeight !== undefined
-                var isIcon = !isText && typeof it.name === "string" && it.name.length > 0 && it.size !== undefined && it.width > 0
-                if ((isText || isIcon) && !dead) {
-                    var r = box
-                    if (isText) {
-                        var free = it.elide === undefined || it.elide === Text.ElideNone
-                        var nowrap = it.wrapMode === undefined || it.wrapMode === Text.NoWrap
-                        var cw = free && nowrap ? it.contentWidth : Math.min(it.contentWidth, it.width)
-                        var ch = Math.min(it.contentHeight, Math.max(it.height, it.contentHeight))
-                        var ha = it.horizontalAlignment, va = it.verticalAlignment
-                        var dx = ha === Text.AlignRight ? it.width - cw : ha === Text.AlignHCenter ? (it.width - cw) / 2 : 0
-                        var dy = va === Text.AlignBottom ? it.height - ch : va === Text.AlignVCenter ? (it.height - ch) / 2 : 0
-                        r = { x: p.x + dx, y: p.y + dy, w: cw, h: ch }
-                        if (free && nowrap && it.contentWidth > it.width + 1 && c && r.x + r.w > c.x + c.w + 1)
-                            cut.push({ t: it.text.slice(0, 40), box: [Math.round(p.x), Math.round(p.y), Math.round(it.width)], wants: Math.round(it.contentWidth) })
-                    }
-                    var v = isect(c, r)
-                    // (A single line's glyphs, for OverlapCheck.looseTouch.)
-                    var ink = null
-                    if (isText && v && (it.lineCount === undefined || it.lineCount === 1)) {
-                        inkMetrics.font = it.font
-                        inkMetrics.text = it.text
-                        var t = inkMetrics.tightBoundingRect
-                        ink = { x: r.x + t.x, y: p.y + it.baselineOffset + t.y, w: t.width, h: t.height }
-                    }
-                    if (v && v.w >= 1 && v.h >= 1) found.push({ it: it, r: v, ink: ink, label: isText ? it.text.slice(0, 40) : "icon " + it.name })
-                }
-                // (A text's own children, a placeholder over an empty
-                // field, sit on it by design.)
-                for (var i = 0; i < it.children.length; i++) walk(it.children[i], c, dead || isText)
-            }
-            walk(top, { x: 0, y: 0, w: top.width, h: top.height }, false)
-            function holds(a, b) { for (var q = b.parent; q; q = q.parent) if (q === a) return true; return false }
-            // (Pairs by overlap_check.mjs: stacked line boxes touching by
-            // up to 3 px with their glyphs apart don't count.)
-            var out = OverlapCheck.overlapPairs(found, (i, j) => holds(found[i].it, found[j].it) || holds(found[j].it, found[i].it))
-            return { n: found.length, overlaps: out, cut: cut }
-        }
+        // --cal-overlaps: what's drawn over what under an item, by
+        // overlap_check.mjs's findOverlaps (the one detector, with the chat's
+        // --chat-overlap-test): text over text (with the glyphs from
+        // TextMetrics, so a date's box touching its weekday's isn't one),
+        // text over a picture, a picture over a picture, a fill over a text
+        // or a picture, text past its box, a list's side or the window.
+        // Popups aren't under the view: their contentItem is checked on its
+        // own.
         property TextMetrics inkMetrics: TextMetrics {}
+        readonly property var textEnums: ({ ElideNone: Text.ElideNone, NoWrap: Text.NoWrap, AlignRight: Text.AlignRight, AlignHCenter: Text.AlignHCenter, AlignBottom: Text.AlignBottom, AlignVCenter: Text.AlignVCenter })
+        // A single line's glyphs in the window (null for more lines).
+        function inkOf(t) {
+            if (t.lineCount !== undefined && t.lineCount !== 1) return null
+            inkMetrics.font = t.font
+            inkMetrics.text = t.text
+            var r = inkMetrics.tightBoundingRect, p = t.mapToItem(null, 0, 0)
+            var cw = Math.min(t.contentWidth, t.width), ha = t.horizontalAlignment
+            var dx = ha === Text.AlignRight ? t.width - cw : ha === Text.AlignHCenter ? (t.width - cw) / 2 : 0
+            return { x: p.x + dx + r.x, y: p.y + t.baselineOffset + r.y, w: r.width, h: r.height }
+        }
         function logOverlaps(tag, top) {
-            var o = top ? overlaps(top) : { n: 0, overlaps: [], cut: [] }
-            console.warn("CALTEST overlaps", tag, root_size(), "items", o.n, "overlaps", o.overlaps.length, "cut", o.cut.length)
-            for (var i = 0; i < Math.min(o.overlaps.length, 60); i++) console.warn("CALTEST overlap", tag, JSON.stringify(o.overlaps[i]))
-            for (var k = 0; k < Math.min(o.cut.length, 30); k++) console.warn("CALTEST cut", tag, JSON.stringify(o.cut[k]))
+            var f = top ? OverlapCheck.findOverlaps(top, window.contentItem.width, textEnums, 80, { inkOf: inkOf }) : []
+            console.warn("CALTEST overlaps", tag, root_size(), "items", top ? 1 : 0, "overlaps", f.length, "cut", 0)
+            for (var i = 0; i < Math.min(f.length, 60); i++) console.warn("CALTEST overlap", tag, JSON.stringify(f[i]))
         }
         function root_size() { return window.width + "x" + window.height }
         property var conn: Connections {
