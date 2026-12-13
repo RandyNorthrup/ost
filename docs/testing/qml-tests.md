@@ -21,8 +21,9 @@ The **Lint (QML, C++, JavaScript, shell, Python)** job of
 [tools/ci/qml-tests.sh](../../tools/ci/qml-tests.sh) after qmllint, on every
 pull request and every push to `main`, and whenever QML or a test changed
 (the "Changed files" job counts both as code). It uses the job's Ubuntu
-26.04 Qt, the one the app builds with, plus its `qml6-module-qttest`. The
-script:
+26.04 Qt, the one the app builds with, and its QtTest QML module
+(`qml6-module-qttest`: the build dependencies already bring it in, and the
+job names it so it doesn't rely on that). The script:
 
 - finds every `tst_*.qml` in the repository (`target/`, `vendor/`, `.git`
   and `node_modules` aside), so a test anywhere runs without being listed;
@@ -34,8 +35,9 @@ script:
   when a test skips (in CI a skip is a test that never runs), and when no
   `tst_*.qml` exists at all, so the step can't pass by testing nothing.
 
-It takes under a second for the current tests, plus a second or two to
-install the QtTest module, in a job that ends long before the builds.
+On its first pull request (#509) the step took 0.1 s and the job's install
+and run times were unchanged, in a job that ends about 20 minutes before
+the slowest one, so it adds nothing to CI's wall time.
 
 ## Writing one
 
