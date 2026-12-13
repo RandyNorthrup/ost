@@ -35,6 +35,7 @@ WLINJECT=${WLINJECT:-$(command -v wlinject 2>/dev/null || echo "$HOME/.local/lib
 die() { echo "sandbox: $*" >&2; exit 1; }
 sdir() { echo "$state_root/${1:?sandbox id}"; }
 need_sandbox() { [ -f "$(sdir "$1")/env" ] || die "no sandbox '$1' (start one first)"; }
+# shellcheck source=/dev/null
 load() { need_sandbox "$1"; set -a; . "$(sdir "$1")/env"; set +a; }
 wait_for() { local i; for i in $(seq 100); do eval "$1" && return 0; sleep 0.1; done; return 1; }
 
@@ -65,7 +66,8 @@ start() {
   local bus; bus=$(head -1 "$d/dbus.addr")
   local base=(env -u WAYLAND_DISPLAY -u DISPLAY -u WAYLAND_SOCKET -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK
               XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS="$bus" XDG_SESSION_TYPE=wayland)
-  local i n=${#outs[@]} w h x y s
+  local i n=${#outs[@]} w h x y s xarg=()
+  [ $xwl = 1 ] && xarg=(--xwayland)
   case $comp in
     sway|hyprland)
       : > "$d/sway.cfg"
@@ -77,16 +79,15 @@ start() {
         echo "output HEADLESS-1 mode 1280x720 position 0 0" >> "$d/sway.cfg"; echo "xwayland disable" >> "$d/sway.cfg"
       fi
       echo "seat seat0 hide_cursor never" >> "$d/sway.cfg"
-      local renderer=pixman; [ "$comp" = hyprland ] && renderer=gles2
-      "${base[@]}" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=$([ "$comp" = sway ] && echo "$n" || echo 1) \
-        WLR_RENDERER=${SANDBOX_RENDERER:-$renderer} WLR_LIBINPUT_NO_DEVICES=1 \
+      local renderer=pixman nout=1; [ "$comp" = hyprland ] && renderer=gles2; [ "$comp" = sway ] && nout=$n
+      "${base[@]}" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS="$nout" \
+        WLR_RENDERER="${SANDBOX_RENDERER:-$renderer}" WLR_LIBINPUT_NO_DEVICES=1 \
         setsid sway -c "$d/sway.cfg" >"$d/sway.log" 2>&1 < /dev/null &
       echo $! > "$d/sway.pid"
       wait_for "[ -S '$run/wayland-1' ]" || { cat "$d/sway.log" >&2; die "sway did not start"; }
-      local sock; sock=$(ls "$run"/sway-ipc.*.sock | head -1)
+      local sock; sock=$(find "$run" -maxdepth 1 -name 'sway-ipc.*.sock' | head -1)
       if [ "$comp" = sway ]; then
         printf 'WAYLAND_DISPLAY=wayland-1\nSWAYSOCK=%s\n' "$sock" > "$d/env.comp"
-        [ $xwl = 1 ] && { wait_for "ls '$run'/../ >/dev/null && SWAYSOCK=$sock swaymsg -t get_version >/dev/null" || true; }
       else
         { echo 'monitor=WAYLAND-1,disable'
           for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"
@@ -98,7 +99,7 @@ start() {
         "${base[@]}" WAYLAND_DISPLAY=wayland-1 setsid Hyprland -c "$d/hypr.conf" >"$d/hypr.log" 2>&1 < /dev/null &
         echo $! > "$d/hypr.pid"
         wait_for "ls '$run'/hypr/*/.socket.sock >/dev/null 2>&1" || { tail -20 "$d/hypr.log" >&2; die "Hyprland did not start"; }
-        local sig; sig=$(basename "$(dirname "$(ls "$run"/hypr/*/.socket.sock | head -1)")")
+        local sig; sig=$(basename "$(dirname "$(find "$run/hypr" -mindepth 2 -maxdepth 2 -name .socket.sock | head -1)")")
         wait_for "[ -S '$run/wayland-2' ]" || die "Hyprland's socket did not appear"
         printf 'WAYLAND_DISPLAY=wayland-2\nHYPRLAND_INSTANCE_SIGNATURE=%s\n' "$sig" > "$d/env.comp"
         for i in $(seq 0 $((n - 1))); do
@@ -111,7 +112,7 @@ start() {
       # lets wlinject (fake input) and spectacle in without .desktop entries
       "${base[@]}" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_XKB_DEFAULT_KEYMAP=1 \
         QT_QPA_PLATFORM=offscreen setsid kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --socket wayland-1 \
-        --width "$w" --height "$h" --output-count "$n" $([ $xwl = 1 ] && echo --xwayland) >"$d/kwin.log" 2>&1 < /dev/null &
+        --width "$w" --height "$h" --output-count "$n" "${xarg[@]}" >"$d/kwin.log" 2>&1 < /dev/null &
       echo $! > "$d/kwin.pid"
       wait_for "[ -S '$run/wayland-1' ]" || { tail -20 "$d/kwin.log" >&2; die "kwin did not start"; }
       printf 'WAYLAND_DISPLAY=wayland-1\n' > "$d/env.comp"
@@ -130,7 +131,7 @@ start() {
     weston)
       read -r w h x y s <<<"${outs[0]}"
       "${base[@]}" setsid weston --backend=headless --renderer=pixman --socket=wayland-1 --width="$w" --height="$h" \
-        $([ $xwl = 1 ] && echo --xwayland) >"$d/weston.log" 2>&1 < /dev/null &
+        "${xarg[@]}" >"$d/weston.log" 2>&1 < /dev/null &
       echo $! > "$d/weston.pid"
       wait_for "[ -S '$run/wayland-1' ]" || { tail -20 "$d/weston.log" >&2; die "weston did not start"; }
       printf 'WAYLAND_DISPLAY=wayland-1\n' > "$d/env.comp" ;;
@@ -138,15 +139,13 @@ start() {
   esac
   # a standing virtual pointer and keyboard, so the seat offers both before any client starts
   if [ "$comp" != weston ]; then
+    # shellcheck source=/dev/null
     (set -a; . "$d/env.comp"; XDG_RUNTIME_DIR=$run DBUS_SESSION_BUS_ADDRESS=$bus setsid "$WLINJECT" --quiet --hold >"$d/hold.log" 2>&1 < /dev/null & echo $! > "$d/hold.pid")
     wait_for "grep -q holding '$d/hold.log'" || { cat "$d/hold.log" >&2; die "wlinject --hold did not start"; }
   fi
   { echo "SANDBOX_ID=$id"; echo "SANDBOX_COMPOSITOR=$comp"; echo "XDG_RUNTIME_DIR=$run"
     echo "DBUS_SESSION_BUS_ADDRESS=$bus"; echo "XDG_SESSION_TYPE=wayland"; echo "QT_QPA_PLATFORM=wayland"
     cat "$d/env.comp"; } > "$d/env"
-  if [ $xwl = 1 ]; then
-    local xd; wait_for "ls /tmp/.X11-unix/ >/dev/null && [ -n \"\$(newest_x '$d')\" ]" 2>/dev/null || true
-  fi
   echo "$id"
 }
 
@@ -172,7 +171,7 @@ cmd_outputs() {
 
 kwin_script() { # run a KWin script in the sandbox's KWin, print its tagged output lines
   local d; d=$(sdir "$1"); local js=$2 tag="sbx$RANDOM$RANDOM"
-  local f="$d/kwin-$tag.js"; sed "s/__TAG__/$tag/g" > "$f" <<<"$js"
+  local f="$d/kwin-$tag.js"; printf '%s\n' "${js//__TAG__/$tag}" > "$f"
   local idn; idn=$(dbus-send --session --print-reply=literal --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript string:"$f" string:"$tag" | awk '{print $2}')
   dbus-send --session --dest=org.kde.KWin "/Scripting/Script$idn" org.kde.kwin.Script.run >/dev/null 2>&1 \
     || dbus-send --session --dest=org.kde.KWin "/$idn" org.kde.kwin.Script.run >/dev/null 2>&1 || true
@@ -279,8 +278,11 @@ selftest() {
   # the pointer lands where it was sent: wev prints surface-local coordinates on enter/motion
   local lx ly; read -r lx ly < <(grep -E -o "x, y: [0-9.]+, [0-9.]+" "$d/wev.log" | tail -1 | grep -E -o "[0-9.]+" | tr '\n' ' ')
   echo "  pointer at surface ${lx:-?},${ly:-?} (sent window centre $((w / 2)),$((h / 2)))"
-  if [ "$comp" != weston ]; then local shot="$d/selftest.png"; cmd_shot "$id" "$shot" >/dev/null && echo "  ok   screenshot $(file -b "$shot" | cut -d, -f1-2)" || { echo "  FAIL screenshot"; ok=0; }; fi
-  [ $ok = 1 ] && echo "SELFTEST PASS ($comp)" || { echo "SELFTEST FAIL ($comp); wev log: $d/wev.log"; return 1; }
+  if [ "$comp" != weston ]; then
+    local shot="$d/selftest.png"
+    if cmd_shot "$id" "$shot" >/dev/null; then echo "  ok   screenshot $(file -b "$shot" | cut -d, -f1-2)"; else echo "  FAIL screenshot"; ok=0; fi
+  fi
+  if [ $ok = 1 ]; then echo "SELFTEST PASS ($comp)"; else echo "SELFTEST FAIL ($comp); wev log: $d/wev.log"; return 1; fi
 }
 
 case ${1:-} in

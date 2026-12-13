@@ -275,7 +275,7 @@ QtObject {
     // default chat,calendar) at each --overlap-sizes (default
     // 1280x800,1000x720,820x600), an overlap scan named
     // <view>-<W>x<H>-<theme> (the theme is --theme's, one per run), then
-    // "OVERLAP done <findings> in <scans> scans" and quit (--overlap-stay
+    // "OVERLAP-DONE <findings> in <scans> scans" and quit (--overlap-stay
     // keeps the window). --overlap-wait=<steps of 1.5 s> before each scan
     // (default 2) lets a view finish loading.
     property Timer overlapTest: Timer {
@@ -293,9 +293,9 @@ QtObject {
         onTriggered: {
             if (step < 0) { step++; return }
             var per = wait + 1, k = Math.floor(step / per), phase = step % per
-            if (step === 0) console.warn("OVERLAP start", JSON.stringify({ views: views, sizes: sizes, theme: theme.mode }))
+            if (step === 0) console.warn("OVERLAP-START", JSON.stringify({ views: views, sizes: sizes, theme: theme.mode }))
             if (k >= views.length * sizes.length) {
-                console.warn("OVERLAP done", total, "in", scans, "scans")
+                console.warn("OVERLAP-DONE", total, "in", scans, "scans")
                 stop()
                 if (args.indexOf("--overlap-stay") < 0) Qt.quit()
                 return

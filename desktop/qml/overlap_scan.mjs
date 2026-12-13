@@ -121,17 +121,40 @@ function pairs(items, rectOf, cell = 64) {
     return out;
 }
 
+/** A count badge: a small filled pill (Teams' unread/count badge, at most 48x22) or the text in one. */
+function badgeOf(nodes, n) {
+    const small = r => r.kind === "rect" && r.fill && r.w <= 48 && r.h <= 22;
+    if (small(n)) return n;
+    if (n.kind === "text" && n.p >= 0 && small(nodes[n.p])) return nodes[n.p];
+    return null;
+}
+
+/** Built-in rule: a count badge over the corner of an icon (not its middle) is Teams' design. */
+export function badgeOnIcon(nodes, a, b) {
+    for (const [x, y] of [[a, b], [b, a]]) {
+        const badge = badgeOf(nodes, x);
+        if (!badge || (y.kind !== "image" && y.kind !== "graphic" && y.kind !== "text")) continue;
+        const icon = painted(y);
+        if (icon.w > 64 || icon.h > 64) continue;
+        const cx = badge.x + badge.w / 2, cy = badge.y + badge.h / 2;
+        const inMiddle = cx > icon.x + icon.w / 4 && cx < icon.x + icon.w * 3 / 4 && cy > icon.y + icon.h / 4 && cy < icon.y + icon.h * 3 / 4;
+        if (!inMiddle) return "count badge over its icon's corner (Teams' badge)";
+    }
+    return "";
+}
+
 /** Analyse a snapshot. Returns { findings, allowed, counts }. */
 export function analyze(snapshot, options = {}) {
-    const o = { ...DEFAULTS, ...options };
+    const o = Object.assign({}, DEFAULTS, options);
     const nodes = snapshot.nodes, win = snapshot.window;
     const findings = [], allowedFindings = [];
     const add = f => {
-        const why = allowed(f, o.allow, nodes);
+        const why = (f.b !== undefined && (f.kind === "overlap" || f.kind === "cover") && badgeOnIcon(nodes, nodes[f.a], nodes[f.b]))
+            || allowed(f, o.allow, nodes);
         f.aDesc = describe(nodes[f.a]);
         if (f.b !== undefined) f.bDesc = describe(nodes[f.b]);
         f.rect = round(f.rect);
-        if (why) allowedFindings.push({ ...f, reason: why }); else findings.push(f);
+        if (why) allowedFindings.push(Object.assign({}, f, { reason: why })); else findings.push(f);
     };
     const live = nodes.filter(n => shows(n, o));
 
