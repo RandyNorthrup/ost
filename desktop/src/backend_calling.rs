@@ -11440,114 +11440,74 @@ pub(crate) fn call_summary_copilot(
 mod call_summary_copilot_tests {
     use super::*;
 
-    /// Teams' rule over the licence, recap mode and Calling's flags: each
-    /// case is (copilot, isTPManagement, flags on) and what shows.
+    /// One case of Teams' rule: the licence, isTPManagement and the Calling
+    /// flags on, and what shows.
+    struct Case {
+        copilot: bool,
+        tp: bool,
+        on: &'static [&'static str],
+        button: &'static str,
+        opens: &'static str,
+        m365: bool,
+        newer: bool,
+    }
+
+    const fn case(
+        copilot: bool,
+        tp: bool,
+        on: &'static [&'static str],
+        button: &'static str,
+        opens: &'static str,
+        m365: bool,
+        newer: bool,
+    ) -> Case {
+        Case {
+            copilot,
+            tp,
+            on,
+            button,
+            opens,
+            m365,
+            newer,
+        }
+    }
+
+    const BIZ: &str = "enableBizChatCopilotForCallingDetails";
+    const M365: &str = "enableBizChatM365CopilotForCallDetails";
+    const RECAP: &str = "enableCopilotRecapInCallSummary";
+    const NEW: &str = "enableNewCallsRecap";
+    const NEW2: &str = "enableNewCallsRecap2";
+
+    /// Teams' rule over the licence, recap mode and Calling's flags.
     #[test]
     fn the_details_copilot_area_follows_teams_rule() {
-        let cases: &[(bool, bool, &[&str], &str, &str, bool, bool)] = &[
-            // Copilot, no flags (ost-test1 on testpc1, 2026-12-12: one
-            // "Copilot" button).
-            (true, false, &[], "copilot", "details", false, false),
-            (
-                true,
-                false,
-                &["enableBizChatCopilotForCallingDetails"],
-                "copilot",
-                "bizChat",
-                false,
-                false,
-            ),
-            (
-                true,
-                false,
-                &["enableBizChatM365CopilotForCallDetails"],
-                "copilot",
-                "details",
-                true,
-                false,
-            ),
-            (
-                true,
-                false,
-                &[
-                    "enableBizChatCopilotForCallingDetails",
-                    "enableBizChatM365CopilotForCallDetails",
-                ],
-                "copilot",
-                "details",
-                true,
-                false,
-            ),
+        let cases = [
+            // Copilot, no flags.
+            case(true, false, &[], "copilot", "details", false, false),
+            // ost-test1 on testpc1 (2026-12-12/13): one "Copilot" button,
+            // opening Microsoft 365 Copilot for the call.
+            case(true, false, &[BIZ], "copilot", "bizChat", false, false),
+            case(true, false, &[M365], "copilot", "details", true, false),
+            case(true, false, &[BIZ, M365], "copilot", "details", true, false),
             // Copilot with recap mode too: still Copilot.
-            (
-                true,
-                true,
-                &["enableCopilotRecapInCallSummary"],
-                "copilot",
-                "details",
-                false,
-                false,
-            ),
+            case(true, true, &[RECAP], "copilot", "details", false, false),
             // Recap mode without Copilot: Recap, unless enableNewCallsRecap.
-            (
-                false,
-                true,
-                &["enableCopilotRecapInCallSummary"],
-                "recap",
-                "details",
-                false,
-                false,
-            ),
-            (
-                false,
-                true,
-                &["enableCopilotRecapInCallSummary", "enableNewCallsRecap"],
-                "",
-                "",
-                false,
-                false,
-            ),
+            case(false, true, &[RECAP], "recap", "details", false, false),
+            case(false, true, &[RECAP, NEW], "", "", false, false),
             // Teams Premium without Calling's recap flag: no recap mode.
-            (false, true, &[], "", "", false, false),
+            case(false, true, &[], "", "", false, false),
             // Neither.
-            (
-                false,
-                false,
-                &[
-                    "enableCopilotRecapInCallSummary",
-                    "enableBizChatCopilotForCallingDetails",
-                ],
-                "",
-                "",
-                false,
-                false,
-            ),
+            case(false, false, &[RECAP, BIZ], "", "", false, false),
             // The newer container takes over for Copilot or recap mode only.
-            (true, false, &["enableNewCallsRecap2"], "", "", false, true),
-            (
-                false,
-                true,
-                &["enableNewCallsRecap2", "enableCopilotRecapInCallSummary"],
-                "",
-                "",
-                false,
-                true,
-            ),
-            (
-                false,
-                false,
-                &["enableNewCallsRecap2"],
-                "",
-                "",
-                false,
-                false,
-            ),
+            case(true, false, &[NEW2], "", "", false, true),
+            case(false, true, &[NEW2, RECAP], "", "", false, true),
+            case(false, false, &[NEW2], "", "", false, false),
         ];
-        for (i, (copilot, tp, on, button, opens, m365, newer)) in cases.iter().enumerate() {
-            let got = call_summary_copilot(*copilot, *tp, |k| on.contains(&k));
+        for (i, c) in cases.iter().enumerate() {
+            let got = call_summary_copilot(c.copilot, c.tp, |k| c.on.contains(&k));
             assert_eq!(
                 (got.button, got.opens, got.m365, got.newer),
-                (*button, *opens, *m365, *newer),
+                (c.button, c.opens, c.m365, c.newer),
                 "case {i}"
             );
         }
