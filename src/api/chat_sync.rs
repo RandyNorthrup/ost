@@ -23,7 +23,14 @@
 //! `GET {csa}/api/v1/teams/users/me/nonrecentchats?skipNonRecentMeeting=…`
 //! added one chat, so OST doesn't read it.
 //!
-//! OST does the same: one clean sync per session, then a delta, only when
+//! Teams keeps what its syncs said, with the token, from one start to the
+//! next: a restarted Teams asks only `updates` (testpc2, Teams 26334,
+//! 2026-12-12, TASK-0707). Its delta is also how a group chat made for you
+//! while Teams was closed reaches it with its AddMember, which the clean
+//! sync leaves out. OST keeps the same on disk with the profile: the
+//! token, the chats' kinds, meeting rosters and communities.
+//!
+//! OST does the same: one clean sync per account, then a delta, only when
 //! the chat list shows a titled meeting chat no sync has been asked about
 //! yet (a new one), at most once a minute. A chat a sync left out stays
 //! unnamed (its plain title) rather than being asked about again. A
@@ -51,6 +58,100 @@ const COMMUNITIES_EVERY: Duration = Duration::from_secs(600);
 const BACKOFF_FIRST: Duration = Duration::from_secs(5);
 /// The longest wait after refused syncs.
 const BACKOFF_MAX: Duration = Duration::from_secs(300);
+
+/// What a sync left to keep from one start to the next (`chat-sync.json`
+/// with the profile), for this account.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct Kept {
+    me: String,
+    token: Option<String>,
+    kinds: HashMap<String, String>,
+    members: HashMap<String, Vec<String>>,
+    member_versions: HashMap<String, String>,
+    asked: HashSet<String>,
+    communities: Option<Vec<Community>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests keep the sync state in a folder of their own, never the
+    /// profile's (none unless a test names one).
+    pub(crate) static KEPT_DIR: std::cell::RefCell<Option<std::path::PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn kept_path() -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    let dir = KEPT_DIR.with(|d| d.borrow().clone());
+    #[cfg(not(test))]
+    let dir = crate::config::Config::config_dir().ok();
+    dir.map(|d| d.join("chat-sync.json"))
+}
+
+/// The kept syncs, once per account: a new start goes on from their token
+/// with a delta, as Teams does.
+fn load_kept(s: &mut SyncState, me: &str) {
+    let me = me.to_ascii_lowercase();
+    if me.is_empty() || s.loaded_for.as_deref() == Some(me.as_str()) {
+        return;
+    }
+    s.loaded_for = Some(me.clone());
+    if s.synced_at.is_some() {
+        // (This session synced already: what it has is newer.)
+        return;
+    }
+    let Some(kept) = kept_path()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
+        .filter(|k| k.me == me)
+    else {
+        return;
+    };
+    s.token = kept.token;
+    s.kinds = kept.kinds;
+    s.members = kept.members;
+    s.member_versions = kept.member_versions;
+    s.asked = kept.asked;
+    s.communities = kept
+        .communities
+        .map(|list| list.into_iter().map(|c| (c.id.clone(), c)).collect());
+}
+
+fn save_kept(s: &SyncState) {
+    let (Some(p), Some(me)) = (kept_path(), s.loaded_for.clone()) else {
+        return;
+    };
+    let kept = Kept {
+        me,
+        token: s.token.clone(),
+        kinds: s.kinds.clone(),
+        members: s.members.clone(),
+        member_versions: s.member_versions.clone(),
+        asked: s.asked.clone(),
+        communities: s
+            .communities
+            .as_ref()
+            .map(|m| m.values().cloned().collect()),
+    };
+    match serde_json::to_vec(&kept) {
+        Ok(bytes) => {
+            if let Err(e) = crate::private_fs::write_private(&p, &bytes) {
+                tracing::debug!("chat sync not kept: {e}");
+            }
+        }
+        Err(e) => tracing::debug!("chat sync not kept: {e}"),
+    }
+}
+
+/// A delta its token no longer answers (a client error other than a
+/// throttle): the next sync is a clean one.
+fn token_refused(e: &anyhow::Error) -> bool {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+        .is_some_and(|h| {
+            (400..500).contains(&h.status) && h.status != 429 && h.status != 401 && h.status != 403
+        })
+}
 
 /// What the syncs said so far.
 #[derive(Default)]
@@ -85,13 +186,15 @@ struct SyncState {
     /// sync named them, and when that was.
     communities: Option<HashMap<String, Community>>,
     communities_at: Option<Instant>,
+    /// The account whose kept syncs were read in.
+    loaded_for: Option<String>,
 }
 
 /// A Viva Engage community you belong to, as Teams' chat list lists it
 /// under Communities: the sync's `engageCommunities` (Teams 26304 keeps
 /// them as EngageCommunity conversations; read for ost-test1 on
 /// 2026-11-29).
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Community {
     /// Its conversation id, `19:{communityId}@EngageCommunity`.
     pub id: String,
@@ -225,6 +328,9 @@ static STATE: std::sync::Mutex<Option<SyncState>> = std::sync::Mutex::new(None);
 /// members and the delta token are the account's).
 pub(crate) fn forget() {
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if let Some(p) = kept_path() {
+        let _ = std::fs::remove_file(p);
+    }
 }
 
 /// One sync at a time: list reads that overlap wait for the one in flight.
@@ -399,6 +505,8 @@ pub(crate) async fn meeting_kinds(
             .filter_map(|id| Some((id.clone(), s.kinds.get(id)?.clone())))
             .collect::<HashMap<_, _>>()
     };
+    let me = client.self_mri().unwrap_or_default();
+    with_state(|s| load_kept(s, &me));
     if !with_state(|s| due(s, wanted, Instant::now())) {
         return with_state(pick);
     }
@@ -447,9 +555,16 @@ pub(crate) async fn meeting_kinds(
                 s.synced_at = Some(now);
                 s.retry_at = None;
                 s.failures = 0;
+                save_kept(s);
             }
             Err(e) => {
                 s.failures += 1;
+                // (A kept token the service no longer takes: a clean sync
+                // next.)
+                if delta && token_refused(&e) {
+                    s.token = None;
+                    save_kept(s);
+                }
                 let retry_after = e
                     .chain()
                     .find_map(|c| c.downcast_ref::<super::client::HttpError>())
@@ -482,6 +597,8 @@ fn communities_due(s: &SyncState, now: Instant) -> bool {
 /// first call reads Teams' clean sync, later ones a delta at most every
 /// ten minutes; in between, and after a refused sync, the ones known.
 pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> {
+    let me = client.self_mri().unwrap_or_default();
+    with_state(|s| load_kept(s, &me));
     if !with_state(|s| communities_due(s, Instant::now())) {
         return Ok(with_state(|s| communities_list(s)));
     }
@@ -510,6 +627,7 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 s.synced_at = Some(now);
                 s.retry_at = None;
                 s.failures = 0;
+                save_kept(s);
                 tracing::info!(
                     delta,
                     communities = s.communities.as_ref().map_or(0, |c| c.len()),
@@ -520,6 +638,10 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
             }
             Err(e) => {
                 s.failures += 1;
+                if delta && token_refused(&e) {
+                    s.token = None;
+                    save_kept(s);
+                }
                 let retry_after = e
                     .chain()
                     .find_map(|c| c.downcast_ref::<super::client::HttpError>())

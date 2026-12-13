@@ -352,3 +352,88 @@ async fn communities_come_with_the_sync_and_are_kept_between() {
         .unwrap_err();
     assert!(e.to_string().contains("HTTP 500"), "{e}");
 }
+
+/// TASK-0707: what the syncs said is kept with the profile, as Teams keeps
+/// it. A new start knows the kept chats without asking and goes on with a
+/// delta from the kept token (the delta is how a chat made while it was
+/// closed reaches it); a token the service refuses makes the next sync a
+/// clean one.
+#[tokio::test]
+async fn a_new_start_goes_on_from_the_kept_token() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    let (server, client) = start();
+    let a = "19:meeting_a@thread.v2".to_string();
+    server.json(
+        "GET",
+        CLEAN,
+        200,
+        json!({
+            "chats": [{"id": a, "chatType": "meeting", "meetingChatType": "backroom",
+                       "meetingInformation": {"subject": "Plan"}}],
+            "engageCommunities": [community("19:c1@EngageCommunity", "Club", "2026-11-01T00:00:00Z")],
+            "metadata": {"syncToken": "token-1"}
+        }),
+    );
+    assert_eq!(
+        meeting_kinds(&client, std::slice::from_ref(&a)).await[&a],
+        "meeting"
+    );
+    assert_eq!(server.requests_to(CLEAN).len(), 1);
+
+    // The next start: the chat is known, nothing is asked for it.
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    assert_eq!(
+        meeting_kinds(&client, std::slice::from_ref(&a)).await[&a],
+        "meeting"
+    );
+    assert!(server.requests_to(DELTA).is_empty());
+    // Its first sync (the communities) is a delta from the kept token.
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({ "chats": [], "metadata": {"syncToken": "token-2"} }),
+    );
+    let names: Vec<String> = engage_communities(&client)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    assert_eq!(names, ["Club"]);
+    assert_eq!(server.requests_to(CLEAN).len(), 1);
+    let d = server.requests_to(DELTA);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].header("x-ms-synctoken"), Some("token-1"));
+
+    // A start whose kept token the service refuses: the sync after it is
+    // clean.
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    server.json("GET", DELTA, 400, json!({}));
+    assert_eq!(
+        engage_communities(&client)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| c.name)
+            .collect::<Vec<_>>(),
+        ["Club"]
+    );
+    assert_eq!(with_state(|s| s.token.clone()), None);
+    with_state(|s| s.retry_at = None);
+    engage_communities(&client).await.unwrap();
+    assert_eq!(server.requests_to(CLEAN).len(), 2);
+
+    // Another account's start keeps nothing of this one's.
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    with_state(|s| load_kept(s, "8:orgid:someone-else"));
+    assert!(with_state(|s| s.kinds.is_empty() && s.token.is_none()));
+
+    forget();
+    assert!(!dir.join("chat-sync.json").exists());
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(dir);
+}
