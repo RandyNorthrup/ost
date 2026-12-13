@@ -20,7 +20,8 @@
 //!   loaded, and the pages work exactly as before.
 //! - With it: getAccounts, the account that is OST's (by its address; at
 //!   the first sign-in, the device's account if it has exactly one), and
-//!   acquirePrtSsoCookie. Broker 3.x wants ssoUrl inside authParameters
+//!   acquirePrtSsoCookie, asked as Teams desktop's client and else as
+//!   Edge's (broker 3.0.2 lists the account to Edge's client only). Broker 3.x wants ssoUrl inside authParameters
 //!   and answers `cookieItems[]`; 2.0.1 took ssoUrl beside them and
 //!   answered `cookieName`/`cookieContent`: both are sent and both read.
 //!   The cookie is fetched again every 25 minutes while OST runs (Chrome's
@@ -83,9 +84,16 @@ pub(crate) const BROKER_PATH: &str = "/com/microsoft/identity/broker1";
 pub(crate) const BROKER_IFACE: &str = "com.microsoft.identity.Broker1";
 /// Every call's first argument.
 const PROTOCOL: &str = "0.0";
-/// Teams desktop's client and its native return address (OST's own
-/// sign-in uses this client too).
-const CLIENT_ID: &str = "1fec8e78-bce4-4aaf-ab1b-5451cc387264";
+/// The clients OST asks the broker as, in order: Teams desktop's (OST's
+/// own sign-in uses it too), then Microsoft Edge's. Broker 3.0.2 lists the
+/// device's account to Edge's client but none to Teams desktop's (measured
+/// on an Intune-enrolled Ubuntu 24.04, 2026-12-13), and gives the PRT SSO
+/// cookie for it, as Siemens' linux-entra-sso asks. Both use the native
+/// return address.
+pub(crate) const CLIENTS: [&str; 2] = [
+    "1fec8e78-bce4-4aaf-ab1b-5451cc387264",
+    "d7b530a4-7680-4c23-a8bf-c52c121d2e87",
+];
 const REDIRECT_URI: &str = "https://login.microsoftonline.com/common/oauth2/nativeclient";
 /// The page the cookie is for (the broker requires one; Microsoft doesn't
 /// check it beyond that, linux-entra-sso notes).
@@ -169,6 +177,19 @@ pub(crate) enum BrokerFailure {
     Bus(String),
 }
 
+impl BrokerFailure {
+    /// Which failure, as a word the log keeps (OST's log masks the
+    /// messages' text).
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::NoAccount => "no-account",
+            Self::Refused { .. } => "refused",
+            Self::Malformed(_) => "malformed",
+            Self::Bus(_) => "d-bus",
+        }
+    }
+}
+
 impl std::fmt::Display for BrokerFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -183,8 +204,8 @@ impl std::fmt::Display for BrokerFailure {
 }
 
 /// getAccounts' request.
-pub(crate) fn accounts_request() -> String {
-    json!({ "clientId": CLIENT_ID, "redirectUri": REDIRECT_URI }).to_string()
+pub(crate) fn accounts_request(client: &str) -> String {
+    json!({ "clientId": client, "redirectUri": REDIRECT_URI }).to_string()
 }
 
 /// The broker's error object, if the answer is one.
@@ -229,7 +250,7 @@ pub(crate) fn pick_account(answer: &str, upn: Option<&str>) -> Result<Value, Bro
 
 /// acquirePrtSsoCookie's request for `account` (as getAccounts gave it):
 /// ssoUrl both in authParameters (broker 3.x) and beside it (2.0.1).
-pub(crate) fn cookie_request(account: &Value) -> String {
+pub(crate) fn cookie_request(client: &str, account: &Value) -> String {
     json!({
         "account": account,
         "authParameters": {
@@ -238,7 +259,7 @@ pub(crate) fn cookie_request(account: &Value) -> String {
             "authority": "https://login.microsoftonline.com/common",
             // PRT SSO cookie (1 would be a cached refresh token).
             "authorizationType": 8,
-            "clientId": CLIENT_ID,
+            "clientId": client,
             "redirectUri": REDIRECT_URI,
             "requestedScopes": ["https://graph.microsoft.com/.default"],
             "ssoUrl": SSO_URL,
@@ -383,10 +404,18 @@ pub(crate) async fn header_from<B: BrokerCalls>(
     broker: &B,
     upn: Option<&str>,
 ) -> Result<SsoHeader, BrokerFailure> {
-    let accounts = broker.call("getAccounts", accounts_request()).await?;
-    let account = pick_account(&accounts, upn)?;
+    // The first client the broker lists OST's account to.
+    let mut found = Err(BrokerFailure::NoAccount);
+    for client in CLIENTS {
+        let accounts = broker.call("getAccounts", accounts_request(client)).await?;
+        found = pick_account(&accounts, upn).map(|a| (client, a));
+        if !matches!(found, Err(BrokerFailure::NoAccount)) {
+            break;
+        }
+    }
+    let (client, account) = found?;
     let answer = broker
-        .call("acquirePrtSsoCookie", cookie_request(&account))
+        .call("acquirePrtSsoCookie", cookie_request(client, &account))
         .await?;
     parse_cookie(&answer)
 }
@@ -505,7 +534,7 @@ async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
             _ => None,
         };
         if let Some(Err(e)) = &look {
-            tracing::info!("identity broker: no web sign-in cookie: {e}");
+            tracing::info!(failure = e.kind(), "identity broker: no web sign-in cookie");
         }
         let queued = match step(look) {
             Step::Stop => {

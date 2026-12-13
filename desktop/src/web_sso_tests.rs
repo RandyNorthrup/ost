@@ -44,11 +44,13 @@ enum Shape {
     Refuses,
 }
 
-/// A broker that counts the calls it gets.
+/// A broker that counts the calls it gets. As broker 3.0.2 does, it lists
+/// the device's accounts to Edge's client only (unless `teams_too`).
 struct FakeBroker {
     shape: Shape,
     calls: Arc<AtomicUsize>,
     accounts: Vec<&'static str>,
+    teams_too: bool,
 }
 
 fn error(context: &str) -> String {
@@ -63,7 +65,10 @@ impl FakeBroker {
         self.calls.fetch_add(1, Ordering::SeqCst);
         assert_eq!(protocol, "0.0");
         let r: Value = serde_json::from_str(request).unwrap();
-        assert_eq!(r["clientId"], CLIENT_ID);
+        assert!(CLIENTS.contains(&r["clientId"].as_str().unwrap()));
+        if r["clientId"] == CLIENTS[0] && !self.teams_too {
+            return json!({ "accounts": [], "telemetry": {} }).to_string();
+        }
         let accounts: Vec<Value> = self
             .accounts
             .iter()
@@ -129,6 +134,7 @@ fn broker(shape: Shape, accounts: Vec<&'static str>) -> (FakeBroker, Arc<AtomicU
             shape,
             calls: calls.clone(),
             accounts,
+            teams_too: false,
         },
         calls,
     )
@@ -169,11 +175,22 @@ async fn broker_3x_gives_the_header_from_cookie_items() {
     let header = look_on(&client, None, Some(UPN)).await.unwrap().unwrap();
     assert_eq!(header.name, HEADER);
     assert_eq!(header.value, COOKIE);
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    // getAccounts as Teams desktop (no account), as Edge, then the cookie.
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
     assert_eq!(
         step(Some(Ok(header.clone()))),
         Step::Enable(header, REFRESH)
     );
+}
+
+#[tokio::test]
+async fn a_broker_that_lists_the_account_to_teams_desktop_is_asked_as_it() {
+    let (mut fake, calls) = broker(Shape::V3, vec![UPN]);
+    fake.teams_too = true;
+    let (client, _server) = peer(Some(FakeBus { startable: true }), fake).await;
+    assert!(look_on(&client, None, Some(UPN)).await.unwrap().is_ok());
+    // getAccounts and the cookie, both as Teams desktop.
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]
@@ -200,7 +217,7 @@ async fn another_users_device_gives_no_header() {
     let (client, _server) = peer(Some(FakeBus { startable: true }), fake).await;
     let look = look_on(&client, None, Some(UPN)).await;
     assert_eq!(look, Some(Err(BrokerFailure::NoAccount)));
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "no cookie is asked for");
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "no cookie is asked for");
     assert_eq!(step(look), Step::Disable(REFRESH));
 }
 
@@ -226,7 +243,8 @@ async fn a_refusal_keeps_the_status_and_tag_but_not_the_context() {
 #[test]
 fn the_cookie_request_carries_sso_url_for_both_broker_shapes() {
     let account = json!({ "username": UPN, "homeAccountId": "home" });
-    let r: Value = serde_json::from_str(&cookie_request(&account)).unwrap();
+    let r: Value = serde_json::from_str(&cookie_request(CLIENTS[1], &account)).unwrap();
+    assert_eq!(r["authParameters"]["clientId"], CLIENTS[1]);
     assert_eq!(r["ssoUrl"], SSO_URL);
     assert_eq!(r["authParameters"]["ssoUrl"], SSO_URL);
     assert_eq!(r["authParameters"]["authorizationType"], 8);
