@@ -5388,7 +5388,9 @@ Item {
         property bool checked: false
         property bool enabledState: true
         signal clicked()
-        readonly property real labelW: obbText.visible ? obbText.implicitWidth : 0
+        // (From its text, not from whether it shows: a folded button keeps
+        // its width, so folding can't change what decides it.)
+        readonly property real labelW: obb.label ? obbText.implicitWidth : 0
         readonly property bool big: outlined || primary
         width: big ? 12.67 + 20 + 6 + labelW + 12.67
             : !label && !chevron ? 32
