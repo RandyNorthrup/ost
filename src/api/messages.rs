@@ -3943,6 +3943,12 @@ fn sanitize_core(
             .take_while(|c| c.is_ascii_alphanumeric())
             .collect::<String>()
             .to_ascii_lowercase();
+        // Any element opened between Teams' code block editor marker and a
+        // <pre> means the <pre> isn't the marker's next sibling: no header
+        // (the marker sets it again below; Codex review on #466).
+        if !closing && name != "pre" {
+            code_header = false;
+        }
         // Script and style elements are dropped with their content.
         if !closing && (name == "script" || name == "style") {
             let close = format!("</{name}");
@@ -4122,10 +4128,6 @@ fn sanitize_core(
         }
         if !KEEP.contains(&name.as_str()) {
             continue;
-        }
-        // (The marker counts only for the element right after it.)
-        if !closing {
-            code_header = false;
         }
         // A Loop link Teams unfurls where it is (FluidAutoEmbedLink): a
         // marker, its text dropped (the card names the page).
@@ -8030,7 +8032,8 @@ mod quote_tests {
         );
         // A <pre> without Teams' code block editor marker is Teams' plain
         // box: no header (CodeBlockEditorDeserializer, TASK-0711).
-        let bare = "<p>OST audit r2: code block</p><pre class=\"language-rust\">fn main() {\n}</pre>";
+        let bare =
+            "<p>OST audit r2: code block</p><pre class=\"language-rust\">fn main() {\n}</pre>";
         let v = view_of(&m(bare), "8:orgid:me", "Me").unwrap();
         assert_eq!(v.flow.len(), 1);
         let block = v.flow[0].code.as_ref().unwrap();
@@ -8039,8 +8042,18 @@ mod quote_tests {
         // The marker gives only the <pre> right after it a header.
         let two = "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\">&nbsp;</p><pre class=\"language-c\">a</pre><pre class=\"language-c\">b</pre>";
         let v = view_of(&m(two), "8:orgid:me", "Me").unwrap();
-        let headers: Vec<bool> = v.flow.iter().filter_map(|f| f.code.as_ref().map(|c| c.header)).collect();
+        let headers: Vec<bool> = v
+            .flow
+            .iter()
+            .filter_map(|f| f.code.as_ref().map(|c| c.header))
+            .collect();
         assert_eq!(headers, [true, false]);
+        // Any element between the marker and the <pre> (a span, a picture)
+        // means it isn't the marker's next sibling.
+        let between = "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\">&nbsp;</p><span>x</span><pre class=\"language-c\">a</pre>";
+        let v = view_of(&m(between), "8:orgid:me", "Me").unwrap();
+        let block = v.flow.iter().find_map(|f| f.code.as_ref()).unwrap();
+        assert!(!block.header);
         // Unsafe styles go.
         assert_eq!(
             text_style("color:red; background-color:url(x); font-size:x-large"),
