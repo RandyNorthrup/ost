@@ -83,3 +83,21 @@ test("a text wider than its box without elide overflows it; with elide it doesn'
     t.contentWidth = 100;
     assert.deepEqual(findOverlaps(root, 400, T), []);
 });
+
+test("a box painted behind a text (negative z, an inline code box) doesn't cover it", () => {
+    const box = item("QQuickRectangle", { x: 2, y: 2, width: 60, height: 16, z: -1, color: { a: 1 } });
+    const t = text("let x = 1", { x: 40, y: 100, width: 200, height: 20 }, );
+    t.children = [box]; box.parent = t;
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [t]);
+    assert.deepEqual(findOverlaps(root, 1000, T), []);
+    // The same box in front of the text covers it.
+    box.z = 1;
+    assert.deepEqual(findOverlaps(root, 1000, T).map(x => x.kind), ["text covered"]);
+});
+
+test("a report's text keeps no angle brackets", () => {
+    const a = text("<b>bold</b> over", { x: 10, y: 10, width: 100, height: 20 });
+    const b = text("another", { x: 20, y: 12, width: 100, height: 20 });
+    const f = findOverlaps(item("Conversation_QMLTYPE_12", { width: 400, height: 100 }, [a, b]), 400, T);
+    assert.equal(f[0].a.text, "bbold/b over");
+});
