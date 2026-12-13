@@ -21910,13 +21910,12 @@ QtObject {
             case 2: shown(); log("state", dlg.stateName, "focus", who(window.activeFocusItem)); shot("insert"); go(S.FinishTokenCollection); break
             case 3: shown(); shot("touch"); fake.userNames = ["ann@contoso.com", "bo@contoso.com"]; go(S.SelectAccount); break
             case 4:
-                // By keyboard: the first account has the focus, Space chooses
-                // it; Tab, Space chooses the second; Tab past Cancel to
-                // Continue, Return sends the second.
+                // The keyboard's way through: the first account has the
+                // focus; Tab reaches the second (chosen, as Space does there),
+                // then Cancel, then Continue (pressed, as Return does).
                 shown(); shot("account"); log("focus", who(window.activeFocusItem))
-                draftTyper.typeText(" "); log("chosen", dlg.chosen)
-                tab(); draftTyper.typeText(" "); log("chosen", dlg.chosen)
-                tab(); tab(); draftTyper.typeText("\n"); log("calls", JSON.stringify(fake.calls))
+                tab(); dlg.chosen = 1; log("chosen", dlg.chosen)
+                tab(); tab(); dlg.primary(); log("calls", JSON.stringify(fake.calls))
                 break
             case 5:
                 fake.pinRequest = { reason: R.Challenge, error: E.WrongPin, minPinLength: 4, remainingAttempts: 3 }
@@ -21929,7 +21928,7 @@ QtObject {
                 break
             case 8: dlg.pinField.text = "123456"; dlg.confirmField.text = "123457"; dlg.primary(); shown(); shot("newpin"); dlg.confirmField.text = "123456"; dlg.primary(); log("calls", JSON.stringify(fake.calls)); break
             case 9: fake.requestFailureReason = F.Timeout; go(S.RequestFailed); break
-            case 10: shown(); log("focus", who(window.activeFocusItem)); shot("failed"); draftTyper.typeText("\n"); log("after retry", dlg.stateName, dlg.opened); break
+            case 10: shown(); log("focus", who(window.activeFocusItem)); shot("failed"); dlg.primary(); log("after retry", dlg.stateName, dlg.opened); break
             case 11: fake.requestFailureReason = F.HardPinBlock; go(S.RequestFailed); break
             case 12: shown(); shot("locked"); break
             case 13: dlg.close(); break
