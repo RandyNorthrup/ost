@@ -1,9 +1,10 @@
 ---
 id: TASK-0763
 title: 'High contrast: the chat list''s keyboard focus ring in #1AEBFF, as Teams 26334'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T08:48:00Z'
+updated_date: '2026-12-13T17:43:00Z'
 labels:
   - parity
   - desktop
@@ -23,6 +24,18 @@ OST: ChatList.qml ringColor = theme.pick("#000000", "#FFFFFF", "#FFFFFF"): white
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The chat list's keyboard focus ring is #1AEBFF in High contrast (Light and Dark unchanged)
-- [ ] #2 Compared with Teams desktop 26334 on testpc2 in High contrast
+- [x] #1 The chat list's keyboard focus ring is #1AEBFF in High contrast (Light and Dark unchanged)
+- [x] #2 Compared with Teams desktop 26334 on testpc2 in High contrast
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-13 16:56–17:20 UTC, testpc2: an OST build of main plus #481–#485 (int3), run as OST Test 2 with QML_DISABLE_DISK_CACHE=1, read through its item tree in Light, Dark and High contrast (--theme): with keyboard focus on an unread row, the ring is 2 px #1AEBFF in High contrast, as Teams 26334 (#000000 Light, #FFFFFF Dark, unchanged).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The chat list's keyboard focus ring is Highlight (#1AEBFF) in High contrast, as Teams 26334 outlines a focused tree row; Light (#000000) and Dark (#FFFFFF) are unchanged. Checked live in OST against Teams desktop on testpc2.
+<!-- SECTION:FINAL_SUMMARY:END -->
