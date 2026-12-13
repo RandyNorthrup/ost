@@ -21757,23 +21757,32 @@ QtObject {
     // the window goes back to the left one while it shows. Each line names
     // the screen each window is on. (On Wayland the compositor places
     // windows: move the main window from outside.) BANNERSCREEN lines.
+    // =hold: nothing moved here; the banner stays up 40 s for moves and
+    // screenshots from outside.
     Timer {
-        running: Qt.application.arguments.indexOf("--banner-screen-test") >= 0
+        readonly property bool hold: Qt.application.arguments.indexOf("--banner-screen-test=hold") >= 0
+        running: Qt.application.arguments.indexOf("--banner-screen-test") >= 0 || hold
         interval: 1500; repeat: true
         property int step: 0
         onTriggered: {
             const st = step++
             const log = (...a) => console.warn("BANNERSCREEN", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const where = w => (w.screen ? w.screen.name : "") + " " + w.x + "," + w.y + " " + w.width + "x" + w.height
+            // =hold: the banner stays up 40 s, both windows logged at each
+            // step, so the main window can be moved and photographed around it.
+            if (hold && st >= 4) {
+                if (st < 30) { log("hold", st, "main", where(window), "banner", where(banners), "visible", banners.visible); return }
+                banners.dismiss("bs-1"); log("done"); Qt.quit(); return
+            }
             if (st === 0) {
                 log("desktop", window.screen.desktopAvailableWidth + "x" + window.screen.desktopAvailableHeight, "banner support", backend.bannerSupport())
                 window.x = window.screen.desktopAvailableWidth - window.width - 60; window.y = 60
             } else if (st === 1) {
                 log("main", where(window))
-                banners.add({ id: "bs-1", kind: "standard", title: "OST Test", text: "Banner screen check", chatId: "", messageId: "", senderMri: "", senderName: "OST Test", quickReply: false, seconds: 60, silent: true })
+                banners.add({ id: "bs-1", kind: "standard", title: "OST Test", text: "Banner screen check", chatId: "", messageId: "", senderMri: "", senderName: "OST Test", quickReply: false, seconds: hold ? 120 : 60, silent: true })
             } else if (st === 3) {
                 log("banner", where(banners))
-                window.x = 60; window.y = 60
+                if (!hold) { window.x = 60; window.y = 60 }
             } else if (st === 5) {
                 log("main", where(window))
                 log("banner after the window moved", where(banners))
