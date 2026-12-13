@@ -73,7 +73,7 @@ Rectangle {
                 if (r.ok && t && !t.private) page.joined(g, "")
             } else if (r.op === "team-join-code") {
                 page.codeBusy = false
-                if (r.ok) { codeField.text = ""; if (!(r.data && r.data.isTeamOwnerApprovalRequired)) page.joined(r.data && r.data.siteInfo ? r.data.siteInfo.groupId || "" : "", r.data ? r.data.skypeThreadId || "" : "") }
+                if (r.ok) { codeCard.code = ""; if (!(r.data && r.data.isTeamOwnerApprovalRequired)) page.joined(r.data && r.data.siteInfo ? r.data.siteInfo.groupId || "" : "", r.data ? r.data.skypeThreadId || "" : "") }
                 else codeError.open()
             }
         }
@@ -168,6 +168,8 @@ Rectangle {
     }
     // Join a team with a code.
     component CodeCard: GalleryCard {
+        // The code typed (the page empties it once Teams accepts it).
+        property alias code: codeField.text
         Image { x: 87; y: 24.7; width: 64; height: 64; source: "../assets/illustrations/join-code.svg"; sourceSize: Qt.size(128, 128) }
         Text { width: parent.width; y: 120.7; horizontalAlignment: Text.AlignHCenter; text: qsTr("Join a team with a code"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
         Rectangle {
@@ -301,7 +303,7 @@ Rectangle {
             y: page.view === "suggested" && right.empty ? 151.4 : 40
             width: cols * 238 + (cols - 1) * 16
             spacing: 16
-            CodeCard { visible: page.view === "suggested" }
+            CodeCard { id: codeCard; visible: page.view === "suggested" }
             CreateCard { visible: page.view === "suggested" && right.empty }
             Repeater {
                 model: right.cards
