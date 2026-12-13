@@ -431,6 +431,10 @@ impl qobject::CalendarBackend {
         self.as_mut().rust_mut().pending_created = keep;
         self.as_mut()
             .set_calendar_json(QString::from(shown.to_string().as_str()));
+        // (Detached calendar windows show it too.)
+        if !self.rust().calendar_window_events.is_empty() {
+            self.as_mut().publish_calendar_windows();
+        }
     }
 
     /// Reload the calendar range last shown (after scheduling something),
@@ -514,7 +518,11 @@ impl qobject::CalendarBackend {
     }
 
     pub(super) fn publish_calendar_windows(mut self: Pin<&mut Self>) {
-        let text = calendar_logic::windows_json(&self.rust().calendar_window_events);
+        let text = calendar_logic::windows_json(
+            &self.rust().calendar_window_events,
+            &self.rust().pending_created,
+            now_ms(),
+        );
         self.as_mut()
             .set_calendar_windows_json(QString::from(text.as_str()));
     }
