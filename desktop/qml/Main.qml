@@ -1583,7 +1583,10 @@ Window {
                 if (window.preJoin) { window.preJoin.retryChecks(r); return }
             }
             if (preJoin && (preJoin.lobby || (preJoin.visible && r !== "removed"))) preJoin.retryReason = r
-            else needCallWindow().retryReason = r
+            // (Only in a window the call made: a call that only rang here
+            // has none to show its end in, and making one kept its 11,800
+            // objects for nothing; TASK-0492.)
+            else if (window.callWindow) window.callWindow.retryReason = r
         }
     }
     // In the lobby, the meeting's own times fill the pre-join date line.
@@ -1757,8 +1760,11 @@ Window {
                     window.calls.setSpeakerVolume(window.speakerVolumeBeforeJoin)
                     window.speakerVolumeBeforeJoin = -1
                 }
-                needCallWindow().roomDeviceJoined = false
-                needCallWindow().roomNoticeCounted = false
+                // (A window the call made: a call that only rang has none.)
+                if (window.callWindow) {
+                    window.callWindow.roomDeviceJoined = false
+                    window.callWindow.roomNoticeCounted = false
+                }
             }
             if (callBackend.callState === "connected" && window.noAudioOnJoin) {
                 window.noAudioOnJoin = false
@@ -1838,7 +1844,12 @@ Window {
     }
     LazyView {
         id: callWindowHolder
-        shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(window.calls.callState) >= 0 && !window.prejoinConnecting
+        // (A call's end only shows a window its call made: a call that only
+        // rang here, answered elsewhere or gone, makes none. Teams shows its
+        // toast and nothing else; TASK-0492: such a ring made the whole
+        // window, 11,800 objects, and kept it.)
+        shown: (["calling", "connecting", "connected", "parked"].indexOf(window.calls.callState) >= 0
+                || (window.calls.callState === "ended" && callWindowHolder.item !== null)) && !window.prejoinConnecting
         deferShow: true
         sourceComponent: Component {
             CallWindow {
