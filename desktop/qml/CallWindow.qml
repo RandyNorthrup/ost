@@ -1821,6 +1821,7 @@ Window {
         centered: newControls, customization: Object.assign({}, dragPreview || controlsCustomization, { hoisted: hoistedControls }), echo: testCall, copilot: copilotAllowed,
         canTakeControl: (presenting || (!meeting && shareShown)) && !!controlState.capable,
         callMe: !!phone.available && !!phone.dialIn && !!phone.dial, facilitator: copilotAllowed,
+        copilotCalls: mainApi.ecsSetting("meetingCollaboration", "isGroupCallSupportedInCopilot") === "true",
         townHall: !!liveEvent.townHall, webinar: !!liveEvent.webinar, attendee: myRole === "attendee" || streaming, streaming: streaming,
         // Teams' zo(): the green room (presenters) and the staging room
         // (attendees) while the event isn't live, prelive or ended.
@@ -2134,7 +2135,7 @@ Window {
         else if (interpreterAlert === "failed") showBreakoutAlert(qsTr("Something went wrong with Interpreter") + " · " + qsTr("Try turning Interpreter on again."), "alert-warning-16-filled")
         interpreterAlert = ""
     }
-    TextMetrics { id: resumeMetrics; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; text: qsTr("Resume") }
+    TextMetrics { id: resumeMetrics; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: qsTr("Resume") }
     // Each control's slot (button 48 + 4 either side; split buttons 74).
     TextMetrics { id: joinRoomMetrics; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: qsTr("Join room") }
     TextMetrics { id: returnMetrics; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: qsTr("Return") }
@@ -2155,7 +2156,7 @@ Window {
     // anything: its chevron's slot.)
     readonly property var ubarWidths: ({ MicrophoneButton: compactBar ? 54 : 74, VideoButton: compactBar ? 54 : 74,
                                          FacilitatorButton: facilitatorItems.length > 0 ? (compactBar ? 54 : 74) : ubarButton,
-                                         ResumeButton: Math.ceil(resumeMetrics.advanceWidth) + 20 + 8 + 40 + 8,
+                                         ResumeButton: Math.ceil(resumeMetrics.advanceWidth) + 20 + 6 + 24.67 + 16,
                                          ReturnToBreakoutRoomButton: Math.ceil(joinRoomMetrics.advanceWidth) + 24.67 + 16,
                                          BreakoutRoomReturnToMainButton: Math.ceil(returnMetrics.advanceWidth) + 24.67 + 16,
                                          StagingRoomStartMeetingButton: Math.max(48, Math.ceil(startEventMetrics.advanceWidth) + 1.33) + 8,
@@ -2965,7 +2966,7 @@ Window {
     function barDumpForTest() {
         const b = n => { var i = barItems[n]; return i && ubar.bar.concat(ubar.end).indexOf(n) >= 0 ? { enabled: i.usable !== undefined ? i.usable : i.enabled, icon: i.icon, tip: i.shownTip, levelIcon: !!i.levelIcon, level: i.level } : null }
         return {
-            state: state, mounted: barMounted, visible: middleSlot.visible, bar: ubar.bar, end: ubar.end,
+            state: state, mounted: barMounted, visible: middleSlot.visible, bar: ubar.bar, end: ubar.end, overflowed: ubar.overflowed || [], width: width,
             disabled: ubar.disabled, micReason: ubar.micReason || "", cameraReason: ubar.cameraReason || "",
             mic: b("MicrophoneButton"), camera: b("VideoButton"), rooms: b("StartBreakoutRoomButton"),
             leave: { enabled: leaveButton.enabled, items: leaveItems.map(i => i.t) },
@@ -7842,32 +7843,11 @@ Window {
     }
     Component { id: cDialpad; CallBarButton { icon: "dialpad"; label: qsTr("Dial pad"); tip: qsTr("Dial pad"); enabled: win.controlEnabled("DialpadButton"); checked: dialPad.visible; onClicked: win.runControl("DialpadButton") } }
     Component { id: cHold; CallBarButton { icon: "pause"; label: qsTr("Hold"); tip: qsTr("Hold"); enabled: win.controlEnabled("HoldButton"); onClicked: win.runControl("HoldButton") } }
-    // Held: Teams' "Resume" text button in the contextual group.
-    Component {
-        id: cResume
-        Item {
-            width: win.ubarWidths.ResumeButton; height: 60
-            Rectangle {
-                id: hcFill12
-                x: 4; anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 8; height: 48; radius: theme.radius
-                color: rph.hovered ? theme.hc(theme.pane, theme.hcHighlight) : theme.rowHover
-                border.color: theme.stroke
-                Row {
-                    anchors.centerIn: parent; spacing: 8
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "play-20"; size: 20; color: theme.onFill(hcFill12, theme.text) }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Resume"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill12, theme.text) }
-                }
-                // (not while a transfer is out: Teams' bar waits)
-                readonly property bool usable: win.transferState !== "transferring"
-                opacity: usable ? 1 : 0.4
-                HoverHandler { id: rph; enabled: hcFill12.usable; cursorShape: Qt.PointingHandCursor }
-                TapHandler { enabled: hcFill12.usable; onTapped: win.runControl("ResumeButton") }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Resume")
-            }
-        }
-    }
+    // Held: Teams' "Resume" (the layout's "button" template: an outlined
+    // secondary button with its play glyph, 32 tall, 14/600), in the
+    // middle slot (current controls) or just before Leave (the new
+    // controls). (Not while a transfer is out: Teams' bar waits.)
+    Component { id: cResume; BarTextButton { icon: "play-20"; label: qsTr("Resume"); control: "ResumeButton"; usable: win.transferState !== "transferring" } }
     // Copilot (meeting-collab-button): Teams' Copilot mark, filled while
     // its pane is open; "Open Copilot (Alt+C)" / "Close Copilot".
     Component { id: cCopilot; CallBarButton { icon: win.side === "copilot" ? "copilot-filled-48" : "ai-copilot"; label: qsTr("Copilot"); checked: win.side === "copilot"; tip: win.side === "copilot" ? qsTr("Close Copilot") : qsTr("Open Copilot"); shortcut: win.side === "copilot" ? "" : "Alt+C"; enabled: win.controlEnabled("MeetingCollabButton"); onClicked: win.runControl("MeetingCollabButton") } }
@@ -7942,6 +7922,9 @@ Window {
         readonly property var host: win
         readonly property var skin: theme
         property string label
+        /// A glyph before the label (Resume's play), 20 px, 6 before the
+        /// text (Fluent's medium button).
+        property string icon: ""
         property string control
         property bool primary: false
         property bool usable: true
@@ -7949,21 +7932,32 @@ Window {
         // Usable, and not disabled by the call's state (ubar.disabled).
         readonly property bool live: usable && (control === "" || btb.host.holdOk(control))
         readonly property string shownTip: tip !== "" ? tip : control !== "" ? btb.host.forcedTip(control) : ""
-        width: btbText.implicitWidth + 24.67 + 16; height: bar.height
+        width: btbRow.implicitWidth + 24.67 + 16; height: bar.height
         Rectangle {
             id: hcFill13
             anchors.centerIn: parent
-            width: btbText.implicitWidth + 24.67; height: 31.33; radius: 4
+            width: btbRow.implicitWidth + 24.67; height: 31.33; radius: 4
             color: btb.primary ? (!btb.live ? btb.skin.pick("#F0F0F0", "#333333", "#000000") : btbHover.hovered ? btb.skin.brandHover : btb.skin.brandFill)
                 : btbHover.hovered ? btb.skin.menuHover : btb.skin.surface
             border.color: btb.primary ? "transparent" : btb.skin.stroke; border.width: 0.67
-            Text {
-                id: btbText
+            Row {
+                id: btbRow
                 anchors.centerIn: parent
-                textFormat: Text.PlainText
-                text: btb.label
-                font.family: btb.skin.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: !btb.live ? btb.skin.disabled : btb.primary ? btb.skin.textOnBrand : btb.skin.onFill(hcFill13, btb.skin.text)
+                spacing: 6
+                FluentIcon {
+                    visible: btb.icon !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: btb.icon; size: 20
+                    color: !btb.live ? btb.skin.disabled : btb.primary ? btb.skin.textOnBrand : btb.skin.onFill(hcFill13, btb.skin.text)
+                }
+                Text {
+                    id: btbText
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: btb.label
+                    font.family: btb.skin.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: !btb.live ? btb.skin.disabled : btb.primary ? btb.skin.textOnBrand : btb.skin.onFill(hcFill13, btb.skin.text)
+                }
             }
             HoverHandler { id: btbHover; cursorShape: btb.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: btb.live; onTapped: btb.host.runControl(btb.control) }
