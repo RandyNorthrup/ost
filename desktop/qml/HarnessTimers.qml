@@ -22108,7 +22108,9 @@ QtObject {
         property var dlg: null
         property var fake: null
         function log(a, b, c, d) { console.warn("WEBAUTHN", step, a, b === undefined ? "" : b, c === undefined ? "" : c, d === undefined ? "" : d) }
-        function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-webauthn-" + n + ".png"))) }
+        // (`then`, if given, runs once the picture is saved: a state changed
+        // in the same step would otherwise be what the picture shows.)
+        function shot(n, then) { window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-webauthn-" + n + ".png")); if (then) then() }) }
         function shown() { log("shows", JSON.stringify({ open: dlg.opened, title: dlg.title, body: dlg.body, error: dlg.errorText, primary: dlg.primaryText, primaryOn: dlg.primaryOn })) }
         function go(s) { fake.state = s }
         // The item with the keyboard focus: an account row by its account,
@@ -22136,8 +22138,8 @@ QtObject {
                 fake.state = 7
                 dlg.show(fake)
                 break
-            case 2: shown(); log("state", dlg.stateName, "focus", who(window.activeFocusItem)); shot("insert"); go(S.FinishTokenCollection); break
-            case 3: shown(); shot("touch"); fake.userNames = ["ann@contoso.com", "bo@contoso.com"]; go(S.SelectAccount); break
+            case 2: shown(); log("state", dlg.stateName, "focus", who(window.activeFocusItem)); shot("insert", () => go(S.FinishTokenCollection)); break
+            case 3: shown(); shot("touch", () => { fake.userNames = ["ann@contoso.com", "bo@contoso.com"]; go(S.SelectAccount) }); break
             case 4:
                 // The keyboard's way through: the first account has the
                 // focus; Tab reaches the second (chosen, as Space does there),
