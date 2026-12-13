@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: Copyright the OST contributors -->
+<!-- SPDX-License-Identifier: MIT -->
 # Test infrastructure
 
 Tools that make checks possible which no person needs to sit through: synthetic input through the
@@ -48,6 +50,7 @@ and other wlroots compositors, the virtual pointer and keyboard protocols.
 wlinject/build.sh && wlinject/install.sh wlinject/out/wlinject
 wlinject move 900 500 click              # global logical coordinates
 wlinject key ctrl+alt+t type 'Hello' key Escape
+wlinject move 200 200 down move 400 300 up   # a drag (down/up take an optional button name)
 wlinject move 40 60 stamp clicked click  # "stamp" prints CLOCK_REALTIME/MONOTONIC ns for timing
 wlinject outputs
 ```
@@ -59,7 +62,10 @@ wlinject outputs
 session; nothing appears on the real screen). Then `run <id> -- <cmd>` starts a client inside,
 `windows`, `layers`, `focus`, `to-output`, `shot <file> [output]` and `input <wlinject args>` drive
 and inspect it, and `stop <id>` ends it. Hyprland runs nested in an invisible headless sway (0.53 has
-no headless-only mode) and needs a GPU render node.
+no headless-only mode) and needs a GPU render node. KWin (`kwin_wayland --virtual`) gives every
+output the first `--out`'s size (positions and scales apply per output, normalised so the
+leftmost starts at 0); its screenshots go through `kwin-shot.py` (ScreenShot2, which needs a GPU
+renderer: on a software-rendered KWin the self-test skips the screenshot).
 
 Self-test: `compositor-sandbox/sandbox.sh selftest sway` (and `kwin`, `hyprland`) starts a sandbox
 with two outputs, injects a move, click, wheel, keys and text into `wev` and checks every event

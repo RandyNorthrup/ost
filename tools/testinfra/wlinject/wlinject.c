@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 // wlinject: inject pointer and keyboard input through a Wayland compositor, the way real input
 // arrives, so test runs can click, hover, scroll and press keys in OST (and other apps) without
@@ -14,13 +15,14 @@
 // Usage: wlinject [--backend kwin|wlr] [--quiet] <command> [args] [<command> [args] ...]
 //   move X Y            pointer to global logical position X,Y
 //   rmove DX DY         relative pointer move
-//   down [BTN] | up [BTN] | click [BTN] [COUNT]     BTN: left (default), right, middle, back, forward
+//   down [BTN] | up [BTN] | click [BTN] [COUNT]     BTN: left (default), right, middle, back, forward;
+//                       e.g. "down move 400 300 up" drags with the left button
 //   wheel NOTCHES [h]   wheel notches (positive = down / right), 15 units per notch
 //   key COMBO           e.g. ctrl+alt+t, Escape, Return, shift+Tab, keycode:28
 //   keydown NAME | keyup NAME
 //   type TEXT           types TEXT (US-ASCII through the keymap; any text with KWin's keysyms)
 //   sleep MS
-//   stamp [LABEL]       prints "stamp LABEL <CLOCK_REALTIME ns> <CLOCK_MONOTONIC ns>"
+//   stamp [LABEL]       (LABEL: any word that isn't a command) prints "stamp LABEL <CLOCK_REALTIME ns> <CLOCK_MONOTONIC ns>"
 //   outputs             prints the outputs' logical geometry (name x y w h)
 // Every command is flushed and round-tripped before the next, so they land in order.
 //
@@ -346,6 +348,18 @@ static void pointer_rel(double dx, double dy) {
   zwlr_virtual_pointer_v1_frame(g.vptr);
 }
 
+static bool is_button_name(const char *b) {
+  return b && (strcmp(b, "left") == 0 || strcmp(b, "right") == 0 || strcmp(b, "middle") == 0 || strcmp(b, "back") == 0 ||
+               strcmp(b, "forward") == 0);
+}
+
+static bool is_command(const char *c) {
+  static const char *const commands[] = {"move", "rmove", "down", "up", "click", "wheel", "key", "keydown", "keyup", "type", "sleep", "stamp", "outputs"};
+  for (size_t k = 0; k < sizeof commands / sizeof commands[0]; k++)
+    if (strcmp(c, commands[k]) == 0) return true;
+  return false;
+}
+
 static uint32_t button_code(const char *b) {
   if (!b || strcmp(b, "left") == 0) return BTN_LEFT;
   if (strcmp(b, "right") == 0) return BTN_RIGHT;
@@ -443,14 +457,13 @@ int main(int argc, char **argv) {
       double x = atof(need(argc, argv, ++i, cmd)), y = atof(need(argc, argv, ++i, cmd));
       pointer_rel(x, y);
     } else if (strcmp(cmd, "down") == 0 || strcmp(cmd, "up") == 0) {
-      const char *b = (i + 1 < argc && !strchr("0123456789", argv[i + 1][0]) && button_code(argv[i + 1]) && strcmp(argv[i + 1], "move")) ? argv[++i] : NULL;
+      // an optional button name; anything else is the next command
+      const char *b = (i + 1 < argc && is_button_name(argv[i + 1])) ? argv[++i] : NULL;
       pointer_button(button_code(b), cmd[0] == 'd');
     } else if (strcmp(cmd, "click") == 0) {
       const char *b = NULL;
       int count = 1;
-      if (i + 1 < argc && (strcmp(argv[i + 1], "left") == 0 || strcmp(argv[i + 1], "right") == 0 || strcmp(argv[i + 1], "middle") == 0 ||
-                           strcmp(argv[i + 1], "back") == 0 || strcmp(argv[i + 1], "forward") == 0))
-        b = argv[++i];
+      if (i + 1 < argc && is_button_name(argv[i + 1])) b = argv[++i];
       if (i + 1 < argc && isdigit((unsigned char)argv[i + 1][0])) count = atoi(argv[++i]);
       for (int c = 0; c < count; c++) {
         pointer_button(button_code(b), true);
@@ -472,7 +485,8 @@ int main(int argc, char **argv) {
     } else if (strcmp(cmd, "sleep") == 0) {
       usleep((useconds_t)(atof(need(argc, argv, ++i, cmd)) * 1000));
     } else if (strcmp(cmd, "stamp") == 0) {
-      const char *label = (i + 1 < argc && !strchr("-", argv[i + 1][0]) && strcmp(argv[i + 1], "move") && strcmp(argv[i + 1], "click")) ? argv[++i] : "-";
+      // an optional label; a command name is the next command, not a label
+      const char *label = (i + 1 < argc && !is_command(argv[i + 1])) ? argv[++i] : "-";
       printf("stamp %s %lld %lld\n", label, clock_ns(CLOCK_REALTIME), clock_ns(CLOCK_MONOTONIC));
       fflush(stdout);
     } else if (strcmp(cmd, "outputs") == 0) {

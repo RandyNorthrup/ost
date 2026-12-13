@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
 # SPDX-License-Identifier: MIT
 # overlap-sweep.sh: run OST's overlap and clipping scan (test-harness build) over views, window
 # sizes and themes, and collect one JSON report per scan plus the pictures.
