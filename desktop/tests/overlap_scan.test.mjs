@@ -211,6 +211,18 @@ test("a vertical list may cut a row at its foot, never at its sides", () => {
     assert.deepEqual(kinds(analyze(s)), ["clipped"]); // now the foot cut counts
 });
 
+test("an image with no picture loaded paints nothing, so a placeholder in its place is fine", () => {
+    const s = snap(root => {
+        const card = node(root.i, "item", 0, 0, 120, 96, { type: "UrlPreviewCard" });
+        return [card,
+            node(card.i, "image", 0, 0, 120, 96, { type: "Image", px: 60, py: 48, pw: 0, ph: 0 }),
+            node(card.i, "graphic", 44, 32, 32, 32, { type: "IconImage" })];
+    });
+    assert.deepEqual(analyze(s).findings, []);
+    s.nodes[2].px = 0; s.nodes[2].py = 0; s.nodes[2].pw = 120; s.nodes[2].ph = 96; // a loaded picture under the icon
+    assert.deepEqual(kinds(analyze(s)), ["overlap"]);
+});
+
 test("clip edges keep where they came from", () => {
     assert.equal(axisEdges("v"), "tb"); assert.equal(axisEdges("h"), "lr"); assert.equal(axisEdges("vh"), "tblr"); assert.equal(axisEdges(""), "");
     const view = clipWith(null, { x: 0, y: 0, w: 300, h: 200 }, "tb", 1);

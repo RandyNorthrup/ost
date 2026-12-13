@@ -58,7 +58,10 @@ QtObject {
 
     // What an Image paints (PreserveAspectFit and Pad leave space around it).
     function imageRect(im: Image): rect {
-        var pw = im.paintedWidth > 0 ? im.paintedWidth : im.width, ph = im.paintedHeight > 0 ? im.paintedHeight : im.height
+        // no picture loaded (an empty source, still loading, an error): it paints nothing, so a
+        // placeholder drawn in its place isn't an overlap
+        if (im.status !== Image.Ready || im.paintedWidth <= 0 || im.paintedHeight <= 0) return rectOf(im, im.width / 2, im.height / 2, 0, 0)
+        var pw = im.paintedWidth, ph = im.paintedHeight
         var fx = im.horizontalAlignment === Image.AlignLeft ? 0 : (im.horizontalAlignment === Image.AlignRight ? 1 : 0.5)
         var fy = im.verticalAlignment === Image.AlignTop ? 0 : (im.verticalAlignment === Image.AlignBottom ? 1 : 0.5)
         return rectOf(im, (im.width - pw) * fx, (im.height - ph) * fy, pw, ph)

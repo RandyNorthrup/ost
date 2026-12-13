@@ -30,6 +30,10 @@
 # (+ kscreen-doctor from libkscreen-bin, python3-dbus for shots) | weston; jq; wlinject built from
 # ../wlinject (WLINJECT=path to override). State: ${XDG_STATE_HOME:-~/.local/state}/ost-sandbox/ID
 set -euo pipefail
+# nothing here may reach the caller's display: not the compositors, not the input holder, not
+# kscreen-doctor or the clients (a Wayland client takes an inherited WAYLAND_SOCKET over
+# WAYLAND_DISPLAY)
+unset WAYLAND_SOCKET DISPLAY XAUTHORITY
 here=$(cd "$(dirname "$0")" && pwd)
 state_root=${XDG_STATE_HOME:-$HOME/.local/state}/ost-sandbox
 WLINJECT=${WLINJECT:-$(command -v wlinject 2>/dev/null || echo "$HOME/.local/libexec/ost-testinfra/wlinject")}
@@ -155,7 +159,7 @@ start() {
   # a standing virtual pointer and keyboard, so the seat offers both before any client starts
   if [ "$comp" != weston ]; then
     # shellcheck source=/dev/null
-    (set -a; . "$d/env.comp"; XDG_RUNTIME_DIR=$run DBUS_SESSION_BUS_ADDRESS=$bus setsid "$WLINJECT" --quiet --hold >"$d/hold.log" 2>&1 < /dev/null & echo $! > "$d/hold.pid")
+    (unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK; set -a; . "$d/env.comp"; XDG_RUNTIME_DIR=$run DBUS_SESSION_BUS_ADDRESS=$bus setsid "$WLINJECT" --quiet --hold >"$d/hold.log" 2>&1 < /dev/null & echo $! > "$d/hold.pid")
     wait_for "grep -q holding '$d/hold.log'" || { cat "$d/hold.log" >&2; die "wlinject --hold did not start"; }
   fi
   local xdisp=""

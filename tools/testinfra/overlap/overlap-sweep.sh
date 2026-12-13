@@ -17,8 +17,9 @@
 # Output: <out>/<theme>/overlap-<view>-<W>x<H>-<theme>.json (the scan's report: findings with
 # rectangles, item paths, texts and reasons), the .png and -marked.png pictures beside them, and
 # <out>/summary.tsv (scan, findings by kind). Exit 0 when every planned scan (views x sizes, per
-# theme) ran and left its report (findings or not), 1 when a run failed, timed out or skipped a
-# scan, 3 when a scan found errors and --fail-on-errors was given.
+# theme) ran and left its report (findings or not), 1 when a run failed, exited nonzero, timed out
+# (--overlap-stay never quits, so it doesn't belong in a sweep) or skipped a scan, 3 when a scan
+# found errors and --fail-on-errors was given.
 set -euo pipefail
 bin="" out="" profile="${OST_PROFILE:-}" views="chat,calendar" sizes="1280x800,1000x720,820x600"
 themes="light,dark,highContrast" qml="" wait=2 tmo=600 failerr=0 extra=()
@@ -46,9 +47,12 @@ for theme in ${themes//,/ }; do
       timeout "$tmo" nice -n 10 "$bin" --overlap-test "--overlap-views=$views" "--overlap-sizes=$sizes" \
       "--overlap-wait=$wait" "--overlap-out=$dir" "--theme=$theme" ${extra[@]+"${extra[@]}"} >"$log" 2>&1 &
   pid=$!
-  wait "$pid" || true
+  rc=0; wait "$pid" || rc=$?
   if ! grep -q "OVERLAP-DONE" "$log"; then
     echo "overlap-sweep: the $theme run did not finish (see $log)" >&2; status=1
+  elif [ "$rc" != 0 ]; then
+    # reports collected below all the same; a crash on the way out (or a timeout) still fails
+    echo "overlap-sweep: the $theme run exited with status $rc$([ "$rc" = 124 ] && echo " (timed out)") (see $log)" >&2; status=1
   fi
   grep -a -o 'OVERLAP-SKIP .*' "$log" | sed "s/^/overlap-sweep: $theme: /" >&2 || true
   # one JSON file per scan, from the "OVERLAP <name> <json>" lines
