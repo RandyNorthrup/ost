@@ -413,6 +413,7 @@ mod tests {
                 code: Some(crate::api::messages::CodeBlock {
                     lang: "rust".into(),
                     name: "Rust".into(),
+                    header: true,
                     text: "fn main() {\n    let n = 1;\n}".into(),
                 }),
                 ..FlowPart::default()
