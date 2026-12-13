@@ -2,7 +2,7 @@
 // over item trees modelled on the chat view. `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findOverlaps } from "../qml/overlap_check.mjs";
+import { findOverlaps, isect, looseTouch, overlapPairs } from "../qml/overlap_check.mjs";
 
 const T = { ElideNone: 3, NoWrap: 0, AlignRight: 2, AlignHCenter: 4, AlignBottom: 0x40, AlignVCenter: 0x80 };
 
@@ -100,4 +100,40 @@ test("a report's text keeps no angle brackets", () => {
     const b = text("another", { x: 20, y: 12, width: 100, height: 20 });
     const f = findOverlaps(item("Conversation_QMLTYPE_12", { width: 400, height: 100 }, [a, b]), 400, T);
     assert.equal(f[0].a.text, "bbold/b over");
+});
+
+const none = () => false;
+// A day header's date (20 px, line box 27 tall) over its weekday (12 px):
+// the boxes touch by 2 px, the glyphs are 3 px apart (1184x650, main).
+const date = { label: "14", r: { x: 296, y: 69, w: 22, h: 27 }, ink: { x: 297, y: 74, w: 20, h: 15 } };
+const day = { label: "Mon", r: { x: 296, y: 94, w: 25, h: 16 }, ink: { x: 296, y: 97, w: 24, h: 9 } };
+
+test("rectangles overlap only where they share area", () => {
+    assert.deepEqual(isect({ x: 0, y: 0, w: 10, h: 10 }, { x: 5, y: 8, w: 10, h: 10 }), { x: 5, y: 8, w: 5, h: 2 });
+    assert.equal(isect({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 5, h: 5 }), null);
+});
+
+test("stacked line boxes that touch by up to 3 px with their glyphs apart are no overlap", () => {
+    assert.equal(looseTouch(date, day), true);
+    assert.deepEqual(overlapPairs([date, day], none), []);
+});
+
+test("glyphs that overlap by 3 px are an overlap, whatever the line boxes", () => {
+    const low = Object.assign({}, day, { ink: { x: 296, y: 86, w: 24, h: 9 } }); // the weekday's ink 3 px into the date's (74..89)
+    assert.equal(looseTouch(date, low), false);
+    assert.equal(overlapPairs([date, low], none).length, 1);
+});
+
+test("line boxes overlapping by more than 3 px, or side by side, are an overlap", () => {
+    const deep = Object.assign({}, day, { r: { x: 296, y: 92, w: 25, h: 16 } }); // 4 px
+    assert.equal(overlapPairs([date, deep], none).length, 1);
+    const left = { label: "A", r: { x: 0, y: 0, w: 30, h: 16 }, ink: { x: 0, y: 3, w: 28, h: 10 } };
+    const right = { label: "B", r: { x: 28, y: 0, w: 30, h: 16 }, ink: { x: 31, y: 3, w: 28, h: 10 } };
+    assert.equal(overlapPairs([left, right], none).length, 1);
+});
+
+test("an icon over a text is an overlap; an item over what holds it isn't", () => {
+    const icon = { label: "icon home-20", r: { x: 300, y: 70, w: 20, h: 20 }, ink: null };
+    assert.equal(overlapPairs([date, icon], none).length, 1);
+    assert.deepEqual(overlapPairs([date, icon], () => true), []);
 });
