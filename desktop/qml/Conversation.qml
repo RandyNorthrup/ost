@@ -9,6 +9,7 @@ import "bot_menu.mjs" as BotMenu
 import "timeline_nav.mjs" as TimelineNav
 import "message_group.mjs" as MessageGroup
 import "audio_dropin.mjs" as AudioDropIn
+import "chat_session.mjs" as ChatSession
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -1207,9 +1208,11 @@ Rectangle {
     // that meets the chat after the hiding there is no row and no hidden
     // history ("OST group test" on testpc2, 2026-12-11). OST's cache is this
     // session's: when any view first loaded each chat's messages
-    // (ChatSession, shared with pop-outs).
-    readonly property var chatLoadedAt: ChatSession.loadedAt
-    readonly property bool historyRow: historyCut && (chatLoadedAt[chatId] || Infinity) < chatHistoryHidden
+    // (chat_session.mjs, shared with pop-outs). The load time isn't a
+    // property the binding hears of: a first load can only bring the row
+    // when the chat is hidden after it, and the hiding changes
+    // chatHistoryHidden, which evaluates this again.
+    readonly property bool historyRow: historyCut && ChatSession.loadedAtOf(chatId) < chatHistoryHidden
     function showHiddenHistory() {
         const r = Object.assign({}, historyRevealed); r[chatId] = chatHistoryHidden; historyRevealed = r
         chatBackend.setChatHidden(chatId, false)
