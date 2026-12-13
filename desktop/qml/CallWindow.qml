@@ -1197,8 +1197,12 @@ Window {
     property var directory: []
     signal searchPeople(string query)
     signal transfer(string oid, string name, string to, string topic, bool ringBack)
-    /// Teams' transfer suggestions ({id, name, sub}; up to 3 show).
+    /// Teams' transfer picker's people before anything is typed ({id,
+    /// name, sub, guest}) and its Suggested list once the picker blurs
+    /// ({id, name}); asked for when the dialog opens.
     property var transferSuggestions: []
+    property var transferSuggested: []
+    signal transferPickerOpened()
     /// Your object id and the other side's (left out of the picker).
     property string myOid
     property string peerOid
@@ -7577,6 +7581,8 @@ Window {
         look: theme
         directory: win.directory
         suggestions: win.transferSuggestions
+        suggested: win.transferSuggested
+        onOpened: win.transferPickerOpened()
         excluded: [win.myOid, win.peerOid]
         ringBackAllowed: win.safeTransferAllowed
         onSearch: q => win.searchPeople(q)

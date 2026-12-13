@@ -380,6 +380,10 @@ pub mod qobject {
         /// (TASK-0630): {key (its call id), recap (recordings, transcript,
         /// subject...) or null}; empty before.
         #[qproperty(QString, call_recap_json)]
+        /// The Transfer the call dialog's people (TASK-0622): {people:
+        /// Teams' zero-query suggestions ({id, name, sub, guest}),
+        /// suggested: Teams' Suggested list ({id, name})}; empty before.
+        #[qproperty(QString, transfer_people_json)]
         type CallBackend = super::CallRust;
     }
 
@@ -1500,6 +1504,10 @@ pub mod qobject {
             peer_mri: &QString,
             call_id: &QString,
         );
+        /// Read the Transfer the call dialog's people into
+        /// transfer_people_json.
+        #[qinvokable]
+        fn load_transfer_people(self: Pin<&mut CallBackend>);
         /// Report a call to Microsoft (Teams' Report a concern); `reported`
         /// is the other person's MRI, empty for a group call.
         #[qinvokable]
@@ -2448,6 +2456,7 @@ pub struct CallRust {
     calls_json: QString,
     voicemail_json: QString,
     call_recap_json: QString,
+    transfer_people_json: QString,
 }
 
 impl Drop for CallRust {
@@ -10705,6 +10714,46 @@ impl qobject::CallBackend {
                 }
                 Err(e) => tracing::warn!("call history failed: {}", short_error(&e)),
             }
+        });
+    }
+
+    /// Teams' people picker in the Transfer the call dialog (26334, the
+    /// add-participant picker): before anything is typed, Teams' zero-query
+    /// people (the top-N list the new chat form shows, with its second line:
+    /// the uppercase alias, a guest's address; Guest tagged); you're left
+    /// out. Teams' Suggested list comes from your pinned items
+    /// ([`api::search::suggested_transfer_targets`]); OST doesn't read
+    /// pinned items yet, so it stays empty.
+    pub fn load_transfer_people(self: Pin<&mut Self>) {
+        let (my_mail, my_name) = (
+            core_get(|b| b.user_mail().clone()).to_string(),
+            core_get(|b| b.user_name().clone()).to_string(),
+        );
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let people = async {
+                let client = TeamsClient::new().await?;
+                let me = client.object_id().unwrap_or_default();
+                api::search::zero_state_people(&me, &my_mail, &my_name).await
+            }
+            .await
+            .unwrap_or_else(|e| {
+                tracing::debug!("transfer people: {}", short_error(&e));
+                Vec::new()
+            });
+            let rows: Vec<serde_json::Value> = people
+                .iter()
+                .filter(|p| p["you"] != true)
+                .map(|p| {
+                    let name = p["plain_name"].as_str().or(p["name"].as_str()).unwrap_or_default();
+                    serde_json::json!({ "id": p["oid"], "name": name, "sub": p["sub"], "guest": p["guest"] == true })
+                })
+                .collect();
+            let text = serde_json::json!({ "people": rows, "suggested": [] }).to_string();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut()
+                    .set_transfer_people_json(QString::from(text.as_str()))
+            });
         });
     }
 
