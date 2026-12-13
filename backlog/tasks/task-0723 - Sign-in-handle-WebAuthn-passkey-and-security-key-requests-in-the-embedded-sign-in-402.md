@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T01:57:00Z'
-updated_date: '2026-12-12T02:43:00Z'
+updated_date: '2026-12-13T16:30:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -46,4 +46,10 @@ Issue #402: embedded Entra passkey sign-in stalls at the passkey prompt. SignIn.
 - Password sign-in regression (ost-test2, throwaway profile, OST_NO_KEYRING): email, password, Stay signed in, then "browser sign-in complete" and the Chat view.
 - Qt limit: Qt's dialog controller hands the request to the embedder only at its first state after starting (SelectAccount, CollectPin, FinishTokenCollection or RequestFailed; qtwebengine 6.10 setCurrentState -> showWebAuthDialog). With no security key none comes: a local page's navigator.credentials.get got no webAuthUxRequested in 60 s on testpc2 and stayed pending. So this covers hardware security keys; a passkey with no key (the reporter's 1Password case) still waits until the page's own timeout.
 - Next (only once confirmed, never guessed): a native OST bar on the sign-in view for Microsoft's passkey step, keyed on its address, whose Cancel navigates back (aborting the request). The "sign-in page" log lines (address without query or fragment) are there to confirm that address with the reporter.
+
+- 2026-12-13 rebase onto main: main now loads Microsoft's page lazily (SignInWeb.qml, TASK-0492), so the dialog and onWebAuthUxRequested moved there. WebAuthDialog imports QtWebEngine, so creating it in SignIn.qml would load Qt WebEngine at start-up.
+- Codex (keyboard): every control works without a mouse. Close, Cancel and Continue take Tab focus with Return/Space and a press action; the accounts are a radio group (Tab, Space/Return, Up/Down); initial focus goes to the account, else the primary, else Cancel. --webauthn-dialog-test drives the account step and Try again by keyboard.
+- Qt 6.12 fixes the root cause upstream: QTBUG-145876 (qtwebengine 9cbb184662, "Add Discovery state to QWEWebAuthUxRequest flow") hands the request over as it starts, in a new Discovery state (7), so Cancel is there at once. It is not picked to 6.11. The dialog maps 7 to the insert-the-key view. The AppImage gets it with #432's Qt 6.12.1; the Flatpak (KDE 6.11 BaseApp) and older system Qt still hand it over only when a key answers or the request fails. ESTS's WebAuthn timeout is 600000 ms (10 min), after which Qt hands over RequestFailed(Timeout) and this dialog's Cancel returns Microsoft's flow to its other options.
+- ESTS research (its own JS): with PrefCredential Fido the Fido view auto-POSTs to login.microsoft.com (urlFidoLogin; the reporter's is /organizations/bridge/fido) before it shows "Other ways to sign in". The ways back are the WebAuthn call failing (NotAllowedError, then ESTS shows Try again and Other ways) or ESTS's own link to /common/resume?ctx=..., whose ctx only the page has. Going back, or a new authorize request, lands on the passkey again, and no authorize parameter skips it. Qt's delegate configures no hybrid (caBLE) discovery, so there are no phone passkeys in Qt WebEngine.
+- Randy (2026-12-13): "make it work the same as Teams". The follow-ups are separate PRs: the passkey dialog's "Use a passkey from your browser or password manager" option, and the end-to-end Cancel check.
 <!-- SECTION:NOTES:END -->
