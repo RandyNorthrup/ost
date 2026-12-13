@@ -5584,13 +5584,36 @@ impl qobject::ChatBackend {
             }
         }
         let current = self.rust().current_chat_id.to_string();
+        // The chat list's rows brought up to date from the new messages the
+        // push carried whole (each chat's newest), as Teams does without
+        // reading the list (TASK-0492.01).
+        let mut applied: HashSet<String> = HashSet::new();
+        for w in whole.iter().filter(|w| w.complete) {
+            let arrival = |m: &&serde_json::Value| {
+                m["originalarrivaltime"]
+                    .as_str()
+                    .and_then(teams_cli::clock::parse_instant)
+                    .map_or(i64::MIN, teams_cli::clock::millis)
+            };
+            if let Some(m) = w.messages.iter().max_by_key(arrival)
+                && chat_logic::apply_pushed_message(
+                    &mut self.as_mut().rust_mut().chats,
+                    &w.conversation_id,
+                    m,
+                )
+            {
+                applied.insert(w.conversation_id.clone());
+            }
+        }
+        // Nothing else the push named: the list needs no read.
+        let settled = !applied.is_empty() && ids.iter().all(|i| applied.contains(i));
         let mut shown_whole = false;
         if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
             shown_whole = w.complete;
             self.as_mut()
                 .show_from_push(current.clone(), w.messages, w.complete, arrived);
         }
-        let mut list_changed = false;
+        let mut list_changed = !applied.is_empty();
         // New notifications: refresh Activity (and its badge).
         if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
             CHAT.with(|b| b.load_activity());
@@ -5657,7 +5680,13 @@ impl qobject::ChatBackend {
         if list_changed {
             self.as_mut().publish_chats();
         }
-        self.as_mut().reload_chats_soon();
+        if settled {
+            // (What a read of the list would also have checked: the unread
+            // state of chats whose properties changed.)
+            self.as_mut().check_unread();
+        } else {
+            self.as_mut().reload_chats_soon();
+        }
     }
 
     /// Reload the chat list once pushes settle: a burst of them (another
