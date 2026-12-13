@@ -3149,7 +3149,6 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     );
     // (A meeting chat whose roster changed since the sync listed its
     // members makes the next sync due.)
-    let me = client.self_mri().unwrap_or_default();
     super::chat_sync::note_meeting_rosters(
         &me,
         conversations.iter().filter_map(|c| {
