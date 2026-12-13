@@ -21645,7 +21645,7 @@ QtObject {
             const state = () => "main active " + window.active + " main focus " + name(window.activeFocusItem) + " banner active " + banners.active
                 + " takesKeys " + banners.takesKeys + " banner focus " + name(banners.activeFocusItem) + " banner visible " + banners.visible
             const findReply = () => {
-                const find = it => { if (!it) return null; if (it.Accessible && it.Accessible.name === "Send a quick reply" && it.visible) return it; for (var ch of it.children) { var f = find(ch); if (f) return f } return null }
+                var find = it => { if (!it) return null; if (it.Accessible && it.Accessible.name === "Send a quick reply" && it.visible) return it; for (var ch of it.children) { var f = find(ch); if (f) return f } return null }
                 return find(banners.contentItem)
             }
             const toast = id => ({ id: id, kind: "standard", title: "OST Test", text: "Banner keys check", chatId: "19:bannerkeys@unq.gbl.spaces", messageId: "1", senderMri: "", senderName: "OST Test", quickReply: true, seconds: 120, silent: true })
