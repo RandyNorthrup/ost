@@ -1058,6 +1058,13 @@ pub struct Recap {
     pub organizer_id: String,
     #[serde(default)]
     pub organizer_tenant_id: String,
+    /// A transcript card's file (its drive item, as Teams' copilotDataInput
+    /// takes it: transcriptDriveId / transcriptDriveItemId, else driveId /
+    /// driveItemId): a transcript-only call's recap is that file.
+    #[serde(default)]
+    pub transcript_drive_id: String,
+    #[serde(default)]
+    pub transcript_item_id: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1212,9 +1219,25 @@ fn is_call_card(m: &serde_json::Value, call_id: &str) -> bool {
         .and_then(|v| v.as_str())
         .unwrap_or_default();
     (kind == "RichText/Media_CallRecording" || kind == "RichText/Media_CallTranscript")
-        && m.get("content")
-            .and_then(|v| v.as_str())
-            .is_some_and(|c| !call_id.is_empty() && call_id_of(c) == call_id)
+        && m.get("content").and_then(|v| v.as_str()).is_some_and(|c| {
+            !call_id.is_empty()
+                && (call_id_of(c) == call_id
+                    || transcript_card(kind, c)
+                        .is_some_and(|t| t["callId"].as_str() == Some(call_id)))
+        })
+}
+
+/// A transcript card's JSON (`RichText/Media_CallTranscript`), read as Teams
+/// does (963821 `Gb`): as is, else with its escaped quotes undone.
+fn transcript_card(kind: &str, content: &str) -> Option<serde_json::Value> {
+    if kind != "RichText/Media_CallTranscript" {
+        return None;
+    }
+    let text = content.replace('\u{200b}', "");
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .or_else(|| serde_json::from_str(&text.replace("&quot;", "\"")).ok())
+        .filter(|v| v.is_object())
 }
 
 /// A chat's recordings and transcript cards by call id, and each call's
@@ -1278,6 +1301,33 @@ fn chat_recaps(raw: &[serde_json::Value], now: jiff::Timestamp) -> ChatRecaps {
             continue;
         }
         if kind != "RichText/Media_CallRecording" && kind != "RichText/Media_CallTranscript" {
+            continue;
+        }
+        // A transcript card in JSON (Teams' 963821 `Gb`): the call's
+        // transcript, its file and organizer.
+        if let Some(t) = transcript_card(kind, content) {
+            let id = t["callId"].as_str().unwrap_or_default().to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let field = |a: &str, b: &str| {
+                [a, b]
+                    .iter()
+                    .find_map(|k| t[*k].as_str().filter(|v| !v.is_empty()))
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            let r = recaps.entry(id).or_default();
+            r.transcript = true;
+            if r.transcript_item_id.is_empty() {
+                r.transcript_drive_id = field("transcriptDriveId", "driveId");
+                r.transcript_item_id = field("transcriptDriveItemId", "driveItemId");
+            }
+            let organizer = field("organizerId", "organizerId");
+            if r.organizer_id.is_empty() && !organizer.is_empty() {
+                r.organizer_id = organizer.rsplit(':').next().unwrap_or_default().to_string();
+                r.organizer_tenant_id = field("organizerTenantId", "organizerTenantId");
+            }
             continue;
         }
         let id = call_id_of(content);
@@ -9311,6 +9361,53 @@ mod tests {
         // Another call, or none, has no recap here.
         assert!(recap_of_call(&raw, "other", now).is_none());
         assert!(recap_of_call(&raw, "", now).is_none());
+    }
+
+    /// A transcript-only call (transcribed, not recorded): its JSON
+    /// transcript card (fields as Teams' 963821 reads them; this card is
+    /// made up) gives the call its transcript, the transcript's file (the
+    /// recap, Copilot's vroom) and its organizer, as is or HTML-quoted.
+    #[test]
+    fn a_transcript_only_calls_recap_is_its_transcripts_file() {
+        let card = r#"{"callId":"cccccccc-0000-0000-0000-000000000009","organizerId":"8:orgid:aaaaaaaa-0000-0000-0000-000000000001","organizerTenantId":"tttttttt-0000-0000-0000-000000000001","driveId":"b!rec","driveItemId":"01REC","transcriptDriveId":"b!t","transcriptDriveItemId":"01T","contentTypes":"Transcript"}"#;
+        let now = crate::clock::parse_instant("2026-12-13T09:30:00Z").unwrap();
+        for content in [card.to_string(), card.replace('"', "&quot;")] {
+            let raw = vec![
+                serde_json::json!({"messagetype": "RichText/Media_CallTranscript", "content": content}),
+            ];
+            let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000009", now).unwrap();
+            assert!(r.transcript && r.recordings.is_empty());
+            assert_eq!(
+                (
+                    r.transcript_drive_id.as_str(),
+                    r.transcript_item_id.as_str()
+                ),
+                ("b!t", "01T")
+            );
+            assert_eq!(r.organizer_id, "aaaaaaaa-0000-0000-0000-000000000001");
+            assert_eq!(
+                r.organizer_tenant_id,
+                "tttttttt-0000-0000-0000-000000000001"
+            );
+            assert!(is_call_card(
+                &raw[0],
+                "cccccccc-0000-0000-0000-000000000009"
+            ));
+            assert!(recap_of_call(&raw, "other", now).is_none());
+        }
+        // Without the transcript's own ids: the card's drive item.
+        let plain = r#"{"callId":"c8","driveId":"b!d","driveItemId":"01D"}"#;
+        let raw = vec![
+            serde_json::json!({"messagetype": "RichText/Media_CallTranscript", "content": plain}),
+        ];
+        let r = recap_of_call(&raw, "c8", now).unwrap();
+        assert_eq!(
+            (
+                r.transcript_drive_id.as_str(),
+                r.transcript_item_id.as_str()
+            ),
+            ("b!d", "01D")
+        );
     }
 
     /// A meeting's (or group call's) recap takes its subject and times

@@ -936,12 +936,14 @@ Item {
             const rec = (r.recordings || [])[0] || {}
             const thread = c && c.thread_id ? String(c.thread_id) : ""
             const organizer = r.organizer_id || (c && c.is_group ? String(c.originator_mri || "").split(":").pop() : "")
+            // (A transcript-only call's file is its transcript card's: the recap
+            // and Copilot's vroom, as Teams' copilotDataInput takes it.)
             // (A transcript-only 1:1 call's cards give no time: the call log's,
             // which chatCopilot needs to find its transcript's file.)
             const start = r.start ? new Date(r.start).getTime() : c && c.start_time ? new Date(c.start_time).getTime() : 0
             const end = r.end ? new Date(r.end).getTime() : r.start ? start : start + (c && c.duration_ms > 0 ? c.duration_ms : 0)
             const ref = { thread_id: thread.indexOf("19:meeting_") === 0 ? thread : "", ical_uid: r.ical_uid || "", organizer_id: organizer,
-                     call_id: recapFor, drive_id: rec.drive_id || "", item_id: rec.item_id || "", file_url: rec.odb_url || "",
+                     call_id: recapFor, drive_id: rec.drive_id || r.transcript_drive_id || "", item_id: rec.item_id || r.transcript_item_id || "", file_url: rec.odb_url || "",
                      subject: r.subject || label.display, start_ms: start, end_ms: end,
                      recap_type: r.transcript && (r.recordings || []).length ? "RecordingAndTranscript" : r.transcript ? "Transcript" : "Recording" }
             // (the organizer's tenant only when named: the recap window and
