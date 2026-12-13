@@ -1989,6 +1989,48 @@ async fn a_meet_nows_chat_is_updated_as_teams_does() {
 }
 
 #[tokio::test]
+async fn a_new_work_events_id_is_translated_to_its_immutable_id() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    server.json(
+        "POST",
+        &format!("{GRAPH}/me/translateExchangeIds"),
+        200,
+        json!({"value": [{"targetId": "AAkA/imm+id="}]}),
+    );
+    let mut answer = json!({"objectId": "AAMk-rest_id=", "subject": "New"});
+    with_immutable_id(&client, &mut answer).await;
+    assert_eq!(answer["immutableId"], "AAkA-imm_id=");
+    let t = one(&server, "POST", &format!("{GRAPH}/me/translateExchangeIds")).json();
+    assert_eq!(
+        t,
+        json!({"inputIds": ["AAMk-rest_id="], "sourceIdType": "restId", "targetIdType": "restImmutableEntryId"})
+    );
+}
+
+#[tokio::test]
+async fn a_new_event_keeps_its_answer_when_its_id_cant_be_translated() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    server.json(
+        "POST",
+        &format!("{GRAPH}/me/translateExchangeIds"),
+        400,
+        json!({"error": {"code": "ErrorInvalidIdMalformed"}}),
+    );
+    let mut answer = json!({"objectId": "AAMk-rest_id="});
+    with_immutable_id(&client, &mut answer).await;
+    assert_eq!(answer, json!({"objectId": "AAMk-rest_id="}));
+    // An answer without an objectId asks nothing.
+    let mut graph = json!({"id": "g1"});
+    with_immutable_id(&client, &mut graph).await;
+    assert_eq!(graph, json!({"id": "g1"}));
+    one(&server, "POST", &format!("{GRAPH}/me/translateExchangeIds"));
+}
+
+#[tokio::test]
 async fn a_meetings_update_goes_to_its_rest_id() {
     let server = MockServer::start();
     server.mint_tokens();
