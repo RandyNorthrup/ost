@@ -684,8 +684,7 @@
    "unqualified": 43
   },
   "desktop/qml/MeetingRecapsView.qml": {
-   "missing-property": 3,
-   "unqualified": 457
+   "unqualified": 13
   },
   "desktop/qml/MeetingReportDialog.qml": {
    "unqualified": 79
@@ -836,7 +835,7 @@
    "unqualified": 69
   },
   "desktop/qml/PersonalEventPage.qml": {
-   "unqualified": 166
+   "unqualified": 7
   },
   "desktop/qml/PersonalFilesTab.qml": {
    "unqualified": 111
@@ -949,8 +948,8 @@
   },
   "desktop/qml/RecapWindow.qml": {
    "import": 2,
-   "missing-property": 5,
-   "unqualified": 254
+   "missing-property": 4,
+   "unqualified": 35
   },
   "desktop/qml/RecordStartDialog.qml": {
    "unqualified": 29
