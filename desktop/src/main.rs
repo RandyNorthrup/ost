@@ -1228,10 +1228,33 @@ mod tests {
     /// (also while the instance is still starting); a launch never removes
     /// the socket of an instance that holds the lock, and a socket left by
     /// a crash (no lock holder) is replaced.
+    ///
+    /// Checked in a process of its own. A process another test starts
+    /// (the plan sandbox's, a helper's) holds a copy of every descriptor
+    /// from its fork to its exec, so a listener or lock this test has just
+    /// dropped can still be open there: a launch then reaches the
+    /// "stopped" instance, or finds the "freed" lock busy (1 run in 10 of
+    /// the whole binary at --test-threads=16 on a test PC).
     #[test]
     fn launches_hand_over_under_the_instance_lock() {
         use std::io::Read;
         use std::time::Duration;
+        const ALONE: &str = "OST_INSTANCE_LOCK_TEST_ALONE";
+        const NAME: &str = "tests::launches_hand_over_under_the_instance_lock";
+        if std::env::var_os(ALONE).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+                .args(["--exact", NAME, "--test-threads=1"])
+                .env(ALONE, "1")
+                .output()
+                .expect("the check's own process");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.contains("1 passed"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("ost-sock-claim-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
