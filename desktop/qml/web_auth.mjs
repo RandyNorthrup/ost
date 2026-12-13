@@ -2,8 +2,10 @@
 // QWebEngineWebAuthUxRequest, which Qt shows no dialog for; issue #402,
 // TASK-0723). Tested by desktop/tests/web_auth.test.mjs.
 //
-// Qt's request moves through its states (WebAuthUxState) and waits on the
-// dialog in three of them: SelectAccount (setSelectedAccount), CollectPin
+// Qt's request moves through its states (WebAuthUxState). Qt 6.12 and
+// later hand it over as it starts, in Discovery, before any key answers
+// (QTBUG-145876); earlier ones only once a key does, or it fails (a
+// timeout). It waits on the dialog in three of them: SelectAccount (setSelectedAccount), CollectPin
 // (setPin) and RequestFailed (retry). Cancel (cancel()) works in every
 // state but the last two, and lets the page go on without the key (as
 // Microsoft's sign-in does, with its other ways to sign in).
@@ -20,6 +22,7 @@
 /// (Cancelled, Completed).
 export function view(state, pinRequest, failureReason) {
     switch (state) {
+        case "Discovery":
         case "NotStarted":
         case "FinishTokenCollection": {
             const v = base("key", "");

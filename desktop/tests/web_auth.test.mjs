@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { view, pinProblem, primaryCall } from "../qml/web_auth.mjs";
 
 test("waiting for the key, or for its touch, offers only Cancel", () => {
-    for (const s of ["NotStarted", "FinishTokenCollection"]) {
+    // (Discovery: Qt 6.12's request as it starts, before any key answers.)
+    for (const s of ["Discovery", "NotStarted", "FinishTokenCollection"]) {
         const v = view(s, null, "");
         assert.equal(v.kind, "key");
         assert.equal(v.primary, "");

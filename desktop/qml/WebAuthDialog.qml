@@ -49,7 +49,11 @@ Popup {
         const S = WebEngineWebAuthUxRequest.WebAuthUxState
         return ({ [S.NotStarted]: "NotStarted", [S.SelectAccount]: "SelectAccount", [S.CollectPin]: "CollectPin",
                   [S.FinishTokenCollection]: "FinishTokenCollection", [S.RequestFailed]: "RequestFailed",
-                  [S.Cancelled]: "Cancelled", [S.Completed]: "Completed" })[s] || ""
+                  [S.Cancelled]: "Cancelled", [S.Completed]: "Completed" })[s]
+            // Qt 6.12's Discovery (7: the request handed over as it starts,
+            // before any key answers; QTBUG-145876), which 6.10's enum
+            // doesn't name.
+            || (s === 7 ? "Discovery" : "")
     }
     function reasonOf(r) {
         const R = WebEngineWebAuthUxRequest.PinEntryReason
@@ -101,6 +105,18 @@ Popup {
         if (root.over) { root.close(); return }
         if (!root.opened) root.open()
         if (root.view.kind === "pin") root.pinField.forceActiveFocus()
+        else Qt.callLater(root.focusFirst)
+    }
+    // The keyboard starts where the state's choice is: the chosen (or
+    // first) account, else the primary button, else Cancel.
+    function focusFirst() {
+        if (!root.opened || !root.view) return
+        if (root.view.kind === "account") {
+            const row = accounts.itemAt(Math.max(0, root.chosen))
+            if (row) { row.forceActiveFocus(); return }
+        }
+        if (root.primaryOn) primaryButton.forceActiveFocus()
+        else cancelButton.forceActiveFocus()
     }
     function primary() {
         const v = root.view
@@ -207,11 +223,16 @@ Popup {
                 id: hcFill1
                 anchors.right: parent.right; width: 32; height: 31.33; radius: 4
                 color: closeHover.hovered ? root.th.menuHover : "transparent"
+                border.width: activeFocus ? 2 : 0; border.color: root.th.text
+                activeFocusOnTab: true
+                Keys.onReturnPressed: root.close()
+                Keys.onSpacePressed: root.close()
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
+                Accessible.onPressAction: root.close()
             }
         }
         Text {
@@ -223,18 +244,34 @@ Popup {
             font.family: root.th.font; font.pixelSize: 14
             color: root.th.text
         }
-        // The accounts on the key (SelectAccount).
+        // The accounts on the key (SelectAccount): a radio group. Tab
+        // reaches each account, Space or Return chooses it, Up and Down
+        // move to the one before or after and choose it.
         Column {
             visible: !!root.view && root.view.kind === "account"
             width: parent.width
             Repeater {
+                id: accounts
                 model: root.request && root.view && root.view.kind === "account" ? (root.request.userNames || []) : []
                 delegate: Rectangle {
                     id: accountRow
                     required property string modelData
                     required property int index
+                    function choose() { root.chosen = accountRow.index }
+                    function step(by) {
+                        const next = accounts.itemAt(accountRow.index + by)
+                        if (!next) return
+                        root.chosen = accountRow.index + by
+                        next.forceActiveFocus()
+                    }
                     width: parent ? parent.width : 0; height: 36; radius: 4
                     color: rowHover.hovered ? root.th.menuHover : "transparent"
+                    border.width: activeFocus ? 2 : 0; border.color: root.th.text
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: accountRow.choose()
+                    Keys.onReturnPressed: accountRow.choose()
+                    Keys.onUpPressed: accountRow.step(-1)
+                    Keys.onDownPressed: accountRow.step(1)
                     Rectangle {
                         x: 8; anchors.verticalCenter: parent.verticalCenter
                         width: 16; height: 16; radius: 8
@@ -251,10 +288,13 @@ Popup {
                         color: root.th.text
                     }
                     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.chosen = accountRow.index }
+                    TapHandler { onTapped: accountRow.choose() }
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: accountRow.modelData
+                    Accessible.checkable: true
                     Accessible.checked: root.chosen === accountRow.index
+                    Accessible.onPressAction: accountRow.choose()
+                    Accessible.onToggleAction: accountRow.choose()
                 }
             }
         }
@@ -278,6 +318,7 @@ Popup {
                 echoMode: TextInput.Password
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(box, root.th.text)
                 selectByMouse: true; clip: true
+                activeFocusOnTab: true
                 onAccepted: root.primary()
                 Accessible.role: Accessible.EditableText
                 Accessible.name: box.placeholder
@@ -317,33 +358,46 @@ Popup {
             anchors.right: parent.right
             spacing: 8
             Rectangle {
-                id: hcFill2
+                id: cancelButton
                 width: 96; height: 31.33; radius: 4
                 color: cancelHover.hovered ? root.th.menuHover : root.th.surface
-                border.color: root.th.stroke; border.width: 0.67
-                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
+                border.color: activeFocus ? root.th.text : root.th.stroke; border.width: activeFocus ? 2 : 0.67
+                activeFocusOnTab: true
+                Keys.onReturnPressed: root.close()
+                Keys.onSpacePressed: root.close()
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(cancelButton, root.th.text) }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Cancel")
+                Accessible.onPressAction: root.close()
             }
             Rectangle {
-                id: hcFill3
+                id: primaryButton
                 visible: root.primaryText.length > 0
                 width: Math.max(96, primaryLabel.implicitWidth + 24); height: 31.33; radius: 4
                 color: !root.primaryOn ? root.th.bgDisabled : primaryHover.hovered ? root.th.brandHover : root.th.brandFill
+                border.width: activeFocus ? 2 : 0; border.color: root.th.text
+                // (Off until it can act, as a disabled Fluent button: out of
+                // the Tab order, shown as unavailable to screen readers, and
+                // its keys and press action do nothing.)
+                enabled: root.primaryOn
+                activeFocusOnTab: root.primaryOn
+                Keys.onReturnPressed: if (root.primaryOn) root.primary()
+                Keys.onSpacePressed: if (root.primaryOn) root.primary()
                 Text {
                     id: primaryLabel
                     anchors.centerIn: parent
                     textFormat: Text.PlainText
                     text: root.primaryText
                     font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: root.th.onFill(hcFill3, root.primaryOn ? root.th.textOnBrand : root.th.disabled)
+                    color: root.th.onFill(primaryButton, root.primaryOn ? root.th.textOnBrand : root.th.disabled)
                 }
                 HoverHandler { id: primaryHover; cursorShape: root.primaryOn ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: root.primaryOn; onTapped: root.primary() }
                 Accessible.role: Accessible.Button
                 Accessible.name: root.primaryText
+                Accessible.onPressAction: if (root.primaryOn) root.primary()
             }
         }
     }

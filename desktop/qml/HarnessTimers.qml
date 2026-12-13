@@ -21882,6 +21882,11 @@ QtObject {
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-webauthn-" + n + ".png"))) }
         function shown() { log("shows", JSON.stringify({ open: dlg.opened, title: dlg.title, body: dlg.body, error: dlg.errorText, primary: dlg.primaryText, primaryOn: dlg.primaryOn })) }
         function go(s) { fake.state = s }
+        // The item with the keyboard focus: an account row by its account,
+        // a button by its screen-reader name.
+        function who(it) { return !it ? "none" : it.modelData !== undefined ? "account " + it.modelData : it.Accessible.name }
+        // Tab's next stop from the focused item (its focus chain), focused.
+        function tab() { const next = window.activeFocusItem.nextItemInFocusChain(true); next.forceActiveFocus(); log("tab", who(next)) }
         readonly property var st: WebEngineWebAuthUxRequest.WebAuthUxState
         onTriggered: {
             step++
@@ -21898,12 +21903,21 @@ QtObject {
                 fake.cancelledState = S.Cancelled; fake.retryState = S.NotStarted
                 dlg = Qt.createComponent("WebAuthDialog.qml").createObject(window.contentItem, { th: theme })
                 dlg.called.connect(m => log("call", m))
-                fake.state = S.NotStarted
+                // As Qt 6.12 hands it over: at its start, in Discovery (7).
+                fake.state = 7
                 dlg.show(fake)
                 break
-            case 2: shown(); shot("insert"); go(S.FinishTokenCollection); break
+            case 2: shown(); log("state", dlg.stateName, "focus", who(window.activeFocusItem)); shot("insert"); go(S.FinishTokenCollection); break
             case 3: shown(); shot("touch"); fake.userNames = ["ann@contoso.com", "bo@contoso.com"]; go(S.SelectAccount); break
-            case 4: shown(); shot("account"); dlg.chosen = 1; dlg.primary(); log("calls", JSON.stringify(fake.calls)); break
+            case 4:
+                // By keyboard: the first account has the focus, Space chooses
+                // it; Tab, Space chooses the second; Tab past Cancel to
+                // Continue, Return sends the second.
+                shown(); shot("account"); log("focus", who(window.activeFocusItem))
+                draftTyper.typeText(" "); log("chosen", dlg.chosen)
+                tab(); draftTyper.typeText(" "); log("chosen", dlg.chosen)
+                tab(); tab(); draftTyper.typeText("\n"); log("calls", JSON.stringify(fake.calls))
+                break
             case 5:
                 fake.pinRequest = { reason: R.Challenge, error: E.WrongPin, minPinLength: 4, remainingAttempts: 3 }
                 go(S.CollectPin)
@@ -21915,7 +21929,7 @@ QtObject {
                 break
             case 8: dlg.pinField.text = "123456"; dlg.confirmField.text = "123457"; dlg.primary(); shown(); shot("newpin"); dlg.confirmField.text = "123456"; dlg.primary(); log("calls", JSON.stringify(fake.calls)); break
             case 9: fake.requestFailureReason = F.Timeout; go(S.RequestFailed); break
-            case 10: shown(); shot("failed"); dlg.primary(); log("after retry", dlg.stateName, dlg.opened); break
+            case 10: shown(); log("focus", who(window.activeFocusItem)); shot("failed"); draftTyper.typeText("\n"); log("after retry", dlg.stateName, dlg.opened); break
             case 11: fake.requestFailureReason = F.HardPinBlock; go(S.RequestFailed); break
             case 12: shown(); shot("locked"); break
             case 13: dlg.close(); break
