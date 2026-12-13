@@ -594,11 +594,13 @@ QWindow *window_titled(const char *title)
 // X11: the window you were typing in when a banner took the keyboard, given
 // the keyboard back when the banner lets it go. Qt moves the keyboard to a
 // window itself (SetInputFocus) only when it takes it from one of that
-// window's transients, and the banner isn't the main window's (issue #401);
-// otherwise it asks the window manager (_NET_ACTIVE_WINDOW), which still
-// counts the main window as active (the banner is override-redirect, outside
-// it) and does nothing, so the keys went nowhere. Moving the keyboard between
-// our own windows while one of them holds it is ours to do (ICCCM 4.1.7).
+// window's transients, and the banner is the main window's transient only
+// while it holds the keyboard (NotificationBanners.qml; issue #401), which
+// ends as it lets go; otherwise Qt asks the window manager
+// (_NET_ACTIVE_WINDOW), which still counts the main window as active (the
+// banner is override-redirect) and does nothing, so the keys went nowhere.
+// Moving the keyboard between our own windows while one of them holds it is
+// ours to do (ICCCM 4.1.7).
 QPointer<QWindow> &banner_keys_from()
 {
     static QPointer<QWindow> from;

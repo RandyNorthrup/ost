@@ -34,8 +34,15 @@ Window {
     title: qsTr("OST notifications")
     // Not the main window's transient: Qt moves a transient to its parent's
     // screen, so a banner followed the main window to another monitor;
-    // Teams' toasts stay on the primary one (issue #401).
-    transientParent: null
+    // Teams' toasts stay on the primary one (issue #401). Except on X11 while
+    // it holds the keyboard: Qt hands the keyboard straight to a window only
+    // from one of its transients, and otherwise asks the window manager, which
+    // still counts the main window as active (the banner is override-
+    // redirect) and leaves the keyboard nowhere when OST activates its main
+    // window (opening a chat from the banner). X11 placement is explicit at
+    // every reveal, so the screen stays the primary's.
+    property Window host: null
+    transientParent: x11 && takesKeys ? host : null
     // Teams' toasts never take the keyboard from the window you type in.
     // The window refuses focus until you ask for it (Ctrl+Alt+T, or a click
     // in Send a quick reply) and refuses again once it lets go: on Wayland
