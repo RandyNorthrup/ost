@@ -164,7 +164,7 @@ export const RICH_TEXT_ALLOW = [
   // OneDriveShare.qml
   { file: "OneDriveShare.qml", id: "c08712b346", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<b>" + qsTr("Link copied.") + "</b> " + root.copied
   { file: "OneDriveShare.qml", id: "3b1a4f9499", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("This file has not been shared with a group yet.") + " <a href=\"
-  { file: "OneDriveShare.qml", id: "7ef8813573", why: "every outside string in it is escaped in QML first" }, // root.person ? theme.esc(root.person.name || "") + " <b>" + (root.perso
+  { file: "OneDriveShare.qml", id: "d054960469", why: "every outside string in it is escaped in QML first" }, // root.person ? root.th.esc(root.person.name || "") + " <b>" + (root.perso
   { file: "OneDriveShare.qml", id: "75a58d120d", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (direct.expanded ? "<b>" + qsTr("Direct Access") + "</b>" : qsTr("Dire
   // OneDriveView.qml
   { file: "OneDriveView.qml", id: "7eb4557eee", why: "every outside string in it is escaped in QML first" }, // (fc.modelData.actor ? "<b>" + theme.esc(fc.modelData.actor) + "</b> " 
