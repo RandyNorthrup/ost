@@ -2784,9 +2784,9 @@ Rectangle {
         Text {
             id: previewText
             visible: row.twoLine && !row.typingHere
-            // (With the ··· showing on hover it ends before the ···, as the
-            // name does.)
-            readonly property real room: (row.showMore ? moreButton.x - 10 : parent.width - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)) - x
+            // (With the ··· showing on hover it ends 8 before the ···, where
+            // Teams' text area ends on a two-line row: measured 2026-12-13.)
+            readonly property real room: (row.showMore ? moreButton.x - 8 : parent.width - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)) - x
             x: 80; y: 26
             width: Math.min(implicitWidth, room - (externalTag.visible ? externalTag.implicitWidth + (text ? 4 : 0) : 0))
             // One line, as Teams (a message's line breaks read as spaces).
@@ -2811,7 +2811,7 @@ Rectangle {
         Text {
             id: rowName
             x: row.twoLine ? 80 : 64; y: row.twoLine ? 8.7 : 6
-            width: (row.showMore ? moreButton.x - 10 : rowStamp.visible ? rowStamp.x - 8 : liveIcon.visible ? liveIcon.x - 14 : unreadDot.visible ? unreadDot.x - 14 : parent.width - 40) - x
+            width: (row.showMore ? moreButton.x - (row.twoLine ? 8 : 10) : rowStamp.visible ? rowStamp.x - 8 : liveIcon.visible ? liveIcon.x - 14 : unreadDot.visible ? unreadDot.x - 14 : parent.width - 40) - x
             textFormat: Text.PlainText
             text: row.chat.name || ""
             elide: Text.ElideRight
@@ -2850,7 +2850,10 @@ Rectangle {
         Rectangle {
             id: moreButton
             visible: row.showMore
-            x: parent.width - 16 - 32; y: row.twoLine ? 14 : 4; width: 24; height: 24; radius: 4
+            // (Teams 26334, 2026-12-13: 8 from the row's end on a one-line
+            // row, 12 on a two-line one, whose actions slot has no end
+            // padding.)
+            x: parent.width - 16 - (row.twoLine ? 36 : 32); y: row.twoLine ? 14 : 4; width: 24; height: 24; radius: 4
             color: moreHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: moreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, theme.textStrong) }
             FocusRing { visible: root.moreRingOn(row.chat.id) }
