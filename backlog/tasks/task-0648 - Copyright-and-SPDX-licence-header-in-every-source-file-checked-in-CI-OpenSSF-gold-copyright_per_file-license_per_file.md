@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T03:07:00Z'
-updated_date: '2026-12-13T20:11:00Z'
+updated_date: '2026-12-14T07:59:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -21,11 +21,11 @@ Gold requires a copyright statement and a licence statement in each source file.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every source file of OST's own (Rust, QML, JavaScript, C++, Python, shell, shaders, workflows, packaging scripts) starts with 'SPDX-FileCopyrightText: Copyright the OST contributors' and 'SPDX-License-Identifier: MIT', after any shebang
+- [x] #1 Every source file of OST's own (Rust, QML, JavaScript, C++, Python, shell, shaders, workflows, packaging scripts) starts with 'SPDX-FileCopyrightText: Copyright the OST contributors' and 'SPDX-License-Identifier: MIT', after any shebang
 - [x] #2 Third-party code under vendor/ and desktop/vendor/ is left unchanged
-- [ ] #3 CI's Lint job fails on a source file without the header and says exactly which two lines to add, and a --fix option adds them
-- [ ] #4 Line-number references to the changed files in living docs (threat model, data flows, hardening, specs) and desktop/i18n/untranslated.txt still point at the same lines
-- [ ] #5 tools/ci/spdx_headers.py --fix regenerates the whole change on any main in one run: the headers and the living documents' line citations, with unit tests (tools/ci/test_spdx_headers.py) that fail when either goes wrong
+- [x] #3 CI's Lint job fails on a source file without the header and says exactly which two lines to add, and a --fix option adds them
+- [x] #4 Line-number references to the changed files in living docs (threat model, data flows, hardening, specs) and desktop/i18n/untranslated.txt still point at the same lines
+- [x] #5 tools/ci/spdx_headers.py --fix regenerates the whole change on any main in one run: the headers and the living documents' line citations, with unit tests (tools/ci/test_spdx_headers.py) that fail when either goes wrong
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -42,6 +42,11 @@ Gold requires a copyright statement and a licence statement in each source file.
 - agy review 2: the five comma-and-space citations in docs/spec/presence.md (three on one line, two wrapped) shifted too.
 
 - 2026-12-13: #325 went stale (it conflicts with ~40 open PRs and main moved). Redone as a regenerable change on a new branch: the tool, its tests, the CI step and the docs in one commit; the generated headers and citation moves in a second commit that is dropped and re-run on the main of the landing window. The citation shifting #325 did with a one-off script is now part of --fix (exact paths, path tails and bare names as in untranslated.txt; ranges, comma lists, wrapped lists; shebang files keep line 1); a name shared by files with different shifts is left and warned about.
+
+- Generated on main 44028459 (2026-12-13): --fix added the header to 1,292 files and moved the citations in data-flows.md, hardening.md, threat-model.md, spec/presence.md and untranslated.txt. Checked by recording the text of every cited line before and after: 902 citations, 1,122 cited lines, none now cites other text (33 cited lines were already past the end of their file on main, and stay so). shellcheck over every .sh, ruff, cargo fmt --check and the tool's 14 tests pass on the result; the check passes and a second --fix changes nothing.
+- Landing (coordinator picks a quiet window): drop the generated commit, rebase the other two on that main, run python3 tools/ci/spdx_headers.py --fix, commit, push; then add the landed commit to .git-blame-ignore-revs in a follow-up (its SHA is only known once it is on main).
+
+- Regenerated in the quiet window (2026-12-14 08:0x UTC) on main 231a79f49: the two kept commits rebased (lint.sh and ci.yml took main's new cov part and steps beside spdx), --fix put the header on 1374 files and moved the same five documents' citations; 902 citations, 1,122 cited lines, none now cites other text. shellcheck, ruff, cargo fmt and the tool's tests pass.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
