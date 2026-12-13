@@ -1134,6 +1134,12 @@ In-call, live, with `enableAVFramework` the Devices item is hidden from More. Th
 | Park Call | `park-button`, "Park Call" | `enableCallPark`, `capabilities.isCallParkAvailable` | `parkCall`, announces "Parking..." then "Call is parked". Shows "Share this code {{pickupCode}} to retrieve the call" [Copy code] (378194). Policy: timeout 300 s, codes 10–99 |
 | Dial pad | `dialpad-button`, "Dial pad" | `showDtmfKeypad`; always shown (see §1.4) | toggles `callingScreenStatus.isDtmfKeypadVisible`. Keys send `sendDtmf(teamsCallId, dtmfString)` (798196) |
 
+**The bar while you hold a 1:1 call** (Teams desktop 26334 on testpc2 and 26304 on testpc1, measured 2026-12-13 at 1008 and 1400 px, new meeting controls):
+- Mic (usable), Camera and its options, Share | Copilot (when the account has it), Dial pad, Consult, Transfer, all disabled | More (usable), then Resume just before Leave.
+- No Hold (Resume takes its place), and no Chat or People: hold removes them (they're not in More, and stay off at 1400 px); they come back once resumed.
+- Resume is the layout's "button" template: Fluent's outlined secondary button with the Play glyph and "Resume" 14/600, 106 x 32, centred in the 60 px bar.
+- More greys every item but "Get more apps and agents" (Record, Transcribe, Captions, RTT, View, Join info, Settings); Park Call isn't there while held.
+
 Held state on the stage (98585):
 - local hold: "On hold"
 - remote hold: "You've been put on hold"
