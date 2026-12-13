@@ -10722,8 +10722,11 @@ impl qobject::CallBackend {
     /// people (the top-N list the new chat form shows, with its second line:
     /// the uppercase alias, a guest's address; Guest tagged); you're left
     /// out. Teams' Suggested list comes from your pinned items
-    /// ([`api::search::suggested_transfer_targets`]); OST doesn't read
-    /// pinned items yet, so it stays empty.
+    /// ([`api::search::suggested_transfer_targets`]), read from its calling
+    /// store's user preferences (`myUserPreferencesStore.getUserPreferences()
+    /// .pinned`). In 26304 that store's query (`Mi`) never asks for
+    /// `pinned` (it is only in the store's defaults, `{}`), so Teams' list is
+    /// always empty, and so is OST's.
     pub fn load_transfer_people(self: Pin<&mut Self>) {
         let (my_mail, my_name) = (
             core_get(|b| b.user_mail().clone()).to_string(),
