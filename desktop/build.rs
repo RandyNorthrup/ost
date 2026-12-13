@@ -1033,6 +1033,7 @@ fn build_websso_plugin(cxx: Option<std::process::Command>) {
         "-lQt6WebEngineQuick",
         "-lQt6WebEngineCore",
         "-lQt6Qml",
+        "-lQt6Network",
         "-lQt6Core",
     ]);
     let status = cmd.status().unwrap_or_else(|e| panic!("{cmd:?}: {e}"));
