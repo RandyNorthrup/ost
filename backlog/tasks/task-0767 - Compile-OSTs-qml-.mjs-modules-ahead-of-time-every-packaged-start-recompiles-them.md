@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-12T10:39:00Z'
-updated_date: '2026-12-13T18:05:00Z'
+updated_date: '2026-12-13T18:09:00Z'
 labels:
   - performance
   - qml
@@ -40,5 +40,5 @@ OST's JavaScript modules (qml/*.mjs) are added to the binary as plain resources,
   - cold qml_ready / first frame / chat list: A 823 / 1116 / 1538, B 782 / 1082 / 1501 (-41 / -34 / -37)
   - warm: A 536 / 792 / 1229, B 483 / 749 / 1175 (-53 / -43 / -54); A with its dev-build disk cache 485 / 751 / 1183, so the compiled-in units start as fast as cached ones
   - A compiled 28 .mjs modules from source at every start; B none.
-- 6 of the 52 starts (A and B alike, none of C) had all their marks shifted early by 0.2–0.8 s, two to impossible negative times; linuxlt's clock showed no step (timesyncd offset -48 ms). Leaving them out only widens B's lead: A's warm medians rise by 7 / 20 / 13 ms, every other median moves by 5 ms or less.
+- 6 of the 52 starts (A and B alike, none of C) had all their marks shifted early by 0.2–0.8 s, two to impossible negative times. Cause: the runner took --perf-t0 from `date +%s%3N`, and linuxlt's uutils date drops %N's leading zeros (`date +%N:%3N` printed `009566206:956`), so a launch in the first tenth of a second was timed from up to 0.9 s too late. docs/perf/benchmarks.md now lists it under Rules (Launch time), with these results. Leaving them out only widens B's lead: A's warm medians rise by 7 / 20 / 13 ms, every other median moves by 5 ms or less.
 <!-- SECTION:NOTES:END -->
