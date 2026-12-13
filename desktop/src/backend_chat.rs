@@ -1157,8 +1157,6 @@ pub mod qobject {
 use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
-#[path = "backend_scheduled_scope.rs"]
-mod scheduled_scope;
 
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
 /// them in its people-targeting cache).
@@ -1317,6 +1315,7 @@ pub struct ChatRust {
     pub(super) shared_to: String,
     scheduled_json: QString,
     window_scheduled_json: QString,
+    scheduled_loads: chat_logic::ScheduledLoads,
     /// The next message from the compose goes at this time (Schedule
     /// message), epoch ms.
     pub(super) next_schedule_ms: Option<i64>,
@@ -5925,66 +5924,83 @@ impl qobject::ChatBackend {
         });
     }
 
-    /// The open chat and any channel windows share the scheduled drafts stream.
+    /// The open chat's scheduled messages (from your 48:drafts stream),
+    /// and those of the channels shown in windows of their own.
     pub(super) fn load_scheduled(mut self: Pin<&mut Self>) {
         let chat = self.rust().current_chat_id.to_string();
         self.as_mut().set_scheduled_json(QString::from("[]"));
         self.load_scheduled_for((!chat.is_empty() && !chat.starts_with("48:")).then_some(chat));
     }
 
+    /// Only the windows' scheduled messages (a window opened): the open
+    /// chat's list stays as it is.
     pub(super) fn load_window_scheduled(self: Pin<&mut Self>) {
         self.load_scheduled_for(None);
     }
 
     fn load_scheduled_for(self: Pin<&mut Self>, chat: Option<String>) {
-        let windows: Vec<_> = self
-            .rust()
-            .thread_windows
-            .iter()
-            .map(|t| window_channel(t).to_owned())
-            .collect();
-        if chat.is_none() && windows.is_empty() {
+        if chat.is_none() && self.rust().thread_windows.is_empty() {
             return;
         }
+        let me = my_mri().unwrap_or_default();
+        let name = core_user_name();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let page = api::drafts::page(&client).await?;
-                let me = client.self_mri().unwrap_or_default();
-                let name = client.display_name().unwrap_or_default();
-                let mut list = api::scheduled::scheduled_from(&page, &me, &name);
-                list.retain(|s| {
-                    scheduled_scope::displayed(&s.conversation, chat.as_deref(), &windows)
-                });
-                use futures::StreamExt;
-                futures::stream::iter(list.iter_mut())
-                    .for_each_concurrent(LOCALIZE_AT_ONCE, |s| {
-                        localize_message(&client, &mut s.message)
-                    })
-                    .await;
-                anyhow::Ok((page, list))
-            }
-            .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok((page, list)) => {
-                    this.as_mut().apply_roamed(&page);
-                    this.as_mut().show_window_scheduled(&list);
-                    let Some(chat) = chat else { return };
-                    if this.rust().current_chat_id.to_string() != chat {
-                        return;
-                    }
-                    let mine: Vec<_> = list
-                        .iter()
-                        .filter(|s| in_conversation(&s.conversation, &chat))
-                        .collect();
-                    let json = serde_json::to_string(&mine).unwrap_or_else(|_| "[]".into());
-                    this.as_mut()
-                        .set_scheduled_json(QString::from(json.as_str()));
+            let (client, page) = match chat_logic::scheduled_page().await {
+                Ok(pair) => pair,
+                Err(e) => {
+                    tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
+                    return;
                 }
-                Err(e) => tracing::debug!("scheduled messages unavailable: {}", short_error(&e)),
+            };
+            let mut list = api::scheduled::scheduled_from(&page, &me, &name);
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().apply_roamed(&page);
+                let chat = chat.filter(|id| *id == this.rust().current_chat_id.to_string());
+                let windows = &this.rust().thread_windows;
+                list.retain(|s| chat_logic::displayed(&s.conversation, chat.as_deref(), windows));
+                let revision = this
+                    .as_mut()
+                    .rust_mut()
+                    .scheduled_loads
+                    .publish(chat.is_some());
+                this.as_mut().show_window_scheduled(&list);
+                if let Some(id) = &chat {
+                    this.as_mut().show_chat_scheduled(id, &list);
+                }
+                if list.is_empty() {
+                    return;
+                }
+                let qt = this.qt_thread();
+                runtime().spawn(async move {
+                    chat_logic::localize_scheduled(&client, &mut list).await;
+                    let _ = qt.queue(move |mut this| {
+                        let latest = this.rust().scheduled_loads;
+                        if latest.windows == revision.windows {
+                            this.as_mut().show_window_scheduled(&list);
+                        }
+                        if let Some(id) = chat
+                            && latest.chat == revision.chat
+                            && this.rust().current_chat_id.to_string() == id
+                        {
+                            this.as_mut().show_chat_scheduled(&id, &list);
+                        }
+                    });
+                });
             });
         });
+    }
+
+    fn show_chat_scheduled(
+        mut self: Pin<&mut Self>,
+        chat: &str,
+        list: &[api::scheduled::Scheduled],
+    ) {
+        let json = chat_logic::scheduled_json(list, Some(chat), &[]);
+        if self.rust().scheduled_json.to_string() != json {
+            self.as_mut()
+                .set_scheduled_json(QString::from(json.as_str()));
+        }
     }
 
     /// window_scheduled_json from your scheduled messages: those in the
@@ -5993,18 +6009,7 @@ impl qobject::ChatBackend {
         mut self: Pin<&mut Self>,
         list: &[api::scheduled::Scheduled],
     ) {
-        let channels: Vec<String> = self
-            .rust()
-            .thread_windows
-            .iter()
-            .map(|t| window_channel(t).to_string())
-            .filter(|c| c.ends_with("@thread.tacv2"))
-            .collect();
-        let shown: Vec<_> = list
-            .iter()
-            .filter(|s| channels.iter().any(|c| in_conversation(&s.conversation, c)))
-            .collect();
-        let json = serde_json::to_string(&shown).unwrap_or_else(|_| "[]".into());
+        let json = chat_logic::scheduled_json(list, None, &self.rust().thread_windows);
         if self.rust().window_scheduled_json.to_string() != json {
             self.as_mut()
                 .set_window_scheduled_json(QString::from(json.as_str()));

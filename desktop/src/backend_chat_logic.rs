@@ -5,6 +5,59 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
+use super::{
+    LOCALIZE_AT_ONCE, TeamsClient, api, in_conversation, localize_message, window_channel,
+};
+use teams_cli::api::scheduled::Scheduled;
+
+// A window-only refresh supersedes window downloads but not the open chat's.
+#[derive(Clone, Copy, Default)]
+pub(super) struct ScheduledLoads {
+    pub(super) chat: u64,
+    pub(super) windows: u64,
+}
+
+impl ScheduledLoads {
+    pub(super) fn publish(&mut self, chat: bool) -> Self {
+        self.windows += 1;
+        if chat {
+            self.chat += 1;
+        }
+        *self
+    }
+}
+
+pub(super) async fn scheduled_page() -> anyhow::Result<(TeamsClient, Value)> {
+    let client = TeamsClient::new().await?;
+    let page = api::drafts::page(&client).await?;
+    Ok((client, page))
+}
+
+pub(super) fn displayed(conversation: &str, chat: Option<&str>, windows: &[String]) -> bool {
+    chat.is_some_and(|id| in_conversation(conversation, id))
+        || windows.iter().any(|key| {
+            let channel = window_channel(key);
+            channel.ends_with("@thread.tacv2") && in_conversation(conversation, channel)
+        })
+}
+
+pub(super) fn scheduled_json(list: &[Scheduled], chat: Option<&str>, windows: &[String]) -> String {
+    let shown: Vec<_> = list
+        .iter()
+        .filter(|s| displayed(&s.conversation, chat, windows))
+        .collect();
+    serde_json::to_string(&shown).unwrap_or_else(|_| "[]".into())
+}
+
+pub(super) async fn localize_scheduled(client: &TeamsClient, list: &mut [Scheduled]) {
+    use futures::StreamExt;
+    futures::stream::iter(list.iter_mut())
+        .for_each_concurrent(LOCALIZE_AT_ONCE, |s| {
+            localize_message(client, &mut s.message)
+        })
+        .await;
+}
+
 /// The next message's delivery option as Teams sends it: "high" or
 /// "urgent", anything else none ("").
 pub(crate) fn delivery_option(asked: &str) -> String {
@@ -72,6 +125,62 @@ pub(crate) fn clear_channel_unread(teams: &mut Value, ids: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn localize_only_the_open_chat_and_channel_windows() {
+        let windows = [
+            "win:19:channel@thread.tacv2;messageid=1".into(),
+            "win:chat".into(),
+        ];
+        assert!(displayed("chat", Some("chat"), &windows));
+        assert!(displayed(
+            "19:channel@thread.tacv2;messageid=1",
+            None,
+            &windows
+        ));
+        assert!(!displayed("chat", None, &windows));
+        assert!(!displayed("chat2", Some("chat"), &windows));
+    }
+
+    #[test]
+    fn window_refresh_keeps_the_chat_downloads_current() {
+        let mut loads = ScheduledLoads::default();
+        let first = loads.publish(true);
+        let windows = loads.publish(false);
+        assert_eq!(first.chat, windows.chat);
+        assert_ne!(first.windows, windows.windows);
+        assert_ne!(first.chat, loads.publish(true).chat);
+    }
+
+    #[tokio::test]
+    async fn scheduled_inline_picture_gets_a_local_path() {
+        use teams_cli::test_support::{ME_OID, MockServer, Reply};
+
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let id = format!("0-wus-d1-{}", uuid::Uuid::new_v4().simple());
+        let url = format!("https://us-api.asm.skype.com/v1/objects/{id}/views/imgo");
+        let png = b"\x89PNG\r\n\x1a\n-scheduled";
+        server.on("GET", &url, move |_| {
+            Reply::bytes(200, "image/png", png.to_vec())
+        });
+        let me = format!("8:orgid:{ME_OID}");
+        let page = json!({"drafts": [{
+            "id": "1794321304556", "draftType": "ScheduledDraft",
+            "innerThreadId": "19:c@thread.v2", "draftDetails": {"sendAt": "1794326400000"},
+            "messagetype": "RichText/Html", "from": format!("https://x/contacts/{me}"),
+            "content": format!(r#"<p><img src="{url}" itemtype="http://schema.skype.com/AMSImage" width="320" height="180" alt="image" itemid="{id}"></p>"#)
+        }]});
+        let mut list = api::scheduled::scheduled_from(&page, &me, "Me");
+        assert!(list[0].message.images[0].local_path.is_empty());
+        localize_scheduled(&client, &mut list).await;
+        let local = &list[0].message.images[0].local_path;
+        let path = local.strip_prefix("file://").unwrap();
+        assert!(path.ends_with(&id));
+        let bytes = std::fs::read(path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(bytes.as_slice(), png);
+    }
 
     fn teams() -> Value {
         json!([
