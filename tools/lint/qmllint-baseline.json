@@ -16,7 +16,7 @@
    "unqualified": 223
   },
   "desktop/qml/AddMembersDialog.qml": {
-   "unqualified": 108
+   "unqualified": 9
   },
   "desktop/qml/AddPeopleDialog.qml": {
    "missing-property": 1,
@@ -397,7 +397,7 @@
    "unqualified": 145
   },
   "desktop/qml/CreateTeamPage.qml": {
-   "unqualified": 115
+   "unqualified": 18
   },
   "desktop/qml/CrossPostDialog.qml": {
    "unqualified": 47
@@ -648,7 +648,7 @@
    "unqualified": 122
   },
   "desktop/qml/ManageTeam.qml": {
-   "unqualified": 88
+   "unqualified": 4
   },
   "desktop/qml/MeetView.qml": {
    "unqualified": 130
@@ -702,7 +702,7 @@
    "unqualified": 51
   },
   "desktop/qml/MembersView.qml": {
-   "unqualified": 80
+   "unqualified": 8
   },
   "desktop/qml/MentionsView.qml": {
    "unqualified": 88
@@ -1112,7 +1112,7 @@
    "unqualified": 26
   },
   "desktop/qml/TeamAppsView.qml": {
-   "unqualified": 94
+   "unqualified": 6
   },
   "desktop/qml/TeamMenu.qml": {
    "unqualified": 9
@@ -1121,7 +1121,7 @@
    "unqualified": 25
   },
   "desktop/qml/TeamSettingsView.qml": {
-   "unqualified": 107
+   "unqualified": 14
   },
   "desktop/qml/TeamsAnalyticsTable.qml": {
    "unqualified": 29
@@ -1227,7 +1227,7 @@
    "unqualified": 21
   },
   "desktop/qml/YourTeams.qml": {
-   "unqualified": 128
+   "unqualified": 15
   }
  }
 }
