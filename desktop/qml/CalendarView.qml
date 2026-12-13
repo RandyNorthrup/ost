@@ -4858,8 +4858,12 @@ Item {
     TextEdit { id: textCopy; visible: false }
 
     // ── Join with an ID ─────────────────────────────────────────────────
+    // (Teams 26334's: 600 x 298, 25 in on every side, the Meeting ID label
+    // 36 tall with its info button and 2 over its box, the passcode label
+    // 20 tall and 12 over its box.)
     Dialog600 {
         id: joinId
+        padding: 25
         onAboutToShow: joinIdInside.active = true
         function openFresh() { joinIdInside.active = true; idFieldRef.text = ""; passFieldRef.text = ""; open(); idFieldRef.input.forceActiveFocus() }
         // Its boxes, once what it shows is made.
@@ -4880,18 +4884,20 @@ Item {
                     }
                     Item { width: 1; height: 16 }
                     Row {
+                        height: 36
                         spacing: 2
                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meeting ID"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         NavButton {
+                            anchors.verticalCenter: parent.verticalCenter
                             icon: "info-16"; iconSize: 12; tip: qsTr("You'll find the meeting ID with the other join info near the bottom of the meeting invite.")
                             ToolTip.visible: hovered2.hovered; ToolTip.text: tip
                             HoverHandler { id: hovered2 }
                         }
                     }
-                    Item { width: 1; height: 4 }
+                    Item { width: 1; height: 2 }
                     Field600 { id: idField; hint: qsTr("Type a meeting ID"); Component.onCompleted: joinId.idFieldRef = idField }
                     Item { width: 1; height: 18 }
-                    Text { text: qsTr("Meeting passcode"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Meeting passcode"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     Item { width: 1; height: 12 }
                     Field600 { id: passField; hint: qsTr("Type a meeting passcode"); Component.onCompleted: joinId.passFieldRef = passField }
                     Item { width: 1; height: 16 }
