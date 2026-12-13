@@ -741,9 +741,11 @@ fn all_day_date(t: &str) -> String {
 /// invitees; you organise it). None for another of your calendars (its own
 /// reads show it), for a channel meeting (the answer is the team's
 /// calendar's event, which your calendar's reads don't name: they bring
-/// your copy) or an answer without an event.
+/// your copy), for a series (the answer is its master; reads show its
+/// occurrences, under ids and iCalUIds of their own) or an answer without
+/// an event.
 pub fn created_event(v: &serde_json::Value, form: &MeetingForm) -> Option<CalendarEvent> {
-    if !form.calendar_id.is_empty() || form.channel.is_some() {
+    if !form.calendar_id.is_empty() || form.channel.is_some() || form.recurrence.is_some() {
         return None;
     }
     let list = serde_json::json!({ "value": [v] });
@@ -5908,6 +5910,10 @@ mod tests {
         assert!(super::created_event(&mt, &channel).is_none());
         channel.channel = None;
         assert!(super::created_event(&mt, &channel).is_some());
+        // A series: the answer is its master, the reads its occurrences.
+        channel.recurrence =
+            Some(serde_json::json!({"pattern": {"patternType": 1, "interval": 1}}));
+        assert!(super::created_event(&mt, &channel).is_none());
         // Made in another of your calendars: its own reads show it.
         let mut other = form.clone();
         other.calendar_id = "AAMkCal2".into();
