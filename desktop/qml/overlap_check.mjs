@@ -82,11 +82,14 @@ export function findOverlaps(root, windowWidth, T, limit = 80) {
     const order = [], paint = new Map();
     (function walk(it) {
         if (!it || !it.visible || it.opacity < 0.02) return;
-        paint.set(it, order.length);
-        order.push(it);
+        // Children with a negative z are painted before their parent's own
+        // content (an inline code box behind a message's text).
         const ch = Array.prototype.slice.call(it.children || []).map((c, i) => ({ c, i }))
             .sort((a, b) => (a.c.z - b.c.z) || (a.i - b.i)).map(o => o.c);
-        for (const c of ch) walk(c);
+        for (const c of ch) if (c.z < 0) walk(c);
+        paint.set(it, order.length);
+        order.push(it);
+        for (const c of ch) if (!(c.z < 0)) walk(c);
     })(root);
     const texts = [], pictures = [], fills = [];
     for (const it of order) {
@@ -102,7 +105,9 @@ export function findOverlaps(root, windowWidth, T, limit = 80) {
         }
     }
     const out = [];
-    const name = (it, r) => ({ type: typeOf(it), text: (it.text || "").replace(/<[^>]*>/g, "").slice(0, 60), in: placeOf(it), x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h) });
+    // (The text for the report only, never shown as HTML: its angle brackets
+    // dropped rather than its tags parsed.)
+    const name = (it, r) => ({ type: typeOf(it), text: String(it.text || "").replace(/[<>]/g, "").slice(0, 60), in: placeOf(it), x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h) });
     const add = (kind, a, ar, b, br, more) => { if (out.length < limit) out.push(Object.assign({ kind, a: name(a, ar) }, b ? { b: name(b, br) } : {}, more || {})) };
     for (let m = 0; m < texts.length; m++) {
         const A = texts[m], ink = clipTo(A.g, A.v);

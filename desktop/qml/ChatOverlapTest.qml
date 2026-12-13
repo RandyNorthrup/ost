@@ -40,7 +40,14 @@ Item {
         if (arg) return arg.slice(12).split(",").map(id => chats.find(c => c.id === id) || { id: id, name: "" })
         const one = chats.find(c => c.id.endsWith("@unq.gbl.spaces"))
         const group = chats.find(c => c.id.endsWith("@thread.v2") && !c.isMeeting)
-        const channel = chats.find(c => c.id.endsWith("@thread.tacv2") || c.id.endsWith("@thread.skype"))
+        // (Channels aren't in the chat list: the first team's first channel.)
+        const teams = root.refs.kChatBackend.teamsJson ? JSON.parse(root.refs.kChatBackend.teamsJson) : []
+        const team = teams.find(t => (t.channels || []).length > 0)
+        const channel = team ? { id: team.channels[0].id, name: team.channels[0].name } : null
+        // (Each kind is checked: one the account hasn't fails the run.)
+        root.check("a one-on-one chat to check", !!one)
+        root.check("a group chat to check", !!group)
+        root.check("a channel to check", !!channel)
         return [one, group, channel].filter(c => !!c)
     }
     function plan() {
