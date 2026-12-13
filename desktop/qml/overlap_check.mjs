@@ -32,7 +32,8 @@ function placeOf(it) {
 
 const isFlick = it => !!it && it.contentItem !== undefined && it.flicking !== undefined;
 const isText = it => typeof it.text === "string" && it.text.trim() !== "" && it.font !== undefined && it.contentWidth !== undefined && it.width > 0 && it.height > 0;
-const isPicture = it => /Image|Canvas|Shape|SvgIcon|FluentIcon|IconImage/.test(typeOf(it)) && (it.children || []).length === 0;
+// (Not Canvas: an avatar's canvas is wider than the circle it draws.)
+const isPicture = it => /Image|SvgIcon|FluentIcon|IconImage/.test(typeOf(it)) && (it.children || []).length === 0;
 const isFill = it => typeOf(it) === "QQuickRectangle" && !!it.color && it.color.a > 0.85 && it.width >= 4 && it.height >= 4;
 
 function cross(a, b) {
