@@ -137,6 +137,18 @@ at a `let` or `const` in a function nested in a QML function or binding (an
 arrow callback), so declare those with `var`, or move the function into a
 `.pragma library` .js/.mjs file.
 
+Every source file starts with its copyright and licence, in the file's
+comment syntax, after a `#!` line if there is one:
+
+```
+SPDX-FileCopyrightText: Copyright the OST contributors
+SPDX-License-Identifier: MIT
+```
+
+CI's Lint job fails on a source file without them, and
+`python3 tools/ci/spdx_headers.py --fix` adds them. Third-party code under
+`vendor/` and `desktop/vendor/` keeps its own notices.
+
 - `cargo fmt --all` (rustfmt defaults) and
   `cargo clippy --workspace --all-targets -- -D warnings` must be clean; CI
   checks both. `just check` runs them locally. An exception

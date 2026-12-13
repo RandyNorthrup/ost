@@ -1,7 +1,7 @@
 #!/bin/sh
 # OST's linters for everything but Rust (CONTRIBUTING.md "Code style"); CI
 # runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
-# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|all]...
+# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|all]...
 #
 #   qml  qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
@@ -12,6 +12,8 @@
 #   py   Ruff (ruff.toml) over every Python tool
 #   cov  Rust test code is marked to stay out of the coverage figures
 #        (tools/lint/coverage_off.py; --fix there adds what's missing)
+#   spdx every source file starts with its copyright and licence lines
+#        (tools/ci/spdx_headers.py; --fix adds them)
 #
 # Every part fails on any finding. Tools are found on PATH, or set
 # QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
@@ -100,14 +102,22 @@ lint_cov() {
   python3 tools/lint/coverage_off.py
 }
 
+lint_spdx() {
+  echo "== SPDX headers"
+  # The tool's own tests first: where the header goes and how --fix moves
+  # the living documents' line citations (tools/ci/test_spdx_headers.py).
+  python3 -m unittest tools/ci/test_spdx_headers.py || return 1
+  python3 tools/ci/spdx_headers.py
+}
+
 [ $# -gt 0 ] || set -- all
 mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py cov; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py|cov) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py cov spdx; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|cov|spdx) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx or all)" >&2; exit 2 ;;
   esac
 done
 exit $status
