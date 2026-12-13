@@ -1092,6 +1092,10 @@ pub struct RecapRecording {
     /// The recording's title ("Call with OST Test 3"): a 1:1 call's card.
     #[serde(skip)]
     title: String,
+    /// Who recorded it (`RecordingInitiatorId`, an MRI): the older
+    /// recording tile's subtitle names them.
+    #[serde(default)]
+    pub initiator_id: String,
 }
 
 fn xml_attr(content: &str, tag: &str, name: &str) -> Option<String> {
@@ -1410,6 +1414,7 @@ fn chat_recaps(raw: &[serde_json::Value], now: jiff::Timestamp) -> ChatRecaps {
             doc_id: doc,
             timestamp,
             title: crate::api::url_preview::unescape(&xml_text(content, "Title")),
+            initiator_id: xml_attr(content, "RecordingInitiatorId", "value").unwrap_or_default(),
         });
     }
     ChatRecaps { recaps, ends }
@@ -9403,6 +9408,10 @@ mod tests {
         assert!(r.transcript);
         assert_eq!(r.recordings.len(), 1);
         let rec = &r.recordings[0];
+        assert_eq!(
+            rec.initiator_id,
+            "8:orgid:aaaaaaaa-0000-0000-0000-000000000001"
+        );
         assert_eq!(rec.duration_seconds, 57);
         assert_eq!(rec.expires_days, Some(120));
         assert_eq!(rec.drive_id, "b!drive");

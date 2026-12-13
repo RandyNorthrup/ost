@@ -53,6 +53,10 @@ Item {
     property bool canShareRecap: true
     // The call backend's newer members, read untyped (TASK-0630).
     readonly property var callsBe: callBackend
+    // The theme and app backend for the Details' recording section, read
+    // through the view (qualified).
+    readonly property var th: theme
+    readonly property var be: backend
 
     // Teams' calling settings (SettingsView's synced settings), loaded when
     // the app first shows.
@@ -922,6 +926,18 @@ Item {
         }
         readonly property var recap: recapResult && recapResult.recap ? recapResult.recap : null
         readonly property var copilotRule: recapResult && recapResult.copilot ? recapResult.copilot : ({})
+        // Teams' newer recap (its chat card) or the older section.
+        readonly property bool newRecap: !!(recapResult && recapResult.newRecap)
+        // Who recorded it (the older tile's subtitle): you, the call's
+        // person, or one of its people.
+        function recorderName(rec) {
+            if (!rec || !rec.initiator_id) return ""
+            const oid = String(rec.initiator_id).split(":").pop().toLowerCase()
+            if (oid && oid === String(root.myMri || "").split(":").pop().toLowerCase()) return root.be.userName || ""
+            if (c && !c.is_group && String(c.peer_mri || "").toLowerCase().endsWith(oid)) return c.peer_name || ""
+            const p = (c && c.participants || []).find(x => String(x.mri || "").toLowerCase().endsWith(oid))
+            return p ? (p.name || "") : ""
+        }
         // Where the recording's items start: under the voicemail, else 23
         // under the divider (Teams' first section after it).
         readonly property real recapTop: vmCard.visible ? vmCard.y + vmCard.height + 10 : detDivider.y + 23
@@ -1154,16 +1170,16 @@ Item {
                             id: areaBtn
                             required property var modelData
                             width: copilotArea.width; height: 42; radius: 4
-                            color: areaHover.hovered ? theme.rowHover : "transparent"
-                            border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 1
+                            color: areaHover.hovered ? root.th.rowHover : "transparent"
+                            border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 1
                             Row {
                                 x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: areaBtn.modelData.icon; size: 20; color: theme.onFill(areaBtn, theme.icon) }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: areaBtn.modelData.icon; size: 20; color: root.th.onFill(areaBtn, root.th.icon) }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
                                     text: areaBtn.modelData.label
-                                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(areaBtn, theme.text)
+                                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(areaBtn, root.th.text)
                                 }
                             }
                             HoverHandler { id: areaHover; cursorShape: Qt.PointingHandCursor }
@@ -1177,7 +1193,8 @@ Item {
                 // under the Copilot button, the card 14 into it; 306 wide).
                 RecapCard {
                     id: recapCard
-                    visible: !!details.recap
+                    // (Teams' newer recap: with Copilot or Teams Premium)
+                    visible: !!details.recap && details.newRecap
                     x: 20; y: (copilotArea.visible ? copilotArea.y + copilotArea.height + 10 : details.recapTop) + 14
                     width: 306; narrow: true
                     shareable: root.canShareRecap
@@ -1186,12 +1203,135 @@ Item {
                     onOpenRecap: tab => root.openCallRecap(details.recapRef(), tab === "transcript" ? "transcript" : "")
                     onShare: anchor => root.shareCallRecap(details.recapRef(), anchor)
                 }
+                // A recorded call without Teams' newer recap (187223 `vt` with
+                // isNewCallsRecapAvailable off: neither Copilot nor Teams
+                // Premium; Teams 26334 on testpc2 as ost-test2, 2026-12-13):
+                // - a box (1 px #F0F0F0, radius 4) titled "Recording and
+                //   transcript" (14/700, 11 in, 10 down);
+                // - the recording's tile (252 x 72, radius 4 4 0 0): its
+                //   preview (128 x 72 on #242424) with the duration (14 px
+                //   white on #242424, 6 from its corner), then "Recording"
+                //   (14/600) over who recorded it (12);
+                // - the expiration notice joined under it;
+                // - the transcript's tile (250 x 53, 1 px #F0F0F0, radius 4).
+                Rectangle {
+                    id: recapPane
+                    readonly property var rec: details.recap && (details.recap.recordings || []).length ? details.recap.recordings[0] : null
+                    readonly property bool expires: !!rec && rec.expires_days !== null && rec.expires_days !== undefined
+                    visible: !!details.recap && !details.newRecap
+                    x: 20; y: copilotArea.visible ? copilotArea.y + copilotArea.height + 10 : details.recapTop
+                    width: parent.width - 35; height: paneCol.y + paneCol.height + 11
+                    radius: 4; color: "transparent"
+                    border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 1
+                    Column {
+                        id: paneCol
+                        x: 11; y: 10; width: parent.width - 22; spacing: 12
+                        Text {
+                            textFormat: Text.PlainText
+                            text: qsTr("Recording and transcript")
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text
+                        }
+                        Column {
+                            visible: !!recapPane.rec
+                            width: 252
+                            Rectangle {
+                                id: recTile
+                                width: 252; height: 72
+                                topLeftRadius: 4; topRightRadius: 4
+                                color: recTileHover.hovered ? root.th.rowHover : root.th.surface
+                                Rectangle {
+                                    width: 128; height: 72; topLeftRadius: 4
+                                    color: "#242424"; clip: true
+                                    Image {
+                                        anchors.fill: parent
+                                        visible: !!recapPane.rec && !!recapPane.rec.thumb_local
+                                        source: recapPane.rec && recapPane.rec.thumb_local ? recapPane.rec.thumb_local : ""
+                                        fillMode: Image.PreserveAspectCrop; asynchronous: true
+                                    }
+                                    Rectangle {
+                                        anchors { right: parent.right; rightMargin: 6; bottom: parent.bottom; bottomMargin: 6 }
+                                        width: recDur.implicitWidth + 12; height: 20; radius: 2; color: "#242424"
+                                        Text {
+                                            id: recDur
+                                            anchors.centerIn: parent
+                                            textFormat: Text.PlainText
+                                            text: recapPane.rec ? root.be.durationText("call", recapPane.rec.duration_seconds) : ""
+                                            font.family: root.th.font; font.pixelSize: 14; color: "#FFFFFF"
+                                        }
+                                        Accessible.role: Accessible.StaticText
+                                        Accessible.name: qsTr("Duration is %n seconds", "", recapPane.rec ? recapPane.rec.duration_seconds : 0)
+                                    }
+                                }
+                                Column {
+                                    x: 140; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 8
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: qsTr("Recording")
+                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
+                                    }
+                                    Text {
+                                        width: parent.width; elide: Text.ElideRight
+                                        textFormat: Text.PlainText
+                                        text: details.recorderName(recapPane.rec)
+                                        font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                                    }
+                                }
+                                HoverHandler { id: recTileHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: root.openCallRecap(details.recapRef(), "") }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Recording")
+                            }
+                            // Teams' expiration notice (a red-bordered box joined to
+                            // the tile; its links #4F52B2): here opens the
+                            // recording, Learn more Microsoft's page on it.
+                            Rectangle {
+                                visible: recapPane.expires
+                                width: 252; height: expiryText.implicitHeight + 16
+                                bottomLeftRadius: 4; bottomRightRadius: 4
+                                color: root.th.surface
+                                border.color: root.th.pick("#F1BBBC", "#6E0811", "#FFFFFF"); border.width: 1
+                                Text {
+                                    id: expiryText
+                                    x: 8; y: 8; width: parent.width - 16
+                                    wrapMode: Text.Wrap
+                                    textFormat: Text.StyledText
+                                    text: qsTr("This recording has an expiration date. Click <a href=\"here\">here</a> to view or change it. <a href=\"learn\">Learn more</a>")
+                                    linkColor: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
+                                    font.family: root.th.font; font.pixelSize: 12; color: root.th.text
+                                    onLinkActivated: link => {
+                                        if (link === "here") root.openCallRecap(details.recapRef(), "")
+                                        else root.be.openExternal("https://learn.microsoft.com/microsoftteams/tmr-meeting-recording-change")
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            id: trTile
+                            visible: !!details.recap && !!details.recap.transcript
+                            width: 250; height: 53; radius: 4
+                            color: trHover.hovered ? root.th.rowHover : root.th.surface
+                            border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 1
+                            FluentIcon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "document-text-20"; size: 20; color: root.th.onFill(trTile, root.th.icon) }
+                            Text {
+                                x: 56; anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
+                                text: qsTr("Transcript")
+                                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(trTile, root.th.text)
+                            }
+                            HoverHandler { id: trHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.openCallRecap(details.recapRef(), "transcript") }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Transcript")
+                        }
+                    }
+                }
                 // The timeline card: the day, the call (direction, time, who made
                 // or answered it), when it ended, and its total time.
                 Rectangle {
                     id: timeline
                     // (under the call's voicemail when it has one, 10 apart)
-                    x: 20; y: recapCard.visible ? recapCard.y + recapCard.height + 10 : copilotArea.visible ? copilotArea.y + copilotArea.height + 10 : details.recapTop
+                    x: 20; y: recapCard.visible ? recapCard.y + recapCard.height + 10 : recapPane.visible ? recapPane.y + recapPane.height + 10
+                        : copilotArea.visible ? copilotArea.y + copilotArea.height + 10 : details.recapTop
                     width: parent.width - 35
                     height: tlCol.implicitHeight + 16
                     radius: 4
@@ -1399,12 +1539,12 @@ Item {
             id: copilotPanel
             visible: details.copilotOpen
             anchors.fill: parent
-            color: theme.surface
+            color: root.th.surface
             Rectangle {
                 id: cpBack
-                x: 12; y: 10; width: 32; height: 32; radius: theme.radius
-                color: cpBackHover.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: theme.onFill(cpBack, theme.textStrong) }
+                x: 12; y: 10; width: 32; height: 32; radius: root.th.radius
+                color: cpBackHover.hovered ? root.th.rowHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(cpBack, root.th.textStrong) }
                 HoverHandler { id: cpBackHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: details.copilotOpen = false }
                 ToolTip.visible: cpBackHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Back")
@@ -1413,8 +1553,8 @@ Item {
             }
             Row {
                 x: cpBack.x + cpBack.width + 8; anchors.verticalCenter: cpBack.verticalCenter; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "copilot-color-48"; size: 20; color: theme.text }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copilot"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "copilot-color-48"; size: 20; color: root.th.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copilot"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text }
             }
             CopilotPane {
                 anchors { top: cpBack.bottom; topMargin: 10; left: parent.left; right: parent.right; bottom: parent.bottom }
