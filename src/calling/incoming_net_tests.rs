@@ -67,7 +67,6 @@ fn legacy(media: Option<&str>) -> serde_json::Value {
 fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
     ActiveCall {
         notification: n,
-        forked: me.is_some(),
         call_leg: None,
         keep_alive: None,
         audio: None,
@@ -130,18 +129,24 @@ fn sdes_offer() -> String {
 async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
     let server = MockServer::start();
     server.sign_in();
+    let _ep = Endpoint::set();
     server.json("POST", &cc("answer"), 200, json!({}));
     server.json("POST", &cc("accept"), 200, json!({}));
     server.json("POST", &cc("end"), 200, json!({}));
     let call = IncomingCall::parse(&legacy(Some(&sdes_offer())).to_string()).unwrap();
     let active = auth().answer(call, false, true).await.unwrap();
-    // A non-forked (v1) answer gives no callbacks of ours: the call has no
-    // callback tag and its events stay untagged, told apart as before
-    // (TASK-0661 tags forked answers only).
-    assert_eq!(active.call_tag(), None);
+    // A non-forked (v1) invitation is answered as Teams answers every call
+    // (calling-pluginless qV): its media answer and acceptance carry our
+    // callbacks under the call's tag, so its events come back tagged
+    // (TASK-0661).
+    let tag = super::call_tag_of("call-9").unwrap();
+    assert_eq!(active.call_tag(), Some(tag.as_str()));
     for path in ["answer", "accept"] {
         let body = server.requests_to(&cc(path))[0].json().to_string();
-        assert!(!body.contains("callAgent"), "{path}: {body}");
+        assert!(
+            body.contains(&format!("/x{tag}/callAgent/ep-1/")),
+            "{path}: {body}"
+        );
     }
 
     // No relay candidate: this media never goes through a TURN allocation
@@ -153,8 +158,14 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
     let answer = &server.requests_to(&cc("answer"))[0];
     assert_eq!(answer.header("x-skypetoken"), Some("test-skype"));
     let body = answer.json();
-    assert_eq!(body["mediaContent"]["contentType"], "application/sdp");
-    let sdp = body["mediaContent"]["blob"].as_str().unwrap();
+    assert_eq!(
+        body["mediaAnswer"]["mediaContent"]["contentType"],
+        "application/sdp"
+    );
+    assert_eq!(body["mediaAnswer"]["sender"]["endpointId"], "ep-1");
+    let sdp = body["mediaAnswer"]["mediaContent"]["blob"]
+        .as_str()
+        .unwrap();
     assert!(sdp.contains("a=crypto:"), "{sdp}");
     // The audio line names the port of a socket bound for it (port 0
     // would refuse the stream), and its host candidate the same port.
@@ -170,14 +181,14 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
             .any(|l| l.starts_with("a=candidate:") && l.contains(&format!(" {port} typ host"))),
         "{sdp}"
     );
-    let accept = &server.requests_to(&cc("accept"))[0];
-    assert_eq!(
-        accept.json(),
-        json!({
-            "acceptedCallModalities": ["Audio"],
-            "endpointMetadata": { "isCallMediaCaptured": true, "isMicrophoneOn": true }
-        })
-    );
+    let accept = server.requests_to(&cc("accept"))[0].json();
+    let acceptance = &accept["callAcceptance"];
+    assert_eq!(acceptance["acceptedCallModalities"], json!(["Audio"]));
+    assert_eq!(acceptance["acceptedBy"]["id"], "8:orgid:me");
+    assert_eq!(acceptance["acceptedBy"]["endpointId"], "ep-1");
+    // (Teams' acceptance says nothing of the microphone: qV has no
+    // endpointMetadata.)
+    assert!(accept.get("endpointMetadata").is_none(), "{accept}");
     // The media answer goes before the acceptance.
     let order: Vec<String> = server
         .requests()
@@ -269,9 +280,10 @@ async fn an_active_call_without_media_refuses_media_changes() {
 }
 
 #[tokio::test]
-async fn answering_without_media_accepts_with_the_microphone_state() {
+async fn answering_without_media_accepts_as_teams_does() {
     let server = MockServer::start();
     server.sign_in();
+    let _ep = Endpoint::set();
     server.json("POST", &cc("accept"), 200, json!({}));
     let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
     let active = answer(
@@ -286,12 +298,15 @@ async fn answering_without_media_accepts_with_the_microphone_state() {
     assert!(!active.has_audio());
     let accept = server.requests_to(&cc("accept"));
     assert_eq!(
-        accept[0].json()["acceptedCallModalities"],
+        accept[0].json()["callAcceptance"]["acceptedCallModalities"],
         json!(["Audio", "Video"])
     );
-    assert_eq!(
-        accept[0].json()["endpointMetadata"]["isMicrophoneOn"],
-        false
+    // Answered muted: Teams' acceptance is the same (calling-pluginless qV
+    // sends no microphone state; the v1 form's endpointMetadata is gone).
+    assert!(
+        accept[0].json().get("endpointMetadata").is_none(),
+        "{}",
+        accept[0].json()
     );
     assert!(server.requests_to(&cc("answer")).is_empty());
 
@@ -306,6 +321,7 @@ async fn answering_without_media_accepts_with_the_microphone_state() {
 async fn an_unparsable_offer_is_logged_and_the_call_still_accepted() {
     let server = MockServer::start();
     server.sign_in();
+    let _ep = Endpoint::set();
     server.json("POST", &cc("accept"), 200, json!({}));
     // No ICE credentials: not an offer we can answer.
     let call =
@@ -1388,9 +1404,11 @@ async fn ringing_calls_are_declined_and_answered_calls_hung_up_on_their_legs() {
         leg.json(),
         json!({ "callEnd": { "code": 0, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated" } })
     );
+    // Without a leg (an acceptance that named none) it ends on the
+    // invitation's end link, as Teams' hang-up link stays the one it had.
     let no_leg = active(notification(legacy(None)), Some(me()));
-    let e = a.hang_up(no_leg).await.unwrap_err();
-    assert!(e.to_string().contains("No call leg"), "{e}");
+    a.hang_up(no_leg).await.unwrap();
+    assert_eq!(server.requests_to(&cc("end")).len(), 2);
     // A refused end surfaces.
     server.json("POST", &cc("end"), 500, json!({}));
     assert!(

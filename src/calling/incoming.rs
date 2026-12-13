@@ -118,7 +118,7 @@ impl IncomingCall {
     /// (TASK-0661): an invitation joined instead of answered leaves it, so
     /// its late events aren't the joined call's.
     pub fn callback_tag(&self) -> Option<String> {
-        self.forked.as_ref().and_then(answered_call_tag)
+        self.call_id().as_deref().and_then(call_tag_of)
     }
 
     /// The caller's MRI (for example `8:orgid:<oid>`).
@@ -301,7 +301,7 @@ struct LocalParticipant {
     /// Our Trouter callback base, with this call's tag in it when it has
     /// one (`…/x<tag>/`): its events then carry it as `callTag`.
     trouter_surl: String,
-    /// This call's callback tag ([`answered_call_tag`]), as a placed
+    /// This call's callback tag ([`call_tag_of`]), as a placed
     /// call's ([`super::outgoing::new_call_tag`]).
     call_tag: Option<String>,
 }
@@ -1330,8 +1330,8 @@ fn find_key<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::V
 /// to also end the call for the other side.
 pub struct ActiveCall {
     notification: CallNotification,
-    forked: bool,
-    /// Forked calls: the accepted leg, for keep-alives and hang-up.
+    /// The accepted leg (the acceptance's callLeg link), for keep-alives
+    /// and hang-up.
     call_leg: Option<String>,
     keep_alive: Option<AbortOnDrop<()>>,
     audio: Option<MediaSession>,
@@ -2408,8 +2408,9 @@ impl ActiveCall {
         if let Some(k) = self.keep_alive.take() {
             k.abort();
         }
-        if self.forked {
-            let url = self.call_leg.clone().context("No call leg to hang up")?;
+        // On the leg the acceptance gave (every answer is Teams' callAcceptance
+        // now, TASK-0661), else on the invitation's end link.
+        if let Some(url) = self.call_leg.clone() {
             let body = serde_json::json!({
                 "callEnd": { "code": 0, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated" }
             });
@@ -2460,12 +2461,19 @@ pub async fn answer(
     with_video: bool,
     microphone_on: bool,
 ) -> Result<ActiveCall> {
-    let forked = call.forked.is_some();
-    let me = if forked {
-        Some(local_participant(call.forked.as_ref())?)
-    } else {
-        None
-    };
+    // Teams answers every call with its own callbacks (calling-pluginless
+    // `qV`: the callAcceptance's links, each `lt(session, path)` =
+    // `${baseMessagingChannelUrl}/callAgent/${sessionId}/${uuid}${path}`),
+    // a non-forked invitation too: its media answer and acceptance carry
+    // our callbacks with the call's tag (TASK-0661).
+    anyhow::ensure!(
+        call.notification.is_some() || call.attached.is_some() || call.forked.is_some(),
+        "Not a call invitation"
+    );
+    let me = Some(match call.forked.as_ref() {
+        Some(v) => local_participant(Some(v))?,
+        None => local_participant_for(None, call.call_id().as_deref())?,
+    });
     let notification = match (call.notification, call.attached, &call.forked, &me) {
         (Some(n), _, _, _) => n,
         (None, Some(n), _, _) => n,
@@ -2666,7 +2674,6 @@ pub async fn answer(
 
     let call = ActiveCall {
         notification,
-        forked,
         call_leg: leg.url,
         keep_alive,
         audio,
@@ -2773,7 +2780,6 @@ async fn answer_webrtc(
     };
     let call = ActiveCall {
         notification,
-        forked: me.is_some(),
         call_leg: leg.url,
         keep_alive,
         audio: None,
@@ -2903,7 +2909,6 @@ async fn answer_meeting_offer(
     };
     let call = ActiveCall {
         notification,
-        forked: me.is_some(),
         call_leg: leg.url,
         keep_alive,
         audio: None,
@@ -3059,17 +3064,27 @@ fn modalities(video: bool) -> serde_json::Value {
     }
 }
 
-/// Our identity for a forked call: MRI and name from the sign-in, the
-/// participant id the service assigned us, and the live Trouter endpoint.
+/// Our identity for a forked call (its push): MRI and name from the
+/// sign-in, the participant id the service assigned us, and the live
+/// Trouter endpoint under the call's tag.
 fn local_participant(forked: Option<&serde_json::Value>) -> Result<LocalParticipant> {
+    let participant_id = forked.and_then(|v| str_at(v, "/callNotification/to/participantId"));
+    let call_id = forked.and_then(|v| str_at(v, "/debugContent/callId"));
+    local_participant_for(participant_id, call_id.as_deref())
+}
+
+/// Our identity for a call by its assigned participant id (a new one when
+/// the invitation names none) and its call id (its callback tag).
+fn local_participant_for(
+    participant_id: Option<String>,
+    call_id: Option<&str>,
+) -> Result<LocalParticipant> {
     let config = crate::config::Config::load()?;
     let mri = config.self_mri().context("Signed-in user has no MRI")?;
     let (trouter_surl, endpoint_id) =
         crate::trouter::current_endpoint().context("Push channel is not connected")?;
-    let participant_id = forked
-        .and_then(|v| str_at(v, "/callNotification/to/participantId"))
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let call_tag = forked.and_then(answered_call_tag);
+    let participant_id = participant_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let call_tag = call_id.and_then(call_tag_of);
     let trouter_surl = match &call_tag {
         Some(tag) => tagged_surl(&trouter_surl, tag),
         None => trouter_surl,
@@ -3089,9 +3104,10 @@ fn local_participant(forked: Option<&serde_json::Value>) -> Result<LocalParticip
 /// Teams on two devices) are never mixed up; OST's placed calls have tags
 /// for that, and so does an answered one. Made from its call id, so the
 /// callbacks given as it's attached (the video probe) and as it's
-/// answered carry the same one.
-fn answered_call_tag(forked: &serde_json::Value) -> Option<String> {
-    let id = str_at(forked, "/debugContent/callId").filter(|i| !i.is_empty())?;
+/// answered carry the same one; a forked call's and a non-forked one's
+/// alike.
+fn call_tag_of(id: &str) -> Option<String> {
+    let id = Some(id).filter(|i| !i.is_empty())?;
     // FNV-1a, 48 bits: 12 hex digits, as a placed call's tag.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in id.bytes() {
@@ -3555,20 +3571,18 @@ mod tests {
     /// (TASK-0661); its callbacks go under it, as a placed call's.
     #[test]
     fn an_answered_calls_tag_is_its_call_ids() {
-        let call = |id: &str| serde_json::json!({ "debugContent": { "callId": id } });
-        let a = super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab")).unwrap();
+        let a = super::call_tag_of("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab").unwrap();
         assert_eq!(a.len(), 12);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_eq!(
             Some(a.clone()),
-            super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab"))
+            super::call_tag_of("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab")
         );
         assert_ne!(
             Some(a.clone()),
-            super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ac"))
+            super::call_tag_of("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ac")
         );
-        assert_eq!(super::answered_call_tag(&serde_json::json!({})), None);
-        assert_eq!(super::answered_call_tag(&call("")), None);
+        assert_eq!(super::call_tag_of(""), None);
         let surl = super::tagged_surl("https://trouter.example/v4/f/abc/", &a);
         assert_eq!(surl, format!("https://trouter.example/v4/f/abc/x{a}/"));
         assert!(
