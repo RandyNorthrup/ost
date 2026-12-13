@@ -117,6 +117,9 @@ Window {
         // forks Qt WebEngine's processes from OST, and a fork copies the
         // page tables of every page OST holds; TASK-0492.)
         function onWebEnginePreloaded(due) { webAppsProfile.warmRenewal(() => { gc(); backend.trimMemory("renewal"); if (due) Qt.callLater(() => backend.renewSignIn()) }) }
+        // Signed in while the web profile exists (a sign-in in the user's own
+        // browser): its pages' SharePoint sign-in (issue #402, sp_session.rs).
+        function onHasCredentialsChanged() { if (backend.hasCredentials && webAppsProfile.sso) webAppsProfile.prepareSso() }
         // Ctrl down with a web app at Ctrl+1 … 9: it may be about to open.
         function onCtrlPressed() { webAppsProfile.warm() }
     }

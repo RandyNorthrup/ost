@@ -282,8 +282,10 @@ extern "C" void ost_mouse_move(void *item, double x, double y, int press) noexce
 namespace {
 using WebSsoAttach = bool (*)(QObject *);
 using WebSsoSet = void (*)(const char *, const char *);
+using WebSsoCookie = bool (*)(QObject *, const char *, const char *, const char *, const char *, bool);
 WebSsoAttach webSsoAttach = nullptr;
 WebSsoSet webSsoSet = nullptr;
+WebSsoCookie webSsoCookie = nullptr;
 // The web profiles that want the header: attached once the plugin is in.
 QList<QPointer<QObject>> webSsoProfiles;
 
@@ -296,12 +298,14 @@ bool loadWebSsoPlugin(const char *path)
     // with exactly these signatures.
     auto *attach = reinterpret_cast<WebSsoAttach>(dlsym(handle, "ost_websso_plugin_attach"));
     auto *set = reinterpret_cast<WebSsoSet>(dlsym(handle, "ost_websso_plugin_set"));
-    if (!attach || !set) {
+    auto *cookie = reinterpret_cast<WebSsoCookie>(dlsym(handle, "ost_websso_plugin_set_cookie"));
+    if (!attach || !set || !cookie) {
         dlclose(handle);
         return false;
     }
     webSsoAttach = attach;
     webSsoSet = set;
+    webSsoCookie = cookie;
     return true;
 }
 } // namespace
@@ -342,4 +346,20 @@ extern "C" void ost_websso_disable() noexcept
 {
     if (webSsoSet)
         webSsoSet(nullptr, nullptr);
+}
+
+// SharePoint's SPOIDCRL cookie for `host` (issue #402; src/sp_session.rs),
+// put into the held web profiles' cookie stores (the plugin loaded from
+// `path` on the first call; it checks the host and the cookie's
+// characters). False if the plugin couldn't be loaded or no profile took it.
+extern "C" bool ost_websso_set_cookie(const char *path, const char *name, const char *value, const char *host,
+                                      const char *cookiePath, bool httpOnly) noexcept
+{
+    if (!webSsoCookie && (!path || !loadWebSsoPlugin(path)))
+        return false;
+    webSsoProfiles.removeAll(QPointer<QObject>());
+    bool set = false;
+    for (const QPointer<QObject> &p : std::as_const(webSsoProfiles))
+        set = webSsoCookie(p.data(), name, value, host, cookiePath, httpOnly) || set;
+    return set;
 }

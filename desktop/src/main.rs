@@ -38,6 +38,7 @@ mod room_ble;
 mod room_host;
 mod room_remote;
 mod settings_search;
+mod sp_session;
 mod teams_link;
 mod timeline_cache;
 mod tray;

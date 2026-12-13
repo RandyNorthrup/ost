@@ -24,6 +24,8 @@
 #include <QtCore/QObject>
 #include <QtCore/QString>
 #include <QtCore/QUrl>
+#include <QtNetwork/QNetworkCookie>
+#include <QtWebEngineCore/QWebEngineCookieStore>
 #include <QtWebEngineCore/QWebEngineUrlRequestInfo>
 #include <QtWebEngineCore/QWebEngineUrlRequestInterceptor>
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
@@ -104,4 +106,39 @@ OST_WEBSSO_EXPORT void ost_websso_plugin_set(const char *name, const char *value
     const QMutexLocker locker(&headerLock);
     headerName = n;
     headerValue = v;
+}
+
+// SharePoint's sign-in for a session signed in in the user's own browser
+// (issue #402; src/sp_session.rs): the SPOIDCRL cookie SharePoint's
+// NativeClient/Authenticate gave for OST's own token, put into `profile`'s
+// cookie store for https://`host` (host-only, Secure, SameSite=None as
+// SharePoint's own), so its pages load signed in with no page script. Only
+// a *.sharepoint.com host, and a name and value of cookie characters. A
+// session cookie: never written to the profile's disk (OST fetches it
+// again in each run).
+OST_WEBSSO_EXPORT bool ost_websso_plugin_set_cookie(QObject *profile, const char *name, const char *value,
+                                                    const char *host, const char *path, bool httpOnly) noexcept
+{
+    auto *p = qobject_cast<QQuickWebEngineProfile *>(profile);
+    if (!p || !name || !value || !host || !path)
+        return false;
+    const QByteArray n(name);
+    const QByteArray v(value);
+    const QString h = QString::fromUtf8(host).toLower();
+    const QString at = QString::fromUtf8(path);
+    const auto cookieSafe = [](const QByteArray &bytes) {
+        return headerSafe(bytes) && !bytes.contains(';') && !bytes.contains(',') && !bytes.contains('"');
+    };
+    if (!cookieSafe(n) || !cookieSafe(v) || !h.endsWith(QLatin1String(".sharepoint.com")) || !at.startsWith(u'/'))
+        return false;
+    QNetworkCookie cookie(n, v);
+    cookie.setPath(at);
+    cookie.setSecure(true);
+    cookie.setHttpOnly(httpOnly);
+    cookie.setSameSitePolicy(QNetworkCookie::SameSite::None);
+    QUrl origin;
+    origin.setScheme(QStringLiteral("https"));
+    origin.setHost(h);
+    p->cookieStore()->setCookie(cookie, origin);
+    return true;
 }
