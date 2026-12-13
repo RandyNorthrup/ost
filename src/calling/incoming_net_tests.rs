@@ -1590,7 +1590,7 @@ async fn a_forked_call_is_probed_attached_once_and_accepted_on_its_leg() {
         accept["callAcceptance"]["acceptedBy"]["participantId"],
         "p-1"
     );
-    assert!(active.forked);
+    assert!(active.me.is_some());
     assert_eq!(active.call_leg.as_deref(), Some(cc("leg").as_str()));
     assert_eq!(active.hold_link.as_deref(), Some(cc("hold").as_str()));
     assert_eq!(
