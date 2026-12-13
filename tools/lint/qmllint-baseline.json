@@ -228,26 +228,25 @@
    "unqualified": 33
   },
   "desktop/qml/ChannelCalendarTab.qml": {
-   "unqualified": 95
+   "unqualified": 4
   },
   "desktop/qml/ChannelEditDialog.qml": {
-   "unqualified": 67
+   "unqualified": 5
   },
   "desktop/qml/ChannelEmailDialog.qml": {
    "unqualified": 49
   },
   "desktop/qml/ChannelFiles.qml": {
-   "missing-property": 2,
-   "unqualified": 96
+   "unqualified": 5
   },
   "desktop/qml/ChannelMeetingsPane.qml": {
-   "unqualified": 142
+   "unqualified": 12
   },
   "desktop/qml/ChannelMenu.qml": {
    "unqualified": 68
   },
   "desktop/qml/ChannelModeration.qml": {
-   "unqualified": 78
+   "unqualified": 8
   },
   "desktop/qml/ChannelNotifyDialog.qml": {
    "unqualified": 54
@@ -393,7 +392,7 @@
    "unqualified": 107
   },
   "desktop/qml/CreateChannelDialog.qml": {
-   "unqualified": 142
+   "unqualified": 9
   },
   "desktop/qml/CreateTeamDialog.qml": {
    "unqualified": 145
@@ -648,7 +647,7 @@
    "unqualified": 85
   },
   "desktop/qml/ManageChannel.qml": {
-   "unqualified": 122
+   "unqualified": 15
   },
   "desktop/qml/ManageTeam.qml": {
    "unqualified": 88
@@ -1104,7 +1103,7 @@
   },
   "desktop/qml/TagDialog.qml": {
    "missing-property": 2,
-   "unqualified": 68
+   "unqualified": 7
   },
   "desktop/qml/TagsView.qml": {
    "unqualified": 109
