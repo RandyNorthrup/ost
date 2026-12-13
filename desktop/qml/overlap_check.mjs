@@ -138,3 +138,43 @@ export function findOverlaps(root, windowWidth, T, limit = 80) {
     }
     return out;
 }
+
+// The Calendar harness's pair rules (--cal-overlaps, TASK-0787).
+
+/// The overlap of two rectangles {x, y, w, h}, or null.
+export function isect(a, b) {
+    if (!a) return b
+    if (!b) return a
+    const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y)
+    const w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y
+    return w > 0 && h > 0 ? { x: x, y: y, w: w, h: h } : null
+}
+
+/// Two single-line texts one over the other whose line boxes overlap by
+/// 3 px or less while their glyphs (ink, from TextMetrics'
+/// tightBoundingRect) don't touch: a 20 px date over its weekday's line
+/// (the date's descent space) is no overlap. Text side by side, more than
+/// 3 px, or glyphs that touch are.
+export function looseTouch(a, b) {
+    if (!a.ink || !b.ink) return false
+    const o = isect(a.r, b.r)
+    if (!o || o.h > 3) return false
+    const stacked = a.r.y + a.r.h <= b.r.y + 3 || b.r.y + b.r.h <= a.r.y + 3
+    return stacked && !isect(a.ink, b.ink)
+}
+
+/// Each pair of `found` ({label, r, ink}: the drawn rectangle, the glyphs'
+/// rectangle for a single-line text, else null) that overlaps by 2 x 2 px
+/// or more, unless `holds(i, j)` (one holds the other) or looseTouch.
+export function overlapPairs(found, holds) {
+    const out = []
+    const R = r => [Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h)]
+    for (let i = 0; i < found.length; i++) {
+        for (let j = i + 1; j < found.length; j++) {
+            const o = isect(found[i].r, found[j].r)
+            if (!o || o.w < 2 || o.h < 2 || holds(i, j) || looseTouch(found[i], found[j])) continue
+            out.push({ a: found[i].label, b: found[j].label, ra: R(found[i].r), rb: R(found[j].r) })
+        }
+    }
+    return out
+}

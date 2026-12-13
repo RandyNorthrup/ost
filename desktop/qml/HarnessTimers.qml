@@ -6,6 +6,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "sign_in_nav.mjs" as SignInNav
+import "overlap_check.mjs" as OverlapCheck
 
 // The desktop test harness's timers (the --*-test launch flags and the
 // harness runs docs/desktop.md describes), moved out of Main.qml: built in
@@ -4540,7 +4541,15 @@ QtObject {
                             cut.push({ t: it.text.slice(0, 40), box: [Math.round(p.x), Math.round(p.y), Math.round(it.width)], wants: Math.round(it.contentWidth) })
                     }
                     var v = isect(c, r)
-                    if (v && v.w >= 1 && v.h >= 1) found.push({ it: it, r: v, label: isText ? it.text.slice(0, 40) : "icon " + it.name })
+                    // (A single line's glyphs, for OverlapCheck.looseTouch.)
+                    var ink = null
+                    if (isText && v && (it.lineCount === undefined || it.lineCount === 1)) {
+                        inkMetrics.font = it.font
+                        inkMetrics.text = it.text
+                        var t = inkMetrics.tightBoundingRect
+                        ink = { x: r.x + t.x, y: p.y + it.baselineOffset + t.y, w: t.width, h: t.height }
+                    }
+                    if (v && v.w >= 1 && v.h >= 1) found.push({ it: it, r: v, ink: ink, label: isText ? it.text.slice(0, 40) : "icon " + it.name })
                 }
                 // (A text's own children, a placeholder over an empty
                 // field, sit on it by design.)
@@ -4548,17 +4557,12 @@ QtObject {
             }
             walk(top, { x: 0, y: 0, w: top.width, h: top.height }, false)
             function holds(a, b) { for (var q = b.parent; q; q = q.parent) if (q === a) return true; return false }
-            var out = []
-            for (var i = 0; i < found.length; i++) {
-                for (var j = i + 1; j < found.length; j++) {
-                    var o = isect(found[i].r, found[j].r)
-                    if (!o || o.w < 2 || o.h < 2 || holds(found[i].it, found[j].it) || holds(found[j].it, found[i].it)) continue
-                    var R = rr => [Math.round(rr.x), Math.round(rr.y), Math.round(rr.w), Math.round(rr.h)]
-                    out.push({ a: found[i].label, b: found[j].label, ra: R(found[i].r), rb: R(found[j].r) })
-                }
-            }
+            // (Pairs by overlap_check.mjs: stacked line boxes touching by
+            // up to 3 px with their glyphs apart don't count.)
+            var out = OverlapCheck.overlapPairs(found, (i, j) => holds(found[i].it, found[j].it) || holds(found[j].it, found[i].it))
             return { n: found.length, overlaps: out, cut: cut }
         }
+        property TextMetrics inkMetrics: TextMetrics {}
         function logOverlaps(tag, top) {
             var o = top ? overlaps(top) : { n: 0, overlaps: [], cut: [] }
             console.warn("CALTEST overlaps", tag, root_size(), "items", o.n, "overlaps", o.overlaps.length, "cut", o.cut.length)
@@ -4913,7 +4917,9 @@ QtObject {
                 // --cal-overlaps[=<subject>] (with --cal-date): each view's
                 // overlaps (calTest.overlaps), then that event's card and
                 // page, Meet now and Join with an ID; a picture of each.
-                const c = needCalendar(), subj = arg("cal-overlaps")
+                // (--cal-overlaps-invite=<subject>: the invitation for its
+                // page and meeting chat, "OST audit invite open" by default.)
+                const c = needCalendar(), subj = arg("cal-overlaps"), invite = arg("cal-overlaps-invite", "OST audit invite open")
                 const d = arg("cal-date")
                 const seq = [
                     () => { c.view = "workweek" }, () => {}, () => { logOverlaps("workweek", c); cap("ov-workweek") },
@@ -4926,7 +4932,19 @@ QtObject {
                     () => { if (subj && c.formOpen) { logOverlaps("page", c.pageFormForTest()); cap("ov-page") } },
                     () => { c.formOpen = false; c.meetNowForTest.openFresh() }, () => { logOverlaps("meetnow", c.meetNowForTest.contentItem); cap("ov-meetnow") },
                     () => { c.meetNowForTest.close(); c.joinIdForTest.openFresh() }, () => { logOverlaps("joinid", c.joinIdForTest.contentItem); cap("ov-joinid") },
-                    () => { c.joinIdForTest.close(); Qt.quit() }
+                    // New meeting (the form) and its Scheduling Assistant.
+                    () => { c.joinIdForTest.close(); c.newMeeting() }, () => {}, () => { logOverlaps("form", c.pageFormForTest()); cap("ov-form") },
+                    () => { c.pageFormForTest().tab = "Scheduling Assistant" }, () => {}, () => { logOverlaps("assistant", c.pageFormForTest()); cap("ov-assistant") },
+                    // An invitation's page (its RSVP bar).
+                    () => { c.formOpen = false; console.warn("CALTEST overlaps invite page", c.pageForTest(invite, "")) }, () => {}, () => {},
+                    () => { if (c.formOpen) { logOverlaps("invite-page", c.pageFormForTest()); cap("ov-invite-page") } },
+                    // The invitation's meeting chat: its header and tabs,
+                    // then its Details.
+                    () => { c.formOpen = false; var e = c.eventBySubject(invite); if (e && e.join_url) window.calendarMeetingChat(e.join_url, e.subject, JSON.parse(calendarBackend.calendarJson)) }, () => {}, () => {},
+                    () => { console.warn("CALTEST overlaps chat tabs", JSON.stringify(conversation.tabNames)); logOverlaps("meeting-chat", conversation); cap("ov-meeting-chat") },
+                    () => { var i = conversation.tabNames.indexOf("Details"); console.warn("CALTEST overlaps details tab", i); if (i > 0) conversation.openTab(i) }, () => {}, () => {},
+                    () => { logOverlaps("meeting-details", conversation); cap("ov-meeting-details") },
+                    () => Qt.quit()
                 ]
                 if (step >= 2 && step - 2 < seq.length) seq[step - 2]()
             }
