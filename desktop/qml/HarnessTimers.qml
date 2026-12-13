@@ -22132,8 +22132,11 @@ QtObject {
                     + 'function cancel() { calls.push("cancel"); state = cancelledState } function retry() { calls.push("retry"); state = retryState } '
                     + 'function setSelectedAccount(n) { calls.push("setSelectedAccount " + n) } function setPin(p) { calls.push("setPin " + p.length) } }', window, "webAuthStandIn")
                 fake.cancelledState = S.Cancelled; fake.retryState = S.NotStarted
-                dlg = Qt.createComponent("WebAuthDialog.qml").createObject(window.contentItem, { th: theme })
+                // (As on the sign-in: with "Use a passkey from your browser
+                // or password manager", TASK-0774.)
+                dlg = Qt.createComponent("WebAuthDialog.qml").createObject(window.contentItem, { th: theme, offerBrowser: true })
                 dlg.called.connect(m => log("call", m))
+                dlg.browserChosen.connect(() => log("browser chosen"))
                 // As Qt 6.12 hands it over: at its start, in Discovery (7).
                 fake.state = 7
                 dlg.show(fake)
@@ -22166,6 +22169,10 @@ QtObject {
             case 14: log("after cancel", dlg.stateName, dlg.opened, JSON.stringify(fake.calls)); fake.calls = []; go(S.SelectAccount); dlg.show(fake); break
             case 15: go(S.Completed); break
             case 16: log("after completed", dlg.stateName, dlg.opened, JSON.stringify(fake.calls)); break
+            // The browser's way (TASK-0774): the request is cancelled and
+            // the sign-in in the browser starts.
+            case 17: fake.calls = []; fake.state = 7; dlg.show(fake); break
+            case 18: shown(); dlg.useBrowser(); log("after browser", dlg.stateName, dlg.opened, JSON.stringify(fake.calls)); break
             default: log("done"); stop(); Qt.quit()
             }
         }
