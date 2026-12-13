@@ -623,7 +623,7 @@ Item {
                         selectionColor: root.th.brandFill; selectedTextColor: root.th.textOnBrand
                         Accessible.name: qsTr("Topic title")
                         Text {
-                            visible: !titleInput.text && !titleInput.preedit
+                            visible: !titleInput.text && !titleInput.preeditText
                             text: qsTr("Enter a title")
                             font: titleInput.font; color: root.th.textSecondary
                         }
