@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Build wlinject. Needs: gcc, pkg-config, libwayland-dev, libxkbcommon-dev, wayland-protocols,
 # plasma-wayland-protocols (fake-input.xml is read from the system, not vendored).
 # Usage: build.sh [out-dir]   (default ./out)

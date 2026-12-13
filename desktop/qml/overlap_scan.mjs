@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 // Overlap and clipping analysis for the test harness's overlap scan (OverlapScan.qml takes a
 // snapshot of a window's live item tree; this finds what a person would see as broken layout).

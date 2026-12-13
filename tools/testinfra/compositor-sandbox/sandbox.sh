@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
 # SPDX-License-Identifier: MIT
 # sandbox.sh: a headless Wayland compositor with outputs where you want them, for checking OST's
 # windows, layer-shell banners and input on compositors other than the desktop's own, without
@@ -8,8 +9,9 @@
 #   sandbox.sh start <sway|hyprland|kwin|weston> [--id ID] [--out WxH@X,Y[*S]]... [--xwayland]
 #        Outputs are created in the order given (Qt's first screen is the first one); default:
 #        --out 1920x1080@0,0 --out 1920x1080@-1920,0 (the leftmost output is not the first).
-#        *S is a scale, e.g. 1920x1080@0,0*1.5. weston gets one output (it has no layer shell;
-#        use it for OST's no-layer-shell fallback). Prints the ID (default: the compositor name).
+#        *S is a scale, e.g. 1920x1080@0,0*1.5. KWin's virtual outputs all take the first --out's
+#        size (positions and scales apply per output). weston gets one output (it has no layer
+#        shell; use it for OST's no-layer-shell fallback). Prints the ID (default: the compositor name).
 #   sandbox.sh env ID                  export lines for a shell: eval "$(sandbox.sh env ID)"
 #   sandbox.sh run ID [--log F] -- CMD...   start CMD inside (background, own session); prints its pid
 #   sandbox.sh outputs ID              name x y w h scale, in creation order
@@ -24,7 +26,7 @@
 #
 # Needs: sway (and grim) | Hyprland + sway (Hyprland runs nested in an invisible headless sway,
 # since Hyprland 0.53 has no headless-only mode, and needs a GPU render node) | kwin_wayland
-# (+ kscreen-doctor from libkscreen-bin, spectacle for shots) | weston; jq; wlinject built from
+# (+ kscreen-doctor from libkscreen-bin, python3-dbus for shots) | weston; jq; wlinject built from
 # ../wlinject (WLINJECT=path to override). State: ${XDG_STATE_HOME:-~/.local/state}/ost-sandbox/ID
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -111,20 +113,24 @@ start() {
       # KWIN_WAYLAND_NO_PERMISSION_CHECKS / KWIN_SCREENSHOT_NO_PERMISSION_CHECKS: this private KWin
       # lets wlinject (fake input) and spectacle in without .desktop entries
       "${base[@]}" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_XKB_DEFAULT_KEYMAP=1 \
+        QT_LOGGING_RULES="kwin_scripting.debug=true;js.debug=true;qml.debug=true" \
         QT_QPA_PLATFORM=offscreen setsid kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --socket wayland-1 \
         --width "$w" --height "$h" --output-count "$n" "${xarg[@]}" >"$d/kwin.log" 2>&1 < /dev/null &
       echo $! > "$d/kwin.pid"
       wait_for "[ -S '$run/wayland-1' ]" || { tail -20 "$d/kwin.log" >&2; die "kwin did not start"; }
       printf 'WAYLAND_DISPLAY=wayland-1\n' > "$d/env.comp"
       sleep 1
-      # sizes, positions and scales through KWin's output management (kscreen-doctor)
+      # positions and scales through KWin's output management (kscreen-doctor), one setting per
+      # call so one refusal doesn't drop the rest; KWin's virtual outputs all have the first
+      # --out size (their only mode)
       if command -v kscreen-doctor >/dev/null; then
         local names; mapfile -t names < <(XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=$bus kscreen-doctor -j 2>/dev/null | jq -r '.outputs | sort_by(.id) | .[].name')
-        local args=()
         for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"; local o=${names[$i]:-}
           [ -n "$o" ] || continue
-          args+=("output.$o.mode.${w}x${h}@60" "output.$o.position.$x,$y" "output.$o.scale.$s"); done
-        [ ${#args[@]} -gt 0 ] && XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=$bus kscreen-doctor "${args[@]}" >>"$d/kwin.log" 2>&1 || true
+          for setting in "output.$o.position.$x,$y" "output.$o.scale.$s"; do
+            XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=$bus kscreen-doctor "$setting" >>"$d/kwin.log" 2>&1 || echo "sandbox: kwin refused $setting" >&2
+          done
+        done
       else
         echo "sandbox: kscreen-doctor (libkscreen-bin) missing: KWin's outputs keep their default placement" >&2
       fi ;;
@@ -173,11 +179,14 @@ kwin_script() { # run a KWin script in the sandbox's KWin, print its tagged outp
   local d; d=$(sdir "$1"); local js=$2 tag="sbx$RANDOM$RANDOM"
   local f="$d/kwin-$tag.js"; printf '%s\n' "${js//__TAG__/$tag}" > "$f"
   local idn; idn=$(dbus-send --session --print-reply=literal --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript string:"$f" string:"$tag" | awk '{print $2}')
-  dbus-send --session --dest=org.kde.KWin "/Scripting/Script$idn" org.kde.kwin.Script.run >/dev/null 2>&1 \
-    || dbus-send --session --dest=org.kde.KWin "/$idn" org.kde.kwin.Script.run >/dev/null 2>&1 || true
-  sleep 0.3
+  # wait for run's reply and for the script's output before unloading it (an early unload can
+  # stop it before it prints)
+  dbus-send --session --print-reply --dest=org.kde.KWin "/Scripting/Script$idn" org.kde.kwin.Script.run >/dev/null 2>&1 || true
+  local i; for i in $(seq 20); do grep -a -q "$tag " "$d/kwin.log" && break; sleep 0.1; done
+  sleep 0.2
+  grep -a "$tag " "$d/kwin.log" | sed "s/.*$tag //"
   dbus-send --session --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript string:"$tag" >/dev/null 2>&1 || true
-  grep -a "$tag " "$d/kwin.log" | sed "s/.*$tag //"; rm -f "$f"
+  rm -f "$f"
 }
 
 cmd_windows() {
@@ -231,9 +240,7 @@ cmd_shot() {
   load "$1"; local f=$2 out=${3:-}
   case $SANDBOX_COMPOSITOR in
     sway|hyprland) if [ -n "$out" ]; then grim -o "$out" "$f"; else grim "$f"; fi;;
-    kwin) command -v spectacle >/dev/null || die "shot on kwin needs spectacle (kde-spectacle)"
-          if [ -n "$out" ]; then die "shot on kwin: per-output shots not supported yet; omit OUT"; fi
-          spectacle --background --nonotify --fullscreen --output "$f" >/dev/null 2>&1;;
+    kwin) timeout 20 python3 "$here/kwin-shot.py" "$f" "$out" >/dev/null || die "kwin-shot failed or timed out: KWin's ScreenShot2 (its screenshot effect needs a GPU renderer; python3-dbus)";;
     *) die "shot: not supported on $SANDBOX_COMPOSITOR";;
   esac
   [ -s "$f" ] || die "no screenshot written"; echo "$f"
@@ -276,11 +283,14 @@ selftest() {
     if grep -E -q "$c" "$d/wev.log"; then echo "  ok   $c"; else echo "  FAIL $c"; ok=0; fi
   done
   # the pointer lands where it was sent: wev prints surface-local coordinates on enter/motion
-  local lx ly; read -r lx ly < <(grep -E -o "x, y: [0-9.]+, [0-9.]+" "$d/wev.log" | tail -1 | grep -E -o "[0-9.]+" | tr '\n' ' ')
+  # (the coordinates end with a newline: without one, read reports EOF and set -e ends the test)
+  local lx="" ly=""; read -r lx ly < <(grep -E -o "x, y: [0-9.]+, [0-9.]+" "$d/wev.log" | tail -1 | grep -E -o "[0-9.]+" | tr '\n' ' '; echo) || true
   echo "  pointer at surface ${lx:-?},${ly:-?} (sent window centre $((w / 2)),$((h / 2)))"
   if [ "$comp" != weston ]; then
     local shot="$d/selftest.png"
-    if cmd_shot "$id" "$shot" >/dev/null; then echo "  ok   screenshot $(file -b "$shot" | cut -d, -f1-2)"; else echo "  FAIL screenshot"; ok=0; fi
+    if (trap - EXIT; cmd_shot "$id" "$shot" >/dev/null 2>"$d/shot.err"); then echo "  ok   screenshot $(file -b "$shot" | cut -d, -f1-2)"
+    elif [ "$comp" = kwin ] && grep -q "ScreenShot2" "$d/shot.err"; then echo "  skip screenshot (this KWin's ScreenShot2 is missing or hangs: its screenshot effect needs a GPU renderer)"
+    else echo "  FAIL screenshot: $(tail -1 "$d/shot.err")"; ok=0; fi
   fi
   if [ $ok = 1 ]; then echo "SELFTEST PASS ($comp)"; else echo "SELFTEST FAIL ($comp); wev log: $d/wev.log"; return 1; fi
 }

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
 // The harness's overlap and clipping analysis (desktop/qml/overlap_scan.mjs).
 // `node --test desktop/tests/`.
 import { test } from "node:test";
