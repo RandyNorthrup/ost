@@ -756,6 +756,15 @@ pub fn created_event(v: &serde_json::Value, form: &MeetingForm) -> Option<Calend
     } else {
         None
     }?;
+    // (A work account's copy under Graph's immutable id, as its reads and
+    // actions name it: [`with_immutable_id`].)
+    if let Some(id) = v
+        .get("immutableId")
+        .and_then(|x| x.as_str())
+        .filter(|x| !x.is_empty())
+    {
+        e.id = id.to_string();
+    }
     e.is_organizer = true;
     if e.attendees.is_empty() {
         e.attendees = form
@@ -4200,6 +4209,41 @@ async fn rest_id(client: &TeamsClient, immutable: &str) -> Result<String> {
     Ok(id.replace('/', "-").replace('+', "_"))
 }
 
+/// A work account's new event under the id its calendar reads give it: the
+/// middle tier's create answers with its REST id (`objectId`), while Graph's
+/// reads, and so opening or cancelling the event, use the immutable id (the
+/// reverse of [`rest_id`]). Sets the answer's `immutableId`, or leaves the
+/// answer as it was when the translation fails (the next read brings the
+/// event under its own id).
+pub async fn with_immutable_id(client: &TeamsClient, answer: &mut serde_json::Value) {
+    let Some(object_id) = answer
+        .get("objectId")
+        .and_then(|x| x.as_str())
+        .map(str::to_string)
+    else {
+        return;
+    };
+    let id: Result<String> = async {
+        let v: serde_json::Value = client
+            .graph_post(
+                "/me/translateExchangeIds",
+                &serde_json::json!({ "inputIds": [event_path_id(&object_id)?], "sourceIdType": "restId", "targetIdType": "restImmutableEntryId" }),
+            )
+            .await?
+            .json()
+            .await?;
+        v.pointer("/value/0/targetId")
+            .and_then(|t| t.as_str())
+            .map(|t| t.replace('/', "-").replace('+', "_"))
+            .context("No id for the event")
+    }
+    .await;
+    match id {
+        Ok(id) => answer["immutableId"] = serde_json::json!(id),
+        Err(e) => tracing::warn!("new event's immutable id: {e:#}"),
+    }
+}
+
 /// Send an update for a meeting you organise, as Teams' form does (its
 /// Send update: `PUT {mt}/v2.0/me/calendars/events/{objectId}?isOnlineMeeting=…`
 /// with `{updatedCalendarEvent}`, from Teams' calendar service bundle);
@@ -5858,6 +5902,10 @@ mod tests {
             ("AAMkGraph1", "040000008200E1")
         );
         assert_eq!(e.start_utc, "2026-12-14T18:00:00Z");
+        // A work account's answer with its immutable id: the copy takes it.
+        let mut work = mt.clone();
+        work["immutableId"] = serde_json::json!("AAkALgImm1");
+        assert_eq!(super::created_event(&work, &form).unwrap().id, "AAkALgImm1");
         // Made in another of your calendars: its own reads show it.
         let mut other = form.clone();
         other.calendar_id = "AAMkCal2".into();

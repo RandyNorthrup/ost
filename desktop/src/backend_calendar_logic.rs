@@ -190,6 +190,23 @@ pub(crate) fn merge_pending(
     (Value::Array(events), keep)
 }
 
+/// The events just made still waiting: each until every view's read
+/// (`reads`: the main calendar's and each Calendar window's) has it, a
+/// minute at most.
+pub(crate) fn still_waiting(pending: &[Pending], reads: &[&Value], now_ms: u64) -> Vec<Pending> {
+    pending
+        .iter()
+        .filter(|p| {
+            now_ms.saturating_sub(p.made_ms) <= PENDING_MS
+                && reads.iter().any(|r| {
+                    !r.as_array()
+                        .is_some_and(|a| a.iter().any(|e| same_event(e, &p.event)))
+                })
+        })
+        .cloned()
+        .collect()
+}
+
 /// The events just made that a change (a cancel, an update, an answer…)
 /// doesn't name, so a read without one it cancelled can't bring it back:
 /// the change's args name its event by id or iCalUId (`id`, `icalUid`,
@@ -261,6 +278,32 @@ mod tests {
         let (shown, keep) = merge_pending(&read, std::slice::from_ref(&made), 9_000);
         assert_eq!(shown, read);
         assert!(keep.is_empty());
+    }
+
+    #[test]
+    fn a_made_event_waits_until_every_views_read_has_it() {
+        let made = Pending {
+            event: json!({ "id": "AAMkMT1", "ical_uid": "040000-1" }),
+            made_ms: 1_000,
+        };
+        let with = json!([{ "id": "AAMkGraph", "ical_uid": "040000-1" }]);
+        let without = json!([{ "id": "g1", "ical_uid": "040000-0" }]);
+        let pending = std::slice::from_ref(&made);
+        // The main calendar's read has it, a window's doesn't yet: it waits.
+        assert_eq!(
+            still_waiting(pending, &[&with, &without], 5_000),
+            vec![made.clone()]
+        );
+        // Every view's read has it: done.
+        assert!(still_waiting(pending, &[&with, &with], 5_000).is_empty());
+        // No view has it, past a minute: done too.
+        assert!(still_waiting(pending, &[&without], 1_000 + PENDING_MS + 1).is_empty());
+        // The main calendar alone (no windows), as before.
+        assert_eq!(
+            still_waiting(pending, &[&without], 5_000),
+            vec![made.clone()]
+        );
+        assert!(still_waiting(pending, &[&with], 5_000).is_empty());
     }
 
     #[test]

@@ -426,15 +426,30 @@ impl qobject::CalendarBackend {
     /// take the first's copy for a read of it).
     fn show_pending(mut self: Pin<&mut Self>) {
         let read = self.rust().last_read.clone().unwrap_or_else(|| json!([]));
-        let (shown, keep) =
+        let (shown, _) =
             calendar_logic::merge_pending(&read, &self.rust().pending_created, now_ms());
-        self.as_mut().rust_mut().pending_created = keep;
+        self.as_mut().keep_waiting();
         self.as_mut()
             .set_calendar_json(QString::from(shown.to_string().as_str()));
         // (Detached calendar windows show it too.)
         if !self.rust().calendar_window_events.is_empty() {
             self.as_mut().publish_calendar_windows();
         }
+    }
+
+    /// The events just made that some view's read (the main calendar's or a
+    /// Calendar window's) doesn't have yet: each view's reads are its own,
+    /// so one view's read ends no other's wait (a minute at most).
+    fn keep_waiting(mut self: Pin<&mut Self>) {
+        let keep = {
+            let r = self.rust();
+            let main = r.last_read.clone().unwrap_or_else(|| json!([]));
+            let reads: Vec<&serde_json::Value> = std::iter::once(&main)
+                .chain(r.calendar_window_events.values())
+                .collect();
+            calendar_logic::still_waiting(&r.pending_created, &reads, now_ms())
+        };
+        self.as_mut().rust_mut().pending_created = keep;
     }
 
     /// Reload the calendar range last shown (after scheduling something),
@@ -495,6 +510,7 @@ impl qobject::CalendarBackend {
                             .rust_mut()
                             .calendar_window_events
                             .insert(key, events);
+                        this.as_mut().keep_waiting();
                         this.as_mut().publish_calendar_windows();
                     });
                 }
@@ -552,12 +568,12 @@ impl qobject::CalendarBackend {
                         let read: serde_json::Value =
                             serde_json::from_str(&text).unwrap_or_else(|_| json!([]));
                         this.as_mut().rust_mut().last_read = Some(read.clone());
-                        let (shown, keep) = calendar_logic::merge_pending(
+                        let (shown, _) = calendar_logic::merge_pending(
                             &read,
                             &this.rust().pending_created,
                             now_ms(),
                         );
-                        this.as_mut().rust_mut().pending_created = keep;
+                        this.as_mut().keep_waiting();
                         this.as_mut()
                             .set_calendar_json(QString::from(shown.to_string().as_str()))
                     });
@@ -947,7 +963,16 @@ impl qobject::CalendarBackend {
                     }
                     "schedule" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
-                        api::calendar::schedule(&client, &form, &me).await
+                        let mut made = api::calendar::schedule(&client, &form, &me).await?;
+                        // (A work account's reads name events by Graph's
+                        // immutable id: the copy shown at once takes it too,
+                        // so opening or cancelling it works before a read.
+                        // Teams 26334 also reads the new item after its
+                        // create.)
+                        if !client.is_personal() && form.channel.is_none() && form.calendar_id.is_empty() {
+                            api::calendar::with_immutable_id(&client, &mut made).await;
+                        }
+                        Ok(made)
                     }
                     "update" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
