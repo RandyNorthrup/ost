@@ -73,7 +73,7 @@
   },
   "desktop/qml/AppRail.qml": {
    "missing-property": 9,
-   "unqualified": 146,
+   "unqualified": 11,
    "use-proper-function": 2
   },
   "desktop/qml/AppWindow.qml": {
@@ -516,7 +516,7 @@
   },
   "desktop/qml/FindPane.qml": {
    "missing-property": 1,
-   "unqualified": 209
+   "unqualified": 17
   },
   "desktop/qml/FluentIcon.qml": {
    "unqualified": 1
@@ -734,8 +734,8 @@
    "unqualified": 51
   },
   "desktop/qml/MtmaHub.qml": {
-   "missing-property": 9,
-   "unqualified": 190
+   "missing-property": 8,
+   "unqualified": 17
   },
   "desktop/qml/MutedNotice.qml": {
    "unqualified": 13
@@ -916,7 +916,7 @@
    "unqualified": 6
   },
   "desktop/qml/QuickListView.qml": {
-   "unqualified": 156
+   "unqualified": 17
   },
   "desktop/qml/QuickViewsTest.qml": {
    "unqualified": 14
