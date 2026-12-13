@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:34:00Z'
-updated_date: '2026-12-13T17:37:00Z'
+updated_date: '2026-12-13T19:37:00Z'
 labels:
   - parity
   - desktop
@@ -39,10 +39,21 @@ Screenshots (meeting-extras agent's scratch): shots/s15-compose-unfocused.png, s
 - [ ] #2 Focused, only a 2 px brand line 3 px above the box bottom appears (Teams: inset 0 -4px 0 -2px), as Teams
 - [ ] #3 The toolbar buttons are 32 x 32, 6 under the toolbar top, at Teams x for more options, expand, emoji and GIFs, attach, Loop, apps and Send
 - [ ] #4 Compared side by side with Teams desktop 26334 on testpc2 in Light, Dark and High contrast
+- [ ] #5 Typing past one line grows the editor row upwards 20 px a line, with the toolbar and Send staying put, as Teams
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 - From the meeting-extras agent (2026-12-13): with TASK-0772 (#519) the meeting chat pane's Loaders sit flush on the right and at the bottom, as Teams' message-pane-footer does, and the box's bottom edge moves from 686 to 687. Teams' is at 688. The last pixel is inside ComposeBox: OST leaves 19 px under the box against Teams' 18. Grow the box to 85 upwards from a bottom at 688, so that its top lands at 603 as Teams'.
+
+- Correction and themes from the meeting-extras agent (read live 19:23-19:28 UTC, testpc2, Teams desktop 26334, test2 alone in a Meet now, 1008 x 712, over CDP):
+  - The earlier 19-against-18 px gap under the box was a misreading. With #519 (TASK-0772), OST's box spans x 663-993 and its bottom edge is at 687, exactly Teams'. The only difference left is the top: OST at 605.3, Teams at 603. Growing the box upwards to 85 tall, so it spans 603-688, matches.
+  - The geometry is the same in every theme: the editor row is 42 tall with radius 6 6 0 0; the toolbar is 45 tall, overlaps it by 2 and has radius 0 0 4 4.
+  - Edge (1 px; the row's top and sides, the toolbar's sides and bottom): Light #E0E0E0, Dark #525252, High contrast #FFFFFF.
+  - Fill (row, editor and toolbar alike, with no grey band): #FFFFFF, #292929, #000000.
+  - Focus line (the toolbar's inset 0 -4px 0 -2px): Light #4F52B2, Dark #7579EB. High contrast has none (#000 on #000).
+  - Text is 14/20, #FFFFFF in Dark and High contrast. Placeholder ink: #616161, #ADADAD, #FFFFFF. Send icon: #D6D6D6 in Dark, #FFFFFF in High contrast.
+  - Wrapping: the editor row grows upwards 20 px a line (y 603 h 42 at 1 line, 583 h 62 at 2, 543 h 102 at 4). The toolbar stays put (643, 45 tall, Send at 955,649) and the footer grows upwards with it. The ckeditor has overflow-y hidden and max-height none; there was no limit by 4 lines.
+  - Screenshots in the meeting-extras agent's scratch: shots/s16-dark-*.png, s16-hc-*.png, s16-wrap2.png, s16-wrapN.png.
 <!-- SECTION:NOTES:END -->
