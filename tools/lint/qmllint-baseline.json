@@ -408,7 +408,7 @@
    "unqualified": 56
   },
   "desktop/qml/DatePickerField.qml": {
-   "unqualified": 134
+   "unqualified": 1
   },
   "desktop/qml/DetailsPane.qml": {
    "unqualified": 12
@@ -783,16 +783,16 @@
    "unqualified": 35
   },
   "desktop/qml/OutlookAcceptableTimes.qml": {
-   "unqualified": 90
+   "unqualified": 1
   },
   "desktop/qml/OutlookEditorSettings.qml": {
    "unqualified": 56
   },
   "desktop/qml/OutlookEmailReminder.qml": {
-   "unqualified": 113
+   "unqualified": 1
   },
   "desktop/qml/OutlookFormPane.qml": {
-   "unqualified": 108
+   "unqualified": 9
   },
   "desktop/qml/OutlookNewCategory.qml": {
    "unqualified": 32
