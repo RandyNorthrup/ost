@@ -18,7 +18,6 @@ Microsoft branding.
   people picker, including group chats with a name.
 - **Channels**: posts as cards with their replies, "Reply in thread",
   "Post in channel", reactions, and the team's picture in the header.
-  Channel posts and Activity can display Adaptive Cards and Office 365 connector cards.
 - **Activity**: the Teams activity feed (mentions, reactions, replies,
   missed calls, team changes), live as it changes, with unread state
   synced to Teams.

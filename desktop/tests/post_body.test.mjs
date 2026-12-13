@@ -1,17 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
-
-// Evaluate the same parts binding used by the Activity and channel post views.
-const source = readFileSync(new URL("../qml/PostBody.qml", import.meta.url), "utf8");
-const binding = source.split("readonly property var parts: {")[1].split("\n    }")[0];
-const parts = (message) => JSON.parse(JSON.stringify(runInNewContext(`(() => {${binding}})()`, {
-    message,
-    flow: message.flow || [],
-    inFlow: !!message.flow?.length,
-    imgs: [],
-})));
+import { parts } from "../qml/post_body.mjs";
 
 const adaptive = {
     content_type: "application/vnd.microsoft.card.adaptive",
@@ -21,22 +10,37 @@ const connector = {
     content_type: "application/vnd.microsoft.teams.card.o365connector",
     content: { title: "Workflow requested" },
 };
+const unsupported = { content_type: "unknown", content: {} };
 
-test("card-only posts show their adaptive or connector attachment instead of the preview", () => {
-    for (const card of [adaptive, connector]) {
-        assert.deepEqual(parts({ text: "Sent a card", cards: [card] }), [{ card }]);
-    }
-});
+for (const [kind, card] of [
+    ["adaptive", adaptive],
+    ["connector", connector],
+    ["hero", { content_type: "application/vnd.microsoft.card.hero", content: { title: "Result" } }],
+    ["thumbnail", { content_type: "application/vnd.microsoft.card.thumbnail", content: { title: "Result" } }],
+    ["list", { content_type: "application/vnd.microsoft.teams.card.list", content: { items: [] } }],
+]) {
+    test(`a ${kind} attachment replaces the card-only preview`, () => {
+        assert.deepEqual(parts({ text: "Sent a card", cards: [card] }), [{ card, kind, index: 0 }]);
+    });
+}
 
-test("post cards follow the message body in attachment order", () => {
-    assert.deepEqual(parts({ html: "<p>Build update</p>", cards: [connector, adaptive] }), [
-        { html: "<p>Build update</p>", plain: "" }, { card: connector }, { card: adaptive },
+test("card actions retain attachment indices after inline content and skipped cards", () => {
+    const picture = { local_path: "picture.png" };
+    const fluid = { content_type: "application/vnd.microsoft.card.fluidEmbedCard", content: { componentUrl: "loop" } };
+    assert.deepEqual(parts({
+        html: "<p>Build update</p>", images: [picture], flow: [{ pic: 0 }, { html: "Results" }],
+        cards: [unsupported, connector, fluid, adaptive],
+    }), [
+        { html: "<p>Build update</p>", plain: "" }, { pic: picture, index: 0 }, { html: "Results" },
+        { card: connector, kind: "connector", index: 1 }, { fluid: "loop" },
+        { card: adaptive, kind: "adaptive", index: 3 },
     ]);
 });
 
-test("unsupported cards keep their preview, and deleted posts keep their tombstone", () => {
-    assert.deepEqual(parts({ text: "Sent a card", cards: [{ content_type: "unknown" }] }), [
+test("unsupported or empty cards keep their preview, and deleted posts keep their tombstone", () => {
+    assert.deepEqual(parts({ text: "Sent a card", cards: [unsupported, { ...adaptive, content: null }] }), [
         { html: "", plain: "Sent a card" },
     ]);
     assert.deepEqual(parts({ deleted: true, cards: [adaptive] }), [{ deleted: true }]);
+    assert.deepEqual(parts(null), []);
 });

@@ -107,6 +107,7 @@ fn main() {
         "qml/MeetingTile.qml",
         "qml/ReactionSprite.qml",
         "qml/BotAvatar.qml",
+        "qml/BotCardActions.qml",
         "qml/CallQualitySurvey.qml",
         "qml/RetryScreen.qml",
         "qml/CompanionSelection.qml",
@@ -794,8 +795,7 @@ fn main() {
     }
 }
 
-/// Rerun this build script when `path` (a file, or anything in a
-/// directory) changes.
+/// Rerun this build script when a file or directory under `path` changes.
 fn watch(path: impl AsRef<std::path::Path>) {
     println!("cargo::rerun-if-changed={}", path.as_ref().display());
 }

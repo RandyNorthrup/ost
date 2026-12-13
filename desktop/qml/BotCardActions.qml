@@ -1,0 +1,85 @@
+import QtQuick
+import "html_text.mjs" as HtmlText
+
+QtObject {
+    id: root
+    required property string threadId
+    required property var chatApi
+    required property var appApi
+    signal send(string text)
+
+    function imBack(text, postId) {
+        if (!postId) { root.send(text); return }
+        if (!threadId || !text) return
+        const html = "<p>" + HtmlText.escape(text).replace(/\n/g, "<br>") + "</p>"
+        if (root.chatApi.composeTooLarge(html, "[]")) {
+            root.appApi.showToast(qsTranslate("DiscoverView", "Message is too large to send."), "error")
+            return
+        }
+        root.chatApi.sendThreadReply(threadId, postId, html, "[]", "", false)
+    }
+
+    // Bot cards' actions (api::bot_invoke, docs/spec/messages-and-composer.md
+    // "Bot card actions"): an invoke Action.Submit or an Action.Execute goes
+    // to the message's bot; a card's refresh runs once a session for the
+    // people it names. What comes back replaces the card (shown "Updated")
+    // or fills Teams' response bar under it.
+    property var cardOverrides: ({})
+    property var cardFooters: ({})
+    property var cardRefreshed: ({})
+    readonly property string cardInvokeTag: "card-invoke-" + Math.floor(Math.random() * 1e9) + ":"
+    function setCardFooter(key, state) { const f = Object.assign({}, root.cardFooters); if (state) f[key] = state; else delete f[key]; root.cardFooters = f }
+    function cardTarget(m) {
+        return { thread_id: root.threadId, server_message_id: m.id, client_message_id: m.client_message_id || "",
+                 bot_mri: m.sender_mri || "", app_id: "", message_type: "RichText/Media_Card" }
+    }
+    function cardAction(m, index, a, inputs, postId) {
+        const t = String(a.type || "").toLowerCase()
+        const key = m.id + ":" + index
+        if (t === "action.submit") {
+            const ms = a.data && a.data.msteams ? a.data.msteams : null
+            const mtype = ms ? String(ms.type || "").toLowerCase() : ""
+            if (mtype === "imback") { root.imBack(String(ms.value || a.title || ""), postId); return }
+            // Invoke, messageBack and a plain Action.Submit go to the bot
+            // (Teams: a plain submit is a messageBack); sign-in and task
+            // modules aren't built yet.
+            if (mtype && mtype !== "invoke" && mtype !== "messageback") { console.warn("card: unsupported Action.Submit type"); return }
+        } else if (t !== "action.execute" && t !== "messageback") return
+        if (!String(m.sender_mri || "").startsWith("28:")) return
+        root.setCardFooter(key, { busy: true, text: "" })
+        root.chatApi.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
+    }
+    function maybeRefreshCard(m, index, content) {
+        const r = content && content.refresh
+        if (!r || !r.action || !String(m.sender_mri || "").startsWith("28:")) return
+        const key = m.id + ":" + index
+        if (root.cardRefreshed[key]) return
+        // Teams refreshes for the people the card names (all, if it names none).
+        const ids = r.userIds || []
+        if (ids.length && ids.indexOf(root.appApi.userMri) < 0) return
+        const done = Object.assign({}, root.cardRefreshed); done[key] = true; root.cardRefreshed = done
+        root.chatApi.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(r.action), "{}", true)
+    }
+    readonly property Connections replies: Connections {
+        target: root.chatApi
+        function onCardInvokeDone(op, result, error) {
+            if (!op.startsWith(root.cardInvokeTag)) return
+            let key = op.slice(root.cardInvokeTag.length)
+            const refresh = key.startsWith("refresh:")
+            if (refresh) key = key.slice("refresh:".length)
+            const v = result ? JSON.parse(result) : null
+            if (v && v.kind === "card") {
+                const o = Object.assign({}, root.cardOverrides); o[key] = v.card; root.cardOverrides = o
+                if (!refresh) root.setCardFooter(key, null)
+                return
+            }
+            if (refresh) return
+            // The bot couldn't be reached (the service answered with an
+            // error): Teams' red bar under the card (OST TEST 169, winpc).
+            if (error) root.setCardFooter(key, { error: true, text: qsTranslate("Conversation", "Unable to reach app. Please try again.") })
+            else if (v && v.kind === "message") root.setCardFooter(key, { text: v.message })
+            else if (v && v.kind === "error") root.setCardFooter(key, { error: true, text: v.message })
+            else root.setCardFooter(key, { text: qsTranslate("Conversation", "Your response was sent to the app") })
+        }
+    }
+}

@@ -68,7 +68,6 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Fixed
 
-- Channel and Activity posts display supported Adaptive and connector cards instead of just their preview.
 - Calls: incoming call and meeting audio no longer crackles, stalls and
   then sounds sped up on uneven networks such as Wi-Fi (issue #284). OST
   now keeps an adaptive playout buffer, as Teams does: it starts with a

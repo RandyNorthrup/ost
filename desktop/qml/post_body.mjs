@@ -1,0 +1,55 @@
+export function images(message) {
+    return message ? (message.images || []).concat(message.media || []) : [];
+}
+
+function cardKind(type) {
+    switch (type) {
+    case "application/vnd.microsoft.card.adaptive": return "adaptive";
+    case "application/vnd.microsoft.teams.card.o365connector": return "connector";
+    case "application/vnd.microsoft.teams.card.list": return "list";
+    case "application/vnd.microsoft.card.hero": return "hero";
+    case "application/vnd.microsoft.card.thumbnail": return "thumbnail";
+    default: return "";
+    }
+}
+
+function attachments(cards) {
+    const out = [];
+    cards.forEach((card, index) => {
+        if (card.content_type === "application/vnd.microsoft.card.fluidEmbedCard") {
+            out.push({ fluid: String((card.content || {}).componentUrl || "") });
+        } else {
+            const kind = cardKind(card.content_type);
+            // Action results belong to the original attachment, not its position in the body.
+            if (kind && card.content) out.push({ card, kind, index });
+        }
+    });
+    return out;
+}
+
+function appendFlow(out, flow, imgs, videos) {
+    for (const p of flow) {
+        if (p.pic !== undefined) out.push({ pic: imgs[p.pic], index: p.pic });
+        else if (p.loop_url) out.push({ loop: p.loop_url });
+        else if (p.video !== undefined) out.push({ video: videos[p.video] || {} });
+        else if (p.quote !== undefined) out.push({ quote: p.quote });
+        else if (p.code) out.push({ code: p.code });
+        else if (p.html) out.push({ html: p.html });
+    }
+}
+
+export function parts(message, imgs = images(message)) {
+    if (!message) return [];
+    if (message.deleted) return [{ deleted: true }];
+    const out = [];
+    const flow = message.flow || [];
+    const cards = attachments(message.cards || []);
+    // A card-only message's plain text is a preview, not part of its body.
+    if (message.html) out.push({ html: message.html, plain: "" });
+    else if (!flow.length && !imgs.length && !cards.length && message.text) {
+        out.push({ html: "", plain: message.text });
+    }
+    if (flow.length) appendFlow(out, flow, imgs, message.videos || []);
+    else imgs.forEach((pic, index) => out.push({ pic, index }));
+    return out.concat(cards);
+}

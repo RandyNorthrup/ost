@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "post_body.mjs" as Body
 
 // A channel post's or reply's content as Teams' posts list draws it: the
 // text, and its pictures where they were written (Teams 26304's message
@@ -35,39 +36,67 @@ Column {
     property var message: null
     property var mark: []
     signal openImage(var images, int index)
-    readonly property var imgs: message ? (message.images || []).concat(message.media || []) : []
-    readonly property var flow: message ? (message.flow || []) : []
-    readonly property bool inFlow: flow.length > 0
-    // The parts in order: {text} | {pic} | {loop} | {video} | {quote} |
-    // {code}, followed by the message's supported attachment cards.
-    readonly property var parts: {
-        const out = []
-        if (!message) return out
-        if (message.deleted) return [{ deleted: true }]
-        // The text before the first picture (all of it without pictures).
-        const cards = (message.cards || []).filter(c => c.content_type === "application/vnd.microsoft.card.fluidEmbedCard"
-            || (c.content && (c.content_type === "application/vnd.microsoft.card.adaptive"
-                || c.content_type === "application/vnd.microsoft.teams.card.o365connector")))
-        // A card-only message's plain text is a preview, not part of its body.
-        if ((message.html || "") !== "") out.push({ html: message.html, plain: "" })
-        else if (!inFlow && imgs.length === 0 && !cards.length && (message.text || "") !== "") out.push({ html: "", plain: message.text })
-        if (inFlow) {
-            for (const p of flow) {
-                if (p.pic !== undefined) out.push({ pic: imgs[p.pic], index: p.pic })
-                else if (p.loop_url) out.push({ loop: p.loop_url })
-                else if (p.video !== undefined) out.push({ video: (message.videos || [])[p.video] || {} })
-                else if (p.quote !== undefined) out.push({ quote: p.quote })
-                else if (p.code) out.push({ code: p.code })
-                else if (p.html !== undefined && p.html !== "") out.push({ html: p.html })
-            }
-        } else {
-            imgs.forEach((im, i) => out.push({ pic: im, index: i }))
+    required property BotCardActions actions
+    required property string postId
+    readonly property var imgs: Body.images(message)
+    readonly property var parts: Body.parts(message, imgs)
+
+    component AttachmentLoader: Loader {
+        required property var attachment
+    }
+    component Response: CardResponseBar {
+        required property string cardKey
+        readonly property var result: root.actions.cardFooters[cardKey] || null
+        visible: !!result
+        anchors.bottom: parent.bottom
+        width: parent.width
+        busy: !!result && result.busy === true
+        text: result ? result.text : ""
+        error: !!result && result.error === true
+        onDismissed: root.actions.setCardFooter(cardKey, null)
+    }
+    Component {
+        id: adaptive
+        AdaptiveCard {
+            id: ac
+            readonly property var attachment: (parent as AttachmentLoader).attachment
+            readonly property string cardKey: root.message.id + ":" + attachment.index
+            cardWidth: Math.min(root.width, 448)
+            content: root.actions.cardOverrides[cardKey] || attachment.card.content
+            onAction: (a, inputs) => root.actions.cardAction(root.message, attachment.index, a, inputs, root.postId)
+            Component.onCompleted: root.actions.maybeRefreshCard(root.message, attachment.index, attachment.card.content)
+            bottomExtra: response.result ? 28.67 : 0
+            Response { id: response; cardKey: ac.cardKey }
         }
-        for (const c of cards) {
-            if (c.content_type === "application/vnd.microsoft.card.fluidEmbedCard") out.push({ fluid: String((c.content || {}).componentUrl || "") })
-            else out.push({ card: c })
+    }
+    Component {
+        id: connector
+        ConnectorCard {
+            cardWidth: Math.min(root.width, 452)
+            content: (parent as AttachmentLoader).attachment.card.content
         }
-        return out
+    }
+    Component {
+        id: listCard
+        ListCard {
+            cardWidth: Math.min(root.width, 452)
+            content: (parent as AttachmentLoader).attachment.card.content
+            onImBack: text => root.actions.imBack(text, root.postId)
+        }
+    }
+    Component {
+        id: hero
+        HeroCard {
+            id: hc
+            readonly property var attachment: (parent as AttachmentLoader).attachment
+            cardWidth: Math.min(root.width, 452)
+            content: attachment.card.content
+            thumbnail: attachment.kind === "thumbnail"
+            onImBack: text => root.actions.imBack(text, root.postId)
+            onMessageBack: button => root.actions.cardAction(root.message, attachment.index, button, {}, root.postId)
+            bottomExtra: heroResponse.result ? 28.67 : 0
+            Response { id: heroResponse; cardKey: root.message.id + ":" + hc.attachment.index }
+        }
     }
     /// [[top, bottom]] of each picture, in the body's coordinates.
     readonly property var picRanges: {
@@ -221,25 +250,14 @@ Column {
                     }
                 }
             }
-            Loader {
+            AttachmentLoader {
                 id: botCard
-                active: part.modelData.card !== undefined
+                attachment: part.modelData
+                active: attachment.card !== undefined
                 y: part.index > 0 ? 8 : 0
-                sourceComponent: part.modelData.card && part.modelData.card.content_type === "application/vnd.microsoft.card.adaptive" ? adaptive : connector
-                Component {
-                    id: adaptive
-                    AdaptiveCard {
-                        cardWidth: Math.min(part.width, 448)
-                        content: part.modelData.card.content
-                    }
-                }
-                Component {
-                    id: connector
-                    ConnectorCard {
-                        cardWidth: Math.min(part.width, 452)
-                        content: part.modelData.card.content
-                    }
-                }
+                sourceComponent: attachment.kind === "adaptive" ? adaptive
+                    : attachment.kind === "connector" ? connector
+                    : attachment.kind === "list" ? listCard : hero
             }
             Loader {
                 id: quoteLoader
