@@ -1038,7 +1038,7 @@ Rectangle {
                 border.width: 1; border.color: root.th.stroke
                 Text { x: 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 20; elide: Text.ElideRight; textFormat: Text.PlainText; text: fieldBox.value
                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                Accessible.role: Accessible.EditableText; Accessible.name: parent.parent.label
+                Accessible.role: Accessible.EditableText; Accessible.name: fieldBox.label
             }
         }
         // Fluent's field label (14, the red "*" 4 after it when required).
