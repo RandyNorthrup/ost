@@ -3241,7 +3241,7 @@ Rectangle {
         Text {
             id: chName
             x: chRow.flat ? 64 : chRow.indent; y: chRow.flat ? 6 : 4
-            width: Math.max(0, Math.min(implicitWidth, (chMore.visible ? chMore.x - 10 : parent.width - 24) - x - (newBadge.visible ? newBadge.width + 8 : 0) - (privateLock.visible ? privateLock.width + 4 : 0)))
+            width: Math.max(0, Math.min(implicitWidth, (chMore.visible ? chMore.x - 10 : archivedIcon.visible ? archivedIcon.x - 8 : parent.width - 24) - x - (newBadge.visible ? newBadge.width + 8 : 0) - (typeIcon.visible ? typeIcon.width + 4 : 0)))
             textFormat: Text.PlainText
             text: root.channelTitle(chRow.channel, chRow.team, !!chRow.section || chRow.flat, chRow.flat)
             elide: Text.ElideRight
@@ -3252,19 +3252,33 @@ Rectangle {
             color: theme.onFill(chFill, chRow.selected || chRow.unread ? theme.text : theme.textSecondary)
             FilterMarks { query: root.nameFilter }
         }
-        // A private channel's lock after its name (Teams desktop 26304 on
-        // testpc2, 2026-12-10: private-lock-icon, 13 px, NeutralForeground3,
-        // 4 after the name, before New; hidden from the screen reader).
+        // A private channel's lock, or a shared channel's ChannelShare icon,
+        // after its name: Teams' iconAfter (private-lock-icon LockClosed,
+        // shared-channel-icon ChannelShare; one slot, the same small size and
+        // 2 px margin, bundles 26334). Teams desktop 26304 on testpc2
+        // (2026-12-10) measured the lock 13 px, NeutralForeground3, 4 after
+        // the name, before New; hidden from the screen reader.
         FluentIcon {
-            id: privateLock
-            visible: (chRow.channel.channel_type || 0) === 1
+            id: typeIcon
+            readonly property int kind: chRow.channel.channel_type || 0
+            visible: kind === 1 || kind === 2
             x: chName.x + chName.width + 4; anchors.verticalCenter: parent.verticalCenter
-            size: 13; name: "lock-closed-20-filled"; color: theme.onFill(chFill, theme.textSecondary)
+            size: 13; name: kind === 2 ? "channel-share-20" : "lock-closed-20-filled"; color: theme.onFill(chFill, theme.textSecondary)
             Accessible.ignored: true
         }
-        NewBadge { id: newBadge; visible: !!chRow.channel.new; x: (privateLock.visible ? privateLock.x + privateLock.width : chName.x + chName.width) + 8; anchors.verticalCenter: parent.verticalCenter }
+        NewBadge { id: newBadge; visible: !!chRow.channel.new; x: (typeIcon.visible ? typeIcon.x + typeIcon.width : chName.x + chName.width) + 8; anchors.verticalCenter: parent.verticalCenter }
+        // An archived channel: Teams' Archive icon at the row's end, in its
+        // aside where the time stamp goes (it takes the time stamp's place;
+        // small, the icon-after colour; bundles 26334).
+        FluentIcon {
+            id: archivedIcon
+            visible: !!chRow.channel.archived && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.navId)
+            anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
+            size: 13; name: "archive-20"; color: theme.textSecondary
+            Accessible.ignored: true
+        }
         Text {
-            visible: root.timestamps && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.navId) && text.length > 0
+            visible: root.timestamps && !archivedIcon.visible && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.navId) && text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: root.stamp(chRow.channel.last_active)
