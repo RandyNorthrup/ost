@@ -288,9 +288,14 @@ header (`x-ms-RefreshTokenCredential`) on their requests to
 without a prompt, and Conditional Access that requires a compliant
 device sees this one (TASK-0773). OST uses the broker's account with
 your address, or at the first sign-in the device's only account; it asks
-for a fresh header every 25 minutes. Without the broker, or on a build
-without Qt WebEngine's headers, nothing changes: OST looks once, when a
-web page is first wanted, and then signs in as before.
+for a fresh header every 25 minutes. The request interceptor that adds the
+header is a small plugin, `libost-websso.so`, in each package's private
+library folder (`lib/ost-desktop` beside `bin`; lib64 on Fedora and
+openSUSE), loaded only once the broker has given a cookie. The Flatpak
+may talk to the broker for this (`--talk-name=com.microsoft.identity.broker1`;
+docs/security/hardening.md, "Flatpak or native"). Without the broker, or on
+a build without Qt WebEngine's headers, nothing changes: OST looks once,
+when a web page is first wanted, and then signs in as before.
 
 Signing out also clears the embedded pages' web storage (cookies, local
 storage, IndexedDB, cache and service workers of the sign-in page, apps,

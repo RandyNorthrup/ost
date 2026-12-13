@@ -138,6 +138,7 @@ cargo build --release --locked %{?_smp_mflags} --bin teams-cli --features audio
 T=${CARGO_TARGET_DIR:-target}/release
 P=desktop/packaging
 install -Dm755 $T/ost-desktop %{buildroot}%{_bindir}/ost-desktop
+install -Dm755 $T/libost-websso.so %{buildroot}%{_libdir}/ost-desktop/libost-websso.so
 install -Dm755 $T/teams-cli %{buildroot}%{_bindir}/teams-cli
 install -Dm644 $P/%{appid}.desktop %{buildroot}%{_datadir}/applications/%{appid}.desktop
 install -Dm644 $P/%{appid}.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/%{appid}.png
@@ -151,6 +152,7 @@ install -Dm644 $P/ost-hfp-calls.wireplumber.conf %{buildroot}%{_datadir}/ost-des
 %license LICENSE desktop/THIRD-PARTY-NOTICES.md
 %doc README.md
 %{_bindir}/ost-desktop
+%{_libdir}/ost-desktop/
 %{_datadir}/applications/%{appid}.desktop
 %{_datadir}/icons/hicolor/256x256/apps/%{appid}.png
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg

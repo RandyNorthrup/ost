@@ -74,6 +74,7 @@ package() {
   cd "$pkgname-$pkgver"
   local id=io.github.RandyNorthrup.ost
   install -Dm755 target/release/ost-desktop "$pkgdir/usr/bin/ost-desktop"
+  install -Dm755 target/release/libost-websso.so "$pkgdir/usr/lib/ost-desktop/libost-websso.so"
   install -Dm755 target/release/teams-cli "$pkgdir/usr/bin/teams-cli"
   install -Dm644 "desktop/packaging/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
   install -Dm644 "desktop/packaging/$id.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/$id.png"

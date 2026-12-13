@@ -174,6 +174,18 @@ away the Bluetooth grant (`flatpak override --system
 --system-no-talk-name=org.bluez io.github.RandyNorthrup.ost`); proximity
 features then stop working.
 
+The Flatpak may talk to Microsoft's identity broker
+(`--talk-name=com.microsoft.identity.broker1`), the Linux equivalent of
+Teams using WAM on Windows (TASK-0773). OST calls it only where it exists
+(Intune-enrolled devices), and only getAccounts and acquirePrtSsoCookie,
+for single sign-on of its web pages with the device's account. Flatpak
+can't narrow a grant to some methods, so the sandbox could call the
+broker's others too. Where devices aren't enrolled there is no broker
+and the grant does nothing; to take it away anyway, run `flatpak override
+--system --no-talk-name=com.microsoft.identity.broker1
+io.github.RandyNorthrup.ost` (the embedded pages then sign in as on other
+devices).
+
 For native packages:
 - Install from the release page after verifying the attestation
   (SECURITY.md, Verifying a download), or from your distribution's

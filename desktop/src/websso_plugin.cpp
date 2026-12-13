@@ -5,7 +5,8 @@
 // (QWebEngineUrlRequestInterceptor, QQuickWebEngineProfile), and OST
 // doesn't link Qt WebEngine: QML loads it the first time a web page is
 // shown (TASK-0492). So build.rs builds this as a plugin of its own,
-// libost-websso.so, carried inside ost-desktop. src/webengine.cpp loads it
+// libost-websso.so, which the packages install in their private library
+// folder (lib/ost-desktop beside bin). src/webengine.cpp loads it by path
 // only once the broker has answered with a cookie (src/web_sso.rs), by
 // which time Qt WebEngine is loaded and the plugin's Qt libraries resolve
 // to the ones already in the process. Without the broker it is never

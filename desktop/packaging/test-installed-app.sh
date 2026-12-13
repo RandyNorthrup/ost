@@ -7,8 +7,9 @@
 #
 # - `ost-desktop --version` and `teams-cli --version` name Cargo.toml's
 #   version;
-# - ldd finds every shared library of the two apps and of QtWebEngine's
-#   helper process;
+# - ldd finds every shared library of the two apps, of the identity
+#   broker's sign-in plugin (lib/ost-desktop beside bin) and of
+#   QtWebEngine's helper process;
 # - the desktop app starts headless (offscreen QPA) and is still running
 #   after $OST_START_SECONDS seconds (default 30), and its output names no
 #   missing library, Qt plugin or QML module.
@@ -31,8 +32,16 @@ for p in /usr/lib/qt6/libexec /usr/lib64/qt6/libexec /usr/libexec/qt6 /usr/lib/x
   [ -x "$p/QtWebEngineProcess" ] && { helper=$p/QtWebEngineProcess; break; }
 done
 [ -n "$helper" ] || { echo "::error::QtWebEngineProcess isn't installed"; exit 1; }
+# The identity broker's sign-in plugin (TASK-0773), where ost-desktop
+# looks for it: lib/ost-desktop (lib64 on Fedora and openSUSE) beside bin.
+prefix=$(dirname "$(dirname "$(readlink -f "$(command -v ost-desktop)")")")
+plugin=
+for p in "$prefix/lib/ost-desktop" "$prefix/lib64/ost-desktop"; do
+  [ -f "$p/libost-websso.so" ] && { plugin=$p/libost-websso.so; break; }
+done
+[ -n "$plugin" ] || { echo "::error::libost-websso.so isn't installed in $prefix/lib/ost-desktop"; exit 1; }
 missing=0
-for f in "$(command -v ost-desktop)" "$(command -v teams-cli)" "$helper"; do
+for f in "$(command -v ost-desktop)" "$(command -v teams-cli)" "$plugin" "$helper"; do
   if ldd "$f" | grep 'not found'; then echo "::error::$f lacks a shared library"; missing=1; fi
 done
 [ "$missing" = 0 ]

@@ -274,20 +274,11 @@ extern "C" void ost_mouse_move(void *item, double x, double y, int press) noexce
 
 // Single sign-on through Microsoft's identity broker (TASK-0773;
 // src/web_sso.rs). The request interceptor that adds the broker's header
-// needs Qt WebEngine's C++ API, so it is a plugin of its own
-// (src/websso_plugin.cpp), whose bytes build.rs puts inside ost-desktop.
-// It is loaded here, from a sealed memory file, only once the broker has
-// answered with a cookie: without the broker nothing below runs past
-// ost_websso_hold's list. All on the UI thread.
-#if defined(__linux__)
-#include <QtCore/QByteArray>
-#include <cerrno>
-#include <cstdio>
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
-
+// needs Qt WebEngine's C++ API, so it is a plugin of its own,
+// libost-websso.so (src/websso_plugin.cpp), in the package's private
+// library folder. It is loaded here, by the path web_sso.rs gives, only
+// once the broker has answered with a cookie: without the broker nothing
+// below runs past ost_websso_hold's list. All on the UI thread.
 namespace {
 using WebSsoAttach = bool (*)(QObject *);
 using WebSsoSet = void (*)(const char *, const char *);
@@ -296,50 +287,23 @@ WebSsoSet webSsoSet = nullptr;
 // The web profiles that want the header: attached once the plugin is in.
 QList<QPointer<QObject>> webSsoProfiles;
 
-#if defined(__linux__)
-// The plugin's bytes as a sealed, executable memory file, opened through
-// /proc (nothing written to disk). False if this kernel or its policy
-// (vm.memfd_noexec) refuses one; OST then works as without the broker.
-bool loadWebSsoPlugin(const unsigned char *bytes, size_t length)
+bool loadWebSsoPlugin(const char *path)
 {
-#ifndef MFD_EXEC
-#define MFD_EXEC 0x0010U
-#endif
-    int fd = memfd_create("ost-websso", MFD_CLOEXEC | MFD_ALLOW_SEALING | MFD_EXEC);
-    if (fd < 0 && errno == EINVAL) // a kernel before 6.3 (no MFD_EXEC)
-        fd = memfd_create("ost-websso", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-    if (fd < 0)
-        return false;
-    size_t done = 0;
-    while (done < length) {
-        const ssize_t n = write(fd, bytes + done, length - done);
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n <= 0) {
-            close(fd);
-            return false;
-        }
-        done += static_cast<size_t>(n);
-    }
-    fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL);
-    char path[48];
-    std::snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
     void *handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-    close(fd);
     if (!handle)
         return false;
     // dlsym returns object pointers; the plugin's functions are extern "C"
     // with exactly these signatures.
-    webSsoAttach = reinterpret_cast<WebSsoAttach>(dlsym(handle, "ost_websso_plugin_attach"));
-    webSsoSet = reinterpret_cast<WebSsoSet>(dlsym(handle, "ost_websso_plugin_set"));
-    if (!webSsoAttach || !webSsoSet) {
-        webSsoAttach = nullptr;
-        webSsoSet = nullptr;
+    auto *attach = reinterpret_cast<WebSsoAttach>(dlsym(handle, "ost_websso_plugin_attach"));
+    auto *set = reinterpret_cast<WebSsoSet>(dlsym(handle, "ost_websso_plugin_set"));
+    if (!attach || !set) {
+        dlclose(handle);
         return false;
     }
+    webSsoAttach = attach;
+    webSsoSet = set;
     return true;
 }
-#endif
 } // namespace
 
 // `profile` (a web profile, QQuickWebEngineProfile) wants the header: kept
@@ -358,21 +322,13 @@ extern "C" void ost_websso_hold(void *profile) noexcept
         webSsoAttach(p);
 }
 
-// The broker's header, `name: value`: the plugin loaded from `bytes` on
+// The broker's header, `name: value`: the plugin loaded from `path` on
 // the first call, the held profiles given its interceptor, and the header
 // set. False if the plugin couldn't be loaded (nothing changes then).
-extern "C" bool ost_websso_enable(const unsigned char *bytes, size_t length, const char *name,
-                                  const char *value) noexcept
+extern "C" bool ost_websso_enable(const char *path, const char *name, const char *value) noexcept
 {
-#if defined(__linux__)
-    if (!webSsoAttach && (!bytes || length == 0 || !loadWebSsoPlugin(bytes, length)))
+    if (!webSsoAttach && (!path || !loadWebSsoPlugin(path)))
         return false;
-#else
-    (void)bytes;
-    (void)length;
-    if (!webSsoAttach)
-        return false;
-#endif
     webSsoSet(name, value);
     webSsoProfiles.removeAll(QPointer<QObject>());
     for (const QPointer<QObject> &p : std::as_const(webSsoProfiles))
