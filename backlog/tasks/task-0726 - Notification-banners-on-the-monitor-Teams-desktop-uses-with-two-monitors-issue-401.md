@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-12T02:18:00Z'
-updated_date: '2026-12-12T07:00:00Z'
+updated_date: '2026-12-13T16:11:00Z'
 labels:
   - parity
   - desktop
@@ -42,4 +42,8 @@ Issue #401 (pbjorklund): on Wayland with two monitors an OST banner appeared on 
   - Main window on eDP-1, banner on HDMI-A-2, then the main window moved to HDMI-A-2: the banner stays. Main window on HDMI-A-2, then moved to eDP-1: the banner stays on HDMI-A-2.
   - An earlier run looked as if KWin moved the banner with the window. That was the test's own KWin script: KWin's scripting API lists a layer surface as a normal window of the app's class (with an empty caption), so sendClientToScreen moved it too. A minimal client (one layer surface on a named output, with and without an ordinary window, either scope) was placed where asked every time, and moved only when that script moved it.
   - The main window full screen on the primary covered the banner (LayerTop is below a full-screen window in KWin). Teams' behaviour over a full-screen window is still to measure (TASK-0726 follow-up).
+
+- Full screen (2026-12-12): Teams 26334.1703.5459.7547 on testpc2 showed its toast above a borderless full-screen window on the primary monitor (Windows' notification state "busy"). On KDE the banner on the top layer was hidden under a full-screen window; it now goes on the overlay layer, and with OST's main window full screen on HDMI-A-2 the banner showed above it (linuxlt 11:51 UTC, disk cache off). On testpc2's WSLg an X11 banner stays under a Windows always-on-top full-screen window (WSLg can't stack an X11 window above one); native X11 stacking wasn't checked (OST as an X11 client under XWayland on linuxlt aborted at start).
+- Re-checked with QML_DISABLE_DISK_CACHE=1 (a shared QML disk cache could load another build's QML): X11 on testpc2 (main window on the second monitor, the banner on the primary, staying when the window moved) and Wayland on linuxlt (both directions): the same results.
+- Compositors without a primary output (Hyprland, Sway, ...): Qt's primaryScreen() there is only the first output announced, so the banner goes to the leftmost output (then the topmost); KDE: its primary; X11: RandR's primary. OST logs the output and the rule once ("banner output: DP-2 (leftmost output; LayerShellQt 6.6 calls: yes)"). Issue #401's reporter (Hyprland 0.56.2) saw the banner stay on DP-2 while the window moved with their own patch; not yet tried with this branch.
 <!-- SECTION:NOTES:END -->
