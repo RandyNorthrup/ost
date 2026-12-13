@@ -381,13 +381,18 @@ impl qobject::CalendarBackend {
     /// A new event shown at once, as Teams shows it (TASK-0768): what the
     /// create call answered goes into the calendar until a read has it (a
     /// minute at most). (With no range on view yet, the view's first read
-    /// takes it.)
-    pub(super) fn show_created(mut self: Pin<&mut Self>, answer: &str, form: &serde_json::Value) {
+    /// takes it.) False when the answer has no event to show (a range read
+    /// is then the caller's).
+    pub(super) fn show_created(
+        mut self: Pin<&mut Self>,
+        answer: &str,
+        form: &serde_json::Value,
+    ) -> bool {
         let answer: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
         let form: api::calendar::MeetingForm =
             serde_json::from_value(form.clone()).unwrap_or_default();
         let Some(event) = api::calendar::created_event(&answer, &form) else {
-            return;
+            return false;
         };
         let now = now_ms();
         self.as_mut()
@@ -410,6 +415,7 @@ impl qobject::CalendarBackend {
                 }
             });
         });
+        true
     }
 
     /// The last read with the events still waiting for one (not what the
@@ -1020,9 +1026,11 @@ impl qobject::CalendarBackend {
                 if calendar_logic::changes_events(&op2) {
                     set_status(&error);
                     if error.is_empty() {
-                        if op2 == "schedule" {
-                            this.as_mut().show_created(&text, &made_form);
-                        } else if !this.rust().pending_created.is_empty() {
+                        // (Teams 26334 reads only the new item after its
+                        // create, not the range: shown from the answer, the
+                        // range comes with live sync or the fallback read.)
+                        let shown = op2 == "schedule" && this.as_mut().show_created(&text, &made_form);
+                        if op2 != "schedule" && !this.rust().pending_created.is_empty() {
                             // (A change to an event just made, a cancel
                             // above all, ends its wait: a read without it
                             // mustn't bring it back.)
@@ -1032,7 +1040,9 @@ impl qobject::CalendarBackend {
                                 this.as_mut().show_pending();
                             }
                         }
-                        this.as_mut().refresh_calendar();
+                        if !shown {
+                            this.as_mut().refresh_calendar();
+                        }
                     }
                 }
                 // Teams for personal use's toast after the event page's
