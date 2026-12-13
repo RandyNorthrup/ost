@@ -286,6 +286,12 @@ jobs:
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
+      # Every source file of OST's own starts with its copyright and licence
+      # (SPDX; tools/ci/spdx_headers.py, its tests first; OpenSSF gold
+      # copyright_per_file and license_per_file).
+      - name: Copyright and licence headers (SPDX)
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh spdx
 
   clippy:
     name: Clippy

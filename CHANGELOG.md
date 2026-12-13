@@ -47,6 +47,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   or when there are none; the first tests the lists' keyboard
   (docs/testing/qml-tests.md, TASK-0771).
 
+- Quality: every source file of OST's own starts with its copyright and
+  licence (`SPDX-FileCopyrightText: Copyright the OST contributors`,
+  `SPDX-License-Identifier: MIT`), checked in CI; `vendor/` keeps its
+  upstream notices (TASK-0648).
+
 ### Changed
 
 - Calls: ending a call closes its window at once, as Teams does, instead of
