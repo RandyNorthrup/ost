@@ -144,8 +144,10 @@ pub struct CalendarRust {
     attendance_json: QString,
     /// The calendar range last shown (UTC start, end), for refreshing.
     calendar_range: Option<(String, String)>,
-    /// Events you just made, shown until a read has them (TASK-0768).
+    /// Events you just made, shown until a read has them (TASK-0768), and
+    /// the last read of the range on view, which only a read changes.
     pending_created: Vec<calendar_logic::Pending>,
+    last_read: Option<serde_json::Value>,
     /// The calendar windows' ranges by window key, and their events.
     calendar_window_ranges: HashMap<String, (String, String)>,
     calendar_window_events: HashMap<String, serde_json::Value>,
@@ -383,9 +385,11 @@ impl qobject::CalendarBackend {
     /// create call answered goes into the calendar until a read has it (a
     /// minute at most). (With no range on view yet, the view's first read
     /// takes it.)
-    pub(super) fn show_created(mut self: Pin<&mut Self>, answer: &str) {
+    pub(super) fn show_created(mut self: Pin<&mut Self>, answer: &str, form: &serde_json::Value) {
         let answer: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
-        let Some(event) = api::calendar::created_event(&answer) else {
+        let form: api::calendar::MeetingForm =
+            serde_json::from_value(form.clone()).unwrap_or_default();
+        let Some(event) = api::calendar::created_event(&answer, &form) else {
             return;
         };
         let now = now_ms();
@@ -396,13 +400,7 @@ impl qobject::CalendarBackend {
                 event: serde_json::to_value(&event).unwrap_or_default(),
                 made_ms: now,
             });
-        let shown: serde_json::Value = serde_json::from_str(&self.rust().calendar_json.to_string())
-            .unwrap_or_else(|_| json!([]));
-        let (shown, keep) =
-            calendar_logic::merge_pending(&shown, &self.rust().pending_created, now);
-        self.as_mut().rust_mut().pending_created = keep;
-        self.as_mut()
-            .set_calendar_json(QString::from(shown.to_string().as_str()));
+        self.as_mut().show_pending();
         // The calendar's live sync (TASK-0636) reads the range again when
         // the server says the calendar changed; only if no read has the
         // event 30 s on, one more read.
@@ -415,6 +413,18 @@ impl qobject::CalendarBackend {
                 }
             });
         });
+    }
+
+    /// The last read with the events still waiting for one (not what the
+    /// calendar shows, which holds them already: a second create mustn't
+    /// take the first's copy for a read of it).
+    fn show_pending(mut self: Pin<&mut Self>) {
+        let read = self.rust().last_read.clone().unwrap_or_else(|| json!([]));
+        let (shown, keep) =
+            calendar_logic::merge_pending(&read, &self.rust().pending_created, now_ms());
+        self.as_mut().rust_mut().pending_created = keep;
+        self.as_mut()
+            .set_calendar_json(QString::from(shown.to_string().as_str()));
     }
 
     /// Reload the calendar range last shown (after scheduling something),
@@ -527,6 +537,7 @@ impl qobject::CalendarBackend {
                         // have yet, TASK-0768.)
                         let read: serde_json::Value =
                             serde_json::from_str(&text).unwrap_or_else(|_| json!([]));
+                        this.as_mut().rust_mut().last_read = Some(read.clone());
                         let (shown, keep) = calendar_logic::merge_pending(
                             &read,
                             &this.rust().pending_created,
@@ -561,6 +572,10 @@ impl qobject::CalendarBackend {
         }
         let qt = self.qt_thread();
         let op2 = op.clone();
+        // (For what the calendar shows after it: a new event's form, and
+        // the event a change names, TASK-0768.)
+        let made_form = args["form"].clone();
+        let change_args = args.clone();
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let result: anyhow::Result<serde_json::Value> = async {
@@ -1009,7 +1024,16 @@ impl qobject::CalendarBackend {
                     set_status(&error);
                     if error.is_empty() {
                         if op2 == "schedule" {
-                            this.as_mut().show_created(&text);
+                            this.as_mut().show_created(&text, &made_form);
+                        } else if !this.rust().pending_created.is_empty() {
+                            // (A change to an event just made, a cancel
+                            // above all, ends its wait: a read without it
+                            // mustn't bring it back.)
+                            let keep = calendar_logic::forget_pending(&this.rust().pending_created, &change_args);
+                            if keep.len() != this.rust().pending_created.len() {
+                                this.as_mut().rust_mut().pending_created = keep;
+                                this.as_mut().show_pending();
+                            }
                         }
                         this.as_mut().refresh_calendar();
                     }

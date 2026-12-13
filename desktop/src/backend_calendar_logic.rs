@@ -182,10 +182,59 @@ pub(crate) fn merge_pending(
     (Value::Array(events), keep)
 }
 
+/// The events just made that a change (a cancel, an update, an answer…)
+/// doesn't name, so a read without one it cancelled can't bring it back:
+/// the change's args name its event by id or iCalUId (`id`, `icalUid`,
+/// `event.id`, `event.ical_uid`).
+pub(crate) fn forget_pending(pending: &[Pending], args: &Value) -> Vec<Pending> {
+    let named: Vec<&str> = ["/id", "/icalUid", "/event/id", "/event/ical_uid"]
+        .iter()
+        .filter_map(|p| args.pointer(p).and_then(Value::as_str))
+        .filter(|s| !s.is_empty())
+        .collect();
+    pending
+        .iter()
+        .filter(|p| {
+            !["id", "ical_uid"].iter().any(|k| {
+                p.event
+                    .get(*k)
+                    .and_then(Value::as_str)
+                    .is_some_and(|v| named.contains(&v))
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_to_a_made_event_ends_its_wait() {
+        let made = Pending {
+            event: json!({ "id": "AAMkMT1", "ical_uid": "040000-1" }),
+            made_ms: 0,
+        };
+        let other = Pending {
+            event: json!({ "id": "AAMkMT2", "ical_uid": "040000-2" }),
+            made_ms: 0,
+        };
+        let both = vec![made.clone(), other.clone()];
+        // Cancelled by its id, or by its iCalUId: only the other one waits on.
+        assert_eq!(
+            forget_pending(&both, &json!({ "event": { "id": "AAMkMT1" } })),
+            vec![other.clone()]
+        );
+        assert_eq!(
+            forget_pending(&both, &json!({ "icalUid": "040000-1" })),
+            vec![other.clone()]
+        );
+        // A change to something else leaves both.
+        assert_eq!(forget_pending(&both, &json!({ "id": "g9" })), both);
+        assert_eq!(forget_pending(&both, &json!({})), both);
+    }
 
     #[test]
     fn a_made_event_shows_until_a_read_has_it() {
@@ -201,7 +250,7 @@ mod tests {
         assert_eq!(keep, vec![made.clone()]);
         // A read with it (Graph's id, the same iCalUId): the read's copy only.
         let read = json!([{ "id": "AAMkGraph", "ical_uid": "040000-1", "subject": "New" }]);
-        let (shown, keep) = merge_pending(&read, &[made.clone()], 9_000);
+        let (shown, keep) = merge_pending(&read, std::slice::from_ref(&made), 9_000);
         assert_eq!(shown, read);
         assert!(keep.is_empty());
     }
@@ -212,7 +261,7 @@ mod tests {
             event: json!({ "id": "AQMk2", "subject": "New" }),
             made_ms: 0,
         };
-        let (shown, keep) = merge_pending(&json!([]), &[made.clone()], PENDING_MS + 1);
+        let (shown, keep) = merge_pending(&json!([]), std::slice::from_ref(&made), PENDING_MS + 1);
         assert_eq!(shown, json!([]));
         assert!(keep.is_empty());
         let (shown, keep) = merge_pending(&json!([{ "id": "AQMk2" }]), &[made], 10);
