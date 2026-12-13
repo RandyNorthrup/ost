@@ -15088,7 +15088,8 @@ mod toast_tests {
 #[cfg(test)]
 mod tests {
     use super::{
-        channel_keeps_tombstones, chat_muted, is_post_thread, photo_target, should_notify,
+        channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name, photo_target,
+        should_notify,
     };
     use serde_json::json;
     use teams_cli::api::directory::PhotoOwner;
