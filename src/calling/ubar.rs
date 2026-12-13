@@ -1226,8 +1226,13 @@ impl Facts {
             "CallTransferButtonV2" | "CallConsultativeTransferButtonV2" => {
                 self.p2p && !self.voicemail
             }
-            "ChatButton" => !self.pstn && !self.echo && !self.voicemail,
-            "RosterButton" => !self.echo && !self.voicemail,
+            // A 1:1 call you hold has no Chat or People (Teams 26304 and
+            // 26334, measured 2026-12-13 at 1008 and 1400 px: they leave
+            // the bar and aren't in More; back once resumed).
+            "ChatButton" => {
+                !self.pstn && !self.echo && !self.voicemail && !(self.p2p && self.on_hold)
+            }
+            "RosterButton" => !self.echo && !self.voicemail && !(self.p2p && self.on_hold),
             "ViewModeButton" | "ShareButton" | "CallButton" | "DialpadButton" => true,
             // Teams' shouldShowCamera / shouldShowMicrophone: not when the
             // meeting policy blocks audio and video over IP.
@@ -1438,7 +1443,16 @@ pub fn arrange(
         facts.personal,
         layout_for(facts.p2p, facts.pstn, facts.consult, facts.streaming),
     );
-    let reason = |n: &str| facts.force_disabled(flags.get(n).copied().unwrap_or_default());
+    // (More's "Get more apps and agents" stays usable on hold: Teams
+    // 26334, 2026-12-13, a held 1:1 call's More greys every other item.)
+    let reason = |n: &str| {
+        let r = facts.force_disabled(flags.get(n).copied().unwrap_or_default());
+        if n == "MeetingAppsAddButton" && r == Some(ForceDisabled::OnHold) {
+            None
+        } else {
+            r
+        }
+    };
     let mut disabled: std::collections::BTreeMap<String, ForceDisabled> = layout
         .middle
         .iter()
@@ -2645,7 +2659,6 @@ mod tests {
             "DialpadButton",
             "CallConsultativeTransferButtonV2",
             "CallTransferButtonV2",
-            "RosterButton",
         ] {
             assert_eq!(
                 held.disabled.get(off),
@@ -2655,13 +2668,26 @@ mod tests {
         }
         for on in [
             "MicrophoneButton",
-            "ChatButton",
             "MoreButton",
             "ResumeButton",
             "CallButton",
         ] {
             assert_eq!(held.disabled.get(on), None, "{on}");
         }
+        // Chat and People leave (not into More); back once resumed.
+        for gone in ["ChatButton", "RosterButton"] {
+            assert!(live.bar.contains(&gone.to_string()), "{gone}");
+            assert!(!held.bar.contains(&gone.to_string()), "{gone}");
+            assert!(!held.overflowed.contains(&gone.to_string()), "{gone}");
+        }
+        // More greys its items but "Get more apps and agents".
+        assert_eq!(
+            held.disabled.get("ViewModeButton"),
+            Some(&ForceDisabled::OnHold)
+        );
+        let in_more = more_names(&held).concat();
+        assert!(in_more.contains(&"MeetingAppsAddButton".to_string()));
+        assert_eq!(held.disabled.get("MeetingAppsAddButton"), None);
         // Without the flag (or a licence) a 1:1 call has no Copilot.
         let plain = arrange(
             &Facts {
