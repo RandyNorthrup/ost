@@ -125,7 +125,7 @@ export const RICH_TEXT_ALLOW = [
   // FindPane.qml
   { file: "FindPane.qml", id: "66d3fea2b4", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // prow.me ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")).arg(pane.bo
   { file: "FindPane.qml", id: "09ed372618", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pane.boldPrefix(prow.modelData.mail || "", who.text)
-  { file: "FindPane.qml", id: "1093b8733e", why: "every outside string in it is escaped in QML first" }, // hitRow.hasSubject ? theme.markText(hitRow.modelData.subject, pane.term
+  { file: "FindPane.qml", id: "fc9fc856a5", why: "every outside string in it is escaped in QML first" }, // hitRow.hasSubject ? pane.th.markText(hitRow.modelData.subject, pane.term
   { file: "FindPane.qml", id: "090d8da701", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pane.clamped(hitRow.modelData.text, width)
   { file: "FindPane.qml", id: "de78754675", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pane.bolded((hitRow.modelData.sender_name || "") + ", " + pane.when(hi
   // ForwardCard.qml
