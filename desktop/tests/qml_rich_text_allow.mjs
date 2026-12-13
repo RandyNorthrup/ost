@@ -108,9 +108,9 @@ export const RICH_TEXT_ALLOW = [
   { file: "EventPeoplePicker.qml", id: "0630dd7b24", why: "every outside string in it is escaped in QML first" }, // root.bolden(row.modelData.name)
   { file: "EventPeoplePicker.qml", id: "1263f0a500", why: "every outside string in it is escaped in QML first" }, // root.kind === "rooms" ? "<font color=\"" + (row.modelData.availability
   // EventsView.qml
-  { file: "EventsView.qml", id: "08d95215ae", why: "every outside string in it is escaped in QML first" }, // theme.esc(qc.text) + (qc.required ? " <font color=\"#D13438\">*</font>
-  { file: "EventsView.qml", id: "0cb5254e8a", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("They'll be invited when the event is published. Customize your i
-  { file: "EventsView.qml", id: "847bf1e7ca", why: "event description sanitized by the engine (events.rs safe_html -> html_safe::sanitize)" }, // eventPage.ev.description ? theme.linkCss(theme.link) + eventPage.ev.de
+  { file: "EventsView.qml", id: "ab7d83557f", why: "every outside string in it is escaped in QML first" }, // root.th.esc(qc.text) + (qc.required ? " <font color=\"#D13438\">*</font>
+  { file: "EventsView.qml", id: "b38ef42e38", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("They'll be invited when the event is published. Customize your i
+  { file: "EventsView.qml", id: "d29e795c12", why: "event description sanitized by the engine (events.rs safe_html -> html_safe::sanitize)" }, // eventPage.ev.description ? root.th.linkCss(root.th.link) + eventPage.ev.de
   { file: "EventsView.qml", id: "e5a2ab99a4", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { const b = s => "<b>" + s + "</b> " switch (hlBar.k) { case "generati
   { file: "EventsView.qml", id: "7d02982962", why: "the template sanitized by the engine, its tokens filled with escaped values, then sanitized again (TASK-0582)" }, // backend.safeRichHtml(emailEditor.sample(emailEditor.t ? emailEditor.t.body : ""))
   { file: "EventsView.qml", id: "a926355c1e", why: "email template footer sanitized by the engine (events.rs safe_templates)" }, // emailEditor.t ? (emailEditor.t.footer || "") : ""
