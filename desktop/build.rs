@@ -413,6 +413,7 @@ fn main() {
         "qml/DrivePerfTest.qml",
         "qml/MenuKeysTest.qml",
         "qml/ChatKeysTest.qml",
+        "qml/ChatOverlapTest.qml",
         "qml/ThreadOpenTest.qml",
         "qml/FlyoutsTest.qml",
         "qml/QuickViewsTest.qml",

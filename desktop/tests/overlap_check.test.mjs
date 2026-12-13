@@ -1,0 +1,85 @@
+// What a view draws over itself (desktop/qml/overlap_check.mjs, TASK-0785),
+// over item trees modelled on the chat view. `node --test desktop/tests/`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { findOverlaps } from "../qml/overlap_check.mjs";
+
+const T = { ElideNone: 3, NoWrap: 0, AlignRight: 2, AlignHCenter: 4, AlignBottom: 0x40, AlignVCenter: 0x80 };
+
+// A minimal Qt Quick item: its own x, y, size and children, mapped to the
+// window through its parents.
+function item(type, props, children = []) {
+    const it = Object.assign({ visible: true, opacity: 1, z: 0, x: 0, y: 0, width: 0, height: 0, clip: false, parent: null, children }, props);
+    it.toString = () => type + "(0x1)";
+    it.mapToItem = (_to, px, py) => {
+        let x = it.x + px, y = it.y + py;
+        for (let p = it.parent; p; p = p.parent) { x += p.x; y += p.y }
+        return { x, y };
+    };
+    for (const c of children) c.parent = it;
+    return it;
+}
+const text = (s, props) => item("QQuickText", Object.assign({ text: s, font: {}, elide: T.ElideNone, wrapMode: T.NoWrap, contentWidth: props.width, contentHeight: props.height }, props));
+// A ListView: its rows under its content item, cut at its edges.
+function list(props, rows) {
+    const content = item("QQuickItem", { width: props.width, height: props.height }, rows);
+    const l = item("QQuickListView", Object.assign({ clip: true, flicking: false }, props), [content]);
+    l.contentItem = content;
+    return l;
+}
+
+test("the empty view's text over a chat's rows is text over text (Randy's screenshot)", () => {
+    const row = text("OST Test 1 started recording.", { x: 230, y: 330, width: 190, height: 16 });
+    const rows = list({ x: 0, y: 60, width: 1000, height: 600 }, [row]);
+    const empty = text("Select a chat to start messaging", { x: 400, y: 380, width: 230, height: 19 });
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [rows, empty]);
+    const f = findOverlaps(root, 1000, T);
+    assert.deepEqual(f.map(x => x.kind), ["text over text"]);
+    assert.equal(f[0].b.text, "Select a chat to start messaging");
+    // Fixed: the empty view isn't on show while a chat is open.
+    empty.visible = false;
+    assert.deepEqual(findOverlaps(root, 1000, T), []);
+});
+
+test("an event row's text past the list's side is caught (Randy's screenshot)", () => {
+    // The text is as wide as the row less its margins, but starts after the
+    // time in front of it, so it runs past the list's right edge.
+    const stamp = text("Yesterday 1:24 AM", { x: 0, y: 0, width: 120, height: 16 });
+    const label = text("Recording has been saved to OST Test 1's OneDrive and will expire in 119 days. Remove expiration",
+        { x: 132, y: 0, width: 836, height: 16, wrapMode: 1 });
+    const row = item("QQuickRow", { x: 72, y: 200, width: 968, height: 16 }, [stamp, label]);
+    const rows = list({ x: 0, y: 0, width: 1000, height: 600 }, [row]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [rows]);
+    const f = findOverlaps(root, 1000, T);
+    assert.deepEqual(f.map(x => x.kind), ["text runs past the side of a list"]);
+    // Fixed: the text wraps in what's left beside the time.
+    label.width = 1000 - 72 - 132 - 72;
+    label.contentWidth = label.width; label.height = 32; label.contentHeight = 32;
+    assert.deepEqual(findOverlaps(root, 1000, T), []);
+});
+
+test("rows cut at a list's top and bottom as it scrolls are fine", () => {
+    const top = text("half shown at the top", { x: 40, y: -8, width: 200, height: 16 });
+    const rows = list({ x: 0, y: 60, width: 1000, height: 600 }, [top]);
+    assert.deepEqual(findOverlaps(item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [rows]), 1000, T), []);
+});
+
+test("an opaque fill painted after a text covers it; one painted before is its background", () => {
+    const t = text("the newest message", { x: 40, y: 560, width: 200, height: 20 });
+    const bubble = item("QQuickRectangle", { x: 30, y: 550, width: 240, height: 40, color: { a: 1 } });
+    const box = item("QQuickRectangle", { x: 0, y: 570, width: 1000, height: 100, color: { a: 1 } });
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [bubble, t, box]);
+    const f = findOverlaps(root, 1000, T);
+    assert.deepEqual(f.map(x => x.kind), ["text covered"]);
+    box.y = 600;
+    assert.deepEqual(findOverlaps(root, 1000, T), []);
+});
+
+test("a text wider than its box without elide overflows it; with elide it doesn't", () => {
+    const t = text("a long chat name that doesn't fit", { x: 10, y: 10, width: 100, height: 20, contentWidth: 230 });
+    const root = item("ChatList_QMLTYPE_3", { width: 400, height: 100 }, [t]);
+    assert.deepEqual(findOverlaps(root, 400, T).map(x => x.kind), ["text overflows its box"]);
+    t.elide = 1;
+    t.contentWidth = 100;
+    assert.deepEqual(findOverlaps(root, 400, T), []);
+});
