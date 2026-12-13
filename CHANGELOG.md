@@ -37,6 +37,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   within seconds of connecting asks why, as Teams does (for those who turned
   the call quality survey on). A queue's call someone else answered says
   who (TASK-0628).
+- Quality: CI runs the QML unit tests (`desktop/tests/tst_*.qml`, Qt's
+  qmltestrunner, offscreen) on every pull request, and fails when one fails
+  or when there are none; the first tests the lists' keyboard
+  (docs/testing/qml-tests.md, TASK-0771).
 
 ### Changed
 
