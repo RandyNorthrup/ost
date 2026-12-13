@@ -1,9 +1,16 @@
 // What a view draws over itself (TASK-0785): walks a Qt Quick item tree in
 // paint order (an item, then its children by z, stable) and returns what's
 // wrong among the items on show:
-//  - "text over text": two texts whose glyph boxes cross (over 3 px both ways);
+//  - "text over text": two texts whose glyph boxes cross (over 3 px both ways;
+//    with `inkOf`, by 2 x 2 px or more, but two single lines stacked one over
+//    the other whose boxes touch by 3 px or less with their glyphs apart are
+//    fine: a day header's date over its weekday);
 //  - "text over picture": a text crossing an icon or image that isn't its own;
 //  - "text covered": an opaque fill painted after a text, over it;
+//  - "picture over picture": two icons or images crossing (over 3 px both
+//    ways), neither holding the other;
+//  - "picture covered": an opaque fill painted after an icon or image, over
+//    it (the event page's … under Join, TASK-0787);
 //  - "text overflows its box": a text wider (unwrapped) or taller than its
 //    box, with no elide;
 //  - "text runs past the side of a list": a list cuts its rows at its top and
@@ -12,7 +19,8 @@
 // Randy's screenshot (2026-12-13) had the first and the fifth: "Select a chat
 // to start messaging" over a chat's rows, and a recording row's text past the
 // pane. The test harness's --chat-overlap-test runs it over the chat view at
-// several sizes and themes; desktop/tests/overlap_check.test.mjs over fixtures.
+// several sizes and themes, the Calendar's --cal-overlaps its views, card,
+// page, forms and dialogs; desktop/tests/overlap_check.test.mjs over fixtures.
 //
 // `T` carries Qt's Text enums (the module can't import QtQuick):
 // { ElideNone, NoWrap, AlignRight, AlignHCenter, AlignBottom, AlignVCenter }.
@@ -45,6 +53,18 @@ function clipTo(r, v) {
     return { x, y, w: Math.max(0, Math.min(r.x + r.w, v.x + v.w) - x), h: Math.max(0, Math.min(r.y + r.h, v.y + v.h) - y) };
 }
 function isAncestor(a, b) { for (let p = b.parent; p; p = p.parent) if (p === a) return true; return false }
+function meets(a, b, min) {
+    const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    return w >= min && h >= min ? { w: round(w), h: round(h) } : null;
+}
+/** Two single-line texts' boxes, one over the other, touching by 3 px or
+ * less with their glyphs (ink) apart: no overlap (a 20 px date's descent
+ * space over its weekday's line). */
+function looseTouch(a, b, inkA, inkB) {
+    if (!inkA || !inkB || meets(inkA, inkB, 1)) return false;
+    const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    return h <= 3 && (a.y + a.h <= b.y + 3 || b.y + b.h <= a.y + 3);
+}
 
 /** What of an item is on show, cut by its clipping ancestors; with the list
  * that cuts it at a side (`side`) or the other item that cuts it (`cutBy`). */
@@ -77,8 +97,11 @@ function glyphs(t, T) {
 /**
  * The findings under `root` (`windowWidth`: the window's content width).
  * Each is { kind, a, b?, ... } with a and b { type, text, in, x, y, w, h }.
+ * `opts.inkOf(text item)`: its glyphs' rectangle in window coordinates
+ * (from TextMetrics' tightBoundingRect; null for more than one line). With
+ * it, texts that overlap by 2 x 2 px or more count, but for looseTouch.
  */
-export function findOverlaps(root, windowWidth, T, limit = 80) {
+export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
     const order = [], paint = new Map();
     (function walk(it) {
         if (!it || !it.visible || it.opacity < 0.02) return;
@@ -95,7 +118,7 @@ export function findOverlaps(root, windowWidth, T, limit = 80) {
     for (const it of order) {
         if (isText(it)) {
             const v = shown(it);
-            if (v.w > 2 && v.h > 2) texts.push({ it, v, g: glyphs(it, T) });
+            if (v.w > 2 && v.h > 2) texts.push({ it, v, g: glyphs(it, T), ink: opts.inkOf ? opts.inkOf(it) : null });
         } else if (isPicture(it)) {
             const v = shown(it);
             if (v.w > 2 && v.h > 2) pictures.push({ it, r: v });
@@ -115,8 +138,9 @@ export function findOverlaps(root, windowWidth, T, limit = 80) {
             for (let n = m + 1; n < texts.length; n++) {
                 const B = texts[n];
                 if (isAncestor(A.it, B.it) || isAncestor(B.it, A.it)) continue;
-                const o = cross(ink, clipTo(B.g, B.v));
-                if (o) add("text over text", A.it, ink, B.it, clipTo(B.g, B.v), { overlap: o });
+                const bInk = clipTo(B.g, B.v);
+                const o = opts.inkOf ? (looseTouch(ink, bInk, A.ink, B.ink) ? null : meets(ink, bInk, 2)) : cross(ink, bInk);
+                if (o) add("text over text", A.it, ink, B.it, bInk, { overlap: o });
             }
             for (const P of pictures) {
                 if (isAncestor(P.it, A.it) || isAncestor(A.it, P.it)) continue;
@@ -136,45 +160,20 @@ export function findOverlaps(root, windowWidth, T, limit = 80) {
         if (A.v.side && A.v.h > 2) add("text runs past the side of a list", t, A.g, null, null, { shownW: round(A.v.w) });
         else if (A.g.x + A.g.w > windowWidth + 1 || A.g.x < -1) add("text runs past the window", t, A.g, null, null, { window: windowWidth });
     }
+    for (let m = 0; m < pictures.length; m++) {
+        const P = pictures[m];
+        for (let n = m + 1; n < pictures.length; n++) {
+            const Q = pictures[n];
+            if (isAncestor(P.it, Q.it) || isAncestor(Q.it, P.it)) continue;
+            const o = cross(P.r, Q.r);
+            if (o) add("picture over picture", P.it, P.r, Q.it, Q.r, { overlap: o });
+        }
+        for (const F of fills) {
+            if (paint.get(F.it) < paint.get(P.it) || isAncestor(F.it, P.it) || isAncestor(P.it, F.it)) continue;
+            const o = cross(P.r, F.r);
+            if (o) add("picture covered", P.it, P.r, F.it, F.r, { overlap: o });
+        }
+    }
     return out;
 }
 
-// The Calendar harness's pair rules (--cal-overlaps, TASK-0787).
-
-/// The overlap of two rectangles {x, y, w, h}, or null.
-export function isect(a, b) {
-    if (!a) return b
-    if (!b) return a
-    const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y)
-    const w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y
-    return w > 0 && h > 0 ? { x: x, y: y, w: w, h: h } : null
-}
-
-/// Two single-line texts one over the other whose line boxes overlap by
-/// 3 px or less while their glyphs (ink, from TextMetrics'
-/// tightBoundingRect) don't touch: a 20 px date over its weekday's line
-/// (the date's descent space) is no overlap. Text side by side, more than
-/// 3 px, or glyphs that touch are.
-export function looseTouch(a, b) {
-    if (!a.ink || !b.ink) return false
-    const o = isect(a.r, b.r)
-    if (!o || o.h > 3) return false
-    const stacked = a.r.y + a.r.h <= b.r.y + 3 || b.r.y + b.r.h <= a.r.y + 3
-    return stacked && !isect(a.ink, b.ink)
-}
-
-/// Each pair of `found` ({label, r, ink}: the drawn rectangle, the glyphs'
-/// rectangle for a single-line text, else null) that overlaps by 2 x 2 px
-/// or more, unless `holds(i, j)` (one holds the other) or looseTouch.
-export function overlapPairs(found, holds) {
-    const out = []
-    const R = r => [Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h)]
-    for (let i = 0; i < found.length; i++) {
-        for (let j = i + 1; j < found.length; j++) {
-            const o = isect(found[i].r, found[j].r)
-            if (!o || o.w < 2 || o.h < 2 || holds(i, j) || looseTouch(found[i], found[j])) continue
-            out.push({ a: found[i].label, b: found[j].label, ra: R(found[i].r), rb: R(found[j].r) })
-        }
-    }
-    return out
-}
