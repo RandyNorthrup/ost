@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-13T17:26:00Z'
+updated_date: '2026-12-13T18:35:00Z'
 labels:
   - parity
   - desktop
@@ -66,4 +66,6 @@ It makes every count built on unread wrong: the bold rows, the dots, the folded 
   - chatlist: before 40.9 and 32.9 s, after 41.5 and 29.5 s;
   - chat-service requests per start: before 36 and 33, after 32 and 37;
   - a warm start used the kept sync state and made no clean sync.
+
+- The start-up unread read runs the chat sync first (engage_communities, the same sync the Communities section asks for), so an empty chat made while OST was closed has its AddMember from the kept-token delta before unread is counted, as Teams syncs before it counts.
 <!-- SECTION:NOTES:END -->
