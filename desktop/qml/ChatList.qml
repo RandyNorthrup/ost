@@ -1815,7 +1815,8 @@ Rectangle {
                 selected: root.copilotOpen
                 onClicked: root.openCopilot()
             }
-            Item { width: 1; height: root.showCopilot && root.pane !== "teams" ? 4 : 0 }
+            // (No gap under it: Teams 26334 puts the first section right
+            // after the Copilot row, testpc2 2026-12-12.)
             // Teams free's chat requests.
             ListRow {
                 visible: root.personal && root.requests.length > 0 && !root.filtered
@@ -3504,7 +3505,14 @@ Rectangle {
         }
         Repeater {
             model: teamRows.open ? teamRows.team.channels : []
-            ChannelRow { required property var modelData; channel: modelData; team: teamRows.team }
+            // Teams 26334: each of a team's channel rows (a level-3 tree
+            // item) is followed by 4 px (margin-bottom; testpc2 2026-12-13).
+            Column {
+                id: chUnder
+                required property var modelData
+                ChannelRow { channel: chUnder.modelData; team: teamRows.team }
+                Item { width: 1; height: 4 }
+            }
         }
         // See all channels (Teams' channel-list-item-seeall, Teams desktop
         // 26304 on testpc2, 2026-12-09): under a team with hidden channels,
@@ -3534,6 +3542,8 @@ Rectangle {
             Accessible.role: Accessible.TreeItem
             Accessible.name: qsTr("See all channels")
         }
+        // (Teams' 4 px after it, as after a channel row.)
+        Item { width: 1; height: seeAllCh.visible ? 4 : 0 }
     }
 
     // A row with an icon instead of a picture (Quick views).
