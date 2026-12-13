@@ -677,15 +677,15 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
 
 ### Measured in the client (winpc, 2026-11-07; CSS px with the DPR 1.5 factored out)
 **Hover bar** (`message-actions-container`)
-- 245 × 32 for 4 reactions plus one action; white, radius 4, Fluent shadow16 (a drop-shadow on the PopoverSurface).
+- 246 × 32 for 4 reactions plus one action (Teams desktop 26334 on testpc2, DPR 1, 2026-12-13, TASK-0785; winpc's DPR 1.5 read it as 245 × 32 with 31 px buttons and 6 px at the end); white, radius 4, Fluent shadow16 (a drop-shadow on the PopoverSurface).
 - It sits **end-aligned on the bubble's top edge**: its right edge is the bubble's right edge, and its bottom is the bubble's top.
 - Contents, left to right:
-  - 7 px in, the reactions: 32 × 31 buttons, each with a 20 px emoticon at (6, 6). On hover the emoticon scales to 1.2 (24 px) and the button gets no background.
+  - 7 px in, the reactions: 32 × 32 buttons, each with a 20 px emoticon at (6, 6). On hover the emoticon scales to 1.2 (24 px) and the button gets no background.
   - More reactions (EmojiAdd20).
   - A vertical Fluent Divider: 8 wide, padding 0 4, with a 1 px NeutralStroke2 line 21 px tall at y 5.
   - The action (Edit20 on yours, the quote glyph on others').
   - More (MoreHorizontal20, 32 × 32).
-  - 6 px of padding at the end.
+  - 7 px of padding at the end (buttons at 7, 39, 71, 103, More reactions at 135, the divider at 167, the action at 175, More at 207).
 - Icons are Fluent transparent buttons: #424242 at rest; on hover the filled glyph in brand.
 
 **Emoticons** are Teams' images, not system emoji:
