@@ -49,7 +49,9 @@ Window {
     }
     width: size_[0]; height: size_[1]
     title: view.title
-    color: theme.surface
+    /// The app's theme (typed, for this window and its WebAuthn dialog).
+    readonly property Theme th: theme
+    color: win.th.surface
     flags: Qt.Window
     onClosing: finish(false, "CancelledByUser")
 
@@ -119,7 +121,15 @@ Window {
         // closed-window check does.
         onWindowCloseRequested: win.finish(false, "CancelledByUser")
         onPermissionRequested: p => p.deny()
+        // A passkey or security key on Microsoft's sign-in in this window
+        // (issue #402): OST's dialog; its Cancel gives the page Microsoft's
+        // other ways to sign in.
+        onWebAuthUxRequested: request => appWebAuth.show(request)
         Component.onCompleted: profile = webAppsProfile.shared()
+    }
+    WebAuthDialog {
+        id: appWebAuth
+        th: win.th
     }
     Component.onCompleted: if (url.indexOf("https://") === 0) host.loadHtml(hostPage, hostUrl)
 }

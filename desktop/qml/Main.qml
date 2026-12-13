@@ -66,6 +66,9 @@ Window {
     // WebEngineProfilePrototype alone starts them (TASK-0492).
     QtObject {
         id: webAppsProfile
+        /// The app's theme, for the dialogs the web views show (OST's
+        /// WebAuthn dialog, issue #402).
+        readonly property QtObject theme: window.appTheme
         // (WebProfile.qml, made by its address on first use: Qt WebEngine
         // is loaded only once a web page is first shown; TASK-0492. A child
         // of the window, so the quit closes it in order: src/webengine.cpp.)

@@ -54,4 +54,13 @@ WebEngineView {
         if (ok) p.grant()
         else p.deny()
     }
+    // A passkey or security key asked for on Microsoft's sign-in in this
+    // page (issue #402): OST's dialog, as on OST's own sign-in (Qt shows
+    // none, so the page would wait with nothing on screen). Its Cancel
+    // gives the page Microsoft's other ways to sign in.
+    onWebAuthUxRequested: request => pageWebAuth.show(request)
+    WebAuthDialog {
+        id: pageWebAuth
+        th: web.webProfile.theme
+    }
 }
