@@ -441,6 +441,11 @@ pub mod qobject {
         /// constants (nobody is using the app; TASK-0492).
         #[qinvokable]
         fn trim_working_set(self: &Backend, why: &QString);
+        /// The same again, once the process holds `grown_mb` more than the
+        /// last such trim left (work done while nobody uses the app;
+        /// TASK-0492.01). Whether it trimmed.
+        #[qinvokable]
+        fn trim_working_set_if_grown(self: &Backend, why: &QString, grown_mb: f64) -> bool;
         /// Milliseconds since the user last used the app (a key, a click,
         /// the pointer moving over a window), or -1 when not known.
         #[qinvokable]

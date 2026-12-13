@@ -773,16 +773,21 @@ Window {
     // and no call is on: the allocator's free pages and the pages of the
     // program's code and constants, which come back from the page cache
     // as they are used again (mem_trim.rs). Once per idle stretch
-    // (TASK-0492).
+    // (TASK-0492), then again after a burst of work done meanwhile (a
+    // message: its banner, sound and chat-list reads) once OST holds 16 MB
+    // more than it settled at after the last trim: checked every 15 s
+    // (reading the process's size), so within 15 s of the burst
+    // (TASK-0492.01).
     Timer {
         id: awayTrim
-        interval: 60000; repeat: true
+        interval: 15000; repeat: true
         running: backend.signedIn
         property bool done: false
         onTriggered: {
             const since = backend.msSinceInput()
             if (since >= 0 && since < 300000) { done = false; return }
-            if (done || since < 0 || callBackend.callState) return
+            if (since < 0 || callBackend.callState) return
+            if (done) { backend.trimWorkingSetIfGrown("away again", 16); return }
             done = true
             gc()
             backend.trimWorkingSet("away")

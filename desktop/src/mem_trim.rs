@@ -30,12 +30,21 @@
 //! pressure. At idle that was about 270 MB of OST's resident memory, of
 //! which about 60 MB came back within a minute (TASK-0492).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 const TARGET: &str = "ost_mem";
 
 /// A trim is running (requests while one runs are dropped).
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// When the last working-set trim ran (ms since the epoch), or 0 before one.
+static LAST_WORKING_SET_TRIM_MS: AtomicU64 = AtomicU64::new(0);
+/// The resident memory (MB, as f64 bits) the process settled at after the
+/// last working-set trim, or 0 until measured: `trim_working_set_if_grown`
+/// measures growth from it, not from the trim's own low point (what a quiet
+/// OST pages back in within seconds: 13-25 MB on linuxlt).
+static SETTLED_AFTER_TRIM: AtomicU64 = AtomicU64::new(0);
+/// How long after a working-set trim its settled size is read.
+const SETTLE_MS: u64 = 45_000;
 
 /// The allocator's limits (see the module's notes). Call first thing in
 /// `main`, before any thread is started.
@@ -236,6 +245,14 @@ fn drop_file_pages() -> f64 {
 /// libraries' code and constants (see the module's notes). For when
 /// nobody is using OST.
 pub fn trim_working_set(why: &str) {
+    working_set_trim(why, true);
+}
+
+/// `trim_working_set`, with the allocator's trim (`heap`) or the code
+/// pages only. Its debug line gives what each step took: wall time and the
+/// trim thread's CPU time (reading /proc/self/smaps has the kernel walk
+/// every mapping's page tables).
+fn working_set_trim(why: &str, heap: bool) {
     if RUNNING.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -243,19 +260,96 @@ pub fn trim_working_set(why: &str) {
     let spawned = std::thread::Builder::new()
         .name("ost-mem-trim".into())
         .spawn(move || {
+            let (t0, c0) = (std::time::Instant::now(), thread_cpu_ms());
             let before = resident_mb();
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
-            // SAFETY: malloc_trim is thread-safe; it takes each arena's lock.
-            unsafe {
-                libc::malloc_trim(0);
+            if heap {
+                // SAFETY: malloc_trim is thread-safe; it takes each arena's lock.
+                unsafe {
+                    libc::malloc_trim(0);
+                }
             }
+            let heap_ms = t0.elapsed().as_secs_f64() * 1000.0;
             let files = drop_file_pages();
             let after = resident_mb();
-            tracing::debug!(target: TARGET, why = %why, before_mb = before.round(), after_mb = after.round(), file_pages_mb = files.round(), "working set trim");
+            let (ms, cpu_ms) = (t0.elapsed().as_secs_f64() * 1000.0, thread_cpu_ms() - c0);
+            LAST_WORKING_SET_TRIM_MS.store(teams_cli::clock::now_ms().max(1) as u64, Ordering::Release);
+            SETTLED_AFTER_TRIM.store(0, Ordering::Release);
+            tracing::debug!(target: TARGET, why = %why, before_mb = before.round(), after_mb = after.round(), file_pages_mb = files.round(), heap, heap_ms = heap_ms.round(), ms = ms.round(), cpu_ms = cpu_ms.round(), "working set trim");
             RUNNING.store(false, Ordering::Release);
         });
     if spawned.is_err() {
         RUNNING.store(false, Ordering::Release);
+    }
+}
+
+/// This thread's CPU time so far, ms (0 where it can't be read).
+fn thread_cpu_ms() -> f64 {
+    #[cfg(target_os = "linux")]
+    {
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: clock_gettime only writes the timespec it is given.
+        if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) } == 0 {
+            return ts.tv_sec as f64 * 1000.0 + ts.tv_nsec as f64 / 1e6;
+        }
+    }
+    0.0
+}
+
+/// The working set back again (`trim_working_set`) when the process holds
+/// at least `grown_mb` more than it settled at after the last such trim:
+/// while nobody uses OST, a message (its banner, sound and chat-list reads)
+/// brings back code pages and leaves freed heap, about 60 MB on linuxlt
+/// (TASK-0492.01), which otherwise stays until the user is back. The
+/// settled size is read once, `SETTLE_MS` after the trim; measuring from
+/// the trim's own low point instead trimmed every 15 s at idle, what a
+/// quiet OST pages back in within seconds. Nothing before a first
+/// working-set trim. Returns whether it trimmed.
+pub fn trim_working_set_if_grown(why: &str, grown_mb: f64) -> bool {
+    let last = LAST_WORKING_SET_TRIM_MS.load(Ordering::Acquire);
+    let settled = f64::from_bits(SETTLED_AFTER_TRIM.load(Ordering::Acquire));
+    let now = teams_cli::clock::now_ms().max(0) as u64;
+    match retrim(last, now, settled, resident_mb(), grown_mb) {
+        Retrim::Settle(mb) => {
+            SETTLED_AFTER_TRIM.store(mb.to_bits(), Ordering::Release);
+            false
+        }
+        Retrim::Trim => {
+            // (The code pages only: a burst's heap gave back about 6 MB on
+            // linuxlt, and the allocator's trim walks every arena.)
+            working_set_trim(why, false);
+            true
+        }
+        Retrim::Wait => false,
+    }
+}
+
+/// What `trim_working_set_if_grown` does now.
+#[derive(Debug, PartialEq)]
+enum Retrim {
+    /// Nothing: no working-set trim yet, too soon after one, or too little
+    /// growth since it settled.
+    Wait,
+    /// Note the settled size (the first check `SETTLE_MS` after a trim).
+    Settle(f64),
+    /// Trim again.
+    Trim,
+}
+
+/// The decision, from the last working-set trim's time (`last_ms`, 0 for
+/// none), now, the size it settled at (0 until noted) and the size now.
+fn retrim(last_ms: u64, now_ms: u64, settled_mb: f64, now_mb: f64, grown_mb: f64) -> Retrim {
+    if last_ms == 0 || now_ms.saturating_sub(last_ms) < SETTLE_MS {
+        Retrim::Wait
+    } else if settled_mb <= 0.0 {
+        Retrim::Settle(now_mb)
+    } else if now_mb - settled_mb >= grown_mb {
+        Retrim::Trim
+    } else {
+        Retrim::Wait
     }
 }
 
