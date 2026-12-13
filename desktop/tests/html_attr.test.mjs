@@ -95,6 +95,15 @@ test("Outlook's <font size> gives way to the span's own size inside it (TASK-075
         '<font face="Calibri" color="#000"><span style="font-size: 11pt">A</span></font>');
 });
 
+test("A <font size> keeps its size for text that isn't sized inside it", () => {
+    // (Codex, #527: the heading keeps size 5, the detail its 11pt.)
+    const mixed = '<font size="5">Heading <span style="font-size:11pt">detail</span></font>';
+    assert.equal(innerFontSizesWin(mixed), mixed);
+    // All of it sized, through unsized wrappers and nesting: the size goes.
+    assert.equal(innerFontSizesWin('<font size="2"><div><span style="font-size:11pt">A <b>b</b></span>&nbsp;<br></div></font>'),
+        '<font><div><span style="font-size:11pt">A <b>b</b></span>&nbsp;<br></div></font>');
+});
+
 test("A <font size> with nothing sized inside keeps its size", () => {
     const html = '<font size="4">Big</font><span style="font-size:9pt">small</span>';
     assert.equal(innerFontSizesWin(html), html);

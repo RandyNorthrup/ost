@@ -96,8 +96,9 @@ export function fileLinkShown(a, chip) {
 export function keepBodyParts(html, chip, sizeOf) {
     const links = {}, pictures = {}, ids = {}
     // (As Outlook saves it, the delimiters carry the text's font and the
-    // link sits in two spans: Teams on winpc, 2026-11-24.)
-    html = String(html || "").replace(/<span class="entityDelimiterBefore"[^>]*>[^<]*<\/span>\s*<span class="_Entity[^"]*"[^>]*>\s*(?:<span>\s*)+(<a\b[^>]*data-loopstyle="linkonly"[^>]*>[\s\S]*?<\/a>)\s*(?:<\/span>\s*)+<span class="entityDelimiterAfter"[^>]*>[^<]*<\/span>/g, (all, a) => {
+    // link sits in two spans: Teams on winpc, 2026-11-24. Its legacy
+    // <font size> gives way to sizes inside it: innerFontSizesWin.)
+    html = innerFontSizesWin(html).replace(/<span class="entityDelimiterBefore"[^>]*>[^<]*<\/span>\s*<span class="_Entity[^"]*"[^>]*>\s*(?:<span>\s*)+(<a\b[^>]*data-loopstyle="linkonly"[^>]*>[\s\S]*?<\/a>)\s*(?:<\/span>\s*)+<span class="entityDelimiterAfter"[^>]*>[^<]*<\/span>/g, (all, a) => {
         const href = tagAttr((/^<a\b[^>]*>/i.exec(a) || [""])[0], "href")
         if (href === null) return all
         links[unescapeHtml(href)] = all.replace(/\s+data-imagetype="[^"]*"/g, "")
@@ -133,10 +134,34 @@ export function keepBodyParts(html, chip, sizeOf) {
 /// bodies: `<font size="2"><span style="font-size:11pt">`) loses its size
 /// attribute: a browser lets the inner size win, Qt's rich text the outer
 /// one, so Outlook's 11pt (14.67 px in Teams 26334) came out about 11 px
-/// (TASK-0750). A <font> without a sized element inside keeps its size.
+/// (TASK-0750). A <font> keeps its size when any of its text isn't inside
+/// a sized element (a heading next to sized detail), or nothing is sized.
 export function innerFontSizesWin(html) {
     return String(html || "").replace(/<font\b([^>]*)>(?=((?:(?!<\/font>)[\s\S])*?)<\/font>)/gi, (tag, attrs, inner) => {
-        if (!/font-size\s*:/i.test(inner)) return tag
+        if (!/font-size\s*:/i.test(inner) || !allTextSized(inner)) return tag
         return "<font" + attrs.replace(/\s+size\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "") + ">"
     })
+}
+
+/// Whether every bit of text in `inner` sits inside an element whose style
+/// sets a font-size (walking its tags; void tags open nothing).
+function allTextSized(inner) {
+    const stack = [], tags = /<(\/?)([a-zA-Z][\w-]*)\b([^>]*)>/g
+    let sized = 0, last = 0, m
+    const bare = t => sized === 0 && /\S/.test(t.replace(/&nbsp;|&#160;|\u200b/gi, ""))
+    while ((m = tags.exec(inner)) !== null) {
+        if (bare(inner.slice(last, m.index))) return false
+        last = tags.lastIndex
+        const name = m[2].toLowerCase()
+        if (/^(br|img|hr|wbr|input|col|area|source|meta|link)$/.test(name) || /\/\s*$/.test(m[3])) continue
+        if (m[1]) {
+            const i = stack.map(e => e.name).lastIndexOf(name)
+            if (i >= 0) sized -= stack.splice(i).filter(e => e.sized).length
+        } else {
+            const s = /font-size\s*:/i.test(m[3])
+            stack.push({ name: name, sized: s })
+            if (s) sized++
+        }
+    }
+    return !bare(inner.slice(last))
 }
