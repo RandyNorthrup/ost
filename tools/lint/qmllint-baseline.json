@@ -26,8 +26,8 @@
    "unqualified": 26
   },
   "desktop/qml/AgendaTimerRow.qml": {
-   "missing-property": 4,
-   "unqualified": 181
+   "missing-property": 1,
+   "unqualified": 2
   },
   "desktop/qml/AgentStore.qml": {
    "unqualified": 102
@@ -153,8 +153,7 @@
    "unqualified": 17
   },
   "desktop/qml/BreakoutRoomsPane.qml": {
-   "missing-property": 1,
-   "unqualified": 158
+   "unqualified": 1
   },
   "desktop/qml/BreakoutSettingsDialog.qml": {
    "unqualified": 40
@@ -1186,8 +1185,8 @@
   },
   "desktop/qml/VideoEffectsPane.qml": {
    "import": 3,
-   "missing-property": 21,
-   "unqualified": 132,
+   "missing-property": 4,
+   "unqualified": 42,
    "unresolved-type": 1
   },
   "desktop/qml/VideoEffectsState.qml": {
