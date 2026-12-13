@@ -4,7 +4,7 @@ title: 'Chat list: community and quick view names stop before the hovered ···
 status: To Do
 assignee: []
 created_date: '2026-12-13T20:35:00Z'
-updated_date: '2026-12-13T20:57:00Z'
+updated_date: '2026-12-13T21:00:00Z'
 labels:
   - parity
   - desktop
@@ -32,3 +32,9 @@ Chat rows already stop the name 10 before the ··· on hover.
 - [ ] #5 Every gap before the ··· is Teams 26334's, measured exactly (CDP geometry), for chat, community, team, channel, Copilot and quick view rows and the New badge
 - [ ] #6 --chat-overlap-check passes on this branch and fails on main's ChatList.qml
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Also found: with time stamps on, a chat with a call going on drew its time stamp over the call's sound-wave (the stamp right-aligned 28 from the row's end, about 45 wide; the sound-wave at width - 60). Teams shows the time stamp only while the row's aside has no charm (bundles 26334: the simple-collab item's asideContent shows the timestamp when its charm list is empty), so the stamp now gives way to the sound-wave, and the name ends before the sound-wave.
+<!-- SECTION:NOTES:END -->
