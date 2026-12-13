@@ -496,6 +496,7 @@ fn remove_other_qml_caches() {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod qml_cache_key_tests {
     use crate::qml_cache_key::{key, sources};
 
