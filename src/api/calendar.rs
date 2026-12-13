@@ -4391,7 +4391,8 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         ev["eventRecurrenceRange"] = r.get("range").cloned().unwrap_or_default();
     }
     if let Some(c) = &form.channel {
-        ev["categories"] = serde_json::json!([]);
+        // (Teams 26334's New meeting window for a channel has Category ▾.)
+        ev["categories"] = serde_json::json!(form.categories);
         ev["mailboxAddress"] = serde_json::json!(group_mail.unwrap_or_default());
         ev["skypeTeamsData"] = serde_json::json!(
             serde_json::json!({"cid": c.channel_id, "uid": me.mri, "type": 0}).to_string()
@@ -7310,8 +7311,10 @@ mod tests {
         ch.recurrence = Some(
             serde_json::json!({"pattern": {"patternType": 2, "weekly": {"interval": 1, "daysOfTheWeek": [2]}}, "range": {"startDate": "2026-11-17T00:00:00-08:00"}}),
         );
+        ch.categories = vec!["Red category".into()];
         let c = super::mt_event(&ch, &me, Some("Team@x.com")).unwrap();
         assert_eq!(c["eventType"], "RecurringMaster");
+        assert_eq!(c["categories"], serde_json::json!(["Red category"]));
         assert_eq!(c["mailboxAddress"], "Team@x.com");
         assert_eq!(
             c["attendees"].as_array().unwrap().last().unwrap()["address"],

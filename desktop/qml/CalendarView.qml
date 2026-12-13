@@ -792,7 +792,13 @@ Item {
         else if (op === "propose" && !error) details.close()
         else if (op === "meetingTabs" && !error) { if (form && r.home === form.tabHome) form.addedTabs = r.tabs || [] }
         else if (op === "availability" && !error) { if (form) form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
-        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) { formLayer.visible = false; loadExtraEvents() }
+        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) {
+            formLayer.visible = false
+            // (New ▸ Channel meeting's window closes once it's saved, as
+            // Teams 26334's; a failed save keeps it open.)
+            if (op === "schedule" && form && form.poppedOut && popoutForTest) popoutForTest.close()
+            loadExtraEvents()
+        }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()

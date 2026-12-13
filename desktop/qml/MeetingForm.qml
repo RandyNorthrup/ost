@@ -516,7 +516,7 @@ Item {
     function keepBodyParts(html) {
         // (html_attr.mjs: attributes read by their whole name, so a
         // data-src or data-href marker never stands in for src or href.)
-        const r = HtmlAttr.keepBodyParts(HtmlAttr.innerFontSizesWin(String(html || "")), linkChip, dataImageSize)
+        const r = HtmlAttr.keepBodyParts(String(html || ""), linkChip, dataImageSize)
         bodyLinkIds = r.ids
         bodyLinks = r.links; bodyPictures = r.pictures
         // The sanitizer runs again on what these edits made: nothing edited
@@ -864,7 +864,8 @@ Item {
             sendPersonalInvites: personalInvites,
             calendarId: mode === "new" ? targetCalendar : "",
             // (An existing event's are saved as they're picked.)
-            categories: mode === "new" && !channel ? eventCategories : [],
+            // (New ▸ Channel meeting's form has Category ▾ too, TASK-0758.)
+            categories: mode === "new" && (!channel || channelForm) ? eventCategories : [],
             reminder: mode === "new" && !channel ? reminder : 15,
             isPrivate: mode === "new" && !channel && sensitivity === "private",
             lobbyBypass: lobbyBypass,
@@ -982,7 +983,7 @@ Item {
     }
 
     // (In Teams 26334's window: #1F1F1F in dark and high contrast.)
-    Rectangle { anchors.fill: parent; color: root.outlookPage ? (root.windowed ? theme.pick("#FAFAFA", "#1F1F1F", "#1F1F1F") : theme.pick("#FAFAFA", "#141414", "#000000")) : theme.surface }
+    Rectangle { anchors.fill: parent; color: root.outlookPage ? theme.pick("#FAFAFA", root.windowed ? "#1F1F1F" : "#141414", root.windowed ? "#1F1F1F" : "#000000") : theme.surface }
 
     // ── header ──────────────────────────────────────────────────────
     Item {
@@ -992,7 +993,8 @@ Item {
         // 16, Close 48 x 48 at the right, a #D1D1D1 line under it.
         Rectangle {
             visible: root.outlookPage
-            anchors.fill: parent; color: root.windowed ? theme.pick("#EBEBEB", "#000000", "#000000") : theme.surface
+            // (theme.surface outside the window: #FFFFFF, #1F1F1F, #000000.)
+            anchors.fill: parent; color: theme.pick(root.windowed ? "#EBEBEB" : "#FFFFFF", root.windowed ? "#000000" : "#1F1F1F", "#000000")
             Text {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - 16 - 56; elide: Text.ElideRight
@@ -2854,7 +2856,7 @@ Item {
                     Item {
                         id: oLocRow
                         width: parent.width; height: 40
-                        FluentIcon { x: 18; y: 10; name: "location-20"; size: 20; color: theme.textSecondary }
+                        FluentIcon { id: oLocIcon; x: 18; y: 10; name: "location-20"; size: 20; color: theme.textSecondary }
                         Text {
                             id: roomLink
                             visible: root.copilot
@@ -2889,7 +2891,7 @@ Item {
                             Text {
                                 visible: !root.location && !root.copilot
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("Add a room or location"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                                text: qsTr("Add a room or location"); font: oLocText.font; color: oLocIcon.color
                             }
                         }
                         OutlookFieldButton {
