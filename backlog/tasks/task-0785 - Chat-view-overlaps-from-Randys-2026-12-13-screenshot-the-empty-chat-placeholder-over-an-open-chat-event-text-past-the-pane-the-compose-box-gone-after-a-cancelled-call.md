@@ -8,7 +8,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-13T20:41:00Z'
-updated_date: '2026-12-13T21:01:00Z'
+updated_date: '2026-12-13T22:30:00Z'
 labels:
   - parity
   - desktop
@@ -46,4 +46,9 @@ Causes found in the code: (1) and (3) the conversation treats an open chat whose
 - Overlap check: desktop/qml/overlap_check.mjs with desktop/tests/overlap_check.test.mjs (Randy's two cases, failing on the old layout); --chat-overlap-test (ChatOverlapTest.qml) runs it live.
 - Live, testpc2 as OST Test Room, 20:49-21:01 UTC (main's code from 16:45 UTC with this QML applied): before, a chat opened without its name showed the empty view's text and no header or compose box, and a recording row at an 820 px window ran to x 853 in the 820 window; after, no empty view text and the row wraps beside its time. Sweep of a group chat and a meeting chat at 1008/1184/1384/1600 x 650/712/900 in Light, Dark and High contrast: 72 combinations, 0 findings.
 - Still open: AC #4 (the hover reaction bar against Teams) and the header/compose box after a nameless open (Rust half) live on a build of this branch; a 1:1 and a channel, which the room account doesn't have (22:50 window on test2).
+
+- Built so far (2026-12-13 22:30 UTC, PR #534 at 5e4eb321, CI and Codex clean): ACs #1-#3 and #5 are built and tested (unit tests, the overlap check's node tests, the live sweep above). Still open, for the 22:50 UTC window on test2:
+  - AC #4: the hover reaction bar's place against Teams desktop.
+  - AC #1 live on a build of this branch: a one-on-one chat and a channel opened without their names show their header and compose box (the Rust half; checked so far by unit tests).
+  - The one-on-one and channel sweep, which the room account couldn't do.
 <!-- SECTION:NOTES:END -->
