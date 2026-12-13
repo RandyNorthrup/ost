@@ -987,14 +987,14 @@ fn write_if_changed(path: &std::path::Path, contents: &[u8]) {
 
 /// The identity broker's sign-in plugin (src/websso_plugin.cpp;
 /// TASK-0773): a shared library of its own, linked against Qt WebEngine,
-/// which ost-desktop doesn't link (TASK-0492). Built into OUT_DIR as
-/// libost-websso.so, which src/web_sso.rs carries inside ost-desktop (cfg
-/// `ost_websso_plugin`) and src/webengine.cpp loads only once the broker
-/// has given a cookie. Linux only, and only where Qt WebEngine's headers
-/// and libraries are found: a build without them has no broker sign-in
-/// and never looks for the broker.
+/// which ost-desktop doesn't link (TASK-0492). Built as libost-websso.so
+/// beside ost-desktop in cargo's target folder (target/<profile>/), where
+/// a cargo build finds it and each package takes it from, into its
+/// private library folder (lib/ost-desktop). src/webengine.cpp loads it
+/// only once the broker has given a cookie (src/web_sso.rs). Linux only,
+/// and only where Qt WebEngine's headers and libraries are found: a build
+/// without them has no plugin, and OST then never looks for the broker.
 fn build_websso_plugin(cxx: Option<std::process::Command>) {
-    println!("cargo::rustc-check-cfg=cfg(ost_websso_plugin)");
     println!("cargo::rerun-if-changed=src/websso_plugin.cpp");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
@@ -1095,7 +1095,14 @@ fn build_websso_plugin(cxx: Option<std::process::Command>) {
         status.success(),
         "building src/websso_plugin.cpp failed: {cmd:?}"
     );
-    println!("cargo::rustc-cfg=ost_websso_plugin");
+    // Beside ost-desktop: OUT_DIR is
+    // <target>/[<triple>/]<profile>/build/<crate>-<hash>/out.
+    let beside = std::path::Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR"))
+        .ancestors()
+        .nth(3)
+        .map(|profile| profile.join("libost-websso.so"))
+        .expect("OUT_DIR is inside cargo's target folder");
+    std::fs::copy(&out, &beside).unwrap_or_else(|e| panic!("{}: {e}", beside.display()));
 }
 
 /// Qt's qmake -query values for `key`: from $QMAKE (as cxx-qt-build uses
