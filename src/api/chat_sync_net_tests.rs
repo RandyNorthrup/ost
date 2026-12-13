@@ -194,13 +194,13 @@ async fn a_changed_meeting_roster_makes_a_sync_due() {
     );
     meeting_kinds(&client, std::slice::from_ref(&m)).await;
     // The chat list's roster version is noted, then it moves on.
-    note_meeting_rosters([(m.clone(), "1".to_string())]);
+    note_meeting_rosters("", [(m.clone(), "1".to_string())]);
     // (A chat no sync named is ignored.)
-    note_meeting_rosters([("19:nobody@thread.v2".to_string(), "9".to_string())]);
+    note_meeting_rosters("", [("19:nobody@thread.v2".to_string(), "9".to_string())]);
     synced_ago(DELTA_EVERY);
     meeting_kinds(&client, std::slice::from_ref(&m)).await;
     assert!(server.requests_to(DELTA).is_empty());
-    note_meeting_rosters([(m.clone(), "2".to_string())]);
+    note_meeting_rosters("", [(m.clone(), "2".to_string())]);
     server.json(
         "GET",
         DELTA,
@@ -434,6 +434,50 @@ async fn a_new_start_goes_on_from_the_kept_token() {
 
     forget();
     assert!(!dir.join("chat-sync.json").exists());
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// TASK-0707 (Codex on #486): a meeting's roster that changed while OST
+/// was closed is noticed by the first chat list after the start: the kept
+/// syncs are read in before its roster versions, so the version it lists
+/// makes the next sync (a delta from the kept token) due.
+#[tokio::test]
+async fn a_roster_changed_while_closed_is_synced_at_the_next_start() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-roster-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    let (server, client) = start();
+    let me = client.self_mri().unwrap();
+    let m = "19:meeting_r@thread.v2".to_string();
+    server.json(
+        "GET",
+        CLEAN,
+        200,
+        json!({"chats": [{"id": m, "chatType": "meeting", "members": [{"mri": "8:orgid:a"}]}],
+               "metadata": {"syncToken": "kept"}}),
+    );
+    meeting_kinds(&client, std::slice::from_ref(&m)).await;
+    // (Its version, noted from the list, is kept at once.)
+    note_meeting_rosters(&me, [(m.clone(), "1".to_string())]);
+
+    // The next start lists the meeting at roster version 2.
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    note_meeting_rosters(&me, [(m.clone(), "2".to_string())]);
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({"chats": [{"id": m, "chatType": "meeting",
+                          "members": [{"mri": "8:orgid:a"}, {"mri": "8:orgid:b"}]}]}),
+    );
+    meeting_kinds(&client, std::slice::from_ref(&m)).await;
+    let d = server.requests_to(DELTA);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].header("x-ms-synctoken"), Some("kept"));
+    assert_eq!(synced_members([m.as_str()])[&m], ["8:orgid:a", "8:orgid:b"]);
+    forget();
     KEPT_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(dir);
 }

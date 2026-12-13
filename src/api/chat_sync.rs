@@ -367,11 +367,21 @@ pub(crate) fn members_from(v: &serde_json::Value) -> HashMap<String, Vec<String>
 
 /// The chat list's roster versions of meeting chats (id, version): a chat
 /// whose members a sync gave at another version makes the next sync due.
-pub(crate) fn note_meeting_rosters(versions: impl IntoIterator<Item = (String, String)>) {
-    with_state(|s| note_rosters(s, versions))
+/// (`me`'s kept syncs are read in first, so a roster that changed while
+/// OST was closed is noticed by the first list after a start.)
+pub(crate) fn note_meeting_rosters(me: &str, versions: impl IntoIterator<Item = (String, String)>) {
+    with_state(|s| {
+        load_kept(s, me);
+        // (Kept, so a start compares the next list's versions with these.)
+        if note_rosters(s, versions) {
+            save_kept(s);
+        }
+    })
 }
 
-fn note_rosters(s: &mut SyncState, versions: impl IntoIterator<Item = (String, String)>) {
+/// Whether a roster version was noted for the first time.
+fn note_rosters(s: &mut SyncState, versions: impl IntoIterator<Item = (String, String)>) -> bool {
+    let mut noted = false;
     for (id, v) in versions {
         if !s.members.contains_key(&id) {
             continue;
@@ -379,6 +389,7 @@ fn note_rosters(s: &mut SyncState, versions: impl IntoIterator<Item = (String, S
         match s.member_versions.get(&id) {
             None => {
                 s.member_versions.insert(id, v);
+                noted = true;
             }
             Some(old) if *old != v => {
                 s.stale_rosters.insert(id, v);
@@ -386,6 +397,7 @@ fn note_rosters(s: &mut SyncState, versions: impl IntoIterator<Item = (String, S
             Some(_) => {}
         }
     }
+    noted
 }
 
 /// The members the syncs so far listed for these meeting chats (chats no
