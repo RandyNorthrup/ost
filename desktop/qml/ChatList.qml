@@ -881,7 +881,7 @@ Rectangle {
     /// See all your teams.
     property bool yourTeamsOpen: false
     signal openYourTeams()
-    color: theme.pane
+    color: theme.listPane
     width: listWidth
     // ---- Width (Teams' MID_NAV slot, module 708731) ----
     // Teams' default by window width: 280 from 640, 320 from 1280, 360 from

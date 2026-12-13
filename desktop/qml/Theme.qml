@@ -304,6 +304,10 @@ QtObject {
     // Surfaces
     readonly property color chrome: pick("#EBEBEB", "#0A0A0A", "#000000")         // title bar, app rail
     readonly property color pane: pick("#F5F5F5", "#1A1A1A", "#000000")           // list panes
+    /// Teams 26334's app list pane (the Chat and Activity lists' mid-nav
+    /// slot): translucent over Mica, #121212 on screen in Dark (testpc2,
+    /// PrintWindow pixels 2026-12-13); other panes keep `pane`.
+    readonly property color listPane: pick("#F5F5F5", "#121212", "#000000")
     readonly property color surface: pick("#FFFFFF", "#1F1F1F", "#000000")        // conversation, cards
     readonly property color mentionMe: pick("#DA3B01", "#F48E64", "#FFFF00")      // your name where you're @mentioned
     readonly property color channelPage: pick("#FAFAFA", "#141414", "#000000")    // behind channel post cards

@@ -72,7 +72,7 @@ Rectangle {
     signal openItem(var item)
     signal callBack(var item)
     signal chatWith(var item)
-    color: theme.pane
+    color: theme.listPane
     width: 379
     // Up / Down / Home / End through the feed, as Teams' (ListKeys).
     property alias enterToOpen: keys.enterToOpen
