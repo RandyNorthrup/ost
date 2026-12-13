@@ -51,10 +51,18 @@ pub(crate) fn changes_events(op: &str) -> bool {
     .contains(&op)
 }
 
-/// calendar_windows_json from each window's events: {key: [events]}.
-pub(crate) fn windows_json(events: &HashMap<String, Value>) -> String {
-    let all: serde_json::Map<String, Value> =
-        events.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+/// calendar_windows_json from each window's events: {key: [events]}, with
+/// the events just made that a window's read doesn't have yet (shown only:
+/// a window's copy is no read, so it ends no wait).
+pub(crate) fn windows_json(
+    events: &HashMap<String, Value>,
+    pending: &[Pending],
+    now_ms: u64,
+) -> String {
+    let all: serde_json::Map<String, Value> = events
+        .iter()
+        .map(|(k, v)| (k.clone(), merge_pending(v, pending, now_ms).0))
+        .collect();
     Value::Object(all).to_string()
 }
 
@@ -330,11 +338,36 @@ mod tests {
     #[test]
     fn windows_json_by_key() {
         let mut m = HashMap::new();
-        assert_eq!(windows_json(&m), "{}");
+        assert_eq!(windows_json(&m, &[], 0), "{}");
         m.insert("a".to_string(), json!([{ "subject": "x" }]));
         m.insert("b".to_string(), json!([]));
-        let v: Value = serde_json::from_str(&windows_json(&m)).unwrap();
+        let v: Value = serde_json::from_str(&windows_json(&m, &[], 0)).unwrap();
         assert_eq!(v, json!({ "a": [{ "subject": "x" }], "b": [] }));
+    }
+
+    #[test]
+    fn a_calendar_window_shows_a_made_event_until_its_read_has_it() {
+        let made = Pending {
+            event: json!({ "id": "AAMkMT1", "ical_uid": "040000-1", "subject": "New" }),
+            made_ms: 1_000,
+        };
+        let mut m = HashMap::new();
+        m.insert(
+            "w".to_string(),
+            json!([{ "id": "g1", "ical_uid": "040000-0" }]),
+        );
+        let v: Value =
+            serde_json::from_str(&windows_json(&m, std::slice::from_ref(&made), 5_000)).unwrap();
+        assert_eq!(v["w"].as_array().unwrap().len(), 2);
+        assert_eq!(v["w"][1]["subject"], "New");
+        // Shown only: the window's read is what it was.
+        assert_eq!(m["w"].as_array().unwrap().len(), 1);
+        // A window read with it (Graph's id, the same iCalUId): its copy only.
+        let read = json!([{ "id": "AAMkGraph", "ical_uid": "040000-1" }]);
+        m.insert("w".to_string(), read.clone());
+        let v: Value =
+            serde_json::from_str(&windows_json(&m, std::slice::from_ref(&made), 9_000)).unwrap();
+        assert_eq!(v["w"], read);
     }
 
     #[test]
