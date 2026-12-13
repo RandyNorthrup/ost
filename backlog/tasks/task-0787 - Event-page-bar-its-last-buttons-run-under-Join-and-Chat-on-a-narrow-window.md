@@ -35,7 +35,11 @@ Check: --cal-overlaps (HarnessTimers; rules and tests in overlap_check.mjs / tes
 Live, testpc2 WSL as ost-test2, QML disk cache off, test2's audit events plus dense ones (6 overlapping, 3 all-day, all-week, across weeks, long title, back-to-back), 2026-12-13 (UTC; PT is 8 h earlier):
 - Before, main 68f091e1, 21:16–21:32: the page's … under Join at 1008x712, and at 1008x650 in Light, Dark and High contrast.
 - Before, base16 (ac981c10, what ran on linuxlt when Randy saw the overlap), 22:27–22:37: 6 overlaps at 1000x700, 10 at 820x600 and 8 at 800x600. An unanswered invitation's Categories, Private and Apps sat under Join and Chat, and Print and … spilled past the bar.
-- After (this branch), 22:05–22:45: 0 overlaps and 0 cut on all 13 surfaces in Light at 1008x712, 800x600 (OST's minimum), 820x600, 1000x700, 1184x712, 1384x712 and 1600x712; in Dark at 800x600 and 1000x700; and in High contrast at 800x600. At 1008x712 the invitation's bar reads Accept, Decline, Follow, RSVP, Propose, ▾ | Delete, Share, Duplicate | Tentative ▾ …, then Join and Chat. (Picking a folded item from the … wasn't driven live: its row calls the bar menu's own picked handler, or the same command as the bar's button.)
+- After (this branch), 22:05–22:45: 0 overlaps and 0 cut on all 13 surfaces in Light at 1008x712, 800x600 (OST's minimum), 820x600, 1000x700, 1184x712, 1384x712 and 1600x712; in Dark at 800x600 and 1000x700; and in High contrast at 800x600. At 1008x712 the invitation's bar reads Accept, Decline, Follow, RSVP, Propose, ▾ | Delete, Share, Duplicate | Tentative ▾ …, then Join and Chat.
+- The fold test, --cal-bar-fold-test (ccc68101; 78fac0a2 keeps a folded button's width), as OST Test 6 at 800x600, 2026-12-13 23:18 UTC (15:18 PT), on test6's own Teams meeting "OST TEST 787 fold" (made, then deleted):
+  - PASS: fold 6, with Busy, Reminder, Categories, Not private, Apps and Print under the "…";
+  - Print gives ["owa:Print"] both ways, Categories' first category ["cat:Red category"] and the same categories, and Private ["private"] and sensitivity private.
+  - The commands were held (barCommand) and the form put back, so nothing reached the server.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
