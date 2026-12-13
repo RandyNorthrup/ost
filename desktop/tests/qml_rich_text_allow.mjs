@@ -153,7 +153,7 @@ export const RICH_TEXT_ALLOW = [
   // MeetingRecapsView.qml
   { file: "MeetingRecapsView.qml", id: "9176ea3263", why: "every outside string in it is escaped in QML first" }, // chipPop.mode === "task" ? root.taskLine(clip.modelData) : root.mention
   // MentionsView.qml
-  { file: "MentionsView.qml", id: "3b1331d82a", why: "every outside string in it is escaped in QML first" }, // (row.dm ? "" : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span
+  { file: "MentionsView.qml", id: "becd5be9d1", why: "every outside string in it is escaped in QML first" }, // (row.dm ? "" : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span
   // MessageText.qml
   { file: "MessageText.qml", id: "be630c5cc7", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // !message ? "" : message.deleted ? qsTr("This message has been deleted.
   // NewChat.qml
