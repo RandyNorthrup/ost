@@ -902,6 +902,10 @@ impl qobject::Backend {
         crate::mem_trim::trim_working_set(&why.to_string());
     }
 
+    pub fn trim_working_set_if_grown(&self, why: &QString, grown_mb: f64) -> bool {
+        crate::mem_trim::trim_working_set_if_grown(&why.to_string(), grown_mb)
+    }
+
     pub fn ms_since_input(&self) -> f64 {
         crate::mem_trim::ms_since_input() as f64
     }
