@@ -27,9 +27,12 @@
 //!   linux-entra-sso: every 30).
 //! - The header is added by a request interceptor, which needs Qt
 //!   WebEngine's C++ API. OST doesn't link Qt WebEngine (TASK-0492), so the
-//!   interceptor is a plugin of its own (src/websso_plugin.cpp), built by
-//!   build.rs and carried inside ost-desktop, and loaded (src/webengine.cpp)
-//!   only once the broker has answered with a cookie.
+//!   interceptor is a plugin of its own, libost-websso.so
+//!   (src/websso_plugin.cpp, built by build.rs), which each package
+//!   installs in its private library folder (lib/ost-desktop beside bin).
+//!   src/webengine.cpp loads it by that path only once the broker has
+//!   answered with a cookie. Without the plugin (a build without Qt
+//!   WebEngine's headers) OST never looks for the broker.
 //!
 //! The cookie is a credential: it goes only to https://login.microsoftonline.com,
 //! it must be a JWT's characters before it reaches the header, and it is
@@ -99,25 +102,44 @@ const RETRY: Duration = Duration::from_secs(60);
 /// The longest any one D-Bus call may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The plugin with the request interceptor (src/websso_plugin.cpp), as
-/// build.rs built it; absent where it couldn't (no Linux, no Qt WebEngine
-/// headers), and then OST never looks for the broker.
-#[cfg(ost_websso_plugin)]
-static PLUGIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libost-websso.so"));
-#[cfg(not(ost_websso_plugin))]
-static PLUGIN: &[u8] = &[];
+/// The plugin with the request interceptor (src/websso_plugin.cpp).
+const PLUGIN_FILE: &str = "libost-websso.so";
+
+/// Where the plugin is, beside `exe` (ost-desktop's own path): the
+/// package's private library folder (lib/ost-desktop, or lib64 where the
+/// distribution puts libraries there), else beside the binary (a cargo
+/// build's target folder). None when it isn't there (no Linux, or a build
+/// without Qt WebEngine's headers): then OST never looks for the broker.
+pub(crate) fn plugin_beside(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    let bin = exe.parent()?;
+    let prefix = bin.parent();
+    let candidates = [
+        prefix.map(|p| p.join("lib/ost-desktop").join(PLUGIN_FILE)),
+        prefix.map(|p| p.join("lib64/ost-desktop").join(PLUGIN_FILE)),
+        Some(bin.join(PLUGIN_FILE)),
+    ];
+    candidates.into_iter().flatten().find(|p| p.is_file())
+}
+
+/// This ost-desktop's plugin, looked for once (when a web page is first
+/// wanted).
+fn plugin() -> Option<&'static CString> {
+    static PLUGIN: std::sync::OnceLock<Option<CString>> = std::sync::OnceLock::new();
+    PLUGIN
+        .get_or_init(|| {
+            let exe = std::env::current_exe().ok()?;
+            let path = plugin_beside(&exe)?;
+            CString::new(path.into_os_string().into_encoded_bytes()).ok()
+        })
+        .as_ref()
+}
 
 unsafe extern "C" {
     /// src/webengine.cpp, on the UI thread: `profile` wants the header.
     fn ost_websso_hold(profile: *mut c_void);
     /// src/webengine.cpp, on the UI thread: load the plugin (first call),
     /// attach the held profiles and set the header; false if it couldn't.
-    fn ost_websso_enable(
-        bytes: *const u8,
-        length: usize,
-        name: *const c_char,
-        value: *const c_char,
-    ) -> bool;
+    fn ost_websso_enable(path: *const c_char, name: *const c_char, value: *const c_char) -> bool;
     /// src/webengine.cpp, on the UI thread: no header from now on.
     fn ost_websso_disable();
 }
@@ -436,7 +458,7 @@ impl qobject::WebSso {
     /// # Safety
     /// `profile` is null or a live QObject, on the UI thread (QML's call).
     unsafe fn attach(self: Pin<&mut Self>, profile: *mut qobject::QObject, upn: &QString) {
-        if profile.is_null() || PLUGIN.is_empty() || shared().broker == Some(false) {
+        if profile.is_null() || plugin().is_none() || shared().broker == Some(false) {
             return;
         }
         // SAFETY: a live QObject on the UI thread (above); the C++ side
@@ -449,7 +471,7 @@ impl qobject::WebSso {
 /// Look for the broker for `upn` and keep its header fresh, unless that
 /// is already under way (or there is no broker, or no plugin).
 fn start(thread: CxxQtThread<qobject::WebSso>, upn: String) {
-    if PLUGIN.is_empty() {
+    if plugin().is_none() {
         return;
     }
     let mut s = shared();
@@ -514,16 +536,16 @@ async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
 /// On the UI thread: the plugin in (first time), the held profiles
 /// attached, and `header` set.
 fn enable(header: &SsoHeader) {
-    let (Ok(name), Ok(value)) = (
+    let (Some(path), Ok(name), Ok(value)) = (
+        plugin(),
         CString::new(header.name.as_str()),
         CString::new(header.value.as_str()),
     ) else {
         return;
     };
-    // SAFETY: on the UI thread (queued there); PLUGIN outlives the call,
-    // and the strings are copied by the plugin before they go.
-    let ok =
-        unsafe { ost_websso_enable(PLUGIN.as_ptr(), PLUGIN.len(), name.as_ptr(), value.as_ptr()) };
+    // SAFETY: on the UI thread (queued there); the strings outlive the
+    // call, and the plugin copies the header's before they go.
+    let ok = unsafe { ost_websso_enable(path.as_ptr(), name.as_ptr(), value.as_ptr()) };
     if ok {
         tracing::info!("identity broker: web sign-in with the device's account");
     } else {

@@ -279,3 +279,24 @@ fn the_header_is_never_printed() {
     assert!(!shown.contains(COOKIE), "{shown}");
     assert!(shown.contains(HEADER));
 }
+
+#[test]
+fn the_plugin_is_found_in_the_packages_private_folder_or_beside_the_binary() {
+    let root = std::env::temp_dir().join(format!("ost-websso-{}", uuid::Uuid::new_v4()));
+    let bin = root.join("usr/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let exe = bin.join("ost-desktop");
+    // None installed: no plugin, so OST never looks for the broker.
+    assert_eq!(plugin_beside(&exe), None);
+    // A cargo build: beside the binary.
+    std::fs::write(bin.join(PLUGIN_FILE), b"").unwrap();
+    assert_eq!(plugin_beside(&exe), Some(bin.join(PLUGIN_FILE)));
+    // The package's private folder comes first: lib, then lib64 (Fedora, openSUSE).
+    for lib in ["usr/lib64/ost-desktop", "usr/lib/ost-desktop"] {
+        let dir = root.join(lib);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(PLUGIN_FILE), b"").unwrap();
+        assert_eq!(plugin_beside(&exe), Some(dir.join(PLUGIN_FILE)));
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
