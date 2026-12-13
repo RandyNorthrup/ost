@@ -117,9 +117,9 @@ fn load_kept(s: &mut SyncState, me: &str) {
         .map(|list| list.into_iter().map(|c| (c.id.clone(), c)).collect());
 }
 
-/// The kept syncs' file and bytes, taken under the state's lock; written
-/// by [`write_kept`] after it is let go.
-type KeptSnapshot = Option<(std::path::PathBuf, Vec<u8>)>;
+/// The kept syncs' file, bytes and place in order, taken under the state's
+/// lock; written by [`write_kept`] after it is let go.
+type KeptSnapshot = Option<(std::path::PathBuf, Vec<u8>, u64)>;
 
 fn kept_snapshot(s: &SyncState) -> KeptSnapshot {
     let (p, me) = (kept_path()?, s.loaded_for.clone()?);
@@ -135,21 +135,21 @@ fn kept_snapshot(s: &SyncState) -> KeptSnapshot {
             .as_ref()
             .map(|m| m.values().cloned().collect()),
     };
-    Some((p, serde_json::to_vec(&kept).ok()?))
+    let bytes = serde_json::to_vec(&kept).ok()?;
+    Some((p, bytes, crate::private_fs::next_snapshot()))
 }
 
 /// Write a [`kept_snapshot`], only while the sign-in `session` it was asked
 /// in still holds (a sign-out in between clears the file; nothing writes it
-/// back). Never with the state's lock held: a sign-out holds the session
-/// while it clears the state, so the locks go session, then state.
+/// back), and only if no newer snapshot of the file was written meanwhile.
+/// Never with the state's lock held: a sign-out holds the session while it
+/// clears the state, so the locks go session, then state.
 fn write_kept(snap: KeptSnapshot, session: u64) {
-    let Some((p, bytes)) = snap else {
+    let Some((p, bytes, order)) = snap else {
         return;
     };
     crate::auth::save_in_session(session, || {
-        if let Err(e) = crate::private_fs::write_private(&p, &bytes) {
-            tracing::debug!("chat sync not kept: {e}");
-        }
+        crate::private_fs::write_private_in_order(&p, &bytes, order, "chat sync")
     });
 }
 
