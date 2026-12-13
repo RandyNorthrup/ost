@@ -22153,7 +22153,7 @@ QtObject {
             const n = states.length * 2
             if (step <= n) {
                 const s = states[Math.floor((step - 1) / 2)]
-                if ((step - 1) % 2 === 0) { backend.deviceSignInJson = JSON.stringify(s[1]); log("set", s[0]) }
+                if ((step - 1) % 2 === 0) { backend.deviceSignInJson = JSON.stringify(s[1]); log("set", s[0] + " (read back " + backend.deviceSignInJson.length + " chars)") }
                 else { shot(s[0]); log("pictured", s[0]) }
             }
             else if (step === n + 1) { backend.deviceSignInJson = ""; log("cleared") }
