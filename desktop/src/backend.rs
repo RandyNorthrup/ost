@@ -5019,6 +5019,7 @@ mod superseded_call_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod answering_tests {
     use super::*;
 
