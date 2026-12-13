@@ -15,8 +15,9 @@ idle_cpu_pct), call_cpu_start/call_cpu_end (call_cpu_pct).
 
 Both idle results carry "activity", what the account did from idle_start
 to idle_end (the app's idle_activity lines: a banner, a call, a call on another
-device; and the backend's chat pushes, "chat_push new=N", which the
-default RUST_LOG here logs), and "valid": false when there was any.
+device; and the backend's chat pushes, "chat_push new=N", whose log
+line is added to whatever RUST_LOG the caller set), and "valid": false
+when there was any.
 The account lock keeps other runs from signing in as the test account,
 not other accounts from messaging or calling it; only valid runs count
 on the scoreboard (docs/perf/benchmarks.md).
@@ -180,7 +181,12 @@ def parse(line):
 def run_once(args, i, mode, extra):
     env = dict(os.environ)
     env.setdefault("BROWSER", "/bin/true")
-    env["RUST_LOG"] = env.get("RUST_LOG", "warn,ost_net=debug,ost_desktop::backend::backend_qobject=info")
+    # The backend's chat push lines (info) mark idle runs with account
+    # activity, so they're on whatever filter the caller set.
+    log = env.get("RUST_LOG", "warn,ost_net=debug")
+    if "backend_qobject=" not in log:
+        log += ",ost_desktop::backend::backend_qobject=info"
+    env["RUST_LOG"] = log
     load = loadavg()
     if load > args.max_load and not args.force and i >= 0:
         for _ in range(30):
