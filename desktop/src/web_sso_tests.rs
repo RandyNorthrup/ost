@@ -1,0 +1,281 @@
+//! The identity broker's sign-in (web_sso.rs) against stand-ins answered
+//! over a private D-Bus connection (a socket pair, no bus daemon): a bus
+//! with or without the broker, and brokers answering as 2.0.1 and 3.x do.
+
+use super::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A stand-in cookie (the real one is a signed JWT, about 2.5 KB).
+const COOKIE: &str = "header.payload.signature";
+const UPN: &str = "pat@contoso.example";
+
+/// The session bus's own answers about the broker.
+struct FakeBus {
+    /// The broker is startable (in ListActivatableNames).
+    startable: bool,
+}
+
+#[zbus::interface(name = "org.freedesktop.DBus")]
+impl FakeBus {
+    #[zbus(name = "NameHasOwner")]
+    fn name_has_owner(&self, _name: &str) -> bool {
+        false
+    }
+
+    #[zbus(name = "ListActivatableNames")]
+    fn list_activatable_names(&self) -> Vec<String> {
+        let mut names = vec!["org.freedesktop.Notifications".to_owned()];
+        if self.startable {
+            names.push(BROKER.to_owned());
+        }
+        names
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Shape {
+    /// 2.0.1: ssoUrl beside authParameters, cookieName/cookieContent.
+    V201,
+    /// 3.x (as 3.0.2 answered on 2026-12-13): ssoUrl inside
+    /// authParameters, cookieItems[].
+    V3,
+    /// An error object, as the broker answers one.
+    Refuses,
+}
+
+/// A broker that counts the calls it gets.
+struct FakeBroker {
+    shape: Shape,
+    calls: Arc<AtomicUsize>,
+    accounts: Vec<&'static str>,
+}
+
+fn error(context: &str) -> String {
+    json!({ "error": { "context": context, "errorCode": 0, "status": 0, "subStatus": 0, "tag": 507_331_778 }, "telemetry": {} })
+        .to_string()
+}
+
+#[zbus::interface(name = "com.microsoft.identity.Broker1")]
+impl FakeBroker {
+    #[zbus(name = "getAccounts")]
+    fn get_accounts(&self, protocol: &str, _correlation: &str, request: &str) -> String {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(protocol, "0.0");
+        let r: Value = serde_json::from_str(request).unwrap();
+        assert_eq!(r["clientId"], CLIENT_ID);
+        let accounts: Vec<Value> = self
+            .accounts
+            .iter()
+            .map(|u| json!({ "username": u, "homeAccountId": "home", "realm": "tenant", "environment": "login.microsoftonline.com" }))
+            .collect();
+        json!({ "accounts": accounts, "telemetry": {} }).to_string()
+    }
+
+    #[zbus(name = "acquirePrtSsoCookie")]
+    fn acquire_prt_sso_cookie(&self, protocol: &str, _correlation: &str, request: &str) -> String {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(protocol, "0.0");
+        let r: Value = serde_json::from_str(request).unwrap();
+        assert_eq!(r["account"]["username"], r["authParameters"]["username"]);
+        match self.shape {
+            Shape::V201 => {
+                if r["ssoUrl"].as_str().is_none() {
+                    return error("no sso url");
+                }
+                json!({ "cookieName": "x-ms-RefreshTokenCredential", "cookieContent": COOKIE })
+                    .to_string()
+            }
+            Shape::V3 => {
+                if r["authParameters"]["ssoUrl"].as_str().is_none() {
+                    return error("Cannot generate a sso cookie code if no sso url was provided");
+                }
+                json!({ "account": r["account"], "cookieItems": [{ "cookieName": "x-ms-RefreshTokenCredential", "cookieContent": COOKIE }], "telemetry": {} })
+                    .to_string()
+            }
+            Shape::Refuses => error("Something about (pii) the user"),
+        }
+    }
+}
+
+/// A client connected to `broker`, and to the bus's own object if given.
+async fn peer(bus: Option<FakeBus>, broker: FakeBroker) -> (zbus::Connection, zbus::Connection) {
+    let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+    let guid = zbus::Guid::generate();
+    let server = async {
+        let mut builder = zbus::connection::Builder::unix_stream(b)
+            .server(guid)
+            .p2p()
+            .serve_at(BROKER_PATH, broker);
+        if let Some(bus) = bus {
+            builder = builder.serve_at("/org/freedesktop/DBus", bus);
+        }
+        builder.build().await.unwrap()
+    };
+    let client = async {
+        zbus::connection::Builder::unix_stream(a)
+            .p2p()
+            .build()
+            .await
+            .unwrap()
+    };
+    futures::join!(client, server)
+}
+
+fn broker(shape: Shape, accounts: Vec<&'static str>) -> (FakeBroker, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    (
+        FakeBroker {
+            shape,
+            calls: calls.clone(),
+            accounts,
+        },
+        calls,
+    )
+}
+
+#[tokio::test]
+async fn without_the_broker_nothing_is_asked_and_nothing_changes() {
+    let (fake, calls) = broker(Shape::V3, vec![UPN]);
+    let (client, _server) = peer(Some(FakeBus { startable: false }), fake).await;
+    let look = look_on(&client, None, Some(UPN)).await;
+    assert!(look.is_none(), "no broker on the bus: no look");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "the broker is never called"
+    );
+    // The refresher stops for good: no header, no plugin, no retry.
+    assert_eq!(step(look), Step::Stop);
+}
+
+#[tokio::test]
+async fn a_bus_that_cannot_say_counts_as_no_broker_without_an_error() {
+    // No org.freedesktop.DBus object at all: its calls fail, quietly.
+    let (fake, calls) = broker(Shape::V3, vec![UPN]);
+    let (client, _server) = peer(None, fake).await;
+    assert!(!broker_on_bus(&client).await);
+    assert!(look_on(&client, None, Some(UPN)).await.is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn broker_3x_gives_the_header_from_cookie_items() {
+    let (fake, calls) = broker(
+        Shape::V3,
+        vec!["someone@contoso.example", "Pat@Contoso.example"],
+    );
+    let (client, _server) = peer(Some(FakeBus { startable: true }), fake).await;
+    let header = look_on(&client, None, Some(UPN)).await.unwrap().unwrap();
+    assert_eq!(header.name, HEADER);
+    assert_eq!(header.value, COOKIE);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        step(Some(Ok(header.clone()))),
+        Step::Enable(header, REFRESH)
+    );
+}
+
+#[tokio::test]
+async fn broker_2_0_1_gives_the_header_from_its_top_level() {
+    let (fake, _calls) = broker(Shape::V201, vec![UPN]);
+    let (client, _server) = peer(Some(FakeBus { startable: true }), fake).await;
+    let header = look_on(&client, None, Some(UPN)).await.unwrap().unwrap();
+    assert_eq!(
+        (header.name.as_str(), header.value.as_str()),
+        (HEADER, COOKIE)
+    );
+}
+
+#[tokio::test]
+async fn the_first_sign_in_takes_the_devices_only_account() {
+    let (fake, _calls) = broker(Shape::V3, vec![UPN]);
+    let (client, _server) = peer(Some(FakeBus { startable: true }), fake).await;
+    assert!(look_on(&client, None, None).await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn another_users_device_gives_no_header() {
+    let (fake, calls) = broker(Shape::V3, vec!["someone@contoso.example"]);
+    let (client, _server) = peer(Some(FakeBus { startable: true }), fake).await;
+    let look = look_on(&client, None, Some(UPN)).await;
+    assert_eq!(look, Some(Err(BrokerFailure::NoAccount)));
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "no cookie is asked for");
+    assert_eq!(step(look), Step::Disable(REFRESH));
+}
+
+#[tokio::test]
+async fn a_refusal_keeps_the_status_and_tag_but_not_the_context() {
+    let (fake, _calls) = broker(Shape::Refuses, vec![UPN]);
+    let (client, _server) = peer(Some(FakeBus { startable: true }), fake).await;
+    let failure = look_on(&client, None, Some(UPN))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        failure,
+        BrokerFailure::Refused {
+            status: 0,
+            tag: "507331778".to_owned()
+        }
+    );
+    assert!(!failure.to_string().contains("pii"));
+    assert_eq!(step(Some(Err(failure))), Step::Disable(RETRY));
+}
+
+#[test]
+fn the_cookie_request_carries_sso_url_for_both_broker_shapes() {
+    let account = json!({ "username": UPN, "homeAccountId": "home" });
+    let r: Value = serde_json::from_str(&cookie_request(&account)).unwrap();
+    assert_eq!(r["ssoUrl"], SSO_URL);
+    assert_eq!(r["authParameters"]["ssoUrl"], SSO_URL);
+    assert_eq!(r["authParameters"]["authorizationType"], 8);
+    assert_eq!(r["authParameters"]["username"], UPN);
+    assert_eq!(r["account"], account);
+    assert_eq!(r["mamEnrollment"], false);
+}
+
+#[test]
+fn accounts_are_matched_by_address_in_any_case() {
+    let two = json!({ "accounts": [{ "username": "A@x.example" }, { "username": "b@x.example" }] })
+        .to_string();
+    assert_eq!(
+        pick_account(&two, Some("a@X.example")).unwrap()["username"],
+        "A@x.example"
+    );
+    assert_eq!(pick_account(&two, None), Err(BrokerFailure::NoAccount));
+    assert_eq!(
+        pick_account(&two, Some("c@x.example")),
+        Err(BrokerFailure::NoAccount)
+    );
+    let none = json!({ "accounts": [] }).to_string();
+    assert_eq!(pick_account(&none, None), Err(BrokerFailure::NoAccount));
+    assert!(matches!(
+        pick_account("not json", None),
+        Err(BrokerFailure::Malformed(_))
+    ));
+}
+
+#[test]
+fn only_a_prt_header_of_jwt_characters_is_taken() {
+    let item = |name: &str, value: &str| {
+        json!({ "cookieItems": [{ "cookieName": name, "cookieContent": value }] }).to_string()
+    };
+    assert!(parse_cookie(&item(HEADER, COOKIE)).is_ok());
+    // Another header, a value that would add a line, one too long, none.
+    assert!(parse_cookie(&item("Cookie", COOKIE)).is_err());
+    assert!(parse_cookie(&item(HEADER, "a.b.c\r\nX-Other: 1")).is_err());
+    assert!(parse_cookie(&item(HEADER, &"a".repeat(MAX_COOKIE + 1))).is_err());
+    assert!(parse_cookie(&item(HEADER, "")).is_err());
+    assert!(parse_cookie(&json!({ "cookieItems": [] }).to_string()).is_err());
+}
+
+#[test]
+fn the_header_is_never_printed() {
+    let header =
+        parse_cookie(&json!({ "cookieName": HEADER, "cookieContent": COOKIE }).to_string())
+            .unwrap();
+    let shown = format!("{header:?}");
+    assert!(!shown.contains(COOKIE), "{shown}");
+    assert!(shown.contains(HEADER));
+}

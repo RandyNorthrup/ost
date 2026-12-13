@@ -53,6 +53,7 @@ mod video_effects;
 mod video_item;
 #[cfg(feature = "test-harness")]
 mod video_item_test;
+mod web_sso;
 mod window_tool;
 mod work_location;
 
