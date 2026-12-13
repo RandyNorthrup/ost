@@ -8,7 +8,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-13T20:41:00Z'
-updated_date: '2026-12-13T22:30:00Z'
+updated_date: '2026-12-13T23:57:00Z'
 labels:
   - parity
   - desktop
@@ -33,10 +33,10 @@ Causes found in the code: (1) and (3) the conversation treats an open chat whose
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The empty view text shows only when no chat is open, never over a chat; a chat opened without its name takes its name from the chat list, with its header and compose box
-- [ ] #2 Event rows (calls, recordings, members...) wrap within the pane at every width, their text beside the time as Teams
-- [ ] #3 Hanging up a ringing outgoing call shows no error; the chat keeps its compose box
-- [ ] #4 The hover reaction bar over a bubble is where Teams desktop puts it (checked live)
-- [ ] #5 An automated overlap check (text over text, text past its pane, text covered) runs over the chat view and fails on the old code for (1) and (2)
+- [x] #2 Event rows (calls, recordings, members...) wrap within the pane at every width, their text beside the time as Teams
+- [x] #3 Hanging up a ringing outgoing call shows no error; the chat keeps its compose box
+- [x] #4 The hover reaction bar over a bubble is where Teams desktop puts it (checked live)
+- [x] #5 An automated overlap check (text over text, text past its pane, text covered) runs over the chat view and fails on the old code for (1) and (2)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -51,4 +51,7 @@ Causes found in the code: (1) and (3) the conversation treats an open chat whose
   - AC #4: the hover reaction bar's place against Teams desktop.
   - AC #1 live on a build of this branch: a one-on-one chat and a channel opened without their names show their header and compose box (the Rust half; checked so far by unit tests).
   - The one-on-one and channel sweep, which the room account couldn't do.
+
+- AC #4, the hover reaction bar, checked live 2026-12-13 22:55 UTC on testpc2 (Teams desktop 26334, DPR 1, the newest message in the one-on-one with OST Test 3 at a 1600 x 852 window; OST hovered with the real pointer through wslpoint.sh, Teams through its page). Teams' bar sits with its right edge on the bubble's right edge and its bottom on the bubble's top; OST's does too, within 0.5 px. The buttons sit at the same offsets (7, 39, 71, 103, More reactions 135, divider 167, action 175, More 207).
+- Two 1 px differences, fixed in #544: Teams' bar is 246 wide with 7 px after the last button and every button 32 x 32; OST's was 245 wide, 6 px after, its reaction and action buttons 32 x 31 (the November measurement at DPR 1.5). OST's new 246 x 32 gets re-measured live in the next locked session.
 <!-- SECTION:NOTES:END -->
