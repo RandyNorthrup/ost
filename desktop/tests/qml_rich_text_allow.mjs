@@ -200,8 +200,8 @@ export const RICH_TEXT_ALLOW = [
   { file: "ReasoningBlock.qml", id: "f4bbf54262", why: "every outside string in it is escaped in QML first" }, // step.modelData.title
   // RecapTemplateEditor.qml
   { file: "RecapTemplateEditor.qml", id: "80ed4d3b71", why: "suggestion labels are OST's own translations" }, // sugg.all[i].label.replace("<0>", "<font>").replace("</0>", "</font>")
-  { file: "RecapTemplateEditor.qml", id: "2e62a218db", why: "suggestion labels are OST's own translations" }, // pillBtn.modelData.label.replace("<0>", "<font color=\"" + theme.brandF
-  { file: "RecapTemplateEditor.qml", id: "58fde0f59c", why: "Copilot's Markdown through theme.safeMarkdown (no images, no HTML)" }, // theme.safeMarkdown(root.previewText)
+  { file: "RecapTemplateEditor.qml", id: "7efdfbdaaf", why: "suggestion labels are OST's own translations" }, // pillBtn.modelData.label.replace("<0>", "<font color=\"" + root.th.brandF
+  { file: "RecapTemplateEditor.qml", id: "32af64f7ce", why: "Copilot's Markdown through theme.safeMarkdown (no images, no HTML)" }, // root.th.safeMarkdown(root.previewText)
   // RecapWindow.qml
   { file: "RecapWindow.qml", id: "98d9e92b5f", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (win.leftPill === "Topics" ? qsTr("In some situations, AI isn't able t
   { file: "RecapWindow.qml", id: "058e5ac014", why: "every outside string in it is escaped in QML first" }, // (topic.modelData.title ? "<b>" + win.th.esc(topic.modelData.title) + ":
