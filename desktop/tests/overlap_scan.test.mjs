@@ -4,7 +4,7 @@
 // `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, intersect, contains, seen, describe, allowed, ALLOW, badgeOnIcon } from "../qml/overlap_scan.mjs";
+import { analyze, intersect, contains, seen, describe, allowed, ALLOW, badgeOnIcon, clipWith, axisEdges } from "../qml/overlap_scan.mjs";
 
 let next = 0;
 /** A node with defaults: visible, opaque, main layer, no clip. */
@@ -209,6 +209,35 @@ test("a vertical list may cut a row at its foot, never at its sides", () => {
     // a horizontal carousel may cut at its sides
     s.nodes[3].scroll = "h"; s.nodes[2].scroll = "h";
     assert.deepEqual(kinds(analyze(s)), ["clipped"]); // now the foot cut counts
+});
+
+test("clip edges keep where they came from", () => {
+    assert.equal(axisEdges("v"), "tb"); assert.equal(axisEdges("h"), "lr"); assert.equal(axisEdges("vh"), "tblr"); assert.equal(axisEdges(""), "");
+    const view = clipWith(null, { x: 0, y: 0, w: 300, h: 200 }, "tb", 1);
+    assert.deepEqual(view, { x: 0, y: 0, w: 300, h: 200, free: "tb", by: { l: 1, r: 1, t: 1, b: 1 } });
+    // a tile inside, reaching below the viewport's foot: its top and sides are its own, the foot the viewport's
+    const tile = clipWith(view, { x: 20, y: 150, w: 60, h: 100 }, "", 2);
+    assert.deepEqual(tile, { x: 20, y: 150, w: 60, h: 50, free: "b", by: { l: 2, r: 2, t: 2, b: 1 } });
+    // a tie keeps the outer edge
+    assert.equal(clipWith(view, { x: 0, y: 0, w: 300, h: 100 }, "", 3).free, "t");
+    assert.equal(clipWith(view, { x: 400, y: 0, w: 10, h: 10 }, "", 4), null);
+});
+
+test("a clipping item inside a scroll viewport: the viewport's cuts stay exempt, the item's own are reported", () => {
+    const s = snap(root => {
+        const view = node(root.i, "item", 0, 0, 300, 200, { ownClip: true, type: "Flickable", path: "CalendarView/Flickable" });
+        const vclip = clipWith(null, view, "tb", view.i);
+        const tile = node(view.i, "item", 20, 150, 60, 100, { ownClip: true, type: "Item", path: "CalendarView/Flickable/Item", clip: vclip, clipBy: view.i, scroll: "v" });
+        const tclip = clipWith(vclip, tile, "", tile.i);
+        const at = (y, x = 22, w = 50) => node(tile.i, "text", x, y, w, 20, { px: x, py: y, pw: w, ph: 20, clip: tclip, clipBy: tile.i, scroll: "v" });
+        return [view, tile,
+            at(190), // fits the tile; only the viewport's foot cuts it (partly scrolled out): fine
+            at(160, 22, 90), // runs past the tile's right side: the tile's own cut
+            at(140)]; // starts above the tile's top: the tile's own cut
+    });
+    const r = analyze(s, { reportOffscreen: false });
+    assert.deepEqual(r.findings.map(f => [f.kind, f.a, f.b, f.cut]), [["clipped", 4, 2, "x"], ["clipped", 5, 2, "y"]]);
+    assert.match(r.findings[0].detail, /Item/);
 });
 
 test("a short calendar tile's line cut at its right edge is Teams' design; cut at its foot it is not", () => {

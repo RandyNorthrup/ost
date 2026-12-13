@@ -285,7 +285,8 @@ QtObject {
     // --overlap-sizes (default
     // 1280x800,1000x720,820x600), an overlap scan named
     // <view>-<W>x<H>-<theme> (the theme is --theme's, one per run), then
-    // "OVERLAP-DONE <findings> in <scans> scans" and quit (--overlap-stay
+    // "OVERLAP-DONE <findings> in <scans> scans of <planned>" (a scan that
+    // could not run logs OVERLAP-SKIP) and quit (--overlap-stay
     // keeps the window). --overlap-wait=<steps of 1.5 s> before each scan
     // (default 2) lets a view finish loading.
     property Timer overlapTest: Timer {
@@ -305,7 +306,7 @@ QtObject {
             var per = wait + 1, k = Math.floor(step / per), phase = step % per
             if (step === 0) console.warn("OVERLAP-START", JSON.stringify({ views: views, sizes: sizes, theme: theme.mode }))
             if (k >= views.length * sizes.length) {
-                console.warn("OVERLAP-DONE", total, "in", scans, "scans")
+                console.warn("OVERLAP-DONE", total, "in", scans, "scans of", views.length * sizes.length)
                 stop()
                 if (args.indexOf("--overlap-stay") < 0) Qt.quit()
                 return
@@ -313,8 +314,9 @@ QtObject {
             var view = views[Math.floor(k / sizes.length)], size = sizes[k % sizes.length]
             if (phase === 0) { harness.overlapCommand("view", view); harness.overlapCommand("size", size) }
             else if (phase === wait) {
-                var r = harness.overlapScan((view + "-" + size + "-" + theme.mode).replace(/[^A-Za-z0-9_.-]+/g, "_"), {})
-                if (r) { total += r.findings.length; scans++ }
+                var name = (view + "-" + size + "-" + theme.mode).replace(/[^A-Za-z0-9_.-]+/g, "_")
+                var r = harness.overlapScan(name, {})
+                if (r) { total += r.findings.length; scans++ } else console.warn("OVERLAP-SKIP", name, "the scan did not run (OverlapScan.qml failed to load?)")
             }
             step++
         }

@@ -115,11 +115,14 @@ QtObject {
             nodes.push(n)
             var clip = e.clip, clipBy = e.clipBy, scroll = e.scroll
             if (it.clip) {
-                clip = clip ? Overlap.intersect(clip, { x: r.x, y: r.y, w: r.width, h: r.height }) : { x: r.x, y: r.y, w: r.width, h: r.height }
-                clipBy = n.i
                 // a scroll viewport cuts its contents off by design, but only along the ways it
-                // scrolls ("v", "h" or "vh"); a side cut in a vertical list is still a defect
-                scroll = scrollAxes(it)
+                // scrolls ("v", "h" or "vh"); a side cut in a vertical list is still a defect. Each
+                // clip edge remembers which item imposes it, so a non-scrolling clip inside a
+                // viewport doesn't turn the viewport's own cuts into defects (or the reverse).
+                var axes = scrollAxes(it)
+                clip = Overlap.clipWith(clip, { x: r.x, y: r.y, w: r.width, h: r.height }, Overlap.axisEdges(axes), n.i)
+                clipBy = n.i
+                for (var a = 0; a < axes.length; a++) if (scroll.indexOf(axes[a]) < 0) scroll += axes[a]
                 if (!clip) continue
             }
             // children in paint order: by z, then declaration order; pushed reversed for the stack

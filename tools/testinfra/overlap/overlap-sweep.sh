@@ -16,8 +16,9 @@
 #
 # Output: <out>/<theme>/overlap-<view>-<W>x<H>-<theme>.json (the scan's report: findings with
 # rectangles, item paths, texts and reasons), the .png and -marked.png pictures beside them, and
-# <out>/summary.tsv (scan, findings by kind). Exit 0 when every scan ran (findings or not), 1 when
-# a run failed or timed out, 3 when a scan found errors and --fail-on-errors was given.
+# <out>/summary.tsv (scan, findings by kind). Exit 0 when every planned scan (views x sizes, per
+# theme) ran and left its report (findings or not), 1 when a run failed, timed out or skipped a
+# scan, 3 when a scan found errors and --fail-on-errors was given.
 set -euo pipefail
 bin="" out="" profile="${OST_PROFILE:-}" views="chat,calendar" sizes="1280x800,1000x720,820x600"
 themes="light,dark,highContrast" qml="" wait=2 tmo=600 failerr=0 extra=()
@@ -35,6 +36,8 @@ done
 [ -n "$out" ] || { echo "overlap-sweep: --out <dir> is required" >&2; exit 2; }
 mkdir -p "$out"
 status=0
+nviews=$(tr ',' '\n' <<<"$views" | grep -c .) nsizes=$(tr ',' '\n' <<<"$sizes" | grep -c .)
+planned=$((nviews * nsizes))
 printf 'scan\tfindings\tby kind\n' > "$out/summary.tsv"
 for theme in ${themes//,/ }; do
   dir="$out/$theme"; mkdir -p "$dir"; log="$dir/ost.log"
@@ -47,6 +50,7 @@ for theme in ${themes//,/ }; do
   if ! grep -q "OVERLAP-DONE" "$log"; then
     echo "overlap-sweep: the $theme run did not finish (see $log)" >&2; status=1
   fi
+  grep -a -o 'OVERLAP-SKIP .*' "$log" | sed "s/^/overlap-sweep: $theme: /" >&2 || true
   # one JSON file per scan, from the "OVERLAP <name> <json>" lines
   while read -r _ name json; do
     printf '%s\n' "$json" > "$dir/overlap-$name.json"
@@ -56,6 +60,11 @@ for theme in ${themes//,/ }; do
       [ $status = 0 ] && status=3
     fi
   done < <(grep -a -o 'OVERLAP [a-zA-Z0-9_.-]* {.*}' "$log")
+  # every planned scan must have run and left its report
+  reports=$(grep -a -c 'OVERLAP [a-zA-Z0-9_.-]* {.*}' "$log" || true)
+  if [ "$reports" -lt "$planned" ]; then
+    echo "overlap-sweep: the $theme run left $reports of $planned scan reports (see $log)" >&2; status=1
+  fi
 done
 column -t -s $'\t' "$out/summary.tsv" 2>/dev/null || cat "$out/summary.tsv"
 exit $status

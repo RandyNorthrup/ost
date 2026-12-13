@@ -7,6 +7,7 @@
 # own D-Bus session bus, and renders to memory.
 #
 #   sandbox.sh start <sway|hyprland|kwin|weston> [--id ID] [--out WxH@X,Y[*S]]... [--xwayland]
+#                    (--xwayland: X11 clients get the sandbox's own DISPLAY; without it none at all)
 #        Outputs are created in the order given (Qt's first screen is the first one); default:
 #        --out 1920x1080@0,0 --out 1920x1080@-1920,0 (the leftmost output is not the first).
 #        *S is a scale, e.g. 1920x1080@0,0*1.5. KWin's virtual outputs all take the first --out's
@@ -38,7 +39,13 @@ die() { echo "sandbox: $*" >&2; exit 1; }
 sdir() { echo "$state_root/${1:?sandbox id}"; }
 need_sandbox() { [ -f "$(sdir "$1")/env" ] || die "no sandbox '$1' (start one first)"; }
 # shellcheck source=/dev/null
-load() { need_sandbox "$1"; set -a; . "$(sdir "$1")/env"; set +a; }
+# the sandbox's environment, in place of the caller's display connections (a client must never
+# reach the real desktop through an inherited DISPLAY or WAYLAND_SOCKET)
+load() {
+  need_sandbox "$1"
+  unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY XAUTHORITY HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK I3SOCK
+  set -a; . "$(sdir "$1")/env"; set +a
+}
 wait_for() { local i; for i in $(seq 100); do eval "$1" && return 0; sleep 0.1; done; return 1; }
 
 # --out WxH@X,Y[*S] -> "W H X Y S"
@@ -66,6 +73,8 @@ start() {
   # private session bus, so nothing reaches the real desktop's notifications, portals or KWin
   dbus-daemon --session --fork --nopidfile --print-pid=3 --print-address=4 --address="unix:path=$run/bus" 3>"$d/dbus.pid" 4>"$d/dbus.addr"
   local bus; bus=$(head -1 "$d/dbus.addr")
+  # with --xwayland the compositor opens an X display; the new socket tells which one
+  local xbefore; xbefore=$(find /tmp/.X11-unix/ -maxdepth 1 -name "X*" -printf "%f\n" 2>/dev/null | sort || true)
   local base=(env -u WAYLAND_DISPLAY -u DISPLAY -u WAYLAND_SOCKET -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK
               XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS="$bus" XDG_SESSION_TYPE=wayland)
   local i n=${#outs[@]} w h x y s xarg=()
@@ -148,6 +157,14 @@ start() {
     # shellcheck source=/dev/null
     (set -a; . "$d/env.comp"; XDG_RUNTIME_DIR=$run DBUS_SESSION_BUS_ADDRESS=$bus setsid "$WLINJECT" --quiet --hold >"$d/hold.log" 2>&1 < /dev/null & echo $! > "$d/hold.pid")
     wait_for "grep -q holding '$d/hold.log'" || { cat "$d/hold.log" >&2; die "wlinject --hold did not start"; }
+  fi
+  local xdisp=""
+  if [ $xwl = 1 ]; then
+    for i in $(seq 50); do
+      xdisp=$(comm -13 <(printf '%s\n' "$xbefore") <(find /tmp/.X11-unix/ -maxdepth 1 -name "X*" -printf "%f\n" 2>/dev/null | sort) | sed -n 's/^X\([0-9]*\)$/\1/p' | head -1)
+      [ -n "$xdisp" ] && break; sleep 0.1
+    done
+    [ -n "$xdisp" ] && echo "DISPLAY=:$xdisp" >> "$d/env.comp" || echo "sandbox: --xwayland, but no X display appeared (see the compositor log in $d; under WSLg /tmp/.X11-unix lacks the sticky bit wlroots requires); X11 clients get no DISPLAY" >&2
   fi
   { echo "SANDBOX_ID=$id"; echo "SANDBOX_COMPOSITOR=$comp"; echo "XDG_RUNTIME_DIR=$run"
     echo "DBUS_SESSION_BUS_ADDRESS=$bus"; echo "XDG_SESSION_TYPE=wayland"; echo "QT_QPA_PLATFORM=wayland"

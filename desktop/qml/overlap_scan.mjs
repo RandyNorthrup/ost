@@ -12,9 +12,11 @@
 //   x y w h      the item's rectangle in window coordinates
 //   px py pw ph  what it paints (text: the laid-out text; image: the painted picture), window coords
 //   op     effective opacity; vis: effectively visible
-//   clip   the effective clip rectangle from clipping ancestors {x, y, w, h} or null
-//   clipBy the nearest clipping ancestor's index (-1 none); scroll: the ways that ancestor scrolls
-//          its contents ("v", "h", "vh"; "" when it isn't a scroll viewport)
+//   clip   the effective clip from clipping ancestors (see clipWith) or null: {x, y, w, h, free, by},
+//          free: the edges ("l", "r", "t", "b") a scroll viewport imposes along the way it scrolls
+//          (cutting there is by design), by: {l, r, t, b} the index of the ancestor imposing each edge
+//   clipBy the nearest clipping ancestor's index (-1 none); scroll: the ways the enclosing scroll
+//          viewports scroll ("v", "h", "vh"; "" outside any; also the fallback when clip has no free)
 //   ownClip: the item clips itself
 //   layer  "main", or "popup:<n>" for each popup/overlay (pairs across layers are intended)
 //   layout the parent arranges its children (Row, Column, Grid, Flow, *Layout)
@@ -40,6 +42,34 @@ export function intersect(a, b) {
     const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
     const r = Math.min(a.x + a.w, b.x + b.w), btm = Math.min(a.y + a.h, b.y + b.h);
     return r > x && btm > y ? { x, y, w: r - x, h: btm - y } : null;
+}
+
+/** The edges a scroll viewport cuts by design: a vertical one ("v") its top and foot ("tb"), a
+ * horizontal one ("h") its sides ("lr"). */
+export function axisEdges(axes) {
+    return (axes && axes.includes("v") ? "tb" : "") + (axes && axes.includes("h") ? "lr" : "");
+}
+
+/** The clip inside a clipping item at rect (window coordinates), given the clip outside it (or
+ * null). Each edge keeps the tighter bound and where it came from: free edges are those a scroll
+ * viewport imposes along its scroll axes (free: the item's own, from axisEdges), by the index of
+ * the item imposing each edge. A tie keeps the outer edge. null when nothing is left visible. */
+export function clipWith(outer, rect, free, by) {
+    const own = { l: rect.x, t: rect.y, r: rect.x + rect.w, b: rect.y + rect.h };
+    const out = outer ? { l: outer.x, t: outer.y, r: outer.x + outer.w, b: outer.y + outer.h } : null;
+    const res = { free: "", by: {} };
+    for (const e of ["l", "r", "t", "b"]) {
+        const low = e === "l" || e === "t"; // for the left and top edges the larger bound is tighter
+        if (!out || (low ? own[e] > out[e] : own[e] < out[e])) {
+            res[e] = own[e]; res.by[e] = by;
+            if ((free || "").includes(e)) res.free += e;
+        } else {
+            res[e] = out[e]; res.by[e] = outer.by && outer.by[e] !== undefined ? outer.by[e] : -1;
+            if (typeof outer.free === "string" && outer.free.includes(e)) res.free += e;
+        }
+    }
+    if (res.r <= res.l || res.b <= res.t) return null;
+    return { x: res.l, y: res.t, w: res.r - res.l, h: res.b - res.t, free: res.free, by: res.by };
 }
 
 export function contains(outer, inner, tol = 0) {
@@ -184,13 +214,18 @@ export function analyze(snapshot, options = {}) {
         const p = painted(n);
         const scroll = typeof n.scroll === "string" ? n.scroll : (n.scroll ? "vh" : "");
         if (n.clip) {
-            const v = intersect(p, n.clip);
-            const cutX = v && v.w < p.w - o.tol && !scroll.includes("h");
-            const cutY = v && v.h < p.h - o.tol && !scroll.includes("v");
+            const c = n.clip, v = intersect(p, c);
+            // the edges cutting it, less those a scroll viewport imposes along its scroll axes (also
+            // when a non-scrolling clip sits inside the viewport: each edge keeps its own source)
+            const free = typeof c.free === "string" ? c.free : axisEdges(scroll);
+            const over = { l: c.x - p.x, r: p.x + p.w - (c.x + c.w), t: c.y - p.y, b: p.y + p.h - (c.y + c.h) };
+            const cuts = v ? ["l", "r", "t", "b"].filter(e => over[e] > o.tol && !free.includes(e)) : [];
+            const cutX = cuts.includes("l") || cuts.includes("r"), cutY = cuts.includes("t") || cuts.includes("b");
             if (cutX || cutY) {
-                add({ kind: "clipped", severity: "error", a: n.i, b: n.clipBy >= 0 ? n.clipBy : undefined, rect: p,
+                const by = c.by && c.by[cuts[0]] !== undefined ? c.by[cuts[0]] : n.clipBy;
+                add({ kind: "clipped", severity: "error", a: n.i, b: by >= 0 ? by : undefined, rect: p,
                       cut: (cutX ? "x" : "") + (cutY ? "y" : ""),
-                      detail: `${(p.w * p.h - v.w * v.h).toFixed(0)} px² cut off ${cutX && cutY ? "on both axes" : cutX ? "at a side" : "at the top or foot"} by ${n.clipBy >= 0 ? describe(nodes[n.clipBy]) : "a clipping ancestor"}` });
+                      detail: `${(p.w * p.h - v.w * v.h).toFixed(0)} px² cut off ${cutX && cutY ? "on both axes" : cutX ? "at a side" : "at the top or foot"} by ${by >= 0 ? describe(nodes[by]) : "a clipping ancestor"}` });
             }
         }
         if (o.reportOffscreen && win && !scroll) {
