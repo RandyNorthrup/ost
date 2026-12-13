@@ -68,7 +68,6 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Fixed
 
-- Direct chats no longer take your name from an outgoing message when the peer lookup fails.
 - Calls: incoming call and meeting audio no longer crackles, stalls and
   then sounds sped up on uneven networks such as Wi-Fi (issue #284). OST
   now keeps an adaptive playout buffer, as Teams does: it starts with a

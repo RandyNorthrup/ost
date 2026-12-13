@@ -2419,6 +2419,8 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
 pub struct ChatInfo {
     pub id: String,
     pub name: String,
+    /// A direct chat still missing both a directory name and a peer byline.
+    pub name_unresolved: bool,
     pub is_group: bool,
     pub last_message_time: Option<String>,
     pub last_message_sender: Option<String>,
@@ -2666,6 +2668,9 @@ pub struct MessageInfo {
     pub files: Vec<String>,
 }
 
+static OLDER: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>, usize)>> =
+    std::sync::Mutex::new(None);
+
 /// List recent chats and return structured data.
 pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<ChatInfo>> {
     // Strategy 1: CSA AFD endpoint with Bearer auth
@@ -2717,17 +2722,8 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         .json()
         .await
         .context("Failed to parse conversations response")?;
-    // The chat service hands the list out in time slices: the first page
-    // holds the chats active lately, its backwardLink the older ones (in
-    // ost-test1's case "OST empty chat test" and "OST large chat test",
-    // which Teams' chat list shows from its full sync). Read them all.
-    // (Older slices change only when a chat in them changes, and then it is
-    // on the first page too: they're kept for ten minutes, each kept chat
-    // brought up to date from the first page as it's read.)
-    // (Kept in place and brought up to date there; only the chats the
-    // first page doesn't hold are copied into the list.)
-    static OLDER: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>, usize)>> =
-        std::sync::Mutex::new(None);
+    // Follow backwardLink for older chats. Keep those slices for ten minutes,
+    // refreshing them from the first page and copying only missing chats.
     let fresh = OLDER
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -3011,8 +3007,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .get_or_insert_with(Default::default)
                 .insert(id.clone());
         }
-        // Its members (when they were read for its name): its other person
-        // and whether anyone in it is on Teams free.
+        // Reuse the members read for the title to identify external peers.
         let members = known_title_members(&id);
         // (For a personal account, the people outside Teams free are
         // the work users.)
@@ -3035,6 +3030,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         let member_title = titles.get(&id).cloned().unwrap_or_default();
         let bot = bot_one_on_one(&id, conv);
         let direct_peer = own_oid.as_deref().and_then(|me| other_member_oid(&id, me));
+        let mut name_unresolved = false;
         let mut name = if !has_topic(conv)
             && !is_group
             && let Some(other) = direct_peer
@@ -3048,11 +3044,12 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                     let sender = if bot { format!("28:{other}") } else { mri };
                     raw_convs.get(i).and_then(|c| sender_name_if(c, &sender))
                 })
-                .unwrap_or_else(|| crate::i18n::tr_id("Unknown", "messaging:k7k6gmhup"))
+                .unwrap_or_else(|| {
+                    name_unresolved = true;
+                    crate::i18n::tr_id("Unknown", "messaging:k7k6gmhup")
+                })
         } else if untitled_chat {
-            // (Its members unreadable: never the thread id.)
-            // (A 1:1 with someone whose profile isn't yours to read yet,
-            // such as a Teams free request: the name they sent with.)
+            // For an unreadable 1:1 profile, prefer their byline to the thread id.
             if member_title.is_empty() {
                 one_on_one_thread
                     .then(|| raw_convs.get(i).and_then(|c| sender_name_unless(c, &me)))
@@ -3064,13 +3061,13 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         } else {
             conversation_name(conv)
         };
-        // A 1:1 thread is named after the other person in full (the
-        // generated names use given names, as a group's do).
+        // Prefer a full 1:1 name to the generated given name.
         if one_on_one_thread
             && !has_topic(conv)
             && let Some(full) = peer.as_deref().and_then(known_person_name)
         {
             name = full;
+            name_unresolved = false;
         }
         let mut backroom = conv
             .thread_properties
@@ -3178,6 +3175,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .is_some_and(|p| left(&p.extra)),
             id,
             name,
+            name_unresolved,
             is_group,
             named,
             last_message_time: last_time,
