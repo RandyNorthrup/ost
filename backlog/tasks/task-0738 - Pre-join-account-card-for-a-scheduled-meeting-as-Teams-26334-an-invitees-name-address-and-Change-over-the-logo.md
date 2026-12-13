@@ -3,11 +3,11 @@ id: TASK-0738
 title: >-
   Pre-join account card for a scheduled meeting as Teams 26334 (an invitee's
   name, address and Change over the logo)
-status: In Progress
+status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T07:08:00Z'
-updated_date: '2026-12-12T07:57:00Z'
+updated_date: '2026-12-13T16:57:00Z'
 labels:
   - calls
   - pre-join
@@ -23,7 +23,7 @@ Teams desktop 26334 on testpc2 (ost-test2, 2026-12-12 07:04 UTC, CDP) opened OST
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When Teams shows the card is settled live on 26334: a scheduled meeting opened from Teams' calendar, from a link, as organizer and as invitee; Meet now
+- [x] #1 When Teams shows the card is settled live on 26334: a scheduled meeting opened from Teams' calendar, from a link, as organizer and as invitee; Meet now
 - [x] #2 OST shows the account card in the same cases, with Teams' size, shadow, text and Change
 - [x] #3 The header under it (logo, heading, date line, cards) sits where Teams puts it, in the large and compact layouts
 - [x] #4 Side-by-side screenshots in the notes
@@ -40,4 +40,22 @@ Teams 26334 on testpc2 (ost-test2 invited to OST Test 3's "OST account card chec
 
 OST (this branch's QML through OST_QML_DIR on the integration harness build, ost-test3 as organizer opening the meeting from its calendar, 07:55 UTC): the card shows (66 tall). Logo, heading and preview are exactly as Teams at all six sizes (shots/s9-ost-acct-1184.png against Teams' s9-teams-cal-1184.png, meetx scratch).
 - The card shows for a scheduled meeting (not Meet now: !meetNow && contextType) as well as for a Teams (free) link. It is 66 tall. The block uses per-kind heights (Meet now 564 / 542, scheduled 550 / 528) and is centred under the card when it shows. A scheduled meeting's heading is 59 under the logo, and its cards 132 (126) under the logo.
+
+- AC #1, all four combinations live on Teams 26334 (testpc2, ost-test2):
+  - invitee from the calendar (2026-12-12 07:49) and from a link (07:04): card shown;
+  - organizer from the calendar (2026-12-12 10:40: "You're the organizer", "OST organizer card check") and from a link (2026-12-13 16:54, "OST organizer link check", the link copied from Teams' own Join menu and opened through msteams:): card shown, with logo 130, heading 189 and preview 262 at 1184x712, the same as for the invitee;
+  - Meet now: no card.
+  So the rule is a scheduled meeting, whatever your role and however it was opened. Both test meetings are cancelled.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The pre-join shows Teams' account card for a scheduled meeting, as Teams 26334 does (not only for a meeting link), and lays the block out under it as Teams does.
+
+Changes:
+- PreJoin.qml: the card shows for a scheduled meeting (!meetNow && contextType) as well as a Teams (free) link, and is 66 tall. The block height depends on the kind (Meet now 564 / 542, scheduled 550 / 528) and is centred under the card, at least 25 below it. A scheduled meeting's heading sits 59 under the logo and its cards 132 (126) under it. The narrow layout starts under the card.
+- docs/spec/call-and-meeting-window.md: the card and the block under it.
+
+Tests: Teams 26334 read live as invitee and organizer, from its calendar and from links, with Meet now as the contrast. OST matched exactly at 1184 and 1008 wide and 650 / 712 / 800 tall; qmllint_pr_check.
+<!-- SECTION:FINAL_SUMMARY:END -->
