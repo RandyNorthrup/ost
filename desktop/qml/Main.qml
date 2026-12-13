@@ -1810,13 +1810,15 @@ Window {
         }
     }
     // Transfer the call (TASK-0622), wired from here: the dialog's state,
-    // who's who, Teams' callTransferSuggestions (OST offers the people you
-    // called with lately) and safe transfer (ECS enableSafeTransfer and
-    // safeTransferPolicy, or ignoreSafeTransferPolicy).
+    // who's who, its picker's people (Teams' zero-query people, and its
+    // Suggested list, asked for as the dialog opens) and safe transfer (ECS
+    // enableSafeTransfer and safeTransferPolicy, or ignoreSafeTransferPolicy).
     Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferState"; value: window.callBe.callTransfer }
     Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "myOid"; value: window.be.userMri }
     Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "peerOid"; value: window.callBe.callPeerId }
-    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggestions"; value: window.recentCallPeople() }
+    readonly property var transferPeople: window.callBe.transferPeopleJson ? JSON.parse(window.callBe.transferPeopleJson) : ({ people: [], suggested: [] })
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggestions"; value: window.transferPeople.people || [] }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggested"; value: window.transferPeople.suggested || [] }
     Binding {
         target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "safeTransferAllowed"
         value: window.be.ecsSetting("calling", "enableSafeTransfer") === "true"
@@ -1826,6 +1828,7 @@ Window {
         target: callWindowHolder.item
         ignoreUnknownSignals: true
         function onTransfer(oid, name, to, topic, ringBack) { window.callBe.transferCall(oid, to, topic, ringBack) }
+        function onTransferPickerOpened() { window.callBe.loadTransferPeople() }
     }
     // A dropped call's Rejoin (a group chat's call, by its thread) and Call
     // back (TASK-0628), from the call window once it's made.
