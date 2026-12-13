@@ -738,11 +738,12 @@ fn all_day_date(t: &str) -> String {
 /// The event a create call answered with, as the calendar shows it
 /// (TASK-0768): the middle tier's (its objectId) or Graph's (an id and a
 /// start), with what the form sent that the answer leaves out (the
-/// invitees, a channel meeting's channel; you organise it). None for
-/// another of your calendars (its own reads show it) or an answer without
-/// an event.
+/// invitees; you organise it). None for another of your calendars (its own
+/// reads show it), for a channel meeting (the answer is the team's
+/// calendar's event, which your calendar's reads don't name: they bring
+/// your copy) or an answer without an event.
 pub fn created_event(v: &serde_json::Value, form: &MeetingForm) -> Option<CalendarEvent> {
-    if !form.calendar_id.is_empty() {
+    if !form.calendar_id.is_empty() || form.channel.is_some() {
         return None;
     }
     let list = serde_json::json!({ "value": [v] });
@@ -776,9 +777,6 @@ pub fn created_event(v: &serde_json::Value, form: &MeetingForm) -> Option<Calend
                 ..Default::default()
             })
             .collect();
-    }
-    if let (true, Some(c)) = (e.channel_id.is_empty(), &form.channel) {
-        e.channel_id = c.channel_id.clone();
     }
     Some(e)
 }
@@ -5901,6 +5899,15 @@ mod tests {
         let mut work = mt.clone();
         work["immutableId"] = serde_json::json!("AAkALgImm1");
         assert_eq!(super::created_event(&work, &form).unwrap().id, "AAkALgImm1");
+        // A channel meeting: the team calendar's event, not shown before a
+        // read brings your copy.
+        let mut channel: super::MeetingForm = serde_json::from_value(serde_json::json!({
+            "subject": "OST TEST 768 c", "online": true,
+            "channel": {"teamId": "t1", "teamName": "T", "channelId": "19:c@thread.tacv2", "channelName": "General"}}))
+        .unwrap();
+        assert!(super::created_event(&mt, &channel).is_none());
+        channel.channel = None;
+        assert!(super::created_event(&mt, &channel).is_some());
         // Made in another of your calendars: its own reads show it.
         let mut other = form.clone();
         other.calendar_id = "AAMkCal2".into();

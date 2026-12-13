@@ -51,6 +51,14 @@ pub(crate) fn changes_events(op: &str) -> bool {
     .contains(&op)
 }
 
+/// Whether a finished action takes its event out of the calendar (a
+/// cancel, a personal account's Remove from calendar): only these end a
+/// made event's wait. After the others (an update, a category, privacy,
+/// show as…) its copy stays until a read has the event.
+pub(crate) fn removes_event(op: &str) -> bool {
+    ["cancel", "personalRemove"].contains(&op)
+}
+
 /// calendar_windows_json from each window's events: {key: [events]}, with
 /// the events just made that a window's read doesn't have yet (shown only:
 /// a window's copy is no read, so it ends no wait).
@@ -274,6 +282,21 @@ mod tests {
         let (shown, keep) = merge_pending(&read, std::slice::from_ref(&made), 9_000);
         assert_eq!(shown, read);
         assert!(keep.is_empty());
+    }
+
+    #[test]
+    fn only_a_cancel_or_a_remove_ends_a_made_events_wait() {
+        assert!(removes_event("cancel") && removes_event("personalRemove"));
+        for op in [
+            "patchEvent",
+            "update",
+            "charm",
+            "newCategory",
+            "schedule",
+            "respond",
+        ] {
+            assert!(!removes_event(op), "{op}");
+        }
     }
 
     #[test]
