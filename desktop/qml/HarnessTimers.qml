@@ -4909,7 +4909,7 @@ QtObject {
             } else if (arg("cal-proposals") && step === 4) cap("proposals-card")
             else if (arg("cal-proposals") && step === 5) { needCalendar().detailsForTest.close(); console.warn("CALTEST proposals page", needCalendar().pageForTest(arg("cal-proposals"))) }
             else if (arg("cal-proposals") && step === 8) { console.warn("CALTEST proposals detail", JSON.stringify(needCalendar().pageFormForTest().detail.attendees || [])); cap("proposals-page"); Qt.quit() }
-            else if (args.indexOf("--cal-overlaps") >= 0) {
+            else if (args.some(a => a === "--cal-overlaps" || a.startsWith("--cal-overlaps="))) {
                 // --cal-overlaps[=<subject>] (with --cal-date): each view's
                 // overlaps (calTest.overlaps), then that event's card and
                 // page, Meet now and Join with an ID; a picture of each.
