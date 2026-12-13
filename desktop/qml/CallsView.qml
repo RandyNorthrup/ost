@@ -955,10 +955,12 @@ Item {
         // resolves by the call's time as the conversation's Copilot does).
         // Without a transcript Teams' Copilot pane doesn't open.
         readonly property bool copilotData: !!recap && !!recap.transcript && !!(recapResult && recapResult.thread)
-        // The call's Copilot (Teams' `rn`: Details' place, Back to them).
+        // The call's Copilot (Teams' `rn`: Details' place, Back to them),
+        // launched as Teams' Calls-app Copilot (kind "call": entry point
+        // CallsApp, so its prompts are the call's).
         property bool copilotOpen: false
         readonly property var copilotRequest: copilotOpen && recapResult
-            ? { kind: "meeting", chat: String(recapResult.thread || ""), recap: recapRef(), transcript: !!(recap && recap.transcript), live: false } : null
+            ? { kind: "call", chat: String(recapResult.thread || ""), recap: recapRef(), transcript: !!(recap && recap.transcript), live: false } : null
         function openCopilot(item) {
             // Recap (recap mode, no Copilot licence): Teams' pane shows the
             // call's intelligent recap; OST's is the recap window.
@@ -1130,7 +1132,9 @@ Item {
                 }
                 // Teams' Copilot area (187223 `fn`): "Copilot" for a Copilot user
                 // (call-summary-copilot-button: subtle, 42 high, 1 px #F0F0F0,
-                // radius 4), with "Microsoft 365 Copilot" under it when Calling's
+                // radius 4; its outline Copilot glyph, 20 px #424242, 12 in, then
+                // the label, 14/600 #242424: testpc1 26304, 2026-12-13), with
+                // "Microsoft 365 Copilot" under it when Calling's
                 // enableBizChatM365CopilotForCallDetails is on; "Recap" in recap
                 // mode without Copilot (call-summary-copilot-recap-button).
                 Column {
@@ -1141,8 +1145,8 @@ Item {
                         model: details.copilotRule.button === "recap"
                             ? [{ key: "recap", label: qsTr("Recap"), icon: "sparkle-20", opens: "details" }]
                             : details.copilotRule.button === "copilot"
-                            ? [{ key: "copilot", label: qsTr("Copilot"), icon: "copilot-color-48", opens: details.copilotRule.opens }]
-                                .concat(details.copilotRule.m365 ? [{ key: "m365", label: qsTr("Microsoft 365 Copilot"), icon: "copilot-color-48", opens: "bizChat" }] : [])
+                            ? [{ key: "copilot", label: qsTr("Copilot"), icon: "ai-copilot", opens: details.copilotRule.opens }]
+                                .concat(details.copilotRule.m365 ? [{ key: "m365", label: qsTr("Microsoft 365 Copilot"), icon: "ai-copilot", opens: "bizChat" }] : [])
                             : []
                         Rectangle {
                             id: areaBtn
@@ -1151,9 +1155,14 @@ Item {
                             color: areaHover.hovered ? theme.rowHover : "transparent"
                             border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 1
                             Row {
-                                anchors.centerIn: parent; spacing: 6
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: areaBtn.modelData.icon; size: 20; color: theme.onFill(areaBtn, theme.textStrong) }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: areaBtn.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(areaBtn, theme.textStrong) }
+                                x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: areaBtn.modelData.icon; size: 20; color: theme.onFill(areaBtn, theme.icon) }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
+                                    text: areaBtn.modelData.label
+                                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(areaBtn, theme.text)
+                                }
                             }
                             HoverHandler { id: areaHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: details.openCopilot(areaBtn.modelData) }

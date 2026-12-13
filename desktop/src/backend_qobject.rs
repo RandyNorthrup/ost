@@ -3911,7 +3911,9 @@ impl qobject::Backend {
                                     &variants("sydneyChannelVariants"),
                                 ))
                             }
-                            "meeting" => {
+                            // (A call's Copilot from the Calls app's History
+                            // details, "call", reads its meeting the same way.)
+                            kind @ ("meeting" | "call") => {
                                 let mut r: api::recaps::RecapRef = serde_json::from_value(p.get("recap").cloned().unwrap_or_default()).unwrap_or_default();
                                 let transcript = p.get("transcript").and_then(|v| v.as_bool()).unwrap_or(false);
                                 let live = p.get("live").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -3934,12 +3936,17 @@ impl qobject::Backend {
                                 m.ical_uid = r.ical_uid.clone();
                                 m.subject = r.subject.clone();
                                 let vroom = r.recap_id();
-                                let cmmid = if transcript {
-                                    cmm("meetingChatPanel", api::meeting_copilot::MEETING_CHAT_PANEL_CMMID)
+                                if kind == "call" {
+                                    let cmmid = cmm("meetingCallsApp", api::meeting_copilot::CALLS_APP_CMMID);
+                                    Ok(api::meeting_copilot::launch_calls_app(&m, &vroom, &cmmid))
                                 } else {
-                                    cmm("chatMeetingChatNoTranscript", api::meeting_copilot::MEETING_CHAT_NO_TRANSCRIPT_CMMID)
-                                };
-                                Ok(api::meeting_copilot::launch_meeting_chat(&m, &vroom, live, transcript, &cmmid, &[]))
+                                    let cmmid = if transcript {
+                                        cmm("meetingChatPanel", api::meeting_copilot::MEETING_CHAT_PANEL_CMMID)
+                                    } else {
+                                        cmm("chatMeetingChatNoTranscript", api::meeting_copilot::MEETING_CHAT_NO_TRANSCRIPT_CMMID)
+                                    };
+                                    Ok(api::meeting_copilot::launch_meeting_chat(&m, &vroom, live, transcript, &cmmid, &[]))
+                                }
                             }
                             _ => {
                                 let unread = p.get("unread").and_then(|v| v.as_i64());

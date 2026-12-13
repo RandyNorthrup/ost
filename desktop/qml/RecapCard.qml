@@ -131,7 +131,9 @@ Item {
         MenuItem { text: qsTr("Highlights", "meetingRecap:kc40v5p0g"); onTriggered: root.openHighlights() }
         MenuItem { text: qsTr("Recap", "extensibility:k5hpfls5x"); onTriggered: root.openRecap("") }
     }
-    Rectangle { x: 20.7; y: root.narrow ? 102.7 : 66.7; width: root.width - 41.4; height: 0.67; color: theme.divider }
+    // The line under the buttons (narrow: Teams' 1 px #E0E0E0, 12 under
+    // them, on testpc1 at 100%; a 0.67 line doesn't show there).
+    Rectangle { x: 20.7; y: root.narrow ? 102.7 : 66.7; width: root.width - 41.4; height: root.narrow ? 1 : 0.67; color: theme.divider }
     // Narrow: the files chip (Teams' "1 file").
     Row {
         visible: root.narrow
