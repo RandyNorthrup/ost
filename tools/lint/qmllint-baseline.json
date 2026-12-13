@@ -12,8 +12,8 @@
   },
   "desktop/qml/AdaptiveCard.qml": {
    "import": 2,
-   "missing-property": 4,
-   "unqualified": 223
+   "missing-property": 2,
+   "unqualified": 12
   },
   "desktop/qml/AddMembersDialog.qml": {
    "unqualified": 108
@@ -360,7 +360,7 @@
    "unqualified": 26
   },
   "desktop/qml/ContextlessDialog.qml": {
-   "unqualified": 122
+   "unqualified": 15
   },
   "desktop/qml/ControlAlert.qml": {
    "unqualified": 20
@@ -405,7 +405,7 @@
    "unqualified": 47
   },
   "desktop/qml/CustomEmojiAdd.qml": {
-   "unqualified": 82
+   "unqualified": 16
   },
   "desktop/qml/CustomReminderDialog.qml": {
    "unqualified": 19
@@ -630,8 +630,8 @@
   },
   "desktop/qml/LoopCommandingSurface.qml": {
    "import": 2,
-   "missing-property": 4,
-   "unqualified": 77
+   "missing-property": 2,
+   "unqualified": 1
   },
   "desktop/qml/LoopPage.qml": {
    "import": 3,
@@ -946,7 +946,7 @@
    "unqualified": 34
   },
   "desktop/qml/RecapTemplateEditor.qml": {
-   "unqualified": 81
+   "unqualified": 7
   },
   "desktop/qml/RecapTemplateNameDialog.qml": {
    "unqualified": 30
