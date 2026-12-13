@@ -3476,8 +3476,9 @@ Rectangle {
             // (A control row whose text wraps, in a narrow pane, grows; a
             // call row by what its text takes over one 16 px line, its
             // cards moving down with it, TASK-0785.)
-            readonly property real callExtra: isCall && rowLoader.item ? Math.max(0, rowLoader.item.rowHeight - 16) : 0
-            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) + callExtra : Math.max(28, (rowLoader.item ? rowLoader.item.rowHeight : 0) + (root.paneRows ? 8 : 12)))
+            readonly property real rowTextH: rowLoader.item ? rowLoader.item.rowHeight : 0
+            readonly property real callExtra: isCall ? Math.max(0, rowTextH - 16) : 0
+            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) + callExtra : Math.max(28, rowTextH + (root.paneRows ? 8 : 12)))
                 : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
             readonly property real bubbleHeight: bubble.height

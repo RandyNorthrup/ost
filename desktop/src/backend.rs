@@ -6405,12 +6405,23 @@ fn notify_prefs(
     }
 }
 
-/// The chat list's name for a chat, for one opened without its name (from a
-/// notification, a call or a link): without it the conversation shows no
-/// header or compose box (TASK-0785). None when the list hasn't the chat.
-fn listed_chat_name(chats: &[serde_json::Value], id: &str) -> Option<String> {
+/// The chat list's name for a chat, or the teams list's for a channel, for
+/// one opened without its name (from a notification, a call or a link):
+/// without it the conversation shows no header or compose box (TASK-0785).
+/// None when neither list has it.
+fn listed_chat_name(
+    chats: &[serde_json::Value],
+    teams: &serde_json::Value,
+    id: &str,
+) -> Option<String> {
+    let channels = teams
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t["channels"].as_array().into_iter().flatten());
     chats
         .iter()
+        .chain(channels)
         .find(|c| c["id"].as_str() == Some(id))
         .and_then(|c| c["name"].as_str())
         .filter(|n| !n.is_empty())
@@ -15144,12 +15155,24 @@ mod tests {
             json!({"id": "19:a@thread.v2", "name": "OST Test 1"}),
             json!({"id": "19:b@thread.v2", "name": ""}),
         ];
+        // (Channels aren't in the chat list: the teams list names them.)
+        let teams = json!([{"name": "OST Test Team", "channels": [
+            {"id": "19:general@thread.tacv2", "name": "General"}
+        ]}]);
         assert_eq!(
-            listed_chat_name(&chats, "19:a@thread.v2").as_deref(),
+            listed_chat_name(&chats, &teams, "19:a@thread.v2").as_deref(),
             Some("OST Test 1")
         );
-        assert_eq!(listed_chat_name(&chats, "19:b@thread.v2"), None);
-        assert_eq!(listed_chat_name(&chats, "19:c@thread.v2"), None);
+        assert_eq!(
+            listed_chat_name(&chats, &teams, "19:general@thread.tacv2").as_deref(),
+            Some("General")
+        );
+        assert_eq!(listed_chat_name(&chats, &teams, "19:b@thread.v2"), None);
+        assert_eq!(listed_chat_name(&chats, &teams, "19:c@thread.v2"), None);
+        assert_eq!(
+            listed_chat_name(&chats, &json!(null), "19:general@thread.tacv2"),
+            None
+        );
     }
 
     #[test]
