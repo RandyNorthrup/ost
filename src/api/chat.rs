@@ -879,11 +879,15 @@ pub fn list_preview(
 ) -> (String, bool) {
     use crate::i18n::tr_id;
     let own = |s: String| (s, true);
-    if properties.is_some_and(|p| p.get("deletetime").is_some()) {
-        return (String::new(), false);
+    if properties.is_some_and(|p| !p["deletetime"].is_null()) {
+        // The list omits the final period from the catalogued wording.
+        let notice = crate::i18n::tr("This message was deleted.");
+        return own(notice.trim_end_matches('.').to_owned());
     }
-    let forwarded =
-        content.is_empty() && properties.is_some_and(|p| !p["forwardTemplateId"].is_null());
+    let forwarded = content.is_empty()
+        && properties
+            .and_then(|p| p.get("forwardTemplateId"))
+            .is_some_and(|v| !v.is_null());
     match messagetype {
         "RichText/Media_Card" if content.is_empty() => {
             return own(tr_id("Sent a card", "messaging:k8dmn31tp"));
@@ -6421,12 +6425,10 @@ mod list_preview_tests {
     use super::{ChatInfo, list_preview, listed_chats};
 
     #[test]
-    fn deleted_content_never_becomes_a_chat_preview() {
+    fn deleted_preview_is_italic_without_a_sender() {
         let props = serde_json::json!({"deletetime": "123"});
-        assert_eq!(
-            list_preview("Removed", "Text", Some(&props)),
-            (String::new(), false)
-        );
+        let preview = list_preview("Removed", "Text", Some(&props));
+        assert_eq!(preview, ("This message was deleted".into(), true));
     }
 
     #[test]

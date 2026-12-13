@@ -16,7 +16,6 @@ Microsoft branding.
   images, file attachments (send from OneDrive and download), typing
   indicators, read receipts and the "Last read" line. New chat with a
   people picker, including group chats with a name.
-  When a preview is missing, opening the chat can restore it from visible message history.
 - **Channels**: posts as cards with their replies, "Reply in thread",
   "Post in channel", reactions, and the team's picture in the header.
   This includes legacy `@thread.skype` channels in your team list.
