@@ -870,11 +870,12 @@ async fn mark_all_read_and_unread_use_the_newest_message() {
 
 // TASK-0707 (Codex on #486): Mark as read on a chat listed without its
 // last message (only its AddMember) writes the horizon up to the message
-// its messages list gives, so it stays read after a restart.
+// OST keeps for it, so it stays read after a restart.
 #[tokio::test]
-async fn a_chat_listed_empty_is_marked_read_up_to_its_newest_message() {
+async fn a_chat_listed_empty_is_marked_read_up_to_its_kept_message() {
     let server = MockServer::start();
     let client = server.sign_in();
+    let me = client.self_mri().unwrap_or_default();
     let conv = format!("{CHAT}/v1/users/ME/conversations/19%3Aq%40thread.v2");
     server.json(
         "GET",
@@ -883,15 +884,13 @@ async fn a_chat_listed_empty_is_marked_read_up_to_its_newest_message() {
         json!({ "id": "19:q@thread.v2", "lastMessage": {},
         "properties": { "isemptyconversation": "True" } }),
     );
-    server.json(
-        "GET",
-        &format!("{conv}/messages"),
-        200,
-        json!({ "messages": [
-        { "id": "1797060958665", "messagetype": "ThreadActivity/AddMember",
-          "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>" } ] }),
-    );
     server.json("PUT", &conv, 200, json!({}));
+    crate::api::quiet_chats::note_pushed(
+        "19:q@thread.v2",
+        &json!({ "id": "1797060958665", "messagetype": "ThreadActivity/AddMember",
+                 "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>" }),
+        &me,
+    );
     mark_chat_read_to_latest(&client, "19:q@thread.v2")
         .await
         .unwrap();
@@ -906,11 +905,7 @@ async fn a_chat_listed_empty_is_marked_read_up_to_its_newest_message() {
         .unwrap()
         .to_string();
     assert!(h.starts_with("1797060958665;"), "{h}");
-    // Kept: a second mark reads the messages list no more.
-    mark_chat_read_to_latest(&client, "19:q@thread.v2")
-        .await
-        .unwrap();
-    assert_eq!(server.requests_to(&format!("{conv}/messages")).len(), 1);
+    assert!(server.requests_to(&format!("{conv}/messages")).is_empty());
 }
 
 #[tokio::test]
@@ -1049,12 +1044,12 @@ async fn unread_chats_follow_teams_rule() {
 // group: Quarterly all-hands" were past them, read in OST and unread in
 // Teams); a pushed change still reads just the first slice.
 // TASK-0707: a group chat made for you is listed without its AddMember
-// (isemptyconversation, no lastMessage), as OST Test 2's are. Once its
-// newest message is read after the list it's unread, as Teams desktop
-// shows it, and that is kept, so the next list read asks for none. A
-// meeting's chat is never read so.
+// (isemptyconversation, no lastMessage), as OST Test 2's are. It reads as
+// read until OST is told of its AddMember, live or by the CSA sync's
+// delta, as Teams desktop is; then it's unread, as Teams shows it. OST
+// never reads a chat's messages for it (Teams hides those it never learned).
 #[tokio::test]
-async fn a_chat_listed_empty_reads_by_its_newest_message() {
+async fn a_chat_listed_empty_reads_by_the_message_it_was_told_of() {
     let server = MockServer::start();
     let client = server.sign_in();
     let me = client.self_mri().unwrap_or_default();
@@ -1066,40 +1061,27 @@ async fn a_chat_listed_empty_reads_by_its_newest_message() {
         json!({ "conversations": [
         { "id": "19:quiet@thread.v2", "lastMessage": {},
           "properties": { "isemptyconversation": "True" } },
-        { "id": "19:meeting_q@thread.v2", "lastMessage": {},
-          "properties": { "isemptyconversation": "True" } },
     ], "_metadata": {} }),
     );
-    let msgs = format!("{CHAT}/v1/users/ME/conversations/19%3Aquiet%40thread.v2/messages");
-    server.json(
-        "GET",
-        &msgs,
-        200,
-        json!({ "messages": [
-        { "id": "1797060958665", "messagetype": "ThreadActivity/AddMember",
-          "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
-          "from": "x/contacts/19:quiet@thread.v2",
-          "originalarrivaltime": "2026-12-12T07:35:58.665Z" },
-    ] }),
-    );
     assert!(unread_chat_ids(&client).await.unwrap().is_empty());
-    assert_eq!(
-        crate::api::quiet_chats::read_missing(&client, &me).await,
-        ["19:quiet@thread.v2"]
+    crate::api::quiet_chats::note_pushed(
+        "19:quiet@thread.v2",
+        &json!({ "id": "1797060958665", "messagetype": "ThreadActivity/AddMember",
+                 "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+                 "from": "x/contacts/19:quiet@thread.v2",
+                 "originalarrivaltime": "2026-12-12T07:35:58.665Z" }),
+        &me,
     );
-    let sent = server.requests_to(&msgs);
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].query("pageSize").as_deref(), Some("1"));
     assert_eq!(
         unread_chat_ids(&client).await.unwrap(),
         ["19:quiet@thread.v2"]
     );
     assert!(
-        crate::api::quiet_chats::read_missing(&client, &me)
-            .await
-            .is_empty()
+        server
+            .requests()
+            .iter()
+            .all(|r| !r.url.contains("/messages"))
     );
-    assert_eq!(server.requests_to(&msgs).len(), 1);
 }
 
 #[tokio::test]

@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-13T16:18:00Z'
+updated_date: '2026-12-13T17:26:00Z'
 labels:
   - parity
   - desktop
@@ -59,4 +59,11 @@ It makes every count built on unread wrong: the bold rows, the dots, the folded 
 - 2026-12-13: the chat sync is kept from one start to the next, as Teams keeps it (src/api/chat_sync.rs, chat-sync.json with the profile, per account): the token, the chats' kinds, meeting rosters, the chats asked about and the communities. A new start knows the kept chats without asking and its first sync (the communities' at start) is a delta (CSA v3 teams/users/me/updates) from the kept token, as a restarted Teams 26334 asks only that. A chat made while OST was closed comes in that delta, and an empty chat's last message from it goes to quiet_chats, so the per-chat reads stay a fallback. A token the service refuses (a 4xx other than 401/403/429) is dropped, so the next sync is clean. The kept file goes on sign-out. Test: chat_sync_net_tests a_new_start_goes_on_from_the_kept_token.
 
 - Codex on #486: the chat list notes meeting roster versions before it asks for kinds, so note_meeting_rosters now reads the kept syncs in first. A roster that changed while OST was closed then makes the first sync after the start (a delta) due, and a noted version is kept at once. Test: a_roster_changed_while_closed_is_synced_at_the_next_start.
+
+- 2026-12-13 16:56–17:20 UTC, live (OST int3 against Teams 26334, OST Test 2, Chats filter): both unread for the 805 chat, OST TEST 348 ost, 348 invite, 348 invite B, OST large chat test and the perf chats. But the per-chat messages reads lit up chats Teams never learned and keeps hidden (enableHidingUnknownEmptyChats). Those were OST empty chat test (a TopicUpdate) and a 1:1 @unq.gbl.spaces chat (your own Event/Call). OST TEST 350 copy read as read, from your own later DeleteMember, which Teams never stored.
+- So, as agreed with the coordinator, the fallback reads are gone. OST learns an empty chat's last message only as Teams does: from pushes, and from the CSA delta after the kept token (newest_of serves Mark as read from what is kept). The chats Teams learned before OST kept any state stay read in OST until something new happens in them: the 7 "OST and OST Test 3" chats, the 805 chat and 350 copy. A fresh Teams install shows them that way too.
+- Start-up, debug build with --perf-test (the times are mostly the binary's load):
+  - chatlist: before 40.9 and 32.9 s, after 41.5 and 29.5 s;
+  - chat-service requests per start: before 36 and 33, after 32 and 37;
+  - a warm start used the kept sync state and made no clean sync.
 <!-- SECTION:NOTES:END -->

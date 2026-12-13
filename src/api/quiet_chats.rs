@@ -11,10 +11,13 @@
 //! it to a client that wasn't there.
 //!
 //! OST keeps the newest message of each such chat here, on disk with the
-//! profile: from pushed messages, and otherwise read once (one request per
-//! chat, through the chat service's shared gate) after the list is shown.
-//! A warm start reads none again. The unread rule then sees it as Teams'
-//! does.
+//! profile, learned the way Teams learns it: from pushed messages, and
+//! from the CSA sync's delta after the kept token (chat_sync). It never
+//! reads a chat's messages for it: a chat Teams never learned this way
+//! stays without a last message, read, and Teams hides it (its
+//! enableHidingUnknownEmptyChats); reading it would light up chats Teams
+//! keeps hidden (OST Test 2, 2026-12-13). The unread rule then sees these
+//! chats as Teams' does.
 
 use std::collections::HashMap;
 #[cfg(not(test))]
@@ -22,22 +25,14 @@ use std::sync::Mutex;
 
 use super::client::TeamsClient;
 
-/// At most this many chats are read per list load (Teams reads none: it
-/// was there when they were made; OST asks only for those it hasn't seen).
-pub const READS_PER_LOAD: usize = 25;
-
 /// What OST knows about such chats.
 #[derive(Default)]
 struct Quiet {
     /// The kept state was read from disk for this account.
     loaded_for: Option<String>,
     /// Chat id → its newest message as the chat service lists messages
-    /// (`id`, `messagetype`, `content`, `from`, `originalarrivaltime`), or
-    /// `null` when its messages list was empty.
+    /// (`id`, `messagetype`, `content`, `from`, `originalarrivaltime`).
     newest: HashMap<String, serde_json::Value>,
-    /// Listed without a last message and none known: the conversation row
-    /// as listed (its read horizon), to read after the list is shown.
-    missing: Vec<(String, serde_json::Value)>,
 }
 
 #[cfg(not(test))]
@@ -102,7 +97,6 @@ fn load(q: &mut Quiet, me: &str) {
     }
     q.loaded_for = Some(me.clone());
     q.newest.clear();
-    q.missing.clear();
     let Some(kept) = path()
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
@@ -152,8 +146,8 @@ fn listed_quiet(conv: &serde_json::Value) -> bool {
         })
 }
 
-/// Read in the background: a chat, not a meeting's (whose AddMember is
-/// the organizer's own, and which come by the hundred), nor a channel.
+/// A chat whose pushed control messages are kept: not a meeting's (they
+/// come by the hundred), nor a channel.
 fn readable(id: &str) -> bool {
     id.starts_with("19:")
         && !id.starts_with("19:meeting_")
@@ -162,35 +156,23 @@ fn readable(id: &str) -> bool {
 
 /// The conversation rows of a list read, as the unread rule should see
 /// them: a row listed without a last message gets the newest one OST
-/// knows. Rows still without one that are worth reading are kept for
-/// [`read_missing`]; kept messages of chats that now list one are
-/// dropped.
+/// keeps; kept messages of chats that now list one are dropped.
 pub fn fill(convs: &mut [serde_json::Value], me: &str) {
     with(|q| {
         load(q, me);
         let mut changed = false;
-        let mut missing = Vec::new();
-        let mut listed = std::collections::HashSet::new();
         for c in convs.iter_mut() {
             let Some(id) = c.get("id").and_then(|i| i.as_str()).map(str::to_string) else {
                 continue;
             };
-            listed.insert(id.clone());
             if !listed_quiet(c) {
                 changed |= q.newest.remove(&id).is_some();
                 continue;
             }
-            match q.newest.get(&id) {
-                Some(m) if m.is_object() => c["lastMessage"] = m.clone(),
-                Some(_) => {}
-                None if readable(&id) => missing.push((id, c.clone())),
-                None => {}
+            if let Some(m) = q.newest.get(&id).filter(|m| m.is_object()) {
+                c["lastMessage"] = m.clone();
             }
         }
-        // (A read of the latest conversations only leaves the older ones
-        // still waiting.)
-        q.missing.retain(|(id, _)| !listed.contains(id));
-        q.missing.extend(missing);
         if changed {
             save(q);
         }
@@ -220,7 +202,6 @@ pub fn note_pushed(chat_id: &str, resource: &serde_json::Value, me: &str) {
         };
         if newer {
             q.newest.insert(chat_id.to_string(), m);
-            q.missing.retain(|(id, _)| id != chat_id);
             save(q);
         }
     })
@@ -276,38 +257,15 @@ fn message(m: &serde_json::Value) -> Option<serde_json::Value> {
     }))
 }
 
-/// The chats [`fill`] found without a last message that
-/// [`read_missing`] will read next.
-pub fn missing_ids() -> Vec<String> {
-    with(|q| {
-        q.missing
-            .iter()
-            .take(READS_PER_LOAD)
-            .map(|(id, _)| id.clone())
-            .collect()
-    })
-}
-
-/// The newest message of a chat listed without one (its id and client
-/// message id), for a read horizon written up to it (Mark as read, Mark
-/// all as read, Mark as unread): the kept one, else read now and kept.
-pub async fn newest_of(client: &TeamsClient, chat_id: &str) -> Option<(String, String)> {
+/// The newest message of a chat listed without one that OST keeps (its id
+/// and client message id), for a read horizon written up to it (Mark as
+/// read, Mark all as read, Mark as unread).
+pub fn newest_of(client: &TeamsClient, chat_id: &str) -> Option<(String, String)> {
     let me = client.self_mri().unwrap_or_default();
-    let kept = with(|q| {
+    let m = with(|q| {
         load(q, &me);
         q.newest.get(chat_id).cloned()
-    });
-    let m = match kept {
-        Some(m) => m,
-        None => {
-            let m = read_newest(client, chat_id).await.ok()?;
-            with(|q| {
-                q.newest.insert(chat_id.to_string(), m.clone());
-                save(q);
-            });
-            m
-        }
-    };
+    })?;
     let id = m.get("id").and_then(|i| i.as_str())?.to_string();
     let client_id = m
         .get("clientmessageid")
@@ -316,68 +274,6 @@ pub async fn newest_of(client: &TeamsClient, chat_id: &str) -> Option<(String, S
         .unwrap_or(&id)
         .to_string();
     Some((id, client_id))
-}
-
-/// A chat's newest message from its messages list (`null` when empty).
-async fn read_newest(client: &TeamsClient, chat_id: &str) -> anyhow::Result<serde_json::Value> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize=1&startTime=1",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
-    Ok(v.get("messages")
-        .and_then(|m| m.as_array())
-        .and_then(|m| m.first())
-        .and_then(message)
-        .unwrap_or(serde_json::Value::Null))
-}
-
-/// Read the newest message of the chats [`fill`] found without one (at
-/// most [`READS_PER_LOAD`], one request each through the chat service's
-/// gate), keep them, and return the ids that are unread by Teams' rule
-/// with it.
-pub async fn read_missing(client: &TeamsClient, me: &str) -> Vec<String> {
-    let wanted: Vec<(String, serde_json::Value)> = with(|q| {
-        let mut w = std::mem::take(&mut q.missing);
-        w.truncate(READS_PER_LOAD);
-        w
-    });
-    let mut unread = Vec::new();
-    if wanted.is_empty() {
-        return unread;
-    }
-    let mut got = Vec::new();
-    for (id, conv) in wanted {
-        let newest = match read_newest(client, &id).await {
-            Ok(m) => m,
-            // (Asked again on a later load.)
-            Err(e) => {
-                tracing::debug!("quiet chat {id}: {e:#}");
-                // (The gate is shut: the rest wait for a later load.)
-                if super::client::throttle_wait(&e, std::time::Duration::ZERO).is_some() {
-                    break;
-                }
-                continue;
-            }
-        };
-        if newest.is_object() {
-            let mut c = conv.clone();
-            c["lastMessage"] = newest.clone();
-            if super::messages::is_unread(&c, me) {
-                unread.push(id.clone());
-            }
-        }
-        got.push((id, newest));
-    }
-    tracing::info!(read = got.len(), unread = unread.len(), "quiet chats read");
-    with(|q| {
-        for (id, m) in got {
-            q.newest.entry(id).or_insert(m);
-        }
-        save(q);
-    });
-    unread
 }
 
 #[cfg(test)]
@@ -426,9 +322,8 @@ mod tests {
         fill(&mut rows, me);
         assert!(crate::api::messages::is_unread(&rows[0], me));
         assert!(!crate::api::messages::is_unread(&rows[1], me));
-        // Not known yet: read after the list, a meeting's never.
-        let missing: Vec<String> = with(|q| q.missing.iter().map(|(i, _)| i.clone()).collect());
-        assert_eq!(missing, vec!["19:c@thread.v2".to_string()]);
+        // One OST was never told about stays read (Teams hides it).
+        assert!(!crate::api::messages::is_unread(&rows[2], me));
         // Kept on disk for the next start, for this account only.
         reset();
         let mut again = vec![conv("19:a@thread.v2", json!({}), "")];
