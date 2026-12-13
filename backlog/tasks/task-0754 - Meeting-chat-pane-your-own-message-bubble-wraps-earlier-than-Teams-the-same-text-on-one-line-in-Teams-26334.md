@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T07:58:00Z'
-updated_date: '2026-12-12T10:44:00Z'
+updated_date: '2026-12-13T16:56:00Z'
 labels:
   - calls
   - chat
@@ -23,9 +23,9 @@ In the meeting chat pane at 1008x712, Teams 26334 (testpc2, ost-test2, 2026-12-1
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Your own message's bubble in the meeting chat pane has Teams' width, padding and line breaks at the same pane size (checked with that text and a longer one)
-- [ ] #2 Others' messages in the pane are checked the same way
-- [ ] #3 Side-by-side measurements in the notes
+- [x] #1 Your own message's bubble in the meeting chat pane has Teams' width, padding and line breaks at the same pane size (checked with that text and a longer one)
+- [x] #2 Others' messages in the pane are checked the same way
+- [x] #3 Side-by-side measurements in the notes
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -42,4 +42,10 @@ OST before (main): bubble padding 16 (the main chat's), so the same text had 265
 
 OST now: in a meeting chat pane (pane && meeting chat) the bubble's horizontal padding is 12; the main chat keeps 16.
 - Others' messages (AC #2) weren't observable: the session had one account in the meeting. To check.
+
+- Others' bubbles (Teams 26334, 2026-12-13 16:46 UTC: ost-test2 in Teams and ost-test3 in OST in Teams' Meet now, 1008x712). Teams pads them 6px 11px 8px 15px inside the 1 px edge, so the text is 16 in on the left and 12 on the right. max-width calc(100% - 70px) (261 in the 331 column), #F5F5F5, x 679. "OST spacing check (test accounts only)" wraps there (233 for the text), unlike your own bubble.
+- OST now: pad is the left inset and padR the right one, padH their sum (the 28 symmetric uses became padH). In a meeting chat pane: yours 12 / 12, others' 16 / 12. Elsewhere unchanged.
+- Live, 16:49 UTC (testpc2 WSL, integration harness build, this change on its Conversation.qml through OST_QML_DIR, QML disk cache off, ost-test3, 1008x712):
+  - your own "OST spacing check (test accounts only)": bubble x 716.02, 262.98 wide, text x 728.02, one line. Teams: 716.75, 263.25, 728.75.
+  - others' "OST others check (test accounts only)": bubble x 679, text x 695 (16 in), 258.69 wide (text 230.69 + 28), as Teams' rule gives. Screenshots shots/s14-ost-both.png and s14-teams-others.png.
 <!-- SECTION:NOTES:END -->
