@@ -41,9 +41,11 @@ coverage of OST, so both are left out:
   `cfg(any(test, <another build>))` item is app code in that build and
   stays measured.
 - Files that hold only tests are left out by name (`COVERAGE_TEST_CODE`):
-  the `*_tests.rs` files, the engine's test server (`src/test_support.rs`)
-  and the desktop's call-slot lint (`desktop/src/call_slot_scopes.rs`, a
-  test-only module). The same check fails on a test-only module in a file
+  the `*_tests.rs` files, the engine's test server (`src/test_support.rs`),
+  the desktop's call-slot lint (`desktop/src/call_slot_scopes.rs`, a
+  test-only module) and the QML cache key (`desktop/src/qml_cache_key.rs`:
+  build.rs's own code, compiled into the desktop only for the tests that
+  recompute it). The same check fails on a test-only module in a file
   of its own (`#[cfg(test)] mod x;`) that the pattern doesn't match.
 
 It runs on every push to `main`, every Monday, by hand, and on pull
@@ -63,7 +65,7 @@ RUSTFLAGS="--cfg ost_coverage" RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx \
 LLVM_COV=/usr/bin/llvm-cov-21 LLVM_PROFDATA=/usr/bin/llvm-profdata-21 \
 cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only \
-  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes)\.rs$'
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key)\.rs$'
 ```
 
 ## Branch coverage
@@ -102,7 +104,7 @@ Run it locally with a nightly that has the `llvm-tools` component:
 RUSTFLAGS="--cfg ost_coverage" \
 cargo +nightly llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --branch --summary-only \
-  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes)\.rs$'
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key)\.rs$'
 ```
 
 ## Testing network code

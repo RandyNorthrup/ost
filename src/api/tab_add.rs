@@ -1536,6 +1536,7 @@ fn chats_seen_path() -> Option<std::path::PathBuf> {
 
 /// (Tests remember in memory only, never in the user's file.)
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn chats_seen_path() -> Option<std::path::PathBuf> {
     None
 }

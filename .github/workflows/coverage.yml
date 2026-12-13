@@ -59,8 +59,9 @@ env:
   # left out by name (COVERAGE_TEST_CODE).
   RUSTFLAGS: --cfg ost_coverage
   # Files that are test code: the tests kept in files of their own, the
-  # engine's test harness, and the desktop's call-slot lint (a test).
-  COVERAGE_TEST_CODE: '(_tests|/src/test_support|desktop/src/call_slot_scopes)\.rs$'
+  # engine's test harness, the desktop's call-slot lint (a test), and the
+  # QML cache key (build.rs's, compiled into the desktop for its tests only).
+  COVERAGE_TEST_CODE: '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key)\.rs$'
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
   COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast
   # The lowest line coverage (percent, to 0.1) the run passes with, on the
