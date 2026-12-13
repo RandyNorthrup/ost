@@ -176,9 +176,9 @@ export const RICH_TEXT_ALLOW = [
   { file: "PeopleTagPicker.qml", id: "2c2914514b", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.modelData.name, root.query)
   { file: "PeopleTagPicker.qml", id: "b05ecc54f9", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.modelData.sub, root.query)
   // PeopleView.qml
-  { file: "PeopleView.qml", id: "f5c51d1bed", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // so.modelData.phone ? theme.esc(so.modelData.phone) : root.bolded(so.mo
+  { file: "PeopleView.qml", id: "bc77efe6e1", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // so.modelData.phone ? root.th.esc(so.modelData.phone) : root.bolded(so.mo
   { file: "PeopleView.qml", id: "ed267167be", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.boldedPrefix(so.modelData.detail || "", pickInput.text)
-  { file: "PeopleView.qml", id: "510651edac", why: "every outside string in it is escaped in QML first" }, // qsTr("Do you want to delete the contact %1?").arg("<b>" + theme.esc(de
+  { file: "PeopleView.qml", id: "356aafdb00", why: "every outside string in it is escaped in QML first" }, // qsTr("Do you want to delete the contact %1?").arg("<b>" + root.th.esc(de
   // PersonalEventPage.qml
   { file: "PersonalEventPage.qml", id: "9ad2021051", why: "event body sanitized by the engine (calendar.rs body_html -> html_safe::sanitize)" }, // root.ownDetails(root.detail.body_html)
   // PostThread.qml
