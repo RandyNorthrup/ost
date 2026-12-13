@@ -294,6 +294,10 @@ QtObject {
     readonly property color brand: pick("#5B5FC7", "#7F85F5", "#1AEBFF")          // BrandForeground1 / indicators
     readonly property color brandFill: pick("#5B5FC7", "#4F52B2", "#FFFFFF")      // BrandBackground (buttons)
     readonly property color brandHover: pick("#4F52B2", "#5B5FC7", "#1AEBFF")
+    /// A primary button held down: BrandBackgroundPressed, measured in Teams
+    /// web on 2026-12-13 (Post in channel; the profile card's Check your own
+    /// settings): the same in light and dark.
+    readonly property color brandPressed: pick("#383966", "#383966", "#1AEBFF")
     readonly property color brandTint: pick("#E8EBFA", "#2B2B40", "#000000")      // your bubbles
     /// A checked switch, checkbox or radio (brand; High contrast's #1AEBFF).
     readonly property color checkedFill: highContrast ? hcHighlight : brandFill
