@@ -271,7 +271,7 @@ export const RICH_TEXT_ALLOW = [
   // TranscriptPane.qml
   { file: "TranscriptPane.qml", id: "3f7c315e84", why: "every outside string in it is escaped in QML first" }, // row.speech ? "<style>p { line-height: 20px; -qt-line-height-type: fixe
   // VideoClipRecorder.qml
-  { file: "VideoClipRecorder.qml", id: "2068cacab4", why: "your own teleprompter script, escaped" }, // { const esc = w => theme.esc(w) let k = 0 const lines = rec.script.spl
+  { file: "VideoClipRecorder.qml", id: "316777b47d", why: "your own teleprompter script, escaped" }, // { const esc = w => rec.th.esc(w) let k = 0 const lines = rec.script.spl
   // VoicemailTransferPicker.qml
   { file: "VoicemailTransferPicker.qml", id: "4324a73e44", why: "every outside string in it is escaped in QML first" }, // row.modelData.kind === "pstn" ? theme.esc(row.modelData.name) : root.m
 ];
