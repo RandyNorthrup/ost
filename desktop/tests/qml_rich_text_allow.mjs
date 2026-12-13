@@ -195,7 +195,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ProfileCard.qml", id: "5845c4125e", why: "every outside string in it is escaped in QML first" }, // root.th.esc(rule.lead) + "<b>" + root.th.esc(rule.bold) + "</b>" + root.th.e
   { file: "ProfileCard.qml", id: "378fd82efc", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("If your contact is based in the European Economic Area or Switze
   // QuickListView.qml
-  { file: "QuickListView.qml", id: "a1b04a21da", why: "every outside string in it is escaped in QML first" }, // row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri ? t
+  { file: "QuickListView.qml", id: "5861712738", why: "every outside string in it is escaped in QML first" }, // row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri ? t
   // ReasoningBlock.qml
   { file: "ReasoningBlock.qml", id: "f4bbf54262", why: "every outside string in it is escaped in QML first" }, // step.modelData.title
   // RecapTemplateEditor.qml
