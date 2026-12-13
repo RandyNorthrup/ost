@@ -11071,6 +11071,7 @@ icons/building-factory-20.svg: 1.1.347 assets/Building Factory/SVG/ic_fluent_bui
 icons/building-home-20.svg: 1.1.347 assets/Building Home/SVG/ic_fluent_building_home_20_regular.svg
 icons/building-multiple-20.svg: 1.1.347 assets/Building Multiple/SVG/ic_fluent_building_multiple_20_regular.svg
 icons/calendar-20.svg: 1.1.347 assets/Calendar/SVG/ic_fluent_calendar_20_regular.svg
+icons/calendar-3-day-20.svg: 1.1.347 assets/Calendar 3 Day/SVG/ic_fluent_calendar_3_day_20_regular.svg
 icons/calendar-add-20.svg: 1.1.347 assets/Calendar Add/SVG/ic_fluent_calendar_add_20_regular.svg
 icons/calendar-agenda-20.svg: 1.1.347 assets/Calendar Agenda/SVG/ic_fluent_calendar_agenda_20_regular.svg
 icons/calendar-arrow-right-20.svg: 1.1.347 assets/Calendar Arrow Right/SVG/ic_fluent_calendar_arrow_right_20_regular.svg
