@@ -257,8 +257,11 @@ Rectangle {
     property bool noAvatars: false
     /// No header (the host draws its own).
     property bool hideHeader: false
-    /// The compose's gutter in a pane (Followed threads' thread: 32).
-    property real paneComposeGut: 12
+    /// The compose's gutter in a pane (Followed threads' thread: 32). Teams
+    /// 26334's meeting chat pane: its compose box 14 in from each side of
+    /// the pane's 359 px footer (x 663..994 at 1008 x 712, testpc2,
+    /// 2026-12-13).
+    property real paneComposeGut: 14
     /// A thread pane's "{N} replies" divider under the first message
     /// (Followed threads' thread has none).
     property bool threadRepliesDivider: true
