@@ -3,10 +3,11 @@ id: TASK-0773
 title: >-
   Sign-in: SSO through Microsoft's Linux identity broker on Intune-enrolled
   machines
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-13T17:05:00Z'
-updated_date: '2026-12-13T17:06:00Z'
+updated_date: '2026-12-13T19:07:00Z'
 labels:
   - sign-in
   - security
@@ -30,3 +31,14 @@ Built so far: nothing. Constraints: QML can't add request headers, so this needs
 - [ ] #4 Both broker response shapes (2.0.1 and 2.0.2+) are handled; tested with a D-Bus mock
 - [ ] #5 Checked live on an Intune-enrolled Linux device (needs Randy's decision on enrolment)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Rust (desktop/src/web_sso.rs): one look at the session bus when a web page is first wanted (NameHasOwner, ListActivatableNames); without the broker stop for the run (no call, no plugin, no error). With it: getAccounts, the account with OST's address (first sign-in: the only one), acquirePrtSsoCookie with ssoUrl both inside authParameters (3.x) and beside them (2.0.1); read cookieItems[0] or cookieName/cookieContent; checked to be the PRT header with JWT characters; refreshed every 25 min.
+2. C++ plugin (desktop/src/websso_plugin.cpp): QWebEngineUrlRequestInterceptor adding the header to main/sub-frame https requests to login.microsoftonline.com only; built by build.rs as libost-websso.so against Qt WebEngine, carried inside ost-desktop (include_bytes), loaded by webengine.cpp from a sealed memfd only once the broker gave a cookie.
+3. QML: Main.qml webAppsProfile makes a WebSso lazily (warm, renewal, sign-in), WebProfile.shared() attaches its profile.
+4. Tests: zbus peer-to-peer mocks of the bus (no broker / bus without answers / broker startable) and of brokers 2.0.1, 3.x and an error; pure tests of requests, parsing, account choice, header safety and Debug redaction.
+5. Docs: docs/desktop.md, docs/security/hardening.md, unsafe-audit.md.
+6. Live: ghbuild, then an AppImage in the Intune-enrolled Ubuntu 24.04 VM (ost-intune on the MacBook) as ost-test3.
+<!-- SECTION:PLAN:END -->

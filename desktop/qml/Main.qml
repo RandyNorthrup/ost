@@ -80,19 +80,32 @@ Window {
         property var warming: []
         function warm() {
             if (impl || warming.length) return
+            prepareSso()
             warming = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
         }
+        // Single sign-on through Microsoft's identity broker (TASK-0773;
+        // web_sso.rs): made when Qt WebEngine is first wanted, never at
+        // start-up. It looks for the broker in the background, ahead of
+        // the first page; without the broker nothing more happens.
+        property var sso: null
+        property Component ssoMaker: Component { WebSso {} }
+        function ssoObject() {
+            if (!sso) sso = ssoMaker.createObject(window)
+            return sso
+        }
+        function prepareSso() { ssoObject().prepare(backend.userMail) }
         // The renewal's page and the profile compiled in the background
         // (Qt WebEngine's import with them), then `then` (TASK-0492).
         property var renewWarm: []
         function warmRenewal(then) {
+            prepareSso()
             if (!renewWarm.length) renewWarm = (impl ? ["RenewWeb.qml"] : ["WebProfile.qml", "RenewWeb.qml"]).map(f => Qt.createComponent(f, Component.Asynchronous))
             var settled = () => renewWarm.every(c => c.status !== Component.Loading)
             if (settled()) { then(); return }
             for (var c of renewWarm) c.statusChanged.connect(() => { if (settled()) { var t = then; then = () => {}; t() } })
         }
         function shared() {
-            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend })
+            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend, sso: ssoObject() })
             return impl.shared()
         }
     }

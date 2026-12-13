@@ -307,6 +307,20 @@ passkey that lives only in a password manager can't, for the same reason as
 above. On an Intune-managed Linux machine, Microsoft's identity broker could
 fill that gap (TASK-0773).
 
+On a Linux device enrolled in Intune, where Microsoft's identity broker
+(the `microsoft-identity-broker` package that Intune's `intune-portal`
+installs) holds the device's sign-in, OST signs its web pages in through
+it, as Microsoft Edge does: Microsoft's sign-in page in OST, the silent
+renewal, web apps and Office pages get the broker's single sign-on
+header (`x-ms-RefreshTokenCredential`) on their requests to
+`login.microsoftonline.com`, so they sign in as the device's account
+without a prompt, and Conditional Access that requires a compliant
+device sees this one (TASK-0773). OST uses the broker's account with
+your address, or at the first sign-in the device's only account; it asks
+for a fresh header every 25 minutes. Without the broker, or on a build
+without Qt WebEngine's headers, nothing changes: OST looks once, when a
+web page is first wanted, and then signs in as before.
+
 Signing out also clears the embedded pages' web storage (cookies, local
 storage, IndexedDB, cache and service workers of the sign-in page, apps,
 Loop and viewers): OST restarts and removes it before the web profile opens
