@@ -2740,9 +2740,12 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "alert-off-20"; size: row.twoLine ? 20 : 16; color: theme.textSecondary }
         }
         // The last activity (Show time stamps), where ··· goes on hover.
+        // A call's sound-wave takes its place: Teams shows the time stamp
+        // only while the row's aside has no charm (bundles 26334, the
+        // simple-collab item's asideContent), and the two overlapped here.
         Text {
             id: rowStamp
-            visible: root.timestamps && !row.showMore && !row.reorderingThis && text.length > 0
+            visible: root.timestamps && !row.showMore && !row.reorderingThis && !liveIcon.visible && text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 28
             y: row.twoLine ? 10 : 8
             textFormat: Text.PlainText
