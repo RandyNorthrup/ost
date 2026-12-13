@@ -944,6 +944,8 @@ Item {
         closePolicy: Popup.CloseOnEscape
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         onOpened: discardOk.forceActiveFocus()
+        // Cancel and Escape both drop the deferred destination (OK takes it first).
+        onClosed: root.discardThen = null
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
         contentItem: Item {
             Text { x: 25; y: 25; text: qsTr("Discard event"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
@@ -951,8 +953,8 @@ Item {
             Row {
                 anchors.right: parent.right; anchors.rightMargin: 25; y: 117
                 spacing: 8
-                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { discardDialog.close(); const then = root.discardThen; root.discardThen = null; root.closed(); if (then) then() } }
-                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: { root.discardThen = null; discardDialog.close() } }
+                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { const then = root.discardThen; root.discardThen = null; discardDialog.close(); root.closed(); if (then) then() } }
+                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
             }
             Accessible.role: Accessible.Dialog
             Accessible.name: qsTr("Discard event")
