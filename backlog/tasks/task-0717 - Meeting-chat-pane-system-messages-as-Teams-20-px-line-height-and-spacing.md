@@ -47,11 +47,11 @@ OST now (this branch's QML through OST_QML_DIR on a harness build in testpc2 WSL
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-The meeting chat pane's event rows (joined, named the meeting, chat turned on, Meeting started) sit on Teams' 20 px lines and in Teams' place: 8 + 20 per line, and the last row 35 over the compose box.
+The meeting chat pane's event rows (joined, named the meeting, chat turned on, Meeting started) sit on Teams' 20 px lines and in Teams' place: 8 + 20 px per line, and the last row or message 34 over the compose box.
 
 Changes:
-- Conversation.qml: paneRows (pane && meeting chat). In it, event and call rows are 8 + 20 per line, the time and label text get a 20 px line (CSS line-height in rich text), the text is drawn where Teams' glyphs are, and the list ends 27 over the compose box.
+- Conversation.qml: paneRows (pane && meeting chat). In it, event and call rows are 8 + 20 per line, the time and label text get a 20 px line (CSS line-height in rich text), and the text is drawn where Teams' glyphs are. The list keeps main's 34 over the compose box (TASK-0701), which the pane shares. The rich-text review entry follows rowLabel's binding into rowText.
 - docs/spec/call-and-meeting-window.md: the rows.
 
-Tests: live in testpc2 WSL against Teams 26334 at 1008x712; glyph rows within 1 px.
+Tests: live in testpc2 WSL against Teams 26334 at 1008x712 (glyph rows within 1 px; the gap after a message re-read on main's compose layout); qmllint_pr_check; the rich-text review test.
 <!-- SECTION:FINAL_SUMMARY:END -->
