@@ -3,7 +3,7 @@ id: TASK-0754
 title: >-
   Meeting chat pane: your own message bubble wraps earlier than Teams' (the same
   text on one line in Teams 26334)
-status: In Progress
+status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T07:58:00Z'
@@ -49,3 +49,15 @@ OST now: in a meeting chat pane (pane && meeting chat) the bubble's horizontal p
   - your own "OST spacing check (test accounts only)": bubble x 716.02, 262.98 wide, text x 728.02, one line. Teams: 716.75, 263.25, 728.75.
   - others' "OST others check (test accounts only)": bubble x 679, text x 695 (16 in), 258.69 wide (text 230.69 + 28), as Teams' rule gives. Screenshots shots/s14-ost-both.png and s14-teams-others.png.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Message bubbles in the meeting chat pane now inset their text as Teams 26334's chat-pane-message does. Your own bubbles have 12 on each side; others' have 16 on the left and 12 on the right. Before, OST used the main chat's 16 on both sides, so a message Teams fits on one line wrapped onto two.
+
+Changes:
+- Conversation.qml: the bubble's pad is now its left inset and padR its right one, and padH (their sum) replaces every 2 * pad. In a meeting chat pane: yours 12 / 12, others' 16 / 12. Every other bubble is unchanged.
+- docs/spec/call-and-meeting-window.md: the pane bubble's metrics, yours and others'.
+
+Tests: live in testpc2 WSL against Teams 26334, with both accounts in one meeting (bubbles within 1 px); qmllint_pr_check; the rich-text review test.
+<!-- SECTION:FINAL_SUMMARY:END -->
