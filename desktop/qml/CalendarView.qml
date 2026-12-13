@@ -510,6 +510,24 @@ Item {
         details.show(e, null)
         return true
     }
+    /// Test hook (--cal-peek-tile): the card as a click on the event's tile
+    /// opens it, placed by the tile (TASK-0757); the tile's x, y, size.
+    function cardFromTileForTest(subject) {
+        function find(it) {
+            if (!it || !it.visible) return null
+            if (it.ev && it.ev.subject === subject && it.width > 0) return it
+            for (var i = 0; i < it.children.length; i++) {
+                var r = find(it.children[i])
+                if (r) return r
+            }
+            return null
+        }
+        var t = find(root)
+        if (!t) return "no tile"
+        root.peek(t.ev, t)
+        var p = t.mapToItem(root, 0, 0)
+        return JSON.stringify([Math.round(p.x), Math.round(p.y), Math.round(t.width), Math.round(t.height)])
+    }
     function editForTest(newTitle) { openPage(details.ev); details.close(); needForm().typeTitleForTest(newTitle) }
     function saveForTest() { needForm().submitForTest() }
     function deleteForTest() { details.confirming = true }
