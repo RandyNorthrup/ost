@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T08:47:00Z'
-updated_date: '2026-12-13T17:43:00Z'
+updated_date: '2026-12-13T18:50:00Z'
 labels:
   - parity
   - desktop
@@ -41,4 +41,6 @@ OST today (ChatList.qml): rows hover in theme.rowHover (#EBEBEB Light, darker th
 
 <!-- SECTION:NOTES:BEGIN -->
 - 2026-12-13 16:56–17:20 UTC, testpc2: an OST build of main plus #481–#485 (int3), run as OST Test 2 with QML_DISABLE_DISK_CACHE=1, read through its item tree in Light, Dark and High contrast (--theme): theme.listRowFill gives #B3FFFFFF / #80FFFFFF (hover / pressed) in Light, #CC242424 / #80242424 in Dark and #1AEBFF in High contrast, with the open row #FFFFFF / #242424 / #1AEBFF, as Teams 26334 measured on 2026-12-12. Every tree row's fill (chat, channel, team, community, link, See more, See all channels) is that function (code). Hover and press can't be driven in OST under WSLg from here, so the composite pixels (#FCFCFC, #FAFAFA) and AC #2 (See all channels' 24-tall box) are still to check, and AC #3 (section header hover) still needs Teams measured first.
+
+Built so far: every chat list tree row (chat, channel, team, community, link, See more, See all channels) hovers and presses in Teams 26334's fills (theme.listRowFill: Light white at 0.7 / 0.5, Dark #242424 at 0.8 / 0.5, High contrast #1AEBFF with black text on it), and See all channels has Teams' 24-tall box with its label 2 down. Missing: the composite hover/press pixels checked on screen, See all channels' box checked live, and the section header hover (Teams not measured yet).
 <!-- SECTION:NOTES:END -->
