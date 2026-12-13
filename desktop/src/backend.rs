@@ -258,6 +258,12 @@ pub mod qobject {
         /// Microsoft's sign-in page for the browser sign-in (Teams on the
         /// web's), shown in the sign-in screen's web view.
         #[qproperty(QString, sign_in_page)]
+        /// A sign-in finished in the user's own browser with a code (OST's
+        /// "Use a passkey from your browser or password manager", issue
+        /// #402), as JSON: {state: "starting" | "waiting" | "failed", code,
+        /// url, failure: "declined" | "expired" | "blocked" | "failed",
+        /// detail}; "" when none.
+        #[qproperty(QString, device_sign_in_json)]
         /// A silent renewal of the browser sign-in, loaded in a hidden web
         /// view on the same web profile; empty when none is running.
         #[qproperty(QString, renew_page)]
@@ -376,6 +382,17 @@ pub mod qobject {
         /// `signInPage`, and the app loads once it's done.
         #[qinvokable]
         fn begin_sign_in(self: Pin<&mut Backend>);
+
+        /// Finish the sign-in in the user's own browser instead, where a
+        /// passkey in the browser or a password manager can be used (issue
+        /// #402): a device code, shown in `deviceSignInJson`, entered at
+        /// Microsoft's page; the app loads once it's done.
+        #[qinvokable]
+        fn begin_device_sign_in(self: Pin<&mut Backend>);
+
+        /// Stop the browser sign-in and go back to Microsoft's page in OST.
+        #[qinvokable]
+        fn cancel_device_sign_in(self: Pin<&mut Backend>);
 
         /// Forget the stored credentials and return to the sign-in screen.
         #[qinvokable]
@@ -1516,6 +1533,7 @@ pub struct BackendRust {
     status_text: QString,
     has_credentials: bool,
     sign_in_page: QString,
+    device_sign_in_json: QString,
     renew_page: QString,
     personal_account: bool,
     meeting_minutes_limit: i32,
@@ -1523,6 +1541,9 @@ pub struct BackendRust {
     personal_refused: QString,
     /// The visible browser sign-in waiting for its return address.
     browser_sign_in: Option<teams_cli::auth::spa::BrowserSignIn>,
+    /// The sign-in in the user's own browser (a device code) under way:
+    /// stopped by Cancel, or by another one starting.
+    device_sign_in: Option<tokio::task::AbortHandle>,
     /// The silent renewal waiting for its return address.
     renew_sign_in_pending: Option<teams_cli::auth::spa::BrowserSignIn>,
     /// A silent renewal of the browser sign-in is under way (from

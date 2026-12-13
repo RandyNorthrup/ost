@@ -237,14 +237,57 @@ async fn azure_ad_failures_are_reported_as_teams_does() {
     assert_eq!(v["error"]["isExpected"], false);
 }
 
+/// A work account's device-code sign-in (Teams desktop's own client: OST's
+/// "Use a passkey from your browser or password manager", issue #402)
+/// brokers embedded apps' tokens through that client, as Teams desktop's
+/// host does: brk_client_id is Teams desktop's and brk_redirect_uri its
+/// native return address (Azure AD minted such a token, 2026-12-13).
 #[tokio::test]
-async fn a_device_code_sign_in_gets_no_app_tokens() {
+async fn a_device_code_sign_in_brokers_through_teams_desktops_client() {
     let server = MockServer::start();
     server.sign_in();
+    server.json(
+        "POST",
+        TOKEN_HOST,
+        200,
+        json!({"access_token": "device-app-access", "id_token": "", "expires_in": 3600}),
+    );
     let v = answer(
         &req(
             "GetToken",
             json!({ "clientId": "broker-test-device", "scope": "api://d/.default" }),
+        ),
+        true,
+    )
+    .await;
+    assert_eq!(v["success"], true, "{v}");
+    assert_eq!(v["token"]["access_token"], "device-app-access");
+    let sent = server.requests_to(TOKEN_HOST);
+    let ask = sent
+        .iter()
+        .find(|r| r.query("client_id").as_deref() == Some("broker-test-device"))
+        .expect("the app's token asked for");
+    let work = crate::auth::AuthConfig::work();
+    assert_eq!(ask.query("brk_client_id").as_deref(), Some(work.client_id));
+    assert_eq!(
+        ask.query("brk_redirect_uri").as_deref(),
+        Some(work.redirect_uri)
+    );
+    assert!(ask.text().contains("refresh_token=test-refresh"));
+}
+
+/// A personal account's device-code sign-in brokers nothing (Teams for
+/// personal use's apps don't ask), and Azure AD isn't asked.
+#[tokio::test]
+async fn a_personal_device_code_sign_in_gets_no_app_tokens() {
+    let server = MockServer::start();
+    let mut c = test_support::signed_in_config();
+    c.auth_flow = Some(crate::auth::TEAMS_LIVE_DEVICE_FLOW.into());
+    server.sign_in_with(c);
+    let v = answer(
+        &req(
+            "GetToken",
+            json!({ "clientId": "broker-test-personal", "scope": "api://p/.default" }),
         ),
         true,
     )
@@ -254,7 +297,7 @@ async fn a_device_code_sign_in_gets_no_app_tokens() {
         v["error"]["description"]
             .as_str()
             .unwrap()
-            .contains("browser sign-in")
+            .contains("work account")
     );
     assert!(server.requests().is_empty());
 }

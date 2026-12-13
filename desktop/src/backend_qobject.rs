@@ -179,6 +179,113 @@ impl qobject::Backend {
         self.as_mut().set_sign_in_page(QString::from(url.as_str()));
     }
 
+    /// Finish the sign-in in the user's own browser (issue #402): Teams
+    /// desktop's device-code sign-in, so a passkey in the browser or a
+    /// password manager (which OST's web view can't reach) can be used.
+    /// Its code and Microsoft's page show in `deviceSignInJson`; Microsoft's
+    /// page in OST stays underneath for "Sign in here instead".
+    pub fn begin_device_sign_in(mut self: Pin<&mut Self>) {
+        if *self.has_credentials() {
+            return;
+        }
+        self.as_mut().stop_device_sign_in();
+        let generation = DEVICE_SIGN_IN.fetch_add(1, AtomicOrdering::SeqCst) + 1;
+        // (Only the latest one changes the screen.)
+        let current = move || DEVICE_SIGN_IN.load(AtomicOrdering::SeqCst) == generation;
+        tracing::info!("device sign-in: starting");
+        self.as_mut().set_device_sign_in_json(QString::from(
+            serde_json::json!({ "state": "starting" })
+                .to_string()
+                .as_str(),
+        ));
+        let qt = self.qt_thread();
+        let task = runtime().spawn(async move {
+            // What the card shows when it stops (never a token: the
+            // error's first line only).
+            let failed = |e: &anyhow::Error| {
+                serde_json::json!({
+                    "state": "failed",
+                    "failure": teams_cli::auth::device_sign_in_failure(&format!("{e:#}")).name(),
+                    "detail": short_error(e),
+                })
+                .to_string()
+            };
+            let pending = match teams_cli::auth::begin_sign_in().await {
+                Ok(p) => p,
+                Err(e) => {
+                    tracing::warn!("device sign-in: {}", short_error(&e));
+                    let v = failed(&e);
+                    let _ = qt.queue(move |mut this| {
+                        if current() {
+                            this.as_mut().rust_mut().device_sign_in = None;
+                            this.as_mut()
+                                .set_device_sign_in_json(QString::from(v.as_str()));
+                        }
+                    });
+                    return;
+                }
+            };
+            let v = serde_json::json!({
+                "state": "waiting",
+                "code": pending.user_code(),
+                "url": pending.verification_uri(),
+            })
+            .to_string();
+            let _ = qt.queue(move |mut this| {
+                if current() {
+                    this.as_mut()
+                        .set_device_sign_in_json(QString::from(v.as_str()));
+                }
+            });
+            let result = teams_cli::auth::finish_sign_in(pending).await.map_err(|e| {
+                tracing::warn!("device sign-in failed: {}", short_error(&e));
+                failed(&e)
+            });
+            let _ = qt.queue(move |mut this| {
+                if !current() {
+                    return;
+                }
+                this.as_mut().rust_mut().device_sign_in = None;
+                match result {
+                    Ok(missing) => {
+                        if !missing.is_empty() {
+                            tracing::warn!("signed in without: {}", missing.join(", "));
+                        }
+                        tracing::info!("device sign-in complete");
+                        this.as_mut().set_device_sign_in_json(QString::default());
+                        // Microsoft's page in OST isn't needed any more.
+                        this.as_mut().rust_mut().browser_sign_in = None;
+                        this.as_mut().set_sign_in_page(QString::default());
+                        if this.as_mut().refuse_by_policy() {
+                            return;
+                        }
+                        this.as_mut().set_has_credentials(true);
+                        this.as_mut().refresh();
+                    }
+                    Err(v) => this
+                        .as_mut()
+                        .set_device_sign_in_json(QString::from(v.as_str())),
+                }
+            });
+        });
+        self.as_mut().rust_mut().device_sign_in = Some(task.abort_handle());
+    }
+
+    /// Back to Microsoft's page in OST: the browser sign-in stops (its
+    /// code goes unused, and expires).
+    pub fn cancel_device_sign_in(mut self: Pin<&mut Self>) {
+        tracing::info!("device sign-in: cancelled");
+        self.as_mut().stop_device_sign_in();
+        self.as_mut().set_device_sign_in_json(QString::default());
+    }
+
+    fn stop_device_sign_in(mut self: Pin<&mut Self>) {
+        DEVICE_SIGN_IN.fetch_add(1, AtomicOrdering::SeqCst);
+        if let Some(task) = self.as_mut().rust_mut().device_sign_in.take() {
+            task.abort();
+        }
+    }
+
     /// A work sign-in is showing Microsoft's page (one a personal
     /// address may hand off from).
     pub(super) fn work_sign_in_pending(&self) -> bool {
@@ -5440,3 +5547,8 @@ mod sign_in_page_address_tests {
         assert_eq!(super::sign_in_page_address("about:blank"), "about:blank");
     }
 }
+
+/// The sign-in in the user's own browser (a device code) shown: one that
+/// was cancelled, or replaced by another, no longer changes the screen.
+static DEVICE_SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+use std::sync::atomic::Ordering as AtomicOrdering;
