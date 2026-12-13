@@ -30,7 +30,8 @@ saves `overlap-<name>.png` and `overlap-<name>-marked.png` (errors outlined mage
 - In an rc or tl command file (`--rc-commands=`, `--tl-commands=`): `overlap <name> [json options]`,
   `size <W>x<H>`, `view <app>`. Options: `tol`, `reportElided`, `reportOffscreen`, `dump` (also logs
   the item snapshot as `OVERLAPSNAP`, for offline analysis with overlap_scan.mjs).
-- A sweep: `--overlap-test --overlap-views=chat,calendar --overlap-sizes=1280x800,1000x720
+- A sweep (a scan that cannot run logs `OVERLAP-SKIP`, and the sweep fails unless every planned
+  scan left its report): `--overlap-test --overlap-views=chat,calendar --overlap-sizes=1280x800,1000x720
   --overlap-out=<dir> --theme=dark` scans each view at each size and quits.
 - `overlap/overlap-sweep.sh --bin <harness ost-desktop> --out <dir> --profile <p>
   [--themes light,dark,highContrast] [--qml <dir>]` runs the sweep once per theme and writes one
@@ -65,7 +66,9 @@ and inspect it, and `stop <id>` ends it. Hyprland runs nested in an invisible he
 no headless-only mode) and needs a GPU render node. KWin (`kwin_wayland --virtual`) gives every
 output the first `--out`'s size (positions and scales apply per output, normalised so the
 leftmost starts at 0); its screenshots go through `kwin-shot.py` (ScreenShot2, which needs a GPU
-renderer: on a software-rendered KWin the self-test skips the screenshot).
+renderer: on a software-rendered KWin the self-test skips the screenshot). Clients started with
+`run` never inherit the caller's `DISPLAY` or `WAYLAND_SOCKET`; with `--xwayland` they get the
+sandbox's own X display (wlroots needs a sticky `/tmp/.X11-unix`, which WSLg's isn't).
 
 Self-test: `compositor-sandbox/sandbox.sh selftest sway` (and `kwin`, `hyprland`) starts a sandbox
 with two outputs, injects a move, click, wheel, keys and text into `wev` and checks every event
