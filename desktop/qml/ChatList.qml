@@ -2199,9 +2199,12 @@ Rectangle {
                 size: 20; square: true; squareRadius: 2; colorful: true
                 name: cr.community.name || ""
             }
+            // (Teams' name area for chats and communities ends 58 from the
+            // list's edge, clear of the hovered ···; measured 2026-11-29.)
             Text {
+                id: crName
                 x: 64; y: 6
-                width: parent.width - x - 40
+                width: parent.width - x - 58
                 textFormat: Text.PlainText
                 text: cr.community.name || ""
                 elide: Text.ElideRight
@@ -2211,6 +2214,8 @@ Rectangle {
                 FilterMarks { query: root.nameFilter }
             }
             function tipArgs() { return [cr.community.name || "", "", cr.width - 58, 6] }
+            readonly property Item nameForTest: crName
+            readonly property Item moreForTest: crMore
             Component.onCompleted: if (cr.community.id) root.rowsForTest[cr.community.id] = cr
             Component.onDestruction: if (cr.community.id && root.rowsForTest[cr.community.id] === cr) delete root.rowsForTest[cr.community.id]
             // Teams' "More community options" (as a chat row's ···).
@@ -2799,6 +2804,7 @@ Rectangle {
             color: theme.onFill(hcFill2, row.unread ? theme.text : theme.textSecondary)
         }
         Text {
+            id: rowName
             x: row.twoLine ? 80 : 64; y: row.twoLine ? 8.7 : 6
             width: (row.showMore ? moreButton.x - 10 : rowStamp.visible ? rowStamp.x - 8 : liveIcon.visible ? liveIcon.x - 14 : unreadDot.visible ? unreadDot.x - 14 : parent.width - 40) - x
             textFormat: Text.PlainText
@@ -2834,6 +2840,7 @@ Rectangle {
         }
         readonly property bool showMore: (hover.hovered || row.menuOpen || root.kbOn(row.chat.id)) && !row.reorderingThis
         readonly property Item moreForTest: moreButton
+        readonly property Item nameForTest: rowName
         Rectangle {
             id: moreButton
             visible: row.showMore
@@ -3521,10 +3528,17 @@ Rectangle {
             border.color: root.ringColor; border.width: lr.navId && root.ringOn(lr.navId) ? 2 : 0
         }
         FluentIcon { x: 32; y: 6; name: lr.icon; size: 20; color: theme.onFill(lrFill, lr.selected || lr.unread ? theme.text : theme.textSecondary) }
+        // Where the label (and its New badge) must end: before the count
+        // badge, else 10 before the hovered ··· (as a chat row's name), else
+        // 24 from the row's end.
+        readonly property real labelEnd: (lrBadge.visible ? lrBadge.x - 8 : lr.showMore ? lrMore.x - 10 : width - 24) - (lrNew.visible ? lrNew.width + 4 : 0)
+        readonly property Item nameForTest: lrLabel
+        readonly property Item newForTest: lrNew
+        readonly property Item moreForTest: lrMore
         Text {
             id: lrLabel
             x: 64; y: 6
-            width: Math.min(implicitWidth, (lrBadge.visible ? lrBadge.x - 8 : parent.width - 24) - x)
+            width: Math.max(0, Math.min(implicitWidth, lr.labelEnd - x))
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: lr.label
@@ -3533,7 +3547,7 @@ Rectangle {
             color: theme.onFill(lrFill, lr.selected || lr.unread || lr.strong ? theme.text : theme.textSecondary)
             FilterMarks { query: lr.marks ? root.nameFilter : "" }
         }
-        NewBadge { visible: lr.isNew; x: lrLabel.x + lrLabel.width + 4; anchors.verticalCenter: parent.verticalCenter }
+        NewBadge { id: lrNew; visible: lr.isNew; x: lrLabel.x + lrLabel.width + 4; anchors.verticalCenter: parent.verticalCenter }
         Rectangle {
             id: lrMore
             visible: lr.showMore
