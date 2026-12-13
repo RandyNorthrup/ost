@@ -13,6 +13,14 @@ RAM and CPU are sampled from /proc over the app's whole process tree
 chats20_done (ram_20chats_mb), idle_sample/idle_end (idle_ram_mb,
 idle_cpu_pct), call_cpu_start/call_cpu_end (call_cpu_pct).
 
+An idle result carries "activity", what the account did from idle_start
+on (the app's idle_activity lines: a banner, a call, a call on another
+device; and the backend's chat pushes, "chat_push new=N", which the
+default RUST_LOG here logs), and "valid": false when there was any.
+The account lock keeps other runs from signing in as the test account,
+not other accounts from messaging or calling it; only valid runs count
+on the scoreboard (docs/perf/benchmarks.md).
+
     tools/perf/ost_bench.py BINARY OUT.jsonl [--runs 5] [--mode cold|warm]
         [--suite chats,channel,...] [--host linuxlt] [--force]
         [--timeout 900] [-- extra ost-desktop args]
@@ -35,6 +43,11 @@ import time
 
 CLK = os.sysconf("SC_CLK_TCK")
 PERF = re.compile(r"PERF (.*)$")
+# The backend's line for each chat push (logged at info: RUST_LOG=info or
+# ost_desktop::backend::backend_qobject=info); one with new=0 still reads
+# the chat list back.
+CHAT_PUSH = re.compile(r"chat push chats=\d+ (new=\d+)")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def loadavg():
@@ -167,7 +180,7 @@ def parse(line):
 def run_once(args, i, mode, extra):
     env = dict(os.environ)
     env.setdefault("BROWSER", "/bin/true")
-    env["RUST_LOG"] = env.get("RUST_LOG", "warn,ost_net=debug")
+    env["RUST_LOG"] = env.get("RUST_LOG", "warn,ost_net=debug,ost_desktop::backend::backend_qobject=info")
     load = loadavg()
     if load > args.max_load and not args.force and i >= 0:
         for _ in range(30):
@@ -194,6 +207,7 @@ def run_once(args, i, mode, extra):
     with open(log_path, "w") as log:
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
     results, marks = [], {}
+    activity = None  # what the account did since idle_start (None before it)
     pos = 0
     deadline = time.time() + args.timeout
     stamp = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
@@ -222,22 +236,32 @@ def run_once(args, i, mode, extra):
         handle(chunk)
 
     def handle(chunk):
+        nonlocal activity
         for line in chunk.splitlines():
+            push = CHAT_PUSH.search(ANSI.sub("", line)) if activity is not None else None
+            if push:
+                activity.append(f"chat_push {push.group(1)}")
             m = PERF.search(line)
             if not m:
                 continue
             body = m.group(1)
             word = body.split()[0] if body.split() else ""
-            if word == "chats20_done":
+            if word == "idle_start":
+                activity = []
+            elif word == "idle_activity" and activity is not None:
+                activity.append(" ".join(body.split()[1:]) or "?")
+            elif word == "chats20_done":
                 m = mem_mb(proc.pid)
                 add("ram_20chats_mb", m["pss"], unit="mb", mem=m)
             elif word == "idle_sample":
                 m = mem_mb(proc.pid)
-                add("idle_ram_mb", m["pss"], unit="mb", mem=m)
+                acts = list(activity or [])
+                add("idle_ram_mb", m["pss"], unit="mb", mem=m, activity=acts, valid=not acts)
                 marks["idle"] = (time.time(), cpu_ticks(proc.pid))
             elif word == "idle_end" and "idle" in marks:
                 t, c = marks.pop("idle")
-                add("idle_cpu_pct", cpu_pct((t, c), proc.pid), unit="pct")
+                acts = list(activity or [])
+                add("idle_cpu_pct", cpu_pct((t, c), proc.pid), unit="pct", activity=acts, valid=not acts)
             elif word == "call_cpu_start":
                 marks["call"] = (time.time(), cpu_ticks(proc.pid))
             elif word == "call_cpu_end" and "call" in marks:
