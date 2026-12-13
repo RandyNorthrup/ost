@@ -203,12 +203,22 @@ QtObject {
             var wh = arg.split("x").map(Number)
             window.width = wh[0]; window.height = wh[1]
         } else if (cmd === "view") {
-            rail.current = arg
+            // view <app> | chat:<chat id> (that chat open) | chat-unnamed[:<chat id>] (a chat
+            // opened with an empty name, as a call, a toast or a link opens it; the first chat
+            // in the list when no id is given)
+            var c = arg.indexOf(":"), app = c < 0 ? arg : arg.slice(0, c), id = c < 0 ? "" : arg.slice(c + 1)
+            if (app === "chat-unnamed" || (app === "chat" && id)) {
+                rail.current = "chat"
+                var row = id ? chatList.chats.find(x => x.id === id) : chatList.chats[0]
+                if (row) chatBackend.selectChat(row.id, app === "chat" ? row.name : "")
+                console.warn("RC view", app, row ? row.id : "no chat")
+            } else rail.current = app
         } else return false
         return true
     }
     // --overlap-test: once signed in, for each --overlap-views (rail apps,
-    // default chat,calendar) at each --overlap-sizes (default
+    // chat:<id>, chat-unnamed[:<id>]; default chat,calendar) at each
+    // --overlap-sizes (default
     // 1280x800,1000x720,820x600), an overlap scan named
     // <view>-<W>x<H>-<theme> (the theme is --theme's, one per run), then
     // "OVERLAP-DONE <findings> in <scans> scans" and quit (--overlap-stay
@@ -239,7 +249,7 @@ QtObject {
             var view = views[Math.floor(k / sizes.length)], size = sizes[k % sizes.length]
             if (phase === 0) { harness.overlapCommand("view", view); harness.overlapCommand("size", size) }
             else if (phase === wait) {
-                var r = harness.overlapScan(view + "-" + size + "-" + theme.mode, {})
+                var r = harness.overlapScan((view + "-" + size + "-" + theme.mode).replace(/[^A-Za-z0-9_.-]+/g, "_"), {})
                 if (r) { total += r.findings.length; scans++ }
             }
             step++

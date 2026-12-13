@@ -62,9 +62,16 @@ QtObject {
         return rectOf(im, (im.width - pw) * fx, (im.height - ph) * fy, pw, ph)
     }
 
-    function hasFlickableChild(it: Item): bool {
-        for (var j = 0; j < it.children.length; j++) if (it.children[j] instanceof Flickable) return true
-        return false
+    // The ways a clipping item scrolls its contents: itself a Flickable (ListView, GridView, ...)
+    // or holding one (ScrollView). "" when it doesn't scroll.
+    function scrollAxes(it: Item): string {
+        var fl = it instanceof Flickable ? it as Flickable : null
+        for (var j = 0; !fl && j < it.children.length; j++) if (it.children[j] instanceof Flickable) fl = it.children[j] as Flickable
+        if (!fl) return ""
+        var lv = fl instanceof ListView ? fl as ListView : null
+        var v = fl.contentHeight > fl.height + 1 || (lv !== null && lv.orientation === ListView.Vertical)
+        var h = fl.contentWidth > fl.width + 1 || (lv !== null && lv.orientation === ListView.Horizontal)
+        return (v ? "v" : "") + (h ? "h" : "")
     }
 
     function fontPx(f: font): real {
@@ -76,7 +83,7 @@ QtObject {
     function snapshot(win: Window): var {
         var top = win.contentItem.parent ? win.contentItem.parent : win.contentItem
         var nodes = []
-        var stack = [{ it: top, p: -1, op: 1, clip: null, clipBy: -1, scroll: false, layer: "main", path: "" }]
+        var stack = [{ it: top, p: -1, op: 1, clip: null, clipBy: -1, scroll: "", layer: "main", path: "" }]
         while (stack.length) {
             var e = stack.pop()
             var it = e.it as Item
@@ -108,8 +115,9 @@ QtObject {
             if (it.clip) {
                 clip = clip ? Overlap.intersect(clip, { x: r.x, y: r.y, w: r.width, h: r.height }) : { x: r.x, y: r.y, w: r.width, h: r.height }
                 clipBy = n.i
-                // a scroll viewport's contents are cut off by design as they scroll
-                scroll = it instanceof Flickable || tn === "ScrollView" || hasFlickableChild(it)
+                // a scroll viewport cuts its contents off by design, but only along the ways it
+                // scrolls ("v", "h" or "vh"); a side cut in a vertical list is still a defect
+                scroll = scrollAxes(it)
                 if (!clip) continue
             }
             // children in paint order: by z, then declaration order; pushed reversed for the stack
