@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-12T09:09:00Z'
+updated_date: '2026-12-13T21:13:00Z'
 labels:
   - parity
   - desktop
@@ -60,4 +60,10 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Blind transfers: as Teams resolves a blind transfer on transferAcceptance (onTransferAccepted: BlindTransfer), OST's blind transfer (not to voicemail, no ring back) now leaves the call on the acceptance (CallSlot::blind_transfer_out, incoming::transfer_accepted); voicemail and ring-back transfers end on the completion.
 
 - AC8 live (2026-12-12 09:05 UTC, testpc2 WSL, reserved slot, all locks held): OST ost-test2 called OST ost-test3, which answered; ost-test2 blind-transferred it to ost-test1 (its voicemail answered). The transferor's call ended on the acceptance (call transferred), the completion that followed was dropped as the left call's, and its hangup went out (left the call handed over); the transferee's replacement call connected. The user call store: ost-test2 calls=1 during the call, 0 at 09:06:19 (3 s after) and at 09:07:23 / 09:08:23; ost-test3 1, then 0 from 09:06:23 on, also after the voicemail call ended (09:07:04). The 05:20 leak (calls=1 for both long after) is gone.
+
+- AC3 transfer suggestions (Teams 26304 source, read 2026-12-13): the "Transfer the call" dialog (unified-bar-container-manager: renderPeoplePickerAndSuggestedUsers) has the people picker (m_.x, the add-participant picker with teamsCallId, hideDL) and, once the picker blurs (isRenderSuggestedUsers), a "Suggested" header (calling_suggested_users) over suggestedTransferTargets. That list (527114 r4) is up to 4 people from the user's pinned items (myUserPreferencesStore pinned): a pinned person (8: MRI) as is, a pinned chat's members in order; only 8: MRIs, never yourself or excludedMris (the call's people). OST lists "the people of your latest calls" (up to 3): neither source.
+- Live 26304 (testpc1, ost-test1 holding OST Test 3, 2026-12-13 16:26 UTC): Transfer held the call first, then the dialog with the picker focused showed a dropdown of 4+ people (name over a second line: alias/UPN; Guest badges). OST (same call): one suggestion, no second line.
+- Live 26334 (testpc2, ost-test2, 2026-12-13 18:37 UTC; Teams desktop 26334.1703.5459.7547): Transfer held the call, then the picker (focused) showed a zero-query dropdown of 2 people (name over an uppercase second line: OST-TEST3, RANDY); blurred, no Suggested list (nothing pinned), and two checkboxes under the box, disabled until a person is picked: "Ring back if there's no answer." and "Include a call topic for the recipient". Match 26334 where it differs from 26304.
+- Pinned source (26304 code): r4 reads myUserPreferencesStore.getUserPreferences().pinned, but the store's query (…MyUserPreferencesStoreQuery) never selects pinned (only its default {}), so Teams' Suggested list is always empty; to be proven on 26334 with a pin present in the 2026-12-14 00:20 UTC slot.
+- Built (#522): the zero-query dropdown (zero_state_people, second line, Guest tag), the topic checkbox, and r4 as a tested function (suggested_transfer_targets) whose list stays empty as Teams'.
 <!-- SECTION:NOTES:END -->
