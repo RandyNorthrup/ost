@@ -97,5 +97,14 @@ WebEngineView {
     WebAuthDialog {
         id: webAuth
         th: view.theme
+        offerBrowser: true
+        onBrowserChosen: view.backend.beginDeviceSignIn()
+    }
+    // The sign-in in the user's own browser (issue #402), over Microsoft's
+    // page while it runs; Sign in here instead uncovers it.
+    DeviceSignInCard {
+        anchors.fill: parent
+        backend: view.backend
+        th: view.theme
     }
 }

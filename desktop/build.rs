@@ -28,6 +28,7 @@ fn main() {
         "qml/SignIn.qml",
         "qml/SignInWeb.qml",
         "qml/WebAuthDialog.qml",
+        "qml/DeviceSignInCard.qml",
         "qml/CallWindow.qml",
         "qml/CallsView.qml",
         "qml/CallsDialPane.qml",
