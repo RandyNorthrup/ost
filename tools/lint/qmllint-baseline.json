@@ -302,7 +302,7 @@
    "unqualified": 12
   },
   "desktop/qml/ClipEffectPanels.qml": {
-   "unqualified": 127
+   "unqualified": 12
   },
   "desktop/qml/CloudAttach.qml": {
    "unqualified": 27
@@ -1175,14 +1175,13 @@
    "unqualified": 16
   },
   "desktop/qml/VideoClipCard.qml": {
-   "missing-property": 4,
-   "unqualified": 67
+   "unqualified": 5
   },
   "desktop/qml/VideoClipRecorder.qml": {
    "import": 5,
    "incompatible-type": 1,
    "missing-property": 29,
-   "unqualified": 240
+   "unqualified": 43
   },
   "desktop/qml/VideoEffectsPane.qml": {
    "import": 3,
