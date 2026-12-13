@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T01:57:00Z'
-updated_date: '2026-12-13T16:30:00Z'
+updated_date: '2026-12-13T16:41:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -52,4 +52,6 @@ Issue #402: embedded Entra passkey sign-in stalls at the passkey prompt. SignIn.
 - Qt 6.12 fixes the root cause upstream: QTBUG-145876 (qtwebengine 9cbb184662, "Add Discovery state to QWEWebAuthUxRequest flow") hands the request over as it starts, in a new Discovery state (7), so Cancel is there at once. It is not picked to 6.11. The dialog maps 7 to the insert-the-key view. The AppImage gets it with #432's Qt 6.12.1; the Flatpak (KDE 6.11 BaseApp) and older system Qt still hand it over only when a key answers or the request fails. ESTS's WebAuthn timeout is 600000 ms (10 min), after which Qt hands over RequestFailed(Timeout) and this dialog's Cancel returns Microsoft's flow to its other options.
 - ESTS research (its own JS): with PrefCredential Fido the Fido view auto-POSTs to login.microsoft.com (urlFidoLogin; the reporter's is /organizations/bridge/fido) before it shows "Other ways to sign in". The ways back are the WebAuthn call failing (NotAllowedError, then ESTS shows Try again and Other ways) or ESTS's own link to /common/resume?ctx=..., whose ctx only the page has. Going back, or a new authorize request, lands on the passkey again, and no authorize parameter skips it. Qt's delegate configures no hybrid (caBLE) discovery, so there are no phone passkeys in Qt WebEngine.
 - Randy (2026-12-13): "make it work the same as Teams". The follow-ups are separate PRs: the passkey dialog's "Use a passkey from your browser or password manager" option, and the end-to-end Cancel check.
+
+- Flatpak (2026-12-13): it gets the immediate dialog when its runtime moves to Qt 6.12. Not possible yet: Flathub publishes org.kde.Platform//6.11 and io.qt.qtwebengine.BaseApp//6.11 but no 6.12 of either (dl.flathub.org refs 404). KDE's packaging/flatpak-kde-runtime already has a qt6.12 branch; the BaseApp's newest is branch/6.11. Until then, the Flatpak shows the dialog at Microsoft's 10-minute timeout. A backport of qtwebengine 9cbb184662 to the BaseApp's branch/6.11 would be an outside contribution to Flathub, for Randy to decide.
 <!-- SECTION:NOTES:END -->
