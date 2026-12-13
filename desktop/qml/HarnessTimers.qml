@@ -4913,6 +4913,22 @@ QtObject {
             } else if (arg("cal-proposals") && step === 4) cap("proposals-card")
             else if (arg("cal-proposals") && step === 5) { needCalendar().detailsForTest.close(); console.warn("CALTEST proposals page", needCalendar().pageForTest(arg("cal-proposals"))) }
             else if (arg("cal-proposals") && step === 8) { console.warn("CALTEST proposals detail", JSON.stringify(needCalendar().pageFormForTest().detail.attendees || [])); cap("proposals-page"); Qt.quit() }
+            else if (arg("cal-bar-fold-test")) {
+                // --cal-bar-fold-test=<subject> (a narrow window, as
+                // -qwindowgeometry 800x600): that event's page, then
+                // barFoldTestForTest: picks from the bar's … do what the
+                // bar's own button and menus do (TASK-0787). CALTEST
+                // bar-fold PASS needs Print, Categories and Private folded
+                // and each the same both ways.
+                const c = needCalendar()
+                if (step === 2) console.warn("CALTEST bar-fold page", c.pageForTest(arg("cal-bar-fold-test"), ""))
+                else if (step === 5) {
+                    const r = JSON.parse(c.pageFormForTest().barFoldTestForTest())
+                    const ok = r.cases.length === 3 && r.cases.every(x => x.same)
+                    console.warn("CALTEST bar-fold", ok ? "PASS" : "FAIL", JSON.stringify(r))
+                    cap("bar-fold")
+                } else if (step === 6) { c.formOpen = false; Qt.quit() }
+            }
             else if (args.some(a => a === "--cal-overlaps" || a.startsWith("--cal-overlaps="))) {
                 // --cal-overlaps[=<subject>] (with --cal-date): each view's
                 // overlaps (calTest.overlaps), then that event's card and

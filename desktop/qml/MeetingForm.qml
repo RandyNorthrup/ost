@@ -65,6 +65,43 @@ Item {
     /// "private", "reminder:<min>", "patch:<json>", "delete", "apps",
     /// "options", "popout").
     signal command(string act)
+    /// The page bar's commands (its buttons, its menus and what it folds
+    /// under …): sent as command(act), or held in commandLogForTest while a
+    /// test has it set (barFoldTestForTest: nothing reaches the server).
+    property var commandLogForTest: null
+    function barCommand(act) {
+        if (root.commandLogForTest) root.commandLogForTest.push(act)
+        else root.command(act)
+    }
+    /// Test hook (--cal-bar-fold-test): with the bar folded, a pick from its
+    /// … does what the bar's own button or menu does: Print (a plain item),
+    /// the first category under Categories and Private (submenus). Each
+    /// is run both ways with the commands held and the form's categories
+    /// and privacy put back after. {fold, folded, cases: [{name, bar, fold,
+    /// same}]} (same: the commands and the form's state match, and there
+    /// was a command).
+    function barFoldTestForTest() {
+        var cases = []
+        function run(name, viaBar, viaFold) {
+            var cats = root.eventCategories.slice(), sens = root.sensitivity
+            var out = []
+            for (var k = 0; k < 2; k++) {
+                root.commandLogForTest = []
+                if (k === 0) viaBar(); else viaFold()
+                out.push({ log: root.commandLogForTest.slice(), cats: root.eventCategories.slice(), sens: root.sensitivity })
+                root.eventCategories = cats
+                root.sensitivity = sens
+            }
+            root.commandLogForTest = null
+            cases.push({ name: name, bar: out[0], fold: out[1], same: JSON.stringify(out[0]) === JSON.stringify(out[1]) && out[0].log.length > 0 })
+        }
+        var f = obMoreMenu.foldedItems
+        var at = it => f.findIndex(x => x.item === it)
+        if (at(obPrint) >= 0) run("print", () => obPrint.clicked(), () => obMoreMenu.picked(at(obPrint)))
+        if (at(obCats) >= 0 && (root.categories || []).length) run("categories", () => obCatsMenu.picked(0), () => obMoreMenu.subPicked(at(obCats), 0))
+        if (at(obPrivate) >= 0) run("private", () => obPrivateMenu.picked(0), () => obMoreMenu.subPicked(at(obPrivate), 0))
+        return JSON.stringify({ fold: obLeft.fold, folded: f.map(x => x.label), cases: cases })
+    }
     /// Copilot with a prompt (a Prepare chip, Add a room); "" opens it.
     signal copilotPrompt(string label)
 
@@ -1224,7 +1261,7 @@ Item {
                                 if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = obAnswer; seriesMenu.y = obAnswer.height + 4; seriesMenu.open() }
                                 else root.respond(r, true, "", false)
                             } else if (i === answers.length) rsvpDialog.openFor()
-                            else root.command("owa:Propose new time")
+                            else root.barCommand("owa:Propose new time")
                         }
                     }
                 }
@@ -1246,7 +1283,7 @@ Item {
                     }
                 }
                 OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
-                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.command("owa:Propose new time") }
+                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.barCommand("owa:Propose new time") }
                 OutlookBarButton {
                     id: obRespMore
                     shown: root.outlookRead && !root.outlookAnswer
@@ -1260,7 +1297,7 @@ Item {
                     }
                 }
                 ObSep { shown: root.outlookRead }
-                OutlookBarButton { shown: root.outlookRead; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.command("delete") }
+                OutlookBarButton { shown: root.outlookRead; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.barCommand("delete") }
                 // Your one-off event: Event | Series.
                 OutlookBarButton {
                     shown: root.outlookEdit && !root.isSeries
@@ -1296,10 +1333,10 @@ Item {
                         y: obShare.height + 1
                         items: [{ label: qsTr("Forward this event"), icon: "arrow-forward-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }]
                             .concat(root.event.join_url ? [{ label: qsTr("Copy join link"), icon: "link-20" }] : [])
-                        onPicked: i => root.command(i === 0 ? "owa:Forward" : "copy")
+                        onPicked: i => root.barCommand(i === 0 ? "owa:Forward" : "copy")
                     }
                 }
-                OutlookBarButton { id: obDup; folded: obLeft.fold > 6; icon: "square-multiple-20"; accessible: qsTr("Duplicate event"); onClicked: root.command("owa:Duplicate") }
+                OutlookBarButton { id: obDup; folded: obLeft.fold > 6; icon: "square-multiple-20"; accessible: qsTr("Duplicate event"); onClicked: root.barCommand("owa:Duplicate") }
                 ObSep { id: obSepA; folded: obLeft.fold > 7 }
                 // Busy ▾ (show as), Reminder ▾, Categories ▾, Private ▾:
                 // saved as they're picked, as Outlook does.
@@ -1314,7 +1351,7 @@ Item {
                         y: obShowAs.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.outlookShowAs[k], checked: root.showAs === k }))
-                        onPicked: i => { const k = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.showAs = k; root.command("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k]) }
+                        onPicked: i => { const k = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.showAs = k; root.barCommand("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k]) }
                     }
                 }
                 OutlookBarButton {
@@ -1330,7 +1367,7 @@ Item {
                         items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
                             .concat([{ separator: true }, { label: root.emailReminders.length ? qsTr("Edit email reminder") : qsTr("Add email reminder") }])
                         onPicked: i => {
-                            if (i < root.reminderChoices.length) { root.reminder = root.reminderChoices[i]; root.command("reminder:" + root.reminder) }
+                            if (i < root.reminderChoices.length) { root.reminder = root.reminderChoices[i]; root.barCommand("reminder:" + root.reminder) }
                             else emailReminderDialog.openFor(root.emailReminders)
                         }
                     }
@@ -1352,7 +1389,7 @@ Item {
                             const l = root.eventCategories.slice(), k = l.indexOf(c.name)
                             if (k >= 0) l.splice(k, 1); else l.push(c.name)
                             root.eventCategories = l
-                            root.command("cat:" + c.name)
+                            root.barCommand("cat:" + c.name)
                         }
                     }
                 }
@@ -1368,17 +1405,17 @@ Item {
                         y: obPrivate.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
-                        onPicked: i => { const s = i === 0 ? "private" : "normal"; if (s !== root.sensitivity) { root.sensitivity = s; root.command("private") } }
+                        onPicked: i => { const s = i === 0 ? "private" : "normal"; if (s !== root.sensitivity) { root.sensitivity = s; root.barCommand("private") } }
                     }
                 }
                 ObSep { id: obSepB; folded: obLeft.fold > 5 }
                 // A Teams meeting's Apps (its meeting apps) and divider.
-                OutlookBarButton { id: obApps; shown: !!root.event.join_url; folded: obLeft.fold > 1; icon: "app-folder-20"; accessible: qsTr("Apps"); onClicked: root.command("apps") }
+                OutlookBarButton { id: obApps; shown: !!root.event.join_url; folded: obLeft.fold > 1; icon: "app-folder-20"; accessible: qsTr("Apps"); onClicked: root.barCommand("apps") }
                 ObSep { id: obAppsSep; shown: !!root.event.join_url; folded: obLeft.fold > 1 }
-                OutlookBarButton { id: obPrint; folded: obLeft.fold > 0; icon: "print-20"; accessible: qsTr("Print"); onClicked: root.command("owa:Print") }
+                OutlookBarButton { id: obPrint; folded: obLeft.fold > 0; icon: "print-20"; accessible: qsTr("Print"); onClicked: root.barCommand("owa:Print") }
                 // (Answered, the bar has room for Save as .ics; otherwise
                 // it waits under ···.)
-                OutlookBarButton { shown: root.outlookRead && !!root.outlookAnswer; icon: "arrow-download-20"; accessible: qsTr("Save as .ics"); onClicked: root.command("owa:Save as .ics") }
+                OutlookBarButton { shown: root.outlookRead && !!root.outlookAnswer; icon: "arrow-download-20"; accessible: qsTr("Save as .ics"); onClicked: root.barCommand("owa:Save as .ics") }
                 OutlookBarButton {
                     id: obMore
                     shown: (root.outlookRead && !root.outlookAnswer) || (!root.outlookRead && !!root.event.join_url)
@@ -1403,8 +1440,8 @@ Item {
                         items: foldedItems.map(f => f.menu ? { label: f.label, icon: f.icon, submenu: f.menu.items, enabled: f.item.enabledState } : { label: f.label, icon: f.icon, enabled: f.item.enabledState })
                             .concat(!obMore.shown ? [] : root.outlookRead ? [{ label: qsTr("Save as .ics"), icon: "arrow-download-20" }] : [{ label: qsTr("Breakout rooms"), icon: "people-community-20" }])
                         onPicked: i => {
-                            if (i < foldedItems.length) { if (foldedItems[i].cmd) root.command(foldedItems[i].cmd) }
-                            else root.command(root.outlookRead ? "owa:Save as .ics" : "owa:Breakout rooms")
+                            if (i < foldedItems.length) { if (foldedItems[i].cmd) root.barCommand(foldedItems[i].cmd) }
+                            else root.barCommand(root.outlookRead ? "owa:Save as .ics" : "owa:Breakout rooms")
                         }
                         onSubPicked: (i, j) => { if (foldedItems[i] && foldedItems[i].menu) foldedItems[i].menu.picked(j) }
                     }
