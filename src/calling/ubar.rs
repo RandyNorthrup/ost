@@ -1126,6 +1126,11 @@ impl Facts {
 
     /// Why Teams disables `control` (shown, with `flags` from its preset),
     /// if it does: [`ForceDisabled`]'s order.
+    /// You hold a 1:1 call (its bar has no Chat or People then).
+    fn holding_one_to_one(&self) -> bool {
+        self.p2p && self.on_hold
+    }
+
     pub fn force_disabled(&self, flags: StateFlags) -> Option<ForceDisabled> {
         if (self.on_hold || self.remote_hold) && !flags.on_hold {
             Some(ForceDisabled::OnHold)
@@ -1230,9 +1235,9 @@ impl Facts {
             // 26334, measured 2026-12-13 at 1008 and 1400 px: they leave
             // the bar and aren't in More; back once resumed).
             "ChatButton" => {
-                !self.pstn && !self.echo && !self.voicemail && !(self.p2p && self.on_hold)
+                !self.pstn && !self.echo && !self.voicemail && !self.holding_one_to_one()
             }
-            "RosterButton" => !self.echo && !self.voicemail && !(self.p2p && self.on_hold),
+            "RosterButton" => !self.echo && !self.voicemail && !self.holding_one_to_one(),
             "ViewModeButton" | "ShareButton" | "CallButton" | "DialpadButton" => true,
             // Teams' shouldShowCamera / shouldShowMicrophone: not when the
             // meeting policy blocks audio and video over IP.
