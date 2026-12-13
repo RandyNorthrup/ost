@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-12T10:08:00Z'
+updated_date: '2026-12-13T18:50:00Z'
 labels:
   - parity
   - desktop
@@ -92,4 +92,11 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - Each Calls view keeps its own answer.
   - No Share in the popped-out window.
   - Narrow card is explicit (chat rows unchanged).
+
+- Newer recap vs older section (live on Teams 26334, testpc2 as ost-test2, no Copilot, 2026-12-13; Teams 26304 187223 `vt`/`it`/`tt`):
+  - isNewCallsRecapAvailable = (Copilot or isTPManagement) && calling.enableNewCallsRecap.
+  - With it, Details show each recording's chat card (`tt` → the recap card).
+  - Without it, a box titled "Recording and transcript" (14/700) with the older tiles: the recording tile (preview 128x72 on #242424 with the duration, "Recording" over who recorded it), the expiration notice, and the transcript tile.
+  - Built: new_calls_recap_available (tested); load_call_recap returns newRecap; the recording's initiator is parsed for the subtitle.
+  - Not built: the tiles' ··· menus (Open in Stream, Get link, Learn more; transcript options) and the transcript tile's status line ("Upload failed" etc.), whose rule I couldn't pin. Teams' separate `q` transcript entry (from the call log's transcript) isn't built either; live it rendered nothing, the transcript tile coming from the recording's.
 <!-- SECTION:NOTES:END -->

@@ -10762,11 +10762,13 @@ impl qobject::CallBackend {
                         .unwrap_or(false)
                 };
                 let copilot = teams_cli::policy::current().copilot_allowed() && flag("isCopilot");
-                let area = call_summary_copilot(copilot, flag("isTPManagement"), |k| {
+                let calling = |k: &str| {
                     api::ecs::setting("calling", k)
                         .and_then(|v| v.as_bool())
                         .unwrap_or(false)
-                });
+                };
+                let area = call_summary_copilot(copilot, flag("isTPManagement"), calling);
+                let new_recap = new_calls_recap_available(copilot, flag("isTPManagement"), calling);
                 // A 1:1 call's log names no chat: it's the 1:1 chat with
                 // its person.
                 let thread = if thread.is_empty() {
@@ -10797,6 +10799,7 @@ impl qobject::CallBackend {
                 localize_recap(&client, &mut view).await;
                 anyhow::Ok(serde_json::json!({
                     "key": key, "recap": view.recap, "copilot": area, "thread": thread,
+                    "newRecap": new_recap,
                 }))
             }
             .await
@@ -11154,9 +11157,35 @@ pub(crate) fn call_summary_copilot(
     none
 }
 
+/// Whether Teams' newer recap shows a call's recording in its History
+/// details (26304 context `isNewCallsRecapAvailable`: Copilot or Teams
+/// Premium's isTPManagement, with Calling's enableNewCallsRecap): the
+/// recording's chat card. Otherwise its older "Recording and transcript"
+/// section (187223 `vt`): the recording and transcript tiles.
+pub(crate) fn new_calls_recap_available(
+    copilot: bool,
+    tp_management: bool,
+    calling: impl Fn(&str) -> bool,
+) -> bool {
+    (copilot || tp_management) && calling("enableNewCallsRecap")
+}
+
 #[cfg(test)]
 mod call_summary_copilot_tests {
     use super::*;
+
+    /// The newer recap (the chat card) needs Copilot or Teams Premium, and
+    /// Calling's enableNewCallsRecap: ost-test1 (Copilot) saw the card,
+    /// ost-test2 (neither) the older section (2026-12-13).
+    #[test]
+    fn the_newer_recap_needs_copilot_or_premium() {
+        let on = |k: &str| k == "enableNewCallsRecap";
+        let off = |_: &str| false;
+        assert!(new_calls_recap_available(true, false, on));
+        assert!(new_calls_recap_available(false, true, on));
+        assert!(!new_calls_recap_available(false, false, on));
+        assert!(!new_calls_recap_available(true, true, off));
+    }
 
     /// One case of Teams' rule: the licence, isTPManagement and the Calling
     /// flags on, and what shows.
