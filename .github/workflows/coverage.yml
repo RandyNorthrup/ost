@@ -102,6 +102,17 @@ jobs:
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends llvm-21
+      # The device fixtures' packages (tools/coverage/fixtures.sh), kept
+      # between runs so installing them costs seconds.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fixture-debs
+          key: fixture-debs-ubuntu26.04-${{ hashFiles('tools/coverage/fixtures.sh') }}
+      - name: Install the device fixtures (PipeWire, WirePlumber, a session bus)
+        run: |
+          mkdir -p fixture-debs/partial
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage
@@ -113,7 +124,14 @@ jobs:
       - name: Run the unit tests with coverage
         run: |
           cargo llvm-cov --locked $COVERAGE_PACKAGES \
-            --features "$COVERAGE_FEATURES" --lib --bins --no-report
+            --features "$COVERAGE_FEATURES" --lib --bins --no-report -- --skip fixture_tests
+          # The device tests (fixture_tests) on their own, against
+          # tools/coverage/fixtures.sh's PipeWire camera on a private session
+          # bus, which no other test sees; their coverage adds to the rest.
+          eval "$(sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
+          cargo llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --no-report -- fixture_tests
+          sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
       # The report needs the packages again: without them it covers only the
       # root package's (teams-cli's) files and leaves the desktop out.
       - name: Coverage summary
@@ -189,6 +207,17 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustup" toolchain install "$BRANCH_TOOLCHAIN" --profile minimal \
             --component llvm-tools
+      # The device fixtures' packages (tools/coverage/fixtures.sh), kept
+      # between runs so installing them costs seconds.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fixture-debs
+          key: fixture-debs-ubuntu26.04-${{ hashFiles('tools/coverage/fixtures.sh') }}
+      - name: Install the device fixtures (PipeWire, WirePlumber, a session bus)
+        run: |
+          mkdir -p fixture-debs/partial
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage-branch
@@ -204,7 +233,12 @@ jobs:
           tools="$(rustc +"$BRANCH_TOOLCHAIN" --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin"
           export LLVM_COV="$tools/llvm-cov" LLVM_PROFDATA="$tools/llvm-profdata"
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
-            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report
+            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- --skip fixture_tests
+          # The device tests on their own against the fixtures (as the line job).
+          eval "$(sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
+          cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- fixture_tests
+          sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE|$COVERAGE_TEST_CODE" --lcov --output-path branch-lcov.info
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE|$COVERAGE_TEST_CODE" --summary-only > branch-summary.txt
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_TEST_CODE" --summary-only > branch-summary-all.txt

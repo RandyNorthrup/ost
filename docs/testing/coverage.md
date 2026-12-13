@@ -138,6 +138,37 @@ without a server started on the thread they do nothing). The engine's own
 `#[cfg(test)]` stand-ins for files on disk don't apply there, so desktop
 tests use it only for code that keeps nothing on disk.
 
+## Device fixtures
+
+Device code is tested against real system services too, private to the
+test run: [`tools/coverage/fixtures.sh`](../../tools/coverage/fixtures.sh)
+starts a D-Bus session bus, a PipeWire server and WirePlumber in a
+directory of their own (their sockets in its `run/`, never a desktop
+session's), and adds what the tests use:
+
+- a camera: SPA's `videotestsrc` as a PipeWire Video/Source node in the
+  Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`).
+
+The tests that need them are in `*_fixture_tests.rs` modules
+(`fixture_tests` in the test names) and are `#[ignore]`d, with the reason
+"needs the device fixtures", unless built with `--cfg ost_coverage`. The
+Coverage workflow installs the fixtures' packages (cached between runs),
+runs every other test first with `--skip fixture_tests`, then starts the
+fixtures and runs only `fixture_tests` with them, so no other test sees
+them; both runs count. To run them anywhere:
+
+```sh
+eval "$(tools/coverage/fixtures.sh start /tmp/ost-fixtures)"
+cargo test --features video --lib fixture_tests -- --include-ignored
+tools/coverage/fixtures.sh stop /tmp/ost-fixtures
+```
+
+A file left out below (`COVERAGE_IGNORE`) comes back into the measurement
+once its fixtures and unit tests together cover it as well as the
+measured app code is covered (the line figure the floor applies to); the
+pull request that takes it off the list shows its figures before and
+after.
+
 ## Left out of the measurement
 
 Besides the tests (above), only app code that can't run in CI is left
