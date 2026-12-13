@@ -3,9 +3,11 @@ id: TASK-0781
 title: >-
   Solo Meet now: the meeting chat pane shows the chat and its compose box at
   once, as Teams 26334
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-meetx'
 created_date: '2026-12-13T19:38:00Z'
+updated_date: '2026-12-13T19:38:00Z'
 labels:
   - calls
   - meetings
