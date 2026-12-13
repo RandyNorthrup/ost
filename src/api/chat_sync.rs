@@ -117,13 +117,12 @@ fn load_kept(s: &mut SyncState, me: &str) {
         .map(|list| list.into_iter().map(|c| (c.id.clone(), c)).collect());
 }
 
-/// Write the kept syncs, only while the sign-in `session` they were asked
-/// in still holds (a sign-out in between clears the file; nothing writes
-/// it back).
-fn save_kept(s: &SyncState, session: u64) {
-    let (Some(p), Some(me)) = (kept_path(), s.loaded_for.clone()) else {
-        return;
-    };
+/// The kept syncs' file and bytes, taken under the state's lock; written
+/// by [`write_kept`] after it is let go.
+type KeptSnapshot = Option<(std::path::PathBuf, Vec<u8>)>;
+
+fn kept_snapshot(s: &SyncState) -> KeptSnapshot {
+    let (p, me) = (kept_path()?, s.loaded_for.clone()?);
     let kept = Kept {
         me,
         token: s.token.clone(),
@@ -136,7 +135,15 @@ fn save_kept(s: &SyncState, session: u64) {
             .as_ref()
             .map(|m| m.values().cloned().collect()),
     };
-    let Ok(bytes) = serde_json::to_vec(&kept) else {
+    Some((p, serde_json::to_vec(&kept).ok()?))
+}
+
+/// Write a [`kept_snapshot`], only while the sign-in `session` it was asked
+/// in still holds (a sign-out in between clears the file; nothing writes it
+/// back). Never with the state's lock held: a sign-out holds the session
+/// while it clears the state, so the locks go session, then state.
+fn write_kept(snap: KeptSnapshot, session: u64) {
+    let Some((p, bytes)) = snap else {
         return;
     };
     crate::auth::save_in_session(session, || {
@@ -373,13 +380,17 @@ pub(crate) fn members_from(v: &serde_json::Value) -> HashMap<String, Vec<String>
 /// (`me`'s kept syncs are read in first, so a roster that changed while
 /// OST was closed is noticed by the first list after a start.)
 pub(crate) fn note_meeting_rosters(me: &str, versions: impl IntoIterator<Item = (String, String)>) {
-    with_state(|s| {
+    let session = crate::auth::session();
+    let snap = with_state(|s| {
         load_kept(s, me);
         // (Kept, so a start compares the next list's versions with these.)
         if note_rosters(s, versions) {
-            save_kept(s, crate::auth::session());
+            kept_snapshot(s)
+        } else {
+            None
         }
-    })
+    });
+    write_kept(snap, session);
 }
 
 /// Whether a roster version was noted for the first time.
@@ -539,7 +550,8 @@ pub(crate) async fn meeting_kinds(
     };
     let delta = token.is_some();
     let answer = sync(client, token.as_deref()).await;
-    with_state(|s| {
+    let mut snap = None;
+    let out = with_state(|s| {
         let now = Instant::now();
         match answer {
             Ok(v) => {
@@ -572,7 +584,7 @@ pub(crate) async fn meeting_kinds(
                 s.synced_at = Some(now);
                 s.retry_at = None;
                 s.failures = 0;
-                save_kept(s, session);
+                snap = kept_snapshot(s);
             }
             Err(e) => {
                 s.failures += 1;
@@ -580,7 +592,7 @@ pub(crate) async fn meeting_kinds(
                 // next.)
                 if delta && token_refused(&e) {
                     s.token = None;
-                    save_kept(s, session);
+                    snap = kept_snapshot(s);
                 }
                 let retry_after = e
                     .chain()
@@ -596,7 +608,9 @@ pub(crate) async fn meeting_kinds(
             }
         }
         pick(s)
-    })
+    });
+    write_kept(snap, session);
+    out
 }
 
 /// Whether the communities are due again: never named, or named longer
@@ -631,7 +645,8 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
     };
     let delta = token.is_some();
     let answer = sync(client, token.as_deref()).await;
-    with_state(|s| {
+    let mut snap = None;
+    let out = with_state(|s| {
         let now = Instant::now();
         match answer {
             Ok(v) => {
@@ -645,7 +660,7 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 s.synced_at = Some(now);
                 s.retry_at = None;
                 s.failures = 0;
-                save_kept(s, session);
+                snap = kept_snapshot(s);
                 tracing::info!(
                     delta,
                     communities = s.communities.as_ref().map_or(0, |c| c.len()),
@@ -658,7 +673,7 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 s.failures += 1;
                 if delta && token_refused(&e) {
                     s.token = None;
-                    save_kept(s, session);
+                    snap = kept_snapshot(s);
                 }
                 let retry_after = e
                     .chain()
@@ -673,7 +688,9 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 }
             }
         }
-    })
+    });
+    write_kept(snap, session);
+    out
 }
 
 /// Mark a community read as Teams does when you pick it in the list
