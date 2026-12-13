@@ -3,9 +3,10 @@ id: TASK-0759
 title: >-
   Chat list row hover and pressed fills as Teams 26334 in Light, Dark and High
   contrast
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T08:47:00Z'
+updated_date: '2026-12-13T17:43:00Z'
 labels:
   - parity
   - desktop
@@ -35,3 +36,9 @@ OST today (ChatList.qml): rows hover in theme.rowHover (#EBEBEB Light, darker th
 - [ ] #3 Section header rows hover as Teams does (measure it first)
 - [ ] #4 Compared side by side with Teams desktop 26334 on testpc2 in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-13 16:56–17:20 UTC, testpc2: an OST build of main plus #481–#485 (int3), run as OST Test 2 with QML_DISABLE_DISK_CACHE=1, read through its item tree in Light, Dark and High contrast (--theme): theme.listRowFill gives #B3FFFFFF / #80FFFFFF (hover / pressed) in Light, #CC242424 / #80242424 in Dark and #1AEBFF in High contrast, with the open row #FFFFFF / #242424 / #1AEBFF, as Teams 26334 measured on 2026-12-12. Every tree row's fill (chat, channel, team, community, link, See more, See all channels) is that function (code). Hover and press can't be driven in OST under WSLg from here, so the composite pixels (#FCFCFC, #FAFAFA) and AC #2 (See all channels' 24-tall box) are still to check, and AC #3 (section header hover) still needs Teams measured first.
+<!-- SECTION:NOTES:END -->
