@@ -104,6 +104,8 @@ WebEngineView {
     // page while it runs; Sign in here instead uncovers it.
     DeviceSignInCard {
         anchors.fill: parent
+        // (Over the page: the view adds the page's own item after this one.)
+        z: 10
         backend: view.backend
         th: view.theme
     }
