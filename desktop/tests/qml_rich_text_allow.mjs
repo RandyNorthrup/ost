@@ -119,7 +119,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "FeedbackWindow.qml", id: "edf093f0a3", why: "every outside string in it is escaped in QML first" }, // (backend.userMail ? qsTr("Signed in as %1.").arg(theme.esc(backend.use
   // FileActions.qml
   { file: "FileActions.qml", id: "2b256c245e", why: "the notice's title, always escaped with theme.esc (toast.th); an upload's file name between escaped parts in OST's own <b>" }, // toast.boldPart && toast.title.indexOf(toast.boldPart) >= 0 ? toast.th.esc(
-  { file: "FileActions.qml", id: "94ce07a7f2", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // retry ? message + " <a href=\"retry\" style=\"color:" + theme.brand + 
+  { file: "FileActions.qml", id: "f0bdf0c248", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // retry ? message + " <a href=\"retry\" style=\"color:" + root.th.brand + 
   // FilePreview.qml
   { file: "FilePreview.qml", id: "fe4edd7709", why: "Rust item_details escapes the comment text and the names in it" }, // cc.modelData.text
   // FindPane.qml
