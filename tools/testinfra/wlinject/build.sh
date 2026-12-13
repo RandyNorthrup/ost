@@ -15,6 +15,7 @@ for x in "$pp/fake-input.xml" "$wp/unstable/xdg-output/xdg-output-unstable-v1.xm
   wayland-scanner client-header "$x" "$out/gen/$b-client-protocol.h"
   wayland-scanner private-code "$x" "$out/gen/$b-protocol.c"
 done
+# shellcheck disable=SC2046 # pkg-config prints several flags, split on purpose
 ${CC:-cc} -O2 -Wall -Wextra -Werror -std=c11 -I"$out/gen" -o "$out/wlinject" "$here/wlinject.c" "$out"/gen/*-protocol.c \
   $(pkg-config --cflags --libs wayland-client xkbcommon)
 echo "$out/wlinject"

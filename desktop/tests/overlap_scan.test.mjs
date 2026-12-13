@@ -2,7 +2,7 @@
 // `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, intersect, contains, seen, describe, allowed, ALLOW } from "../qml/overlap_scan.mjs";
+import { analyze, intersect, contains, seen, describe, allowed, ALLOW, badgeOnIcon } from "../qml/overlap_scan.mjs";
 
 let next = 0;
 /** A node with defaults: visible, opaque, main layer, no clip. */
@@ -173,4 +173,21 @@ test("many items stay fast (grid buckets, not every pair)", () => {
     const r = analyze(s);
     assert.deepEqual(r.findings, []);
     assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms`);
+});
+
+test("a count badge on an icon's corner is Teams' design; over its middle it is not", () => {
+    // the app bar: a 24 px icon, a 20x16 pill with "19" at its top-right corner (seen live 2026-12-13)
+    const s = snap(root => {
+        const icon = node(root.i, "image", 30, 50, 24, 24, { type: "FluentIcon" });
+        const pill = node(root.i, "rect", 42, 46, 20, 16, { fill: true });
+        return [icon, pill, node(pill.i, "text", 45, 48, 14, 12, { px: 45, py: 48, pw: 14, ph: 12, text: "19" })];
+    });
+    const r = analyze(s, { reportOffscreen: false });
+    assert.deepEqual(r.findings, []);
+    assert.equal(r.allowed.length, 2);
+    assert.match(r.allowed[0].reason, /badge/);
+    // the same pill centred on the icon hides it: reported
+    s.nodes[2].x = 32; s.nodes[2].y = 54; Object.assign(s.nodes[3], { x: 35, y: 56, px: 35, py: 56 });
+    assert.deepEqual(kinds(analyze(s, { reportOffscreen: false })), ["cover", "overlap"]);
+    assert.equal(badgeOnIcon(s.nodes, s.nodes[1], s.nodes[3]), "");
 });
