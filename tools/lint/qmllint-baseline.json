@@ -441,7 +441,7 @@
    "unqualified": 34
   },
   "desktop/qml/EmojiPanel.qml": {
-   "unqualified": 97
+   "unqualified": 19
   },
   "desktop/qml/EmojiPicker.qml": {
    "missing-property": 1,
@@ -522,7 +522,7 @@
   "desktop/qml/ForwardDialog.qml": {
    "import": 2,
    "missing-property": 2,
-   "unqualified": 79
+   "unqualified": 3
   },
   "desktop/qml/ForwardSelectBar.qml": {
    "unqualified": 22
@@ -531,8 +531,7 @@
    "unqualified": 5
   },
   "desktop/qml/FunPicker.qml": {
-   "missing-property": 1,
-   "unqualified": 128
+   "unqualified": 25
   },
   "desktop/qml/GalleryGrid.qml": {
    "unqualified": 17
@@ -697,7 +696,7 @@
    "unqualified": 8
   },
   "desktop/qml/MentionsView.qml": {
-   "unqualified": 88
+   "unqualified": 13
   },
   "desktop/qml/MenuKeysTest.qml": {
    "unqualified": 9
@@ -733,8 +732,8 @@
   },
   "desktop/qml/NewChat.qml": {
    "import": 2,
-   "missing-property": 6,
-   "unqualified": 111
+   "missing-property": 5,
+   "unqualified": 7
   },
   "desktop/qml/NewChatWindow.qml": {
    "unqualified": 6
