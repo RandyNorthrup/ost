@@ -389,6 +389,31 @@ struct NativeMessage {
     properties: Option<serde_json::Value>,
 }
 
+/// A chat row's preview of its last message: [`list_preview`], none for an
+/// empty text that isn't a system line, cut to 77 bytes and "..." past 80.
+/// The flag is `list_preview`'s (shown in italics).
+pub fn row_preview(
+    content: &str,
+    messagetype: &str,
+    properties: Option<&serde_json::Value>,
+) -> (Option<String>, bool) {
+    let (text, system) = list_preview(content, messagetype, properties);
+    let preview = Some(text).filter(|t| !t.is_empty() || system).map(|text| {
+        if text.len() > 80 {
+            let end = text
+                .char_indices()
+                .map(|(i, _)| i)
+                .take_while(|&i| i <= 77)
+                .last()
+                .unwrap_or(0);
+            format!("{}...", &text[..end])
+        } else {
+            text
+        }
+    });
+    (preview, system)
+}
+
 /// A chat's last message as the chat list previews it (Teams' messaging
 /// 390776 `u`): system events and media get Teams' own words ("Bot
 /// added", "Sent an image", …, flagged `true` so they show in italics);
@@ -3126,25 +3151,12 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .or(msg.compose_time.as_deref())
                 .map(String::from);
             let sender = msg.im_display_name.clone();
-            let (text, system) = list_preview(
+            let (preview, system) = row_preview(
                 msg.content.as_deref().unwrap_or_default(),
                 msg.messagetype.as_deref().unwrap_or_default(),
                 msg.properties.as_ref(),
             );
             preview_system = system;
-            let preview = Some(text).filter(|t| !t.is_empty() || system).map(|text| {
-                if text.len() > 80 {
-                    let end = text
-                        .char_indices()
-                        .map(|(i, _)| i)
-                        .take_while(|&i| i <= 77)
-                        .last()
-                        .unwrap_or(0);
-                    format!("{}...", &text[..end])
-                } else {
-                    text
-                }
-            });
             (time, sender, preview)
         } else {
             (None, None, None)

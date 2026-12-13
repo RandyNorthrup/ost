@@ -72,6 +72,52 @@ pub(crate) fn clear_channel_unread(teams: &mut Value, ids: &[String]) -> bool {
     changed
 }
 
+/// A new message a push carried whole (`msg`, as the chat service lists
+/// it) applied to its chat's row in the chat list (`chats`, as
+/// `load_overview` makes it): the row's time, sender and preview become
+/// the message's, and the row moves up to the top (under your own notes
+/// row), as Teams updates its list from the message without reading the
+/// list again (TASK-0492.01). Whether the row is now up to date: false
+/// when the chat has no row the list shows as it is (none, your notes,
+/// hidden, unlisted or empty, which a read of the list settles), or the
+/// message has no time. A message older than the row's own changes nothing.
+pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value) -> bool {
+    let Some(i) = chats.iter().position(|c| c["id"].as_str() == Some(id)) else {
+        return false;
+    };
+    let row = &chats[i];
+    let flag = |k: &str| row[k].as_bool().unwrap_or(false);
+    if id == "48:notes" || flag("hidden") || flag("unlisted") || flag("empty") {
+        return false;
+    }
+    let Some(time) = msg["originalarrivaltime"]
+        .as_str()
+        .or_else(|| msg["composetime"].as_str())
+        .filter(|t| !t.is_empty())
+    else {
+        return false;
+    };
+    let ms = |t: &str| teams_cli::clock::parse_instant(t).map(teams_cli::clock::millis);
+    if let (Some(old), Some(new)) = (row["time"].as_str().and_then(ms), ms(time))
+        && new <= old
+    {
+        return true;
+    }
+    let (preview, system) = teams_cli::api::row_preview(
+        msg["content"].as_str().unwrap_or_default(),
+        msg["messagetype"].as_str().unwrap_or_default(),
+        msg.get("properties"),
+    );
+    let mut row = chats.remove(i);
+    row["time"] = json!(time);
+    row["sender"] = json!(msg["imdisplayname"].as_str());
+    row["preview"] = json!(preview);
+    row["previewSystem"] = json!(system);
+    let top = usize::from(chats.first().is_some_and(|c| c["id"] == "48:notes"));
+    chats.insert(top.min(chats.len()), row);
+    true
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -136,5 +182,77 @@ mod tests {
             &mut t,
             &["19:a1".into(), "19:chat".into()]
         ));
+    }
+
+    fn rows() -> Vec<Value> {
+        vec![
+            json!({"id": "48:notes", "time": "2026-12-13T10:00:00.000Z"}),
+            json!({"id": "19:a", "time": "2026-12-13T16:00:00.000Z", "sender": "A", "preview": "old a"}),
+            json!({"id": "19:b", "time": "2026-12-13T15:00:00.000Z", "sender": "B", "preview": "old b"}),
+            json!({"id": "19:h", "time": "2026-12-13T14:00:00.000Z", "hidden": true}),
+            json!({"id": "19:e", "empty": true}),
+        ]
+    }
+
+    fn message(time: &str, text: &str) -> Value {
+        json!({"originalarrivaltime": time, "imdisplayname": "OST Test 3",
+               "messagetype": "Text", "content": text})
+    }
+
+    /// A pushed message updates its chat's row and moves it to the top,
+    /// under your notes, as Teams does without reading the list again.
+    #[test]
+    fn a_pushed_message_updates_its_row() {
+        let mut chats = rows();
+        assert!(apply_pushed_message(
+            &mut chats,
+            "19:b",
+            &message("2026-12-13T17:00:22.123Z", "hello")
+        ));
+        let ids: Vec<_> = chats.iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["48:notes", "19:b", "19:a", "19:h", "19:e"]);
+        assert_eq!(chats[1]["time"], "2026-12-13T17:00:22.123Z");
+        assert_eq!(chats[1]["sender"], "OST Test 3");
+        assert_eq!(chats[1]["preview"], "hello");
+        assert_eq!(chats[1]["previewSystem"], false);
+        // The row keeps its other fields.
+        assert_eq!(chats[2]["preview"], "old a");
+    }
+
+    /// A long message is cut as the list cuts it.
+    #[test]
+    fn a_pushed_preview_is_cut_as_the_list_cuts_it() {
+        let mut chats = rows();
+        let long = "x".repeat(100);
+        assert!(apply_pushed_message(
+            &mut chats,
+            "19:a",
+            &message("2026-12-13T17:00:00Z", &long)
+        ));
+        assert_eq!(chats[1]["preview"], format!("{}...", "x".repeat(77)));
+    }
+
+    /// Rows a read of the list settles (hidden, empty, your notes, none)
+    /// and messages with no time aren't applied; an older message leaves
+    /// the row as it is but needs no read either.
+    #[test]
+    fn what_a_push_leaves_to_a_read_of_the_list() {
+        let mut chats = rows();
+        let m = message("2026-12-13T17:00:00Z", "x");
+        for id in ["19:h", "19:e", "48:notes", "19:new"] {
+            assert!(!apply_pushed_message(&mut chats, id, &m), "{id}");
+        }
+        assert!(!apply_pushed_message(
+            &mut chats,
+            "19:a",
+            &json!({"content": "no time"})
+        ));
+        assert_eq!(chats, rows());
+        assert!(apply_pushed_message(
+            &mut chats,
+            "19:a",
+            &message("2026-12-13T15:59:00Z", "older")
+        ));
+        assert_eq!(chats, rows());
     }
 }
