@@ -4,9 +4,11 @@ title: >-
   Chat view overlaps from Randys 2026-12-13 screenshot: the empty-chat
   placeholder over an open chat, event text past the pane, the compose box gone
   after a cancelled call
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-13T20:41:00Z'
+updated_date: '2026-12-13T21:01:00Z'
 labels:
   - parity
   - desktop
@@ -36,3 +38,12 @@ Causes found in the code: (1) and (3) the conversation treats an open chat whose
 - [ ] #4 The hover reaction bar over a bubble is where Teams desktop puts it (checked live)
 - [ ] #5 An automated overlap check (text over text, text past its pane, text covered) runs over the chat view and fails on the old code for (1) and (2)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Built (2026-12-13): Conversation chatOpen gates the empty view and the lists; select_chat fills a missing name from the chat list (listed_chat_name, unit test); event rows wrap beside their time; a call withdrawn while it rang shows no error (call_was_cancelled, unit test).
+- Overlap check: desktop/qml/overlap_check.mjs with desktop/tests/overlap_check.test.mjs (Randy's two cases, failing on the old layout); --chat-overlap-test (ChatOverlapTest.qml) runs it live.
+- Live, testpc2 as OST Test Room, 20:49-21:01 UTC (main's code from 16:45 UTC with this QML applied): before, a chat opened without its name showed the empty view's text and no header or compose box, and a recording row at an 820 px window ran to x 853 in the 820 window; after, no empty view text and the row wraps beside its time. Sweep of a group chat and a meeting chat at 1008/1184/1384/1600 x 650/712/900 in Light, Dark and High contrast: 72 combinations, 0 findings.
+- Still open: AC #4 (the hover reaction bar against Teams) and the header/compose box after a nameless open (Rust half) live on a build of this branch; a 1:1 and a channel, which the room account doesn't have (22:50 window on test2).
+<!-- SECTION:NOTES:END -->
