@@ -1410,6 +1410,7 @@ Window {
     }
     NotificationBanners {
         id: banners
+        host: window
         onOpenChat: (chatId, chatName) => window.openNotifiedChat(chatId, chatName)
         onOpenView: view => {
             if (view !== "reminders" && view.indexOf("activity:") !== 0) return

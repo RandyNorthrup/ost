@@ -21796,7 +21796,8 @@ QtObject {
     // steps, each a BANNERKEYS line: a banner shown (the main window keeps
     // the keyboard); Ctrl+Alt+T's path (focusNewest) takes it; the banner
     // dismissed: back to the main window; a second banner, a click's path in
-    // Send a quick reply (takeKeys on the field) takes it; dismissed: back.
+    // Send a quick reply (takeKeys on the field) takes it; the main window
+    // activated meanwhile (a chat opened from the banner): back; dismissed.
     // --banner-keys-test=manual: a quick-reply banner kept up for 90 s (another
     // 2 s after one is dismissed) and nothing done here; a BANNERKEYS line on every change of who has the
     // keyboard, and the banner's and its reply field's sizes and offsets, for
@@ -21845,9 +21846,13 @@ QtObject {
             if (st === 11) { banners.add(toast("bk-2")); return }
             if (st === 13) { const f = findReply(); log("reply field", !!f); if (f) banners.takeKeys(f); return }
             if (st === 15) { const f = findReply(); log("quick reply took keys", !!f && f.activeFocus && banners.active, state()); return }
-            if (st === 16) { banners.dismiss("bk-2"); return }
-            if (st === 18) { log("dismissed: main back", window.active && !banners.takesKeys, state()); return }
-            if (st === 19) { log("done"); Qt.quit() }
+            // (OST activating its main window while the banner holds the
+            // keyboard: opening a chat from it)
+            if (st === 16) { window.requestActivate(); return }
+            if (st === 18) { log("main activated: main back", window.active && !banners.takesKeys, state()); return }
+            if (st === 19) { banners.dismiss("bk-2"); return }
+            if (st === 21) { log("dismissed: main still", window.active && !banners.takesKeys, state()); return }
+            if (st === 22) { log("done"); Qt.quit() }
         }
     },
     // --banner-focus-test: banners never take the keyboard (TASK-0634).
