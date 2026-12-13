@@ -95,6 +95,13 @@ QtObject {
             source: "ChatKeysTest.qml"
             onLoaded: { item.refs = refs; item.win = window }
         },
+        // --chat-overlap-test (TASK-0785): what the chat view draws over itself.
+        Loader {
+            parent: window.contentItem
+            active: Qt.application.arguments.indexOf("--chat-overlap-test") >= 0
+            source: "ChatOverlapTest.qml"
+            onLoaded: { item.refs = refs; item.win = window }
+        },
         Loader {
             parent: window.contentItem
             active: Qt.application.arguments.indexOf("--thread-open-test") >= 0
