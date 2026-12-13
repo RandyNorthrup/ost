@@ -59,7 +59,7 @@ export const RICH_TEXT_ALLOW = [
   // CaptionsWindow.qml
   { file: "CaptionsWindow.qml", id: "86bc3dd738", why: "every outside string in it is escaped in QML first" }, // (root.isMeeting ? (root.rttInitiator ? qsTr("RTT (Real-time text) has 
   // ChannelEditDialog.qml
-  { file: "ChannelEditDialog.qml", id: "eb46e53624", why: "every outside string in it is escaped in QML first" }, // qsTr("Edit the <b>%1</b> channel").arg(theme.esc(dlg.channel.name || "
+  { file: "ChannelEditDialog.qml", id: "34f2ebfdca", why: "every outside string in it is escaped in QML first" }, // qsTr("Edit the <b>%1</b> channel").arg(dlg.th.esc(dlg.channel.name || "
   // ChannelMeetingsPane.qml
   { file: "ChannelMeetingsPane.qml", id: "4c5a62e345", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // personRow.me ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")).arg(pa
   { file: "ChannelMeetingsPane.qml", id: "99a836d1de", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pane.boldPrefix(personRow.modelData.mail || "", who.text)
