@@ -13,10 +13,10 @@ export const RICH_TEXT_ALLOW = [
   { file: "ActivityView.qml", id: "047bb446b2", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(plain) : plain
   { file: "ActivityView.qml", id: "771bcc5c20", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(it.modelData.channel || "") : (it.modelData.channe
   // AdaptiveCard.qml
-  { file: "AdaptiveCard.qml", id: "1bd6e4871c", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + card.markdown(e.text)
-  { file: "AdaptiveCard.qml", id: "bf3196f74d", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + (e.inlines || []).map(r => { if (typeof r =
-  { file: "AdaptiveCard.qml", id: "e6ac2df186", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // card.markdown(modelData.title)
-  { file: "AdaptiveCard.qml", id: "0c1deda4da", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + card.markdown(modelData.value)
+  { file: "AdaptiveCard.qml", id: "045ee066e8", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // card.th.linkCss(linkColor) + card.markdown(e.text)
+  { file: "AdaptiveCard.qml", id: "0e7fbfb2d1", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // card.th.linkCss(linkColor) + (e.inlines || []).map(r => { if (typeof r =
+  { file: "AdaptiveCard.qml", id: "6c5ab5a68d", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // card.markdown(factRow.modelData.title)
+  { file: "AdaptiveCard.qml", id: "190532d8d9", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // card.th.linkCss(linkColor) + card.markdown(factRow.modelData.value)
   // AddMembersDialog.qml
   { file: "AddMembersDialog.qml", id: "6b7a681b0b", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // opt.candidate ? dlg.marked(opt.candidate.name) : qsTr("Add %1 as a gue
   { file: "AddMembersDialog.qml", id: "971865a2e7", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // opt.candidate ? dlg.marked(opt.candidate.detail) : ""
