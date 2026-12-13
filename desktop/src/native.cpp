@@ -327,82 +327,18 @@ bool gnome_family()
     return d.contains("gnome") || d.contains("unity") || d.contains("pantheon");
 }
 
-// Whether the Wayland compositor offers wlr-layer-shell (zwlr_layer_shell_v1):
-// its registry read once on a queue of our own, through libwayland-client's
-// exported calls (already loaded by Qt's Wayland plugin). A compositor
-// without it (Weston, WSLg's) would make every "layer" window an ordinary
-// one that it focuses when mapped: a banner that steals the keyboard.
+// The Wayland globals the banners need, read through one registry of our own
+// on a queue of our own, through libwayland-client's exported calls (already
+// loaded by Qt's Wayland plugin). A registry's resource on the compositor's
+// side lives until the client disconnects, so it's made once for the process
+// and kept: whether the compositor offers wlr-layer-shell
+// (zwlr_layer_shell_v1), and KDE Plasma's output order (kde_output_order_v1),
+// kept current from its events.
 struct WlRegistryListener
 {
     void (*global)(void *, void *, uint32_t, const char *, uint32_t);
     void (*global_remove)(void *, void *, uint32_t);
 };
-bool compositor_has_layer_shell()
-{
-    static const bool has = [] {
-#if QT_CONFIG(wayland)
-        auto *wa = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
-        void *display = wa ? static_cast<void *>(wa->display()) : nullptr;
-        if (!display)
-            return false;
-        void *lib = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD);
-        if (!lib)
-            lib = dlopen("libwayland-client.so.0", RTLD_NOW);
-        if (!lib)
-            return false;
-        auto create_queue = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_display_create_queue"));
-        auto create_wrapper = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_proxy_create_wrapper"));
-        auto set_queue = reinterpret_cast<void (*)(void *, void *)>(dlsym(lib, "wl_proxy_set_queue"));
-        auto marshal_constructor = reinterpret_cast<void *(*)(void *, uint32_t, const void *, ...)>(
-                dlsym(lib, "wl_proxy_marshal_constructor"));
-        auto add_listener
-                = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
-        auto roundtrip_queue = reinterpret_cast<int (*)(void *, void *)>(dlsym(lib, "wl_display_roundtrip_queue"));
-        auto proxy_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_destroy"));
-        auto wrapper_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_wrapper_destroy"));
-        auto queue_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_event_queue_destroy"));
-        const void *registry_interface = dlsym(lib, "wl_registry_interface");
-        if (!create_queue || !create_wrapper || !set_queue || !marshal_constructor || !add_listener || !roundtrip_queue
-            || !proxy_destroy || !wrapper_destroy || !queue_destroy || !registry_interface)
-            return false;
-        void *queue = create_queue(display);
-        void *wrapper = create_wrapper(display);
-        if (!queue || !wrapper)
-            return false;
-        set_queue(wrapper, queue);
-        // wl_display.get_registry is request 1; its new_id argument is null.
-        void *registry = marshal_constructor(wrapper, 1, registry_interface, nullptr);
-        bool found = false;
-        static const WlRegistryListener listener {
-                [](void *data, void *, uint32_t, const char *interface, uint32_t) {
-                    if (interface && std::strcmp(interface, "zwlr_layer_shell_v1") == 0)
-                        *static_cast<bool *>(data) = true;
-                },
-                [](void *, void *, uint32_t) {
-                    // (A global went away: nothing to look for.)
-                },
-        };
-        if (registry) {
-            add_listener(registry, reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&listener)),
-                         &found);
-            roundtrip_queue(display, queue);
-            proxy_destroy(registry);
-        }
-        wrapper_destroy(wrapper);
-        queue_destroy(queue);
-        return found;
-#else
-        return false;
-#endif
-    }();
-    return has;
-}
-
-// The desktop's primary output on KDE Plasma (Wayland): the first output its
-// kde_output_order_v1 names (System Settings' "Primary"; Qt doesn't read it,
-// so QGuiApplication::primaryScreen() is just the first output there). Read
-// on a queue of our own each time it's asked (the order can change); empty
-// where the compositor doesn't offer it.
 struct WlMessage
 {
     const char *name;
@@ -423,85 +359,146 @@ struct OutputOrderListener
     void (*output)(void *, void *, const char *);
     void (*done)(void *, void *);
 };
+const void *wl_no_types[] = {nullptr};
+const WlMessage output_order_requests[] = {{"destroy", "", wl_no_types}};
+const WlMessage output_order_events[] = {{"output", "s", wl_no_types}, {"done", "", wl_no_types}};
+const WlInterface output_order_interface = {"kde_output_order_v1", 1, 1, output_order_requests, 2, output_order_events};
+struct WaylandGlobals
+{
+    void *display = nullptr;
+    void *queue = nullptr;
+    void *output_order = nullptr;
+    bool layer_shell = false;
+    // The outputs in KDE's order as of its last "done", and those named since.
+    QStringList order, order_pending;
+    int (*dispatch_queue_pending)(void *, void *) = nullptr;
+    void *(*marshal_constructor_versioned)(void *, uint32_t, const void *, uint32_t, ...) = nullptr;
+    int (*add_listener)(void *, void (**)(void), void *) = nullptr;
+};
+const OutputOrderListener output_order_listener {
+        [](void *data, void *, const char *output) {
+            if (output)
+                static_cast<WaylandGlobals *>(data)->order_pending.append(QString::fromUtf8(output));
+        },
+        [](void *data, void *) {
+            auto *g = static_cast<WaylandGlobals *>(data);
+            g->order = g->order_pending;
+            g->order_pending.clear();
+        },
+};
+const WlRegistryListener globals_listener {
+        [](void *data, void *registry, uint32_t name, const char *interface, uint32_t) {
+            auto *g = static_cast<WaylandGlobals *>(data);
+            if (!interface)
+                return;
+            if (std::strcmp(interface, "zwlr_layer_shell_v1") == 0)
+                g->layer_shell = true;
+            if (std::strcmp(interface, output_order_interface.name) == 0 && !g->output_order) {
+                // wl_registry.bind is request 0: (name, interface name, version, new_id).
+                g->output_order = g->marshal_constructor_versioned(registry, 0, &output_order_interface, 1, name,
+                                                                   output_order_interface.name, 1, nullptr);
+                if (g->output_order)
+                    g->add_listener(g->output_order,
+                                    reinterpret_cast<void (**)(void)>(
+                                            const_cast<OutputOrderListener *>(&output_order_listener)),
+                                    g);
+            }
+        },
+        [](void *, void *, uint32_t) {
+            // (A global went away: an output; KDE's order names what's left.)
+        },
+};
+// Null off Wayland, or where libwayland-client's calls aren't there.
+WaylandGlobals *wayland_globals()
+{
+    static WaylandGlobals *globals = []() -> WaylandGlobals * {
+#if QT_CONFIG(wayland)
+        auto *wa = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
+        void *display = wa ? static_cast<void *>(wa->display()) : nullptr;
+        if (!display)
+            return nullptr;
+        void *lib = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD);
+        if (!lib)
+            lib = dlopen("libwayland-client.so.0", RTLD_NOW);
+        if (!lib)
+            return nullptr;
+        auto create_queue = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_display_create_queue"));
+        auto create_wrapper = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_proxy_create_wrapper"));
+        auto set_queue = reinterpret_cast<void (*)(void *, void *)>(dlsym(lib, "wl_proxy_set_queue"));
+        auto marshal_constructor = reinterpret_cast<void *(*)(void *, uint32_t, const void *, ...)>(
+                dlsym(lib, "wl_proxy_marshal_constructor"));
+        auto roundtrip_queue = reinterpret_cast<int (*)(void *, void *)>(dlsym(lib, "wl_display_roundtrip_queue"));
+        auto wrapper_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_wrapper_destroy"));
+        auto queue_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_event_queue_destroy"));
+        const void *registry_interface = dlsym(lib, "wl_registry_interface");
+        auto *g = new WaylandGlobals;
+        g->display = display;
+        g->dispatch_queue_pending
+                = reinterpret_cast<int (*)(void *, void *)>(dlsym(lib, "wl_display_dispatch_queue_pending"));
+        g->marshal_constructor_versioned = reinterpret_cast<void *(*)(void *, uint32_t, const void *, uint32_t, ...)>(
+                dlsym(lib, "wl_proxy_marshal_constructor_versioned"));
+        g->add_listener
+                = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
+        if (!create_queue || !create_wrapper || !set_queue || !marshal_constructor || !roundtrip_queue
+            || !wrapper_destroy || !queue_destroy || !registry_interface || !g->dispatch_queue_pending
+            || !g->marshal_constructor_versioned || !g->add_listener) {
+            delete g;
+            return nullptr;
+        }
+        g->queue = create_queue(display);
+        void *wrapper = create_wrapper(display);
+        if (!g->queue || !wrapper) {
+            if (wrapper)
+                wrapper_destroy(wrapper);
+            if (g->queue)
+                queue_destroy(g->queue);
+            delete g;
+            return nullptr;
+        }
+        set_queue(wrapper, g->queue);
+        // wl_display.get_registry is request 1; its new_id argument is null.
+        void *registry = marshal_constructor(wrapper, 1, registry_interface, nullptr);
+        wrapper_destroy(wrapper);
+        if (!registry) {
+            queue_destroy(g->queue);
+            delete g;
+            return nullptr;
+        }
+        g->add_listener(registry,
+                        reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&globals_listener)), g);
+        // The globals, then the bound output order's first list. Kept for the
+        // process (the registry and the order object stay on our queue).
+        roundtrip_queue(display, g->queue);
+        roundtrip_queue(display, g->queue);
+        return g;
+#else
+        return nullptr;
+#endif
+    }();
+    return globals;
+}
+
+// Whether the Wayland compositor offers wlr-layer-shell. A compositor without
+// it (Weston, WSLg's) would make every "layer" window an ordinary one that it
+// focuses when mapped: a banner that steals the keyboard.
+bool compositor_has_layer_shell()
+{
+    const WaylandGlobals *g = wayland_globals();
+    return g && g->layer_shell;
+}
+
+// The desktop's primary output on KDE Plasma (Wayland): the first output its
+// kde_output_order_v1 names (System Settings' "Primary"; Qt doesn't read it,
+// so QGuiApplication::primaryScreen() is just the first output there). The
+// order's events that Qt's event thread has read since are applied first (the
+// order can change); empty where the compositor doesn't offer it.
 QString kde_primary_output()
 {
-#if QT_CONFIG(wayland)
-    auto *wa = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
-    void *display = wa ? static_cast<void *>(wa->display()) : nullptr;
-    void *lib = display ? dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD) : nullptr;
-    if (!lib)
+    WaylandGlobals *g = wayland_globals();
+    if (!g)
         return {};
-    auto create_queue = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_display_create_queue"));
-    auto create_wrapper = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_proxy_create_wrapper"));
-    auto set_queue = reinterpret_cast<void (*)(void *, void *)>(dlsym(lib, "wl_proxy_set_queue"));
-    auto marshal_constructor = reinterpret_cast<void *(*)(void *, uint32_t, const void *, ...)>(
-            dlsym(lib, "wl_proxy_marshal_constructor"));
-    auto marshal_constructor_versioned = reinterpret_cast<void *(*)(void *, uint32_t, const void *, uint32_t, ...)>(
-            dlsym(lib, "wl_proxy_marshal_constructor_versioned"));
-    auto marshal = reinterpret_cast<void (*)(void *, uint32_t, ...)>(dlsym(lib, "wl_proxy_marshal"));
-    auto add_listener = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
-    auto roundtrip_queue = reinterpret_cast<int (*)(void *, void *)>(dlsym(lib, "wl_display_roundtrip_queue"));
-    auto proxy_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_destroy"));
-    auto wrapper_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_wrapper_destroy"));
-    auto queue_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_event_queue_destroy"));
-    const void *registry_interface = dlsym(lib, "wl_registry_interface");
-    if (!create_queue || !create_wrapper || !set_queue || !marshal_constructor || !marshal_constructor_versioned
-        || !marshal || !add_listener || !roundtrip_queue || !proxy_destroy || !wrapper_destroy || !queue_destroy
-        || !registry_interface)
-        return {};
-    static const void *no_types[] = {nullptr};
-    static const WlMessage requests[] = {{"destroy", "", no_types}};
-    static const WlMessage events[] = {{"output", "s", no_types}, {"done", "", no_types}};
-    static const WlInterface order_interface = {"kde_output_order_v1", 1, 1, requests, 2, events};
-    void *queue = create_queue(display);
-    void *wrapper = create_wrapper(display);
-    if (!queue || !wrapper)
-        return {};
-    set_queue(wrapper, queue);
-    struct Found
-    {
-        uint32_t name = 0;
-    } found;
-    void *registry = marshal_constructor(wrapper, 1, registry_interface, nullptr);
-    static const WlRegistryListener listener {
-            [](void *data, void *, uint32_t name, const char *interface, uint32_t) {
-                if (interface && std::strcmp(interface, "kde_output_order_v1") == 0)
-                    static_cast<Found *>(data)->name = name;
-            },
-            [](void *, void *, uint32_t) {},
-    };
-    QStringList order;
-    if (registry) {
-        add_listener(registry, reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&listener)), &found);
-        roundtrip_queue(display, queue);
-        if (found.name) {
-            // wl_registry.bind is request 0: (name, interface name, version, new_id).
-            void *order_proxy = marshal_constructor_versioned(registry, 0, &order_interface, 1, found.name,
-                                                              order_interface.name, 1, nullptr);
-            static const OutputOrderListener order_listener {
-                    [](void *data, void *, const char *output) {
-                        if (output)
-                            static_cast<QStringList *>(data)->append(QString::fromUtf8(output));
-                    },
-                    [](void *, void *) {},
-            };
-            if (order_proxy) {
-                add_listener(order_proxy,
-                             reinterpret_cast<void (**)(void)>(const_cast<OutputOrderListener *>(&order_listener)),
-                             &order);
-                roundtrip_queue(display, queue);
-                marshal(order_proxy, 0); // destroy
-                proxy_destroy(order_proxy);
-            }
-        }
-        proxy_destroy(registry);
-    }
-    wrapper_destroy(wrapper);
-    queue_destroy(queue);
-    return order.isEmpty() ? QString() : order.first();
-#else
-    return {};
-#endif
+    g->dispatch_queue_pending(g->display, g->queue);
+    return g->order.isEmpty() ? QString() : g->order.first();
 }
 
 // The desktop's primary screen, as Teams uses Windows' primary monitor for

@@ -1240,16 +1240,16 @@ fn toast_default(key: &str) -> bool {
 /// Teams drops a toast for an activity older than five minutes (`SB`).
 pub const BANNER_MAX_AGE_MS: i64 = 5 * 60 * 1000;
 
-/// What makes an Activity item new for a banner: its id and its latest
-/// activity. Teams folds a second reply to your post, or a second reaction
-/// to your message, into the same feed item (same id, a newer time and
-/// preview) and banners each one (Teams 26304 on testpc2, 2026-12-12), so
-/// the id alone isn't enough.
+/// What makes an Activity item new for a banner: its id and the time of its
+/// latest activity (the service's `activityTimestamp`). Teams folds a second
+/// reply to your post, or a second reaction to your message, into the same
+/// feed item (same id, a newer time) and banners each one (Teams 26304 on
+/// testpc2, 2026-12-12), so the id alone isn't enough. Only those service
+/// fields: the headline and preview are words OST resolves (a channel's name
+/// once its thread reads, an edited or deleted message's text), which can
+/// change on a later read with no new activity.
 pub fn banner_key(item: &ActivityItem) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}\u{1f}{}",
-        item.id, item.time, item.title, item.preview
-    )
+    format!("{}\u{1f}{}", item.id, item.time)
 }
 
 /// Whether a new Activity item raises Teams' banner (its toast resolvers'
@@ -1537,6 +1537,12 @@ mod tests {
         let mut heart = first.clone();
         heart.time = "2026-12-12T02:08:45Z".into();
         assert_ne!(banner_key(&first), banner_key(&heart));
+        // A headline or preview worded again with no newer activity isn't: the
+        // channel's name read after a failed thread read, an edited message.
+        let mut reworded = first.clone();
+        reworded.title = "OST Test 3 replied in General".into();
+        reworded.preview = "first reply (edited)".into();
+        assert_eq!(banner_key(&first), banner_key(&reworded));
     }
 
     fn msg(id: &str, activity: serde_json::Value, read: bool) -> serde_json::Value {
