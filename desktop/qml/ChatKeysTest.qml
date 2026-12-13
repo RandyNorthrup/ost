@@ -792,7 +792,7 @@ Item {
     property var overlapRows: []
     function overlapStep(s) {
         const L = root.list
-        const long = "Overlap check " + "W".repeat(60)
+        const longName = "Overlap check " + "W".repeat(60)
         const rowOf = id => L.rowsForTest[id] || null
         if (s === 0) { root.refs.kRail.current = "chat"; root.win.requestActivate(); L.clearFilters() }
         else if (s === 6) {
@@ -812,7 +812,7 @@ Item {
         else if (s >= 8 && s < 8 + 2 * root.overlapRows.length && (s - 8) % 2 === 0) {
             const it = root.overlapRows[(s - 8) / 2], r = rowOf(it.id)
             if (!r) return
-            r.nameForTest.text = long
+            r.nameForTest.text = longName
             if (it.kind === "link") r.isNew = true
             L.forceActiveFocus(); L.keyboardNav = true; L.focusId = it.kind === "channel" && r.navId ? r.navId : it.id
         }
