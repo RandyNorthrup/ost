@@ -278,6 +278,33 @@ and offers "Stay signed in without a keyring", which keeps them in the
 config file, readable only by you (0600) and weaker than a keyring. Tokens
 an older OST left in the config file move to the keyring once it works.
 
+**Passkeys and security keys (issue #402).** When Microsoft's sign-in asks
+for a passkey, OST shows its own dialog. A security key works through it
+(touch, choose an account, its PIN). Cancel gives Microsoft's page its other
+ways to sign in ("Try again", "Other ways to sign in"). With Qt 6.12 or
+later the dialog appears as soon as Microsoft asks. Qt 6.10 and 6.11 tell
+OST only when a key answers or Microsoft's 10-minute request runs out, so
+until then the page waits.
+
+A passkey kept in a browser or a password manager (1Password, Bitwarden,
+the browser's own) can't reach OST's built-in browser. For those, the dialog
+offers **Use a passkey from your browser or password manager**: OST shows a
+code and opens Microsoft's page in your default browser, where you enter the
+code and sign in with that passkey. Microsoft then asks you to approve
+signing in to Microsoft Teams on another device; that's OST. Chat, calls,
+meetings, calendar, files and embedded apps then work as after the built-in
+sign-in. If your organization blocks signing in with a code (Conditional
+Access), OST says so, and Sign in here instead returns to Microsoft's page.
+
+The limit: some embedded web pages (web apps on the app bar, and Office
+pages that don't use Teams' app sign-in) use Microsoft's web session, which
+a sign-in in your own browser doesn't give OST. They show Microsoft's
+sign-in inside the page the first time, and OST remembers it after that.
+There, a password, the Authenticator app or a security key works, but a
+passkey that lives only in a password manager can't, for the same reason as
+above. On an Intune-managed Linux machine, Microsoft's identity broker could
+fill that gap (TASK-0773).
+
 Signing out also clears the embedded pages' web storage (cookies, local
 storage, IndexedDB, cache and service workers of the sign-in page, apps,
 Loop and viewers): OST restarts and removes it before the web profile opens
@@ -524,6 +551,7 @@ account.
 | `--accounts-cmd=<file>` | Or `OST_ACCOUNTS_CMD=<file>` in the environment, which keeps the launch plain (one instance per account, as the account switcher needs). TASK-0290: runs the commands appended to `<file>`, one per line (`flyout`, `close`, `settings`, `chat`, `shot <name>`, `title`, `switch <profile>`, `add`, `signout`, `refused-open`, `refused-cancel`, `hub`, `hub-hide`, `hub-pick`, `hub-state`, `pin`, `unpin`), so a live check can drive the accounts UI of several windows. Needs `QML_XHR_ALLOW_FILE_READ=1`. Pictures go to `--shots=<dir>`, else next to the file. ACCT lines. |
 | `--seth-test` | With `--shots=<dir>` (TASK-0088): Settings ▸ Calls' Teams 26304 additions (Intelligent call delegation card and page, Viewing incoming calls, Call group and Delegates cards and pages), Notifications ▸ Apps opened, About's ring line. `--seth-saves` also saves and reads back, then puts back: `--seth-member=<mri>` (default OST Test 2) added to and removed from the call group and as a delegate (Join active calls on), Small then Large window, a ringtone, the unanswered delay, the first app row Off and back. `--seth-accounts` (TASK-0078): the profile flyout with the other accounts on this device and Add another account, Settings ▸ Accounts and orgs, then Add another account (a new profile's OST). `--seti-signin` (with `--shots`): a fresh profile logs and pictures Microsoft's sign-in page once it has loaded, then quits. SETH lines; pictures `sh-*.png`. |
 | `--webauthn-dialog-test` | With a picture path as the first plain argument (`<file>.png`; TASK-0723, issue #402): the sign-in's WebAuthn dialog driven through every state of Qt's request (insert the key, as Qt 6.12's Discovery hands it over at once; touch the key; choose an account along the keyboard's way: the first account focused, Tab to the second, then through Cancel to Continue; the key's PIN with a wrong-PIN error, a new PIN that doesn't match, a timeout with Try again focused, a PIN locked for good, Cancel, a request completed by the page) by a stand-in with Qt's API. WEBAUTHN lines (what it shows, the calls it makes); pictures `*-webauthn-<state>.png`. |
+| `--device-signin-test` | With a picture path as the first plain argument, on a signed-out profile (issue #402): the sign-in in the user's own browser. DeviceSignInCard over Microsoft's page in each state backend.deviceSignInJson can hold (fetching a code, waiting with one, declined, expired, blocked by the organization, failed), then gone. DEVICESIGNIN lines; pictures `*-device-<state>.png`. Azure AD isn't asked for a code. |
 | `--webauthn-live-test=<url>` | With a picture path as the first plain argument (TASK-0723): a page at `<url>` that asks for a passkey (`navigator.credentials.get`, e.g. on `http://localhost`) in a web view wired as the sign-in's. Qt hands its request over only once an authenticator answers (an account to choose, a PIN, a touch or a failure): with a security key in, the dialog opens and Cancel must reject the page's request (`NotAllowedError`); with none, Qt 6.10 and 6.11 hand nothing over and the test logs `no request in 60 s` (seen on testpc2's WSL, 2026-12-12); Qt 6.12 and later hand it over at once, in its Discovery state (QTBUG-145876), and the dialog opens. WEBAUTHN-LIVE lines; picture `*-webauthn-live.png`. |
 | `--seti-test` | With `--shots=<dir>` (TASK-0088 AC3): the links into Settings, each through its own handler: Settings and more ▸ Settings, Ctrl+, after another page, the DND banner's Change settings, Pause notifications ▸ Notifications settings, Customize view, the compose Enter hint, a notification dialog's link, the auto-follow card's link, the Editor card's two links, Schedule out of office, a `teams.microsoft.com/l/settings/…` link and Customize app bar (its highlight read at once and 4 s later). SETI lines (page, sub-page, highlight, focused control, scroll); pictures `si-*.png`. |
 | `--seti-pa` | With `--shots=<dir>` (TASK-0242): turns Intelligent call delegation on when it is off, shows its page, Voice and greeting (and the greeting dialog), Custom instructions (Conversation's suggestions) and Follow-ups; saves and reads back a greeting, instructions with a person, the default language and the follow-up length, then puts each back; `--seti-pa-call` also makes the test call (about 25 s); turns the feature off again if it was off. SETIPA lines; pictures `sp-*.png`. |
