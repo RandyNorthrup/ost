@@ -737,16 +737,41 @@ fn all_day_date(t: &str) -> String {
 
 /// The event a create call answered with, as the calendar shows it
 /// (TASK-0768): the middle tier's (its objectId) or Graph's (an id and a
-/// start), or None.
-pub fn created_event(v: &serde_json::Value) -> Option<CalendarEvent> {
+/// start), with what the form sent that the answer leaves out (the
+/// invitees, a channel meeting's channel; you organise it). None for
+/// another of your calendars (its own reads show it) or an answer without
+/// an event.
+pub fn created_event(v: &serde_json::Value, form: &MeetingForm) -> Option<CalendarEvent> {
+    if !form.calendar_id.is_empty() {
+        return None;
+    }
     let list = serde_json::json!({ "value": [v] });
-    if v.get("objectId").is_some_and(|x| x.is_string()) {
+    let mut e = if v.get("objectId").is_some_and(|x| x.is_string()) {
         parse_mt_events(&list).into_iter().next()
     } else if v.get("id").is_some_and(|x| x.is_string()) && v.get("start").is_some() {
         parse_events(&list).into_iter().next()
     } else {
         None
+    }?;
+    e.is_organizer = true;
+    if e.attendees.is_empty() {
+        e.attendees = form
+            .attendees
+            .iter()
+            .map(|a| Attendee {
+                name: a.name.clone(),
+                address: a.address.clone(),
+                kind: a.kind.to_lowercase(),
+                response: "none".into(),
+                mri: a.mri.clone(),
+                ..Default::default()
+            })
+            .collect();
     }
+    if let (true, Some(c)) = (e.channel_id.is_empty(), &form.channel) {
+        e.channel_id = c.channel_id.clone();
+    }
+    Some(e)
 }
 
 /// The middle tier's calendar events (Teams free's calendarView).
@@ -5797,26 +5822,44 @@ mod tests {
             "startTime": "2026-12-14T18:00:00+00:00", "endTime": "2026-12-14T18:30:00+00:00", "isOnlineMeeting": true,
             "skypeTeamsMeetingUrl": "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0",
             "isOrganizer": true, "myResponseType": "Organizer", "showAs": "Busy"});
-        let e = super::created_event(&mt).unwrap();
+        // The form's invitees go with it (the answer has none).
+        let form: super::MeetingForm = serde_json::from_value(serde_json::json!({
+            "subject": "OST TEST 768", "online": true,
+            "attendees": [{"address": "ost-test3@example.com", "name": "OST Test 3", "type": "Required"}]}))
+        .unwrap();
+        let e = super::created_event(&mt, &form).unwrap();
         assert_eq!(
             (e.id.as_str(), e.subject.as_str(), e.start_utc.as_str()),
             ("AAMkMT1", "OST TEST 768", "2026-12-14T18:00:00Z")
         );
         assert_eq!(e.ical_uid, "040000008200E0");
         assert!(e.join_url.is_some() && e.is_organizer);
-        // Graph's create (another of your calendars) answers with Graph's event.
+        assert_eq!(e.attendees.len(), 1);
+        assert_eq!(
+            (
+                e.attendees[0].address.as_str(),
+                e.attendees[0].kind.as_str(),
+                e.attendees[0].response.as_str()
+            ),
+            ("ost-test3@example.com", "required", "none")
+        );
+        // Graph's answer reads the same way.
         let graph = serde_json::json!({"id": "AAMkGraph1", "iCalUId": "040000008200E1", "subject": "OST TEST 768 b",
             "start": {"dateTime": "2026-12-14T18:00:00.0000000", "timeZone": "UTC"},
             "end": {"dateTime": "2026-12-14T18:30:00.0000000", "timeZone": "UTC"}, "isOrganizer": true});
-        let e = super::created_event(&graph).unwrap();
+        let e = super::created_event(&graph, &form).unwrap();
         assert_eq!(
             (e.id.as_str(), e.ical_uid.as_str()),
             ("AAMkGraph1", "040000008200E1")
         );
         assert_eq!(e.start_utc, "2026-12-14T18:00:00Z");
+        // Made in another of your calendars: its own reads show it.
+        let mut other = form.clone();
+        other.calendar_id = "AAMkCal2".into();
+        assert!(super::created_event(&graph, &other).is_none());
         // Anything else (an empty answer): nothing to show.
-        assert!(super::created_event(&serde_json::Value::Null).is_none());
-        assert!(super::created_event(&serde_json::json!({"value": []})).is_none());
+        assert!(super::created_event(&serde_json::Value::Null, &form).is_none());
+        assert!(super::created_event(&serde_json::json!({"value": []}), &form).is_none());
     }
 
     #[test]
