@@ -587,7 +587,7 @@
   "desktop/qml/JoinTeamPage.qml": {
    "import": 2,
    "missing-property": 1,
-   "unqualified": 95
+   "unqualified": 94
   },
   "desktop/qml/KeyboardShortcuts.qml": {
    "unqualified": 75
