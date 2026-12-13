@@ -203,13 +203,13 @@ export const RICH_TEXT_ALLOW = [
   { file: "RecapTemplateEditor.qml", id: "2e62a218db", why: "suggestion labels are OST's own translations" }, // pillBtn.modelData.label.replace("<0>", "<font color=\"" + theme.brandF
   { file: "RecapTemplateEditor.qml", id: "58fde0f59c", why: "Copilot's Markdown through theme.safeMarkdown (no images, no HTML)" }, // theme.safeMarkdown(root.previewText)
   // RecapWindow.qml
-  { file: "RecapWindow.qml", id: "954c66594e", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (win.leftPill === "Topics" ? qsTr("In some situations, AI isn't able t
-  { file: "RecapWindow.qml", id: "86affab4a8", why: "every outside string in it is escaped in QML first" }, // (topic.modelData.title ? "<b>" + theme.esc(topic.modelData.title) + ":
-  { file: "RecapWindow.qml", id: "730c4d57ee", why: "every outside string in it is escaped in QML first" }, // "<b>" + theme.esc(parent.modelData.topic) + ":</b> " + theme.esc(paren
-  { file: "RecapWindow.qml", id: "e14a72850d", why: "every outside string in it is escaped in QML first" }, // (parent.modelData.title ? "<b>" + theme.esc(parent.modelData.title) + 
-  { file: "RecapWindow.qml", id: "964ca717e6", why: "every outside string in it is escaped in QML first" }, // "<b>" + theme.esc(modelData.speaker || "") + "</b> " + qsTr("mentioned
-  { file: "RecapWindow.qml", id: "f4a60e60c1", why: "every outside string in it is escaped in QML first" }, // { const t = raw, a = modelData.nameStart, n = modelData.nameLength con
-  { file: "RecapWindow.qml", id: "93dce16039", why: "Copilot's Markdown through theme.safeMarkdown (no images, no HTML)" }, // theme.safeMarkdown(win.summaryText)
+  { file: "RecapWindow.qml", id: "98d9e92b5f", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (win.leftPill === "Topics" ? qsTr("In some situations, AI isn't able t
+  { file: "RecapWindow.qml", id: "058e5ac014", why: "every outside string in it is escaped in QML first" }, // (topic.modelData.title ? "<b>" + win.th.esc(topic.modelData.title) + ":
+  { file: "RecapWindow.qml", id: "18be8c644c", why: "every outside string in it is escaped in QML first" }, // "<b>" + win.th.esc(parent.modelData.topic) + ":</b> " + win.th.esc(paren
+  { file: "RecapWindow.qml", id: "d91db3c918", why: "every outside string in it is escaped in QML first" }, // (parent.modelData.title ? "<b>" + win.th.esc(parent.modelData.title) + 
+  { file: "RecapWindow.qml", id: "18d63cf920", why: "every outside string in it is escaped in QML first" }, // "<b>" + win.th.esc(mentionItem.modelData.speaker || "") + "</b> " + qsTr("mentioned
+  { file: "RecapWindow.qml", id: "13055472af", why: "every outside string in it is escaped in QML first" }, // { const t = raw, a = mentionItem.modelData.nameStart, n = mentionItem.modelData.nameLength con
+  { file: "RecapWindow.qml", id: "82ab686df1", why: "Copilot's Markdown through theme.safeMarkdown (no images, no HTML)" }, // win.th.safeMarkdown(win.summaryText)
   // RecordingConsent.qml
   { file: "RecordingConsent.qml", id: "42885699c7", why: "the notice's HTML is built in Rust (recording_consent::notice), which escapes the starters' names and the privacy link" }, // root.failure ? root.failure.text : theme.linkCss(theme.brandLink) + (root.info ? root.info.
   { file: "RecordingConsent.qml", id: "9d871569b0", why: "translations plus the privacy link, escaped with theme.esc" }, // theme.linkCss(theme.brandLink, true) + dlg.text
