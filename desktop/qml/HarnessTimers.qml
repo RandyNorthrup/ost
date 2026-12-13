@@ -4522,6 +4522,20 @@ QtObject {
                 else if (arg("cal-theme") === "contrast") { theme.dark = true; theme.highContrast = true }
                 if (arg("cal-view")) needCalendar().view = arg("cal-view")
                 if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00"))
+            } else if (args.indexOf("--cal-card-test") >= 0 && arg("cal-card-join") && step >= 7 && step <= 16) {
+                // --cal-card-join=<subject> (with --cal-card-test): that
+                // Teams meeting's card, its Join (pre-join, closed again),
+                // then its Chat (the meeting's chat). CALTEST card-join /
+                // card-chat.
+                const c = needCalendar(), e = c.eventBySubject(arg("cal-card-join"))
+                if (!e) { console.warn("CALTEST card-join no event", arg("cal-card-join")); Qt.quit(); return }
+                if (step === 7) c.detailsForTest.show(e, null)
+                else if (step === 8) c.detailsForTest.joinRef.clicked()
+                else if (step === 10) { console.warn("CALTEST card-join", needPreJoin().visible, JSON.stringify(needPreJoin().subject), !!needPreJoin().joinUrl); needPreJoin().contentItem.grabToImage(r => r.saveToFile(calTest.dir + "cal-card-join.png")) }
+                else if (step === 11) needPreJoin().close()
+                else if (step === 12) c.detailsForTest.show(e, null)
+                else if (step === 13) c.detailsForTest.chatRef.clicked()
+                else if (step === 16) { console.warn("CALTEST card-chat", rail.current, JSON.stringify(chatBackend.currentChatName), chatBackend.currentChatId.indexOf("19:meeting_") === 0); cap("card-chat"); Qt.quit() }
             } else if (args.indexOf("--cal-card-test") >= 0 && step >= 2 && step <= 6) {
                 // --cal-card-test (TASK-0742): a Teams meeting's card, then a
                 // card without buttons, then the meeting's again; the button
@@ -4543,7 +4557,7 @@ QtObject {
                 else {
                     const s = calTest.cardSeen, ok = s.length === 4 && s[0].row && s[0].join && !s[1].row && s[2].row && s[2].join && s[3].row && !s[3].join
                     console.warn("CALTEST card-buttons", ok ? "PASS" : "FAIL", JSON.stringify(s))
-                    c.detailsForTest.close(); cap("card-buttons"); Qt.quit()
+                    c.detailsForTest.close(); cap("card-buttons"); if (!arg("cal-card-join")) Qt.quit()
                 }
             } else if (arg("cal-drag") && step >= 2 && step <= 6) {
                 // --cal-drag=<subject>|<columns>|<dy px>[|top|bottom]: drag

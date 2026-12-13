@@ -3274,9 +3274,10 @@ Item {
         // Its message box and Cancel button, once what it shows is made.
         property var noteRef: null
         property var cancelBtnRef: null
-        /// Its button row and Join, for --cal-card-test (TASK-0742).
+        /// Its button row, Join and Chat, for --cal-card-test (TASK-0742).
         property var buttonsRef: null
         property var joinRef: null
+        property var chatRef: null
         onOpened: { root.handlesFor = ev.id || ""; if (noteRef.visible && noteRef.enabled) noteRef.forceActiveFocus() }
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
@@ -3369,7 +3370,7 @@ Item {
             sourceComponent: Component {
                 Column {
                     id: peek
-                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn; details.buttonsRef = peekButtons; details.joinRef = joinPart }
+                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn; details.buttonsRef = peekButtons; details.joinRef = joinPart; details.chatRef = chatPart }
                     width: 389
                     spacing: 0
                     // With more than one calendar shown, the event's calendar over
@@ -3500,6 +3501,7 @@ Item {
                             }
                         }
                         PeekButton {
+                            id: chatPart
                             // (Not on a canceled meeting: Teams 26334 shows it only Remove event.)
                             visible: details.teamsMeeting && !details.canceled
                             icon: "chat-20"; label: qsTr("Chat")
