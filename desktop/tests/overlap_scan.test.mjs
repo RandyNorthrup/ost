@@ -1,0 +1,176 @@
+// The harness's overlap and clipping analysis (desktop/qml/overlap_scan.mjs).
+// `node --test desktop/tests/`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { analyze, intersect, contains, seen, describe, allowed, ALLOW } from "../qml/overlap_scan.mjs";
+
+let next = 0;
+/** A node with defaults: visible, opaque, main layer, no clip. */
+function node(p, kind, x, y, w, h, extra = {}) {
+    return { i: next++, p, type: extra.type || kind, name: "", path: extra.path || kind, kind, x, y, w, h,
+             op: 1, vis: true, clip: null, clipBy: -1, scroll: false, ownClip: false, layer: "main", layout: false, ...extra };
+}
+function snap(build) {
+    next = 0;
+    const root = node(-1, "item", 0, 0, 800, 600, { type: "Main", path: "Main" });
+    const nodes = [root, ...build(root)];
+    return { window: { w: 800, h: 600 }, nodes };
+}
+const kinds = r => r.findings.map(f => f.kind).sort();
+
+test("geometry helpers", () => {
+    assert.deepEqual(intersect({ x: 0, y: 0, w: 10, h: 10 }, { x: 5, y: 5, w: 10, h: 10 }), { x: 5, y: 5, w: 5, h: 5 });
+    assert.equal(intersect({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 5, h: 5 }), null);
+    assert.ok(contains({ x: 0, y: 0, w: 10, h: 10 }, { x: 1, y: 1, w: 8, h: 8 }));
+    assert.ok(!contains({ x: 0, y: 0, w: 10, h: 10 }, { x: 5, y: 5, w: 8, h: 8 }));
+    const n = { x: 0, y: 0, w: 100, h: 20, px: 0, py: 0, pw: 150, ph: 20, clip: { x: 0, y: 0, w: 120, h: 600 } };
+    assert.deepEqual(seen(n, { w: 800, h: 600 }), { x: 0, y: 0, w: 120, h: 20 });
+});
+
+test("a clean row reports nothing", () => {
+    const s = snap(root => {
+        const row = node(root.i, "item", 0, 0, 300, 40, { layout: false });
+        return [row,
+            node(row.i, "rect", 0, 0, 300, 40, { fill: true }), // background
+            node(row.i, "image", 8, 4, 32, 32),
+            node(row.i, "text", 48, 10, 200, 20, { px: 48, py: 10, pw: 120, ph: 20, text: "OST Test 2" })];
+    });
+    const r = analyze(s);
+    assert.deepEqual(r.findings, []);
+});
+
+test("text running into an icon is an overlap", () => {
+    const s = snap(root => [
+        node(root.i, "text", 10, 10, 200, 20, { px: 10, py: 10, pw: 180, ph: 20, text: "A long name that runs" }),
+        node(root.i, "image", 150, 10, 20, 20),
+    ]);
+    const r = analyze(s);
+    assert.deepEqual(kinds(r), ["overlap"]);
+    assert.equal(r.findings[0].rect.w, 20);
+    assert.match(r.findings[0].aDesc, /A long name/);
+});
+
+test("touching edges and 1 px anti-aliasing slivers are not overlaps", () => {
+    const s = snap(root => [
+        node(root.i, "text", 0, 0, 100, 20, { px: 0, py: 0, pw: 100, ph: 20 }),
+        node(root.i, "text", 100, 0, 100, 20, { px: 100, py: 0, pw: 100, ph: 20 }),
+        node(root.i, "image", 199.5, 0, 20, 20),
+    ]);
+    assert.deepEqual(analyze(s).findings, []);
+});
+
+test("stacked labels whose line boxes touch only in their leading do not overlap", () => {
+    // 14 px text in 24 px line boxes: 3.6 px of leading above and below each line
+    const s = snap(root => [
+        node(root.i, "text", 0, 0, 200, 24, { px: 0, py: 0, pw: 120, ph: 24, fpx: 14, lines: 1 }),
+        node(root.i, "text", 0, 21, 200, 24, { px: 0, py: 21, pw: 120, ph: 24, fpx: 14, lines: 1 }),
+    ]);
+    assert.deepEqual(analyze(s).findings, []);
+    // without the font size the whole line box counts
+    s.nodes[1].fpx = 0; s.nodes[2].fpx = 0;
+    assert.deepEqual(kinds(analyze(s)), ["overlap"]);
+});
+
+test("an item and its own descendants never collide", () => {
+    const s = snap(root => {
+        const img = node(root.i, "image", 0, 0, 100, 100);
+        return [img, node(img.i, "text", 10, 10, 50, 20, { px: 10, py: 10, pw: 50, ph: 20 })];
+    });
+    assert.deepEqual(analyze(s).findings, []);
+});
+
+test("a popup over content is intended (another layer)", () => {
+    const s = snap(root => [
+        node(root.i, "text", 10, 10, 200, 20, { px: 10, py: 10, pw: 200, ph: 20 }),
+        node(root.i, "text", 20, 12, 100, 20, { px: 20, py: 12, pw: 100, ph: 20, layer: "popup:0" }),
+        node(root.i, "rect", 0, 0, 300, 300, { fill: true, layer: "popup:0" }),
+    ]);
+    assert.deepEqual(analyze(s).findings, []);
+});
+
+test("text wider than its box without elide overflows; elided text does not", () => {
+    const s = snap(root => [
+        node(root.i, "text", 0, 0, 100, 20, { px: 0, py: 0, pw: 140, ph: 20, text: "Overflowing" }),
+        node(root.i, "text", 0, 40, 100, 20, { px: 0, py: 40, pw: 100, ph: 20, elide: true, truncated: true }),
+        node(root.i, "text", 0, 80, 100, 20, { px: 0, py: 80, pw: 140, ph: 20, ownClip: true }),
+    ]);
+    assert.deepEqual(kinds(analyze(s)), ["text-clipped", "text-overflow"]);
+    assert.deepEqual(kinds(analyze(s, { reportElided: true })), ["text-clipped", "text-elided", "text-overflow"]);
+});
+
+test("content cut by a clipping parent is reported; inside a scroll viewport it is not", () => {
+    const s = snap(root => {
+        const box = node(root.i, "item", 0, 0, 100, 50, { ownClip: true, type: "Pane", path: "Main/Pane" });
+        const view = node(root.i, "item", 200, 0, 100, 50, { ownClip: true, type: "ListView" });
+        return [box, view,
+            node(box.i, "text", 0, 30, 100, 40, { px: 0, py: 30, pw: 80, ph: 40, clip: { x: 0, y: 0, w: 100, h: 50 }, clipBy: box.i }),
+            node(view.i, "text", 200, 30, 100, 40, { px: 200, py: 30, pw: 80, ph: 40, clip: { x: 200, y: 0, w: 100, h: 50 }, clipBy: view.i, scroll: true })];
+    });
+    const r = analyze(s);
+    assert.deepEqual(kinds(r), ["clipped"]);
+    assert.match(r.findings[0].detail, /Pane/);
+});
+
+test("a painted rectangle cutting across text is a cover; a background is not", () => {
+    const s = snap(root => [
+        node(root.i, "rect", 0, 0, 400, 100, { fill: true }), // background: contains the text
+        node(root.i, "text", 10, 10, 200, 20, { px: 10, py: 10, pw: 200, ph: 20, text: "Under the pill" }),
+        node(root.i, "rect", 150, 5, 100, 30, { fill: true, type: "Rectangle" }), // drawn after: covers
+        node(root.i, "rect", 10, 29, 200, 1, { fill: true }), // underline drawn after, inside the text box
+    ]);
+    const r = analyze(s);
+    assert.deepEqual(kinds(r), ["cover"]);
+    assert.equal(r.findings[0].severity, "error");
+});
+
+test("children of a layout that overlap", () => {
+    const s = snap(root => {
+        const row = node(root.i, "item", 0, 0, 300, 40, { type: "RowLayout" });
+        return [row,
+            node(row.i, "item", 0, 0, 120, 40, { layout: true }),
+            node(row.i, "item", 100, 0, 120, 40, { layout: true })];
+    });
+    assert.deepEqual(kinds(analyze(s)), ["layout-overlap"]);
+});
+
+test("invisible, transparent and zero-sized items are ignored", () => {
+    const s = snap(root => [
+        node(root.i, "text", 0, 0, 100, 20, { px: 0, py: 0, pw: 100, ph: 20 }),
+        node(root.i, "text", 10, 0, 100, 20, { px: 10, py: 0, pw: 100, ph: 20, vis: false }),
+        node(root.i, "image", 10, 0, 100, 20, { op: 0 }),
+        node(root.i, "image", 10, 0, 0, 20),
+    ]);
+    assert.deepEqual(analyze(s).findings, []);
+});
+
+test("content partly outside the window", () => {
+    const s = snap(root => [node(root.i, "image", 780, 10, 40, 20)]);
+    assert.deepEqual(kinds(analyze(s)), ["offscreen"]);
+    assert.deepEqual(analyze(s, { reportOffscreen: false }).findings, []);
+});
+
+test("the allowlist moves intended overlaps out of the findings, with their reasons", () => {
+    const s = snap(root => [
+        node(root.i, "image", 0, 0, 32, 32, { type: "Avatar", path: "Main/Avatar" }),
+        node(root.i, "image", 22, 22, 12, 12, { type: "Presence", path: "Main/Presence" }),
+    ]);
+    const r = analyze(s, { allow: ALLOW, reportOffscreen: false });
+    assert.deepEqual(r.findings, []);
+    assert.equal(r.allowed.length, 1);
+    assert.match(r.allowed[0].reason, /presence/);
+    assert.equal(allowed({ kind: "overlap", a: 1, b: 2 }, [{ kind: "overlap", a: "nothing-matches" }], s.nodes), "");
+    assert.match(describe(s.nodes[2]), /Presence/);
+});
+
+test("many items stay fast (grid buckets, not every pair)", () => {
+    const s = snap(root => {
+        const out = [];
+        for (let k = 0; k < 4000; k++) out.push(node(root.i, "text", (k % 40) * 20, Math.floor(k / 40) * 6, 18, 5, { px: (k % 40) * 20, py: Math.floor(k / 40) * 6, pw: 18, ph: 5 }));
+        return out;
+    });
+    s.window.h = 700;
+    const t = Date.now();
+    const r = analyze(s);
+    assert.deepEqual(r.findings, []);
+    assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms`);
+});

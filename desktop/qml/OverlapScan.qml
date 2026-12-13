@@ -1,0 +1,164 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Window
+import "overlap_scan.mjs" as Overlap
+
+// The harness's overlap and clipping scan (test-harness builds only; desktop/build.rs). It walks
+// a window's live item tree in paint order (popups in the window's Overlay included, each its own
+// layer), takes a snapshot of what each item paints where, and lets overlap_scan.mjs find content
+// drawn over content, text spilling out of its box, content cut off by a clipping parent, layout
+// children that overlap and content partly outside the window. Reported as one
+// "OVERLAP <name> <json>" line, plus <dir>/overlap-<name>.png and overlap-<name>-marked.png (every
+// finding outlined: magenta errors, orange warnings) when a folder is given.
+// Run by HarnessTimers.qml: the rc command "overlap <name>" and the --overlap-test sweep.
+QtObject {
+    id: scanner
+
+    // a QML type name from an object's string form: "ChatRow_QMLTYPE_12(0x…)" -> "ChatRow"
+    function typeName(o: QtObject): string {
+        var s = String(o)
+        var cut = s.indexOf("(")
+        if (cut >= 0) s = s.slice(0, cut)
+        s = s.replace(/_QML(TYPE)?_\d+$/, "").replace(/^QQuick/, "")
+        return s
+    }
+
+    function kindOf(it: Item, tn: string): string {
+        if (it instanceof Text) return "text"
+        if (it instanceof TextInput || it instanceof TextEdit) return "input"
+        if (it instanceof Image) return "image"
+        if (it instanceof Rectangle) return "rect"
+        if (it instanceof Canvas || tn === "Shape" || tn === "SvgItem") return "graphic"
+        if (it instanceof MouseArea) return "mouse"
+        return "item"
+    }
+
+    function inLayout(parentItem: Item): bool {
+        return parentItem instanceof Row || parentItem instanceof Column || parentItem instanceof Grid
+            || parentItem instanceof Flow || parentItem instanceof RowLayout || parentItem instanceof ColumnLayout
+            || parentItem instanceof GridLayout
+    }
+
+    function rectOf(it: Item, lx: real, ly: real, lw: real, lh: real): rect {
+        return it.mapToItem(null, lx, ly, lw, lh)
+    }
+
+    // What a Text paints: its laid-out text inside the padding, placed by its alignment.
+    function textRect(t: Text): rect {
+        var pw = t.contentWidth, ph = t.contentHeight
+        var aw = t.width - t.leftPadding - t.rightPadding, ah = t.height - t.topPadding - t.bottomPadding
+        var h = t.effectiveHorizontalAlignment, v = t.verticalAlignment
+        var fx = h === Text.AlignRight ? 1 : (h === Text.AlignHCenter ? 0.5 : 0)
+        var fy = v === Text.AlignBottom ? 1 : (v === Text.AlignVCenter ? 0.5 : 0)
+        return rectOf(t, t.leftPadding + (aw - pw) * fx, t.topPadding + (ah - ph) * fy, pw, ph)
+    }
+
+    // What an Image paints (PreserveAspectFit and Pad leave space around it).
+    function imageRect(im: Image): rect {
+        var pw = im.paintedWidth > 0 ? im.paintedWidth : im.width, ph = im.paintedHeight > 0 ? im.paintedHeight : im.height
+        var fx = im.horizontalAlignment === Image.AlignLeft ? 0 : (im.horizontalAlignment === Image.AlignRight ? 1 : 0.5)
+        var fy = im.verticalAlignment === Image.AlignTop ? 0 : (im.verticalAlignment === Image.AlignBottom ? 1 : 0.5)
+        return rectOf(im, (im.width - pw) * fx, (im.height - ph) * fy, pw, ph)
+    }
+
+    function hasFlickableChild(it: Item): bool {
+        for (var j = 0; j < it.children.length; j++) if (it.children[j] instanceof Flickable) return true
+        return false
+    }
+
+    function fontPx(f: font): real {
+        return f.pixelSize > 0 ? f.pixelSize : f.pointSize * 96 / 72
+    }
+
+    // The snapshot overlap_scan.mjs analyses: every effectively visible item, parents first and
+    // siblings in paint (z) order.
+    function snapshot(win: Window): var {
+        var top = win.contentItem.parent ? win.contentItem.parent : win.contentItem
+        var nodes = []
+        var stack = [{ it: top, p: -1, op: 1, clip: null, clipBy: -1, scroll: false, layer: "main", path: "" }]
+        while (stack.length) {
+            var e = stack.pop()
+            var it = e.it as Item
+            if (!it || !it.visible || it.opacity <= 0) continue
+            var tn = typeName(it)
+            var kind = kindOf(it, tn)
+            var r = rectOf(it, 0, 0, it.width, it.height)
+            var op = e.op * it.opacity
+            var path = e.path ? e.path + "/" + tn : tn
+            var n = { i: nodes.length, p: e.p, type: tn, name: it.objectName, path: path.split("/").slice(-6).join("/"), kind: kind,
+                      x: r.x, y: r.y, w: r.width, h: r.height, op: op, vis: true, clip: e.clip, clipBy: e.clipBy, scroll: e.scroll,
+                      ownClip: it.clip, layer: e.layer, layout: it.parent ? inLayout(it.parent) : false }
+            if (kind === "text") {
+                var t = it as Text
+                var tr = textRect(t)
+                n.px = tr.x; n.py = tr.y; n.pw = tr.width; n.ph = tr.height
+                n.text = String(t.text).replace(/<[^>]*>/g, "").slice(0, 60)
+                n.elide = t.elide !== Text.ElideNone; n.wrap = t.wrapMode !== Text.NoWrap
+                n.truncated = t.truncated; n.lines = t.lineCount; n.fpx = fontPx(t.font)
+            } else if (kind === "image") {
+                var ir = imageRect(it as Image)
+                n.px = ir.x; n.py = ir.y; n.pw = ir.width; n.ph = ir.height
+            } else if (kind === "rect") {
+                var rc = it as Rectangle
+                n.fill = rc.color.a > 0.02 || (rc.border.width > 0 && rc.border.color.a > 0.02)
+            }
+            nodes.push(n)
+            var clip = e.clip, clipBy = e.clipBy, scroll = e.scroll
+            if (it.clip) {
+                clip = clip ? Overlap.intersect(clip, { x: r.x, y: r.y, w: r.width, h: r.height }) : { x: r.x, y: r.y, w: r.width, h: r.height }
+                clipBy = n.i
+                // a scroll viewport's contents are cut off by design as they scroll
+                scroll = it instanceof Flickable || tn === "ScrollView" || hasFlickableChild(it)
+                if (!clip) continue
+            }
+            // children in paint order: by z, then declaration order; pushed reversed for the stack
+            var kids = []
+            for (var j = 0; j < it.children.length; j++) kids.push({ c: it.children[j], k: j })
+            kids.sort((a, b) => (a.c.z - b.c.z) || (a.k - b.k))
+            var isOverlay = tn === "Overlay"
+            for (var k = kids.length - 1; k >= 0; k--) {
+                stack.push({ it: kids[k].c, p: n.i, op: op, clip: clip, clipBy: clipBy, scroll: scroll,
+                             layer: isOverlay ? "popup:" + kids[k].k : e.layer, path: path })
+            }
+        }
+        return { window: { w: win.width, h: win.height }, nodes: nodes }
+    }
+
+    property Component mark: Component {
+        Rectangle {
+            required property color edge
+            color: "transparent"
+            border.color: edge
+            border.width: 2
+            z: 1e9
+        }
+    }
+
+    // Scan a window; log the report; with dir, save the window and the marked window.
+    function scan(win: Window, name: string, dir: string, extra: var): var {
+        var started = Date.now()
+        var snap = snapshot(win)
+        var opts = Object.assign({ allow: Overlap.ALLOW }, extra || {})
+        var res = Overlap.analyze(snap, opts)
+        var report = { name: name, window: snap.window, theme: extra && extra.theme ? extra.theme : "", ms: Date.now() - started,
+                       nodes: res.nodes, live: res.live, counts: res.counts, findings: res.findings,
+                       allowed: res.allowed.map(f => ({ kind: f.kind, a: f.aDesc, b: f.bDesc, reason: f.reason })) }
+        console.warn("OVERLAP", name, JSON.stringify(report))
+        if (extra && extra.dump) console.warn("OVERLAPSNAP", name, JSON.stringify(snap))
+        if (!dir) return report
+        var top = win.contentItem.parent ? win.contentItem.parent : win.contentItem
+        var base = dir.replace(/\/$/, "") + "/overlap-" + name
+        top.grabToImage(r => {
+            r.saveToFile(base + ".png")
+            if (!res.findings.length) return
+            var marks = res.findings.map(f => {
+                var local = top.mapFromItem(null, f.rect.x - 2, f.rect.y - 2, f.rect.w + 4, f.rect.h + 4)
+                return mark.createObject(top, { x: local.x, y: local.y, width: local.width, height: local.height,
+                                                edge: f.severity === "error" ? "#ff00ff" : "#ff9900" })
+            })
+            top.grabToImage(m => { m.saveToFile(base + "-marked.png"); marks.forEach(o => o.destroy()) })
+        })
+        return report
+    }
+}

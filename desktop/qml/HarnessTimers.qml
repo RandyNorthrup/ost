@@ -171,7 +171,79 @@ QtObject {
         else if (cmd === "cmclick") { callWindow.compactViewForTest().minimizeClicked(); console.warn("RC cmclick suggestion", !!callWindow.monitorSuggestionForTest()) }
         else if (cmd === "notes") callWindow.runControl("MeetingDetailsButton")
         else if (cmd === "notespop") { callWindow.popOutNotes(); console.warn("RC notespop", !!callWindow.notesWindowForTest()) }
+        // overlap <name> [json options] | size <W>x<H> | view <app> (the
+        // overlap scan, below)
+        else if (harness.overlapCommand(cmd, arg)) {}
         else console.warn("RC unknown", cmd)
+    }
+    // The overlap and clipping scan (OverlapScan.qml, overlap_scan.mjs):
+    // overlapScan(name, options) checks the main window as it is now and
+    // logs "OVERLAP <name> <json>"; pictures overlap-<name>.png and
+    // overlap-<name>-marked.png go to --overlap-out=<dir> (or --shots=).
+    // The rc and tl command files take "overlap <name> [json options]",
+    // "size <W>x<H>" and "view <app>"; --overlap-test sweeps views and
+    // sizes (overlapTest below). Options: tol, reportElided,
+    // reportOffscreen, dump (also logs the item snapshot as OVERLAPSNAP).
+    property var overlapScanner: null
+    readonly property string overlapDir: ((Qt.application.arguments.find(a => a.startsWith("--overlap-out=")) || "").slice(14)
+        || (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "").slice(8))
+    function overlapScan(name, options) {
+        if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+        var o = Object.assign({ theme: theme.mode }, options || {})
+        return overlapScanner ? overlapScanner.scan(window, name, overlapDir, o) : null
+    }
+    function overlapCommand(cmd, arg) {
+        if (cmd === "overlap") {
+            var sp = arg.indexOf(" ")
+            var name = sp < 0 ? arg : arg.slice(0, sp)
+            var opts = sp < 0 ? {} : JSON.parse(arg.slice(sp + 1))
+            var r = overlapScan(name || "scan", opts)
+            console.warn("RC overlap", name, r ? JSON.stringify(r.counts) : "no scanner")
+        } else if (cmd === "size") {
+            var wh = arg.split("x").map(Number)
+            window.width = wh[0]; window.height = wh[1]
+        } else if (cmd === "view") {
+            rail.current = arg
+        } else return false
+        return true
+    }
+    // --overlap-test: once signed in, for each --overlap-views (rail apps,
+    // default chat,calendar) at each --overlap-sizes (default
+    // 1280x800,1000x720,820x600), an overlap scan named
+    // <view>-<W>x<H>-<theme> (the theme is --theme's, one per run), then
+    // "OVERLAP done <findings> in <scans> scans" and quit (--overlap-stay
+    // keeps the window). --overlap-wait=<steps of 1.5 s> before each scan
+    // (default 2) lets a view finish loading.
+    property Timer overlapTest: Timer {
+        readonly property var args: Qt.application.arguments
+        function arg(k, d) { var a = args.find(x => x.startsWith("--" + k + "=")); return a ? a.slice(k.length + 3) : d }
+        readonly property var views: arg("overlap-views", "chat,calendar").split(",").filter(Boolean)
+        readonly property var sizes: arg("overlap-sizes", "1280x800,1000x720,820x600").split(",").filter(Boolean)
+        readonly property int wait: parseInt(arg("overlap-wait", "2")) || 2
+        running: args.indexOf("--overlap-test") >= 0 && backend.signedIn
+        interval: 1500; repeat: true
+        // a few seconds for the signed-in window to load before the first scan
+        property int step: -4
+        property int total: 0
+        property int scans: 0
+        onTriggered: {
+            if (step < 0) { step++; return }
+            var per = wait + 1, k = Math.floor(step / per), phase = step % per
+            if (step === 0) console.warn("OVERLAP start", JSON.stringify({ views: views, sizes: sizes, theme: theme.mode }))
+            if (k >= views.length * sizes.length) {
+                console.warn("OVERLAP done", total, "in", scans, "scans")
+                stop()
+                if (args.indexOf("--overlap-stay") < 0) Qt.quit()
+                return
+            }
+            var view = views[Math.floor(k / sizes.length)], size = sizes[k % sizes.length]
+            if (phase === 0) { harness.overlapCommand("view", view); harness.overlapCommand("size", size) }
+            else if (phase === wait) {
+                var r = harness.overlapScan(view + "-" + size + "-" + theme.mode, {})
+                if (r) { total += r.findings.length; scans++ }
+            }
+            step++
+        }
     }
     // --cancel-ring: with --call-out, hang up while the callee is still ringing.
     readonly property bool cancelRing: Qt.application.arguments.indexOf("--cancel-ring") >= 0
@@ -20492,6 +20564,8 @@ QtObject {
                 else if (cmd === "nav") console.warn("TL nav", JSON.stringify(conversation.navForTest()))
                 else if (cmd === "shot") window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
                 else if (cmd === "quit") Qt.quit()
+                // overlap <name> [json] | size <W>x<H> | view <app>
+                else if (harness.overlapCommand(cmd, arg)) {}
                 // TASK-0613: openchannel <team> / <channel>, card, header.
                 else if (cmd === "openchannel") { const [tn, cn] = arg.split(" / "); const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.name === tn); const c = t && (t.channels || []).find(c => c.name === cn); console.warn("TL channel", c ? c.id : "none"); if (c) { rail.current = "chat"; chatBackend.selectChat(c.id, c.name) } }
                 else if (cmd === "chatflags") console.warn("TL chatflags", JSON.stringify(chatList.chats.filter(c => c.bot || c.alone || c.disabled || c.readOnly || c.messagingDisabled).map(c => ({ id: c.id, name: c.name, bot: !!c.bot, alone: !!c.alone, disabled: !!c.disabled, readOnly: !!c.readOnly }))))
