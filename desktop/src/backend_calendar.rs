@@ -1066,12 +1066,16 @@ impl qobject::CalendarBackend {
                         // create, not the range: shown from the answer, the
                         // range comes with live sync or the fallback read.)
                         let shown = op2 == "schedule" && this.as_mut().show_created(&text, &made_form);
-                        if calendar_logic::removes_event(&op2) && !this.rust().pending_created.is_empty() {
+                        if op2 != "schedule" && !this.rust().pending_created.is_empty() {
                             // (A cancel or a removal of an event just made
                             // ends its wait: a read without it mustn't bring
-                            // it back. Other changes leave its copy.)
-                            let keep = calendar_logic::forget_pending(&this.rust().pending_created, &change_args);
-                            if keep.len() != this.rust().pending_created.len() {
+                            // it back. Other changes show on its copy.)
+                            let keep = if calendar_logic::removes_event(&op2) {
+                                calendar_logic::forget_pending(&this.rust().pending_created, &change_args)
+                            } else {
+                                calendar_logic::patch_pending(&this.rust().pending_created, &op2, &change_args)
+                            };
+                            if keep != this.rust().pending_created {
                                 this.as_mut().rust_mut().pending_created = keep;
                                 this.as_mut().show_pending();
                             }

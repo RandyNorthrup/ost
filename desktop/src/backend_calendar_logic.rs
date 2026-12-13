@@ -54,6 +54,65 @@ pub(crate) fn changes_events(op: &str) -> bool {
     .contains(&op)
 }
 
+/// The events just made, with a successful change to one of them applied
+/// to its copy, so the copy shows the change until a read has the event
+/// (Codex, #490): patchEvent's `patch` (moved times, show as, categories,
+/// privacy, response requests) and an update's form (title, place, times).
+/// Other events, and other actions, leave the list as it was.
+pub(crate) fn patch_pending(pending: &[Pending], op: &str, args: &Value) -> Vec<Pending> {
+    let id = args["id"].as_str().unwrap_or_default();
+    // A time as the calendar keeps it, `YYYY-MM-DDTHH:MM:SSZ`.
+    let utc = |t: &str| teams_cli::clock::parse_instant(t).map(teams_cli::clock::iso_secs);
+    pending
+        .iter()
+        .map(|p| {
+            let mut p = p.clone();
+            if id.is_empty() || p.event["id"].as_str() != Some(id) {
+                return p;
+            }
+            let e = &mut p.event;
+            match op {
+                "patchEvent" => {
+                    let patch = &args["patch"];
+                    for (k, f) in [("start", "start_utc"), ("end", "end_utc")] {
+                        let t = patch[k]["dateTime"].as_str().unwrap_or_default();
+                        if patch[k]["timeZone"].as_str() == Some("UTC")
+                            && let Some(t) = utc(&format!("{}Z", t.split('.').next().unwrap_or(t)))
+                        {
+                            e[f] = json!(t);
+                        }
+                    }
+                    for (k, f) in [
+                        ("showAs", "show_as"),
+                        ("categories", "categories"),
+                        ("sensitivity", "sensitivity"),
+                        ("responseRequested", "response_requested"),
+                    ] {
+                        if let Some(v) = patch.get(k) {
+                            e[f] = v.clone();
+                        }
+                    }
+                }
+                "update" => {
+                    let form = &args["form"];
+                    for (k, f) in [("subject", "subject"), ("location", "location")] {
+                        if let Some(v) = form[k].as_str() {
+                            e[f] = json!(v);
+                        }
+                    }
+                    for (k, f) in [("start", "start_utc"), ("end", "end_utc")] {
+                        if let Some(t) = form[k].as_str().and_then(utc) {
+                            e[f] = json!(t);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            p
+        })
+        .collect()
+}
+
 /// Whether a finished action takes its event out of the calendar (a
 /// cancel, a personal account's Remove from calendar): only these end a
 /// made event's wait. After the others (an update, a category, privacy,
@@ -286,6 +345,67 @@ mod tests {
         let (shown, keep) = merge_pending(&read, std::slice::from_ref(&made), 9_000);
         assert_eq!(shown, read);
         assert!(keep.is_empty());
+    }
+
+    #[test]
+    fn a_change_to_a_made_event_shows_on_its_copy() {
+        let made = Pending {
+            event: json!({ "id": "AAkALg1", "subject": "New", "start_utc": "2026-12-16T20:00:00Z",
+                "end_utc": "2026-12-16T20:30:00Z", "show_as": "busy", "categories": [], "sensitivity": "normal" }),
+            made_ms: 1_000,
+        };
+        let other = Pending {
+            event: json!({ "id": "AAkALg2", "subject": "Other" }),
+            made_ms: 1_000,
+        };
+        let both = vec![made.clone(), other.clone()];
+        // Moved, as the calendar's drag sends it (UTC, no Z).
+        let moved = patch_pending(
+            &both,
+            "patchEvent",
+            &json!({ "id": "AAkALg1", "patch": {
+            "start": { "dateTime": "2026-12-16T21:00:00", "timeZone": "UTC" },
+            "end": { "dateTime": "2026-12-16T21:30:00.000", "timeZone": "UTC" } } }),
+        );
+        assert_eq!(moved[0].event["start_utc"], "2026-12-16T21:00:00Z");
+        assert_eq!(moved[0].event["end_utc"], "2026-12-16T21:30:00Z");
+        assert_eq!(moved[0].made_ms, 1_000);
+        assert_eq!(moved[1], other);
+        // Show as, categories and privacy.
+        let shown = patch_pending(
+            &both,
+            "patchEvent",
+            &json!({ "id": "AAkALg1", "patch": {
+            "showAs": "tentative", "categories": ["Red category"], "sensitivity": "private" } }),
+        );
+        assert_eq!(shown[0].event["show_as"], "tentative");
+        assert_eq!(shown[0].event["categories"], json!(["Red category"]));
+        assert_eq!(shown[0].event["sensitivity"], "private");
+        // An update's form: title, place and times (with their offset).
+        let updated = patch_pending(
+            &both,
+            "update",
+            &json!({ "id": "AAkALg1", "form": {
+            "subject": "Renamed", "location": "Room 12",
+            "start": "2026-12-17T10:00:00-08:00", "end": "2026-12-17T10:30:00-08:00" } }),
+        );
+        assert_eq!(updated[0].event["subject"], "Renamed");
+        assert_eq!(updated[0].event["location"], "Room 12");
+        assert_eq!(updated[0].event["start_utc"], "2026-12-17T18:00:00Z");
+        assert_eq!(updated[0].event["end_utc"], "2026-12-17T18:30:00Z");
+        // Another event's change, or another action, changes nothing.
+        assert_eq!(
+            patch_pending(
+                &both,
+                "patchEvent",
+                &json!({ "id": "g9", "patch": { "showAs": "free" } })
+            ),
+            both
+        );
+        assert_eq!(
+            patch_pending(&both, "charm", &json!({ "id": "AAkALg1", "charm": "x" })),
+            both
+        );
     }
 
     #[test]
