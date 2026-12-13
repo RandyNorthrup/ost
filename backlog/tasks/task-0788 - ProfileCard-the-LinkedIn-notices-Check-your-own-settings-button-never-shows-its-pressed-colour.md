@@ -3,15 +3,17 @@ id: TASK-0788
 title: >-
   Primary buttons that never show their pressed fill: the LinkedIn notice's
   Check your own settings and the app dialog's Open
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-13T22:23:00Z'
-updated_date: '2026-12-13T22:47:00Z'
+updated_date: '2026-12-13T22:48:00Z'
 labels:
   - qml
   - bug
 dependencies: []
 references:
+  - desktop/qml/ProfileCard.qml
   - desktop/qml/ContextlessDialog.qml
 priority: medium
 ---
@@ -30,3 +32,11 @@ Measured in Teams web (Chrome 159, OST Test 6, 2026-12-13) on the notice's butto
 - [ ] #2 A test covers the pressed, hovered and normal fills
 - [ ] #3 The notice's button at rest and hovered takes Teams' fills in light, dark and High contrast (checked against Teams)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Colour each button from its TapHandler's pressed (the state the pointer press really sets), not a HoverHandler property that never changes.
+2. Take the fills measured in Teams web on the notice's button: BrandBackground at rest, BrandBackgroundHover hovered, #383966 held (light and dark), #1AEBFF in High contrast.
+3. Qt Quick Tests with real mouse events for rest, hovered, held and released, in light, dark and High contrast; red drill against the old code.
+<!-- SECTION:PLAN:END -->

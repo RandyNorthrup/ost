@@ -557,10 +557,10 @@ Popup {
                     id: openButton
                     visible: root.personal
                     x: (parent.width - width) / 2 - 1; width: 173; height: 32; radius: 4
-                    color: openHover.pressed ? root.th.pick("#444791", "#3D3E78", "#1AEBFF") : openHover.hovered ? root.th.brandHover : root.th.brandFill
+                    color: openTap.pressed ? root.th.pick("#383966", "#383966", "#1AEBFF") : openHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Open"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textOnBrand }
-                    HoverHandler { id: openHover; cursorShape: Qt.PointingHandCursor; property bool pressed: false }
-                    TapHandler { onTapped: { const a = root.app; root.close(); root.openApp(a.id, a.name) } }
+                    HoverHandler { id: openHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { id: openTap; onTapped: { const a = root.app; root.close(); root.openApp(a.id, a.name) } }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Open")
                 }
                 Item { visible: root.personal && root.kinds.length > 0; width: 1; height: 24 }
