@@ -40,7 +40,7 @@ export const RICH_TEXT_ALLOW = [
   // AttendanceView.qml
   { file: "AttendanceView.qml", id: "98fa365691", why: "numbers and local times only" }, // parent.modelData.value
   // AudioSettingsPane.qml
-  { file: "AudioSettingsPane.qml", id: "45f3fde6ed", why: "the info text is OST's own translation with a fixed link" }, // "<style>a { color: " + theme.brandLink + "; text-decoration: none; }</
+  { file: "AudioSettingsPane.qml", id: "91480bea6e", why: "the info text is OST's own translation with a fixed link" }, // "<style>a { color: " + root.th.brandLink + "; text-decoration: none; }</
   // AvailabilityBox.qml
   { file: "AvailabilityBox.qml", id: "7b90cdec40", why: "noteHtml from Rust presence::sanitize_note_html; the plain note is escaped" }, // box.noteHtml || theme.esc(box.note)
   // BreakoutCsvDialog.qml
