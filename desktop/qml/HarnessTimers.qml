@@ -5335,6 +5335,14 @@ QtObject {
                     () => Qt.quit()
                 ]
                 if (step >= 2 && step - 2 < seq.length) seq[step - 2]()
+            else if (arg("cal-peek-tile")) {
+                // --cal-peek-tile=<subject>: the card as a click on the
+                // event's tile opens it (TASK-0757: right of the tile, 16
+                // apart, or left when it doesn't fit; its top 56 over the
+                // tile's, 28 clear of the foot), in root's coordinates.
+                if (step === 2) console.warn("CALTEST peek-tile tile", needCalendar().cardFromTileForTest(arg("cal-peek-tile")), "root", needCalendar().width, needCalendar().height)
+                else if (step === 4) { const d = needCalendar().detailsForTest; console.warn("CALTEST peek-tile card", JSON.stringify([Math.round(d.x), Math.round(d.y), Math.round(d.width), Math.round(d.height)]), d.opened, d.parent === needCalendar()); cap("peek-tile") }
+                else if (step === 6) Qt.quit()
             }
             else if (args.indexOf("--cal-event-form") >= 0) {
                 // New ▸ Event's form, kept open for --cal-wait seconds (drive
