@@ -25,7 +25,11 @@ Rectangle {
         id: signInView
         anchors.fill: parent
         visible: root.page.length > 0
-        Component.onCompleted: setSource("SignInWeb.qml", { signIn: root, backend: backend, window_: window })
+        Component.onCompleted: {
+            // The identity broker looked for ahead of the page (TASK-0773).
+            if (root.webProfile) root.webProfile.prepareSso()
+            setSource("SignInWeb.qml", { signIn: root, backend: backend, window_: window })
+        }
     }
 
     // While the sign-in is redeemed, or after it failed: OST's card.

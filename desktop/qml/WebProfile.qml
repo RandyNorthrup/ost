@@ -1,5 +1,6 @@
 import QtQuick
 import QtWebEngine
+import com.ost.desktop
 
 // The one web profile every embedded page shares (apps, channel Pages):
 // signed in once, stored on disk. Qt allows one profile per storage name,
@@ -11,6 +12,9 @@ QtObject {
     id: wp
     required property var backend
     required property var appHost
+    /// Main's WebSso: the identity broker's sign-in (TASK-0773), given the
+    /// profile when it is made; without the broker it does nothing.
+    required property WebSso sso
     property WebEngineProfilePrototype prototype: WebEngineProfilePrototype {
         storageName: wp.backend.webStorageName()
         // As a browser keeps them: persistent cookies on disk
@@ -42,6 +46,7 @@ QtObject {
         // qmllint disable unresolved-type
         p.userScripts.insert(gate)
         // qmllint enable unresolved-type
+        wp.sso.attach(p, wp.backend.userMail)
         return p
     }
 }

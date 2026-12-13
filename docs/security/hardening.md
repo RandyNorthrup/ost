@@ -134,9 +134,12 @@ signed in before the policy came.
   separately from Teams by application.
 - **Device-based Conditional Access.** Policies that require a compliant or
   hybrid-joined device need the device to be registered and compliant.
-  OST has no code for Microsoft's Linux identity broker or device
-  registration (none in `src/auth`), so expect such policies to block OST.
-  Test this before you roll out.
+  OST doesn't register devices. On a Linux device that Intune enrolled,
+  where Microsoft's identity broker (microsoft-identity-broker) holds the
+  device's sign-in, OST's embedded web pages sign in through it as Edge
+  does (`desktop/src/web_sso.rs`, TASK-0773): Microsoft then sees the
+  compliant device. Without the broker, expect such policies to block
+  OST. Test this before you roll out.
 - **Teams policies are enforced by Microsoft's services:** meeting, calling,
   messaging, recording and update management. OST reads some of them to
   shape its interface (for example, `teamsUpdateManagementPolicy` for

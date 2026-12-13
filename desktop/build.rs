@@ -590,6 +590,7 @@ fn main() {
         .file("src/clip_frames.rs")
         .file("src/clip_mask.rs")
         .file("src/camera_feed.rs")
+        .file("src/web_sso.rs")
         .qt_module("Quick")
         // The QML engine's guarded network access (src/netguard.cpp).
         .qt_module("Network")
@@ -600,9 +601,15 @@ fn main() {
     // The C++ side's test-harness-only code (diagnostics and test hooks)
     // is compiled only into harness builds, as the Rust side's is.
     let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
-    // SAFETY: only adds source files and include paths to the C++ build.
+    // The C++ compiler, as this build runs it, for the broker plugin below.
+    let mut cxx: Option<std::process::Command> = None;
+    // SAFETY: only adds source files and include paths to the C++ build
+    // (and reads its compiler from a copy).
     let builder = unsafe {
         builder.cc_builder(|cc| {
+            let mut copy = cc.clone();
+            copy.cpp(true);
+            cxx = Some(copy.get_compiler().to_command());
             if harness {
                 cc.define("OST_TEST_HARNESS", None);
             }
@@ -638,6 +645,7 @@ fn main() {
     println!("cargo::rerun-if-changed=src/vfxpicture.cpp");
     println!("cargo::rerun-if-changed=src/videonode.cpp");
     println!("cargo::rerun-if-changed=src/videonode.h");
+    build_websso_plugin(cxx);
     // Packed relative relocations (DT_RELR, glibc 2.36 and binutils 2.38;
     // every package targets glibc 2.43 or later): the binary's 11 MB of
     // R_X86_64_RELATIVE entries, read at every start and then kept resident
@@ -920,6 +928,119 @@ fn write_if_changed(path: &std::path::Path, contents: &[u8]) {
         return;
     }
     std::fs::write(path, contents).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
+/// The identity broker's sign-in plugin (src/websso_plugin.cpp;
+/// TASK-0773): a shared library of its own, linked against Qt WebEngine,
+/// which ost-desktop doesn't link (TASK-0492). Built into OUT_DIR as
+/// libost-websso.so, which src/web_sso.rs carries inside ost-desktop (cfg
+/// `ost_websso_plugin`) and src/webengine.cpp loads only once the broker
+/// has given a cookie. Linux only, and only where Qt WebEngine's headers
+/// and libraries are found: a build without them has no broker sign-in
+/// and never looks for the broker.
+fn build_websso_plugin(cxx: Option<std::process::Command>) {
+    println!("cargo::rustc-check-cfg=cfg(ost_websso_plugin)");
+    println!("cargo::rerun-if-changed=src/websso_plugin.cpp");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
+        return;
+    }
+    let Some(mut cmd) = cxx else { return };
+    let path = std::path::PathBuf::from;
+    // Qt's headers and libraries: qmake's, then pkg-config's (a Qt
+    // WebEngine installed apart from the rest of Qt, as Flatpak's BaseApp).
+    let pkg = |flag: &str, prefix: &str| -> Vec<String> {
+        std::process::Command::new("pkg-config")
+            .args([flag, "Qt6WebEngineQuick"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .split_whitespace()
+                    .filter_map(|f| f.strip_prefix(prefix).map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut header_dirs: Vec<std::path::PathBuf> = qmake_query("QT_INSTALL_HEADERS")
+        .into_iter()
+        .map(path)
+        .collect();
+    for d in pkg("--cflags-only-I", "-I") {
+        let d = path(d);
+        // pkg-config names each module's own folder; Qt's includes want
+        // the folder above it as well.
+        if let Some(parent) = d.parent().filter(|_| d.ends_with("QtWebEngineQuick")) {
+            header_dirs.push(parent.to_path_buf());
+        }
+        header_dirs.push(d);
+    }
+    let mut lib_dirs: Vec<std::path::PathBuf> = qmake_query("QT_INSTALL_LIBS")
+        .into_iter()
+        .map(path)
+        .collect();
+    lib_dirs.extend(pkg("--libs-only-L", "-L").into_iter().map(path));
+    let profile_h = "QtWebEngineQuick/qquickwebengineprofile.h";
+    let webengine_headers = header_dirs.iter().find(|d| d.join(profile_h).exists());
+    let webengine_libs = lib_dirs
+        .iter()
+        .find(|d| d.join("libQt6WebEngineQuick.so").exists());
+    let (Some(webengine_headers), Some(webengine_libs)) = (webengine_headers, webengine_libs)
+    else {
+        println!(
+            "cargo::warning=Qt WebEngine's headers or libraries weren't found: this build has no identity-broker sign-in (TASK-0773)"
+        );
+        return;
+    };
+    let out = path(std::env::var("OUT_DIR").expect("OUT_DIR")).join("libost-websso.so");
+    cmd.args([
+        "-std=c++20",
+        "-fPIC",
+        "-shared",
+        "-O2",
+        "-fvisibility=hidden",
+    ]);
+    cmd.args(["-fvisibility-inlines-hidden", "-DQT_NO_DEBUG"]);
+    // Qt's headers as system headers, the base folder and each module's.
+    let mut include = |d: &std::path::Path| {
+        cmd.arg("-isystem").arg(d);
+    };
+    for dir in header_dirs.iter().filter(|d| d.join("QtCore").is_dir()) {
+        include(dir.as_path());
+        for module in [
+            "QtCore",
+            "QtGui",
+            "QtNetwork",
+            "QtQml",
+            "QtWebEngineCore",
+            "QtWebEngineQuick",
+        ] {
+            if dir.join(module).is_dir() {
+                include(dir.join(module).as_path());
+            }
+        }
+    }
+    include(webengine_headers.as_path());
+    cmd.arg("src/websso_plugin.cpp").arg("-o").arg(&out);
+    cmd.arg("-L").arg(webengine_libs);
+    for dir in lib_dirs.iter().filter(|d| *d != webengine_libs) {
+        cmd.arg("-L").arg(dir);
+    }
+    // Every symbol resolved at this link (none left for the process to
+    // supply), and no symbol table or debug sections to carry.
+    cmd.args(["-Wl,-z,defs", "-Wl,--as-needed", "-s"]);
+    cmd.args([
+        "-lQt6WebEngineQuick",
+        "-lQt6WebEngineCore",
+        "-lQt6Qml",
+        "-lQt6Core",
+    ]);
+    let status = cmd.status().unwrap_or_else(|e| panic!("{cmd:?}: {e}"));
+    assert!(
+        status.success(),
+        "building src/websso_plugin.cpp failed: {cmd:?}"
+    );
+    println!("cargo::rustc-cfg=ost_websso_plugin");
 }
 
 /// Qt's qmake -query values for `key`: from $QMAKE (as cxx-qt-build uses
