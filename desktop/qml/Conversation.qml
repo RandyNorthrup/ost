@@ -46,6 +46,10 @@ Rectangle {
     property string myName: ""
     /// The open chat's id; unsent text is kept per chat as a draft.
     property string chatId: ""
+    /// A chat (or a new chat's form) is open: its messages show, never the
+    /// empty view's "Select a chat to start messaging" over them. A chat
+    /// can open before its name is known (TASK-0785).
+    readonly property bool chatOpen: chatId.length > 0 || chatName.length > 0
     property string draftChat: ""
     /// Shown as a side pane (in the call window): a plain "Chat" header
     /// with a close button instead of the title, tabs and actions.
@@ -2976,7 +2980,7 @@ Rectangle {
 
     Text {
         anchors.centerIn: parent
-        visible: root.chatName.length === 0
+        visible: !root.chatOpen
         text: qsTr("Select a chat to start messaging")
         font.family: theme.font; font.pixelSize: theme.base
         color: theme.textSecondary
@@ -2984,7 +2988,7 @@ Rectangle {
 
     ChannelPosts {
         id: channelPosts
-        visible: root.postsLayout && root.tab === ""
+        visible: root.chatOpen && root.postsLayout && root.tab === ""
         findMark: root.findMark
         anchors { top: header.bottom; bottom: root.selecting ? selectBar.top : root.posting && !newestAtTop ? compose.top : parent.bottom; left: parent.left; right: parent.right }
         anchors.bottomMargin: root.posting && !newestAtTop && !root.selecting ? 12 : 0
@@ -3287,7 +3291,7 @@ Rectangle {
     }
     ListView {
         id: list
-        visible: root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
+        visible: root.chatOpen && root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
         onCountChanged: root.land()
         // Read-only (a lobby's view): the messages start at the top, as
         // Teams' waiting-side Lobby pane lists them. A chat request's
@@ -3581,6 +3585,7 @@ Rectangle {
                 Accessible.role: Accessible.StaticText
                 Accessible.name: msg.isCall ? root.callRowAria(msg.modelData, rowLabel.text) : rowLabel.text.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
                 Text {
+                    id: rowStamp
                     visible: msg.isCall || msg.recordingRow
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time)
@@ -3590,7 +3595,9 @@ Rectangle {
                 }
                 Text {
                     id: rowLabel
-                    width: Math.min(implicitWidth, msg.width - root.gutContent - root.gutR)
+                    // (Beside the time when the row shows one: the text
+                    // wraps in what's left of the row, TASK-0785.)
+                    width: Math.min(implicitWidth, msg.width - root.gutContent - root.gutR - (rowStamp.visible ? rowStamp.implicitWidth + callRow.spacing : 0))
                     wrapMode: Text.Wrap
                     // Unverified visitors' names carry Teams' 16 px badge.
                     readonly property var unverified: msg.isEvent && msg.modelData.event ? (msg.modelData.event.unverified || []) : []

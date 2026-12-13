@@ -5817,7 +5817,16 @@ impl qobject::ChatBackend {
         // the last visit, TASK-0546.)
         kept_pages().lock().unwrap().remove(&chat_id.to_string());
         let watch = Watch::start();
-        self.as_mut().set_current_chat_name(chat_name.clone());
+        // (A chat opened without its name takes the chat list's: the
+        // conversation's header and compose box go by it, TASK-0785.)
+        let name = if chat_name.is_empty() {
+            listed_chat_name(&self.rust().chats, &chat_id.to_string())
+                .map(|n| QString::from(n.as_str()))
+                .unwrap_or_default()
+        } else {
+            chat_name.clone()
+        };
+        self.as_mut().set_current_chat_name(name);
         mark("select: currentChatName set (QML bindings)", watch.ms(), 0);
         // The messages loaded on its last visit show at once (as Teams
         // shows its cached ones) while they load again; without their

@@ -4219,8 +4219,13 @@ impl qobject::CallBackend {
                     drop(slot);
                     let msg = short_error(&e);
                     tracing::info!("outgoing call ended: {msg}");
+                    // Hung up while it rang: not an error (Teams shows
+                    // none; OST showed "Call cancelled" in red, TASK-0785).
+                    let cancelled = call_was_cancelled(&e);
                     let _ = qt.queue(move |mut this| {
-                        core_status(QString::from(msg.as_str()));
+                        if !cancelled {
+                            core_status(QString::from(msg.as_str()));
+                        }
                         this.as_mut().end_call_ui();
                     });
                 }
@@ -4472,7 +4477,7 @@ impl qobject::CallBackend {
                     drop(slot);
                     tracing::info!("group call ended: {msg}");
                     let failed_kind = call_kind;
-                    let cancelled = format!("{e:#}").contains("Call cancelled");
+                    let cancelled = call_was_cancelled(&e);
                     let failed_chat = chat_id.clone();
                     let _ = qt.queue(move |mut this| {
                         // Cancelled from the pre-join (Cancel ended the
@@ -11070,6 +11075,24 @@ pub(crate) fn sort_cameras(cameras: &mut [(String, i64, u32)], focus: &[String],
             order.iter().position(|o| *o == c.0).unwrap_or(usize::MAX),
         )
     });
+}
+
+/// Whether a call ended because we withdrew it (hung up while it rang:
+/// outgoing's 487 "Call cancelled"), which is no error to show.
+fn call_was_cancelled(e: &anyhow::Error) -> bool {
+    format!("{e:#}").contains("Call cancelled")
+}
+
+#[cfg(test)]
+mod cancelled_call_tests {
+    use super::call_was_cancelled;
+
+    #[test]
+    fn a_withdrawn_call_is_no_error() {
+        let e = anyhow::anyhow!("Call cancelled").context("outgoing call");
+        assert!(call_was_cancelled(&e));
+        assert!(!call_was_cancelled(&anyhow::anyhow!("486 Busy Here")));
+    }
 }
 
 #[cfg(test)]
