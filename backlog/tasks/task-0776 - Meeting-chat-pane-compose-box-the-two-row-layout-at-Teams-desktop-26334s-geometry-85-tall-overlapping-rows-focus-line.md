@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:34:00Z'
+updated_date: '2026-12-13T17:37:00Z'
 labels:
   - parity
   - desktop
@@ -39,3 +40,9 @@ Screenshots (meeting-extras agent's scratch): shots/s15-compose-unfocused.png, s
 - [ ] #3 The toolbar buttons are 32 x 32, 6 under the toolbar top, at Teams x for more options, expand, emoji and GIFs, attach, Loop, apps and Send
 - [ ] #4 Compared side by side with Teams desktop 26334 on testpc2 in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- From the meeting-extras agent (2026-12-13): with TASK-0772 (#519) the meeting chat pane's Loaders sit flush on the right and at the bottom, as Teams' message-pane-footer does, and the box's bottom edge moves from 686 to 687. Teams' is at 688. The last pixel is inside ComposeBox: OST leaves 19 px under the box against Teams' 18. Grow the box to 85 upwards from a bottom at 688, so that its top lands at 603 as Teams'.
+<!-- SECTION:NOTES:END -->
