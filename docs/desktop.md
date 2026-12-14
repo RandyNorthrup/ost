@@ -260,7 +260,9 @@ pins its release's Qt private ABI; `desktop/packaging/test-deb-install.sh`
 installs one with apt and starts it headless, in the release jobs and, for
 Ubuntu 26.10, in CI), `build-rpm.sh` (Fedora/openSUSE,
 `rpm/ost-desktop.spec`), `build-appimage.sh` with `build-tarball.sh`, the
-Flatpak manifest in `desktop/packaging/flatpak` and the AUR PKGBUILDs in
+Flatpak manifest in `desktop/packaging/flatpak` (its crate sources,
+`cargo-sources.json`, are generated from `Cargo.lock`, not committed: run
+`just flatpak-sources` before building it by hand) and the AUR PKGBUILDs in
 `desktop/packaging/aur`; `.github/workflows/release.yml` builds them all for
 a pushed `vX.Y.Z` tag. Every package uses the app ID
 `io.github.RandyNorthrup.ost` (desktop entry, icon, AppStream metainfo,
