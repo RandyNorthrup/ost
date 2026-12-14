@@ -516,6 +516,11 @@ jobs:
           if grep -qa 'ost-harness-script' target/release/ost-desktop; then
             echo "::error::the release binary holds HarnessScript.qml"; exit 1
           fi
+          # The security key PIN auto-answer (--webauthn-auto-pin-test) lives
+          # in HarnessTimers.qml only.
+          if grep -qa -e 'webauthn-auto-pin-test' -e 'WEBAUTHN-AUTO' target/release/ost-desktop; then
+            echo "::error::the release binary holds the harness's WebAuthn PIN auto-answer"; exit 1
+          fi
           echo "no harness QML in the release build"
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}

@@ -6,7 +6,7 @@
 // `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { view, pinProblem, primaryCall } from "../qml/web_auth.mjs";
+import { view, pinProblem, primaryCall, watch, shown } from "../qml/web_auth.mjs";
 
 test("waiting for the key, or for its touch, offers only Cancel", () => {
     // (Discovery: Qt 6.12's request as it starts, before any key answers.)
@@ -71,4 +71,17 @@ test("a failure offers Try again, except a PIN locked for good", () => {
 test("a request that's over shows nothing", () => {
     assert.equal(view("Cancelled", null, ""), null);
     assert.equal(view("Completed", null, ""), null);
+});
+
+test("the dialogs' states reach a listener, and nothing happens without one", () => {
+    const seen = [];
+    shown("before");
+    watch(d => seen.push(d));
+    shown("a");
+    shown("b");
+    watch(null);
+    shown("after");
+    watch("not a function");
+    shown("still none");
+    assert.deepEqual(seen, ["a", "b"]);
 });
