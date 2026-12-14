@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-10T12:18:00Z'
-updated_date: '2026-12-14T04:23:00Z'
+updated_date: '2026-12-14T05:26:00Z'
 labels:
   - qml
   - lint
@@ -54,4 +54,6 @@ The calls agent uses the same stopgap (the be/cb/sb block plus a callBe alias): 
 - The calls agent's callBe/be/cb/sb stopgap can go once its PR is on top of this.
 
 Taken over by the lint-debt agent (2026-12-13), rebased onto main 03ad51f63 (737 commits on). ImmersiveReader's conflict: main had already dropped QtWebEngine; the unused com.ost.desktop import still goes. Main.qml had gained 9 more window.be/cb/sb reads and the calls agent's callBe alias (19 reads); all are back on backend, chatBackend, settingsBackend and callBackend, and the aliases are gone. Full tree with CI's qmllint 6.10.2 on testpc2 (--update, 1 min 58 s at --jobs 4): 22430 -> 18616 findings, 59 files lower, none higher; no finding left on any backend type (the remaining missing-property ones are Loader items, Repeater itemAt and the Mri/Presence singletons). qmllint_pr_check_remote.sh already archives desktop/src, so it lints with the same generated description.
+
+Rebased again onto main 0ca09f481 after #456 (2026-12-14): Main.qml's call-transfer block kept as #456 and #522 left it, its callBe reads (now 22 in all) on callBackend. Full tree with CI's qmllint 6.10.2 on winpc: 22429 -> 18615, 59 files lower, none higher.
 <!-- SECTION:NOTES:END -->
