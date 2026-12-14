@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // One of Teams' analytics charts (Highcharts in Teams; measured on winpc,
@@ -21,6 +22,8 @@ import QtQuick
 // series: [{ name, points: [{ name, y }] }]
 Item {
     id: chart
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string kind: "spline"
     property var series: []
     property bool legend: kind === "stacked"
@@ -28,11 +31,11 @@ Item {
     property var hidden: ({})
     property int hover: -1
 
-    readonly property var colors: theme.dark
+    readonly property var colors: chart.th.dark
         ? ["#9399F5", "#2F2F4A", "#7A80EB", "#FFFFFF", "#5B5FC7", "#242424"]
         : ["#5B5FC7", "#E8EBFA", "#9092C1", "#242424", "#A5A7CF", "#FAFAFA"]
-    readonly property color ink: theme.dark ? "#FFFFFF" : theme.hc("#242424", "#FFFFFF")
-    readonly property color grid: theme.dark ? "#2F2F4A" : "#E8EBFA"
+    readonly property color ink: chart.th.dark ? "#FFFFFF" : chart.th.hc("#242424", "#FFFFFF")
+    readonly property color grid: chart.th.dark ? "#2F2F4A" : "#E8EBFA"
     readonly property string fontFamily: "Arial"
 
     readonly property int count: series.reduce((n, s) => Math.max(n, (s.points || []).length), 0)
@@ -194,14 +197,14 @@ Item {
                 required property int index
                 readonly property bool off: !!chart.hidden[index]
                 width: 15 + liText.implicitWidth; height: 25
-                Rectangle { width: 10; height: 25; color: li.off ? theme.hc("#CCCCCC", "#000000") : chart.colors[li.index % chart.colors.length] }
+                Rectangle { width: 10; height: 25; color: li.off ? chart.th.hc("#CCCCCC", "#000000") : chart.colors[li.index % chart.colors.length] }
                 Text {
                     id: liText
                     x: 15; y: 12
                     textFormat: Text.PlainText
                     text: li.modelData.name
                     font.family: chart.fontFamily; font.pixelSize: 12; font.bold: true
-                    color: li.off ? (theme.dark ? theme.hc("#2F2F4A", "#FFFFFF") : theme.hc("#E8EBFA", "#FFFFFF")) : liHover.hovered ? (theme.dark ? theme.hc("#ACB3FA", "#FFFFFF") : theme.hc("#383966", "#FFFFFF")) : chart.ink
+                    color: li.off ? (chart.th.dark ? chart.th.hc("#2F2F4A", "#FFFFFF") : chart.th.hc("#E8EBFA", "#FFFFFF")) : liHover.hovered ? (chart.th.dark ? chart.th.hc("#ACB3FA", "#FFFFFF") : chart.th.hc("#383966", "#FFFFFF")) : chart.ink
                 }
                 HoverHandler { id: liHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { const h = Object.assign({}, chart.hidden); h[li.index] = !h[li.index]; chart.hidden = h } }
@@ -235,7 +238,7 @@ Item {
         Column {
             id: tipCol
             x: 8; y: 8
-            Text { textFormat: Text.PlainText; text: chart.hover >= 0 ? (chart.categories[chart.hover] || "") : ""; font.family: chart.fontFamily; font.pixelSize: 10; color: theme.onFill(tip, theme.dark ? theme.hc("#292929", "#FFFFFF") : "#FFFFFF") }
+            Text { textFormat: Text.PlainText; text: chart.hover >= 0 ? (chart.categories[chart.hover] || "") : ""; font.family: chart.fontFamily; font.pixelSize: 10; color: chart.th.onFill(tip, chart.th.dark ? chart.th.hc("#292929", "#FFFFFF") : "#FFFFFF") }
             Repeater {
                 model: chart.series
                 Text {
@@ -244,9 +247,9 @@ Item {
                     visible: !chart.hidden[index]
                     textFormat: Text.StyledText
                     readonly property var pt: chart.hover >= 0 ? (modelData.points || [])[chart.hover] : null
-                    text: "<font color=\"" + chart.colors[index % chart.colors.length] + "\">●</font> " + theme.esc(modelData.name) + ": <b>" + theme.esc(pt ? (pt.y || 0) : 0) + "</b>"
+                    text: "<font color=\"" + chart.colors[index % chart.colors.length] + "\">●</font> " + chart.th.esc(modelData.name) + ": <b>" + chart.th.esc(pt ? (pt.y || 0) : 0) + "</b>"
                     font.family: chart.fontFamily; font.pixelSize: 12
-                    color: theme.onFill(tip, theme.dark ? theme.hc("#292929", "#FFFFFF") : "#FFFFFF")
+                    color: chart.th.onFill(tip, chart.th.dark ? chart.th.hc("#292929", "#FFFFFF") : "#FFFFFF")
                 }
             }
         }
