@@ -5524,6 +5524,11 @@ impl qobject::Backend {
     }
 }
 
+/// The sign-in in the user's own browser (a device code) shown: one that
+/// was cancelled, or replaced by another, no longer changes the screen.
+static DEVICE_SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+use std::sync::atomic::Ordering as AtomicOrdering;
+
 /// A sign-in page's address without its query or fragment (for the log).
 fn sign_in_page_address(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or_default()
@@ -5547,8 +5552,3 @@ mod sign_in_page_address_tests {
         assert_eq!(super::sign_in_page_address("about:blank"), "about:blank");
     }
 }
-
-/// The sign-in in the user's own browser (a device code) shown: one that
-/// was cancelled, or replaced by another, no longer changes the screen.
-static DEVICE_SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-use std::sync::atomic::Ordering as AtomicOrdering;
