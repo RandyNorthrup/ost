@@ -2680,21 +2680,107 @@ fn startup_answer(status: u16, owa_error: &str, body: &str) -> StartupAnswer {
 /// navigator.language, and the system's zone (IANA), as the page posts
 /// Intl's.
 fn lang_post_body(locale: &str, zone: &str) -> String {
-    let lang = if locale.is_empty() {
-        "en-US".to_string()
-    } else {
-        let mut parts: Vec<String> = locale.split('-').map(str::to_string).collect();
-        if let Some(last) = parts.last_mut().filter(|p| p.len() == 2) {
-            *last = last.to_ascii_uppercase();
-        }
-        parts.join("-")
-    };
-    let enc = |v: &str| url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>();
+    // (Written as the page writes it, the values as they are: the page's
+    // template, not a form encoder; "America/Los_Angeles" with its slash.)
     format!(
-        "localeName={}&tzid={}&saveLanguageAndTimezone=1",
-        enc(&lang),
-        enc(zone)
+        "localeName={}&tzid={zone}&saveLanguageAndTimezone=1",
+        browser_language(locale)
     )
+}
+
+/// The app's language as a browser names it ("en-US", "de-DE"): English
+/// when no catalogue is in use.
+fn browser_language(locale: &str) -> String {
+    if locale.is_empty() {
+        return "en-US".to_string();
+    }
+    let mut parts: Vec<String> = locale.split('-').map(str::to_string).collect();
+    if let Some(last) = parts.last_mut().filter(|p| p.len() == 2) {
+        *last = last.to_ascii_uppercase();
+    }
+    parts.join("-")
+}
+
+/// The Accept-Language a browser in that language sends ("en-US,en;q=0.9").
+fn browser_accept_language(locale: &str) -> String {
+    let lang = browser_language(locale);
+    match lang.split_once('-') {
+        Some((primary, _)) => format!("{lang},{primary};q=0.9"),
+        None => lang,
+    }
+}
+
+/// The cookies Outlook's start-up answers set (`name=value` of each
+/// Set-Cookie), kept for the start-up's next requests as the page's
+/// browser keeps them; a cookie set again replaces the earlier one.
+fn keep_cookies(jar: &mut Vec<(String, String)>, set_cookies: &[String]) {
+    for c in set_cookies {
+        let pair = c.split(';').next().unwrap_or_default().trim();
+        let Some((name, value)) = pair.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        jar.retain(|(n, _)| n != name);
+        jar.push((name.to_string(), value.trim().to_string()));
+    }
+}
+
+/// The Cookie header for the kept cookies.
+fn cookie_header(jar: &[(String, String)]) -> String {
+    jar.iter()
+        .map(|(n, v)| format!("{n}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The page's X-OWA-CANARY: Outlook's canary cookie (its -PRD and -BF ones
+/// after it, comma-joined), or the page's placeholder without one.
+fn owa_canary(jar: &[(String, String)]) -> String {
+    let find = |suffix: &str| {
+        jar.iter()
+            .find(|(n, v)| {
+                let up = n.to_ascii_uppercase();
+                !v.is_empty()
+                    && up.starts_with("X-OWA-CANARY")
+                    && match suffix {
+                        "" => !up.starts_with("X-OWA-CANARY-"),
+                        s => up.starts_with(&format!("X-OWA-CANARY-{s}")),
+                    }
+            })
+            .map(|(_, v)| v.clone())
+    };
+    match find("") {
+        Some(mut c) => {
+            for s in ["PRD", "BF"] {
+                if let Some(v) = find(s) {
+                    c.push(',');
+                    c.push_str(&v);
+                }
+            }
+            c
+        }
+        None => "X-OWA-CANARY_cookie_is_null_or_empty".to_string(),
+    }
+}
+
+/// An answer's Set-Cookie headers.
+fn set_cookies(headers: &reqwest::header::HeaderMap) -> Vec<String> {
+    headers
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok().map(str::to_string))
+        .collect()
+}
+
+/// Names only, for the log (never a cookie's value).
+fn cookie_names(jar: &[(String, String)]) -> String {
+    jar.iter()
+        .map(|(n, _)| n.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// Outlook on the web's start-up for this mailbox, made once before the
@@ -2722,6 +2808,8 @@ async fn outlook_boot() -> Result<()> {
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
     let http = crate::auth::token_hosts::http_client();
+    let locale = crate::i18n::locale();
+    let mut jar: Vec<(String, String)> = Vec::new();
     let mut bo = "";
     let mut saved = false;
     for n in 0..4 {
@@ -2750,10 +2838,18 @@ async fn outlook_boot() -> Result<()> {
                 "exchange.behavior=\"IncludeThirdPartyOnlineMeetingProviders\"",
             )
             .header("origin", "https://outlook.office.com")
-            .send()
-            .await;
+            .header("accept", "*/*")
+            .header("accept-language", browser_accept_language(&locale));
+        let answer = if jar.is_empty() {
+            answer
+        } else {
+            answer.header("cookie", cookie_header(&jar))
+        }
+        .send()
+        .await;
         let (status, err, body) = match answer {
             Ok(r) => {
+                keep_cookies(&mut jar, &set_cookies(r.headers()));
                 let status = r.status().as_u16();
                 let err = r
                     .headers()
@@ -2769,25 +2865,33 @@ async fn outlook_boot() -> Result<()> {
             }
         };
         let what = startup_answer(status, &err, &body);
-        tracing::info!(try_n = n, status, error = %err, ?what, "Outlook start-up");
+        tracing::info!(try_n = n, status, error = %err, ?what, cookies = %cookie_names(&jar), "Outlook start-up");
         match what {
             StartupAnswer::Ready => return Ok(()),
             StartupAnswer::LanguageAndTimeZone if !saved => {
                 let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
-                let r = http
+                // (As the page's fetch: its headers, its credentials, i.e.
+                // the cookies the start-up set, and the canary from them.)
+                let post = http
                     .post("https://outlook.office.com/owa/lang.owa?app=Calendar")
                     .bearer_auth(&token)
                     .header("x-anchormailbox", &anchor)
                     .header("user-agent", OWA_USER_AGENT)
                     .header("content-type", "application/x-www-form-urlencoded")
-                    // (The page's canary without Outlook's cookie.)
-                    .header("x-owa-canary", "X-OWA-CANARY_cookie_is_null_or_empty")
+                    .header("x-owa-canary", owa_canary(&jar))
                     .header("x-owa-hosted-ux", "true")
                     .header("x-owa-host-app", "teams_desktop")
                     .header("origin", "https://outlook.office.com")
-                    .body(lang_post_body(&crate::i18n::locale(), &zone))
-                    .send()
-                    .await;
+                    .header("accept", "*/*")
+                    .header("accept-language", browser_accept_language(&locale))
+                    .body(lang_post_body(&locale, &zone));
+                let r = if jar.is_empty() {
+                    post
+                } else {
+                    post.header("cookie", cookie_header(&jar))
+                }
+                .send()
+                .await;
                 // (As the page: saved unless Outlook names an error or
                 // answers 400 or more, a 204 is saved; either way the
                 // start-up is asked again, as the page asks it after its
@@ -2795,14 +2899,17 @@ async fn outlook_boot() -> Result<()> {
                 // answered 417 and the mailbox was set up all the same.)
                 match r {
                     Ok(r) => {
+                        let status = r.status().as_u16();
                         let lang_err = r
                             .headers()
                             .get("x-owa-error")
                             .and_then(|v| v.to_str().ok())
                             .unwrap_or_default()
                             .to_string();
-                        if !lang_err.is_empty() || r.status().as_u16() >= 400 {
-                            tracing::info!(status = r.status().as_u16(), error = %lang_err, zone, "Outlook: the language and time zone post answered; asking the start-up again");
+                        keep_cookies(&mut jar, &set_cookies(r.headers()));
+                        if !lang_err.is_empty() || status >= 400 {
+                            let text = r.text().await.unwrap_or_default();
+                            tracing::warn!(status, error = %lang_err, zone, cookies = %cookie_names(&jar), answer = %text.chars().take(300).collect::<String>(), "Outlook refused the language and time zone post; asking the start-up again");
                         } else {
                             tracing::info!(
                                 zone,
@@ -2980,18 +3087,44 @@ mod boot_tests {
 
     #[test]
     fn the_start_up_posts_the_language_and_time_zone_as_a_browser_names_them() {
+        // (As the page's template writes them: the zone with its slash.)
         assert_eq!(
             lang_post_body("", "America/Los_Angeles"),
-            "localeName=en-US&tzid=America%2FLos_Angeles&saveLanguageAndTimezone=1"
+            "localeName=en-US&tzid=America/Los_Angeles&saveLanguageAndTimezone=1"
         );
         assert_eq!(
             lang_post_body("de-de", "Europe/Berlin"),
-            "localeName=de-DE&tzid=Europe%2FBerlin&saveLanguageAndTimezone=1"
+            "localeName=de-DE&tzid=Europe/Berlin&saveLanguageAndTimezone=1"
         );
-        assert_eq!(
-            lang_post_body("sr-latn-rs", "UTC"),
-            "localeName=sr-latn-RS&tzid=UTC&saveLanguageAndTimezone=1"
+        assert_eq!(browser_language("sr-latn-rs"), "sr-latn-RS");
+        assert_eq!(browser_accept_language(""), "en-US,en;q=0.9");
+        assert_eq!(browser_accept_language("ja-jp"), "ja-JP,ja;q=0.9");
+    }
+
+    #[test]
+    fn the_start_up_keeps_outlooks_cookies_and_its_canary_as_the_page() {
+        let mut jar = Vec::new();
+        keep_cookies(
+            &mut jar,
+            &[
+                "OIDC=1; path=/; secure; HttpOnly".to_string(),
+                "X-OWA-CANARY=abc123; path=/; secure".to_string(),
+                "UC=u1; path=/".to_string(),
+            ],
         );
+        assert_eq!(cookie_header(&jar), "OIDC=1; X-OWA-CANARY=abc123; UC=u1");
+        assert_eq!(owa_canary(&jar), "abc123");
+        // Set again: the newer one.
+        keep_cookies(&mut jar, &["UC=u2; path=/".to_string()]);
+        assert_eq!(cookie_header(&jar), "OIDC=1; X-OWA-CANARY=abc123; UC=u2");
+        keep_cookies(&mut jar, &["X-OWA-CANARY-PRD=p9; path=/".to_string()]);
+        assert_eq!(owa_canary(&jar), "abc123,p9");
+        assert_eq!(cookie_names(&jar), "OIDC,X-OWA-CANARY,UC,X-OWA-CANARY-PRD");
+        // No canary cookie: the page's placeholder.
+        assert_eq!(owa_canary(&[]), "X-OWA-CANARY_cookie_is_null_or_empty");
+        let mut odd = Vec::new();
+        keep_cookies(&mut odd, &["nonsense".to_string(), "=x".to_string()]);
+        assert!(odd.is_empty());
     }
 }
 
