@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T19:04:00Z'
-updated_date: '2026-12-14T01:13:00Z'
+updated_date: '2026-12-14T01:16:00Z'
 labels:
   - calls
   - video-effects
@@ -37,4 +37,12 @@ Follow-up to TASK-0641, whose live checks ran on a tenant without Teams Premium:
   - No Decorate tile or text anywhere, and no data-tid with decorat/style/generat.
   - So, with the licence live, Teams still doesn't offer Decorate to test2 on testpc2. The likely gates (TASK-0641's reading: styleMyRoomEnabled, ECS, a capable device) are still to be read before the next try.
 - The meeting branding policy (organization backgrounds) is not live: the admin centre's image upload returns 403 (licensing agent; retry 2026-12-14 about 16:00 UTC).
+
+- Decorate's gate, from Teams 26334's calling-custom-video-backgrounds-panel chunk on Microsoft's CDN (read 2026-12-14 01:30 UTC). styleMyRoomEnabled is true when all of these hold:
+  1. ECS Calling.enableDecorateMeetingBackground is on (Microsoft's rollout setting).
+  2. Work accounts: if ECS Host.enableLicenseCheckForTeamsPremium is on, the licence details' isTPManagement must be true (the Teams Premium seat; OST reads it in backend.rs premium_view). Personal (life) accounts use consumerLicenseDetails.decorateMeetingBackgroundEnabled instead.
+  3. If ECS Ai.enableDecorateMeetingBackgroundAiAccessPolicyCheck is on, Teams' GraphQL aiAccessPolicy (mandatoryDecision and per-policy status, decided by the service) must allow feature "decorate_meeting_background".
+- The panel then shows Decorate's buttons only while the video-filters policy is AllFilters or unset (_shouldShowStyleMyRoomButtons). There is no device or GPU check on this path.
+- The upsell (decorateMeetingBackgroundUpsellEnabled) is for personal accounts only.
+- Next: read the three ECS values through OST's backend.ecsSetting, and isTPManagement, for a Premium user.
 <!-- SECTION:NOTES:END -->
