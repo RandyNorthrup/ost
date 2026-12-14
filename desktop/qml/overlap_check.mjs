@@ -31,8 +31,10 @@
 // Options (`opts`) add rules for whole-window scans (the harness's overlap
 // scan, OverlapScan.qml, and its sweep); the chat's and the Calendar's checks
 // don't pass them and are unchanged:
-//  - layers: each popup in an Overlay is a layer of its own, and pairs across
-//    layers aren't compared (a menu over the content is its job);
+//  - layers: each popup in an Overlay is a layer of its own, and so is a
+//    flyout raised in the window (z > 0, placed freely, an opaque background
+//    over its whole box); pairs across layers aren't compared (a menu or a
+//    flyout over the content is its job);
 //  - cuts: "text cut off" / "picture cut off", content cut by a clipping parent
 //    that isn't a list (with the edges it cuts, `cut`: "x", "y" or "xy");
 //  - layouts: "layout items overlap", children of a Row, Column, Grid, Flow or
@@ -80,6 +82,18 @@ function clipTo(r, v) {
     return { x, y, w: Math.max(0, Math.min(r.x + r.w, v.x + v.w) - x), h: Math.max(0, Math.min(r.y + r.h, v.y + v.h) - y) };
 }
 function isAncestor(a, b) { for (let p = b.parent; p; p = p.parent) if (p === a) return true; return false }
+/** A flyout raised in the window rather than in a Popup (a participants pane
+ * over the messages): raised above its siblings (z > 0), placed freely (not by
+ * a Row, Column or Layout) and painting an opaque background over its whole
+ * box. What's under it is covered by design, as under a popup. */
+function raisedPanel(it) {
+    if (!((it.z || 0) > 0) || !it.parent || /^QQuick(Row|Column|Grid|Flow)$|Layout$/.test(typeOf(it.parent))) return false;
+    if (isFill(it)) return true;
+    return Array.prototype.slice.call(it.children || []).some(c => isFill(c) && c.visible !== false
+        && Math.abs(c.x) <= 1 && Math.abs(c.y) <= 1 && c.width >= it.width - 2 && c.height >= it.height - 2);
+}
+/** Whether an item is inside a list (a Flickable, a ListView's content). */
+function inList(it) { for (let p = it.parent; p; p = p.parent) if (isFlick(p)) return true; return false }
 /** A rectangle of an item's own in window coordinates, its size scaled too
  * (Qt's mapToItem(null, x, y, w, h); test fixtures give only the position). */
 function mapRect(it, x, y, w, h) {
@@ -153,15 +167,19 @@ function allows(r, f) {
 }
 
 /** A small thing on a picture's corner: a presence or count badge on an
- * avatar or icon (at most 20 px, its centre in the picture's outer quarter). */
+ * avatar or icon. At most 20 px, the picture at least 1.4 times as wide, and
+ * all of it that's over the picture inside one of the picture's corner squares
+ * (40 % of its side), so an icon sliding over an avatar's side isn't one. */
 export function badgeOnCorner(f) {
     if (!f.b) return false;
     const small = f.a.w <= 20 && f.a.h <= 20 ? f.a : f.b.w <= 20 && f.b.h <= 20 ? f.b : null;
     const big = small === f.a ? f.b : f.a;
     if (!small || big.w < small.w * 1.4) return false;
-    const cx = small.x + small.w / 2, cy = small.y + small.h / 2;
-    const fx = (cx - big.x) / big.w, fy = (cy - big.y) / big.h;
-    return (fx < 0.3 || fx > 0.7) && (fy < 0.3 || fy > 0.7);
+    const over = clipTo(small, big);
+    if (over.w <= 0 || over.h <= 0) return false;
+    const side = 0.4 * Math.min(big.w, big.h);
+    return [[big.x, big.y], [big.x + big.w - side, big.y], [big.x, big.y + big.h - side], [big.x + big.w - side, big.y + big.h - side]]
+        .some(([x, y]) => over.x >= x - 1 && over.y >= y - 1 && over.x + over.w <= x + side + 1 && over.y + over.h <= y + side + 1);
 }
 
 /** The scan's intended overlaps (OverlapScan.qml passes them). */
@@ -170,8 +188,11 @@ export const ALLOW = Object.freeze([
       reason: "a presence or count badge on an avatar's or icon's corner, as Teams draws them" },
     // (The Calendar agent, TASK-0787: Teams cuts a short event tile's one line
     // at its right edge, full height; a cut at its foot is still a defect.)
-    { kind: "text cut off", a: /in CalendarView/, cut: "x",
-      reason: "a short calendar tile cuts its one line at its right edge, as Teams does" },
+    // Only event content: one line (at most 17 px tall, the tiles' and month
+    // items' 16 px lines) inside the grid's list; a toolbar label, a day
+    // header or a dialog's text cut at its side is still a defect.
+    { kind: "text cut off", a: /in CalendarView/, cut: "x", test: f => f.inList && f.a.h <= 17,
+      reason: "a short calendar tile (or a month item, TASK-0753) cuts its one line at its right edge, as Teams does" },
 ]);
 
 /**
@@ -189,8 +210,10 @@ export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
         // content (an inline code box behind a message's text).
         const ch = Array.prototype.slice.call(it.children || []).map((c, i) => ({ c, i }))
             .sort((a, b) => (a.c.z - b.c.z) || (a.i - b.i));
-        // (with opts.layers, each popup in an Overlay is a layer of its own)
+        // (with opts.layers, each popup in an Overlay is a layer of its own,
+        // and so is a flyout raised in the window: see raisedPanel)
         const sub = o => opts.layers && /^QQuickOverlay/.test(typeOf(it)) ? "popup:" + o.i : lay;
+        if (opts.layers && raisedPanel(it)) lay = "raised:" + order.length;
         for (const o of ch) if (o.c.z < 0) walk(o.c, sub(o));
         paint.set(it, order.length);
         layer.set(it, lay);
@@ -254,7 +277,8 @@ export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
         if (opts.cuts) {
             // the glyphs, not the box, cut by a clipping parent that isn't a list
             const vg = shown(t, A.g);
-            if (vg.cutBy && vg.w * vg.h < A.g.w * A.g.h - 2) add("text cut off", t, A.g, null, null, { by: vg.cutBy, cut: vg.cut, shown: [round(vg.w), round(vg.h)] });
+            if (vg.cutBy && vg.w * vg.h < A.g.w * A.g.h - 2)
+                add("text cut off", t, A.g, null, null, { by: vg.cutBy, cut: vg.cut, shown: [round(vg.w), round(vg.h)], inList: inList(t) });
         }
     }
     for (let m = 0; m < pictures.length; m++) {
