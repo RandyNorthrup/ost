@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -18,13 +19,15 @@ import QtQuick.Controls
 // (consecutive) or "Next" (simultaneous), 96 wide, at 469.33.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 490; height: 525.33
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     /// [{code, name}] the languages consecutive interpretation takes.
     property var languages: []
@@ -43,18 +46,18 @@ Popup {
         property string text
         property color fg
         height: 16; radius: 8; width: bt.implicitWidth + 8
-        Text { id: bt; anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.text; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: parent.fg }
+        Text { id: bt; anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.text; font.family: root.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: parent.fg }
     }
     component Card: Rectangle {
         id: card
         property string key
         property bool picked: root.mode === key
-        radius: 16; color: theme.surface
-        border.width: 0.67; border.color: picked ? theme.brandLink : theme.stroke
+        radius: 16; color: root.th.surface
+        border.width: 0.67; border.color: picked ? root.th.brandLink : root.th.stroke
         Rectangle {
             x: 13.33; y: card.key === "consecutive" ? 42.67 : 40.67; width: 16; height: 16; radius: 8
-            color: "transparent"; border.width: 0.67; border.color: card.picked ? theme.brand : theme.textSecondary
-            Rectangle { visible: card.picked; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
+            color: "transparent"; border.width: 0.67; border.color: card.picked ? root.th.brand : root.th.textSecondary
+            Rectangle { visible: card.picked; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
         }
         TapHandler { enabled: card.enabled; onTapped: root.mode = card.key }
         Accessible.role: Accessible.RadioButton; Accessible.checked: picked
@@ -65,15 +68,15 @@ Popup {
         property string label
         signal picked(string code)
         width: 162; height: 32; radius: 4
-        color: theme.surface; border.width: 0.67; border.color: lb.enabled ? theme.stroke : theme.divider
+        color: root.th.surface; border.width: 0.67; border.color: lb.enabled ? root.th.stroke : root.th.divider
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter; width: 120; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: lb.code ? root.nameOf(lb.code) : qsTr("Language")
-            font.family: theme.font; font.pixelSize: 14
-            color: !lb.enabled ? theme.disabled : lb.code ? theme.text : theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14
+            color: !lb.enabled ? root.th.disabled : lb.code ? root.th.text : root.th.textSecondary
         }
-        FluentIcon { x: 132; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: lb.enabled ? theme.textSecondary : theme.disabled }
+        FluentIcon { x: 132; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: lb.enabled ? root.th.textSecondary : root.th.disabled }
         TapHandler { enabled: lb.enabled; onTapped: menu.open() }
         Accessible.role: Accessible.ComboBox; Accessible.name: lb.label
         MenuPopup {
@@ -87,22 +90,22 @@ Popup {
     // backdrop with Interpreter's glyph takes its place and size.
     Rectangle {
         x: (root.width - 110) / 2; y: 24.67; width: 110; height: 110; radius: 55
-        color: theme.brandTint
-        FluentIcon { anchors.centerIn: parent; name: "sound-wave-circle-sparkle-20"; size: 48; color: theme.brand }
+        color: root.th.brandTint
+        FluentIcon { anchors.centerIn: parent; name: "sound-wave-circle-sparkle-20"; size: 48; color: root.th.brand }
     }
     Text {
         x: 24.67; y: 134.67; width: 432.67; height: 40
         topPadding: 15; bottomPadding: 5
         horizontalAlignment: Text.AlignHCenter
         text: qsTr("Choose an Interpreter mode")
-        font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+        font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text
         Accessible.role: Accessible.Heading; Accessible.name: text
     }
     Rectangle {
         id: close
         x: 437.33; y: 22.67; width: 32; height: 31.33; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close interpreter mode dialog")
@@ -113,18 +116,18 @@ Popup {
         Accessible.name: qsTr("Consecutive interpretation")
         Row {
             x: 39.67; y: 21.33; spacing: 4
-            Text { text: qsTr("Consecutive interpretation"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Badge { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Uses credits"); color: theme.menuHover; fg: theme.textSecondary }
-            Badge { anchors.verticalCenter: parent.verticalCenter; text: qsTr("On for everyone"); color: theme.brandTint; fg: theme.brand }
+            Text { text: qsTr("Consecutive interpretation"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            Badge { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Uses credits"); color: root.th.menuHover; fg: root.th.textSecondary }
+            Badge { anchors.verticalCenter: parent.verticalCenter; text: qsTr("On for everyone"); color: root.th.brandTint; fg: root.th.brand }
         }
         Text {
             x: 39.67; y: 40.67; width: 396.33
             wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight
             text: qsTr("Interpreter translates after each speaker. Good for interactive discussions in two languages.")
-            font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
         }
         LangBox { x: 41.67; y: 90.67; enabled: parent.picked; code: root.first; label: qsTr("1st interpretation language"); onPicked: c => root.first = c }
-        FluentIcon { x: 211.67; y: 94.67; name: "arrow-swap-20"; size: 24; color: parent.picked ? theme.text : theme.disabled }
+        FluentIcon { x: 211.67; y: 94.67; name: "arrow-swap-20"; size: 24; color: parent.picked ? root.th.text : root.th.disabled }
         LangBox { x: 243.67; y: 90.67; enabled: parent.picked; code: root.second; label: qsTr("2nd interpretation language"); onPicked: c => root.second = c }
     }
     Card {
@@ -133,19 +136,19 @@ Popup {
         Accessible.name: qsTr("Simultaneous interpretation")
         Row {
             x: 41.67; y: 18.67; spacing: 4
-            Text { text: qsTr("Simultaneous interpretation"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Badge { anchors.verticalCenter: parent.verticalCenter; text: qsTr("On for you"); color: theme.brandTint; fg: theme.brand }
+            Text { text: qsTr("Simultaneous interpretation"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            Badge { anchors.verticalCenter: parent.verticalCenter; text: qsTr("On for you"); color: root.th.brandTint; fg: root.th.brand }
         }
         Text {
             x: 41.67; y: 38.67; width: 386.33
             wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight
             text: qsTr("Real-time translation into each participant’s chosen language. Good for one‑way communication like town halls.")
-            font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
         }
     }
     Text {
         x: 24.67; y: 479.33; height: 20
-        text: qsTr("Learn more"); font.family: theme.font; font.pixelSize: 14; color: theme.brandLink
+        text: qsTr("Learn more"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brandLink
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2321802") }
         Accessible.role: Accessible.Link; Accessible.name: text
@@ -154,8 +157,8 @@ Popup {
         x: 261.33; y: 469.33; spacing: 8
         Rectangle {
             width: 96; height: 31.33; radius: 4
-            color: cancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+            color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke; border.width: 0.67
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
@@ -164,8 +167,8 @@ Popup {
             id: go
             readonly property bool ok: root.mode === "simultaneous" || (!!root.first && !!root.second && root.first !== root.second)
             width: 96; height: 31.33; radius: 4
-            color: !ok ? theme.bgDisabled : goHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: root.mode === "consecutive" ? qsTr("Turn on") : qsTr("Next"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: go.ok ? theme.textOnBrand : theme.disabled }
+            color: !ok ? root.th.bgDisabled : goHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: root.mode === "consecutive" ? qsTr("Turn on") : qsTr("Next"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: go.ok ? root.th.textOnBrand : root.th.disabled }
             HoverHandler { id: goHover; cursorShape: go.ok ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler {
                 enabled: go.ok
