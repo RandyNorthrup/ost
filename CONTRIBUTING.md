@@ -135,7 +135,11 @@ after fixing findings `just lint-qml-baseline` lowers it (with Ubuntu
 analysis qmllint cuts short fails too: Qt 6.10/6.11's qmllint silently stops
 at a `let` or `const` in a function nested in a QML function or binding (an
 arrow callback), so declare those with `var`, or move the function into a
-`.pragma library` .js/.mjs file.
+`.pragma library` .js/.mjs file. CI also starts the app (offscreen, with a
+fresh profile) and fails on any Qt or QML warning or error at start-up that
+main doesn't have ([tools/perf/startup-warnings.txt](tools/perf/startup-warnings.txt),
+which may only shrink), so a type that won't load or an import cycle that
+stops Main.qml can't merge.
 
 Every source file starts with its copyright and licence, in the file's
 comment syntax, after a `#!` line if there is one:
