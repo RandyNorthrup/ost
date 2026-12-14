@@ -360,7 +360,15 @@ Rectangle {
         /// text wraps that much later or sooner and the buttons keep their
         /// distance from the card's end (TASK-0669).
         readonly property real shift: width - 790
-        height: (rowLabel ? rowCol.y + rowCol.height : optIn ? optInCol.y + optInCol.height : textCol.y + textCol.height) + 16.6
+        /// Where the row's first button starts; when the row's label
+        /// doesn't fit before it (a narrow window with a profile: Export
+        /// and Update), the buttons go on a line of their own under the
+        /// label, which then wraps across the card.
+        readonly property real rowButtonsX: rc.rowButtons.length ? Math.min.apply(null, rc.rowButtons.map(b => b.x)) + rc.shift : rc.width
+        readonly property bool rowStacked: !!rc.rowLabel && rc.rowButtons.length > 0 && rowLabelText.implicitWidth + 24 > rc.rowButtonsX - 44.7
+        readonly property real rowTop: rowCol.y
+        readonly property real rowBottom: rowCol.y + rowCol.height
+        height: (rowLabel ? rowCol.y + rowCol.height + (rc.rowStacked ? 12 + 31.3 : 0) : optIn ? optInCol.y + optInCol.height : textCol.y + textCol.height) + 16.6
         radius: 8
         color: "transparent"
         border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
@@ -455,6 +463,9 @@ Rectangle {
             visible: !!rc.rowLabel
             x: 44.7; y: textCol.y + textCol.height + 30
             Text {
+                id: rowLabelText
+                width: rc.rowStacked ? rc.width - 44.7 - 16 : implicitWidth
+                wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: rc.rowLabel
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -467,7 +478,10 @@ Rectangle {
             delegate: SettingsParts.Button {
                 required property var modelData
                 enabled: rc.enabled
-                x: modelData.x + (parent ? parent.width - 790 : 0); y: rowCol.y + (36 - height) / 2
+                // (The card, through the parent: qualified.)
+                readonly property var card: parent
+                x: !card ? 0 : card.rowStacked ? 44.7 + modelData.x + card.shift - card.rowButtonsX : modelData.x + card.shift
+                y: !card ? 0 : card.rowStacked ? card.rowBottom + 12 : card.rowTop + (36 - height) / 2
                 label: modelData.label
                 onClicked: rc.act(modelData.act)
             }

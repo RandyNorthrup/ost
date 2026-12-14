@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-11T23:54:00Z'
-updated_date: '2026-12-12T02:29:00Z'
+updated_date: '2026-12-12T05:20:00Z'
 labels:
   - parity
   - desktop
@@ -46,6 +46,8 @@ OST: a fixed 380-wide pane (SettingsView.qml:506, docs/spec/settings.md 'Left pa
 <!-- SECTION:NOTES:BEGIN -->
 - Teams 26304 (testpc1, CDP with Emulation.setDeviceMetricsOverride): the sub-nav slot's --slot-width steps 28rem/32rem/38rem/42rem/50rem at <1024/1024/1280/1500/1680, clamp(280px, w, min(560px, 100vw - 388px)); cards are the page less 42 (594 at 984, 790 at 1280, 1070 at 1600, 1310 at 1920).
 - Live 2026-12-12, OST as test3 on testpc1: at 984x780 the page is 636 wide at x 348 and Privacy, Devices and Recognition have no overlaps; at 1300x780 the pane is 380 and the page 852 (cards 810), Recognition and App permissions keep their buttons and chevrons at the card's end.
+
+- Teams 26334 on testpc2 (ost-test2), 2026-12-12, CDP at 984 in Light: the Settings pane is the same (280, the page 636 at x 348).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
