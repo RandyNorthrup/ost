@@ -3271,9 +3271,10 @@ Rectangle {
         // small, the icon-after colour; bundles 26334).
         FluentIcon {
             id: archivedIcon
-            visible: !!chRow.channel.archived && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.navId)
+            // (Gone while the ··· shows, as the time stamp is.)
+            visible: !!chRow.channel.archived && !chMore.visible
             anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
-            size: 13; name: "archive-20"; color: theme.onFill(chFill, theme.textSecondary)
+            size: 13; name: "archive-20"; color: typeIcon.color
             Accessible.ignored: true
         }
         Text {
