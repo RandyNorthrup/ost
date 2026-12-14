@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -17,6 +18,8 @@ import QtQuick.Controls.Basic
 // Outlook's preset number (-1 None).
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The names already taken.
     property var existing: []
     signal created(string name, int color)
@@ -24,7 +27,7 @@ Popup {
     modal: true; padding: 0
     x: (parent.width - width) / 2; y: (parent.height - height) / 2
     width: 600; height: 334.67
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
     property int picked: 0
     property bool favorite: false
     function openNew() { nameInput.text = ""; picked = 0; favorite = false; open(); nameInput.forceActiveFocus() }
@@ -46,26 +49,26 @@ Popup {
         [qsTr("Mink"), 13, "#CECCCB", "#9E9B99", "#343231"], [qsTr("Silver"), 10, "#D8DFE0", "#B3BFC2", "#282D2E"],
         [qsTr("Charcoal"), 14, "#C4C4C4", "#888888", "#202020"], [qsTr("None"), -1, "transparent", "#D1D1D1", "#424242"]]
 
-    Text { x: 24.67; y: 24.67; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Create new category"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
-    Text { x: 24.67; y: 70.67; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Name"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+    Text { x: 24.67; y: 24.67; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Create new category"); font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: dlg.th.text; Accessible.role: Accessible.Heading }
+    Text { x: 24.67; y: 70.67; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Name"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text }
     Rectangle {
         x: 24.67; y: 100.67; width: 518.67; height: 32; radius: 4
-        color: theme.surface; border.width: 0.67; border.color: nameInput.activeFocus ? theme.brand : theme.pick("#B3B3B3", "#666666", "#FFFFFF")
-        Rectangle { visible: nameInput.activeFocus; x: 0; y: parent.height - 2; width: parent.width; height: 2; radius: 1; color: theme.brand }
+        color: dlg.th.surface; border.width: 0.67; border.color: nameInput.activeFocus ? dlg.th.brand : dlg.th.pick("#B3B3B3", "#666666", "#FFFFFF")
+        Rectangle { visible: nameInput.activeFocus; x: 0; y: parent.height - 2; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
         TextInput {
             id: nameInput
             x: 10.67; width: 497.33; height: 30.67; y: 0.67
             verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
             Keys.onReturnPressed: if (dlg.ready) { dlg.created(nameInput.text.trim(), dlg.colors[dlg.picked][1]); dlg.close() }
             Accessible.name: qsTr("Name your category")
-            Text { visible: !nameInput.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name your category"); font: nameInput.font; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+            Text { visible: !nameInput.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name your category"); font: nameInput.font; color: dlg.th.pick("#707070", "#ADADAD", "#FFFFFF") }
         }
     }
     Rectangle {
         x: 543.33; y: 101; width: 32; height: 31.33; radius: 4
-        color: starHover.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: dlg.favorite ? "star-20-filled" : "star-20"; size: 20; color: dlg.favorite ? theme.brand : theme.textStrong }
+        color: starHover.hovered ? dlg.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: dlg.favorite ? "star-20-filled" : "star-20"; size: 20; color: dlg.favorite ? dlg.th.brand : dlg.th.textStrong }
         HoverHandler { id: starHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.favorite = !dlg.favorite }
         ToolTip.visible: starHover.hovered
@@ -74,7 +77,7 @@ Popup {
         Accessible.name: qsTr("Favoriting adds the category to your folder pane")
         Accessible.checked: dlg.favorite
     }
-    Text { x: 24.67; y: 152.67; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Color"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+    Text { x: 24.67; y: 152.67; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Color"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text }
     Repeater {
         model: dlg.colors
         Item {
@@ -83,12 +86,12 @@ Popup {
             required property int index
             readonly property bool on: dlg.picked === index
             x: 29.67 + (index % 13) * 42.355; y: 187.67 + Math.floor(index / 13) * 40; width: 30; height: 30
-            Rectangle { visible: sw.on; anchors.fill: parent; radius: 15; color: theme.surface; border.width: 2; border.color: theme.brand }
+            Rectangle { visible: sw.on; anchors.fill: parent; radius: 15; color: dlg.th.surface; border.width: 2; border.color: dlg.th.brand }
             Rectangle {
                 anchors.centerIn: parent
                 width: sw.on ? 22 : 30; height: width; radius: width / 2
                 color: sw.modelData[2]; border.width: 0.67; border.color: sw.modelData[3]
-                Text { anchors.centerIn: parent; text: "A"; font.family: theme.font; font.pixelSize: sw.on ? 10.33 : 14.33; color: sw.modelData[4] }
+                Text { anchors.centerIn: parent; text: "A"; font.family: dlg.th.font; font.pixelSize: sw.on ? 10.33 : 14.33; color: sw.modelData[4] }
             }
             HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dlg.picked = sw.index }
@@ -101,8 +104,8 @@ Popup {
     }
     Rectangle {
         x: 375.33; y: 278.67; width: 96; height: 31.33; radius: 4
-        color: dlg.ready ? (saveHover.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#3D3D3D", "#000000")
-        Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.ready ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+        color: dlg.ready ? (saveHover.hovered ? dlg.th.brandHover : dlg.th.brandFill) : dlg.th.pick("#F0F0F0", "#3D3D3D", "#000000")
+        Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.ready ? "white" : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
         HoverHandler { id: saveHover; enabled: dlg.ready; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: dlg.ready; onTapped: { dlg.created(nameInput.text.trim(), dlg.colors[dlg.picked][1]); dlg.close() } }
         Accessible.role: Accessible.Button
@@ -110,8 +113,8 @@ Popup {
     }
     Rectangle {
         x: 479.33; y: 278.67; width: 96; height: 31.33; radius: 4
-        color: cancelHover.hovered ? theme.rowHover : theme.surface; border.width: 0.67; border.color: theme.stroke
-        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+        color: cancelHover.hovered ? dlg.th.rowHover : dlg.th.surface; border.width: 0.67; border.color: dlg.th.stroke
+        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text }
         HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.close() }
         Accessible.role: Accessible.Button
