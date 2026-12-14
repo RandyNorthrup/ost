@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-13T21:02:00Z'
+updated_date: '2026-12-14T00:14:00Z'
 labels:
   - parity
   - desktop
@@ -81,4 +81,10 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - With enableBadgingVNextBrandColors (on in 26334: the unread dot is the brand dot, as measured), the row charms are only Followed and the meeting/huddle sound-wave. The Draft, Important, Urgent, Reactions and @ charms aren't drawn on rows. So #1's 'draft icon' is not drawn on a row in 26334; what remains of #1 is the draft chat (a new chat with a draft: isNewChat, shouldAutoDiscard, preview 'Draft' (lieChatDraftPreview) only with message previews on, and a menu with Discard).
   - The left rail passes no isFollowed for chats or channels. Only the thread list's items get it (isFollowed && showFollowUnfollowAction, chunk 122032), with a custom chat-bubbles-and-tick icon (module 841476) in BrandForeground1. So #3's Followed charm belongs to thread items, not chat list rows.
   - The three left rail chunks read (140724, 25182, simple-collab-app) have no SMS label; '(SMS)' exists in the strings (k4m3uucnv). It is still to be seen live on an SMS chat's row (OST Test 2 has '+1 805-697-1662 and OST').
+
+- #4 live, 2026-12-14 00:05–00:13 UTC, Light:
+  - Fixtures: ost-test1 made two channels in OST Test Team through OST (logged in review-fix-queue.md with undo steps). 'OST shared fixture' (19:vP0shgsG…) is shared, with OST Test 2 and OST Test 3 as members. 'OST archived fixture' (19:a483b2fd…) is standard, then archived.
+  - Teams desktop 26334 (testpc2, OST Test 2, CDP geometry, exact): the shared row has shared-channel-icon at 13 x 13 in #616161, 2 after the name, 7.5 down the 28-tall row. Its New badge is 10 after the icon, 16 tall and 28.55 wide.
+  - OST (int6 build, this branch's QML) drew channel-share at 13 x 13 in #616161, but 4 after the name with New 8 after it and 18 tall. These are now 2 and 10, and the channel row's New badge is small (16 tall, 4 either side of the text). The private lock shares the slot and its CSS (bundles), so it moves to 2 as well; it was measured at 4 on 26304.
+  - The archived channel isn't in either app's list: new channels start hidden. Its Archive icon still needs it shown for OST Test 2, then a check in Light, Dark and High contrast, with the shared icon in Dark and High contrast as well.
 <!-- SECTION:NOTES:END -->

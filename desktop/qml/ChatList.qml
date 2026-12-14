@@ -3238,7 +3238,7 @@ Rectangle {
         Text {
             id: chName
             x: chRow.flat ? 64 : chRow.indent; y: chRow.flat ? 6 : 4
-            width: Math.max(0, Math.min(implicitWidth, (chMore.visible ? chMore.x - 10 : archivedIcon.visible ? archivedIcon.x - 8 : parent.width - 24) - x - (newBadge.visible ? newBadge.width + 8 : 0) - (typeIcon.visible ? typeIcon.width + 4 : 0)))
+            width: Math.max(0, Math.min(implicitWidth, (chMore.visible ? chMore.x - 10 : archivedIcon.visible ? archivedIcon.x - 8 : parent.width - 24) - x - (newBadge.visible ? newBadge.width + (typeIcon.visible ? 10 : 8) : 0) - (typeIcon.visible ? typeIcon.width + 2 : 0)))
             textFormat: Text.PlainText
             text: root.channelTitle(chRow.channel, chRow.team, !!chRow.section || chRow.flat, chRow.flat)
             elide: Text.ElideRight
@@ -3252,18 +3252,20 @@ Rectangle {
         // A private channel's lock, or a shared channel's ChannelShare icon,
         // after its name: Teams' iconAfter (private-lock-icon LockClosed,
         // shared-channel-icon ChannelShare; one slot, the same small size and
-        // 2 px margin, bundles 26334). Teams desktop 26304 on testpc2
-        // (2026-12-10) measured the lock 13 px, NeutralForeground3, 4 after
-        // the name, before New; hidden from the screen reader.
+        // 2 px margin, bundles 26334); hidden from the screen reader. Teams
+        // desktop 26334 on testpc2 (2026-12-14, OST shared fixture, CDP
+        // geometry): 13 x 13, #616161 (NeutralForeground3), 2 after the
+        // name, 7.5 down the 28-tall row; its New badge 10 after the icon,
+        // 16 tall.
         FluentIcon {
             id: typeIcon
             readonly property int kind: chRow.channel.channel_type || 0
             visible: kind === 1 || kind === 2
-            x: chName.x + chName.width + 4; anchors.verticalCenter: parent.verticalCenter
+            x: chName.x + chName.width + 2; anchors.verticalCenter: parent.verticalCenter
             size: 13; name: kind === 2 ? "channel-share-20" : "lock-closed-20-filled"; color: theme.onFill(chFill, theme.textSecondary)
             Accessible.ignored: true
         }
-        NewBadge { id: newBadge; visible: !!chRow.channel.new; x: (typeIcon.visible ? typeIcon.x + typeIcon.width : chName.x + chName.width) + 8; anchors.verticalCenter: parent.verticalCenter }
+        NewBadge { id: newBadge; small: true; visible: !!chRow.channel.new; x: typeIcon.visible ? typeIcon.x + typeIcon.width + 10 : chName.x + chName.width + 8; anchors.verticalCenter: parent.verticalCenter }
         // An archived channel: Teams' Archive icon at the row's end, in its
         // aside where the time stamp goes (it takes the time stamp's place;
         // small, the icon-after colour; bundles 26334).
@@ -3271,7 +3273,7 @@ Rectangle {
             id: archivedIcon
             visible: !!chRow.channel.archived && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.navId)
             anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
-            size: 13; name: "archive-20"; color: theme.textSecondary
+            size: 13; name: "archive-20"; color: theme.onFill(chFill, theme.textSecondary)
             Accessible.ignored: true
         }
         Text {
@@ -3389,9 +3391,12 @@ Rectangle {
     component FocusRing: Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: root.ringColor }
 
     // Teams' "New" badge: brand pill, 10/14 semibold.
+    // (small: a channel row's, Fluent's small Badge as Teams 26334 draws it
+    // there: 16 tall, 4 either side of the text; measured 2026-12-14.)
     component NewBadge: Rectangle {
         id: hcFill3
-        width: newText.implicitWidth + 12; height: 18; radius: 9
+        property bool small: false
+        width: newText.implicitWidth + (small ? 8 : 12); height: small ? 16 : 18; radius: height / 2
         color: theme.brandFill
         Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
     }
