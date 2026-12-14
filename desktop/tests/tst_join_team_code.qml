@@ -5,10 +5,11 @@ import "../qml" as Ost
 
 // JoinTeamPage.qml's "Join a team with a code" card (TASK-0792): a code
 // typed and Add team pressed asks to join; when Teams accepts it the field
-// empties and the page goes to the joined team (joined), when the team's
-// owners must approve the field empties and the page stays, and when Teams
-// refuses the code its dialog says so and the code stays to correct. Real
-// key and mouse events, offscreen (tools/ci/qml-tests.sh).
+// empties and the page goes to the joined team (joined); a private team's
+// code (its owners must approve) is said to be one, by name, and the page
+// stays with the code; and when Teams refuses the code its dialog says so
+// and the code stays to correct. Real key and mouse events, offscreen
+// (tools/ci/qml-tests.sh).
 Item {
     id: root
     width: 1200
@@ -66,8 +67,11 @@ Item {
         function answer(reply) {
             chatBackend.channelActionResult = JSON.stringify(Object.assign({ op: "team-join-code" }, reply))
         }
+        function shown(text) {
+            return !!find(root.Overlay.overlay, it => it.visible && it.text === text)
+        }
         function errorShown() {
-            return !!find(root.Overlay.overlay, it => it.visible && it.text === qsTr("Couldn't join this team with that code. Double-check the code or try another one."))
+            return shown(qsTr("Couldn't join this team with that code. Double-check the code or try another one."))
         }
 
         function init() {
@@ -90,12 +94,18 @@ Item {
             verify(!errorShown())
         }
 
-        function test_ownerApproval() {
+        function test_privateTeam() {
             const field = ask("ab3cd7x")
-            answer({ ok: true, data: { isTeamOwnerApprovalRequired: true, siteInfo: { groupId: "group-2" } } })
+            answer({ ok: true, data: { isTeamOwnerApprovalRequired: true, displayName: "OST TEST private", accessType: "Private", siteInfo: { groupId: "group-2" } } })
             compare(joined.count, 0, "nothing to open until an owner approves")
-            compare(field.text, "", "the code field empties")
+            const said = qsTr("%1 is a private team. Joining it with a code needs a team owner's approval, which OST can't ask for yet.").arg("OST TEST private")
+            tryVerify(() => shown(said), 1000, "the private team, by name")
+            verify(!errorShown(), "not the generic failure")
+            compare(field.text, "ab3cd7x", "the code stays")
             verify(!page.codeBusy)
+            const ok = find(root.Overlay.overlay, it => it.visible && it.text === qsTr("OK") && it.clicked !== undefined)
+            mouseClick(ok)
+            tryVerify(() => !shown(said), 1000, "OK closes it")
         }
 
         function test_refused() {

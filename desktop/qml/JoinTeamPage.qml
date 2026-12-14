@@ -73,8 +73,16 @@ Rectangle {
                 if (r.ok && t && !t.private) page.joined(g, "")
             } else if (r.op === "team-join-code") {
                 page.codeBusy = false
-                if (r.ok) { codeCard.code = ""; if (!(r.data && r.data.isTeamOwnerApprovalRequired)) page.joined(r.data && r.data.siteInfo ? r.data.siteInfo.groupId || "" : "", r.data ? r.data.skypeThreadId || "" : "") }
-                else codeError.open()
+                // A private team's code only describes the team: Teams shows
+                // it with Join, which asks its owners (not in OST yet), so
+                // say so rather than "Couldn't join".
+                if (r.ok && r.data && r.data.isTeamOwnerApprovalRequired) {
+                    codeError.text = r.data.displayName
+                        ? qsTr("%1 is a private team. Joining it with a code needs a team owner's approval, which OST can't ask for yet.").arg(r.data.displayName)
+                        : qsTr("This is a private team. Joining it with a code needs a team owner's approval, which OST can't ask for yet.")
+                    codeError.open()
+                } else if (r.ok) { codeCard.code = ""; page.joined(r.data && r.data.siteInfo ? r.data.siteInfo.groupId || "" : "", r.data ? r.data.skypeThreadId || "" : "") }
+                else { codeError.text = codeError.unable; codeError.open() }
             }
         }
     }
@@ -312,9 +320,12 @@ Rectangle {
         }
     }
 
-    // Teams' "unable to join" dialog: its line and OK.
+    // Teams' "unable to join" dialog: its line and OK (or why a private
+    // team's code can't join it here).
     Popup {
         id: codeError
+        readonly property string unable: qsTr("Couldn't join this team with that code. Double-check the code or try another one.")
+        property string text: unable
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; width: 400; padding: 24
@@ -325,7 +336,7 @@ Rectangle {
         Text {
             id: errText
             width: parent.width; wrapMode: Text.Wrap
-            text: qsTr("Couldn't join this team with that code. Double-check the code or try another one.")
+            text: codeError.text
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.text
         }
