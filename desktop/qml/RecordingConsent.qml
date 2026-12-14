@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
@@ -26,6 +27,8 @@ import QtQuick.Effects
 // The parent places it at the top of the stage, as its other alerts.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     width: card.width
     height: card.visible ? card.height : 0
 
@@ -64,13 +67,13 @@ Item {
         visible: !!root.failure || (!!root.info && root.info.key !== root.closedKey)
         width: 318.7
         height: body.y + body.height + 9.33
-        RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: theme.shadowAmbient }
-        RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: theme.shadowKey }
-        Rectangle { id: surface; anchors.fill: parent; radius: 8; color: theme.surface }
+        RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: root.th.shadowAmbient }
+        RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: root.th.shadowKey }
+        Rectangle { id: surface; anchors.fill: parent; radius: 8; color: root.th.surface }
         FluentIcon {
             x: 12; y: 13; size: 20
             name: root.failure ? "warning-20-filled" : (root.info && root.info.key === "t" ? "call-transcript-20" : "record-20")
-            color: theme.textStrong
+            color: root.th.textStrong
         }
         Text {
             id: heading
@@ -79,8 +82,8 @@ Item {
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             textFormat: Text.PlainText
             text: root.failure ? root.failure.title : root.info ? root.info.title : ""
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.text
         }
         Text {
             id: body
@@ -90,16 +93,16 @@ Item {
             textFormat: root.failure ? Text.PlainText : Text.RichText
             // The notice's HTML comes from Rust (recording_consent::notice),
             // which escapes the names and the link.
-            text: root.failure ? root.failure.text : theme.linkCss(theme.brandLink) + (root.info ? root.info.text : "")
+            text: root.failure ? root.failure.text : root.th.linkCss(root.th.brandLink) + (root.info ? root.info.text : "")
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.textSecondary
         }
         Item {
             id: dismiss
             x: card.width - 35.2; y: 9; width: 28; height: 28
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dismissHover.hovered ? theme.brand : theme.textSecondary }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dismissHover.hovered ? root.th.brand : root.th.textSecondary }
             HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
@@ -130,7 +133,7 @@ Item {
         width: 600; height: buttons.y + 33 + 32
         anchors.centerIn: Overlay.overlay
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         Text {
             x: 32; y: 26; width: dlg.width - 64
@@ -138,8 +141,8 @@ Item {
             lineHeight: 28; lineHeightMode: Text.FixedHeight
             textFormat: Text.PlainText
             text: dlg.title
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+            color: root.th.text
         }
         Text {
             id: dlgBody
@@ -147,11 +150,11 @@ Item {
             wrapMode: Text.Wrap
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             textFormat: Text.RichText
-            text: theme.linkCss(theme.brandLink, true) + dlg.text
+            text: root.th.linkCss(root.th.brandLink, true) + dlg.text
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: dlgBody.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.text
         }
         Row {
             id: buttons
@@ -164,9 +167,9 @@ Item {
                     id: btn
                     required property var modelData
                     width: Math.max(96, btnText.implicitWidth + 24); height: 33; radius: 4
-                    color: modelData.primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill)
-                                             : (btnHover.hovered ? theme.menuHover : theme.surface)
-                    border.color: modelData.primary ? "transparent" : theme.stroke; border.width: 0.67
+                    color: modelData.primary ? (btnHover.hovered ? root.th.brandHover : root.th.brandFill)
+                                             : (btnHover.hovered ? root.th.menuHover : root.th.surface)
+                    border.color: modelData.primary ? "transparent" : root.th.stroke; border.width: 0.67
                     function activate() { dlg.close(); if (btn.modelData.primary) dlg.confirmed(); else dlg.cancelled() }
                     // Keyboard: Tab between No and Yes, Enter or Space
                     // answers; the focused one shows Fluent's focus ring.
@@ -179,15 +182,15 @@ Item {
                         visible: btn.activeFocus
                         anchors.fill: parent; anchors.margins: -2
                         radius: 6; color: "transparent"
-                        border.width: 2; border.color: theme.text
+                        border.width: 2; border.color: root.th.text
                     }
                     Text {
                         id: btnText
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
                         text: btn.modelData.label
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.onFill(btn, btn.modelData.primary ? theme.textOnBrand : theme.text)
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.onFill(btn, btn.modelData.primary ? root.th.textOnBrand : root.th.text)
                     }
                     HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: btn.activate() }
@@ -204,7 +207,7 @@ Item {
         id: dialog
         title: qsTr("Do you agree to the use of your audio and video?")
         text: qsTr("By unmuting, turning on your camera, or sharing your screen, you agree to allow your content to be processed for features like recording, transcription and Copilot.")
-              + " <a href=\"" + theme.esc(root.privacyUrl) + "\">" + qsTr("Privacy policy", "calling:k6tsx7gnk") + "</a>"
+              + " <a href=\"" + root.th.esc(root.privacyUrl) + "\">" + qsTr("Privacy policy", "calling:k6tsx7gnk") + "</a>"
         confirmText: qsTr("Yes")
         cancelText: qsTr("No")
         cancelName: qsTr("No. Reject to be recorded and transcribed.")
@@ -216,7 +219,7 @@ Item {
         id: starterDialog
         title: qsTr("First we'll need everyone to agree")
         text: qsTr("We'll turn off others' mic, camera, and content sharing until they agree to the use of their audio and video.")
-              + " <a href=\"" + theme.esc(root.privacyUrl) + "\">" + qsTr("Privacy policy", "calling:k6tsx7gnk") + "</a>"
+              + " <a href=\"" + root.th.esc(root.privacyUrl) + "\">" + qsTr("Privacy policy", "calling:k6tsx7gnk") + "</a>"
         confirmText: qsTr("Continue")
         cancelText: qsTr("Cancel")
         onConfirmed: { const f = root.afterContinue; root.afterContinue = null; if (f) f() }
