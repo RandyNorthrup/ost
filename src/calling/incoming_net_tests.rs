@@ -366,6 +366,40 @@ async fn an_answer_waits_for_the_push_channel() {
     assert!(body.contains(&ours), "{body}");
 }
 
+/// Leave while an answer waits for the push channel withdraws it: it
+/// fails as a cancelled call, then, with nothing sent (TASK-0803). A
+/// Leave that never comes changes nothing.
+#[tokio::test]
+async fn leaving_an_answer_waiting_for_the_push_channel_withdraws_it() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", &cc("accept"), 200, json!({}));
+    let (leave, left) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let _ = leave.send(());
+    });
+    let started = std::time::Instant::now();
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let e = auth()
+        .answer_unless_left(call, false, true, left)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(e.to_string(), "Call cancelled");
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    assert!(started.elapsed() < crate::trouter::ENDPOINT_WAIT);
+    assert!(server.requests().is_empty());
+    let _ep = Endpoint::set();
+    let (_leave, left) = tokio::sync::oneshot::channel::<()>();
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    auth()
+        .answer_unless_left(call, false, true, left)
+        .await
+        .unwrap();
+    assert_eq!(server.requests_to(&cc("accept")).len(), 1);
+}
+
 #[tokio::test]
 async fn an_unparsable_offer_is_logged_and_the_call_still_accepted() {
     let server = MockServer::start();

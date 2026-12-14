@@ -3576,6 +3576,11 @@ impl qobject::CallBackend {
         }
         calling::set_call_state(QString::from("connecting"));
         let qt = self.qt_thread();
+        // Leave while the answer is on its way (it waits for the push
+        // channel while that reconnects, TASK-0803) withdraws it, as Leave
+        // withdraws a call being placed.
+        let (leave, mut left) = tokio::sync::oneshot::channel();
+        let answering_id = set_cancel_placing(leave);
         // The call accepted: only it is answered (while its probe finishes,
         // it may hang up and another ring in its place).
         let accepted = self.rust().call_ids.ringing.clone();
@@ -3587,10 +3592,12 @@ impl qobject::CallBackend {
             if let Some(other) = slot.ringing.as_ref()
                 && accepted.as_ref() != Some(&call_waiting::waiting_key(other))
             {
+                clear_cancel_placing(answering_id);
                 tracing::info!("the call accepted isn't the one ringing now; not answered");
                 return;
             }
             let Some(call) = slot.ringing.take() else {
+                clear_cancel_placing(answering_id);
                 // A waiting call accepted that ended meanwhile: back to the
                 // call it was accepted over.
                 if call_waiting::restore(&qt, &mut slot) {
@@ -3614,9 +3621,25 @@ impl qobject::CallBackend {
             let initial_roster = call.initial_roster_event();
             let result = async {
                 let auth = CallAuth::load().await?;
-                auth.answer(call, with_video, !muted).await
+                auth.answer_unless_left(call, with_video, !muted, &mut left)
+                    .await
             }
             .await;
+            // Left after the wait, while the answer went out: the answered
+            // call is hung up, never taken on (its window has ended).
+            let withdrawn = left_while_answering(&mut left);
+            clear_cancel_placing(answering_id);
+            let result = match result {
+                Ok(active) if withdrawn => {
+                    tracing::info!("left while the call was answered; hanging it up");
+                    let ended = async { CallAuth::load().await?.hang_up(active).await }.await;
+                    if let Err(e) = ended {
+                        tracing::warn!("hang up failed: {}", short_error(&e));
+                    }
+                    Err(anyhow::anyhow!("Call cancelled"))
+                }
+                result => result,
+            };
             match result {
                 Ok(mut active) => {
                     let has_audio = active.has_audio();
@@ -3722,11 +3745,19 @@ impl qobject::CallBackend {
                         tracing::info!("answer refused, the call taken elsewhere: {msg}");
                         return;
                     }
-                    tracing::warn!("answer failed: {msg}");
+                    // Left while it was answered: no error to show.
+                    let cancelled = call_was_cancelled(&e);
+                    if cancelled {
+                        tracing::info!("answer withdrawn: {msg}");
+                    } else {
+                        tracing::warn!("answer failed: {msg}");
+                    }
                     // A waiting call answered over a call: back to that call.
                     let restored = call_waiting::restore(&qt, &mut *call_slot().lock().await);
                     let _ = qt.queue(move |mut this| {
-                        core_status(QString::from(msg.as_str()));
+                        if !cancelled {
+                            core_status(QString::from(msg.as_str()));
+                        }
                         if !restored {
                             this.as_mut().end_call_ui();
                         }
@@ -11238,16 +11269,48 @@ fn call_was_cancelled(e: &anyhow::Error) -> bool {
     format!("{e:#}").contains("Call cancelled")
 }
 
+/// Whether Leave came for the call being answered: its cancel, kept as a
+/// placing call's, was sent (not merely dropped as the answer finished).
+fn left_while_answering(left: &mut tokio::sync::oneshot::Receiver<()>) -> bool {
+    left.try_recv().is_ok()
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod cancelled_call_tests {
-    use super::call_was_cancelled;
+    use super::{
+        CANCEL_PLACING_TESTS, call_was_cancelled, clear_cancel_placing, left_while_answering,
+        set_cancel_placing, take_cancel_placing,
+    };
 
     #[test]
     fn a_withdrawn_call_is_no_error() {
         let e = anyhow::anyhow!("Call cancelled").context("outgoing call");
         assert!(call_was_cancelled(&e));
         assert!(!call_was_cancelled(&anyhow::anyhow!("486 Busy Here")));
+    }
+
+    /// A call being answered (waiting for the push channel, TASK-0803)
+    /// keeps its Leave as a placing call does: Leave takes and sends it,
+    /// and the answer is withdrawn; an answer nobody left isn't, and
+    /// clears its own Leave when it's done.
+    #[test]
+    fn leave_withdraws_a_call_being_answered() {
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (leave, mut left) = tokio::sync::oneshot::channel();
+        let answering = set_cancel_placing(leave);
+        assert!(!left_while_answering(&mut left));
+        assert!(take_cancel_placing().is_some_and(|c| c.send(()).is_ok()));
+        assert!(left_while_answering(&mut left));
+        clear_cancel_placing(answering);
+
+        let (leave, mut left) = tokio::sync::oneshot::channel();
+        let answering = set_cancel_placing(leave);
+        clear_cancel_placing(answering);
+        assert!(take_cancel_placing().is_none());
+        assert!(!left_while_answering(&mut left));
     }
 }
 
