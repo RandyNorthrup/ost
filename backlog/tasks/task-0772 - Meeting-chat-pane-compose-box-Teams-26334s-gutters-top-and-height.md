@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-13T16:58:00Z'
-updated_date: '2026-12-13T19:37:00Z'
+updated_date: '2026-12-14T06:53:00Z'
 labels:
   - calls
   - chat
@@ -23,7 +23,7 @@ In the meeting chat pane at 1008x712, Teams 26334's compose box (testpc2, 2026-1
 <!-- AC:BEGIN -->
 - [x] #1 Side-by-side measurements in the notes
 - [x] #2 The meeting chat pane's compose box has Teams' left and right gutters and bottom edge at the same pane size (x 663..994, bottom edge 688 at 1008 x 712), and the pane's content reaches the window's right and bottom edges as Teams' does, in all three chat tabs
-- [x] #3 The box's own height, rows, radii and focus line (the shared ComposeBox, also the main chat's) are handed to the compose agent as TASK-0776, with Teams' Light, Dark and High contrast values and its wrap behaviour
+- [x] #3 The box's own height, rows, radii and focus line (the shared ComposeBox, also the main chat's) are handed to the compose agent in a later task of its own, with Teams' Light, Dark and High contrast values and its wrap behaviour
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -47,7 +47,7 @@ OST now (paneComposeGut 14; the Loaders 1 in on the left and top only). Live at 
 - The pane Conversation is at x 649, 359 wide, and reaches the bottom (93..712). The compose item spans x 663..994 and ends at 706.
 - Pixels (shots/s17-ost-compose.png): left edge 663, right edge 993, bottom edge 687, all exactly Teams' (s9-teams-msg.png: 663 / 993 / 687).
 - The top is 605.3 against Teams' 603: the box is 82.7 tall against 85. That is the shared ComposeBox's multiline layout, which the main chat uses too.
-- On the coordinator's instruction that went to the compose agent (aca7b8faddff77560) as TASK-0776 (#520), with Teams' Light/Dark/HC values and the wrap behaviour. Grown upward from this bottom, the box lands on 603..688.
+- On the coordinator's instruction that went to the compose agent (aca7b8faddff77560) as a later task of its own (#520), with Teams' Light/Dark/HC values and the wrap behaviour. Grown upward from this bottom, the box lands on 603..688.
 - A solo OST Meet now got no meeting chat thread within 65 s (the pane said "Select a chat to start messaging"). The pane's chatName was set through RC to show the compose box; nothing was sent.
 <!-- SECTION:NOTES:END -->
 
@@ -61,7 +61,7 @@ Changes:
 - CallWindow.qml: the three meeting-chat-pane Loaders (Everyone, private, lobby) inset their Conversation 1 px on the left and top only, not on every side. That also puts your own bubbles' right edge on Teams'.
 - docs/spec/call-and-meeting-window.md: the pane's and compose box's geometry.
 
-Left to the compose agent (TASK-0776): the box's own height (82.7 vs 85), rows, radii and focus line. That is the shared ComposeBox, with Teams' Light, Dark and HC values sent.
+Left to the compose agent, in a later task of its own: the box's own height (82.7 vs 85), rows, radii and focus line. That is the shared ComposeBox, with Teams' Light, Dark and HC values sent.
 
 Tests: live in testpc2 WSL against Teams 26334 at 1008x712. Left, right and bottom edges are exact: 663 / 993 / 687. Also qmllint_pr_check.
 <!-- SECTION:FINAL_SUMMARY:END -->
