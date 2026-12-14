@@ -23,6 +23,8 @@ import QtQuick
 // neither does OST.
 Item {
     id: card
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var content: ({})
     property real cardWidth: 452
     /// Inside an app's link card (AppLinkCard draws the frame, the bar and
@@ -38,9 +40,9 @@ Item {
     // Markdown as Teams renders it in these cards: paragraphs and "- " / "* "
     // lists, inline bold, italic and links.
     function inline(t, md) {
-        let s = theme.esc(t)
+        let s = card.th.esc(t)
         if (!md) return s
-        const link = theme.brandLink
+        const link = card.th.brandLink
         s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, label, url) => "<a href=\"" + url.replace(/"/g, "%22") + "\" style=\"color:" + link + ";text-decoration:none\">" + label + "</a>")
         s = s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/__(.+?)__/g, "<b>$1</b>")
         s = s.replace(/(^|[^*\w])\*(?!\s)(.+?)\*(?!\w)/g, "$1<i>$2</i>").replace(/(^|[^_\w])_(?!\s)(.+?)_(?!\w)/g, "$1<i>$2</i>")
@@ -50,7 +52,7 @@ Item {
     /// card's markdown converted: <p>, <strong>, <em>, <a>, <ul><li>).
     function isHtml(t) { return /<\/?(p|ul|ol|li|strong|em|b|i|a|br)\b[^>]*>/i.test(String(t || "")) }
     function restyle(h) {
-        const link = theme.brandLink
+        const link = card.th.brandLink
         return String(h).replace(/\s*\n\s*/g, " ")
             .replace(/<(\/?)strong\b[^>]*>/gi, "<$1b>").replace(/<(\/?)em\b[^>]*>/gi, "<$1i>")
             // Links are 400 even inside a semibold line (measured: the Azure
@@ -97,7 +99,7 @@ Item {
         }
         return out
     }
-    TextMetrics { id: factMetrics; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: "" }
+    TextMetrics { id: factMetrics; font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: "" }
     function nameWidth(facts) {
         let w = 0
         for (const f of facts) { factMetrics.text = String(f.name || ""); w = Math.max(w, factMetrics.advanceWidth) }
@@ -123,10 +125,10 @@ Item {
                     visible: !parent.modelData.list
                     width: parent.width; wrapMode: Text.Wrap
                     textFormat: Text.RichText
-                    text: parent.modelData.para ? theme.linkCss(linkColor) + parent.modelData.para : ""
+                    text: parent.modelData.para ? card.th.linkCss(linkColor) + parent.modelData.para : ""
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14; font.weight: md.strong ? Font.DemiBold : Font.Normal
-                    color: theme.textStrong; linkColor: theme.brandLink
+                    font.family: card.th.font; font.pixelSize: 14; font.weight: md.strong ? Font.DemiBold : Font.Normal
+                    color: card.th.textStrong; linkColor: card.th.brandLink
                     onLinkActivated: link => card.open(link)
                     HoverHandler { enabled: !!parent.hoveredLink; cursorShape: Qt.PointingHandCursor }
                 }
@@ -140,14 +142,14 @@ Item {
                         Item {
                             required property string modelData
                             width: parent.width; height: Math.max(1, li.lineCount) * 20
-                            Rectangle { x: -14; y: 8; width: 5; height: 5; radius: 2.5; color: theme.textStrong }
+                            Rectangle { x: -14; y: 8; width: 5; height: 5; radius: 2.5; color: card.th.textStrong }
                             Text {
                                 id: li
                                 width: parent.width; wrapMode: Text.Wrap
                                 textFormat: Text.RichText
-                                text: theme.linkCss(linkColor) + parent.modelData
+                                text: card.th.linkCss(linkColor) + parent.modelData
                                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                font.family: theme.font; font.pixelSize: 14; color: theme.textStrong; linkColor: theme.brandLink
+                                font.family: card.th.font; font.pixelSize: 14; color: card.th.textStrong; linkColor: card.th.brandLink
                                 onLinkActivated: link => card.open(link)
                             }
                         }
@@ -162,8 +164,8 @@ Item {
         width: card.cardWidth
         height: body.y + body.height + (card.embedded ? 0 : 16.6)
         radius: 4
-        color: card.embedded ? "transparent" : theme.surface
-        border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: card.embedded ? 0 : 0.67
+        color: card.embedded ? "transparent" : card.th.surface
+        border.color: card.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: card.embedded ? 0 : 0.67
         Column {
             id: body
             x: card.embedded ? 0 : 16.7; y: card.embedded ? 0 : 26.7
@@ -175,7 +177,7 @@ Item {
                 textFormat: Text.PlainText
                 text: card.content.title || ""
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textStrong
+                font.family: card.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: card.th.textStrong
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -250,7 +252,7 @@ Item {
                                     textFormat: Text.PlainText
                                     text: String(parent.modelData.name || "")
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
+                                    font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.textStrong
                                 }
                                 Md {
                                     id: val

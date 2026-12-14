@@ -85,8 +85,8 @@ export const RICH_TEXT_ALLOW = [
   { file: "ComposeBox.qml", id: "4c0ddd2602", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name
   { file: "ComposeBox.qml", id: "4233a12bb2", why: "your own roamed draft: edit_html from the engine's sanitizer, else its text escaped" }, // root.conflictDraft ? theme.messageHtml(String(root.conflictDraft.editH
   // ConnectorCard.qml
-  { file: "ConnectorCard.qml", id: "d39a1aef77", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // parent.modelData.para ? theme.linkCss(linkColor) + parent.modelData.pa
-  { file: "ConnectorCard.qml", id: "17581d698c", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // theme.linkCss(linkColor) + parent.modelData
+  { file: "ConnectorCard.qml", id: "506f93c29e", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // parent.modelData.para ? card.th.linkCss(linkColor) + parent.modelData.pa
+  { file: "ConnectorCard.qml", id: "7b023941ef", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // card.th.linkCss(linkColor) + parent.modelData
   // ContentCameraDialog.qml
   { file: "ContentCameraDialog.qml", id: "ba13beca6c", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("%1 (only you can see this)").arg("<b>" + qsTr("Preview") + "</b>
   // Conversation.qml
