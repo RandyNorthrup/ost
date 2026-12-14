@@ -109,7 +109,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "EnrollmentDone.qml", id: "be10bd25ae", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // sec.body + (sec.enrolled ? "" : " <a href=\"privacy\">" + qsTr("Privac
   // EventPeoplePicker.qml
   { file: "EventPeoplePicker.qml", id: "0630dd7b24", why: "every outside string in it is escaped in QML first" }, // root.bolden(row.modelData.name)
-  { file: "EventPeoplePicker.qml", id: "1263f0a500", why: "every outside string in it is escaped in QML first" }, // root.kind === "rooms" ? "<font color=\"" + (row.modelData.availability
+  { file: "EventPeoplePicker.qml", id: "70508d4886", why: "every outside string in it is escaped in QML first" }, // root.kind === "rooms" ? "<font color=\"" + (row.modelData.availability
   // EventsView.qml
   { file: "EventsView.qml", id: "ab7d83557f", why: "every outside string in it is escaped in QML first" }, // root.th.esc(qc.text) + (qc.required ? " <font color=\"#D13438\">*</font>
   { file: "EventsView.qml", id: "b38ef42e38", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("They'll be invited when the event is published. Customize your i
