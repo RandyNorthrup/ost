@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-14T00:14:00Z'
+updated_date: '2026-12-14T06:10:00Z'
 labels:
   - parity
   - desktop
@@ -87,4 +87,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - Teams desktop 26334 (testpc2, OST Test 2, CDP geometry, exact): the shared row has shared-channel-icon at 13 x 13 in #616161, 2 after the name, 7.5 down the 28-tall row. Its New badge is 10 after the icon, 16 tall and 28.55 wide.
   - OST (int6 build, this branch's QML) drew channel-share at 13 x 13 in #616161, but 4 after the name with New 8 after it and 18 tall. These are now 2 and 10, and the channel row's New badge is small (16 tall, 4 either side of the text). The private lock shares the slot and its CSS (bundles), so it moves to 2 as well; it was measured at 4 on 26304.
   - The archived channel isn't in either app's list: new channels start hidden. Its Archive icon still needs it shown for OST Test 2, then a check in Light, Dark and High contrast, with the shared icon in Dark and High contrast as well.
+
+- Rebased onto main after #531 (2026-12-14): the channel name now ends before the hovered ··· (from #531) and before the archive icon, with the measured icon and New badge gaps (this PR). The archive icon takes the same theme.onFill colour as the type icon, so it stays legible on High contrast's hover fill.
 <!-- SECTION:NOTES:END -->
