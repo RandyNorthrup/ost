@@ -210,6 +210,11 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   check values the app shows (`expect … == <JSON>`) and check the requests
   the services got (`request`). Any miss fails the flow, and any failed
   flow fails the job.
+- **One build.** The unit tests are built with the same features as the
+  flows' app (`COVERAGE_FEATURES` adds `teams-cli/test-support` and
+  `ost-desktop/test-harness`, test code by the rule above), so the app and
+  `ost-mock-services` compile only their own binaries on top of the tests'
+  build instead of a second build of everything.
 - **Flows so far:** Settings' read receipts (read, then changed and saved)
   and the calendar's week (Graph's calendarView, its events shown).
 
