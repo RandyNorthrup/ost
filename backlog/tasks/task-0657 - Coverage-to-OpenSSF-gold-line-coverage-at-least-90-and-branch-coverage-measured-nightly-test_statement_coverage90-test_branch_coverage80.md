@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-13T22:29:00Z'
+updated_date: '2026-12-14T01:41:00Z'
 labels:
   - testing
   - openssf
@@ -72,4 +72,6 @@ Built so far (#459): call-handler extraction 1, take_transfer. Its decisions are
 Built so far (#469): call-handler extraction 2, reoffer_reply. What a re-offer's answer does (start the share or camera, show a change, refused, spatial audio's renegotiation) is calling_logic::reoffer_step, tested arm by arm; the handler moves verbatim to backend_calling.rs as Qt glue, with the camera-start path unchanged. Live check: camera on and off in a call between test accounts.
 
 Built so far (#415): coverage measures app code only (Randy's decision, 2026-12-11): test code (every #[cfg(test)] item via #[cfg_attr(ost_coverage, coverage(off))], the *_tests.rs files, the test server and the call-slot lint) is left out of both the line and branch figures; the floor is the app-code figure, to 0.1.
+
+#562: added coverage(off) to sign_in_page_address_tests and cancelled_call_tests, which merged while #415 was queued; covoff_pr_check.sh now guards the merge loop
 <!-- SECTION:NOTES:END -->
