@@ -18,6 +18,9 @@ import QtQuick.Controls
 //   Cancel above the primary action, 8 apart.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file). Not
+    /// `th`: views built on this one (or making one) keep their own `th`.
+    readonly property Theme fluentTheme: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
@@ -32,7 +35,7 @@ Popup {
     onAboutToShow: { checked = false; inside.active = true }
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.fluentTheme.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     property string title: qsTr("End the meeting?")
     property string body: qsTr("You'll end the meeting for everyone.")
@@ -83,10 +86,10 @@ Popup {
                     visible: root.leadingText.length > 0 && root.checkText.length === 0
                     x: 24.67; width: leadRow.implicitWidth + 10; height: 23.3; radius: 4
                     y: buttons.y
-                    color: leadHover.hovered ? theme.menuHover : "transparent"
+                    color: leadHover.hovered ? root.fluentTheme.menuHover : "transparent"
                     Row { id: leadRow; x: 5; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                        FluentIcon { visible: root.leadingIcon.length > 0; name: root.leadingIcon; size: 16; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                        Text { textFormat: Text.PlainText; text: root.leadingText; font.family: theme.font; font.pixelSize: 12; color: theme.text; anchors.verticalCenter: parent.verticalCenter } }
+                        FluentIcon { visible: root.leadingIcon.length > 0; name: root.leadingIcon; size: 16; color: root.fluentTheme.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                        Text { textFormat: Text.PlainText; text: root.leadingText; font.family: root.fluentTheme.font; font.pixelSize: 12; color: root.fluentTheme.text; anchors.verticalCenter: parent.verticalCenter } }
                     HoverHandler { id: leadHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.leading() }
                     Accessible.role: Accessible.Button
@@ -97,8 +100,8 @@ Popup {
                     id: hcFill1
                     visible: root.closeButton
                     x: root.width - 24.67 - 32; y: 24.67; width: 32; height: 31.33; radius: 4
-                    color: closeHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+                    color: closeHover.hovered ? root.fluentTheme.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.fluentTheme.onFill(hcFill1, root.fluentTheme.textStrong) }
                     HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.close() }
                     Accessible.role: Accessible.Button
@@ -109,7 +112,7 @@ Popup {
                     visible: root.titleIcon.length > 0
                     x: 24.67; y: 33.67; size: 16
                     name: root.titleIcon
-                    color: theme.text
+                    color: root.fluentTheme.text
                 }
                 Text {
                     x: root.titleIcon.length > 0 ? 50.67 : 24.67; y: 24.67; height: 28
@@ -118,8 +121,8 @@ Popup {
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: root.title
-                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-                    color: theme.text
+                    font.family: root.fluentTheme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                    color: root.fluentTheme.text
                 }
                 Text {
                     id: bodyText
@@ -129,8 +132,8 @@ Popup {
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     textFormat: Text.PlainText
                     text: root.body
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    font.family: root.fluentTheme.font; font.pixelSize: 14
+                    color: root.fluentTheme.text
                 }
                 // The checkbox: a 16 px square 8 in, its label at 36 (secondary text,
                 // primary once ticked), centred on the buttons.
@@ -141,17 +144,17 @@ Popup {
                     Rectangle {
                         id: checkBox
                         x: 8; y: 8; width: 16; height: 16; radius: 2
-                        color: root.checked ? theme.brandFill : "transparent"
-                        border.color: root.checked ? theme.brandFill : theme.textSecondary; border.width: 0.67
-                        FluentIcon { visible: root.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(checkBox, "white") }
+                        color: root.checked ? root.fluentTheme.brandFill : "transparent"
+                        border.color: root.checked ? root.fluentTheme.brandFill : root.fluentTheme.textSecondary; border.width: 0.67
+                        FluentIcon { visible: root.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.fluentTheme.onFill(checkBox, "white") }
                     }
                     Text {
                         id: checkLabel
                         x: 36; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: root.checkText
-                        font.family: theme.font; font.pixelSize: 14
-                        color: root.checked ? theme.text : theme.textSecondary
+                        font.family: root.fluentTheme.font; font.pixelSize: 14
+                        color: root.checked ? root.fluentTheme.text : root.fluentTheme.textSecondary
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.checked = !root.checked }
@@ -159,7 +162,7 @@ Popup {
                     Accessible.name: root.checkText
                     Accessible.checked: root.checked
                 }
-                TextMetrics { id: confirmMetrics; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: root.confirmText }
+                TextMetrics { id: confirmMetrics; font.family: root.fluentTheme.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: root.confirmText }
                 Grid {
                     id: buttons
                     x: root.width - 24.67 - width
@@ -176,9 +179,9 @@ Popup {
                         width: root.stacked ? root.width - 49.33 : primary && !root.fixedButtons ? Math.max(96, labelWidth + 25.33 + (iconAfter ? 26 : 0)) : 96
                         height: label.length > 0 ? Math.max(31.33, dbText.height + 11.33) : 31.33
                         radius: 4
-                        color: primary ? (dbHover.hovered ? theme.brandHover : theme.brandFill)
-                                       : (dbHover.hovered ? theme.menuHover : theme.surface)
-                        border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
+                        color: primary ? (dbHover.hovered ? root.fluentTheme.brandHover : root.fluentTheme.brandFill)
+                                       : (dbHover.hovered ? root.fluentTheme.menuHover : root.fluentTheme.surface)
+                        border.color: primary ? "transparent" : root.fluentTheme.stroke; border.width: 0.67
                         Text {
                             id: dbText
                             anchors.centerIn: parent
@@ -189,13 +192,13 @@ Popup {
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
                             textFormat: Text.PlainText
                             text: db.label
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                            color: theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)
+                            font.family: root.fluentTheme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                            color: root.fluentTheme.onFill(db, db.primary ? root.fluentTheme.textOnBrand : root.fluentTheme.text)
                         }
                         FluentIcon {
                             visible: db.iconAfter
                             x: db.width / 2 - 13 + dbText.contentWidth / 2 + 6; anchors.verticalCenter: parent.verticalCenter
-                            name: root.confirmIcon; size: 20; color: theme.onFill(db, theme.textOnBrand)
+                            name: root.confirmIcon; size: 20; color: root.fluentTheme.onFill(db, root.fluentTheme.textOnBrand)
                         }
                         HoverHandler { id: dbHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: db.clicked() }
