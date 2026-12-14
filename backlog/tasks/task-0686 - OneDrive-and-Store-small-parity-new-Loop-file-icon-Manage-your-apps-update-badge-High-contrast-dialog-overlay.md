@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-11T23:58:00Z'
-updated_date: '2026-12-14T06:12:00Z'
+updated_date: '2026-12-14T06:53:00Z'
 labels:
   - parity
   - desktop
@@ -44,7 +44,7 @@ OST: the older Loop page icon, no update badge, and an opaque black overlay behi
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-- The Manage your apps update badge moved to TASK-0722 (it needs installedAppsForUser.updateCount, a data change of its own).
+- The Manage your apps update badge moved to a later task of its own (it needs installedAppsForUser.updateCount, a data change of its own).
 
 - Live 2026-12-12 (testpc1, OST as test3 next to Teams' capture): For you cards head Loop files with Loop's product logo and show the new Loop tile icon; Recent rows show the new icon; the Store dialogs' High contrast overlay leaves the window visible as Teams (colorBackgroundOverlay rgba(0,0,0,0.5)).
 
@@ -64,7 +64,7 @@ Changes:
 - loop-product-16: Loop's product logo (brand-icons loop_16x1.svg) heading For you cards of Loop files, as Teams.
 - AppDetailsDialog, AgentStore, AppPermissionsDialog, StoreView, ManageAppsView, DeviceDetailsDialog, DeviceCartDialog and TabConfigDialog: the modal overlay is Teams' colorBackgroundOverlay in High contrast (50% black) instead of opaque black.
 
-The Manage your apps update badge is TASK-0722.
+The Manage your apps update badge is a separate, later task.
 
 Checks: live on testpc1 next to Teams' captures; qmllint 0 above the baseline.
 <!-- SECTION:FINAL_SUMMARY:END -->
