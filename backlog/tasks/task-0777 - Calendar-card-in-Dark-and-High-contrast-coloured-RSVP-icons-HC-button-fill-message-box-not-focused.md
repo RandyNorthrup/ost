@@ -3,9 +3,10 @@ id: TASK-0777
 title: >-
   Calendar card in Dark and High contrast: coloured RSVP icons, HC button fill,
   message box not focused
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T18:03:00Z'
+updated_date: '2026-12-14T03:28:00Z'
 labels:
   - calendar
   - card
@@ -22,8 +23,14 @@ An invitation's calendar card differs from Teams desktop 26334 in Dark and High 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An invitation card's Accept, Decline and Tentative icons use Teams' colours in Light, Dark and High contrast (values read from Teams 26334's DOM)
-- [ ] #2 In High contrast the card's buttons are filled and bordered as Teams' (#292929, 1 px #666666), the message box border as Teams'
+- [x] #1 An invitation card's Accept, Decline and Tentative icons use Teams' colours in Light, Dark and High contrast (values read from Teams 26334's DOM)
+- [x] #2 In High contrast the card's buttons are filled and bordered as Teams' (#292929, 1 px #666666), the message box border as Teams'
 - [ ] #3 Where the keyboard focus goes when an invitation card opens is checked with a real click in Teams 26334, and OST puts it there too
 - [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: d-colours and focus (this branch, task-0777-card-colours): RSVP icons #54B054 / #E37D80 / #ECA5D1 in Dark and High contrast; High contrast's card buttons #292929 with a #666666 edge; the message box #292929, #666666 edge, #ADADAD foot in Dark and High contrast; no focus in the message box on open (Teams' own focus goes to its Tentative button; OST's stays on the card, so Esc closes it). Left: AC #3's exact focus target and AC #4's side-by-side captures in a test2 window.
+<!-- SECTION:NOTES:END -->
