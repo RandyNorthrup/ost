@@ -1,9 +1,11 @@
 ---
 id: TASK-0807
 title: The Flatpak's crate sources are generated from Cargo.lock, not committed
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-14T06:21:00Z'
+updated_date: '2026-12-14T06:22:00Z'
 labels:
   - packaging
   - ci
@@ -19,8 +21,8 @@ desktop/packaging/flatpak/cargo-sources.json (flatpak-cargo-generator's list of 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 cargo-sources.json is no longer in the repository and is ignored by git
-- [ ] #2 One script (desktop/packaging/flatpak/cargo-sources.sh) generates it with the pinned flatpak-cargo-generator and hashed requirements, and release.yml's Flatpak job runs it
-- [ ] #3 just flatpak-sources runs it, and the manifest's header and docs/desktop.md say to run it before a Flatpak build by hand
+- [x] #1 cargo-sources.json is no longer in the repository and is ignored by git
+- [x] #2 One script (desktop/packaging/flatpak/cargo-sources.sh) generates it with the pinned flatpak-cargo-generator and hashed requirements, and release.yml's Flatpak job runs it
+- [x] #3 just flatpak-sources runs it, and the manifest's header and docs/desktop.md say to run it before a Flatpak build by hand
 - [ ] #4 A release dry run builds the Flatpak with the generated file
 <!-- AC:END -->

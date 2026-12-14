@@ -316,7 +316,8 @@ their findings, e.g. `grype sbom:ost-0.6.0-bundled-libraries.cdx.json
   against its SHA-256 before it runs: linuxdeploy, appimagetool and the
   AppImage runtime; linuxdeploy-plugin-qt is built from an exact commit
   (`desktop/packaging/build-appimage.sh`); `flatpak-cargo-generator.py` is
-  fetched at an exact commit, and its Python dependencies are installed with
+  fetched at an exact commit (`desktop/packaging/flatpak/cargo-sources.sh`),
+  and its Python dependencies are installed with
   `pip --require-hashes` from
   `desktop/packaging/flatpak/cargo-generator-requirements.txt`; cargo-deny,
   cargo-audit, cargo-about, cargo-cyclonedx and rustup-init likewise. The

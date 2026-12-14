@@ -545,11 +545,6 @@ jobs:
     env:
       V: ${{ needs.version.outputs.version }}
       MANIFEST: desktop/packaging/flatpak/io.github.RandyNorthrup.ost.yml
-      # flatpak-cargo-generator.py at an exact commit of flatpak-builder-tools,
-      # and its SHA-256; its Python dependencies are locked with hashes in
-      # desktop/packaging/flatpak/cargo-generator-requirements.txt.
-      GENERATOR_URL: https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/41c20aa10819cdb2a4f3ca171758a96d1955c018/cargo/flatpak-cargo-generator.py
-      GENERATOR_SHA256: 0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380
       # The SHA-256 of Flathub's repository signing key (fingerprint
       # 6E5C05D979C76DAF93C081354184DD4D907A7CAE, expires 2027-06-14) as
       # flathub.flatpakrepo carries it. The runtimes, the SDK extensions
@@ -564,17 +559,9 @@ jobs:
         run: '[ -f "$MANIFEST" ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::no Flatpak manifest yet: skipped"'
       - if: steps.has.outputs.yes == 'true'
         name: The crates' sources from Cargo.lock
-        run: |
-          G=/tmp/gen
-          mkdir -p "$G/bin"
-          curl -fsSL --retry 3 -o "$G/bin/flatpak-cargo-generator.py" "$GENERATOR_URL"
-          echo "$GENERATOR_SHA256  $G/bin/flatpak-cargo-generator.py" | sha256sum -c -
-          python3 -I -m venv "$G/venv"
-          # -I: the image's PYTHONPATH (its own site-packages) stays out.
-          "$G/venv/bin/python" -I -m pip install -q --require-hashes --only-binary :all: \
-            -r desktop/packaging/flatpak/cargo-generator-requirements.txt
-          "$G/venv/bin/python" -I "$G/bin/flatpak-cargo-generator.py" Cargo.lock -o desktop/packaging/flatpak/cargo-sources.json
-          rm -rf "$G"
+        # (desktop/packaging/flatpak/cargo-sources.sh: the pinned
+        # flatpak-cargo-generator.py; the file is generated, not committed.)
+        run: sh desktop/packaging/flatpak/cargo-sources.sh
       # Dry runs only (see the ubuntu job).
       - if: steps.has.outputs.yes == 'true' && needs.version.outputs.dry_run == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
