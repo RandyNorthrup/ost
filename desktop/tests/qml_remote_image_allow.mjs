@@ -48,7 +48,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "FileActions.qml", id: "78c565f181", why: THUMB }, // pt.thumb
   { file: "FileCard.qml", id: "f62e000c0f", why: "callers pass backend.fileThumbnail (a cache file)" }, // root.thumbnail
   { file: "ImageLightbox.qml", id: "acb1cb30e4", why: "local_path: " + CACHE }, // root.current.local_path
-  { file: "LoopChromeBar.qml", id: "42cd39269d", why: "loopGlyph(): a data:image/svg+xml from the bundled glyph list" }, // root.loopGlyph(...)
+  { file: "LoopChromeBar.qml", id: "78a28192ce", why: "loopGlyph(): a data:image/svg+xml from the bundled glyph list" }, // root.loopGlyph(...)
   { file: "LoopCommandingSurface.qml", id: "c34e593422", why: "iconSource(): a data:image/svg+xml from the bundled glyph list" }, // pop.iconSource(...)
   { file: "MeetingRecapsView.qml", id: "15b604a266", why: "recordingThumb: " + CACHE }, // preview.thumb
   { file: "MeetingRecapsView.qml", id: "8638e74708", why: "recordingThumb: " + CACHE }, // root.thumbs[...]
