@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -24,6 +25,8 @@ import QtQuick.Controls.Basic
 //   scrolled to its end.
 Item {
     id: view
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The joined teams (backend team list) for People and pictures.
     property var teams: []
     property bool active: false
@@ -60,7 +63,7 @@ Item {
     function teamOf(id) { return view.teams.find(t => t.id === id || t.thread_id === id) || null }
     function num(v) { return v === null || v === undefined ? "" : String(v) }
 
-    Text { x: 20; y: 20; text: qsTr("Time period"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+    Text { x: 20; y: 20; text: qsTr("Time period"); font.family: view.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: view.th.text }
     Dropdown {
         x: 20; y: 40; width: 250; height: 31.3
         options: view.periods
@@ -71,16 +74,16 @@ Item {
     Row {
         visible: !!view.start && !!view.end
         x: 280; y: 35.7; height: 20; spacing: 10
-        Text { textFormat: Text.PlainText; text: view.dateLabel(view.start); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-        Text { text: "-"; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-        Text { textFormat: Text.PlainText; text: view.dateLabel(view.end); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+        Text { textFormat: Text.PlainText; text: view.dateLabel(view.start); font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.text }
+        Text { text: "-"; font.family: view.th.font; font.pixelSize: 14; color: view.th.text }
+        Text { textFormat: Text.PlainText; text: view.dateLabel(view.end); font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.text }
     }
     // Teams' error bar.
     Text {
         visible: view.failed
         x: 20; y: 91.3
         text: qsTr("We are sorry - We've run into an issue")
-        font.family: theme.font; font.pixelSize: 14; color: theme.text
+        font.family: view.th.font; font.pixelSize: 14; color: view.th.text
     }
 
     readonly property var columns: [[qsTr("Name"), 150], [qsTr("People"), 100], [qsTr("Active users"), 150], [qsTr("Active guests"), 100], [qsTr("Posts"), 100], [qsTr("Replies"), 100], [qsTr("Type"), 200]]
@@ -90,7 +93,7 @@ Item {
         visible: !view.failed && (view.rows.length > 0 || !view.loading)
         x: 20; y: 91.3; width: view.width - 40
         height: Math.min(view.height - y - 20, 12 + 32.7 + view.rows.length * 44.7 + 12)
-        depth: 4; radius: 4; color: theme.surface
+        depth: 4; radius: 4; color: view.th.surface
         Flickable {
             id: table
             x: 12; y: 12; width: parent.width - 24; height: parent.height - 24
@@ -103,14 +106,14 @@ Item {
             // Header.
             Item {
                 width: view.tableWidth; height: 32.7
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.divider }
                 Row {
                     Repeater {
                         model: view.columns
                         Item {
                             required property var modelData
                             width: modelData[1]; height: 32
-                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: view.th.font; font.pixelSize: 14; color: view.th.text }
                         }
                     }
                 }
@@ -125,7 +128,7 @@ Item {
                     readonly property var team: view.teamOf(modelData.id)
                     y: 32.7 + index * 44.7
                     width: view.tableWidth; height: 44.7
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.divider }
                     Accessible.role: Accessible.Row
                     Accessible.name: row.modelData.name
                     // Name.
@@ -139,13 +142,13 @@ Item {
                         x: 46; y: 12; width: 150 - 46 - 4; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: row.modelData.name || ""
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        font.family: view.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: view.th.text
                     }
                     component Cell: Text {
                         y: 12
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        font.family: view.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: view.th.text
                     }
                     Cell { x: 158; textFormat: Text.PlainText; text: row.team ? String(row.team.people || 0) : "" }
                     Cell { x: 258; textFormat: Text.PlainText; text: view.num(row.modelData.active_users.value) }
@@ -159,7 +162,7 @@ Item {
                             visible: name !== ""
                             anchors.verticalCenter: parent.verticalCenter
                             name: row.modelData.privacy === "PRIVATE" ? "lock-closed-20" : row.modelData.privacy === "PUBLIC" ? "globe-20" : row.modelData.privacy === "ORGWIDE" ? "building-20" : ""
-                            size: 14; color: theme.text
+                            size: 14; color: view.th.text
                         }
                         Cell {
                             y: 0
