@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Room mode: what a Teams Rooms device shows between meetings, in place of
@@ -20,6 +21,8 @@ import QtQuick
 // A meeting the room is in shows in the call window.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string roomName
     // Rows of "0"/"1" QR modules.
     property string qr
@@ -35,7 +38,7 @@ Rectangle {
     signal join(string url, string title)
     // Ask for today's calendar (and again every 5 minutes).
     signal refreshCalendar(string startUtc, string endUtc)
-    color: theme.pane
+    color: root.th.pane
 
     property date now: new Date()
     Timer { interval: 1000; running: root.visible; repeat: true; triggeredOnStart: true; onTriggered: root.now = new Date() }
@@ -64,15 +67,15 @@ Rectangle {
         Text {
             textFormat: Text.PlainText
             text: root.now.toLocaleDateString(Qt.locale(), "dddd, MMMM d")
-            font.family: theme.font; font.pixelSize: 20
-            color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 20
+            color: root.th.textSecondary
         }
         Text {
             objectName: "meeting-room-info-clock"
             textFormat: Text.PlainText
             text: root.now.toLocaleTimeString(Qt.locale(), "h:mm AP")
-            font.family: theme.font; font.pixelSize: 64; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 64; font.weight: Font.DemiBold
+            color: root.th.text
         }
         Row {
             objectName: "meeting-room-info-name"
@@ -84,7 +87,7 @@ Rectangle {
             // before it, 35 apart, where the device offers it.
             FluentIcon {
                 id: castIcon
-                anchors.verticalCenter: parent.verticalCenter; name: "cast-20"; size: 20; color: theme.text
+                anchors.verticalCenter: parent.verticalCenter; name: "cast-20"; size: 20; color: root.th.text
                 HoverHandler { id: castHover }
                 TapHandler { onTapped: castTip.shown = !castTip.shown }
                 Accessible.role: Accessible.Button
@@ -93,8 +96,8 @@ Rectangle {
             Text {
                 textFormat: Text.PlainText
                 text: root.roomName
-                font.family: theme.font; font.pixelSize: 20
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 20
+                color: root.th.text
             }
         }
     }
@@ -140,8 +143,8 @@ Rectangle {
             width: 320
             wrapMode: Text.Wrap
             text: qsTr("Add this room to a meeting with your personal device")
-            font.family: theme.font; font.pixelSize: 16
-            color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 16
+            color: root.th.textSecondary
         }
     }
 
@@ -153,8 +156,8 @@ Rectangle {
         Text {
             visible: root.today.length === 0
             text: qsTr("Available")
-            font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 24; font.weight: Font.DemiBold
+            color: root.th.text
         }
         ListView {
             anchors.fill: parent
@@ -169,8 +172,8 @@ Rectangle {
                 width: ListView.view.width
                 height: cardCol.height + 32
                 radius: 8
-                color: theme.surface
-                border.color: live ? theme.brand : theme.stroke; border.width: live ? 2 : 1
+                color: root.th.surface
+                border.color: live ? root.th.brand : root.th.stroke; border.width: live ? 2 : 1
                 Column {
                     id: cardCol
                     x: 16; y: 16; width: parent.width - 32 - (joinBtn.visible ? joinBtn.width + 16 : 0)
@@ -182,24 +185,24 @@ Rectangle {
                         textFormat: Text.PlainText
                         text: cardItem.isPrivate ? qsTr("Private Meeting")
                             : (cardItem.modelData.subject || qsTr("Meeting with %1").arg(cardItem.modelData.organizer || ""))
-                        font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                        color: root.th.text
                     }
                     Text {
                         objectName: "calendar-meeting-card-details-time"
                         textFormat: Text.PlainText
                         text: (cardItem.live ? qsTr("Now") + " · " : "") + (cardItem.modelData.is_all_day ? qsTr("All day")
                             : root.time(cardItem.modelData.start_utc) + " - " + root.time(cardItem.modelData.end_utc))
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.textSecondary
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.textSecondary
                     }
                     Text {
                         objectName: "calendar-meeting-card-details-organizer"
                         visible: !cardItem.isPrivate && !!cardItem.modelData.organizer
                         textFormat: Text.PlainText
                         text: cardItem.modelData.organizer || ""
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.textSecondary
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.textSecondary
                     }
                 }
                 Rectangle {
@@ -209,12 +212,12 @@ Rectangle {
                     anchors.right: parent.right; anchors.rightMargin: 16
                     anchors.verticalCenter: parent.verticalCenter
                     width: 96; height: 36; radius: 4
-                    color: joinHover.hovered ? theme.brandHover : theme.brandFill
+                    color: joinHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text {
                         anchors.centerIn: parent
                         text: qsTr("Join")
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.textOnBrand
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.textOnBrand
                     }
                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.join(cardItem.modelData.join_url, cardItem.modelData.subject || "") }
@@ -234,8 +237,8 @@ Rectangle {
         anchors.centerIn: parent
         width: 360; height: col.height + 48
         radius: 8
-        color: theme.surface
-        border.color: theme.stroke; border.width: 1
+        color: root.th.surface
+        border.color: root.th.stroke; border.width: 1
         Column {
             id: col
             x: 24; y: 24; width: parent.width - 48
@@ -245,16 +248,16 @@ Rectangle {
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: root.caller
-                font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                color: root.th.text
             }
             Text {
                 objectName: "meeting-room-ring-indicator-text"
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: root.meeting ? qsTr("Inviting this room to a meeting") : qsTr("Incoming call")
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.textSecondary
             }
             Row {
                 spacing: 8
@@ -264,15 +267,15 @@ Rectangle {
                     property bool primary: false
                     signal clicked()
                     width: 152; height: 32; radius: 4
-                    color: primary ? (rbHover.hovered ? theme.brandHover : theme.brandFill)
-                                   : (rbHover.hovered ? theme.menuHover : theme.surface)
-                    border.color: primary ? "transparent" : theme.stroke; border.width: 1
+                    color: primary ? (rbHover.hovered ? root.th.brandHover : root.th.brandFill)
+                                   : (rbHover.hovered ? root.th.menuHover : root.th.surface)
+                    border.color: primary ? "transparent" : root.th.stroke; border.width: 1
                     Text {
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
                         text: rb.label
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.onFill(rb, rb.primary ? theme.textOnBrand : theme.text)
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.onFill(rb, rb.primary ? root.th.textOnBrand : root.th.text)
                     }
                     HoverHandler { id: rbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: rb.clicked() }
@@ -295,16 +298,16 @@ Rectangle {
         x: Math.min(root.width - width - 8, at.x - 12); y: at.y + 8
         z: 10
         width: tipCol.width + 24; height: tipCol.height + 24; radius: 8
-        color: theme.surface
-        border.width: 1; border.color: theme.stroke
+        color: root.th.surface
+        border.width: 1; border.color: root.th.stroke
         Column {
             id: tipCol
             x: 12; y: 12; spacing: 8
-            Text { text: qsTr("Cast to this room with:"); font.family: theme.font; font.pixelSize: 24; color: theme.text }
+            Text { text: qsTr("Cast to this room with:"); font.family: root.th.font; font.pixelSize: 24; color: root.th.text }
             Row {
                 spacing: 5
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "cast-20"; size: 20; color: theme.text }
-                Text { text: qsTr("Teams Cast"); font.family: theme.font; font.pixelSize: 24; font.weight: Font.Bold; color: theme.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "cast-20"; size: 20; color: root.th.text }
+                Text { text: qsTr("Teams Cast"); font.family: root.th.font; font.pixelSize: 24; font.weight: Font.Bold; color: root.th.text }
             }
         }
         Timer { running: castTip.shown; interval: 5000; onTriggered: castTip.shown = false }
