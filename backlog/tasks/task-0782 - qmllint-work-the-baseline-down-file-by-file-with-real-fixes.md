@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-13T20:11:00Z'
-updated_date: '2026-12-13T21:23:00Z'
+updated_date: '2026-12-14T02:38:00Z'
 labels:
   - qml
   - lint
@@ -52,4 +52,13 @@ Found while fixing, not fixed here because the fix changes behaviour (to file se
 - EventsView.qml registration form Field: Accessible.name reads parent.parent.label, one level too far, so the read-only fields have no accessible name.
 - ProfileCard.qml: setHover.pressed reads a property HoverHandler does not have, so the Settings button's pressed colour never shows.
 - AgendaTimerRow.qml: titleInput.preedit is not a TextInput property (preeditText is), so the title placeholder ignores IME composition.
+
+Progress (2026-12-14):
+- 78 files in 16 PRs: #537-#542 (18 files) and #549-#558 (60), each lowering only its own files' baseline to CI's qmllint 6.10.2 counts, no category raised. Together about 11,860 findings to about 1,000; qmlcachegen's uncompiled bindings in the batch 2-4 files 12,564 to 2,858.
+- Held out: JoinTeamPage (until #547 merges), ContentCameraDialog (until #548, merged), SharingControlBar (with the pragma, qmllint 6.10 types Window.screen as QObject, so missing-property would rise 3 to 7; 6.11 resolves it).
+- Size, all 79 files on one base: stripped release + test-harness binary +4,424,320 bytes, .deb +605,430, installed +4,320 KiB.
+- Speed: qmlprofiler on the events, recaps and OneDrive home flows (winpc, 3 alternating rounds) and a creation bench (each view made 20-50 times per round, release + test-harness builds, offscreen; 3 rounds, 10 for the unclear views): no view slower than main beyond noise. Across all views the work alone leans slightly slower (46 of 73 views, sum +0.2%); typing Theme.hc() and onFill() (#570) makes it 3.1% faster than main.
+- Codex found two statement joins (a line starting with `(x as T)` after an unterminated one, #537 and #539); fixed with the cast as its own statement, and no other case in the 82 commits.
+- Bugs the lint found, each fixed in its own PR with a test and checked against Teams: TASK-0788 (#567, pressed fills; live with the real pointer), TASK-0789 (#568, IME preedit), TASK-0790 (#569, registration field names), TASK-0792 (#547, join by code: the page threw, the request was refused and the reply was misread; live), TASK-0791 (#548, held fill) and TASK-0797 (a private team's code: preview and Join, to do) came out of those checks.
+- Still in the baseline: the Loader-row files (SearchView, SearchSuggest, OdslCards, SuggestedActionsRow, ThreadsPane) need their Loaders' content restructured to pass `row`/`entry` in; the reads of Main.qml's Rust backends wait for #408; the next files continue in measured batches up to about 10 MB of total binary growth (coordinator, 2026-12-14), each with no view slower and no overall lean slower than main.
 <!-- SECTION:NOTES:END -->
