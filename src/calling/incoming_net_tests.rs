@@ -152,11 +152,14 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
         );
     }
 
-    // No relay candidate: this media never goes through a TURN allocation
-    // (one gathered was dropped at once, its candidate dead).
-    let relay =
-        server.requests_to("https://api.flightproxy.teams.microsoft.com/api/v2/ep/relay/token");
-    assert!(relay.is_empty());
+    // A legacy (SDES) answer offers its sockets' host candidates only: no
+    // relay token is fetched for it (WebRTC calls gather Teams' relays,
+    // super::relays).
+    assert!(
+        server
+            .requests_to(crate::calling::relays::TOKEN_URL)
+            .is_empty()
+    );
 
     let answer = &server.requests_to(&cc("answer"))[0];
     assert_eq!(answer.header("x-skypetoken"), Some("test-skype"));

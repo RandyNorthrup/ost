@@ -271,9 +271,19 @@ fn str_at(v: &serde_json::Value, pointer: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Developer aid: with `OST_TROUTER_DUMP_DIR` set, keep call SDP for
-/// protocol work (owner-only files; off by default).
+/// Call SDP (`kind` "sdp-…") goes to the log at debug level, without its
+/// secrets (ICE passwords, SDES keys), so what a call offered and answered
+/// shows when it fails. Developer aid: with `OST_TROUTER_DUMP_DIR` set,
+/// every `kind` is kept for protocol work (owner-only files; off by
+/// default).
 pub(crate) fn debug_dump(kind: &str, text: &str) {
+    if kind.starts_with("sdp") {
+        tracing::debug!(
+            kind,
+            sdp = %crate::redact::scrub_secrets(text).replace("\r\n", "\n"),
+            "call SDP"
+        );
+    }
     let Some(dir) = crate::dev_env("OST_TROUTER_DUMP_DIR") else {
         return;
     };

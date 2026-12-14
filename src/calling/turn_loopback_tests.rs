@@ -1,0 +1,507 @@
+//! A TURN server on 127.0.0.1 that really relays (RFC 5766 over UDP and
+//! TCP), for tests of the relay media path: allocations with long-term
+//! credentials (401 first), 300 Try Alternate when told to, refreshes and
+//! releases, permissions, channel bindings, Send and Data indications and
+//! ChannelData. It counts what it relays each way.
+
+use super::*;
+use std::io::{Read, Write};
+use std::net::{TcpListener, UdpSocket as StdUdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub(in crate::calling) const REALM: &str = "rtcmedia";
+pub(in crate::calling) const USER: &str = "loopback-user";
+
+/// The relay's password, made up at run time (tests keep no fixed keys).
+pub(in crate::calling) fn pass() -> &'static str {
+    static PASS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PASS.get_or_init(|| uuid::Uuid::new_v4().simple().to_string())
+}
+
+/// How the server behaves.
+#[derive(Clone, Default)]
+pub(in crate::calling) struct Options {
+    /// Allocation lifetime granted (default 600 s).
+    pub lifetime: Option<u32>,
+    /// Answer every Allocate with 300 Try Alternate to this relay.
+    pub redirect: Option<SocketAddr>,
+    /// Refuse allocations (486 Allocation Quota Reached).
+    pub refuse: bool,
+    /// Answer nothing at all (a relay that can't be reached).
+    pub silent: bool,
+}
+
+/// What the server saw and did.
+#[derive(Default, Clone, Debug)]
+pub(in crate::calling) struct Counts {
+    pub allocations: usize,
+    /// Lifetimes asked for in Refresh requests (0: a release).
+    pub refreshes: Vec<u32>,
+    pub permissions: usize,
+    pub bindings: usize,
+    /// Datagrams relayed from the client to peers, and from peers to the
+    /// client.
+    pub to_peers: usize,
+    pub to_client: usize,
+    /// Signed requests whose MESSAGE-INTEGRITY was wrong.
+    pub bad_signatures: usize,
+    /// STUN Binding requests answered (the relay as a STUN server).
+    pub bindings_answered: usize,
+}
+
+/// How the server reaches one client.
+#[derive(Clone)]
+enum Client {
+    Udp(Arc<StdUdpSocket>, SocketAddr),
+    Tcp(Arc<Mutex<std::net::TcpStream>>),
+}
+
+impl Client {
+    fn send(&self, msg: &[u8]) {
+        match self {
+            Client::Udp(s, to) => {
+                let _ = s.send_to(msg, to);
+            }
+            Client::Tcp(s) => {
+                let mut m = msg.to_vec();
+                // ChannelData is padded to four bytes over TCP.
+                if (0x40..=0x7F).contains(&m[0]) {
+                    m.resize(m.len().next_multiple_of(4), 0);
+                }
+                let _ = lock(s).write_all(&m);
+            }
+        }
+    }
+}
+
+struct Alloc {
+    relayed: Arc<StdUdpSocket>,
+    permitted: HashSet<IpAddr>,
+    channels: HashMap<u16, SocketAddr>,
+}
+
+#[derive(Default)]
+struct State {
+    /// By the client's address (its UDP source, or its TCP peer).
+    allocations: HashMap<SocketAddr, Arc<Mutex<Alloc>>>,
+    counts: Counts,
+}
+
+/// The server. It stops when dropped.
+pub(in crate::calling) struct LoopbackTurn {
+    pub addr: SocketAddr,
+    /// The TCP listener's address (same port number not guaranteed).
+    pub tcp_addr: SocketAddr,
+    state: Arc<Mutex<State>>,
+    stop: Arc<AtomicBool>,
+}
+
+fn key() -> Vec<u8> {
+    compute_long_term_key(USER, REALM, pass())
+}
+
+fn message(ty: u16, txn: &[u8], attrs: &[(u16, Vec<u8>)]) -> Vec<u8> {
+    let mut t = [0u8; 12];
+    t.copy_from_slice(&txn[..12]);
+    let mut buf = build_stun_header(ty, &t);
+    for (a, v) in attrs {
+        append_attr(&mut buf, *a, v);
+    }
+    let len = (buf.len() - STUN_HEADER_SIZE) as u16;
+    buf[2..4].copy_from_slice(&len.to_be_bytes());
+    buf
+}
+
+fn error(ty: u16, txn: &[u8], code: u16, reason: &str, extra: &[(u16, Vec<u8>)]) -> Vec<u8> {
+    let mut v = vec![0, 0, (code / 100) as u8, (code % 100) as u8];
+    v.extend_from_slice(reason.as_bytes());
+    let mut attrs = vec![(ATTR_ERROR_CODE, v)];
+    attrs.extend_from_slice(extra);
+    message(ty | 0x0110, txn, &attrs)
+}
+
+fn attr_of(data: &[u8], ty: u16) -> Option<Vec<u8>> {
+    let len = usize::from(u16::from_be_bytes([data[2], data[3]]));
+    let mut out = None;
+    iter_attrs(data, (STUN_HEADER_SIZE + len).min(data.len()), |t, v| {
+        if t == ty && out.is_none() {
+            out = Some(v.to_vec());
+        }
+    });
+    out
+}
+
+fn attrs_of(data: &[u8], ty: u16) -> Vec<Vec<u8>> {
+    let len = usize::from(u16::from_be_bytes([data[2], data[3]]));
+    let mut out = Vec::new();
+    iter_attrs(data, (STUN_HEADER_SIZE + len).min(data.len()), |t, v| {
+        if t == ty {
+            out.push(v.to_vec());
+        }
+    });
+    out
+}
+
+impl LoopbackTurn {
+    pub(in crate::calling) fn start() -> Self {
+        Self::with(Options::default())
+    }
+
+    pub(in crate::calling) fn with(options: Options) -> Self {
+        let sock = Arc::new(StdUdpSocket::bind("127.0.0.1:0").unwrap());
+        sock.set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
+        let addr = sock.local_addr().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let tcp_addr = listener.local_addr().unwrap();
+        let state = Arc::new(Mutex::new(State::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let (state, stop, options) = (state.clone(), stop.clone(), options.clone());
+            std::thread::spawn(move || {
+                let mut buf = vec![0u8; 65536];
+                while !stop.load(Ordering::Relaxed) {
+                    let Ok((n, from)) = sock.recv_from(&mut buf) else {
+                        continue;
+                    };
+                    let client = Client::Udp(sock.clone(), from);
+                    handle(&buf[..n], from, &client, &state, &stop, &options);
+                }
+            });
+        }
+        {
+            let (state, stop) = (state.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let Ok((stream, from)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(20));
+                        continue;
+                    };
+                    let (state, stop, options) = (state.clone(), stop.clone(), options.clone());
+                    std::thread::spawn(move || {
+                        stream.set_nonblocking(false).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_millis(100)))
+                            .unwrap();
+                        let mut read = stream.try_clone().unwrap();
+                        let client = Client::Tcp(Arc::new(Mutex::new(stream)));
+                        let mut pending: Vec<u8> = Vec::new();
+                        let mut buf = vec![0u8; 65536];
+                        while !stop.load(Ordering::Relaxed) {
+                            match read.read(&mut buf) {
+                                Ok(0) => break,
+                                Ok(n) => pending.extend_from_slice(&buf[..n]),
+                                Err(e)
+                                    if matches!(
+                                        e.kind(),
+                                        std::io::ErrorKind::WouldBlock
+                                            | std::io::ErrorKind::TimedOut
+                                    ) =>
+                                {
+                                    continue;
+                                }
+                                Err(_) => break,
+                            }
+                            // Whole messages, as RFC 5766 2.1 frames them.
+                            while pending.len() >= 4 {
+                                let len = usize::from(u16::from_be_bytes([pending[2], pending[3]]));
+                                let (whole, padded) = if pending[0] & 0xC0 == 0 {
+                                    (STUN_HEADER_SIZE + len, STUN_HEADER_SIZE + len)
+                                } else {
+                                    (4 + len, (4 + len).next_multiple_of(4))
+                                };
+                                if pending.len() < padded {
+                                    break;
+                                }
+                                let msg: Vec<u8> = pending.drain(..padded).take(whole).collect();
+                                handle(&msg, from, &client, &state, &stop, &options);
+                            }
+                        }
+                        // The connection closed: its allocation goes too.
+                        lock(&state).allocations.remove(&from);
+                    });
+                }
+            });
+        }
+        Self {
+            addr,
+            tcp_addr,
+            state,
+            stop,
+        }
+    }
+
+    /// The server as a UDP TurnServer.
+    pub(in crate::calling) fn udp(&self) -> TurnServer {
+        TurnServer {
+            host: "127.0.0.1".into(),
+            port: self.addr.port(),
+            transport: TurnTransport::Udp,
+        }
+    }
+
+    /// The server as a TCP TurnServer.
+    pub(in crate::calling) fn tcp(&self) -> TurnServer {
+        TurnServer {
+            host: "127.0.0.1".into(),
+            port: self.tcp_addr.port(),
+            transport: TurnTransport::Tcp,
+        }
+    }
+
+    pub(in crate::calling) fn counts(&self) -> Counts {
+        lock(&self.state).counts.clone()
+    }
+
+    /// Allocations alive now.
+    pub(in crate::calling) fn allocations(&self) -> usize {
+        lock(&self.state).allocations.len()
+    }
+}
+
+impl Drop for LoopbackTurn {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// One message from a client.
+fn handle(
+    msg: &[u8],
+    from: SocketAddr,
+    client: &Client,
+    state: &Arc<Mutex<State>>,
+    stop: &Arc<AtomicBool>,
+    options: &Options,
+) {
+    if options.silent || msg.len() < 4 {
+        return;
+    }
+    // ChannelData from the client: to the bound peer.
+    if (0x40..=0x7F).contains(&msg[0]) {
+        let number = u16::from_be_bytes([msg[0], msg[1]]);
+        let len = usize::from(u16::from_be_bytes([msg[2], msg[3]]));
+        let Some(alloc) = lock(state).allocations.get(&from).cloned() else {
+            return;
+        };
+        let a = lock(&alloc);
+        if let (Some(peer), Some(data)) = (a.channels.get(&number), msg.get(4..4 + len)) {
+            let _ = a.relayed.send_to(data, peer);
+            lock(state).counts.to_peers += 1;
+        }
+        return;
+    }
+    if msg.len() < STUN_HEADER_SIZE {
+        return;
+    }
+    let ty = u16::from_be_bytes([msg[0], msg[1]]);
+    let txn = msg[8..20].to_vec();
+    // The relay is a STUN server too.
+    if ty == 0x0001 {
+        lock(state).counts.bindings_answered += 1;
+        let mut t = [0u8; 12];
+        t.copy_from_slice(&txn);
+        client.send(&message(
+            0x0101,
+            &txn,
+            &[(ATTR_XOR_MAPPED_ADDRESS, encode_xor_address(from, &t))],
+        ));
+        return;
+    }
+    if ty == SEND_INDICATION {
+        let Some(alloc) = lock(state).allocations.get(&from).cloned() else {
+            return;
+        };
+        let peer = attr_of(msg, ATTR_XOR_PEER_ADDRESS).and_then(|v| decode_xor_address(&v, &txn));
+        let data = attr_of(msg, ATTR_DATA);
+        let a = lock(&alloc);
+        if let (Some(peer), Some(data)) = (peer, data)
+            && a.permitted.contains(&peer.ip())
+        {
+            let _ = a.relayed.send_to(&data, peer);
+            lock(state).counts.to_peers += 1;
+        }
+        return;
+    }
+    // 300 Try Alternate, with the relay to use (a plain address), and a
+    // realm and nonce as Teams' default relay gives them.
+    let redirect = |alt: SocketAddr| {
+        let mut v = vec![0, 1];
+        v.extend_from_slice(&alt.port().to_be_bytes());
+        if let IpAddr::V4(ip) = alt.ip() {
+            v.extend_from_slice(&ip.octets());
+        }
+        error(
+            ty,
+            &txn,
+            300,
+            "Try Alternate",
+            &[
+                (ATTR_ALTERNATE_SERVER, v),
+                (ATTR_REALM, REALM.as_bytes().to_vec()),
+                (ATTR_NONCE, b"nonce-alt".to_vec()),
+            ],
+        )
+    };
+    let signed = attr_of(msg, ATTR_USERNAME).is_some();
+    if !signed {
+        let reply = match (ty, options.redirect) {
+            (ALLOCATE_REQUEST, Some(alt)) => redirect(alt),
+            _ => error(
+                ty,
+                &txn,
+                401,
+                "Unauthorized",
+                &[
+                    (ATTR_REALM, REALM.as_bytes().to_vec()),
+                    (ATTR_NONCE, b"nonce-1".to_vec()),
+                ],
+            ),
+        };
+        client.send(&reply);
+        return;
+    }
+    if !ice::verify_message_integrity(msg, &key()) {
+        lock(state).counts.bad_signatures += 1;
+        client.send(&error(ty, &txn, 401, "Unauthorized", &[]));
+        return;
+    }
+    let mut t = [0u8; 12];
+    t.copy_from_slice(&txn);
+    let reply = match ty {
+        ALLOCATE_REQUEST if options.refuse => error(ty, &txn, 486, "Allocation Quota Reached", &[]),
+        ALLOCATE_REQUEST if options.redirect.is_some() => {
+            client.send(&redirect(options.redirect.unwrap_or(from)));
+            return;
+        }
+        ALLOCATE_REQUEST => {
+            let relayed = Arc::new(StdUdpSocket::bind("127.0.0.1:0").unwrap());
+            relayed
+                .set_read_timeout(Some(Duration::from_millis(100)))
+                .unwrap();
+            let relayed_addr = relayed.local_addr().unwrap();
+            let alloc = Arc::new(Mutex::new(Alloc {
+                relayed: relayed.clone(),
+                permitted: HashSet::new(),
+                channels: HashMap::new(),
+            }));
+            {
+                let mut s = lock(state);
+                s.allocations.insert(from, alloc.clone());
+                s.counts.allocations += 1;
+            }
+            // Peers' datagrams to the relayed address go to the client
+            // when permitted: on its channel, else in a Data indication.
+            let (state, stop, client) = (state.clone(), stop.clone(), client.clone());
+            std::thread::spawn(move || {
+                let mut buf = vec![0u8; 65536];
+                while !stop.load(Ordering::Relaxed) {
+                    let Ok((n, peer)) = relayed.recv_from(&mut buf) else {
+                        // Released: the thread ends with the allocation.
+                        if !lock(&state)
+                            .allocations
+                            .values()
+                            .any(|a| Arc::ptr_eq(a, &alloc))
+                        {
+                            return;
+                        }
+                        continue;
+                    };
+                    let out = {
+                        let a = lock(&alloc);
+                        if !a.permitted.contains(&peer.ip()) {
+                            continue;
+                        }
+                        match a.channels.iter().find(|(_, p)| **p == peer) {
+                            Some((number, _)) => {
+                                let mut m = number.to_be_bytes().to_vec();
+                                m.extend_from_slice(&(n as u16).to_be_bytes());
+                                m.extend_from_slice(&buf[..n]);
+                                m
+                            }
+                            None => {
+                                let ind = [9u8; 12];
+                                message(
+                                    DATA_INDICATION,
+                                    &ind,
+                                    &[
+                                        (ATTR_XOR_PEER_ADDRESS, encode_xor_address(peer, &ind)),
+                                        (ATTR_DATA, buf[..n].to_vec()),
+                                    ],
+                                )
+                            }
+                        }
+                    };
+                    client.send(&out);
+                    lock(&state).counts.to_client += 1;
+                }
+            });
+            message(
+                ALLOCATE_RESPONSE,
+                &txn,
+                &[
+                    (
+                        ATTR_XOR_RELAYED_ADDRESS,
+                        encode_xor_address(relayed_addr, &t),
+                    ),
+                    (ATTR_XOR_MAPPED_ADDRESS, encode_xor_address(from, &t)),
+                    (
+                        ATTR_LIFETIME,
+                        options.lifetime.unwrap_or(600).to_be_bytes().to_vec(),
+                    ),
+                ],
+            )
+        }
+        REFRESH_REQUEST => {
+            let asked = attr_of(msg, ATTR_LIFETIME)
+                .and_then(|v| {
+                    v.get(..4)
+                        .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+                })
+                .unwrap_or(600);
+            let mut s = lock(state);
+            s.counts.refreshes.push(asked);
+            if asked == 0 {
+                s.allocations.remove(&from);
+            }
+            message(
+                REFRESH_RESPONSE,
+                &txn,
+                &[(ATTR_LIFETIME, asked.to_be_bytes().to_vec())],
+            )
+        }
+        CREATE_PERMISSION_REQUEST => {
+            let Some(alloc) = lock(state).allocations.get(&from).cloned() else {
+                client.send(&error(ty, &txn, 437, "Allocation Mismatch", &[]));
+                return;
+            };
+            for v in attrs_of(msg, ATTR_XOR_PEER_ADDRESS) {
+                if let Some(p) = decode_xor_address(&v, &txn) {
+                    lock(&alloc).permitted.insert(p.ip());
+                }
+            }
+            lock(state).counts.permissions += 1;
+            message(CREATE_PERMISSION_RESPONSE, &txn, &[])
+        }
+        CHANNEL_BIND_REQUEST => {
+            let Some(alloc) = lock(state).allocations.get(&from).cloned() else {
+                client.send(&error(ty, &txn, 437, "Allocation Mismatch", &[]));
+                return;
+            };
+            let number =
+                attr_of(msg, ATTR_CHANNEL_NUMBER).map(|v| u16::from_be_bytes([v[0], v[1]]));
+            let peer =
+                attr_of(msg, ATTR_XOR_PEER_ADDRESS).and_then(|v| decode_xor_address(&v, &txn));
+            if let (Some(number), Some(peer)) = (number, peer) {
+                let mut a = lock(&alloc);
+                a.channels.insert(number, peer);
+                a.permitted.insert(peer.ip());
+            }
+            lock(state).counts.bindings += 1;
+            message(CHANNEL_BIND_RESPONSE, &txn, &[])
+        }
+        _ => return,
+    };
+    client.send(&add_message_integrity_and_fingerprint(reply, &key()));
+}

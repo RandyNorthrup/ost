@@ -233,8 +233,9 @@ pub async fn run_call_test(
     let mut audio_candidates = vec![make_host_candidate(audio_port)];
     let mut video_candidates = vec![make_host_candidate(video_port)];
 
-    if let Some(srflx) = ice::gather_srflx_candidate(&audio_socket, ice::DEFAULT_STUN_SERVER).await
-    {
+    // Server-reflexive candidates from Teams' relay (as a STUN server), as
+    // Teams gathers them; no third-party STUN server is asked.
+    if let Some(srflx) = super::relays::reflexive(&audio_socket, &audio_candidates[0]).await {
         tracing::info!(
             "Gathered audio srflx candidate: {}:{}",
             srflx.address,
@@ -242,8 +243,7 @@ pub async fn run_call_test(
         );
         audio_candidates.push(srflx);
     }
-    if let Some(srflx) = ice::gather_srflx_candidate(&video_socket, ice::DEFAULT_STUN_SERVER).await
-    {
+    if let Some(srflx) = super::relays::reflexive(&video_socket, &video_candidates[0]).await {
         tracing::info!(
             "Gathered video srflx candidate: {}:{}",
             srflx.address,
