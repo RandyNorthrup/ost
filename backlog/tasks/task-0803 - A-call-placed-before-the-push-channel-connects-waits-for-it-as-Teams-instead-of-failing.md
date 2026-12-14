@@ -3,9 +3,11 @@ id: TASK-0803
 title: >-
   A call placed before the push channel connects waits for it, as Teams, instead
   of failing
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-14T03:43:00Z'
+updated_date: '2026-12-14T03:50:00Z'
 labels:
   - calls
 dependencies: []
@@ -25,3 +27,13 @@ A call placed in the first seconds after OST starts, before the Trouter push cha
 - [ ] #3 A test places a call before Trouter connects and shows it goes through once the endpoint appears; answering an incoming call and the live roster use the same wait
 - [ ] #4 Live check: OST starts and places a call at once, as Teams does
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. trouter: ENDPOINT_WAIT const + wait_for_endpoint(timeout) on a Notify signalled where CURRENT_ENDPOINT is published (and by test_endpoint::set); endpoint_for_call() for call signalling (tests may shorten its wait per thread)
+2. Call sites: start_tagged (all placed calls and joins, Leave stops the wait), resolve_meeting_id, keep_conversation, incoming answer (endpoint passed into the sync local_participant builders), live roster subscribe
+3. Desktop: check the call window keeps its calling/connecting state while the call waits (state is set before the spawn; nothing ends it early)
+4. Tests: wait unit tests, a call placed before the endpoint goes through once it appears, bounded failure, Leave stops the wait; existing immediate-failure tests updated
+5. Remote test run via wslbuild, PR, CI, Codex
+<!-- SECTION:PLAN:END -->

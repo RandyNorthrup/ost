@@ -2489,9 +2489,12 @@ pub async fn answer(
         call.notification.is_some() || call.attached.is_some() || call.forked.is_some(),
         "Not a call invitation"
     );
+    // Answered while the push channel is (re)connecting: the answer waits
+    // for it, as a placed call does (TASK-0803).
+    let endpoint = crate::trouter::endpoint_for_call().await?;
     let me = Some(match call.forked.as_ref() {
-        Some(v) => local_participant(Some(v))?,
-        None => local_participant_for(None, call.call_id().as_deref())?,
+        Some(v) => local_participant(Some(v), endpoint)?,
+        None => local_participant_for(None, call.call_id().as_deref(), endpoint)?,
     });
     let notification = match (call.notification, call.attached, &call.forked, &me) {
         (Some(n), _, _, _) => n,
@@ -3085,23 +3088,27 @@ fn modalities(video: bool) -> serde_json::Value {
 
 /// Our identity for a forked call (its push): MRI and name from the
 /// sign-in, the participant id the service assigned us, and the live
-/// Trouter endpoint under the call's tag.
-fn local_participant(forked: Option<&serde_json::Value>) -> Result<LocalParticipant> {
+/// Trouter `endpoint` (`surl`, `epid`) under the call's tag.
+fn local_participant(
+    forked: Option<&serde_json::Value>,
+    endpoint: (String, String),
+) -> Result<LocalParticipant> {
     let participant_id = forked.and_then(|v| str_at(v, "/callNotification/to/participantId"));
     let call_id = forked.and_then(|v| str_at(v, "/debugContent/callId"));
-    local_participant_for(participant_id, call_id.as_deref())
+    local_participant_for(participant_id, call_id.as_deref(), endpoint)
 }
 
 /// Our identity for a call by its assigned participant id (a new one when
-/// the invitation names none) and its call id (its callback tag).
+/// the invitation names none), its call id (its callback tag) and our
+/// Trouter `endpoint`.
 fn local_participant_for(
     participant_id: Option<String>,
     call_id: Option<&str>,
+    endpoint: (String, String),
 ) -> Result<LocalParticipant> {
     let config = crate::config::Config::load()?;
     let mri = config.self_mri().context("Signed-in user has no MRI")?;
-    let (trouter_surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    let (trouter_surl, endpoint_id) = endpoint;
     let participant_id = participant_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let call_tag = call_id.and_then(call_tag_of);
     let trouter_surl = match &call_tag {
@@ -3573,7 +3580,11 @@ impl CallAuth {
         let v = call.forked.clone()?;
         let (http, token) = (self.http.clone(), self.skype_token.clone());
         Some(Box::pin(async move {
-            let me = local_participant(Some(&v))?;
+            // (Not waited for: a probe is only a head start; answering
+            // attaches the call then.)
+            let endpoint =
+                crate::trouter::current_endpoint().context("Push channel is not connected")?;
+            let me = local_participant(Some(&v), endpoint)?;
             attach(&http, &token, &v, &me).await
         }))
     }
