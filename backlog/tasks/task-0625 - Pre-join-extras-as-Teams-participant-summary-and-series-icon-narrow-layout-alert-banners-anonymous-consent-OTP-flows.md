@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-14T03:20:00Z'
+updated_date: '2026-12-14T04:11:00Z'
 labels:
   - parity
   - desktop
@@ -67,4 +67,15 @@ AC #4: consent and CAPTCHA are built as Teams builds them (join checks, dialogs,
   - Headless Chromium is not a usable anonymous client: Teams web's Join now fails there ("store not initialized", 401s). Use a real browser for such checks.
 - AC #4, pre-meeting consent: not producible. New-CsTeamsMeetingPolicy needs a consent content id, and its help says "This feature has not been fully released yet, so the setting will have no effect." (test-infra agent, 2026-12-13).
 - AC #4, email code: Teams Premium's meeting option "Require unverified participants to verify their info before joining" now shows for a Premium organizer (ost-test2, 2026-12-14 01:12 UTC). The live check of the flow (and whether OST's Meeting options lists it) is still to do; ost-test5 has a Premium seat for it.
+
+- AC #4 evidence, email code (meetx, 2026-12-14 04:05-04:09 UTC):
+  - ost-test5 (Teams Premium) organized a Meet now from OST: testpc2 WSL, integration harness build, connected.
+  - OST's Meeting options lists Teams' "Require unverified participants to verify their info before joining" (service option AllowAnonymousUsersToJoinMeeting, label from Teams' meetingsOptions strings). It was turned on through the dialog's apply path (callWindow.applyMeetingOptions), read back true.
+  - An anonymous joiner then joined that meeting through Teams web (real Chrome on winpc, signed out) and pressed Join now. Teams showed its verification dialog instead of the lobby:
+    - 480 x 392 at 274,122.5 in a 1028 x 637 window;
+    - "We need to verify your info before you can join";
+    - "We'll check to see if you have an account or email you a code to join. Your email will be visible to people in the meeting organizer's org.";
+    - an "Enter your email" field, Next (disabled until filled), "Privacy and cookies" and Close.
+  - The option was set back to off afterwards.
+  - The flow applies only to unverified (anonymous) joiners. OST always joins signed in, so it can't reach this flow as a joiner. As organizer, OST offers and saves the option as Teams does. No OST gap.
 <!-- SECTION:NOTES:END -->
