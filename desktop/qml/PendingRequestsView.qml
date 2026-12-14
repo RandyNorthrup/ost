@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Manage team ▸ Pending requests (Teams' tab, measured on winpc
@@ -17,6 +18,8 @@ import QtQuick
 // joinRequestAdminAction / bulkJoinRequestAdminAction.
 Item {
     id: view
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string teamThread: ""
     property string teamName: ""
@@ -64,9 +67,9 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             text: qsTr("No requests right now. When people ask to join your team, they'll show up here.")
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+            font.family: view.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: view.th.text
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
@@ -78,20 +81,20 @@ Item {
         anchors.fill: parent
         Rectangle {
             x: 20; y: 20.6; width: 278.7; height: 32; radius: 4
-            color: theme.inputFilled; border.color: theme.transparentStroke
-            Rectangle { visible: search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+            color: view.th.inputFilled; border.color: view.th.transparentStroke
+            Rectangle { visible: search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: view.th.brand }
             TextInput {
                 id: search
                 x: 12; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: view.th.font; font.pixelSize: 14
+                color: view.th.text
                 clip: true
                 selectByMouse: true
-                Text { visible: !search.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Search for members"); font: search.font; color: theme.textSecondary }
+                Text { visible: !search.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Search for members"); font: search.font; color: view.th.textSecondary }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Search for members")
             }
-            FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: theme.textSecondary }
+            FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: view.th.textSecondary }
         }
         Row {
             x: 20 + 278.7 + 16; y: 20.6
@@ -100,6 +103,7 @@ Item {
             Btn { text: qsTr("Deny all", "teamsAndChannels:k2fxqsqeo"); enabled: !view.allAnswered; onClicked: denyAll.start("denyAll", view.teamName) }
         }
         Flickable {
+            id: table
             x: 20; y: 72; width: parent.width - 60; height: parent.height - y
             contentHeight: 40.7 + view.shown.length * 44.7
             clip: true
@@ -110,11 +114,11 @@ Item {
                 Text {
                     required property string modelData
                     required property int index
-                    x: 8 + index * parent.parent.col; y: 12
+                    x: 8 + index * table.col; y: 12
                     textFormat: Text.PlainText
                     text: modelData
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.text
+                    font.family: view.th.font; font.pixelSize: 12
+                    color: view.th.text
                 }
             }
             Column {
@@ -127,7 +131,7 @@ Item {
                         readonly property real col: (width - 220) / 4
                         readonly property var state_: view.answered[modelData.mri]
                         width: parent.width; height: 44.7
-                        color: rowHover.hovered ? theme.menuHover : "transparent"
+                        color: rowHover.hovered ? view.th.menuHover : "transparent"
                         HoverHandler { id: rowHover }
                         Avatar { x: 8; y: 6; size: 32; name: row.modelData.name || "?"; photoId: row.modelData.mri }
                         Repeater {
@@ -140,8 +144,8 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: modelData
-                                font.family: theme.font; font.pixelSize: index === 0 ? 14 : 12
-                                color: theme.onFill(row, theme.text)
+                                font.family: view.th.font; font.pixelSize: index === 0 ? 14 : 12
+                                color: view.th.onFill(row, view.th.text)
                             }
                         }
                         Row {
@@ -155,10 +159,10 @@ Item {
                             visible: row.state_ !== undefined
                             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                             text: row.state_ ? qsTr("You accepted the request.") : qsTr("You denied the request.")
-                            font.family: theme.font; font.pixelSize: 12
-                            color: theme.onFill(row, theme.text)
+                            font.family: view.th.font; font.pixelSize: 12
+                            color: view.th.onFill(row, view.th.text)
                         }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#EBEBEB", "#333333", "#000000") }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#EBEBEB", "#333333", "#000000") }
                     }
                 }
             }
@@ -176,15 +180,15 @@ Item {
         property bool primary: false
         signal clicked()
         width: Math.max(96, btnText.implicitWidth + 24); height: 31.3; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
-        border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
+        color: !enabled ? view.th.bgDisabled : primary ? (btnHover.hovered ? view.th.brandHover : view.th.brandFill) : (btnHover.hovered ? view.th.menuHover : view.th.surface)
+        border.color: primary || !enabled ? "transparent" : view.th.stroke; border.width: 0.67
         Text {
             id: btnText
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: btn.text
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text)
+            font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: view.th.onFill(btn, !btn.enabled ? view.th.disabled : btn.primary ? view.th.textOnBrand : view.th.text)
         }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }
