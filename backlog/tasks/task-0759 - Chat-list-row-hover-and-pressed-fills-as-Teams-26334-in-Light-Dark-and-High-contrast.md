@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T08:47:00Z'
-updated_date: '2026-12-13T18:50:00Z'
+updated_date: '2026-12-14T00:15:00Z'
 labels:
   - parity
   - desktop
@@ -43,4 +43,10 @@ OST today (ChatList.qml): rows hover in theme.rowHover (#EBEBEB Light, darker th
 - 2026-12-13 16:56–17:20 UTC, testpc2: an OST build of main plus #481–#485 (int3), run as OST Test 2 with QML_DISABLE_DISK_CACHE=1, read through its item tree in Light, Dark and High contrast (--theme): theme.listRowFill gives #B3FFFFFF / #80FFFFFF (hover / pressed) in Light, #CC242424 / #80242424 in Dark and #1AEBFF in High contrast, with the open row #FFFFFF / #242424 / #1AEBFF, as Teams 26334 measured on 2026-12-12. Every tree row's fill (chat, channel, team, community, link, See more, See all channels) is that function (code). Hover and press can't be driven in OST under WSLg from here, so the composite pixels (#FCFCFC, #FAFAFA) and AC #2 (See all channels' 24-tall box) are still to check, and AC #3 (section header hover) still needs Teams measured first.
 
 Built so far: every chat list tree row (chat, channel, team, community, link, See more, See all channels) hovers and presses in Teams 26334's fills (theme.listRowFill: Light white at 0.7 / 0.5, Dark #242424 at 0.8 / 0.5, High contrast #1AEBFF with black text on it), and See all channels has Teams' 24-tall box with its label 2 down. Missing: the composite hover/press pixels checked on screen, See all channels' box checked live, and the section header hover (Teams not measured yet).
+
+- Real pixels, Light, 2026-12-13 23:57–00:01 UTC (testpc2 WSL, OST Test 2, int6 build with this branch's QML). The Windows pointer was moved by SetCursorPos and pressed by mouse_event, through an interactive scheduled task run headless so no console window covers the screen. OST's client area was copied off the screen (CopyFromScreen) and the pixel read 6 in from the fill's left edge, at its middle:
+  - chat row: rest #F5F5F5, hover #FCFCFC, pressed #FAFAFA;
+  - channel row, community row and See more: rest #F5F5F5, hover #FCFCFC.
+  - These are Teams 26334's Light values (#FCFCFC and #FAFAFA on #F5F5F5).
+  - Still to do: team and quick view rows (the sample point fell on the chevron, and the quick views weren't in the screen band), See all channels, Dark and High contrast, and Teams' section header hover (#3).
 <!-- SECTION:NOTES:END -->
