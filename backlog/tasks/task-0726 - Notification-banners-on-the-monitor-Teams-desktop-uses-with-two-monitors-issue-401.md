@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-12T02:18:00Z'
-updated_date: '2026-12-13T16:11:00Z'
+updated_date: '2026-12-14T03:40:00Z'
 labels:
   - parity
   - desktop
@@ -46,4 +46,10 @@ Issue #401 (pbjorklund): on Wayland with two monitors an OST banner appeared on 
 - Full screen (2026-12-12): Teams 26334.1703.5459.7547 on testpc2 showed its toast above a borderless full-screen window on the primary monitor (Windows' notification state "busy"). On KDE the banner on the top layer was hidden under a full-screen window; it now goes on the overlay layer, and with OST's main window full screen on HDMI-A-2 the banner showed above it (linuxlt 11:51 UTC, disk cache off). On testpc2's WSLg an X11 banner stays under a Windows always-on-top full-screen window (WSLg can't stack an X11 window above one); native X11 stacking wasn't checked (OST as an X11 client under XWayland on linuxlt aborted at start).
 - Re-checked with QML_DISABLE_DISK_CACHE=1 (a shared QML disk cache could load another build's QML): X11 on testpc2 (main window on the second monitor, the banner on the primary, staying when the window moved) and Wayland on linuxlt (both directions): the same results.
 - Compositors without a primary output (Hyprland, Sway, ...): Qt's primaryScreen() there is only the first output announced, so the banner goes to the leftmost output (then the topmost); KDE: its primary; X11: RandR's primary. OST logs the output and the rule once ("banner output: DP-2 (leftmost output; LayerShellQt 6.6 calls: yes)"). Issue #401's reporter (Hyprland 0.56.2) saw the banner stay on DP-2 while the window moved with their own patch; not yet tried with this branch.
+
+Live 2026-12-14 on linuxlt (02:00-02:16 UTC, c9aa3f38, cache off, in-use guard on, layout recorded and restored identical after every part):
+- KDE Plasma 6 / KWin 6.6, two monitors extended (HDMI-A-2 primary): X11 under XWayland and Wayland both keep the banner on HDMI-A-2 while the main window goes from eDP-1 to HDMI-A-2 (--banner-screen-test=hold; KWin's own geometry and shots both times; Wayland log: banner output: HDMI-A-2 (KDE's primary output)). X11 full screen: the banner shows above OST's full-screen window.
+- Keyboard (--banner-keys-test, OST's own steps): Ctrl+Alt+T's path, the quick reply's path, the main window activated while the banner holds the keyboard, and dismissed: the keyboard comes back to the main window every time, on real KWin (Wayland and X11) and in a sandbox KWin; on testpc1 WSLg X11 too. The X11 transient toggle (c9aa3f38) is what fixed the activate-while-holding case (41ecd3b4 still lost the keyboard there, signed in, 2026-12-13 21:45).
+- Headless sandboxes (tools/testinfra, nothing on the real screen), outputs at 0,0 and -1920,0: sway and Hyprland put the banner on the leftmost output (log: leftmost output; Hyprland's layer list: ost-notifications, overlay, on it) and keep it there when the main window moves; a sandbox KWin uses KDE's primary (first in output order), not the leftmost.
+- Open, as follow-ups: TASK-0801 (XWayland: the banner sits 46 px lower than on Wayland, _NET_WORKAREA is one rectangle for the X desktop) and TASK-0802 (sway/Hyprland: Ctrl+Alt+T and a programmatic focus don't give an on-demand layer surface the keyboard).
 <!-- SECTION:NOTES:END -->
