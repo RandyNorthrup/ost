@@ -15,7 +15,9 @@
 # at start-up) are compared with tools/perf/startup-warnings.txt, the ones
 # main has, and any other fails the guard. CI_GUARD_UPDATE=1 rewrites that
 # list from these runs (after fixing warnings: it may only shrink);
-# CI_GUARD_RUNS sets how many starts (default 3).
+# CI_GUARD_RUNS sets how many starts (default 3). The starts use a UTF-8
+# locale (C.UTF-8), as users' sessions do: CI's container has none, and Qt
+# warns about the plain C locale.
 #
 # The limits are generous on purpose (a debug build on a 4-core hosted
 # runner): they catch a startup that got several times slower (something
@@ -48,7 +50,7 @@ while [ "$i" -lt "${CI_GUARD_RUNS:-3}" ]; do
   set +e
   env HOME="$H" XDG_RUNTIME_DIR="$H/run" XDG_CONFIG_HOME="$H/config" XDG_STATE_HOME="$H/state" \
     XDG_CACHE_HOME="$H/cache" XDG_DATA_HOME="$H/data" BROWSER=/bin/true \
-    QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 \
+    QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 LANG=C.UTF-8 \
     QT_MESSAGE_PATTERN='qtmsg %{type}: %{if-category}%{category}: %{endif}%{message}' \
     timeout -k 5 240 "$bin" --perf-test --perf-startup "--perf-t0=$t0" >"$T/run$i.log" 2>&1
   status=$?
