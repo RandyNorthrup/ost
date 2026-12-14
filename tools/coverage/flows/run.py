@@ -206,26 +206,30 @@ class Flow:
 
     def finish(self):
         """Quit the app through the harness (a coverage build writes its
-        profile at a normal exit) and stop the mock services."""
-        quit_ok = True
+        profile at a normal exit) and stop the mock services. None when the
+        app quit cleanly (exit status 0), else what went wrong: a crash
+        before or during the quit fails the flow too."""
+        problem = None
         if self.app_proc and self.app_proc.poll() is None:
             self.send("js Qt.callLater(Qt.quit)")
             try:
                 self.app_proc.wait(45)
             except subprocess.TimeoutExpired:
-                quit_ok = False
+                problem = "the app didn't quit through the harness within 45 s"
                 self.app_proc.send_signal(signal.SIGTERM)
                 try:
                     self.app_proc.wait(10)
                 except subprocess.TimeoutExpired:
                     self.app_proc.kill()
+        if problem is None and self.app_proc and self.app_proc.returncode != 0:
+            problem = f"the app exited with status {self.app_proc.returncode}"
         if self.mock_proc:
             open(os.path.join(self.state, "stop"), "w").close()
             try:
                 self.mock_proc.wait(15)
             except subprocess.TimeoutExpired:
                 self.mock_proc.kill()
-        return quit_ok
+        return problem
 
     def check_requests(self):
         path = os.path.join(self.state, "requests.json")
@@ -266,9 +270,9 @@ def main(argv=None):
         except FlowFailed as e:
             error = str(e)
         finally:
-            quit_ok = flow.finish()
-        if error is None and not quit_ok:
-            error = "the app didn't quit through the harness within 45 s"
+            ended = flow.finish()
+        if error is None and ended:
+            error = ended
         if error is None:
             try:
                 flow.check_requests()

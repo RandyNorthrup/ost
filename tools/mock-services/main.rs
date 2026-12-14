@@ -91,10 +91,26 @@ fn serve(routes: &Path, dir: &Path) -> Result<()> {
 }
 
 fn seed() -> Result<()> {
-    if std::env::var("OST_PROFILE").is_err()
-        || std::env::var("OST_NO_KEYRING").as_deref() != Ok("1")
-    {
-        bail!("seed writes a throwaway profile only: set OST_PROFILE and OST_NO_KEYRING=1");
+    // Only ever a named throwaway profile, never the default account's
+    // configuration: the name must be one teams-cli takes as a profile (an
+    // empty or invalid one falls back to the default), and the directory it
+    // resolves to must be that profile's.
+    let wanted = std::env::var("OST_PROFILE").unwrap_or_default();
+    let profile = teams_cli::config::profile();
+    if wanted.is_empty() || profile.as_deref() != Some(wanted.as_str()) {
+        bail!(
+            "seed writes a named throwaway profile only: set OST_PROFILE to a valid profile name"
+        );
+    }
+    if std::env::var("OST_NO_KEYRING").as_deref() != Ok("1") {
+        bail!("seed keeps its fake tokens out of the keyring: set OST_NO_KEYRING=1");
+    }
+    let dir = teams_cli::config::Config::config_dir()?;
+    if !dir.ends_with(std::path::Path::new("profiles").join(&wanted)) {
+        bail!(
+            "seed would write {} rather than a profile's folder",
+            dir.display()
+        );
     }
     let mut config = signed_in_config();
     // Obviously fake, and long enough that log redaction masks them
