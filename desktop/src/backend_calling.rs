@@ -11453,6 +11453,7 @@ pub(crate) fn new_calls_recap_available(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod call_summary_copilot_tests {
     use super::*;
 
