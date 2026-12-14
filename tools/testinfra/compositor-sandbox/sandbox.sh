@@ -50,7 +50,7 @@ load() {
   unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY XAUTHORITY HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK I3SOCK
   set -a; . "$(sdir "$1")/env"; set +a
 }
-wait_for() { local i; for i in $(seq 100); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+wait_for() { local i; for i in $(seq "${2:-100}"); do eval "$1" && return 0; sleep 0.1; done; return 1; }  # CONDITION [tenths of a second]
 
 # --out WxH@X,Y[*S] -> "W H X Y S"
 parse_out() {
@@ -73,7 +73,12 @@ start() {
   local d; d=$(sdir "$id")
   [ -f "$d/env" ] && die "sandbox '$id' exists; stop it first"
   rm -rf "$d"; mkdir -p "$d/run"; chmod 700 "$d/run"
-  local run=$d/run
+  # the sandbox's runtime directory goes by a short name (a link to $d/run): a Unix socket path
+  # has 107 bytes at most, and Hyprland's lives under hypr/<61-character instance id>/
+  local rbase=${XDG_RUNTIME_DIR:-/tmp}; [ -d "$rbase" ] && [ -w "$rbase" ] || rbase=/tmp
+  local run; run="$rbase/sb-$(printf '%s' "$id" | md5sum | cut -c1-6)"
+  [ -e "$run" ] && [ ! -L "$run" ] && die "$run exists and isn't a sandbox link"
+  ln -sfn "$d/run" "$run"; echo "$run" > "$d/runlink"
   # private session bus, so nothing reaches the real desktop's notifications, portals or KWin
   dbus-daemon --session --fork --nopidfile --print-pid=3 --print-address=4 --address="unix:path=$run/bus" 3>"$d/dbus.pid" 4>"$d/dbus.addr"
   local bus; bus=$(head -1 "$d/dbus.addr")
@@ -84,43 +89,46 @@ start() {
   local i n=${#outs[@]} w h x y s xarg=()
   [ $xwl = 1 ] && xarg=(--xwayland)
   case $comp in
-    sway|hyprland)
+    sway)
       : > "$d/sway.cfg"
-      if [ "$comp" = sway ]; then
-        for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"
-          echo "output HEADLESS-$((i + 1)) mode ${w}x${h} position $x $y scale $s" >> "$d/sway.cfg"; done
-        echo "xwayland $([ $xwl = 1 ] && echo enable || echo disable)" >> "$d/sway.cfg"
-      else
-        echo "output HEADLESS-1 mode 1280x720 position 0 0" >> "$d/sway.cfg"; echo "xwayland disable" >> "$d/sway.cfg"
-      fi
+      for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"
+        echo "output HEADLESS-$((i + 1)) mode ${w}x${h} position $x $y scale $s" >> "$d/sway.cfg"; done
+      echo "xwayland $([ $xwl = 1 ] && echo enable || echo disable)" >> "$d/sway.cfg"
       echo "seat seat0 hide_cursor never" >> "$d/sway.cfg"
-      local renderer=pixman nout=1; [ "$comp" = hyprland ] && renderer=gles2; [ "$comp" = sway ] && nout=$n
-      "${base[@]}" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS="$nout" \
-        WLR_RENDERER="${SANDBOX_RENDERER:-$renderer}" WLR_LIBINPUT_NO_DEVICES=1 \
+      "${base[@]}" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS="$n" \
+        WLR_RENDERER="${SANDBOX_RENDERER:-pixman}" WLR_LIBINPUT_NO_DEVICES=1 \
         setsid sway -c "$d/sway.cfg" >"$d/sway.log" 2>&1 < /dev/null &
       echo $! > "$d/sway.pid"
       wait_for "[ -S '$run/wayland-1' ]" || { cat "$d/sway.log" >&2; die "sway did not start"; }
-      local sock; sock=$(find "$run" -maxdepth 1 -name 'sway-ipc.*.sock' | head -1)
-      if [ "$comp" = sway ]; then
-        printf 'WAYLAND_DISPLAY=wayland-1\nSWAYSOCK=%s\n' "$sock" > "$d/env.comp"
-      else
-        { echo 'monitor=WAYLAND-1,disable'
-          for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"
-            echo "monitor=HEADLESS-$((i + 2)),${w}x${h}@60,${x}x${y},$s"; done
-          echo 'misc {'; echo '  disable_hyprland_logo = true'; echo '  disable_splash_rendering = true'; echo '}'
-          echo "xwayland {"; echo "  enabled = $([ $xwl = 1 ] && echo true || echo false)"; echo "}"
-          echo 'ecosystem {'; echo '  no_update_news = true'; echo '  no_donation_nag = true'; echo '}'
-        } > "$d/hypr.conf"
-        "${base[@]}" WAYLAND_DISPLAY=wayland-1 setsid Hyprland -c "$d/hypr.conf" >"$d/hypr.log" 2>&1 < /dev/null &
-        echo $! > "$d/hypr.pid"
-        wait_for "ls '$run'/hypr/*/.socket.sock >/dev/null 2>&1" || { tail -20 "$d/hypr.log" >&2; die "Hyprland did not start"; }
-        local sig; sig=$(basename "$(dirname "$(find "$run/hypr" -mindepth 2 -maxdepth 2 -name .socket.sock | head -1)")")
-        wait_for "[ -S '$run/wayland-2' ]" || die "Hyprland's socket did not appear"
-        printf 'WAYLAND_DISPLAY=wayland-2\nHYPRLAND_INSTANCE_SIGNATURE=%s\n' "$sig" > "$d/env.comp"
-        for i in $(seq 0 $((n - 1))); do
-          XDG_RUNTIME_DIR=$run HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl output create headless "HEADLESS-$((i + 2))" >/dev/null
-        done
-      fi ;;
+      local sock; sock=$(find "$run/" -maxdepth 1 -name 'sway-ipc.*.sock' | head -1)
+      printf 'WAYLAND_DISPLAY=wayland-1\nSWAYSOCK=%s\n' "$sock" > "$d/env.comp" ;;
+    hyprland)
+      # Hyprland 0.53 has no headless-only mode: it runs nested, as a client of an invisible
+      # headless KWin (nested sway won't do: Hyprland wants xdg_wm_base 6, sway offers 5), and
+      # its own headless outputs are the sandbox's; it needs a GPU render node
+      "${base[@]}" QT_QPA_PLATFORM=offscreen setsid kwin_wayland --virtual --no-lockscreen --no-global-shortcuts \
+        --socket wayland-1 --width 1280 --height 720 >"$d/kwin.log" 2>&1 < /dev/null &
+      echo $! > "$d/kwin.pid"
+      wait_for "[ -S '$run/wayland-1' ]" || { tail -20 "$d/kwin.log" >&2; die "Hyprland's host KWin did not start"; }
+      { echo 'monitor=WAYLAND-1,disable'
+        for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"
+          echo "monitor=HEADLESS-$((i + 2)),${w}x${h}@60,${x}x${y},$s"; done
+        echo 'misc {'; echo '  disable_hyprland_logo = true'; echo '  disable_splash_rendering = true'; echo '}'
+        echo "xwayland {"; echo "  enabled = $([ $xwl = 1 ] && echo true || echo false)"; echo "}"
+        echo 'ecosystem {'; echo '  no_update_news = true'; echo '  no_donation_nag = true'; echo '}'
+      } > "$d/hypr.conf"
+      # (without XDG_SESSION_TYPE: with it, aquamarine opens a seat session and waits on the real seat)
+      local hbase=(env -u XDG_SESSION_TYPE) a; for a in "${base[@]:1}"; do [ "$a" = XDG_SESSION_TYPE=wayland ] || hbase+=("$a"); done
+      "${hbase[@]}" WAYLAND_DISPLAY=wayland-1 setsid Hyprland -c "$d/hypr.conf" >"$d/hypr.log" 2>&1 < /dev/null &
+      echo $! > "$d/hypr.pid"
+      # (nested in KWin, Hyprland waits for its host window's first configure: seconds, not tenths)
+      wait_for "ls '$run'/hypr/*/.socket.sock >/dev/null 2>&1" 400 || { tail -20 "$d/hypr.log" >&2; die "Hyprland did not start"; }
+      local sig; sig=$(basename "$(dirname "$(find "$run/hypr" -mindepth 2 -maxdepth 2 -name .socket.sock | head -1)")")
+      wait_for "[ -S '$run/wayland-2' ]" || die "Hyprland's socket did not appear"
+      printf 'WAYLAND_DISPLAY=wayland-2\nHYPRLAND_INSTANCE_SIGNATURE=%s\n' "$sig" > "$d/env.comp"
+      for i in $(seq 0 $((n - 1))); do
+        XDG_RUNTIME_DIR=$run HYPRLAND_INSTANCE_SIGNATURE=$sig hyprctl output create headless "HEADLESS-$((i + 2))" >/dev/null
+      done ;;
     kwin)
       read -r w h x y s <<<"${outs[0]}"
       # KWIN_WAYLAND_NO_PERMISSION_CHECKS / KWIN_SCREENSHOT_NO_PERMISSION_CHECKS: this private KWin
@@ -298,6 +306,7 @@ cmd_stop() {
     while read -r p; do signal_group KILL "$p"; done < "$d/$f.pid"
   done
   [ -f "$d/dbus.pid" ] && kill "$(head -1 "$d/dbus.pid")" 2>/dev/null || true
+  if [ -f "$d/runlink" ]; then local l; l=$(cat "$d/runlink"); [ -L "$l" ] && rm -f "$l"; fi
   rm -f "$d/env"; echo "stopped $1 (logs kept in $d)"
 }
 
