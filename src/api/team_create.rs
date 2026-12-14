@@ -599,13 +599,16 @@ pub async fn join(client: &TeamsClient, group_id: &str) -> Result<serde_json::Va
 
 /// Join with a team code: Teams posts the code as a JSON string and gets
 /// {skypeThreadId, siteInfo: {groupId}, isTeamOwnerApprovalRequired}.
+/// The service now refuses restrictJoinToPublicTeam=false (400
+/// InvalidArgument, "restrictJoinToPublicTeam query parameter must be set
+/// to true"); Teams web sends true (2026-12-13).
 pub async fn join_by_code(client: &TeamsClient, code: &str) -> Result<serde_json::Value> {
     let (base, token) = middle_tier(client).await?;
     send(
         client
             .http()
             .post(format!(
-                "{base}/beta/teams/joinByCode?restrictJoinToPublicTeam=false"
+                "{base}/beta/teams/joinByCode?restrictJoinToPublicTeam=true"
             ))
             .bearer_auth(&token)
             .json(&serde_json::Value::String(code.trim().to_string())),
