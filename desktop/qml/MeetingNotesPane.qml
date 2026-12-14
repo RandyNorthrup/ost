@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -18,7 +19,9 @@ import QtQuick.Controls
 // meeting blueprint in your OneDrive's Meetings folder, shares its link).
 Rectangle {
     id: root
-    color: theme.pane
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
+    color: root.th.pane
     signal closed()
     /// Teams desktop's "Open in new window" (the notes' menu, with
     /// enableMeetingNotesPopoutContent): the notes move to a window of
@@ -53,7 +56,7 @@ Rectangle {
         backend.callNotesRequest("resolve", nextId("notes"), JSON.stringify({ force: force ? "1" : "" }))
     }
     function show(u, how) { url = u; create = false; state_ = "ready"; note("show " + how); page.active = false; page.active = true }
-    function stateForTest() { return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.url.split("?")[0], page: page.item ? JSON.parse(page.item.stateForTest()) : null }) }
+    function stateForTest() { const p = page.item as LoopPage; return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.url.split("?")[0], page: p ? JSON.parse(p.stateForTest()) : null }) }
     Connections {
         target: backend
         function onCallNotesReply(id, json) {
@@ -76,8 +79,8 @@ Rectangle {
     Rectangle {
         id: header
         y: 3; width: parent.width; height: 58
-        color: theme.surface
-        Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Notes"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.pick("#252423", "#FFFFFF") }
+        color: root.th.surface
+        Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Notes"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.pick("#252423", "#FFFFFF") }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
             Repeater {
@@ -86,8 +89,8 @@ Rectangle {
                     id: hb
                     required property var modelData
                     width: 32; height: 32; radius: 6
-                    color: hh.hovered ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: hb.modelData[0]; size: 20; color: theme.icon }
+                    color: hh.hovered ? root.th.hover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: hb.modelData[0]; size: 20; color: root.th.icon }
                     HoverHandler { id: hh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: hb.modelData[0] === "dismiss-20" ? root.closed() : moreMenu.open() }
                     Accessible.role: Accessible.Button; Accessible.name: hb.modelData[1]
@@ -153,16 +156,16 @@ Rectangle {
         parent: header
         x: header.width - width - 16; y: 50
         padding: 12; width: 280
-        background: FluentSurface { depth: 16; radius: 8; color: theme.menu }
+        background: FluentSurface { depth: 16; radius: 8; color: root.th.menu }
         contentItem: Column {
             spacing: 8
-            Text { text: qsTr("Shared locations"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Text { width: 256; elide: Text.ElideRight; textFormat: Text.PlainText; text: (root.title || root.meetingTitle || qsTr("Meeting notes")) + ".loop"; font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
+            Text { text: qsTr("Shared locations"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            Text { width: 256; elide: Text.ElideRight; textFormat: Text.PlainText; text: (root.title || root.meetingTitle || qsTr("Meeting notes")) + ".loop"; font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1
                    TapHandler { onTapped: backend.openExternal(root.url || root.sharedUrl) } }
-            Text { text: qsTr("Open component in"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            Text { text: qsTr("Open component in"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
             Row { spacing: 8
-                FluentIcon { name: "chat-20"; size: 16; color: theme.textStrong }
-                Text { textFormat: Text.PlainText; text: qsTr("Teams / Chat") + " · " + (root.meetingTitle || root.title || qsTr("Meeting chat")); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+                FluentIcon { name: "chat-20"; size: 16; color: root.th.textStrong }
+                Text { textFormat: Text.PlainText; text: qsTr("Teams / Chat") + " · " + (root.meetingTitle || root.title || qsTr("Meeting chat")); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
         }
     }
     function menuForTest() { return moreMenu.items.filter(i => !i.separator).map(i => i.label) }
@@ -200,12 +203,12 @@ Rectangle {
             width: 300; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: qsTr("We couldn't load meeting notes.") + " " + root.error
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
         }
         Text {
             visible: root.state_ === "error"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: qsTr("Try again"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brand
+            text: qsTr("Try again"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand
             TapHandler { onTapped: root.resolve(false) }
             Accessible.role: Accessible.Button; Accessible.name: text
         }
