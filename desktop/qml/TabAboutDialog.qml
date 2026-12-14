@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -10,6 +11,8 @@ import QtQuick.Controls.Basic
 // link; then the identity note (not full trust) and the privacy line.
 Popup {
     id: aboutDialog
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var tab: null
     readonly property var about: {
         const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
@@ -36,14 +39,14 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: aboutDialog.about ? aboutDialog.about.name : ""
-                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+                    font.family: aboutDialog.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: aboutDialog.th.text
                 }
                 Rectangle {
                     id: hcFill1
                     anchors.right: parent.right
                     width: 32; height: 31.3; radius: 4
-                    color: aboutClose.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+                    color: aboutClose.hovered ? aboutDialog.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: aboutDialog.th.onFill(hcFill1, aboutDialog.th.textStrong) }
                     HoverHandler { id: aboutClose; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: aboutDialog.close() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -57,7 +60,7 @@ Popup {
                     source: { backend.emoticonsVersion; return backend.appPicture(aboutDialog.about ? aboutDialog.about.icon : "") }
                     asynchronous: true; sourceSize: Qt.size(72, 72)
                     // Teams rounds the logo's corners (4 px).
-                    RoundedCorners { anchors.fill: parent; radius: 4; background: theme.menu }
+                    RoundedCorners { anchors.fill: parent; radius: 4; background: aboutDialog.th.menu }
                 }
                 Column {
                     width: parent.width - 36 - 15
@@ -67,17 +70,17 @@ Popup {
                         // Teams' converted description; its own links keep
                         // the browser default (#0000EE), as Teams shows them.
                         textFormat: Text.RichText
-                        text: aboutDialog.about ? theme.linkCss(linkColor) + aboutDialog.about.description : ""
-                        font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-                        linkColor: theme.hc("#0000EE", "#FFFF00")
+                        text: aboutDialog.about ? aboutDialog.th.linkCss(linkColor) + aboutDialog.about.description : ""
+                        font.family: aboutDialog.th.font; font.pixelSize: aboutDialog.th.base; color: aboutDialog.th.text
+                        linkColor: aboutDialog.th.hc("#0000EE", "#FFFF00")
                         onLinkActivated: link => { if (/^https:/.test(link)) backend.openExternal(link) }
                     }
                     Text {
                         visible: !!aboutDialog.about && !!aboutDialog.about.developer && !!aboutDialog.about.developer_url
                         textFormat: Text.StyledText
-                        text: aboutDialog.about ? "<a href=\"" + backend.linkHref(aboutDialog.about.developer_url) + "\">" + theme.esc(aboutDialog.about.developer) + "</a>" : ""
-                        font.family: theme.font; font.pixelSize: theme.base
-                        linkColor: theme.brandLink
+                        text: aboutDialog.about ? "<a href=\"" + backend.linkHref(aboutDialog.about.developer_url) + "\">" + aboutDialog.th.esc(aboutDialog.about.developer) + "</a>" : ""
+                        font.family: aboutDialog.th.font; font.pixelSize: aboutDialog.th.base
+                        linkColor: aboutDialog.th.brandLink
                         onLinkActivated: link => backend.openExternal(link)
                     }
                 }
@@ -85,8 +88,8 @@ Popup {
             Column {
                 visible: !!aboutDialog.about && aboutDialog.about.needs_identity
                 width: parent.width
-                Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("%1 needs access to:").arg(aboutDialog.about ? aboutDialog.about.name : ""); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; color: theme.text }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Team member's email addresses and information that can identify your team and organization name. Data may be sent to a third-party service"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("%1 needs access to:").arg(aboutDialog.about ? aboutDialog.about.name : ""); font.family: aboutDialog.th.font; font.pixelSize: aboutDialog.th.base; font.weight: Font.Bold; color: aboutDialog.th.text }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Team member's email addresses and information that can identify your team and organization name. Data may be sent to a third-party service"); font.family: aboutDialog.th.font; font.pixelSize: aboutDialog.th.base; color: aboutDialog.th.text }
             }
             Text {
                 visible: !!aboutDialog.about && !!aboutDialog.about.privacy_url && !!aboutDialog.about.terms_url
@@ -94,8 +97,8 @@ Popup {
                 textFormat: Text.StyledText
                 text: aboutDialog.about ? qsTr("By using this tab, you agree to the developer's <0>%1</0> and <1>%2</1>.").arg(qsTr("privacy policy")).arg(qsTr("terms of use"))
                     .replace("<0>", () => "<a href=\"" + backend.linkHref(aboutDialog.about.privacy_url) + "\">").replace("</0>", "</a>").replace("<1>", () => "<a href=\"" + backend.linkHref(aboutDialog.about.terms_url) + "\">").replace("</1>", "</a>") : ""
-                font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-                linkColor: theme.brandLink
+                font.family: aboutDialog.th.font; font.pixelSize: aboutDialog.th.base; color: aboutDialog.th.text
+                linkColor: aboutDialog.th.brandLink
                 onLinkActivated: link => backend.openExternal(link)
             }
         }
