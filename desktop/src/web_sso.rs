@@ -51,6 +51,7 @@ pub mod qobject {
         /// webAppsProfile makes one when Qt WebEngine is first wanted).
         #[qobject]
         #[qml_element]
+        #[qproperty(bool, looked_up)]
         type WebSso = super::WebSsoRust;
     }
 
@@ -474,12 +475,18 @@ fn shared() -> std::sync::MutexGuard<'static, Shared> {
     SHARED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// `looked_up`: the first look for the broker is over (the header is in,
+/// or there is none to set), so Microsoft's sign-in page can load with it.
 #[derive(Default)]
-pub struct WebSsoRust;
+pub struct WebSsoRust {
+    looked_up: bool,
+}
 
 impl qobject::WebSso {
-    fn prepare(self: Pin<&mut Self>, upn: &QString) {
-        start(self.qt_thread(), upn.to_string());
+    fn prepare(mut self: Pin<&mut Self>, upn: &QString) {
+        if !start(self.qt_thread(), upn.to_string()) {
+            self.as_mut().set_looked_up(true);
+        }
     }
 
     /// # Safety
@@ -495,19 +502,32 @@ impl qobject::WebSso {
     }
 }
 
+/// Whose header to fetch: the signed-in account's user principal name, which
+/// is what the broker lists (its address can differ), else `passed`
+/// (QML's, before the first sign-in: none, or the address typed).
+fn account_name(passed: String) -> String {
+    teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.user_principal_name())
+        .filter(|u| !u.is_empty())
+        .unwrap_or(passed)
+}
+
 /// Look for the broker for `upn` and keep its header fresh, unless that
-/// is already under way (or there is no broker, or no plugin).
-fn start(thread: CxxQtThread<qobject::WebSso>, upn: String) {
+/// is already under way (or there is no broker, or no plugin). False when
+/// there's nothing to look for (no plugin, no broker this run).
+fn start(thread: CxxQtThread<qobject::WebSso>, upn: String) -> bool {
     if plugin().is_none() {
-        return;
+        return false;
     }
+    let upn = account_name(upn);
     let mut s = shared();
     if s.broker == Some(false) {
-        return;
+        return false;
     }
     let running = s.task.as_ref().is_some_and(|t| !t.is_finished());
     if running && s.upn.as_deref() == Some(upn.as_str()) {
-        return;
+        return true;
     }
     if let Some(t) = s.task.take() {
         t.abort();
@@ -523,6 +543,7 @@ fn start(thread: CxxQtThread<qobject::WebSso>, upn: String) {
             .spawn(refresh(thread, upn))
             .abort_handle(),
     );
+    true
 }
 
 /// The refresher: look, set or clear the header, wait, again.
@@ -536,21 +557,41 @@ async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
         if let Some(Err(e)) = &look {
             tracing::info!(failure = e.kind(), "identity broker: no web sign-in cookie");
         }
+        let had_broker = shared().broker == Some(true);
         let queued = match step(look) {
+            // The broker was there and can't be reached now (the bus
+            // failed, or it went away): its last header goes, and the look
+            // is tried again (Codex review).
+            Step::Stop if had_broker => {
+                tracing::info!("identity broker: unreachable for now; web sign-in as before");
+                // SAFETY: queued to the UI thread.
+                thread
+                    .queue(|_| unsafe { ost_websso_disable() })
+                    .map(|()| RETRY)
+            }
             Step::Stop => {
                 shared().broker = Some(false);
                 tracing::debug!("identity broker: not on the session bus; web sign-in as before");
+                let _ = thread.queue(|mut this| this.as_mut().set_looked_up(true));
                 return;
             }
             Step::Enable(header, wait) => {
                 shared().broker = Some(true);
-                thread.queue(move |_| enable(&header)).map(|()| wait)
+                thread
+                    .queue(move |mut this| {
+                        enable(&header);
+                        this.as_mut().set_looked_up(true);
+                    })
+                    .map(|()| wait)
             }
             Step::Disable(wait) => {
                 shared().broker = Some(true);
                 // SAFETY: queued to the UI thread.
                 thread
-                    .queue(|_| unsafe { ost_websso_disable() })
+                    .queue(|mut this| {
+                        unsafe { ost_websso_disable() };
+                        this.as_mut().set_looked_up(true);
+                    })
                     .map(|()| wait)
             }
         };

@@ -28,11 +28,22 @@ Rectangle {
         id: signInView
         anchors.fill: parent
         visible: root.page.length > 0
-        Component.onCompleted: {
-            // The identity broker looked for ahead of the page (TASK-0773).
-            if (root.webProfile) root.webProfile.prepareSso()
+        // The identity broker is looked for ahead of the page (TASK-0773),
+        // and the page waits for that look (3 s at most), so its first
+        // request carries the device's sign-in when there is one.
+        property bool shown: false
+        function show() {
+            if (shown) return
+            shown = true
             setSource("SignInWeb.qml", { signIn: root, backend: backend, window_: window, theme: root.theme })
         }
+        Component.onCompleted: {
+            const sso = root.webProfile ? root.webProfile.prepareSso() : null
+            if (!sso || sso.lookedUp) { show(); return }
+            sso.lookedUpChanged.connect(show)
+            ssoWait.start()
+        }
+        Timer { id: ssoWait; interval: 3000; onTriggered: signInView.show() }
     }
 
     // While the sign-in is redeemed, or after it failed: OST's card.
