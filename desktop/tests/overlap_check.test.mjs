@@ -296,3 +296,43 @@ test("a flyout raised in the window (z > 0, opaque background) is its own layer;
     flyout.z = 0; // not raised: what it paints over the message is reported
     assert.deepEqual(findOverlaps(root, 1000, T, 80, scanOpts()).map(x => x.kind).sort(), ["text covered", "text over text"]);
 });
+
+test("a picture a list scrolls partly out of view at the window's top isn't past the window; one drawn past it is (Codex review)", () => {
+    const thumb = item("QQuickImage", { x: 20, y: -40, width: 80, height: 80, status: 1, paintedWidth: 80, paintedHeight: 80 });
+    const rows = list({ x: 0, y: 0, width: 400, height: 600 }, [thumb]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [rows]);
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, scanOpts()), []);
+    // Not in a list, nothing hides its top: past the window.
+    const loose = item("QQuickImage", { x: 20, y: -40, width: 80, height: 80, status: 1, paintedWidth: 80, paintedHeight: 80 });
+    const root2 = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [loose]);
+    assert.deepEqual(findOverlaps(root2, 1000, T, 80, scanOpts()).map(x => x.kind), ["picture runs past the window"]);
+});
+
+// Teams' live-meeting roster: 32 px avatars, each 10 px over the next
+// (Conversation.qml's bandRoster, a Row with spacing -10).
+const avatar = (x, size = 32) => item("Avatar_QMLTYPE_20", { x, y: 0, width: size, height: size },
+    [item("QQuickImage", { x: 0, y: 0, width: size, height: size, status: 1, paintedWidth: size, paintedHeight: size })]);
+
+test("a roster row's avatars stacked by its negative spacing are allowed; drawn further over each other they aren't (Codex review)", () => {
+    const row = item("QQuickRow", { x: 600, y: 10, width: 76, height: 32, spacing: -10 }, [avatar(0), avatar(22), avatar(44)]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [row]);
+    const opts = scanOpts();
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opts), []);
+    assert.deepEqual([...new Set(opts.allowed.map(x => x.kind))].sort(), ["layout items overlap", "picture over picture"]);
+    assert.ok(opts.allowed.every(x => /negative spacing/.test(x.reason) && x.stack.spacing === -10 && x.stack.axis === "x"));
+    // The third avatar at 34 instead of 44: 20 px over the second (22..54),
+    // more than the row's spacing.
+    row.children[2].x = 34;
+    assert.deepEqual([...new Set(findOverlaps(root, 1000, T, 80, scanOpts()).map(x => x.kind))].sort(), ["layout items overlap", "picture over picture"]);
+});
+
+test("the same avatars in a row without negative spacing, or across two rows, are still reported", () => {
+    const row = item("QQuickRow", { x: 600, y: 10, width: 76, height: 32, spacing: 0 }, [avatar(0), avatar(22)]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [row]);
+    assert.deepEqual([...new Set(findOverlaps(root, 1000, T, 80, scanOpts()).map(x => x.kind))].sort(), ["layout items overlap", "picture over picture"]);
+    // Two stacking rows over each other: their nearest common parent isn't a stack.
+    const r1 = item("QQuickRow", { x: 600, y: 10, width: 54, height: 32, spacing: -10 }, [avatar(0)]);
+    const r2 = item("QQuickRow", { x: 610, y: 10, width: 54, height: 32, spacing: -10 }, [avatar(0)]);
+    const root2 = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [r1, r2]);
+    assert.deepEqual(findOverlaps(root2, 1000, T, 80, scanOpts()).map(x => x.kind), ["picture over picture"]);
+});
