@@ -46,6 +46,9 @@ pub mod qobject {
         type QString = cxx_qt_lib::QString;
     }
 
+    // (QML names in camelCase: lookedUp, lookedUpChanged, as the page
+    // reads them.)
+    #[auto_cxx_name]
     extern "RustQt" {
         /// The broker's sign-in for OST's web profile (Main.qml's
         /// webAppsProfile makes one when Qt WebEngine is first wanted).
@@ -55,6 +58,7 @@ pub mod qobject {
         type WebSso = super::WebSsoRust;
     }
 
+    #[auto_cxx_name]
     unsafe extern "RustQt" {
         /// Look for the broker (in the background) ahead of the first web
         /// page, for the account `upn` ("" before the first sign-in).
