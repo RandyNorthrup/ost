@@ -329,6 +329,43 @@ async fn answering_without_media_accepts_as_teams_does() {
     );
 }
 
+/// A call answered before the push channel has connected (OST just
+/// started, or its socket reconnecting) waits for it and is answered once
+/// it's there, with its callbacks; with none in time the answer fails,
+/// nothing sent, and only then (TASK-0803).
+#[tokio::test]
+async fn an_answer_waits_for_the_push_channel() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", &cc("accept"), 200, json!({}));
+    let wait = std::time::Duration::from_millis(50);
+    crate::trouter::test_endpoint::set_wait(Some(wait));
+    let started = std::time::Instant::now();
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let e = auth().answer(call, false, true).await.err().unwrap();
+    crate::trouter::test_endpoint::set_wait(None);
+    assert_eq!(e.to_string(), "Push channel didn't connect in time");
+    assert!(started.elapsed() >= wait);
+    assert!(server.requests().is_empty());
+    // The push channel connects while the answer waits.
+    let connects = tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        Endpoint::set()
+    });
+    let started = std::time::Instant::now();
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let active = auth().answer(call, false, true).await.unwrap();
+    let _ep = connects.await.unwrap();
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    assert!(!active.has_audio());
+    let accept = server.requests_to(&cc("accept"));
+    assert_eq!(accept.len(), 1);
+    let body = accept[0].json().to_string();
+    let tag = super::call_tag_of("call-9").unwrap();
+    let ours = format!("{}/x{tag}/callAgent/ep-1/", SURL.trim_end_matches('/'));
+    assert!(body.contains(&ours), "{body}");
+}
+
 #[tokio::test]
 async fn an_unparsable_offer_is_logged_and_the_call_still_accepted() {
     let server = MockServer::start();

@@ -5489,8 +5489,8 @@ pub async fn keep_conversation(
         .context("Signed-in user has no object id")?;
     let tenant_id = super::consumer::tenant_or_none(&config)?;
     let display_name = config.display_name().unwrap_or_default();
-    let (surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    // (The push channel waited for when it hasn't connected yet.)
+    let (surl, endpoint_id) = crate::trouter::endpoint_for_call().await?;
     let tag = new_call_tag();
     let surl = format!("{}/x{tag}/", surl.trim_end_matches('/'));
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
@@ -5631,8 +5631,8 @@ pub async fn resolve_meeting_id(meeting_id: &str, passcode: &str) -> Result<(Mee
     let epconv_url =
         super::consumer::conversation_service_url(&config, config.get_region_gtms().as_ref())
             .context("No conversation service URL")?;
-    let (surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    // (The push channel waited for when it hasn't connected yet.)
+    let (surl, endpoint_id) = crate::trouter::endpoint_for_call().await?;
     let surl = format!("{}/x{}/", surl.trim_end_matches('/'), new_call_tag());
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
     let participant_id = uuid::Uuid::new_v4().to_string();
@@ -5818,6 +5818,20 @@ async fn start(
     start_tagged(thread_id, target, None, cancel).await
 }
 
+/// The push channel's endpoint for a call being placed. Before it has
+/// connected (OST has just started, or its socket is reconnecting) the call
+/// waits for it, as Teams' calls do (each call request's `waitForTrouter`
+/// step), showing as calling meanwhile; up to [`crate::trouter::ENDPOINT_WAIT`],
+/// and Leave (`cancel`) stops the wait (TASK-0803).
+async fn push_channel(cancel: &mut tokio::sync::oneshot::Receiver<()>) -> Result<(String, String)> {
+    tokio::select! {
+        // (One already there goes first.)
+        biased;
+        endpoint = crate::trouter::endpoint_for_call() => endpoint,
+        _ = cancel => bail!("Call cancelled"),
+    }
+}
+
 async fn start_tagged(
     thread_id: &str,
     target: Target<'_>,
@@ -5843,8 +5857,7 @@ async fn start_tagged(
     let epconv_url =
         super::consumer::conversation_service_url(&config, config.get_region_gtms().as_ref())
             .context("No conversation service URL")?;
-    let (surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
+    let (surl, endpoint_id) = push_channel(&mut cancel).await?;
     // This call's own callback base (`…/x<tag>/callAgent/…`): its events
     // say which call they're for, so a meeting we're leaving while joining
     // the next (breakout rooms) can't end the new one.
