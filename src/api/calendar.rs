@@ -2783,45 +2783,55 @@ fn cookie_names(jar: &[(String, String)]) -> String {
         .join(",")
 }
 
-/// Outlook on the web's start-up for this mailbox, made once before the
-/// first Outlook request, as Teams' hosted calendar boots before its first
-/// action (owa.hostedcalendar, captured as OST Test 6 2026-12-14):
-/// `startupdata.ashx` (StartupData). When it answers that the mailbox has
-/// no language or time zone yet (one never opened in Outlook on the web,
-/// whose every action then answers an empty 204), they are saved as the
-/// page does (`lang.owa`, `saveLanguageAndTimezone=1`) and StartupData is
-/// asked again (`bO=1`); its retry answers are asked again, up to three
-/// times.
-async fn outlook_boot() -> Result<()> {
-    let (token, _) = crate::auth::oauth::brokered_token(
-        HOSTED_CALENDAR_APP,
-        "https://outlook.office.com",
-        "https://outlook.office.com/.default",
-        None,
-    )
-    .await?;
-    let cfg = crate::config::Config::load().ok();
-    let tenant = cfg.as_ref().and_then(|c| c.tenant_id()).unwrap_or_default();
-    let anchor = cfg
-        .as_ref()
-        .and_then(|c| c.object_id())
-        .map(|o| format!("OID:{o}@{tenant}"))
-        .unwrap_or_default();
-    let http = crate::auth::token_hosts::http_client();
-    let locale = crate::i18n::locale();
-    let mut jar: Vec<(String, String)> = Vec::new();
-    let mut bo = "";
-    let mut saved = false;
-    for n in 0..4 {
+/// One start-up's requests as Teams' page sends them: its token and
+/// anchor, the app's language, and the cookies Outlook's answers set (the
+/// page's credentials).
+struct OutlookBoot {
+    http: reqwest::Client,
+    token: String,
+    anchor: String,
+    locale: String,
+    jar: Vec<(String, String)>,
+}
+
+impl OutlookBoot {
+    async fn new() -> Result<Self> {
+        let (token, _) = crate::auth::oauth::brokered_token(
+            HOSTED_CALENDAR_APP,
+            "https://outlook.office.com",
+            "https://outlook.office.com/.default",
+            None,
+        )
+        .await?;
+        let cfg = crate::config::Config::load().ok();
+        let tenant = cfg.as_ref().and_then(|c| c.tenant_id()).unwrap_or_default();
+        let anchor = cfg
+            .as_ref()
+            .and_then(|c| c.object_id())
+            .map(|o| format!("OID:{o}@{tenant}"))
+            .unwrap_or_default();
+        Ok(Self {
+            http: crate::auth::token_hosts::http_client(),
+            token,
+            anchor,
+            locale: crate::i18n::locale(),
+            jar: Vec::new(),
+        })
+    }
+
+    /// StartupData (`bO` empty the first time): its status, X-OWA-Error
+    /// and body (status 0: no answer at all).
+    async fn startup(&mut self, bo: &str) -> (u16, String, String) {
         let url = if bo.is_empty() {
             "https://outlook.office.com/owa/startupdata.ashx?app=Calendar&n=0".to_string()
         } else {
             format!("https://outlook.office.com/owa/startupdata.ashx?bO={bo}&app=Calendar&n=0")
         };
-        let answer = http
+        let req = self
+            .http
             .post(url)
-            .bearer_auth(&token)
-            .header("x-anchormailbox", &anchor)
+            .bearer_auth(&self.token)
+            .header("x-anchormailbox", &self.anchor)
             .header("user-agent", OWA_USER_AGENT)
             .header("action", "StartupData")
             .header("x-owa-actionsource", "StartupData")
@@ -2839,17 +2849,15 @@ async fn outlook_boot() -> Result<()> {
             )
             .header("origin", "https://outlook.office.com")
             .header("accept", "*/*")
-            .header("accept-language", browser_accept_language(&locale));
-        let answer = if jar.is_empty() {
-            answer
+            .header("accept-language", browser_accept_language(&self.locale));
+        let req = if self.jar.is_empty() {
+            req
         } else {
-            answer.header("cookie", cookie_header(&jar))
-        }
-        .send()
-        .await;
-        let (status, err, body) = match answer {
+            req.header("cookie", cookie_header(&self.jar))
+        };
+        match req.send().await {
             Ok(r) => {
-                keep_cookies(&mut jar, &set_cookies(r.headers()));
+                keep_cookies(&mut self.jar, &set_cookies(r.headers()));
                 let status = r.status().as_u16();
                 let err = r
                     .headers()
@@ -2863,61 +2871,95 @@ async fn outlook_boot() -> Result<()> {
                 tracing::debug!("Outlook start-up: {e:#}");
                 (0, String::new(), String::new())
             }
+        }
+    }
+
+    /// The language and time zone post (`lang.owa`) as the page's fetch:
+    /// its headers, the cookies so far and the canary from them, the body
+    /// as the page writes it. Its status, X-OWA-Error and the first 300
+    /// characters of its answer.
+    async fn post_language(&mut self, zone: &str) -> Result<(u16, String, String)> {
+        let post = self
+            .http
+            .post("https://outlook.office.com/owa/lang.owa?app=Calendar")
+            .bearer_auth(&self.token)
+            .header("x-anchormailbox", &self.anchor)
+            .header("user-agent", OWA_USER_AGENT)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header("x-owa-canary", owa_canary(&self.jar))
+            .header("x-owa-hosted-ux", "true")
+            .header("x-owa-host-app", "teams_desktop")
+            .header("origin", "https://outlook.office.com")
+            .header("accept", "*/*")
+            .header("accept-language", browser_accept_language(&self.locale))
+            .body(lang_post_body(&self.locale, zone));
+        let post = if self.jar.is_empty() {
+            post
+        } else {
+            post.header("cookie", cookie_header(&self.jar))
         };
+        let r = post.send().await.context("Outlook's language post")?;
+        let status = r.status().as_u16();
+        let err = r
+            .headers()
+            .get("x-owa-error")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        keep_cookies(&mut self.jar, &set_cookies(r.headers()));
+        let text: String = r
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(300)
+            .collect();
+        Ok((status, err, text))
+    }
+}
+
+/// The system's time zone as the page's Intl names it (IANA).
+fn system_zone() -> String {
+    iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into())
+}
+
+/// Outlook on the web's start-up for this mailbox, made once before the
+/// first Outlook request, as Teams' hosted calendar boots before its first
+/// action (owa.hostedcalendar, captured as OST Test 6 2026-12-14):
+/// `startupdata.ashx` (StartupData). When it answers that the mailbox has
+/// no language or time zone yet (one never opened in Outlook on the web,
+/// whose every action then answers an empty 204), they are saved as the
+/// page does (`lang.owa`, `saveLanguageAndTimezone=1`) and StartupData is
+/// asked again (`bO=1`); its retry answers are asked again, up to three
+/// times.
+async fn outlook_boot() -> Result<()> {
+    let mut boot = OutlookBoot::new().await?;
+    let mut bo = "";
+    let mut saved = false;
+    for n in 0..4 {
+        let (status, err, body) = boot.startup(bo).await;
         let what = startup_answer(status, &err, &body);
-        tracing::info!(try_n = n, status, error = %err, ?what, cookies = %cookie_names(&jar), "Outlook start-up");
+        tracing::info!(try_n = n, status, error = %err, ?what, cookies = %cookie_names(&boot.jar), "Outlook start-up");
         match what {
             StartupAnswer::Ready => return Ok(()),
             StartupAnswer::LanguageAndTimeZone if !saved => {
-                let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
-                // (As the page's fetch: its headers, its credentials, i.e.
-                // the cookies the start-up set, and the canary from them.)
-                let post = http
-                    .post("https://outlook.office.com/owa/lang.owa?app=Calendar")
-                    .bearer_auth(&token)
-                    .header("x-anchormailbox", &anchor)
-                    .header("user-agent", OWA_USER_AGENT)
-                    .header("content-type", "application/x-www-form-urlencoded")
-                    .header("x-owa-canary", owa_canary(&jar))
-                    .header("x-owa-hosted-ux", "true")
-                    .header("x-owa-host-app", "teams_desktop")
-                    .header("origin", "https://outlook.office.com")
-                    .header("accept", "*/*")
-                    .header("accept-language", browser_accept_language(&locale))
-                    .body(lang_post_body(&locale, &zone));
-                let r = if jar.is_empty() {
-                    post
-                } else {
-                    post.header("cookie", cookie_header(&jar))
-                }
-                .send()
-                .await;
+                let zone = system_zone();
                 // (As the page: saved unless Outlook names an error or
                 // answers 400 or more, a 204 is saved; either way the
                 // start-up is asked again, as the page asks it after its
-                // post however that went. OST Test 5's first run: the post
-                // answered 417 and the mailbox was set up all the same.)
-                match r {
-                    Ok(r) => {
-                        let status = r.status().as_u16();
-                        let lang_err = r
-                            .headers()
-                            .get("x-owa-error")
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or_default()
-                            .to_string();
-                        keep_cookies(&mut jar, &set_cookies(r.headers()));
-                        if !lang_err.is_empty() || status >= 400 {
-                            let text = r.text().await.unwrap_or_default();
-                            tracing::warn!(status, error = %lang_err, zone, cookies = %cookie_names(&jar), answer = %text.chars().take(300).collect::<String>(), "Outlook refused the language and time zone post; asking the start-up again");
-                        } else {
-                            tracing::info!(
-                                zone,
-                                "Outlook: the mailbox's language and time zone saved"
-                            );
-                        }
+                // post however that went.)
+                match boot.post_language(&zone).await {
+                    Ok((status, lang_err, text)) if !lang_err.is_empty() || status >= 400 => {
+                        tracing::warn!(status, error = %lang_err, zone, cookies = %cookie_names(&boot.jar), answer = %text, "Outlook refused the language and time zone post; asking the start-up again");
                     }
-                    Err(e) => tracing::info!(
+                    Ok((status, _, _)) => {
+                        tracing::info!(
+                            status,
+                            zone,
+                            "Outlook: the mailbox's language and time zone saved"
+                        );
+                    }
+                    Err(e) => tracing::warn!(
                         "Outlook: the language and time zone post: {e:#}; asking the start-up again"
                     ),
                 }
@@ -2936,6 +2978,26 @@ async fn outlook_boot() -> Result<()> {
         }
     }
     bail!("Outlook's start-up didn't answer")
+}
+
+/// The language and time zone post on its own, after a StartupData for
+/// its cookies: for a mailbox Outlook already starts up for but whose
+/// language was never saved (OST Test 5 after the 417 of TASK-0809), and
+/// the harness's check of the post. {status, error, answer, zone, locale}.
+pub async fn save_outlook_language_and_time_zone() -> Result<serde_json::Value> {
+    let mut boot = OutlookBoot::new().await?;
+    let (startup, startup_err, _) = boot.startup("").await;
+    let zone = system_zone();
+    let (status, err, text) = boot.post_language(&zone).await?;
+    tracing::info!(startup, startup_error = %startup_err, status, error = %err, zone, cookies = %cookie_names(&boot.jar), "Outlook: the language and time zone post, on its own");
+    if !err.is_empty() || status >= 400 {
+        bail!("Outlook refused the language and time zone post: {status} {err} {text}");
+    }
+    Ok(serde_json::json!({
+        "status": status,
+        "zone": zone,
+        "locale": browser_language(&boot.locale),
+    }))
 }
 
 /// How long Outlook requests wait for the start-up before they go ahead

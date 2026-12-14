@@ -2707,3 +2707,34 @@ async fn the_language_post_carries_the_start_ups_cookies_and_canary_as_the_page(
         Some("X-OWA-CANARY=canary-1; UC=uc-1")
     );
 }
+
+/// The language and time zone post on its own (a mailbox Outlook starts up
+/// for but whose language was never saved): one StartupData for its
+/// cookies, then the post with them; a refusal is an error naming it.
+#[tokio::test]
+async fn the_start_ups_language_post_on_its_own_uses_its_cookies_and_names_a_refusal() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    server.on("POST", STARTUP, |_| {
+        Reply::json(200, json!({"owaUserConfig": {}})).header("set-cookie", "UC=uc-9; path=/")
+    });
+    server.on("POST", LANG, |_| Reply::status(204));
+    let got = save_outlook_language_and_time_zone().await.unwrap();
+    assert_eq!(got["status"], 204);
+    assert_eq!(got["locale"], "en-US");
+    let lang = &server.requests_to(LANG)[0];
+    assert_eq!(lang.header("cookie"), Some("UC=uc-9"));
+    assert!(lang.text().ends_with("&saveLanguageAndTimezone=1"));
+
+    server.on("POST", LANG, |_| {
+        Reply::text(417, "nope").header("x-owa-error", "SomeOwaException")
+    });
+    let err = save_outlook_language_and_time_zone().await.unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("417") && msg.contains("SomeOwaException"),
+        "{msg}"
+    );
+}
