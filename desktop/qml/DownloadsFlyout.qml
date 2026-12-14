@@ -21,6 +21,8 @@ import QtQuick.Controls
 // history?" first. The list is OST's own downloads (api::downloads).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     onAboutToShow: inside.active = true
     padding: 0
     width: 360
@@ -33,11 +35,11 @@ Popup {
     property string query: ""
     readonly property var shown: items.filter(d => !query || d.name.toLowerCase().indexOf(query.toLowerCase()) >= 0)
     // 86% and 56% black on white, as opaque colours (icons take no alpha).
-    readonly property color ink: theme.pick("#242424", "#DBDBDB", "#FFFFFF")
-    readonly property color ink2: theme.pick("#707070", "#8F8F8F")
-    readonly property color linkInk: theme.pick("#235CCF", "#7EB2FF", "#FFFF00")
+    readonly property color ink: root.th.pick("#242424", "#DBDBDB", "#FFFFFF")
+    readonly property color ink2: root.th.pick("#707070", "#8F8F8F")
+    readonly property color linkInk: root.th.pick("#235CCF", "#7EB2FF", "#FFFF00")
     onOpened: { searching = false; query = ""; filesBackend.downloadsAction("load", "") }
-    background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 8; color: root.th.surface }
 
     function typeIcon(name) {
         const t = String(name || "").split(".").pop().toLowerCase()
@@ -55,8 +57,8 @@ Popup {
         property real glyph: 20
         signal clicked()
         width: 32; height: 32; radius: 7.2
-        color: hbh.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: hb.glyph; color: theme.onFill(hb, root.ink) }
+        color: hbh.hovered ? root.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: hb.glyph; color: root.th.onFill(hb, root.ink) }
         HoverHandler { id: hbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: hb.clicked() }
         ToolTip.visible: hbh.hovered; ToolTip.delay: 500; ToolTip.text: hb.label
@@ -82,7 +84,7 @@ Popup {
                             visible: !root.searching
                             x: 16; y: 8; height: 33.33; verticalAlignment: Text.AlignVCenter
                             text: qsTr("Downloads")
-                            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
+                            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold
                             color: root.ink
                             Accessible.role: Accessible.Heading
                             Accessible.name: text
@@ -91,14 +93,14 @@ Popup {
                         Rectangle {
                             visible: root.searching
                             x: 40; y: 9.33; width: 316; height: 30.67; radius: 7.2
-                            color: theme.surface
-                            border.color: theme.stroke; border.width: 0.67
-                            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; radius: 1; color: theme.hc("#2169EB", "#1AEBFF"); visible: searchField.activeFocus }
+                            color: root.th.surface
+                            border.color: root.th.stroke; border.width: 0.67
+                            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; radius: 1; color: root.th.hc("#2169EB", "#1AEBFF"); visible: searchField.activeFocus }
                             FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: root.ink2 }
                             TextInput {
                                 id: searchField
                                 x: 32; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
-                                font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
+                                font.family: root.th.font; font.pixelSize: 14; color: root.ink; clip: true
                                 onTextEdited: root.query = text
                                 Text { visible: !searchField.text; text: qsTr("Search all files"); font: searchField.font; color: root.ink2 }
                                 Keys.onEscapePressed: { root.searching = false; root.query = "" }
@@ -118,13 +120,13 @@ Popup {
                         Popup {
                             id: hubMenu
                             x: 150; y: 41; width: 205; padding: 4
-                            background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
+                            background: FluentSurface { depth: 16; radius: 8; color: root.th.surface }
                             contentItem: Rectangle {
                                 id: hcFill1
                                 implicitHeight: 36; radius: 4
-                                color: clearHover.hovered ? theme.rowHover : "transparent"
-                                FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "delete-20"; size: 20; color: theme.onFill(hcFill1, root.ink) }
-                                Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Clear all download history"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, root.ink) }
+                                color: clearHover.hovered ? root.th.rowHover : "transparent"
+                                FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "delete-20"; size: 20; color: root.th.onFill(hcFill1, root.ink) }
+                                Text { x: 40; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Clear all download history"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill1, root.ink) }
                                 HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { hubMenu.close(); clearConfirm.open() } }
                                 Accessible.role: Accessible.MenuItem
@@ -137,8 +139,8 @@ Popup {
                         x: 20; width: 320
                         text: qsTr("When you download files from the web, they'll show up here.")
                         wrapMode: Text.Wrap
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: root.th.text
                         Accessible.role: Accessible.AlertMessage
                         Accessible.name: text
                     }
@@ -154,7 +156,7 @@ Popup {
                                 x: 8; y: 4; width: 344
                                 height: 8 + nameText.height + 4 + 16 + 12
                                 radius: 4
-                                color: rowHover.hovered ? theme.rowHover : "transparent"
+                                color: rowHover.hovered ? root.th.rowHover : "transparent"
                                 readonly property bool actions: rowHover.hovered && row.modelData.exists
                                 FluentIcon { x: 8; y: 8; name: root.typeIcon(row.modelData.name); size: 20 }
                                 Text {
@@ -163,16 +165,16 @@ Popup {
                                     textFormat: Text.PlainText
                                     text: row.modelData.name
                                     wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideRight
-                                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                     font.strikeout: !row.modelData.exists
-                                    color: theme.onFill(card, root.ink)
+                                    color: root.th.onFill(card, root.ink)
                                 }
                                 Text {
                                     x: 32; y: nameText.y + nameText.height + 4
                                     text: row.modelData.exists ? qsTr("Open file") : qsTr("Removed")
-                                    font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                                    font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                                     font.underline: row.modelData.exists && openHover.hovered
-                                    color: theme.onFill(card, row.modelData.exists ? root.linkInk : root.ink2)
+                                    color: root.th.onFill(card, row.modelData.exists ? root.linkInk : root.ink2)
                                     HoverHandler { id: openHover; enabled: row.modelData.exists; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { enabled: row.modelData.exists; onTapped: filesBackend.downloadsAction("open", row.modelData.path) }
                                     Accessible.role: row.modelData.exists ? Accessible.Link : Accessible.StaticText
@@ -205,12 +207,12 @@ Popup {
         id: clearConfirm
         x: 1; y: 40; width: 358; height: 200; padding: 0
         modal: true
-        background: FluentSurface { depth: 28; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 28; radius: 8; color: root.th.surface }
         HubButton { x: 318; y: 6; icon: "dismiss-20"; label: qsTr("Close"); onClicked: clearConfirm.close() }
         Text {
             x: 22; y: 46; width: 314
             text: qsTr("Remove all download history?")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
             color: root.ink
             Accessible.role: Accessible.Heading
             Accessible.name: text
@@ -219,7 +221,7 @@ Popup {
             x: 22; y: 82; width: 322
             text: qsTr("You can still get to the files from the downloads folder.")
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: root.ink2
         }
         Row {
@@ -227,8 +229,8 @@ Popup {
             spacing: 8
             Rectangle {
                 id: hcFill2
-                width: 88.7; height: 32; radius: 4; color: removeHover.hovered ? theme.hc("#1D5FD6", "#1AEBFF") : theme.hc("#2169EB", "#FFFFFF")
-                Text { anchors.centerIn: parent; text: qsTr("Remove all"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, "#FFFFFF") }
+                width: 88.7; height: 32; radius: 4; color: removeHover.hovered ? root.th.hc("#1D5FD6", "#1AEBFF") : root.th.hc("#2169EB", "#FFFFFF")
+                Text { anchors.centerIn: parent; text: qsTr("Remove all"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, "#FFFFFF") }
                 HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { clearConfirm.close(); filesBackend.downloadsAction("clear", "") } }
                 Accessible.role: Accessible.Button
@@ -236,9 +238,9 @@ Popup {
             }
             Rectangle {
                 id: hcFill3
-                width: 66; height: 32; radius: 4; color: cancelHover.hovered ? theme.rowHover : theme.surface
-                border.color: theme.stroke; border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill3, root.ink) }
+                width: 66; height: 32; radius: 4; color: cancelHover.hovered ? root.th.rowHover : root.th.surface
+                border.color: root.th.stroke; border.width: 0.67
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill3, root.ink) }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: clearConfirm.close() }
                 Accessible.role: Accessible.Button
