@@ -586,9 +586,9 @@ async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
             }
             Step::Disable(wait) => {
                 shared().broker = Some(true);
-                // SAFETY: queued to the UI thread.
                 thread
                     .queue(|mut this| {
+                        // SAFETY: queued to the UI thread.
                         unsafe { ost_websso_disable() };
                         this.as_mut().set_looked_up(true);
                     })
