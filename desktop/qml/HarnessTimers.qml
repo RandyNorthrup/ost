@@ -21984,7 +21984,8 @@ QtObject {
     // window's state for 20 s after, then done.
     // --notify-watch=<seconds>: nothing done here; a NOTIFYWATCH line on every
     // change of where OST is (window active and shown, app bar view, chat,
-    // call state) for that long, for notifications clicked from outside.
+    // call state, the pre-join window) for that long, for notifications
+    // clicked from outside.
     Timer {
         readonly property bool notifyTest: Qt.application.arguments.indexOf("--desktop-notify-test") >= 0
         readonly property int watchFor: parseInt((Qt.application.arguments.find(a => a.startsWith("--notify-watch=")) || "--notify-watch=0").slice(15)) || 0
@@ -21998,6 +21999,7 @@ QtObject {
             const log = (...a) => console.warn(tag, ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const where = "active " + window.active + " visible " + window.visible + " view " + rail.current
                 + " chat " + JSON.stringify(chatBackend.currentChatName || "") + " call " + (callBackend.callState || "none")
+                + " prejoin " + (!!window.preJoin && window.preJoin.visible)
             if (st === 0) { log("ready", "banner support", backend.bannerSupport(), "platform", Qt.platform.pluginName, "signed in", backend.signedIn, where); last = where; return }
             if (notifyTest && st === 4) { settingsBackend.testNotification(); log("sent"); return }
             if (where !== last) { last = where; log((st / 2).toFixed(1) + "s", where) }
