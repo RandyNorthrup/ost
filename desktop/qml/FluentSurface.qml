@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 
@@ -9,18 +10,21 @@ import QtQuick.Effects
 // (0 0 8px + 0 32px 64px), 2 for cards (0 0 2px + 0 1px 2px); 0 for none.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file). Not
+    /// `th`: views built on this one (or making one) keep their own `th`.
+    readonly property Theme fluentTheme: theme
     property int depth: 16
     property real radius: 4
-    property color color: theme.menu
+    property color color: root.fluentTheme.menu
     // Fluent's TransparentStroke: white in High contrast.
-    property color borderColor: theme.transparentStroke
+    property color borderColor: root.fluentTheme.transparentStroke
     readonly property real ambientBlur: depth === 64 ? 8 : 2
     RectangularShadow {
         visible: root.depth > 0
         anchors.fill: parent
         radius: root.radius
         blur: root.ambientBlur
-        color: theme.shadowAmbient
+        color: root.fluentTheme.shadowAmbient
     }
     RectangularShadow {
         visible: root.depth > 0
@@ -28,7 +32,7 @@ Item {
         offset.y: root.depth / 2
         radius: root.radius
         blur: root.depth
-        color: theme.shadowKey
+        color: root.fluentTheme.shadowKey
     }
     Rectangle {
         anchors.fill: parent
