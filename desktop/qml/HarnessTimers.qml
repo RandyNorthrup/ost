@@ -5276,6 +5276,7 @@ QtObject {
                     () => Qt.quit()
                 ]
                 if (step >= 2 && step - 2 < seq.length) seq[step - 2]()
+            }
             else if (arg("cal-peek-tile")) {
                 // --cal-peek-tile=<subject>: the card as a click on the
                 // event's tile opens it (TASK-0757: right of the tile, 16
