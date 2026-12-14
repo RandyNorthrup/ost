@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -17,6 +18,8 @@ import QtQuick.Controls
 // title) as Teams' Settings dialogs.
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
@@ -24,7 +27,7 @@ Popup {
     height: Math.min(parent ? parent.height - 80 : 640, 24 + 28 + 4 + 20 + 20 + list.contentHeight + 24 + 31.3 + 24)
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     property string path: ""
     property string cameraName: ""
@@ -38,8 +41,8 @@ Popup {
         x: 24; y: 24; width: dlg.width - 48; height: 28
         verticalAlignment: Text.AlignVCenter
         text: qsTr("Camera settings")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+        color: dlg.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -49,8 +52,8 @@ Popup {
         textFormat: Text.PlainText
         text: dlg.cameraName
         elide: Text.ElideRight
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.textSecondary
+        font.family: dlg.th.font; font.pixelSize: 14
+        color: dlg.th.textSecondary
     }
     ListView {
         id: list
@@ -67,8 +70,8 @@ Popup {
             width: parent.width
             text: qsTr("This camera has no settings to change.")
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.textSecondary
+            font.family: dlg.th.font; font.pixelSize: 14
+            color: dlg.th.textSecondary
         }
         delegate: Item {
             id: row
@@ -81,8 +84,8 @@ Popup {
                 textFormat: Text.PlainText
                 text: row.modelData.name
                 elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: row.modelData.inactive && row.modelData.kind !== "bool" ? theme.textSecondary : theme.text
+                font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: row.modelData.inactive && row.modelData.kind !== "bool" ? dlg.th.textSecondary : dlg.th.text
             }
             Text {
                 visible: row.modelData.kind === "int"
@@ -90,8 +93,8 @@ Popup {
                 anchors.rightMargin: autoBox.visible ? 16 : 0
                 textFormat: Text.PlainText
                 text: String(Math.round(slider.value))
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.textSecondary
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.textSecondary
             }
             // "Auto": the camera sets this itself.
             Row {
@@ -100,7 +103,7 @@ Popup {
                 anchors.right: parent.right
                 spacing: 8
                 SettingsParts.Box { y: 2; checked: !!row.modelData.auto; hovered: autoHover.hovered }
-                Text { text: qsTr("Auto"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { text: qsTr("Auto"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text }
                 HoverHandler { id: autoHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
@@ -127,16 +130,16 @@ Popup {
                 background: Item {
                     x: slider.leftPadding; y: (slider.height - 4) / 2
                     width: slider.availableWidth; height: 4
-                    Rectangle { anchors.fill: parent; radius: 2; color: slider.enabled ? theme.pick("#616161", "#ADADAD", "#FFFFFF") : theme.pick("#E0E0E0", "#424242", "#3FF23F") }
-                    Rectangle { width: slider.visualPosition * parent.width; height: 4; radius: 2; color: slider.enabled ? theme.brandFill : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                    Rectangle { anchors.fill: parent; radius: 2; color: slider.enabled ? dlg.th.pick("#616161", "#ADADAD", "#FFFFFF") : dlg.th.pick("#E0E0E0", "#424242", "#3FF23F") }
+                    Rectangle { width: slider.visualPosition * parent.width; height: 4; radius: 2; color: slider.enabled ? dlg.th.brandFill : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                 }
                 handle: Rectangle {
                     x: slider.leftPadding + slider.visualPosition * slider.availableWidth - 10
                     y: (slider.height - 20) / 2
                     width: 20; height: 20; radius: 10
-                    color: theme.surface
-                    border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: slider.enabled ? theme.brandFill : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                    color: dlg.th.surface
+                    border.color: dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                    Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: slider.enabled ? dlg.th.brandFill : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                 }
                 Accessible.name: row.modelData.name
             }
