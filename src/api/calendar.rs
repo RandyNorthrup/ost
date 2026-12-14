@@ -2808,9 +2808,11 @@ async fn outlook_boot() -> Result<()> {
                 bo = "1";
             }
             StartupAnswer::LanguageAndTimeZone | StartupAnswer::Again => {
-                if saved {
-                    // (Saving takes Outlook a moment.)
-                    tokio::time::sleep(std::time::Duration::from_millis(1000 * (n as u64))).await;
+                // (A moment more each time; saving takes Outlook a moment.)
+                if n < 3 {
+                    let step = if saved { 1000 } else { 250 };
+                    tokio::time::sleep(std::time::Duration::from_millis(step * (n as u64 + 1)))
+                        .await;
                 }
             }
             StartupAnswer::Failed => bail!("Outlook's start-up: {status} {err}"),
@@ -2819,31 +2821,87 @@ async fn outlook_boot() -> Result<()> {
     bail!("Outlook's start-up didn't answer")
 }
 
-/// Outlook's start-up ([`outlook_boot`]), once a run, before its first
-/// request; a failed one is logged and the requests go ahead (each then
-/// fails as Outlook answers it). Tests make it only when they ask for it
-/// ([`boot_outlook_in_tests`]), on their own thread, as the test server's
-/// route is.
+/// How long Outlook requests wait for the start-up before they go ahead
+/// without it (it never holds OST up longer), and how long a failed one
+/// rests before a later request tries it again (never in a loop).
+const BOOT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
+const BOOT_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Where Outlook's start-up is: made, or when it last failed.
+struct BootState {
+    ready: bool,
+    failed_at: Option<std::time::Instant>,
+}
+
+const NOT_BOOTED: BootState = BootState {
+    ready: false,
+    failed_at: None,
+};
+
+/// Whether a request should make the start-up now: not once it's made, nor
+/// within [`BOOT_RETRY_AFTER`] of a failed one.
+fn boot_due(st: &BootState, now: std::time::Instant) -> bool {
+    !st.ready
+        && st
+            .failed_at
+            .is_none_or(|t| now.duration_since(t) >= BOOT_RETRY_AFTER)
+}
+
+/// [`outlook_boot`] within [`BOOT_DEADLINE`]; whether it was made.
+async fn boot_within_deadline() -> bool {
+    match tokio::time::timeout(BOOT_DEADLINE, outlook_boot()).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            tracing::warn!("Outlook start-up: {e:#}; going ahead without it");
+            false
+        }
+        Err(_) => {
+            tracing::warn!(
+                "Outlook start-up: no answer in {} s; going ahead without it",
+                BOOT_DEADLINE.as_secs()
+            );
+            false
+        }
+    }
+}
+
+/// Outlook's start-up ([`outlook_boot`]) before OST's first Outlook
+/// request, once it's made. Requests that come meanwhile wait for it, at
+/// most [`BOOT_DEADLINE`]; a failed one is logged, the requests go ahead
+/// (each then fails as Outlook answers it), and it's tried again only by a
+/// request [`BOOT_RETRY_AFTER`] later. Tests make it only when they ask
+/// for it ([`boot_outlook_in_tests`]), on their own thread, as the test
+/// server's route is.
 async fn outlook_ready() {
     #[cfg(not(test))]
     {
-        static BOOT: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
-        BOOT.get_or_init(|| async {
-            if let Err(e) = outlook_boot().await {
-                tracing::warn!("Outlook start-up: {e:#}");
-            }
-        })
-        .await;
+        static BOOT: tokio::sync::Mutex<BootState> = tokio::sync::Mutex::const_new(NOT_BOOTED);
+        let mut st = BOOT.lock().await;
+        if !boot_due(&st, std::time::Instant::now()) {
+            return;
+        }
+        if boot_within_deadline().await {
+            st.ready = true;
+        } else {
+            st.failed_at = Some(std::time::Instant::now());
+        }
     }
     #[cfg(test)]
     {
-        if !test_boot::WANTED.with(|w| w.get()) || test_boot::DONE.with(|d| d.get()) {
+        if !test_boot::WANTED.with(|w| w.get())
+            || !test_boot::STATE.with(|s| boot_due(&s.borrow(), std::time::Instant::now()))
+        {
             return;
         }
-        test_boot::DONE.with(|d| d.set(true));
-        if let Err(e) = outlook_boot().await {
-            tracing::warn!("Outlook start-up: {e:#}");
-        }
+        let made = boot_within_deadline().await;
+        test_boot::STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            if made {
+                s.ready = true;
+            } else {
+                s.failed_at = Some(std::time::Instant::now());
+            }
+        });
     }
 }
 
@@ -2852,7 +2910,7 @@ async fn outlook_ready() {
 mod test_boot {
     thread_local! {
         pub static WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        pub static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        pub static STATE: std::cell::RefCell<super::BootState> = const { std::cell::RefCell::new(super::NOT_BOOTED) };
     }
 }
 
@@ -2861,7 +2919,7 @@ mod test_boot {
 #[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn boot_outlook_in_tests() {
     test_boot::WANTED.with(|w| w.set(true));
-    test_boot::DONE.with(|d| d.set(false));
+    test_boot::STATE.with(|s| *s.borrow_mut() = NOT_BOOTED);
 }
 
 #[cfg(test)]
@@ -2890,6 +2948,24 @@ mod boot_tests {
         for status in [400, 401, 403] {
             assert_eq!(startup_answer(status, "", ""), Failed, "{status}");
         }
+    }
+
+    #[test]
+    fn the_start_up_is_made_once_and_a_failed_one_rests_before_it_is_tried_again() {
+        let now = std::time::Instant::now();
+        assert!(boot_due(&NOT_BOOTED, now));
+        let made = BootState {
+            ready: true,
+            failed_at: None,
+        };
+        assert!(!boot_due(&made, now));
+        let failed = BootState {
+            ready: false,
+            failed_at: Some(now),
+        };
+        assert!(!boot_due(&failed, now));
+        assert!(!boot_due(&failed, now + BOOT_RETRY_AFTER / 2));
+        assert!(boot_due(&failed, now + BOOT_RETRY_AFTER));
     }
 
     #[test]
