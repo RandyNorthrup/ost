@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-13T18:50:00Z'
+updated_date: '2026-12-14T00:47:00Z'
 labels:
   - parity
   - desktop
@@ -99,4 +99,11 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - Without it, a box titled "Recording and transcript" (14/700) with the older tiles: the recording tile (preview 128x72 on #242424 with the duration, "Recording" over who recorded it), the expiration notice, and the transcript tile.
   - Built: new_calls_recap_available (tested); load_call_recap returns newRecap; the recording's initiator is parsed for the subtitle.
   - Not built: the tiles' ··· menus (Open in Stream, Get link, Learn more; transcript options) and the transcript tile's status line ("Upload failed" etc.), whose rule I couldn't pin. Teams' separate `q` transcript entry (from the call log's transcript) isn't built either; live it rendered nothing, the transcript tile coming from the recording's.
+
+Built so far: #487 (History Details recap area as Teams): the call's recap read by its call id (recording and transcript cards, paging back through the chat); Teams' rule for the Copilot/Recap button (call_summary_copilot: Copilot → Microsoft 365 Copilot or the Copilot pane in place of Details, through the Calls-app entry; Recap in recap mode); the new-recap gate (Copilot or Teams Premium management plus enableNewCallsRecap: the chat card in the narrow RecapCard layout) and, without it, the older "Recording and transcript" section (recording tile with badge and recorder, expiry notice, Transcript tile); Details scroll. Live side by side 2026-12-13/14 against Teams 26304 (ost-test1, Copilot) and 26334 (ost-test2, no Copilot): matches, screenshots in the PR.
+Still open (follow-ups to #487):
+  1. The older section's Transcript tile: Teams' status line ("Upload failed" etc.) and its grey style, and the recording/transcript tiles' "…" menus (Open in Stream, Get link, Learn more; transcript options).
+  2. A live Copilot run with the call's recording loaded for ost-test1 (the 2026-12-14 run had test1's chat service throttled, so OST showed the no-recording prompts; Teams showed "Recap the call…").
+  3. Re-check after Teams Premium shows for the test accounts (trial since 2026-12-13): test2 should then get the card and, in recap mode, the Recap button.
+(AC #6's History row icons and the hovered row's "View summary" remain as noted above.)
 <!-- SECTION:NOTES:END -->
