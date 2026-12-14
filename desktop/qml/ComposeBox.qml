@@ -664,6 +664,14 @@ Item {
     /// Teams' compact compose (pane under 480 px): the editor across the
     /// box and the tools in the bottom row.
     property bool compact: false
+    /// Teams' two-row compose in a meeting's chat pane (Teams desktop 26334,
+    /// read 2026-12-13 by the meeting-extras agent, TASK-0776): an editor row
+    /// (1 px edge on its top and sides, radius 6 6 0 0) and under it a 45 px
+    /// toolbar (edge on its sides and bottom, radius 0 0 4 4) that lies 2 px
+    /// over the row; 85 tall on one line, the row growing 20 a line. Focused,
+    /// a 2 px brand line 3 above the bottom (none in High contrast).
+    property bool twoRow: false
+    readonly property real twoRowEdgeH: editorArea.height + 5.2
     signal appCardSettingsRequested()
     signal appCardPermissionsRequested(string appId)
     readonly property bool multiline: !!loop || hasPastedPicture || appCardShown || (!!sendTo && !sendToInline) || scheduleAt > 0 || post || editing || compact || formatting || files.length > 0 || cloudFiles.length > 0 || !!quote || !!videoClip || grown || previewShown
@@ -734,7 +742,7 @@ Item {
     readonly property real headerH: post ? 57.3 + crossRowH + (announcement ? 12 + bannerH + 12 : 0) + 55.7 : importance ? 26 : sendTo || scheduleAt > 0 ? 25 : 0
     readonly property real boxHeight: post ? headerH + 43 + editorArea.height + 16 + 31.3 + 17.4
         : headerH + (multiline
-        ? (formatting ? 44 : 0) + subjectRowH + editorArea.height + 44.7
+        ? (formatting ? 44 : 0) + subjectRowH + editorArea.height + (twoRow ? 48.2 : 44.7)
         : Math.max(46, input.contentHeight + 2.5 + 10 + 8 + 5.5))
     signal submit()
     signal cancelled()
@@ -1259,13 +1267,35 @@ Item {
         y: root.bannerShownH
         width: parent.width; height: root.boxHeight
         radius: 6
+        // (The two-row pane compose: 6 at the top, 4 at the bottom, its edges
+        // drawn by the rows below.)
+        bottomLeftRadius: root.twoRow ? 4 : 6; bottomRightRadius: root.twoRow ? 4 : 6
         // Teams desktop 26334 (TASK-0708): a chat's box is NeutralBackground1
         // (#FFFFFF, Dark #292929) in a 1 px border, 46 tall on one line;
         // the post composer's stays as measured on the web.
         color: root.post ? root.th.surface : root.th.input
         border.color: root.th.divider
-        border.width: root.post ? 0.67 : 1
+        border.width: root.twoRow ? 0 : root.post ? 0.67 : 1
         clip: true
+        // The two-row compose's edges: the editor row's top and sides, then
+        // the toolbar's sides and bottom (its top cut off), 2 px over it.
+        readonly property color twoRowEdge: root.th.pick("#E0E0E0", "#525252", "#FFFFFF")
+        Rectangle {
+            visible: root.twoRow
+            width: parent.width; height: root.twoRowEdgeH
+            color: "transparent"; border.width: 1; border.color: box.twoRowEdge
+            topLeftRadius: 6; topRightRadius: 6; bottomLeftRadius: 0; bottomRightRadius: 0
+        }
+        Item {
+            visible: root.twoRow
+            y: root.twoRowEdgeH - 2; width: parent.width; height: parent.height - y
+            clip: true
+            Rectangle {
+                y: -1; width: parent.width; height: parent.height + 1
+                color: box.color; border.width: 1; border.color: box.twoRowEdge
+                topLeftRadius: 0; topRightRadius: 0; bottomLeftRadius: 4; bottomRightRadius: 4
+            }
+        }
 
         // The post composer's author row, subject or banner and subheading.
         Item {
@@ -1638,7 +1668,7 @@ Item {
             // (Teams: the editor viewport 2.5 under the box's top on one
             // line, the text 13.6 in.)
             x: root.post ? 11.3 : 1.63
-            y: root.headerH + (root.fmtOn ? (root.post ? 43 : 44) : root.multiline ? 0.67 : 2.5) + root.subjectRowH
+            y: root.headerH + (root.fmtOn ? (root.post ? 43 : 44) : root.twoRow ? 1 : root.multiline ? 0.67 : 2.5) + root.subjectRowH
             width: root.post ? parent.width - 11.3 : root.multiline ? parent.width - 2.63 : parent.width - 2.63 - sideTools.width
             height: loopCard.visible ? loopCard.y + loopCard.height + 10
                 : editLoopCard.visible ? editLoopCard.y + editLoopCard.height + 10
@@ -2162,7 +2192,7 @@ Item {
         Item {
             id: bottomBar
             visible: root.multiline && !root.post
-            x: 0; y: parent.height - 44.7; width: parent.width; height: 44.7
+            x: 0; y: parent.height - height; width: parent.width; height: root.twoRow ? 45 : 44.7
             Row {
                 x: parent.width - width - 6.7; y: 6
                 Repeater { model: root.toolModel; delegate: toolDelegate }
@@ -2174,11 +2204,13 @@ Item {
             }
         }
 
-        // Focused: Fluent's 2 px brand line along the bottom.
+        // Focused: Fluent's 2 px brand line along the bottom (the two-row
+        // compose: Teams' inset 0 -4px 0 -2px, 3 above the bottom, in
+        // CompoundBrandStroke; none in High contrast).
         Rectangle {
-            visible: input.activeFocus && !root.post
-            x: 0; y: parent.height - 2; width: parent.width; height: 2
-            color: theme.brand
+            visible: input.activeFocus && !root.post && !(root.twoRow && root.th.highContrast)
+            x: 0; y: parent.height - (root.twoRow ? 3 : 2); width: parent.width; height: 2
+            color: root.twoRow ? root.th.pick("#4F52B2", "#7579EB", "#FFFFFF") : theme.brand
         }
     }
 
