@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:57:00Z'
-updated_date: '2026-12-13T16:11:00Z'
+updated_date: '2026-12-14T06:57:00Z'
 labels:
   - parity
   - desktop
@@ -43,7 +43,7 @@ OST today:
 - Live check (testpc2, Teams desktop 26334, seeded test2 message "OST audit r2: important" in "OST Test 3", 2026-12-12 02:30):
   - The label's right edge is on the bubble's right edge (1312) in both, 18 over the bubble's top as in Teams.
   - Colour: #D13438 in Light, #E37D80 in Dark, white in High contrast, as in Teams.
-  - The label is 69.73 wide in OST and 67.5 in Teams. That's Selawik Semibold's +1.6 %, which TASK-0727 (OST Sans) fixes.
+  - The label is 69.73 wide in OST and 67.5 in Teams. That's Selawik Semibold's +1.6 %, which a later task (OST Sans) fixes.
 - Not checked live: an urgent message, or someone else's important one. Both take the same code path.
 
 Built so far: #444 shows IMPORTANT over a grouped important message of yours, checked live in Light, Dark and High contrast. Still open: AC #1's urgent label and someone else's important or urgent message (same code path, not yet checked live; needs test3 to send them).

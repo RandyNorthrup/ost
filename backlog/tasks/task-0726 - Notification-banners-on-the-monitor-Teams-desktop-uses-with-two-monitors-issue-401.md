@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-12T02:18:00Z'
-updated_date: '2026-12-14T03:40:00Z'
+updated_date: '2026-12-14T06:57:00Z'
 labels:
   - parity
   - desktop
@@ -51,5 +51,5 @@ Live 2026-12-14 on linuxlt (02:00-02:16 UTC, c9aa3f38, cache off, in-use guard o
 - KDE Plasma 6 / KWin 6.6, two monitors extended (HDMI-A-2 primary): X11 under XWayland and Wayland both keep the banner on HDMI-A-2 while the main window goes from eDP-1 to HDMI-A-2 (--banner-screen-test=hold; KWin's own geometry and shots both times; Wayland log: banner output: HDMI-A-2 (KDE's primary output)). X11 full screen: the banner shows above OST's full-screen window.
 - Keyboard (--banner-keys-test, OST's own steps): Ctrl+Alt+T's path, the quick reply's path, the main window activated while the banner holds the keyboard, and dismissed: the keyboard comes back to the main window every time, on real KWin (Wayland and X11) and in a sandbox KWin; on testpc1 WSLg X11 too. The X11 transient toggle (c9aa3f38) is what fixed the activate-while-holding case (41ecd3b4 still lost the keyboard there, signed in, 2026-12-13 21:45).
 - Headless sandboxes (tools/testinfra, nothing on the real screen), outputs at 0,0 and -1920,0: sway and Hyprland put the banner on the leftmost output (log: leftmost output; Hyprland's layer list: ost-notifications, overlay, on it) and keep it there when the main window moves; a sandbox KWin uses KDE's primary (first in output order), not the leftmost.
-- Open, as follow-ups: TASK-0801 (XWayland: the banner sits 46 px lower than on Wayland, _NET_WORKAREA is one rectangle for the X desktop) and TASK-0802 (sway/Hyprland: Ctrl+Alt+T and a programmatic focus don't give an on-demand layer surface the keyboard).
+- Open, as follow-ups: a later task (XWayland: the banner sits 46 px lower than on Wayland, _NET_WORKAREA is one rectangle for the X desktop) and a later task (sway/Hyprland: Ctrl+Alt+T and a programmatic focus don't give an on-demand layer surface the keyboard).
 <!-- SECTION:NOTES:END -->

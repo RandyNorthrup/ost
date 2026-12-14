@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-13T20:11:00Z'
-updated_date: '2026-12-14T02:38:00Z'
+updated_date: '2026-12-14T06:57:00Z'
 labels:
   - qml
   - lint
@@ -59,6 +59,6 @@ Progress (2026-12-14):
 - Size, all 79 files on one base: stripped release + test-harness binary +4,424,320 bytes, .deb +605,430, installed +4,320 KiB.
 - Speed: qmlprofiler on the events, recaps and OneDrive home flows (winpc, 3 alternating rounds) and a creation bench (each view made 20-50 times per round, release + test-harness builds, offscreen; 3 rounds, 10 for the unclear views): no view slower than main beyond noise. Across all views the work alone leans slightly slower (46 of 73 views, sum +0.2%); typing Theme.hc() and onFill() (#570) makes it 3.1% faster than main.
 - Codex found two statement joins (a line starting with `(x as T)` after an unterminated one, #537 and #539); fixed with the cast as its own statement, and no other case in the 82 commits.
-- Bugs the lint found, each fixed in its own PR with a test and checked against Teams: TASK-0788 (#567, pressed fills; live with the real pointer), TASK-0789 (#568, IME preedit), TASK-0790 (#569, registration field names), TASK-0792 (#547, join by code: the page threw, the request was refused and the reply was misread; live), TASK-0791 (#548, held fill) and TASK-0797 (a private team's code: preview and Join, to do) came out of those checks.
+- Bugs the lint found, each fixed in its own PR with a test and checked against Teams: a later task (#567, pressed fills; live with the real pointer), a later task (#568, IME preedit), a later task (#569, registration field names), a later task (#547, join by code: the page threw, the request was refused and the reply was misread; live), a later task (#548, held fill) and a later task (a private team's code: preview and Join, to do) came out of those checks.
 - Still in the baseline: the Loader-row files (SearchView, SearchSuggest, OdslCards, SuggestedActionsRow, ThreadsPane) need their Loaders' content restructured to pass `row`/`entry` in; the reads of Main.qml's Rust backends wait for #408; the next files continue in measured batches up to about 10 MB of total binary growth (coordinator, 2026-12-14), each with no view slower and no overall lean slower than main.
 <!-- SECTION:NOTES:END -->
