@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -19,6 +20,8 @@ import QtQuick.Controls.Basic
 // below 360 wide.
 Rectangle {
     id: card
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var content: ({})
     property bool thumbnail: false
     property real cardWidth: 452
@@ -33,8 +36,8 @@ Rectangle {
     width: cardWidth
     height: col.y + col.height + (buttonRow.visible ? 8 + buttonRow.height : 0) + 16.6 + bottomExtra
     radius: 4
-    color: theme.surface
-    border.color: theme.divider; border.width: 0.67
+    color: card.th.surface
+    border.color: card.th.divider; border.width: 0.67
 
     function act(b) {
         const t = String(b.type || "").toLowerCase()
@@ -72,7 +75,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: card.content.title || ""
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textStrong
+                font.family: card.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: card.th.textStrong
             }
             Text {
                 visible: !!card.content.subtitle
@@ -80,7 +83,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: card.content.subtitle || ""
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
+                font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.textStrong
             }
             Image {
                 visible: !card.thumbnail && !!card.image
@@ -101,7 +104,7 @@ Rectangle {
                 lineHeight: card.thumbnail ? 15 : 20; lineHeightMode: Text.FixedHeight
                 // Teams: a hero card's text NeutralForeground1, a thumbnail
                 // card's NeutralForeground2 (measured 2026-11-12).
-                font.family: theme.font; font.pixelSize: card.thumbnail ? 12 : 14; color: card.thumbnail ? theme.textStrong : theme.text
+                font.family: card.th.font; font.pixelSize: card.thumbnail ? 12 : 14; color: card.thumbnail ? card.th.textStrong : card.th.text
             }
         }
     }
@@ -117,15 +120,15 @@ Rectangle {
                 id: btn
                 required property var modelData
                 width: Math.min(buttonRow.width, label.implicitWidth + 40); height: 32; radius: 4
-                color: btnHover.hovered ? theme.menuHover : theme.surface
-                border.color: theme.pick("#C5CBFA", "#4F52B2", "#FFFFFF"); border.width: 0.67
+                color: btnHover.hovered ? card.th.menuHover : card.th.surface
+                border.color: card.th.pick("#C5CBFA", "#4F52B2", "#FFFFFF"); border.width: 0.67
                 Text {
                     id: label
                     anchors.centerIn: parent
                     width: Math.min(implicitWidth, buttonRow.width - 40); elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: btn.modelData.title || ""
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, theme.brand)
+                    font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.onFill(btn, card.th.brand)
                 }
                 HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.act(btn.modelData) }
@@ -136,7 +139,7 @@ Rectangle {
                     contentItem: Text {
                         textFormat: Text.PlainText
                         text: (btn.modelData.title || "") + (String(btn.modelData.type || "").toLowerCase() === "openurl" ? "\n" + qsTr("This is a card action with a link") : "")
-                        font.family: theme.font; font.pixelSize: theme.small; color: theme.text
+                        font.family: card.th.font; font.pixelSize: card.th.small; color: card.th.text
                     }
                 }
                 Accessible.role: Accessible.Button
