@@ -132,6 +132,33 @@ jobs:
           cargo llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --no-report -- fixture_tests
           sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
+      # The integration flows (tools/coverage/flows; docs/testing/coverage.md,
+      # "Integration coverage"): ost-desktop built with the test harness and
+      # teams-cli's test-support mock-services route, run offscreen against
+      # ost-mock-services, each flow's checks real (a miss fails the job).
+      # The app runs under `cargo llvm-cov run --no-report`, so its profile
+      # joins the unit tests' in the report below.
+      - name: Integration flows
+        run: |
+          start=$(date +%s)
+          CARGO_TARGET_DIR=target/mock cargo build --locked -p teams-cli --features test-support --bin ost-mock-services
+          app="cargo llvm-cov run --no-report --locked -p ost-desktop --bin ost-desktop --features ost-desktop/test-harness,teams-cli/test-support,$COVERAGE_FEATURES --"
+          $app --version
+          # The release check (tools/ci/no-test-support.sh) must find this
+          # build's test-support code.
+          if sh tools/ci/no-test-support.sh target/llvm-cov-target/debug/ost-desktop; then
+            echo "::error::tools/ci/no-test-support.sh passed a test-support build"; exit 1
+          fi
+          built=$(date +%s)
+          python3 tools/coverage/flows/run.py --app "$app" --mock target/mock/debug/ost-mock-services \
+            --work "$RUNNER_TEMP/flows" tools/coverage/flows/settings tools/coverage/flows/calendar
+          # (this pull request's own run) the checker must fail a broken flow
+          if python3 tools/coverage/flows/run.py --app "$app" --mock target/mock/debug/ost-mock-services \
+            --work "$RUNNER_TEMP/flows" tools/coverage/flows/broken-on-purpose; then
+            echo "::error::the flow checker passed broken-on-purpose"; exit 1
+          fi
+          end=$(date +%s)
+          echo "Integration flows: $((end - start)) s in all, $((built - start)) s of it building, $((end - built)) s running the flows" | tee -a "$GITHUB_STEP_SUMMARY"
       # The report needs the packages again: without them it covers only the
       # root package's (teams-cli's) files and leaves the desktop out.
       - name: Coverage summary

@@ -1,0 +1,10 @@
+# Settings > Privacy's read receipts (backend_settings.rs): read from the
+# chat service's properties (on, where the property starts off), then
+# turned off and saved.
+expect 5 settingsBackend.readReceipts == false
+rc js settingsBackend.loadReadReceipts()
+expect 30 settingsBackend.readReceipts == true
+rc js settingsBackend.changeReadReceipts(false)
+expect 10 settingsBackend.readReceipts == false
+request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties
+request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties?name=readReceiptsEnabled "readReceiptsEnabled":"false"

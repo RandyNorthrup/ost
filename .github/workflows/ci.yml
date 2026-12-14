@@ -281,6 +281,8 @@ jobs:
         run: sh tools/lint/lint.sh py
       # Rust test code carries coverage(off), or lives in a file the
       # Coverage workflow leaves out by name (docs/testing/coverage.md).
+      - name: The release check finds test-support code (tools/ci/no-test-support.sh)
+        run: sh tools/ci/test_no_test_support.sh
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
@@ -544,6 +546,11 @@ jobs:
           sh desktop/packaging/build-deb.sh "$v-ci" out
       - name: Install them and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      # The integration flows' mock-services route (teams-cli's test-support
+      # feature) is never in a release: unpacked, no file in the packages
+      # has its names (tools/ci/no-test-support.sh).
+      - name: No test-support code in the packages
+        run: sh tools/ci/no-test-support.sh out/*.deb
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
         run: sh tools/ci/ccache.sh finish

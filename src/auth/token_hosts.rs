@@ -432,6 +432,34 @@ pub(crate) mod test_route {
         }
     }
 
+    /// The mock services a whole process talks to (docs/testing/coverage.md,
+    /// "Integration coverage"): `OST_MOCK_SERVICES` (a loopback address)
+    /// and `OST_MOCK_SERVICES_CA` (the file with its authority's PEM), read
+    /// once. Compiled into `test-support` builds only, which no release
+    /// has (CI checks the release package for these names); like a test's
+    /// own server, every host resolves to it and only its authority is
+    /// trusted.
+    #[cfg(feature = "test-support")]
+    fn process_route() -> Option<(SocketAddr, reqwest::Certificate)> {
+        static PROCESS: std::sync::OnceLock<Option<(SocketAddr, reqwest::Certificate)>> =
+            std::sync::OnceLock::new();
+        PROCESS
+            .get_or_init(|| {
+                let addr: SocketAddr = std::env::var("OST_MOCK_SERVICES").ok()?.parse().ok()?;
+                if !addr.ip().is_loopback() {
+                    return None;
+                }
+                let pem = std::fs::read(std::env::var("OST_MOCK_SERVICES_CA").ok()?).ok()?;
+                Some((addr, reqwest::Certificate::from_pem(&pem).ok()?))
+            })
+            .clone()
+    }
+
+    #[cfg(not(feature = "test-support"))]
+    fn process_route() -> Option<(SocketAddr, reqwest::Certificate)> {
+        None
+    }
+
     pub(crate) fn set(route: Option<(SocketAddr, reqwest::Certificate)>) {
         ROUTE.with(|r| *r.borrow_mut() = route);
     }
@@ -441,9 +469,11 @@ pub(crate) mod test_route {
         ROUTE.with(|r| r.borrow().as_ref().map(|(a, _)| *a))
     }
 
-    /// `builder` pointed at this thread's test server, if one is set.
+    /// `builder` pointed at this thread's test server, if one is set; else,
+    /// in a `test-support` build only, at the mock services the
+    /// environment names ([`process_route`]).
     pub(crate) fn client(builder: reqwest::ClientBuilder) -> Option<reqwest::Client> {
-        let (addr, ca) = ROUTE.with(|r| r.borrow().clone())?;
+        let (addr, ca) = ROUTE.with(|r| r.borrow().clone()).or_else(process_route)?;
         Some(
             builder
                 // (a proxy in the environment would get the requests)

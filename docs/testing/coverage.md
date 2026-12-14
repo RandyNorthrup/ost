@@ -168,6 +168,40 @@ once its fixtures and unit tests together cover it as well as the
 measured app code is covered (the line figure the floor applies to); the
 pull request that takes it off the list shows its figures before and
 after.
+## Integration coverage
+
+The desktop's QObject glue (the `backend_*.rs` domains) runs only in the
+app, on its Qt thread. The Coverage workflow runs it there, against
+stand-ins for Microsoft's services, and checks what it does: the
+integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
+
+- **The services.** `ost-mock-services` (`tools/mock-services`, a teams-cli
+  binary built only with its `test-support` feature) serves each flow's
+  answers with the unit tests' `MockServer`: HTTPS for every host, from its
+  own certificate authority, with every request recorded. It also seeds a
+  throwaway profile with the unit tests' synthetic account
+  (`signed_in_config`): example.test addresses, placeholder ids, and tokens
+  that say `ost-mock-…-not-a-real-token`. No real tenant, person or token
+  is in any flow.
+- **The route.** In a `test-support` build only (compiled in, not switched
+  by an environment variable alone), `OST_MOCK_SERVICES` (a loopback
+  address) and `OST_MOCK_SERVICES_CA` point every shared HTTP client at the
+  mock services, trusting only their authority. Any other client goes
+  through a proxy that doesn't exist, so it fails rather than reaching the
+  network. No release has the route: CI unpacks every package and fails
+  if any file names `OST_MOCK_SERVICES` (`tools/ci/no-test-support.sh`,
+  self-tested in Lint and checked against a real test-support build in the
+  Coverage job).
+- **A flow** is `routes.json` (the answers) and `steps.txt` (what to do and
+  check). The runner (`run.py`) starts the mock services, then the app
+  offscreen (`ost-desktop` with `test-harness`, under `cargo llvm-cov run`),
+  works through the steps, and quits the app through its harness. Steps
+  drive the app with harness commands (`rc js …`), wait for log lines,
+  check values the app shows (`expect … == <JSON>`) and check the requests
+  the services got (`request`). Any miss fails the flow, and any failed
+  flow fails the job.
+- **Flows so far:** Settings' read receipts (read, then changed and saved)
+  and the calendar's week (Graph's calendarView, its events shown).
 
 ## Left out of the measurement
 

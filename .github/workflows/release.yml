@@ -252,6 +252,10 @@ jobs:
           mv appimage/OST-"$V"-x86_64.AppImage out/
       - name: Tarball
         run: sh desktop/packaging/build-tarball.sh "$V" out/OST-"$V"-x86_64.AppImage out
+      # No release carries teams-cli's test-support code (the integration
+      # flows' mock-services route): each artifact unpacked and scanned.
+      - name: No test-support code in the .debs, the AppImage and the tarball
+        run: sh tools/ci/no-test-support.sh out/*.deb out/*.AppImage out/*.tar.gz
       - name: Check the AppImage's plugins resolve inside it
         run: |
           cd out && ./OST-"$V"-x86_64.AppImage --appimage-extract >/dev/null
@@ -470,6 +474,8 @@ jobs:
       - run: sh desktop/packaging/build-deb.sh "$V" out
       - name: Install the .debs and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      - name: No test-support code in the .debs
+        run: sh tools/ci/no-test-support.sh out/*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -514,6 +520,10 @@ jobs:
       - run: mkdir out && cp rpm/RPMS/*/*.rpm out/
       - name: Install the .rpms and start the app headless
         run: sh desktop/packaging/test-rpm-install.sh out
+      - name: No test-support code in the .rpms
+        run: |
+          command -v cpio >/dev/null || { command -v dnf >/dev/null && dnf install -y -q cpio || zypper -n -q install cpio; }
+          sh tools/ci/no-test-support.sh out/*.rpm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -632,6 +642,10 @@ jobs:
           echo "== the Flatpak's ost-desktop --check-web: exit $status"
           grep 'check-web:' "$T/check-web.log" || cat "$T/check-web.log"
           [ "$status" = 0 ] || { echo "::error::the Flatpak's ost-desktop can't show a page in Qt WebEngine (--check-web: exit $status)"; exit 1; }
+      - if: steps.has.outputs.yes == 'true'
+        name: No test-support code in the bundle
+        # (its files as installed from the bundle above)
+        run: sh tools/ci/no-test-support.sh "$(flatpak info --user --show-location io.github.RandyNorthrup.ost)/files"
       - if: steps.has.outputs.yes == 'true' && always()
         name: Uninstall the bundle
         run: flatpak uninstall --user --noninteractive io.github.RandyNorthrup.ost || true
