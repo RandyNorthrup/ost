@@ -32,5 +32,9 @@ An invitation's calendar card differs from Teams desktop 26334 in Dark and High 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built so far: d-colours and focus (this branch, task-0777-card-colours): RSVP icons #54B054 / #E37D80 / #ECA5D1 in Dark and High contrast; High contrast's card buttons #292929 with a #666666 edge; the message box #292929, #666666 edge, #ADADAD foot in Dark and High contrast; no focus in the message box on open (Teams' own focus goes to its Tentative button; OST's stays on the card, so Esc closes it). Left: AC #3's exact focus target and AC #4's side-by-side captures in a test2 window.
+Teams 26334's values, read from its DOM on testpc2 as OST Test 2 (2026-12-14 03:08-03:20 UTC / 2026-12-13 19:08-19:20 PT; Teams' theme through teams_theme.sh, back to Light after; the card opened with a trusted click, CDP Input.dispatchMouseEvent):
+- RSVP icons (I.fui-Icon-font), the same in Dark and High contrast: Accept #54B054, Decline #E37D80, Tentative #ECA5D1. Join's and Chat's are white.
+- Card buttons in Dark and High contrast: fill #292929, a 1 px #666666 border, the label white. The message box: #292929, #666666 at the top, #ADADAD at the foot.
+- Focus after a real click: the card's Tentative button (document.activeElement), with no visible ring. The message box isn't focused.
+Built so far (task-0777-card-colours): RSVP icons #54B054 / #E37D80 / #ECA5D1 in Dark and High contrast; High contrast's card buttons #292929 with a #666666 edge; the message box #292929, #666666 edge, #ADADAD foot in Dark and High contrast; no focus in the message box on open (Teams' own focus goes to its Tentative button; OST's stays on the card, so Esc closes it). Left: AC #3's exact focus target and AC #4's side-by-side captures in a test2 window.
 <!-- SECTION:NOTES:END -->
