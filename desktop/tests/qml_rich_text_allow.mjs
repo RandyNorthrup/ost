@@ -74,7 +74,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ChannelPosts.qml", id: "0a9a084db5", why: "every outside string in it is escaped in QML first" }, // card.subjectText ? theme.markText(card.subjectText, root.markFor(card.
   // ChatRequestView.qml
   { file: "ChatRequestView.qml", id: "2199380fc6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (root.mailPrivate ? "<b>" + qsTr("Note: ", "messaging:k6f4shg5b").trim
-  { file: "ChatRequestView.qml", id: "2cae8d53d5", why: "every outside string in it is escaped in QML first" }, // theme.linkCss(theme.brandForeground1, true) + theme.esc(qsTr("By selec
+  { file: "ChatRequestView.qml", id: "e1ccb85883", why: "every outside string in it is escaped in QML first" }, // root.th.linkCss(root.th.brandForeground1, true) + root.th.esc(qsTr("By selec
   // CloudPicker.qml
   { file: "CloudPicker.qml", id: "9d5152b9e8", why: "every outside string in it is escaped in QML first" }, // dlg.activityText(hr.modelData)
   // ComposeBox.qml
