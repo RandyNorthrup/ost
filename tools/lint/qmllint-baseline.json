@@ -26,7 +26,6 @@
    "unqualified": 26
   },
   "desktop/qml/AgendaTimerRow.qml": {
-   "missing-property": 1,
    "unqualified": 2
   },
   "desktop/qml/AgentStore.qml": {
