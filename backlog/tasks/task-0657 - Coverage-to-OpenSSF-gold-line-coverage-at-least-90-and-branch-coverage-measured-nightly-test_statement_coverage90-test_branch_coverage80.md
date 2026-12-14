@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-14T03:00:00Z'
+updated_date: '2026-12-14T06:10:00Z'
 labels:
   - testing
   - openssf
@@ -78,4 +78,6 @@ Built so far (#415): coverage measures app code only (Randy's decision, 2026-12-
 Built so far (#563): one PR for the coverage tests of #412, #413, #414, #416 and #417 (branch tests batches 1-4 and batch 8, closed as included), plus the tests written since and the two fixes they found: GIFs and pictures without credentials go through a test's server too (api::emoticons), and a lone < no longer repeats a quote preview's or an outgoing message's text (api::messages).
 
 Built so far (#564): device fixtures, phase 1's pilot. tools/coverage/fixtures.sh starts a private D-Bus session bus, PipeWire and WirePlumber with a videotestsrc camera; camera_pw's fixture tests run against it in the Coverage jobs (cached packages, every other test run apart with --skip fixture_tests): camera_pw 42.45% to 84.39% of lines, still left out until it clears the measured bar.
+
+Built so far (#565): integration coverage, phase 2a. In test-support builds only, the shared HTTP clients can be routed to ost-mock-services (OST_MOCK_SERVICES, loopback, its own authority only); the Coverage job runs the app offscreen under cargo llvm-cov against it through tools/coverage/flows (settings' read receipts, the calendar's week), each flow failing on any miss. Code behind features no release enables (test-support, test-harness, dev-hooks, fuzzing) counts as test code. A release check unpacks every package and fails on the route's names.
 <!-- SECTION:NOTES:END -->
