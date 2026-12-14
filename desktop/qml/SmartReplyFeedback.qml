@@ -23,6 +23,8 @@ import QtQuick.Controls.Basic
 // the checkbox is ticked, as in Teams.
 Popup {
     id: pop
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     onAboutToShow: inside.active = true
     /// The kinds of suggestions shown ("reply", "file_sharing", "meeting").
     property var kinds: []
@@ -63,14 +65,14 @@ Popup {
             id: box
             x: 8; y: (rc.height - 16) / 2
             width: 16; height: 16; radius: rc.round ? 8 : 2
-            color: rc.checked ? (rcHover.hovered ? theme.brandHover : theme.brand) : "transparent"
+            color: rc.checked ? (rcHover.hovered ? pop.th.brandHover : pop.th.brand) : "transparent"
             border.width: rc.checked ? 0 : 1
-            border.color: rcHover.hovered ? theme.text : theme.textSecondary
+            border.color: rcHover.hovered ? pop.th.text : pop.th.textSecondary
             FluentIcon {
                 visible: rc.checked
                 anchors.centerIn: parent
                 name: "checkmark-12"; size: 12
-                color: theme.onFill(box, theme.textOnBrand)
+                color: pop.th.onFill(box, pop.th.textOnBrand)
             }
         }
         Text {
@@ -80,8 +82,8 @@ Popup {
             textFormat: Text.PlainText
             text: rc.label
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: rc.fontSize
-            color: theme.text
+            font.family: pop.th.font; font.pixelSize: rc.fontSize
+            color: pop.th.text
         }
         HoverHandler { id: rcHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { rc.checked = !rc.checked; rc.toggled() } }
@@ -102,18 +104,18 @@ Popup {
                     width: parent.width
                     text: qsTr("Help us improve our suggestions")
                     wrapMode: Text.Wrap
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: pop.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: pop.th.text
                 }
                 Item { width: 1; height: 8 }
                 Text {
                     width: Math.min(250, parent.width)
                     text: qsTr("How would you describe the suggestions we provided?")
                     wrapMode: Text.Wrap
-                    font.family: theme.font; font.pixelSize: 12
+                    font.family: pop.th.font; font.pixelSize: 12
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: pop.th.text
                 }
                 Item { width: 1; height: 8 }
                 Column {
@@ -134,21 +136,21 @@ Popup {
                 Rectangle {
                     width: parent.width; height: Math.max(74, comment.contentHeight + 12)
                     radius: 4
-                    color: theme.surface
-                    border.width: 1; border.color: comment.activeFocus ? theme.stroke : theme.stroke
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: comment.activeFocus ? 2 : 1; color: comment.activeFocus ? theme.brand : theme.textSecondary }
+                    color: pop.th.surface
+                    border.width: 1; border.color: comment.activeFocus ? pop.th.stroke : pop.th.stroke
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: comment.activeFocus ? 2 : 1; color: comment.activeFocus ? pop.th.brand : pop.th.textSecondary }
                     TextEdit {
                         id: comment
                         x: 12; y: 6; width: parent.width - 24
                         wrapMode: TextEdit.Wrap
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text
+                        font.family: pop.th.font; font.pixelSize: 14
+                        color: pop.th.text
                         selectByMouse: true
                         Text {
                             visible: !comment.text && !comment.preeditText
                             text: qsTr("What else can you tell us?")
                             font: comment.font
-                            color: theme.textSecondary
+                            color: pop.th.textSecondary
                         }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("What else can you tell us?")
@@ -160,9 +162,9 @@ Popup {
                     textFormat: Text.PlainText
                     text: qsTr("Send opens a public issue form on GitHub (%1) in your browser with what you picked and typed. GitHub receives it as soon as the page opens, even if you never select Create.").arg(backend.feedbackRepo())
                     wrapMode: Text.Wrap
-                    font.family: theme.font; font.pixelSize: 12
+                    font.family: pop.th.font; font.pixelSize: 12
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: pop.th.text
                 }
                 RoundCheck {
                     id: attachBox
@@ -177,14 +179,14 @@ Popup {
                         id: sendBtn
                         anchors.right: parent.right
                         width: Math.max(64, sendText.implicitWidth + 16); height: 24; radius: 4
-                        color: !pop.canSend ? theme.pick("#F0F0F0", "#141414", "#000000") : sendHover.hovered ? theme.brandHover : theme.brandFill
-                        border.width: pop.canSend ? 0 : 1; border.color: theme.pick("#E0E0E0", "#424242", "#3FF23F")
+                        color: !pop.canSend ? pop.th.pick("#F0F0F0", "#141414", "#000000") : sendHover.hovered ? pop.th.brandHover : pop.th.brandFill
+                        border.width: pop.canSend ? 0 : 1; border.color: pop.th.pick("#E0E0E0", "#424242", "#3FF23F")
                         Text {
                             id: sendText
                             anchors.centerIn: parent
                             text: qsTr("Send")
-                            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                            color: !pop.canSend ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : theme.onFill(sendBtn, theme.textOnBrand)
+                            font.family: pop.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                            color: !pop.canSend ? pop.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : pop.th.onFill(sendBtn, pop.th.textOnBrand)
                         }
                         HoverHandler { id: sendHover; enabled: pop.canSend; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
