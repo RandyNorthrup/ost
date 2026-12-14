@@ -40,12 +40,14 @@
 //  - layouts: "layout items overlap", children of a Row, Column, Grid, Flow or
 //    *Layout drawn over each other;
 //  - windowHeight: also "runs past the window" at the top and foot, and
-//    "picture runs past the window";
+//    "picture runs past the window" (what's on show, so a list scrolling it
+//    out of view isn't);
 //  - allow: [{ kind, a, b, cut, test, reason }] intended findings (kind a
 //    string or RegExp; a and b RegExps over the item's "type in text"; cut the
 //    cut's edges; test(finding) any extra check); each one met moves its
 //    finding to `opts.allowed` (when given) with its reason. ALLOW below is
-//    the scan's list.
+//    the scan's list. With it, a finding between two children of a row or
+//    column with negative spacing carries `stack` ({ spacing, axis }).
 // Lists cut at their scroll axes only: a vertical list's top and foot, a
 // horizontal list's sides; a cut across is "text runs past the side of a list".
 
@@ -82,6 +84,19 @@ function clipTo(r, v) {
     return { x, y, w: Math.max(0, Math.min(r.x + r.w, v.x + v.w) - x), h: Math.max(0, Math.min(r.y + r.h, v.y + v.h) - y) };
 }
 function isAncestor(a, b) { for (let p = b.parent; p; p = p.parent) if (p === a) return true; return false }
+// The row or column that a and b sit under different children of, when it
+// overlaps its items on purpose with negative spacing (Teams' live-meeting
+// avatar rosters: Conversation.qml's Rows with spacing -10): { spacing, axis }.
+// Null when their nearest common parent is anything else.
+function stackOf(a, b) {
+    for (let p = a.parent; p; p = p.parent) {
+        if (!isAncestor(p, b)) continue;
+        const t = typeOf(p);
+        if (!/^QQuick(Row|Column|Flow|RowLayout|ColumnLayout)$/.test(t) || !(p.spacing < 0)) return null;
+        return { spacing: p.spacing, axis: /Column/.test(t) ? "y" : "x" };
+    }
+    return null;
+}
 /** A flyout raised in the window rather than in a Popup (a participants pane
  * over the messages): raised above its siblings (z > 0), placed freely (not by
  * a Row, Column or Layout) and painting an opaque background over its whole
@@ -193,7 +208,20 @@ export const ALLOW = Object.freeze([
     // header or a dialog's text cut at its side is still a defect.
     { kind: "text cut off", a: /in CalendarView/, cut: "x", test: f => f.inList && f.a.h <= 17,
       reason: "a short calendar tile (or a month item, TASK-0753) cuts its one line at its right edge, as Teams does" },
+    // (Codex review, #533: the live-meeting avatar rosters overlap each
+    // avatar with the next by 10 px, as Teams draws them.) Only between two
+    // children of a row or column with negative spacing, and by no more than
+    // that spacing along it: anything drawn further over its neighbour is
+    // still reported.
+    { kind: /^(layout items overlap|picture over picture|picture covered|text covered|text over picture)$/, test: deliberateStack,
+      reason: "a row with negative spacing stacks its items on purpose (Teams' live-meeting avatar rosters)" },
 ]);
+
+/** An overlap no deeper than a negative-spacing row's (or column's) own
+ * spacing, between two of its children (`stack`, see stackOf). */
+export function deliberateStack(f) {
+    return !!f.stack && !!f.overlap && f.overlap[f.stack.axis === "x" ? "w" : "h"] <= -f.stack.spacing + 1;
+}
 
 /**
  * The findings under `root` (`windowWidth`: the window's content width).
@@ -239,7 +267,8 @@ export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
     // dropped rather than its tags parsed.)
     const name = (it, r) => ({ type: typeOf(it), text: String(it.text || "").replace(/[<>]/g, "").slice(0, 60), in: placeOf(it), x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h) });
     const add = (kind, a, ar, b, br, more) => {
-        const f = Object.assign({ kind, a: name(a, ar) }, b ? { b: name(b, br) } : {}, more || {});
+        const st = b && opts.allow ? stackOf(a, b) : null;
+        const f = Object.assign({ kind, a: name(a, ar) }, b ? { b: name(b, br) } : {}, more || {}, st ? { stack: st } : {});
         const why = allow.find(r => allows(r, f));
         if (why) { if (opts.allowed) opts.allowed.push(Object.assign(f, { reason: why.reason })); return }
         if (out.length < limit) out.push(f);
@@ -295,7 +324,9 @@ export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
             if (o) add("picture covered", P.it, P.r, F.it, F.r, { overlap: o });
         }
         if (opts.cuts && P.r.cutBy) add("picture cut off", P.it, P.box, null, null, { by: P.r.cutBy, cut: P.r.cut, shown: [round(P.r.w), round(P.r.h)] });
-        if (winH && (P.box.x + P.box.w > windowWidth + 1 || P.box.x < -1 || P.box.y + P.box.h > winH + 1 || P.box.y < -1) && !P.r.side)
+        // (what's on show, as for text: a list scrolling a picture out of view
+        // hides that part, so it isn't past the window)
+        if (winH && P.r.w > 0 && P.r.h > 0 && (P.r.x + P.r.w > windowWidth + 1 || P.r.x < -1 || P.r.y + P.r.h > winH + 1 || P.r.y < -1) && !P.r.side)
             add("picture runs past the window", P.it, P.box, null, null, { window: [windowWidth, winH] });
     }
     if (opts.layouts) {
