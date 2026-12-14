@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' app link card (app link unfurling, TASK-0168; measured on winpc
@@ -23,6 +24,8 @@ import QtQuick
 // The sent message's card has no footer and no buttons.
 Rectangle {
     id: card
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// link_unfurl::AppCard {app_name, app_icon, content_type, content,
     /// anonymous, privacy_url, terms_url} (or a message Card with
     /// app_name/app_icon).
@@ -43,8 +46,8 @@ Rectangle {
     width: 452
     height: col.y + col.height + 16.67
     radius: 4
-    color: theme.surface
-    border.width: 0.67; border.color: theme.divider
+    color: card.th.surface
+    border.width: 0.67; border.color: card.th.divider
 
     Column {
         id: col
@@ -54,7 +57,7 @@ Rectangle {
             width: parent.width; height: 24
             Rectangle {
                 width: 24; height: 24; radius: 12
-                color: theme.pick("#FAFAFA", "#292929", "#000000")
+                color: card.th.pick("#FAFAFA", "#292929", "#000000")
                 clip: true
                 Image {
                     anchors.fill: parent
@@ -71,13 +74,13 @@ Rectangle {
                 text: card.appCard ? (card.appCard.app_name || "") : ""
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
-                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                color: theme.text
+                font.family: card.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                color: card.th.text
             }
             Item {
                 visible: card.compose
                 x: parent.width - 50; y: 2; width: 20; height: 20
-                FluentIcon { anchors.centerIn: parent; name: "arrow-minimize-20"; size: 20; color: theme.text }
+                FluentIcon { anchors.centerIn: parent; name: "arrow-minimize-20"; size: 20; color: card.th.text }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.collapseRequested() }
                 Accessible.role: Accessible.Button
@@ -86,7 +89,7 @@ Rectangle {
             Item {
                 visible: card.compose
                 x: parent.width - 20; y: 0.67; width: 20; height: 20
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.text }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: card.th.text }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.removeRequested() }
                 Accessible.role: Accessible.Button
@@ -125,13 +128,13 @@ Rectangle {
                 width: parent.width; wrapMode: Text.Wrap
                 // Teams' links aren't underlined.
                 textFormat: Text.RichText
-                text: "<style>a { text-decoration: none; color: " + theme.brandForeground1 + "; }</style>" + backend.safeCardHtml(body.content.title || "")
+                text: "<style>a { text-decoration: none; color: " + card.th.brandForeground1 + "; }</style>" + backend.safeCardHtml(body.content.title || "")
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
                 // A linked title is a 16 px brand link (Teams: 400 inside the
                 // semibold title).
-                font.family: theme.font; font.pixelSize: 16
+                font.family: card.th.font; font.pixelSize: 16
                 font.weight: /<a\s/i.test(body.content.title || "") ? Font.Normal : Font.DemiBold
-                color: theme.textStrong
+                color: card.th.textStrong
                 onLinkActivated: link => card.openLink(link)
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
@@ -141,17 +144,17 @@ Rectangle {
                 textFormat: Text.StyledText
                 text: backend.safeCardHtml(body.content.subtitle || "")
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
+                font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.textStrong
             }
             Item { visible: !!body.content.text; width: 1; height: 8 }
             Text {
                 visible: !!body.content.text
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.StyledText
-                linkColor: theme.brandForeground1
+                linkColor: card.th.brandForeground1
                 text: backend.safeCardHtml(body.content.text || "")
                 lineHeight: 15; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
+                font.family: card.th.font; font.pixelSize: 12; color: card.th.textStrong
                 onLinkActivated: link => card.openLink(link)
             }
         }
@@ -161,11 +164,11 @@ Rectangle {
         Row {
             visible: card.permission !== ""
             spacing: 4
-            FluentIcon { visible: card.permission === "auth"; anchors.verticalCenter: parent.verticalCenter; name: "person-16"; size: 16; color: theme.brandForeground1 }
+            FluentIcon { visible: card.permission === "auth"; anchors.verticalCenter: parent.verticalCenter; name: "person-16"; size: 16; color: card.th.brandForeground1 }
             Text {
                 text: card.permission === "install" ? qsTr("Show Preview") : card.permission === "auth" ? qsTr("Sign in to view card content") : qsTr("Setup")
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
+                font.family: card.th.font; font.pixelSize: 14; color: card.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.permission === "install" ? card.showPreviewRequested() : card.signInRequested(card.appCard.auth_url || "") }
                 Accessible.role: Accessible.Link
@@ -197,16 +200,16 @@ Rectangle {
         Item {
             visible: card.hasFooter
             width: parent.width; height: visible ? footerText.height + 20.67 : 0
-            Rectangle { y: 10; width: parent.width; height: 0.67; color: theme.pick("#FAFAFA", "#292929", "#FFFFFF") }
+            Rectangle { y: 10; width: parent.width; height: 0.67; color: card.th.pick("#FAFAFA", "#292929", "#FFFFFF") }
             Text {
                 id: footerText
                 y: 20.67; width: parent.width - 32
                 wrapMode: Text.Wrap
                 textFormat: Text.RichText
                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.textStrong
-                text: card.appCard ? "<style>a { text-decoration: none; color: " + theme.brandForeground1 + "; }</style>" + qsTr("By using %1, you agree to the <1>%2</1>, <2>%3</2>, and <3>%4</3>.").arg(theme.esc(card.appCard.app_name)).arg(qsTr("privacy policy")).arg(qsTr("terms of use")).arg(qsTr("permissions")).replace("<1>", "<a href=\"privacy\">").replace("<2>", "<a href=\"terms\">").replace("<3>", "<a href=\"permissions\">").replace(/<\/[123]>/g, "</a>") : ""
+                font.family: card.th.font; font.pixelSize: 12
+                color: card.th.textStrong
+                text: card.appCard ? "<style>a { text-decoration: none; color: " + card.th.brandForeground1 + "; }</style>" + qsTr("By using %1, you agree to the <1>%2</1>, <2>%3</2>, and <3>%4</3>.").arg(card.th.esc(card.appCard.app_name)).arg(qsTr("privacy policy")).arg(qsTr("terms of use")).arg(qsTr("permissions")).replace("<1>", "<a href=\"privacy\">").replace("<2>", "<a href=\"terms\">").replace("<3>", "<a href=\"permissions\">").replace(/<\/[123]>/g, "</a>") : ""
                 onLinkActivated: link => {
                     if (link === "privacy" && card.appCard.privacy_url) backend.openExternal(card.appCard.privacy_url)
                     else if (link === "terms" && card.appCard.terms_url) backend.openExternal(card.appCard.terms_url)
@@ -217,8 +220,8 @@ Rectangle {
             Rectangle {
                 id: gear
                 x: parent.width - 32; y: 12.2; width: 32; height: 31.33; radius: 4
-                color: gearHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "settings-20"; size: 20; color: theme.textStrong }
+                color: gearHover.hovered ? card.th.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "settings-20"; size: 20; color: card.th.textStrong }
                 HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.settingsRequested() }
                 Accessible.role: Accessible.Button
