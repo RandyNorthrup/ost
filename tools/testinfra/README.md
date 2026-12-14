@@ -8,28 +8,32 @@ live window.
 
 ## Overlap and clipping scan (test-harness builds)
 
-`desktop/qml/OverlapScan.qml` walks the main window's live item tree in paint order (popups in the
-window's Overlay included, each its own layer). `desktop/qml/overlap_scan.mjs` then reports:
+The one detector is `desktop/qml/overlap_check.mjs` `findOverlaps` (TASK-0785, with the Calendar's
+rules from TASK-0787), which the chat's and the Calendar's harness checks call too. It walks a
+Qt Quick item tree in paint order and reports text over text (by glyph boxes), text or a picture
+over a picture, an opaque fill painted over text or a picture, text past its box (no elide), past
+the side of a list or past the window. Its options add the rules for whole-window scans:
 
-| kind | what |
+| option | adds |
 |---|---|
-| `overlap` | text, icons, pictures or inputs drawn over each other |
-| `text-overflow` / `text-clipped` | text wider or taller than its box (no elide), spilling out or cut by its own clip |
-| `clipped` | content cut off by a clipping parent (scroll viewports excepted) |
-| `cover` | a painted rectangle cutting across content (a background that contains it is fine) |
-| `layout-overlap` | children of a Row, Column, Grid, Flow or Layout that overlap |
-| `offscreen` | content partly outside the window |
+| `layers` | each popup in the window's Overlay is a layer of its own (pairs across layers aren't compared) |
+| `cuts` | `text cut off` / `picture cut off`: content cut by a clipping parent that isn't a list, with the edges (`cut`) |
+| `layouts` | `layout items overlap`: children of a Row, Column, Grid, Flow or Layout over each other |
+| `windowHeight` | the top and foot of the window too, and `picture runs past the window` |
+| `allow`, `allowed` | intended findings set apart with their reasons (`ALLOW`: badges on an avatar's or icon's corner; the Calendar's short tile cut at its right edge) |
 
-Intended overlaps are listed with their reasons in the report's `allowed`: presence badges on
-avatars and count badges on icon corners (built-in rules), plus `ALLOW` in overlap_scan.mjs.
+Lists cut at their scroll axes only (a vertical list's top and foot, a horizontal one's sides). An
+Image with no picture loaded and a text field's scrolled text paint nothing beyond what's shown,
+and rectangles are mapped to window pixels, so an app zoom is measured right.
 
-Each scan logs one `OVERLAP <name> <json>` line: findings with window rectangles, item paths
-(QML types), objectNames, texts and details. With `--overlap-out=<dir>` (or `--shots=`) it also
-saves `overlap-<name>.png` and `overlap-<name>-marked.png` (errors outlined magenta, warnings orange).
+`desktop/qml/OverlapScan.qml` is the harness's report layer: it runs findOverlaps over the whole
+window with those options and logs one `OVERLAP <name> <json>` line (findings with window
+rectangles, item types, the nearest QML type they're in, texts, severity; counts by kind; the
+allowed ones with reasons). With `--overlap-out=<dir>` (or `--shots=`) it also saves
+`overlap-<name>.png` and `overlap-<name>-marked.png` (errors outlined magenta, warnings orange).
 
 - In an rc or tl command file (`--rc-commands=`, `--tl-commands=`): `overlap <name> [json options]`,
-  `size <W>x<H>`, `view <app>`. Options: `tol`, `reportElided`, `reportOffscreen`, `dump` (also logs
-  the item snapshot as `OVERLAPSNAP`, for offline analysis with overlap_scan.mjs).
+  `size <W>x<H>`, `view <app>|chat:<id>|chat-unnamed[:<id>]`.
 - A sweep (a scan that cannot run logs `OVERLAP-SKIP`, and the sweep fails unless every planned
   scan left its report): `--overlap-test --overlap-views=chat,calendar --overlap-sizes=1280x800,1000x720
   --overlap-out=<dir> --theme=dark` scans each view at each size and quits.
@@ -38,7 +42,8 @@ saves `overlap-<name>.png` and `overlap-<name>-marked.png` (errors outlined mage
   JSON report per scan and `summary.tsv`. With `--qml` a QML-only change runs on an existing
   harness binary (`OST_QML_DIR`). Hold the profile's account lock for the run.
 
-Self-test: `node --test desktop/tests/overlap_scan.test.mjs`.
+Tests: `node --test desktop/tests/overlap_check.test.mjs` (the chat's, the Calendar's and the scan's
+cases).
 
 ## wlinject: input through the compositor
 
