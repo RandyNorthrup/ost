@@ -29,6 +29,8 @@ pub(in crate::calling) struct Options {
     pub refuse: bool,
     /// Answer nothing at all (a relay that can't be reached).
     pub silent: bool,
+    /// Refuse this many Refresh requests (500) before granting them.
+    pub refuse_refreshes: usize,
 }
 
 /// What the server saw and did.
@@ -462,6 +464,11 @@ fn handle(
                 .unwrap_or(600);
             let mut s = lock(state);
             s.counts.refreshes.push(asked);
+            if asked > 0 && s.counts.refreshes.len() <= options.refuse_refreshes {
+                drop(s);
+                client.send(&error(ty, &txn, 500, "Server Error", &[]));
+                return;
+            }
             if asked == 0 {
                 s.allocations.remove(&from);
             }

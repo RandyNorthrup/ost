@@ -787,6 +787,35 @@ async fn allocations_are_kept_alive_then_released() {
     assert_eq!(relay.counts().refreshes.last(), Some(&0));
 }
 
+/// A refresh the relay refuses renewed nothing: it is tried again within
+/// the allocation's remaining lifetime, not a whole lifetime later.
+#[tokio::test]
+async fn a_refused_refresh_is_tried_again_before_the_allocation_ends() {
+    let relay = LoopbackTurn::with(loopback::Options {
+        lifetime: Some(4),
+        refuse_refreshes: 1,
+        ..Default::default()
+    });
+    let client = Arc::new(
+        allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+            .await
+            .unwrap(),
+    );
+    let started = std::time::Instant::now();
+    let _keep = AbortOnDrop::spawn(client.clone().keep_alive(Duration::from_secs(60)));
+    // Refused at 2 s, asked again a second later (half the 2 s left).
+    while relay.counts().refreshes.len() < 2 {
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "{:?}",
+            relay.counts()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(relay.counts().refreshes, [4, 4]);
+    assert_eq!(client.lifetime(), 4);
+}
+
 #[tokio::test]
 async fn a_refusing_or_unreachable_relay_gives_no_allocation() {
     let refusing = LoopbackTurn::with(loopback::Options {
