@@ -4752,9 +4752,12 @@ QtObject {
             else if (arg("cal-page-cancel") && step === 9) { if (args.indexOf("--cal-no-send") < 0) needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-page-cancel").split("|")[2] || ""); else Qt.quit() }
             else if (arg("cal-page-cancel") && step === 14) { const s = arg("cal-page-cancel").split("|")[0]; console.warn("CALTEST page-cancel done", calTest.done, JSON.stringify(JSON.parse(calendarBackend.calendarJson).filter(e => e.subject === s).map(e => e.start_utc))); Qt.quit() }
             // --cal-outlook-language=1: Outlook's language and time zone post on
-            // its own (TASK-0809: a mailbox whose language was never saved).
-            else if (arg("cal-outlook-language") && step === 3) calendarBackend.calendarAction("outlookLanguage", "{}")
-            else if (arg("cal-outlook-language") && step === 8) Qt.quit()
+            // its own (TASK-0809: a test mailbox whose language was never saved);
+            // --cal-mailbox-settings=1: the mailbox's settings (Graph). Test
+            // builds only (the backend's actions are behind test-harness).
+            else if ((arg("cal-outlook-language") || arg("cal-mailbox-settings")) && step === 3) calendarBackend.calendarAction(arg("cal-outlook-language") ? "outlookLanguage" : "mailboxSettings", "{}")
+            else if (arg("cal-outlook-language") && arg("cal-mailbox-settings") && step === 6) calendarBackend.calendarAction("mailboxSettings", "{}")
+            else if ((arg("cal-outlook-language") || arg("cal-mailbox-settings")) && step === 9) Qt.quit()
             else if (arg("cal-cancel") && step === 2) {
                 // --cal-cancel=<subject> [--cal-cancel-note=<text>]: the event page's Cancel meeting.
                 console.warn("CALTEST cancel page", needCalendar().pageForTest(arg("cal-cancel")))
@@ -5056,7 +5059,7 @@ QtObject {
                 ]
                 if (step >= 1 && step - 1 < seq.length) seq[step - 1]()
             }
-            else if (!arg("cal-respond") && !arg("cal-delete") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && !arg("cal-outlook-language") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
+            else if (!arg("cal-respond") && !arg("cal-delete") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && !arg("cal-outlook-language") && !arg("cal-mailbox-settings") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
                 // Pictures: the views, the card and page of --cal-peek, the form and dialogs.
                 const peek = arg("cal-peek")
                 const seq = [
