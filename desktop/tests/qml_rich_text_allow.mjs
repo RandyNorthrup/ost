@@ -34,10 +34,10 @@ export const RICH_TEXT_ALLOW = [
   { file: "AppDetailsDialog.qml", id: "2d786b99ce", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(true)
   { file: "AppDetailsDialog.qml", id: "23b169e991", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(false)
   // AppLinkCard.qml
-  { file: "AppLinkCard.qml", id: "ef11cc30b8", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // text: "<style>a { text-decoration: none; color: " + theme.brandForegro
+  { file: "AppLinkCard.qml", id: "f19c58193f", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // text: "<style>a { text-decoration: none; color: " + card.th.brandForegro
   { file: "AppLinkCard.qml", id: "ca3d5fa206", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // backend.safeCardHtml(body.content.subtitle || "")
   { file: "AppLinkCard.qml", id: "9d493fac43", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // backend.safeCardHtml(body.content.text || "")
-  { file: "AppLinkCard.qml", id: "5fd29d6106", why: "every outside string in it is escaped in QML first" }, // card.appCard ? "<style>a { text-decoration: none; color: " + theme.bra
+  { file: "AppLinkCard.qml", id: "ef41b528ad", why: "every outside string in it is escaped in QML first" }, // card.appCard ? "<style>a { text-decoration: none; color: " + card.th.bra
   // AppPermissionsDialog.qml
   { file: "AppPermissionsDialog.qml", id: "eac6ef2ca2", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + theme.brandForeground1 + "; text-decoration: no
   // AttendanceView.qml
