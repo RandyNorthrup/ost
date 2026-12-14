@@ -3032,9 +3032,11 @@ async fn outlook_boot() -> Result<()> {
 }
 
 /// The language and time zone post on its own, after a StartupData for
-/// its cookies: for a mailbox Outlook already starts up for but whose
-/// language was never saved (OST Test 5 after the 417 of TASK-0809), and
-/// the harness's check of the post. {status, error, answer, zone, locale}.
+/// its cookies: the test harness's check of the post, and a test mailbox
+/// left without a language (OST Test 5 after TASK-0809's 417). Test
+/// builds only: the product only needs the start-up, as Teams' page.
+/// {status, zone, locale}.
+#[cfg(any(test, feature = "dev-hooks"))]
 pub async fn save_outlook_language_and_time_zone() -> Result<serde_json::Value> {
     let mut boot = OutlookBoot::new().await?;
     let (startup, startup_err, _) = boot.startup("").await;
@@ -3239,6 +3241,21 @@ mod boot_tests {
         keep_cookies(&mut odd, &["nonsense".to_string(), "=x".to_string()]);
         assert!(odd.is_empty());
     }
+}
+
+/// The mailbox's settings Outlook's start-up saves (Graph
+/// `mailboxSettings`: timeZone, language, date and time formats), for the
+/// test harness's checks of it (TASK-0809). Test builds only.
+#[cfg(any(test, feature = "dev-hooks"))]
+pub async fn mailbox_settings_for_test(client: &TeamsClient) -> Result<serde_json::Value> {
+    let text = client
+        .graph_get("/me/mailboxSettings?$select=timeZone,language,dateFormat,timeFormat")
+        .await?
+        .text()
+        .await?;
+    // (A mailbox never opened in Outlook on the web: an empty answer.)
+    Ok(serde_json::from_str(&text)
+        .unwrap_or_else(|_| serde_json::json!({ "empty": text.trim().is_empty(), "raw": text.chars().take(200).collect::<String>() })))
 }
 
 /// One Outlook on the web service action as Teams' hosted calendar sends

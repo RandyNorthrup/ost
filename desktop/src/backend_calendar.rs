@@ -634,9 +634,13 @@ impl qobject::CalendarBackend {
                     // beyond Graph, its time suggestions, and what it saves
                     // at once (email reminders, a new category,
                     // attachments).
-                    // Outlook's language and time zone post on its own (the
-                    // harness, TASK-0809).
+                    // The test harness's checks of Outlook's start-up
+                    // (TASK-0809): its language and time zone post on its
+                    // own, and the mailbox's settings. Test builds only.
+                    #[cfg(feature = "test-harness")]
                     "outlookLanguage" => api::calendar::save_outlook_language_and_time_zone().await,
+                    #[cfg(feature = "test-harness")]
+                    "mailboxSettings" => api::calendar::mailbox_settings_for_test(&client).await,
                     "outlookEvent" => {
                         let mut v = api::event_form::outlook_event(&s("id")).await?;
                         v["id"] = s("id").into();
