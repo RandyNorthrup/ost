@@ -3269,9 +3269,10 @@ Item {
         readonly property bool answered: ["accepted", "tentativelyAccepted", "declined", "following"].indexOf(ev.response) >= 0
         readonly property bool series: ev.event_type === "occurrence" || ev.event_type === "exception"
         readonly property bool live: !!ev.start_utc && root.now >= new Date(root.evStart(ev) - 5 * 60000) && root.now < root.evEnd(ev)
-        // Teams' card takes the keyboard (an invitation's in its message
-        // box, as Teams' card puts it there); Esc closes it and the focus
-        // goes back to its event (Teams on the web, 2026-11-29).
+        // Teams' card takes the keyboard; Esc closes it and the focus goes
+        // back to its event (Teams on the web, 2026-11-29). An invitation's
+        // message box isn't focused on open (Teams 26334 after a real
+        // click, 2026-12-14, TASK-0777).
         focus: true
         property Item tile: null
         // Its message box and Cancel button, once what it shows is made.
@@ -3281,7 +3282,7 @@ Item {
         property var buttonsRef: null
         property var joinRef: null
         property var chatRef: null
-        onOpened: { root.handlesFor = ev.id || ""; if (noteRef.visible && noteRef.enabled) noteRef.forceActiveFocus() }
+        onOpened: root.handlesFor = ev.id || ""
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
             // (Made first: where it goes depends on its height.)
@@ -3612,7 +3613,14 @@ Item {
                         }
                         Rectangle {
                             y: rsvpHead.y + 37; width: 365; height: 54; radius: 4
-                            color: theme.menu; border.width: 1; border.color: note.activeFocus ? theme.brand : theme.stroke
+                            // (Dark and High contrast: #292929, a 1 px #666666 edge, #ADADAD
+                            // at its foot, as Teams 26334's, TASK-0777.)
+                            // (Light: theme.menu and theme.stroke.)
+                            color: theme.pick("#FFFFFF", "#292929", "#292929"); border.width: 1; border.color: note.activeFocus ? theme.brand : theme.pick("#D1D1D1", "#666666", "#666666")
+                            Rectangle {
+                                visible: !note.activeFocus
+                                anchors.bottom: parent.bottom; x: 2; width: parent.width - 4; height: 1; color: theme.pick("transparent", "#ADADAD", "#ADADAD")
+                            }
                             TextEdit {
                                 id: note
                                 x: 12; y: 6; width: parent.width - 24; height: parent.height - 12
@@ -3628,10 +3636,12 @@ Item {
                             y: rsvpHead.y + 37 + 54 + 13
                             spacing: 8
                             Repeater {
-                                model: [{ r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: "#0E700E" }, { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: "#BC2F32" }, { r: "Tentative", t: qsTr("Tentative"), icon: "question-20", c: "#6B0043" }]
+                                // (The icons keep their colours in Dark and High contrast:
+                                // Teams 26334's #54B054, #E37D80 and #ECA5D1, TASK-0777.)
+                                model: [{ r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: "#0E700E", d: "#54B054" }, { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: "#BC2F32", d: "#E37D80" }, { r: "Tentative", t: qsTr("Tentative"), icon: "question-20", c: "#6B0043", d: "#ECA5D1" }]
                                 PeekButton {
                                     required property var modelData
-                                    icon: modelData.icon; iconColor: theme.pick(modelData.c, theme.textStrong, "#FFFFFF"); label: modelData.t
+                                    icon: modelData.icon; iconColor: theme.pick(modelData.c, modelData.d, modelData.d); label: modelData.t
                                     onClicked: details.respond(modelData.r, details.series && details.rsvpSeries)
                                     Accessible.name: modelData.t
                                 }
@@ -3777,8 +3787,11 @@ Item {
         signal clicked()
         width: chevronOnly ? 24 : iconOnly ? 32 : Math.max(minWidth, pkRow.implicitWidth + 25)
         height: 32; radius: split ? 0 : 4
-        color: primary ? (pkH.hovered ? theme.brandHover : theme.brandFill) : (pkH.hovered ? theme.rowHover : flat ? "transparent" : theme.menu)
-        border.width: flat ? 0 : 1; border.color: primary ? theme.brandFill : theme.stroke
+        // (High contrast: #292929 with a 1 px #666666 edge, as Teams 26334's
+        // card buttons, TASK-0777.)
+        // (Light and Dark: theme.menu and theme.stroke.)
+        color: primary ? (pkH.hovered ? theme.brandHover : theme.brandFill) : (pkH.hovered ? theme.rowHover : flat ? "transparent" : theme.pick("#FFFFFF", "#292929", "#292929"))
+        border.width: flat ? 0 : 1; border.color: primary ? theme.brandFill : theme.pick("#D1D1D1", "#666666", "#666666")
         // The split halves: round only the outer corners.
         Rectangle {
             visible: pk.split !== ""
