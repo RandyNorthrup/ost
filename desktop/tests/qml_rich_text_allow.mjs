@@ -261,8 +261,8 @@ export const RICH_TEXT_ALLOW = [
   // StoreView.qml
   { file: "StoreView.qml", id: "401e153fbb", why: "every outside string in it is escaped in QML first" }, // "<b>" + theme.esc(card.app.average_text) + "</b> (" + theme.esc(card.a
   // TabAboutDialog.qml
-  { file: "TabAboutDialog.qml", id: "a6f7ae4859", why: "description from Rust tabs::description_html (escapes, then adds its own tags)" }, // aboutDialog.about ? theme.linkCss(linkColor) + aboutDialog.about.descr
-  { file: "TabAboutDialog.qml", id: "dcee393279", why: "the developer name escaped, links through backend.linkHref" }, // aboutDialog.about ? "<a href=\"" + backend.linkHref(aboutDialog.about.
+  { file: "TabAboutDialog.qml", id: "f597b04b85", why: "description from Rust tabs::description_html (escapes, then adds its own tags)" }, // aboutDialog.about ? aboutDialog.th.linkCss(linkColor) + aboutDialog.about.descr
+  { file: "TabAboutDialog.qml", id: "fe960c2957", why: "the developer name escaped, links through backend.linkHref" }, // aboutDialog.about ? "<a href=\"" + backend.linkHref(aboutDialog.about.
   { file: "TabAboutDialog.qml", id: "d8a1caa0ba", why: "the developer name escaped, links through backend.linkHref" }, // aboutDialog.about ? qsTr("By using this tab, you agree to the develope
   // TeamActionDialog.qml
   { file: "TeamActionDialog.qml", id: "cd83249b84", why: "the body's team name is escaped (dlg.esc)" }, // dlg.spec.body
