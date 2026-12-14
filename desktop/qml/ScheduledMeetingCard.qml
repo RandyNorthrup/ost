@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -31,6 +32,8 @@ import QtQuick.Controls.Basic
 //   banner grows (105.3 tall) with the icon and buttons centred.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The message's `scheduled_meeting`.
     property var meeting: null
     /// You organize it (More options says Edit meeting details).
@@ -42,22 +45,22 @@ Rectangle {
     readonly property string when: {
         if (!meeting || !meeting.start) return ""
         const d = new Date(meeting.start)
-        return isNaN(d) ? "" : theme.longDate(d) + " " + theme.time(d)
+        return isNaN(d) ? "" : root.th.longDate(d) + " " + root.th.time(d)
     }
     readonly property bool hot: !cancelled && (hover.hovered || pressed.pressed)
     implicitHeight: Math.max(70, info.height + 32 + 1.34)
     radius: 4
-    color: pressed.pressed && !cancelled ? theme.pick("#BDBDBD", "#2E2E2E", "#000000")
-        : hot ? theme.pick("#FAFAFA", "#333333", "#000000")
-        : theme.pick("#EBEBEB", "#3D3D3D", "#000000")
+    color: pressed.pressed && !cancelled ? root.th.pick("#BDBDBD", "#2E2E2E", "#000000")
+        : hot ? root.th.pick("#FAFAFA", "#333333", "#000000")
+        : root.th.pick("#EBEBEB", "#3D3D3D", "#000000")
     border.width: 0.67
-    border.color: hot ? theme.pick("#BDBDBD", "#5C5C5C", "#1AEBFF") : theme.pick("#E0E0E0", "#141414", "#FFFFFF")
+    border.color: hot ? root.th.pick("#BDBDBD", "#5C5C5C", "#1AEBFF") : root.th.pick("#E0E0E0", "#141414", "#FFFFFF")
     // The brand bar.
     Rectangle {
         x: 5.67; width: 2; radius: 1
         height: (parent.height - 1.34) * 0.9
         anchors.verticalCenter: parent.verticalCenter
-        color: theme.brand
+        color: root.th.brand
     }
     HoverHandler { id: hover; enabled: !root.cancelled; cursorShape: Qt.PointingHandCursor }
     TapHandler { id: pressed; enabled: !root.cancelled; onTapped: root.openDetails() }
@@ -65,10 +68,10 @@ Rectangle {
         id: iconBox
         x: 20.7; anchors.verticalCenter: parent.verticalCenter
         width: 32; height: 32; radius: 4
-        color: theme.pick("#FFFFFF", "#FFFFFF", "#000000")
-        border.width: theme.highContrast ? 1 : 0
-        border.color: theme.brand
-        FluentIcon { anchors.centerIn: parent; name: "calendar-filled"; size: 20; color: theme.pick("#5B5FC7", "#5B5FC7", "#1AEBFF") }
+        color: root.th.pick("#FFFFFF", "#FFFFFF", "#000000")
+        border.width: root.th.highContrast ? 1 : 0
+        border.color: root.th.brand
+        FluentIcon { anchors.centerIn: parent; name: "calendar-filled"; size: 20; color: root.th.pick("#5B5FC7", "#5B5FC7", "#1AEBFF") }
     }
     Column {
         id: info
@@ -84,15 +87,15 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: root.cancelled ? qsTr("Canceled: %1").arg(root.title) : root.title
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 font.strikeout: root.cancelled
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
             }
             FluentIcon {
                 id: repeatIcon
                 visible: !!root.meeting && root.meeting.recurring === true
-                y: 0; size: 20; name: "arrow-repeat-all-16"; color: theme.text
+                y: 0; size: 20; name: "arrow-repeat-all-16"; color: root.th.text
             }
         }
         Text {
@@ -100,9 +103,9 @@ Rectangle {
             width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: root.when
-            font.family: theme.font; font.pixelSize: 12
+            font.family: root.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
     }
     // Join and More options (not once cancelled).
@@ -115,8 +118,8 @@ Rectangle {
         Rectangle {
             id: moreButton
             width: 32; height: 31.3; radius: 4
-            color: moreHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, moreMenu.opened ? theme.brand : theme.textStrong) }
+            color: moreHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(moreButton, moreMenu.opened ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: moreMenu.open() }
             ToolTip.visible: moreHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
@@ -132,9 +135,9 @@ Rectangle {
         Rectangle {
             id: joinButton
             width: Math.max(96, joinText.implicitWidth + 24); height: 31.3; radius: 4
-            color: joinHover.hovered ? theme.hover : theme.surface
-            border.width: 0.67; border.color: joinHover.hovered ? theme.pick("#C7C7C7", "#757575", "#1AEBFF") : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-            Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(joinButton, theme.textStrong) }
+            color: joinHover.hovered ? root.th.hover : root.th.surface
+            border.width: 0.67; border.color: joinHover.hovered ? root.th.pick("#C7C7C7", "#757575", "#1AEBFF") : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+            Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(joinButton, root.th.textStrong) }
             HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.join() }
             ToolTip.visible: joinHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Join meeting")
