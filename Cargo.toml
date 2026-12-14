@@ -5,6 +5,8 @@ edition = "2024"
 description = "Lightweight CLI client for Microsoft Teams"
 license = "MIT"
 publish = false
+# (`cargo run` without --bin: the CLI, not the integration flows' mock)
+default-run = "teams-cli"
 
 # The integration flows' stand-in for Microsoft's services
 # (docs/testing/coverage.md, "Integration coverage"): test-support builds

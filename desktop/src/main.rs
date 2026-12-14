@@ -1274,6 +1274,7 @@ fn main() {
         drop(engine);
         drop(app);
         let _ = std::io::Write::flush(&mut std::io::stdout());
+        write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
         unsafe { libc::_exit(status) };
     }
@@ -1282,6 +1283,7 @@ fn main() {
         drop(engine);
         drop(app);
         let _ = std::io::Write::flush(&mut std::io::stdout());
+        write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the QML's status.
         unsafe { libc::_exit(_qml_status) };
     }
@@ -1291,6 +1293,7 @@ fn main() {
         drop(engine);
         drop(app);
         let _ = std::io::Write::flush(&mut std::io::stdout());
+        write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
         unsafe { libc::_exit(status) };
     }
@@ -1354,6 +1357,25 @@ fn main() {
     exit_without_static_teardown();
 }
 
+/// In a coverage build (the Coverage workflow's `--cfg ost_coverage`, with
+/// `-C instrument-coverage`), write the run's coverage profile now: LLVM
+/// writes it from an exit handler, which `_exit` skips, so an app that
+/// quits through [`exit_without_static_teardown`] would leave none (the
+/// integration flows, docs/testing/coverage.md). Nothing in any other build.
+fn write_coverage_profile() {
+    #[cfg(ost_coverage)]
+    {
+        unsafe extern "C" {
+            fn __llvm_profile_write_file() -> i32;
+        }
+        // SAFETY: the profile runtime's own entry point, linked into every
+        // instrumented binary; called once, as the process ends.
+        unsafe {
+            __llvm_profile_write_file();
+        }
+    }
+}
+
 /// Leave without running C++ static destructors. Qt Multimedia keeps its
 /// PipeWire audio context in a global whose destructor (run from the exit
 /// handlers) stops its PipeWire thread while that thread can still be
@@ -1369,6 +1391,7 @@ fn exit_without_static_teardown() -> ! {
     use std::io::Write;
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
+    write_coverage_profile();
     unsafe extern "C" {
         fn _exit(status: i32) -> !;
     }
