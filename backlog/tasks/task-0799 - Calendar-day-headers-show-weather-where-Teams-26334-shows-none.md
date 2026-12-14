@@ -19,6 +19,6 @@ OST shows each day's weather in the Calendar's day headers when Calendar setting
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OST shows day-header weather only where Teams 26334 does (the same gate: WeatherEnabled, and the hosted calendar flight and connected-experience checks, or their effect)
+- [ ] #1 OST follows Teams' exact weather gate: WeatherEnabled not Disabled, the flight cal-mf-calendarWeatherDetails on, and neither privacy switch off (experiences that download online content; optional connected experiences), each read for the account as the hosted calendar reads it
 - [ ] #2 Checked against Teams desktop 26334 for an account with weather on
 <!-- AC:END -->
