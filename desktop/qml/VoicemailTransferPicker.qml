@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -16,6 +17,8 @@ import QtQuick.Controls.Basic
 // delete-20) at 255, 8.3.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The saved target's MRI ("" for none) and its name, if known.
     property string targetMri: ""
     property string targetName: ""
@@ -78,7 +81,7 @@ Item {
     }
     // The typed text in bold where it matches the name (Teams' <b>).
     function marked(name) {
-        const esc = s => theme.esc(s)
+        const esc = s => root.th.esc(s)
         const i = query ? name.toLowerCase().indexOf(query.toLowerCase()) : -1
         if (i < 0) return esc(name)
         return esc(name.slice(0, i)) + "<b>" + esc(name.slice(i, i + query.length)) + "</b>" + esc(name.slice(i + query.length))
@@ -89,16 +92,16 @@ Item {
         id: box
         visible: !root.targetMri
         anchors.fill: parent; radius: 4
-        color: theme.pick("#F0F0F0", "#0A0A0A", "#000000")
-        border.color: theme.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
-        Rectangle { visible: field.activeFocus; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; radius: 1; color: theme.brand }
+        color: root.th.pick("#F0F0F0", "#0A0A0A", "#000000")
+        border.color: root.th.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
+        Rectangle { visible: field.activeFocus; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; radius: 1; color: root.th.brand }
         TextInput {
             id: field
             x: 12; width: parent.width - (text ? 42 : 24); anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
             selectByMouse: true
             onTextEdited: { root.current = 0; searchDelay.restart(); if (text.trim()) list.open(); else list.close() }
-            Text { visible: !field.text; textFormat: Text.PlainText; text: root.placeholder; font: field.font; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+            Text { visible: !field.text; textFormat: Text.PlainText; text: root.placeholder; font: field.font; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
             Keys.onDownPressed: { if (!list.opened && root.rows.length) list.open(); root.current = Math.min(root.current + 1, root.rows.length - 1) }
             Keys.onUpPressed: root.current = Math.max(root.current - 1, 0)
             Keys.onReturnPressed: if (list.opened && root.rows.length) root.choose(root.rows[root.current])
@@ -107,14 +110,14 @@ Item {
             Accessible.role: Accessible.EditableText
             Accessible.name: root.accessibleName
         }
-        FluentIcon { visible: !!field.text; anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
+        FluentIcon { visible: !!field.text; anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.textSecondary }
         Timer { id: searchDelay; interval: 300; onTriggered: if (root.query) root.search(root.query) }
         Popup {
             id: list
             y: box.height; width: box.width; padding: 4
             visible: opened && root.rows.length > 0
             closePolicy: Popup.CloseOnPressOutsideParent | Popup.CloseOnEscape
-            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: Column {
                 Repeater {
                     model: root.rows
@@ -123,12 +126,12 @@ Item {
                         required property var modelData
                         required property int index
                         width: list.width - 8; height: 50; radius: 4
-                        color: rowHover.hovered || root.current === index ? theme.menuHover : "transparent"
+                        color: rowHover.hovered || root.current === index ? root.th.menuHover : "transparent"
                         Rectangle {
                             visible: row.modelData.kind === "pstn"
                             x: 12; y: 9; width: 32; height: 32; radius: 16
-                            color: theme.pick("#48D1CC", "#48D1CC", "#000000")
-                            border.color: theme.highContrast ? "#FFFFFF" : "transparent"
+                            color: root.th.pick("#48D1CC", "#48D1CC", "#000000")
+                            border.color: root.th.highContrast ? "#FFFFFF" : "transparent"
                             FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: "#FFFFFF" }
                         }
                         Avatar { visible: row.modelData.kind !== "pstn"; x: 12; y: 9; size: 32; name: row.modelData.name || "?"; photoId: row.modelData.oid || "" }
@@ -137,21 +140,21 @@ Item {
                             x: 60; y: row.modelData.sub ? 6.5 : 11.5
                             width: row.modelData.kind === "pstn" ? implicitWidth : row.width - 68; elide: Text.ElideRight
                             textFormat: Text.StyledText
-                            text: row.modelData.kind === "pstn" ? theme.esc(row.modelData.name) : root.marked(row.modelData.name)
-                            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: theme.onFill(row, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
+                            text: row.modelData.kind === "pstn" ? root.th.esc(row.modelData.name) : root.marked(row.modelData.name)
+                            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            color: root.th.onFill(row, root.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
                         }
                         // Teams' External badge on a phone number.
                         Rectangle {
                             visible: row.modelData.kind === "pstn"
                             x: rowName.x + rowName.width + 4; y: 9.5
                             width: extRow.width + 8; height: 24; radius: 4
-                            color: theme.pick("#616161", "#ADADAD", "#FFFFFF")
+                            color: root.th.pick("#616161", "#ADADAD", "#FFFFFF")
                             Row {
                                 id: extRow
                                 x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-error-16-filled"; size: 16; color: theme.pick("#FFFFFF", "#000000", "#000000") }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("External"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.pick("#FFFFFF", "#000000", "#000000") }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-error-16-filled"; size: 16; color: root.th.pick("#FFFFFF", "#000000", "#000000") }
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("External"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.pick("#FFFFFF", "#000000", "#000000") }
                             }
                         }
                         Text {
@@ -159,8 +162,8 @@ Item {
                             x: 60; y: 27.5; width: row.width - 68; elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: row.modelData.sub || ""
-                            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                            color: theme.onFill(row, theme.textSecondary)
+                            font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                            color: root.th.onFill(row, root.th.textSecondary)
                         }
                         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.current = row.index }
                         TapHandler { onTapped: root.choose(row.modelData) }
@@ -177,12 +180,12 @@ Item {
         id: chosen
         visible: !!root.targetMri
         anchors.fill: parent; radius: 4
-        color: theme.pick("#F0F0F0", "#0A0A0A", "#000000")
-        border.color: theme.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
+        color: root.th.pick("#F0F0F0", "#0A0A0A", "#000000")
+        border.color: root.th.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
         Rectangle {
             visible: root.targetMri.startsWith("4:")
             x: 12; y: 8; width: 32; height: 32; radius: 16
-            color: theme.pick("#48D1CC", "#48D1CC", "#000000")
+            color: root.th.pick("#48D1CC", "#48D1CC", "#000000")
             FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: "#FFFFFF" }
         }
         Avatar {
@@ -195,20 +198,20 @@ Item {
             x: 52; anchors.verticalCenter: parent.verticalCenter; width: 255 - 52 - 8; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.targetName || (root.targetMri.startsWith("4:") ? root.targetMri.slice(2) : "")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
         }
         Rectangle {
             id: del
             x: 255; y: 8.33; width: 32; height: 31.33; radius: 4
-            color: delHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: theme.onFill(del, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            color: delHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(del, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
             HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.removed() }
             ToolTip {
                 visible: delHover.hovered; delay: 500
                 y: -height - 4; padding: 8
                 background: FluentSurface { depth: 16; radius: 4 }
-                contentItem: Text { text: qsTr("Delete"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                contentItem: Text { text: qsTr("Delete"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
             }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Delete")

@@ -276,5 +276,5 @@ export const RICH_TEXT_ALLOW = [
   // VideoClipRecorder.qml
   { file: "VideoClipRecorder.qml", id: "316777b47d", why: "your own teleprompter script, escaped" }, // { const esc = w => rec.th.esc(w) let k = 0 const lines = rec.script.spl
   // VoicemailTransferPicker.qml
-  { file: "VoicemailTransferPicker.qml", id: "4324a73e44", why: "every outside string in it is escaped in QML first" }, // row.modelData.kind === "pstn" ? theme.esc(row.modelData.name) : root.m
+  { file: "VoicemailTransferPicker.qml", id: "9ccf91c4c8", why: "every outside string in it is escaped in QML first" }, // row.modelData.kind === "pstn" ? root.th.esc(row.modelData.name) : root.m
 ];
