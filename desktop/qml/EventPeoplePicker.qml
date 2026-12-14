@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -24,6 +25,8 @@ import QtQuick.Controls.Basic
 // `chips: false` leaves the tags to it.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// "team", "presenters", "attendees" or "rooms".
     property string kind: "team"
     property string placeholder: ""
@@ -82,10 +85,10 @@ Item {
         id: box
         anchors.fill: parent
         radius: 4
-        color: root.bare ? "transparent" : root.filled ? theme.inputFilledDark : theme.input
+        color: root.bare ? "transparent" : root.filled ? root.th.inputFilledDark : root.th.input
         border.width: root.filled || root.bare ? 0 : 1
-        border.color: theme.stroke
-        Rectangle { visible: input.activeFocus && !root.bare; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
+        border.color: root.th.stroke
+        Rectangle { visible: input.activeFocus && !root.bare; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: root.th.brand }
         TapHandler { onTapped: input.forceActiveFocus() }
     }
     Flow {
@@ -105,9 +108,9 @@ Item {
                     id: tagRow
                     x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                     Avatar { size: 20; name: tag.modelData.name; photoId: tag.modelData.mri || ""; anchors.verticalCenter: parent.verticalCenter }
-                    Text { textFormat: Text.PlainText; text: tag.modelData.name; anchors.verticalCenter: parent.verticalCenter; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { textFormat: Text.PlainText; text: tag.modelData.name; anchors.verticalCenter: parent.verticalCenter; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     FluentIcon {
-                        name: "dismiss-12"; size: 12; color: theme.textSecondary; anchors.verticalCenter: parent.verticalCenter
+                        name: "dismiss-12"; size: 12; color: root.th.textSecondary; anchors.verticalCenter: parent.verticalCenter
                         TapHandler { onTapped: root.remove(tag.index) }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove %1").arg(tag.modelData.name)
                     }
@@ -119,7 +122,7 @@ Item {
             width: root.chips && root.picked.length ? 160 : flow.width
             height: 24
             verticalAlignment: TextInput.AlignVCenter
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             clip: true; selectByMouse: true
             onTextEdited: debounce.restart()
             Keys.onPressed: e => {
@@ -132,7 +135,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.placeholder
-                font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
             }
             Accessible.role: Accessible.EditableText
             Accessible.name: root.placeholder
@@ -147,13 +150,13 @@ Item {
         width: root.width
         padding: 4
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.menu }
         contentItem: Column {
             Text {
                 visible: root.searched && root.results.length === 0
                 width: drop.width - 8; height: 50; leftPadding: 12; verticalAlignment: Text.AlignVCenter
                 text: root.kind === "rooms" ? qsTr("We couldn't find any matches.") : qsTr("We couldn't find any matches.")
-                font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
             }
             Repeater {
                 model: root.results.slice(0, 8)
@@ -161,20 +164,20 @@ Item {
                     id: row
                     required property var modelData
                     width: drop.width - 8; height: 50; radius: 4
-                    color: rh.hovered ? theme.menuHover : "transparent"
+                    color: rh.hovered ? root.th.menuHover : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: row.modelData.name; photoId: row.modelData.group ? "" : (row.modelData.mri || "") }
                     Column {
                         x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 68
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bolden(row.modelData.name); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bolden(row.modelData.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong }
                         Row {
                             spacing: 4
-                            FluentIcon { visible: root.kind === "rooms"; name: row.modelData.availability === "Free" ? "checkmark-circle-16" : "clock-12"; size: 12; color: row.modelData.availability === "Free" ? theme.greenForeground1 : theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
+                            FluentIcon { visible: root.kind === "rooms"; name: row.modelData.availability === "Free" ? "checkmark-circle-16" : "clock-12"; size: 12; color: row.modelData.availability === "Free" ? root.th.greenForeground1 : root.th.textSecondary; anchors.verticalCenter: parent.verticalCenter }
                             Text {
                                 textFormat: Text.StyledText
                                 text: root.kind === "rooms"
-                                    ? "<font color=\"" + (row.modelData.availability === "Free" ? theme.greenForeground1 : theme.textSecondary) + "\">" + (row.modelData.availability === "Free" ? qsTr("Available") : row.modelData.availability === "Busy" ? qsTr("Busy") : theme.esc(row.modelData.availability || qsTr("Unknown"))) + "</font> · " + theme.esc(row.modelData.email)
+                                    ? "<font color=\"" + (row.modelData.availability === "Free" ? root.th.greenForeground1 : root.th.textSecondary) + "\">" + (row.modelData.availability === "Free" ? qsTr("Available") : row.modelData.availability === "Busy" ? qsTr("Busy") : root.th.esc(row.modelData.availability || qsTr("Unknown"))) + "</font> · " + root.th.esc(row.modelData.email)
                                     : root.bolden(row.modelData.detail || row.modelData.email)
-                                font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                                font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                             }
                         }
                     }
@@ -188,10 +191,10 @@ Item {
     // The typed text in bold (Teams' match highlight).
     function bolden(t) {
         const q = input.text.trim(), s = String(t || "")
-        if (!q) return theme.esc(s)
+        if (!q) return root.th.esc(s)
         const i = s.toLowerCase().indexOf(q.toLowerCase())
-        if (i < 0) return theme.esc(s)
-        return theme.esc(s.slice(0, i)) + "<b>" + theme.esc(s.slice(i, i + q.length)) + "</b>" + theme.esc(s.slice(i + q.length))
+        if (i < 0) return root.th.esc(s)
+        return root.th.esc(s.slice(0, i)) + "<b>" + root.th.esc(s.slice(i, i + q.length)) + "</b>" + root.th.esc(s.slice(i + q.length))
     }
     function typeForTest(q) { input.forceActiveFocus(); input.text = q; search() }
     function pickFirstForTest() {
