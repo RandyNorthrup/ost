@@ -214,6 +214,9 @@ QT_TRANSLATIONS=$("$QMAKE" -query QT_INSTALL_TRANSLATIONS)
 [ -f "$QT_DATA/resources/qtwebengine_resources.pak" ] || { echo "error: no Qt WebEngine resources in $QT_DATA/resources to compare with" >&2; exit 1; }
 for f in "$QT_DATA"/resources/*; do
   n=${f##*/}
+  # (Debian's resources/qtwebengine_locales is a link to the locales,
+  # checked below.)
+  [ -d "$f" ] && continue
   [ "$n" = qtwebengine_devtools_resources.pak ] && continue
   [ -f "AppDir/usr/resources/$n" ] || { echo "error: the AppImage lacks Qt WebEngine's $n (usr/resources)" >&2; exit 1; }
 done
