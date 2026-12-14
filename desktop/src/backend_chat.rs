@@ -8157,8 +8157,8 @@ impl qobject::ChatBackend {
                         this.as_mut()
                             .set_messages_json(QString::from(json.as_str()));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
-                        // (A message shown from a push after this load kept
-                        // its timeline is in the kept one, not in `json`.)
+                        this.as_mut().recover_direct_title(&wanted);
+                        // Later pushes are in the kept timeline, not in `json`.
                         if has_pushed(&wanted) {
                             this.as_mut().publish_open_timeline();
                         }

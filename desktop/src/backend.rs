@@ -7176,11 +7176,10 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let client = TeamsClient::new().await?;
     let my_oid = client.object_id().unwrap_or_default();
     let me = api::whoami_data(&client).await?;
-    // A personal account's window opens with its shell while its chats
-    // aren't read yet (Teams free's chat list comes in TASK-0293).
+    // A personal account can open its shell before its chats are available.
     let personal = client.identity().is_some_and(|i| i.is_personal());
     let chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
-        Ok(c) => c,
+        Ok(c) => chat_logic::recover_cached_titles(c, client.self_mri()).await?,
         Err(e) if personal => {
             tracing::warn!("personal account's chats: {}", short_error(&e));
             Vec::new()
@@ -7199,8 +7198,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
             .map(|c| c.id.clone())
             .collect();
     }
-    // Channels' last activity (the new chat form's local channel search
-    // orders by it).
+    // The new chat form orders local channel search by last activity.
     if let Ok(mut m) = CHANNEL_ACTIVITY.lock() {
         for c in chats.iter().filter(|c| c.id.ends_with("@thread.tacv2")) {
             m.insert(c.id.clone(), c.activity_ms);
@@ -7240,6 +7238,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
             json!({
                 "id": c.id,
                 "name": c.name,
+                "nameUnresolved": c.name_unresolved,
                 "isGroup": c.is_group,
                 "time": c.last_message_time,
                 "sender": c.last_message_sender,

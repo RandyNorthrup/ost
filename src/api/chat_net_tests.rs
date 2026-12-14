@@ -2,10 +2,8 @@
 //! driven against the local test server (`crate::test_support`), and the
 //! chat list's and names' rules.
 //!
-//! The module's caches (names, members, the chat list's older slices) are
-//! shared by every test in the process: each test uses ids of its own, and
-//! everything that reads the chat list (whose older slices are kept for ten
-//! minutes) is in one test, `the_chat_list_as_teams_lists_it`.
+//! Chat list tests take turns with an empty older-slice cache. Use distinct
+//! ids for the process-wide name and member caches.
 
 use super::*;
 use crate::config::Config;
@@ -1643,13 +1641,15 @@ fn find<'a>(chats: &'a [ChatInfo], id: &str) -> &'a ChatInfo {
         .unwrap_or_else(|| panic!("{id} not listed"))
 }
 
-/// Everything that reads the chat list, in order: its older slices are
-/// kept (for ten minutes, for the whole process) once read.
+pub(super) async fn chat_list_turn() -> tokio::sync::MutexGuard<'static, ()> {
+    let guard = crate::api::chat_sync::net_tests::turn().await;
+    *OLDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    guard
+}
+
 #[tokio::test]
 async fn the_chat_list_as_teams_lists_it() {
-    // Listing chats runs the chat sync, whose state is the process's: take
-    // the sync tests' turn so neither sees the other's requests or waits.
-    let _sync = crate::api::chat_sync::net_tests::turn().await;
+    let _sync = chat_list_turn().await;
     let dir = std::env::temp_dir().join(format!(
         "ost-chat-list-{}-{}",
         std::process::id(),
