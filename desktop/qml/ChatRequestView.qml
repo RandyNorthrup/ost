@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -31,7 +32,9 @@ import QtQuick.Controls.Basic
 // the left, Block and Accept at the right, 16 from the bottom.
 Rectangle {
     id: root
-    color: theme.surface
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
+    color: root.th.surface
     /// The person asking: {mri, name, mail}.
     property var person: ({})
     /// While their messages are previewed: only the bottom bar shows.
@@ -75,7 +78,7 @@ Rectangle {
             // under the header, the title 39 under them.)
             Image {
                 anchors.horizontalCenter: parent.horizontalCenter
-                source: !visible ? "" : root.personal ? (theme.dark ? "../assets/illustrations/tfl-chat-request-d.png" : "../assets/illustrations/tfl-chat-request-l.png")
+                source: !visible ? "" : root.personal ? (root.th.dark ? "../assets/illustrations/tfl-chat-request-d.png" : "../assets/illustrations/tfl-chat-request-l.png")
                     : "../assets/illustrations/chat-request.svg"
                 sourceSize: root.personal ? Qt.size(192, 192) : Qt.size(200, 200)
                 width: root.personal ? 256 : 200; height: width
@@ -90,9 +93,9 @@ Rectangle {
                     : root.personMail
                     ? qsTr("%1 (%2) wants to chat with you", "messaging:k8i85rtfs").arg(root.personName).arg(root.personMail)
                     : qsTr("%1 wants to chat with you", "messaging:k8zm4zvb2").arg(root.personName)
-                font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
                 lineHeight: 28; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -102,8 +105,8 @@ Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(600, parent.width - 48); height: boxCol.height + 48
                 radius: 4
-                color: theme.pick("#EBEBEB", "#292929", "#000000")
-                border.color: theme.hc("transparent", "#FFFFFF"); border.width: theme.highContrast ? 1 : 0
+                color: root.th.pick("#EBEBEB", "#292929", "#000000")
+                border.color: root.th.hc("transparent", "#FFFFFF"); border.width: root.th.highContrast ? 1 : 0
                 Column {
                     id: boxCol
                     x: 32; y: 24; width: parent.width - 64
@@ -112,20 +115,20 @@ Rectangle {
                         visible: !root.personal
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: 6
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "warning-20"; size: 16; color: theme.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "warning-20"; size: 16; color: root.th.text }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("This person is from outside your organization", "messaging:kc21tzs78")
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                            color: theme.text
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                            color: root.th.text
                         }
                     }
                     Text {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                         text: qsTr("Messages from unknown or unexpected people could be spam or phishing attempts. Never share your account information or authorize sign-in requests over chat.", "messaging:karvikcmc")
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: root.th.text
                     }
                     Column {
                         width: parent.width
@@ -139,16 +142,16 @@ Rectangle {
                             // only "To be safe, preview their messages.")
                             text: (root.mailPrivate ? "<b>" + qsTr("Note: ", "messaging:k6f4shg5b").trim() + "</b> "
                                 + qsTr("This person is not sharing their email in Teams. ", "messaging:k1icza3g0") : "") + qsTr("To be safe, ", "messaging:k7fj7t837").trim()
-                            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            color: root.th.text
                         }
                         Text {
                             id: previewLink
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: qsTr("preview their messages.", "messaging:k8dhlu5yh")
-                            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                             font.underline: previewHover.hovered
-                            color: theme.brandForeground1
+                            color: root.th.brandForeground1
                             HoverHandler { id: previewHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.preview() }
                             Accessible.role: Accessible.Link
@@ -175,12 +178,12 @@ Rectangle {
             width: Math.min(580, parent.width - 48)
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             textFormat: Text.RichText
-            text: theme.linkCss(theme.brandForeground1, true)
-                + theme.esc(qsTr("By selecting Accept, you agree to receive future communications and share some account information such as your name and status with %1 (External). To limit communications, you can block them at any time.", "messaging:k9lkmkyv7")
+            text: root.th.linkCss(root.th.brandForeground1, true)
+                + root.th.esc(qsTr("By selecting Accept, you agree to receive future communications and share some account information such as your name and status with %1 (External). To limit communications, you can block them at any time.", "messaging:k9lkmkyv7")
                     .arg(root.personName))
                 + " <a href=\"" + root.learnMoreUrl + "\">" + qsTr("Learn more") + "</a>"
-            font.family: theme.font; font.pixelSize: 12; lineHeight: 17; lineHeightMode: Text.FixedHeight
-            color: theme.textStrong
+            font.family: root.th.font; font.pixelSize: 12; lineHeight: 17; lineHeightMode: Text.FixedHeight
+            color: root.th.textStrong
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
@@ -201,16 +204,16 @@ Rectangle {
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: root.groupRequest ? qsTr("%1 added you to a group chat").arg(root.personName) : qsTr("%1 wants to chat with you", "messaging:k8zm4zvb2").arg(root.personName)
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
             }
             Text {
                 width: parent.width; wrapMode: Text.Wrap
                 text: qsTr("Messages from unknown or unexpected people could be spam or phishing attempts. Never share your account information or authorize sign-in requests over chat.", "messaging:karvikcmc")
-                font.family: theme.font; font.pixelSize: 14
+                font.family: root.th.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.textStrong
+                color: root.th.textStrong
             }
         }
         Row {
@@ -241,15 +244,15 @@ Rectangle {
         signal clicked()
         width: Math.max(96, label.implicitWidth + 24); height: 32; radius: 4
         opacity: root.busy ? 0.6 : 1
-        color: btnHover.hovered && !root.busy ? theme.menuHover : theme.surface
-        border.color: theme.stroke; border.width: 0.67
+        color: btnHover.hovered && !root.busy ? root.th.menuHover : root.th.surface
+        border.color: root.th.stroke; border.width: 0.67
         Text {
             id: label
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: btn.text
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(btn, theme.text)
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.onFill(btn, root.th.text)
         }
         HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: !root.busy; onTapped: btn.clicked() }
