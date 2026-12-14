@@ -5665,25 +5665,6 @@ fn sign_in_page_address(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or_default()
 }
 
-#[cfg(test)]
-#[cfg_attr(ost_coverage, coverage(off))]
-mod sign_in_page_address_tests {
-    #[test]
-    fn keeps_the_host_and_path_only() {
-        assert_eq!(
-            super::sign_in_page_address(
-                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&login_hint=a%40b.c#frag"
-            ),
-            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
-        );
-        assert_eq!(
-            super::sign_in_page_address("https://login.microsoft.com/x/fido/get"),
-            "https://login.microsoft.com/x/fido/get"
-        );
-        assert_eq!(super::sign_in_page_address("about:blank"), "about:blank");
-    }
-}
-
 /// How many times each group chat's picture was dropped (forget_photos):
 /// its URL carries this, so a new picture loads anew although its file
 /// keeps the chat's name (Qt's image cache keys by URL).
@@ -5716,4 +5697,23 @@ fn chat_picture_note(chat: &str) -> Option<std::path::PathBuf> {
         (h ^ b as u32).wrapping_mul(0x01000193)
     });
     Some(photo_dir()?.join(format!("chat-{h:08x}.pic")))
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod sign_in_page_address_tests {
+    #[test]
+    fn keeps_the_host_and_path_only() {
+        assert_eq!(
+            super::sign_in_page_address(
+                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&login_hint=a%40b.c#frag"
+            ),
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+        );
+        assert_eq!(
+            super::sign_in_page_address("https://login.microsoft.com/x/fido/get"),
+            "https://login.microsoft.com/x/fido/get"
+        );
+        assert_eq!(super::sign_in_page_address("about:blank"), "about:blank");
+    }
 }
