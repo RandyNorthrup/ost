@@ -671,7 +671,7 @@ Item {
     /// over the row; 85 tall on one line, the row growing 20 a line. Focused,
     /// a 2 px brand line 3 above the bottom (none in High contrast).
     property bool twoRow: false
-    readonly property real twoRowEdgeH: editorArea.height + 5.2
+    readonly property real twoRowEdgeH: editorArea.height + 4
     signal appCardSettingsRequested()
     signal appCardPermissionsRequested(string appId)
     readonly property bool multiline: !!loop || hasPastedPicture || appCardShown || (!!sendTo && !sendToInline) || scheduleAt > 0 || post || editing || compact || formatting || files.length > 0 || cloudFiles.length > 0 || !!quote || !!videoClip || grown || previewShown
@@ -742,7 +742,7 @@ Item {
     readonly property real headerH: post ? 57.3 + crossRowH + (announcement ? 12 + bannerH + 12 : 0) + 55.7 : importance ? 26 : sendTo || scheduleAt > 0 ? 25 : 0
     readonly property real boxHeight: post ? headerH + 43 + editorArea.height + 16 + 31.3 + 17.4
         : headerH + (multiline
-        ? (formatting ? 44 : 0) + subjectRowH + editorArea.height + (twoRow ? 48.2 : 44.7)
+        ? (formatting ? 44 : 0) + subjectRowH + editorArea.height + (twoRow ? 47 : 44.7)
         : Math.max(46, input.contentHeight + 2.5 + 10 + 8 + 5.5))
     signal submit()
     signal cancelled()
@@ -2194,10 +2194,12 @@ Item {
             visible: root.multiline && !root.post
             x: 0; y: parent.height - height; width: parent.width; height: root.twoRow ? 45 : 44.7
             Row {
-                x: parent.width - width - 6.7; y: 6
+                // (Teams' pane toolbar ends 7 from the right.)
+                x: parent.width - width - (root.twoRow ? 7 : 6.7); y: 6
                 Repeater { model: root.toolModel; delegate: toolDelegate }
                 Item {
-                    width: 8.7; height: 32
+                    // (Teams' pane toolbar: 9 between Actions and apps and Send.)
+                    width: root.twoRow ? 9 : 8.7; height: 32
                     Rectangle { x: 4; y: 4; width: 1; height: 24; color: theme.stroke }
                 }
                 Repeater { model: root.endModel; delegate: toolDelegate }
