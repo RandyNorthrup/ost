@@ -128,7 +128,7 @@ Rectangle {
                     label: card.sign && card.sign.primary === "retry" ? qsTr("Try again") : qsTr("Open browser")
                     onActivated: {
                         if (card.sign.primary === "retry") card.backend.beginDeviceSignIn()
-                        else Qt.openUrlExternally(card.sign.url)
+                        else card.backend.openExternal(card.sign.url)
                     }
                 }
                 CardButton {
