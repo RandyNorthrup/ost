@@ -816,6 +816,33 @@ async fn a_refused_refresh_is_tried_again_before_the_allocation_ends() {
     assert_eq!(client.lifetime(), 4);
 }
 
+/// The allocation is refreshed on time from when it was granted, though
+/// the call starts keeping it alive later (after ringing).
+#[tokio::test]
+async fn refreshes_count_from_the_grant_not_from_the_call() {
+    let relay = LoopbackTurn::with(loopback::Options {
+        lifetime: Some(4),
+        ..Default::default()
+    });
+    let client = Arc::new(
+        allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+            .await
+            .unwrap(),
+    );
+    let granted = std::time::Instant::now();
+    // The call rings for 1.5 s before its media starts.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let _keep = AbortOnDrop::spawn(client.clone().keep_alive(Duration::from_secs(60)));
+    // Refreshed half way through the four seconds granted (2 s after the
+    // grant), not 2 s after the keep-alive started.
+    while relay.counts().refreshes.is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let at = granted.elapsed();
+    assert!(at < Duration::from_millis(3200), "{at:?}");
+    assert!(at >= Duration::from_millis(1900), "{at:?}");
+}
+
 #[tokio::test]
 async fn a_refusing_or_unreachable_relay_gives_no_allocation() {
     let refusing = LoopbackTurn::with(loopback::Options {
