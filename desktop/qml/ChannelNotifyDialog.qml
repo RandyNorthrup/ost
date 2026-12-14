@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -28,6 +29,8 @@ import QtQuick.Controls.Basic
 // conversationNotificationSettings, followAllRc and alerts.
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property bool chat: false
     property bool everyone: true
     property string teamId: ""
@@ -93,7 +96,7 @@ Popup {
     padding: 32
     // Teams' chat dialog keeps 656 tall (its buttons at the bottom).
     height: Math.min(chat ? Math.max(implicitHeight, 656) : implicitHeight, (Overlay.overlay ? Overlay.overlay.height : 680) - 24)
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 
     component Card: Rectangle {
         id: card
@@ -106,20 +109,20 @@ Popup {
         width: parent.width
         height: 12 + 40 + (chosen && extraCol.height > 0 ? extraCol.height + 8 : 0) + 9.3
         radius: 8
-        color: cardHover.hovered && !chosen ? theme.pick("#E8EBFA", "#2F2F4A", "#1AEBFF") : "transparent"
-        border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-        readonly property color ink: chosen ? theme.text : theme.textSecondary
+        color: cardHover.hovered && !chosen ? dlg.th.pick("#E8EBFA", "#2F2F4A", "#1AEBFF") : "transparent"
+        border.color: dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+        readonly property color ink: chosen ? dlg.th.text : dlg.th.textSecondary
         Rectangle {
             x: 24.6; y: 22.6 - 7.6; width: 16; height: 16; radius: 8
             color: "transparent"
-            border.color: card.chosen ? theme.brand : theme.textSecondary; border.width: 0.67
-            Rectangle { visible: card.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
+            border.color: card.chosen ? dlg.th.brand : dlg.th.textSecondary; border.width: 0.67
+            Rectangle { visible: card.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: dlg.th.brand }
         }
-        FluentIcon { x: 56; y: 12.6; size: 20; name: card.icon; color: theme.onFill(card, card.ink) }
+        FluentIcon { x: 56; y: 12.6; size: 20; name: card.icon; color: dlg.th.onFill(card, card.ink) }
         Column {
             x: 84.6; y: 12.6; width: parent.width - 84.6 - 16
-            Text { textFormat: Text.PlainText; text: card.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, card.ink) }
-            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: card.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, card.ink) }
+            Text { textFormat: Text.PlainText; text: card.label; font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.onFill(card, card.ink) }
+            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: card.hint; font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.onFill(card, card.ink) }
         }
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.mode = card.key }
@@ -141,16 +144,16 @@ Popup {
         Rectangle {
             id: hcFill1
             x: 8; y: 8; width: 16; height: 16; radius: 2
-            color: chk.checked ? theme.brand : "transparent"
-            border.color: chk.checked ? theme.brand : theme.textSecondary; border.width: 0.67
-            FluentIcon { visible: chk.checked; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: theme.onFill(hcFill1, "white") }
+            color: chk.checked ? dlg.th.brand : "transparent"
+            border.color: chk.checked ? dlg.th.brand : dlg.th.textSecondary; border.width: 0.67
+            FluentIcon { visible: chk.checked; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: dlg.th.onFill(hcFill1, "white") }
         }
         Text {
             x: 36; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: chk.label
-            font.family: theme.font; font.pixelSize: 14
-            color: chk.checked ? theme.text : theme.textSecondary
+            font.family: dlg.th.font; font.pixelSize: 14
+            color: chk.checked ? dlg.th.text : dlg.th.textSecondary
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: chk.toggled() }
@@ -180,14 +183,14 @@ Popup {
                         initialsText: dlg.chat ? "" : dlg.teamName.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
                         photoId: dlg.chat ? "chat:" + (dlg.channel.id || "") : dlg.teamId ? "team:" + dlg.teamId : ""
                     }
-                    Text { x: 44.7; y: 0.7; textFormat: Text.PlainText; text: dlg.channel.name || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                    Text { x: 44.7; y: 22.7; text: qsTr("Manage notifications"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                    Text { x: 44.7; y: 0.7; textFormat: Text.PlainText; text: dlg.channel.name || ""; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
+                    Text { x: 44.7; y: 22.7; text: qsTr("Manage notifications"); font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.textStrong }
                 }
-                Text { text: qsTr("Select what content notifies you"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { text: qsTr("Select what content notifies you"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
                 Text {
                     width: parent.width; topPadding: 4; wrapMode: Text.Wrap
                     text: qsTr("Your notification count will include this content, even when device notifications are off. Personal @mentions and replies to followed threads are always included.")
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong
+                    font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.textStrong
                 }
                 Item { width: 1; height: 20 }
                 Column {
@@ -207,22 +210,22 @@ Popup {
                     Card { key: "mute"; icon: "alert-off-20"; label: qsTr("Mute"); hint: qsTr("You'll still be notified for personal mentions and replies to followed threads") }
                 }
                 Item { width: 1; height: 20 }
-                Text { text: qsTr("Set a desktop notification preference"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { text: qsTr("Set a desktop notification preference"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
                 Text {
                     width: parent.width; topPadding: 4; wrapMode: Text.Wrap
                     textFormat: Text.StyledText
                     text: (dlg.chat ? ((dlg.loaded && dlg.loaded.desktop_off) ? qsTr("Desktop notifications are off for all chats. Go to") : qsTr("Desktop notifications are on for all chats. Go to"))
                            : qsTr("Desktop notifications are on for all channels. Go to"))
                           + " <a href=\"settings\">" + (dlg.chat ? qsTr("notifications settings for all chats") : qsTr("notifications settings for all channels")) + "</a>"
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
-                    linkColor: theme.brandForeground1
+                    font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.textStrong
+                    linkColor: dlg.th.brandForeground1
                     onLinkActivated: { dlg.close(); dlg.openNotificationSettings() }
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 Item { width: 1; height: 8 }
                 Item {
                     width: parent.width; height: 31.3
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: dlg.chat ? qsTr("Set a preference for this chat") : qsTr("Set a preference for this channel"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: dlg.chat ? qsTr("Set a preference for this chat") : qsTr("Set a preference for this channel"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text }
                     Dropdown {
                         x: parent.width - width; width: 294; height: 31.3
                         options: [["", dlg.chat ? qsTr("Match settings used for all chats") : qsTr("Match settings used for all channels")], ["On", qsTr("Get notified for selected content")], ["Off", qsTr("Don't get desktop notifications")]]
@@ -239,9 +242,9 @@ Popup {
             Rectangle {
                 id: hcFill2
                 width: 96; height: 31.3; radius: 4
-                color: cancelHover.hovered ? theme.rowHover : theme.surface
-                border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                color: cancelHover.hovered ? dlg.th.rowHover : dlg.th.surface
+                border.color: dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill2, dlg.th.text) }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.close() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
@@ -250,8 +253,8 @@ Popup {
                 id: hcFill3
                 readonly property bool on: dlg.changed && !dlg.saving
                 width: 96; height: 31.3; radius: 4
-                color: !on ? theme.pick("#F0F0F0", "#141414", "#000000") : saveHover.hovered ? theme.brandHover : theme.checkedFill
-                Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, parent.on ? "white" : theme.disabled) }
+                color: !on ? dlg.th.pick("#F0F0F0", "#141414", "#000000") : saveHover.hovered ? dlg.th.brandHover : dlg.th.checkedFill
+                Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill3, parent.on ? "white" : dlg.th.disabled) }
                 HoverHandler { id: saveHover; cursorShape: parent.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: parent.on; onTapped: dlg.save() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")
