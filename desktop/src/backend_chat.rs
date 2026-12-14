@@ -4035,6 +4035,14 @@ impl qobject::ChatBackend {
                 .is_some_and(|me| me.eq_ignore_ascii_case(&m.sender_mri));
         let open =
             core_window_active() && m.conversation_id == self.rust().current_chat_id.to_string();
+        // Teams sends an urgent message's notification again every 2
+        // minutes for 20 minutes until it's read (its compose option:
+        // "Recipients notified every 2 min for 20 min"; docs/spec
+        // message-types.md). Each repeat comes back here, so it follows
+        // the settings and Do not disturb as the first did (TASK-0811).
+        if m.urgent && !mine {
+            schedule_urgent_repeats(&m, qt.clone());
+        }
         // Settings ▸ Notifications and activity, as Teams applies it.
         let prefs = notify_prefs(&settings::settings_json(), &load_settings());
         // Muted for this call (More ▸ Settings ▸ Mute notifications), or
@@ -11273,6 +11281,54 @@ pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json
                     .flatten()
                     .any(|c| c["id"].as_str() == Some(channel))
         })
+}
+
+/// How often, and how many more times, Teams notifies an unread urgent
+/// message: every 2 minutes for 20 minutes (TASK-0811).
+pub(super) const URGENT_REPEAT_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+pub(super) const URGENT_REPEATS: u32 = 10;
+
+/// Claim the repeats of one urgent message (`chat:id`): true the first
+/// time only, so a repeat (or an edit) doesn't schedule them again.
+pub(super) fn claim_urgent_repeats(key: &str) -> bool {
+    static CLAIMED: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    CLAIMED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key.to_string())
+}
+
+/// Notify an urgent message again every URGENT_REPEAT_EVERY, at most
+/// URGENT_REPEATS times, while its chat is still unread here (read on any
+/// device clears it); each time through maybe_notify.
+fn schedule_urgent_repeats(
+    m: &teams_cli::event_hub::PushedMessage,
+    qt: cxx_qt::CxxQtThread<qobject::ChatBackend>,
+) {
+    if !claim_urgent_repeats(&format!("{}:{}", m.conversation_id, m.message_id)) {
+        return;
+    }
+    let m = m.clone();
+    runtime().spawn(async move {
+        for _ in 0..URGENT_REPEATS {
+            tokio::time::sleep(URGENT_REPEAT_EVERY).await;
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let again = m.clone();
+            let qt2 = qt.clone();
+            let queued = qt.queue(move |mut this| {
+                let unread = this.rust().unread.contains(&again.conversation_id);
+                if unread {
+                    tracing::info!("urgent message notified again (unread)");
+                    this.as_mut().maybe_notify(again, qt2);
+                }
+                let _ = tx.send(unread);
+            });
+            if queued.is_err() || !rx.await.unwrap_or(false) {
+                break;
+            }
+        }
+    });
 }
 
 #[cfg(test)]

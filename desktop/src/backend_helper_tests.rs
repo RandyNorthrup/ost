@@ -1450,3 +1450,18 @@ fn a_busy_camera_shows_from_its_fifth_failed_start_in_the_call() {
 // backend.rs' network helpers against the engine's test server.
 #[path = "backend_net_tests.rs"]
 mod net_tests;
+
+/// An urgent message's repeats are scheduled once (TASK-0811), every 2
+/// minutes, 10 more times: Teams' "Recipients notified every 2 min for 20
+/// min".
+#[test]
+fn urgent_repeats_are_claimed_once_for_twenty_minutes() {
+    assert!(chat::claim_urgent_repeats("19:urgent-test@thread.v2:1"));
+    assert!(!chat::claim_urgent_repeats("19:urgent-test@thread.v2:1"));
+    assert!(chat::claim_urgent_repeats("19:urgent-test@thread.v2:2"));
+    assert_eq!(chat::URGENT_REPEAT_EVERY.as_secs(), 120);
+    assert_eq!(
+        chat::URGENT_REPEAT_EVERY.as_secs() * u64::from(chat::URGENT_REPEATS),
+        20 * 60
+    );
+}
