@@ -5045,19 +5045,18 @@ mod unanswered_while_busy_tests {
 
     #[test]
     fn a_call_ringing_while_busy_ends_without_ending_ours() {
+        // (The placing call's cancel is process-wide, and busy() reads it:
+        // one test at a time, from the first look.)
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut slot = CallSlot::default();
         assert!(!slot.busy());
         // Placing a call, or in a meeting (a placed call): busy.
         let (cancel, _rx) = tokio::sync::oneshot::channel();
-        {
-            // (The placing call's cancel is process-wide: one test at a time.)
-            let _serial = CANCEL_PLACING_TESTS
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let placing = set_cancel_placing(cancel);
-            assert!(slot.busy());
-            clear_cancel_placing(placing);
-        }
+        let placing = set_cancel_placing(cancel);
+        assert!(slot.busy());
+        clear_cancel_placing(placing);
         slot.note_unanswered(Some("second".into()));
         slot.note_unanswered(Some("second".into()));
         assert_eq!(slot.unanswered_while_busy.len(), 1);
