@@ -19,7 +19,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "CalendarView.qml", id: "d3df7e278b", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash)
   { file: "CalendarView.qml", id: "63c0f08ed2", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calPrimary)
   { file: "CalendarView.qml", id: "986ebae146", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDay)
-  { file: "CallQualitySurvey.qml", id: "473fac4096", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
+  { file: "CallQualitySurvey.qml", id: "a20243d9a7", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
   { file: "CallWindow.qml", id: "dcdffe824b", why: "reactionUrl() goes through backend.cardImage" }, // win.reactionUrl(parent.modelData.n, false)
   { file: "CallsView.qml", id: "9f549341d1", why: "thumb_local: " + CACHE + "; only ever OST's own cache file: parsed empty, set solely by localize_recap (cached_image's file:// path), which load_call_recap runs as the chat recap card's path does" }, // recapPane.rec.thumb_local
   { file: "CaptchaDialog.qml", id: "ce15bb0a9c", why: "a data: URL Rust builds from the CAPTCHA challenge it fetched (join_checks::CaptchaChallenge::data_url)" }, // root.captcha.dataUrl

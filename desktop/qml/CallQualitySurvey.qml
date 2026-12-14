@@ -36,6 +36,8 @@ import QtQuick
 // the privacy line says that instead of Teams' Microsoft text.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// {question, categories: [{id, label, items: [{id, label}]}]}.
     property var survey: ({})
     /// "rate" or "thanks".
@@ -46,7 +48,7 @@ Rectangle {
     property var ticked: ({})
     signal sendFeedback(var reasons)
     signal finished()
-    color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+    color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
     Accessible.role: Accessible.Pane
     Accessible.name: survey.question || qsTr("How was the call quality?")
 
@@ -83,8 +85,8 @@ Rectangle {
             height: visible ? 20 : 0
             textFormat: Text.PlainText
             text: root.survey.header || ""
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.text
         }
         Text {
             id: title
@@ -96,8 +98,8 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
             textFormat: Text.PlainText
             text: root.survey.question || qsTr("How was the call quality?")
-            font.family: theme.font; font.pixelSize: root.shortCall ? 20 : 28; font.weight: Font.Bold
-            color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+            font.family: root.th.font; font.pixelSize: root.shortCall ? 20 : 28; font.weight: Font.Bold
+            color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Row {
@@ -109,34 +111,35 @@ Rectangle {
             Repeater {
                 model: [{ label: qsTr("Had issues"), rating: 1 }, { label: qsTr("Good"), rating: 5 }]
                 delegate: Item {
+                    id: thumbItem
                     required property var modelData
                     width: Math.max(61.33, thumbLabel.implicitWidth); height: 61.33 + 20
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: 61.33; height: 61.33; radius: 4
-                        color: th.pressed ? theme.menuHover : th2.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-                        border.width: root.rating === modelData.rating ? 1 : 0.67
-                        border.color: root.rating === modelData.rating ? theme.brandForeground1 : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF")
+                        color: th.pressed ? root.th.menuHover : th2.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
+                        border.width: root.rating === thumbItem.modelData.rating ? 1 : 0.67
+                        border.color: root.rating === thumbItem.modelData.rating ? root.th.brandForeground1 : root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF")
                         Image {
                             x: 5.67; y: 5.67; width: 50; height: 50
-                            source: modelData.rating === 1 ? root.noUrl : root.yesUrl
+                            source: thumbItem.modelData.rating === 1 ? root.noUrl : root.yesUrl
                             sourceSize.width: 100; sourceSize.height: 100
                             smooth: true; mipmap: true
                         }
                         HoverHandler { id: th2; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { id: th; onTapped: root.rate(modelData.rating) }
+                        TapHandler { id: th; onTapped: root.rate(thumbItem.modelData.rating) }
                         Accessible.role: Accessible.Button
-                        Accessible.name: modelData.label
-                        Accessible.checked: root.rating === modelData.rating
-                        Accessible.onPressAction: root.rate(modelData.rating)
+                        Accessible.name: thumbItem.modelData.label
+                        Accessible.checked: root.rating === thumbItem.modelData.rating
+                        Accessible.onPressAction: root.rate(thumbItem.modelData.rating)
                     }
                     Text {
                         id: thumbLabel
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 61.33; height: 20; verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
-                        text: modelData.label
-                        font.family: theme.font; font.pixelSize: 14; color: theme.pick("#252423", "#D6D6D6", "#FFFFFF")
+                        text: thumbItem.modelData.label
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#252423", "#D6D6D6", "#FFFFFF")
                     }
                 }
             }
@@ -151,7 +154,7 @@ Rectangle {
                 id: heading
                 y: (parent.height - height) / 2; height: 20; verticalAlignment: Text.AlignVCenter
                 text: qsTr("What could've been better?")
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
             Row {
@@ -160,6 +163,7 @@ Rectangle {
                 Repeater {
                     model: root.categories
                     delegate: Item {
+                        id: reasonItem
                         required property var modelData
                         required property int index
                         readonly property bool selected: index === root.category
@@ -171,20 +175,20 @@ Rectangle {
                             FluentIcon {
                                 anchors.verticalCenter: parent.verticalCenter
                                 size: 16
-                                name: ({ audio: "nmc-callme", video: "video-20", screenshare: "call-share" })[modelData.id] || ""
-                                color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                name: ({ audio: "nmc-callme", video: "video-20", screenshare: "call-share" })[reasonItem.modelData.id] || ""
+                                color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
-                                text: modelData.label
-                                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                                color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                text: reasonItem.modelData.label
+                                font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                                color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                             }
                         }
-                        Rectangle { visible: selected; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+                        Rectangle { visible: reasonItem.selected; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brand }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.category = index }
+                        TapHandler { onTapped: root.category = reasonItem.index }
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: modelData.label
                         Accessible.checked: selected
@@ -205,10 +209,11 @@ Rectangle {
                     return items.length ? [items.slice(0, half), items.slice(half)] : []
                 }
                 delegate: Column {
+                    id: issueCol
                     required property var modelData
                     width: 282
                     Repeater {
-                        model: modelData
+                        model: issueCol.modelData
                         delegate: Item {
                             id: reason
                             required property var modelData
@@ -220,16 +225,16 @@ Rectangle {
                             Rectangle {
                                 visible: reason.box
                                 x: 8; y: 4; width: 266; height: 32; radius: 4
-                                color: theme.surface
+                                color: root.th.surface
                                 border.width: otherInput.activeFocus ? 1 : 0.67
-                                border.color: otherInput.activeFocus ? theme.brand : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                                border.color: otherInput.activeFocus ? root.th.brand : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                                 TextInput {
                                     id: otherInput
                                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
                                     verticalAlignment: TextInput.AlignVCenter
                                     maximumLength: reason.modelData.editLength || 100
                                     clip: true
-                                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                                     onTextChanged: root.otherText = text
                                     Accessible.role: Accessible.EditableText
                                     Accessible.name: reason.modelData.label
@@ -239,15 +244,15 @@ Rectangle {
                                     anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
                                     text: reason.modelData.label
-                                    font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                                    font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                                 }
                             }
                             Rectangle {
                                 visible: !reason.box
                                 x: 8; y: 8; width: 16; height: 16; radius: 2
-                                color: reason.checked ? theme.brandFill : "transparent"
+                                color: reason.checked ? root.th.brandFill : "transparent"
                                 border.width: reason.checked ? 0 : 0.67
-                                border.color: rh.hovered ? theme.pick("#575757", "#ADADAD", "#FFFFFF") : theme.pick("#616161", "#ADADAD", "#FFFFFF")
+                                border.color: rh.hovered ? root.th.pick("#575757", "#ADADAD", "#FFFFFF") : root.th.pick("#616161", "#ADADAD", "#FFFFFF")
                                 FluentIcon { anchors.centerIn: parent; visible: reason.checked; size: 12; name: "checkmark-12"; color: "#FFFFFF" }
                             }
                             Text {
@@ -257,8 +262,8 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 text: reason.modelData.label
                                 wrapMode: Text.Wrap
-                                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: rh.hovered ? theme.pick("#424242", "#D6D6D6", "#FFFFFF") : theme.pick("#616161", "#ADADAD", "#FFFFFF")
+                                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                color: rh.hovered ? root.th.pick("#424242", "#D6D6D6", "#FFFFFF") : root.th.pick("#616161", "#ADADAD", "#FFFFFF")
                             }
                             HoverHandler { id: rh; enabled: !reason.box; cursorShape: Qt.PointingHandCursor }
                             TapHandler { enabled: !reason.box; onTapped: { const t = Object.assign({}, root.ticked); t[reason.modelData.id] = !reason.checked; root.ticked = t } }
@@ -278,9 +283,9 @@ Rectangle {
             wrapMode: Text.Wrap
             text: qsTr("By pressing \"Send feedback\", Report a problem opens with your answers and the call's technical details, to post as a public issue on GitHub (%1). Nothing is sent before you do.").arg(backend.feedbackRepo())
                   + " <a href=\"privacy\">" + qsTr("Privacy statement") + "</a>"
-            linkColor: theme.brandForeground1
-            font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
-            color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+            linkColor: root.th.brandForeground1
+            font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
+            color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
             onLinkActivated: backend.openExternal(backend.feedbackLink("privacy-feedback"))
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
@@ -307,13 +312,13 @@ Rectangle {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("Thanks for the feedback!")
-                font.family: theme.font; font.pixelSize: 28; font.weight: Font.Bold; color: theme.text
+                font.family: root.th.font; font.pixelSize: 28; font.weight: Font.Bold; color: root.th.text
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("We'll keep working on improving your experience.")
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             }
         }
         Image {
