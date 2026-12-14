@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T19:05:00Z'
-updated_date: '2026-12-14T01:13:00Z'
+updated_date: '2026-12-14T01:18:00Z'
 labels:
   - calls
   - meetings
@@ -34,5 +34,5 @@ TASK-0626 built the Share disabled reasons from Teams 26304's ShareButton rules,
 - 2026-12-14 01:12 UTC, Teams 26334 on testpc2 as ost-test2 (Teams Premium active), in its own Meet now: Controls > "View more options" (Meeting options).
   - Advanced protection: "Require unverified participants to verify their info before joining" (off) and "Restrict copying or forwarding of meeting content" (off).
   - Also listed: Enable Green room, Enable multilingual speech recognition, Show meeting info on join screen.
-  - No watermark rows and no end-to-end encryption: Teams shows those only when the organizer's meeting policy allows them (AllowWatermarkForScreenSharing / AllowWatermarkForCameraVideo, end-to-end encryption), all off by default. That needs a tenant policy for test2 only, through the coordinator, before this task can make a watermarked meeting.
+  - No watermark rows and no end-to-end encryption. The meeting policy isn't why: the tenant's Global policy already has AllowWatermarkForScreenSharing and AllowWatermarkForCameraVideo True, according to the test-infra agent. A test-only "OST-TEST watermark" policy granted to test2 on 2026-12-14 reads back identical to Global. Still to find: whether Teams offers watermarks for a Meet now at all (or only for scheduled meetings), and Teams' own gate in its meeting-options code, before the next try.
 <!-- SECTION:NOTES:END -->
