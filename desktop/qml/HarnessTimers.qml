@@ -22373,12 +22373,12 @@ QtObject {
             { ctl: "wipe" }, { ctl: "mode auto 800" },
             { js: "op('create','ann')" }, { want: "CollectPin", shot: "setpin", pin: "123456", confirm: "123456" }, { page: "created ann" },
             { js: "op('create','bo')" }, { want: "CollectPin", shot: "pin", pin: "123456" }, { page: "created bo" },
-            { js: "op('get')" }, { want: "CollectPin", pin: "123456" }, { want: "SelectAccount", shot: "account", choose: 1 }, { page: "got bo" },
+            { js: "op('get')" }, { want: "CollectPin", pin: "123456" }, { want: "SelectAccount", shot: "account", choose: "bo" }, { page: "got bo" },
             { js: "op('get')" }, { want: "CollectPin", pin: "000000" }, { want: "CollectPin", error: true, shot: "wrongpin", pin: "000000" },
             { want: "CollectPin", error: true, pin: "000000" }, { want: "RequestFailed", shot: "pinblock", close: true }, { page: "error NotAllowedError" },
             { ctl: "replug" }, { ctl: "mode manual" },
             { js: "op('get')" }, { want: "CollectPin", pin: "123456" }, { want: "FinishTokenCollection", shot: "touch" }, { ctl: "touch" },
-            { want: "SelectAccount", choose: 0 }, { page: "got ann" },
+            { want: "SelectAccount", choose: "ann" }, { page: "got ann" },
             { ctl: "mode deny" },
             { js: "op('get')" }, { want: "CollectPin", pin: "123456" }, { want: "FinishTokenCollection", shot: "cancel", close: true }, { page: "error NotAllowedError" },
             { ctl: "mode manual" }
@@ -22432,7 +22432,8 @@ QtObject {
                 log("dialog", win.dialog.title, win.dialog.stateName)
                 if (s.shot) shot(s.shot)
                 if (s.pin) { lastRemaining = pr.remainingAttempts; win.dialog.pinField.text = s.pin; if (s.confirm) win.dialog.confirmField.text = s.confirm; win.dialog.primary() }
-                if (s.choose !== undefined) { win.dialog.chosen = s.choose; win.dialog.primary() }
+                // (By name: the key lists its accounts in its own order.)
+                if (s.choose !== undefined) { win.dialog.chosen = (req.userNames || []).indexOf(s.choose); log("accounts", JSON.stringify(req.userNames || [])); win.dialog.primary() }
                 if (s.close) closeAt = t + 2
                 i++
             }
