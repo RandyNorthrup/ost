@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-14T02:07:00Z'
+updated_date: '2026-12-14T03:00:00Z'
 labels:
   - testing
   - openssf
@@ -76,4 +76,6 @@ Built so far (#415): coverage measures app code only (Randy's decision, 2026-12-
 #562: added coverage(off) to sign_in_page_address_tests and cancelled_call_tests, which merged while #415 was queued; covoff_pr_check.sh now guards the merge loop
 
 Built so far (#563): one PR for the coverage tests of #412, #413, #414, #416 and #417 (branch tests batches 1-4 and batch 8, closed as included), plus the tests written since and the two fixes they found: GIFs and pictures without credentials go through a test's server too (api::emoticons), and a lone < no longer repeats a quote preview's or an outgoing message's text (api::messages).
+
+Built so far (#564): device fixtures, phase 1's pilot. tools/coverage/fixtures.sh starts a private D-Bus session bus, PipeWire and WirePlumber with a videotestsrc camera; camera_pw's fixture tests run against it in the Coverage jobs (cached packages, every other test run apart with --skip fixture_tests): camera_pw 42.45% to 84.39% of lines, still left out until it clears the measured bar.
 <!-- SECTION:NOTES:END -->
