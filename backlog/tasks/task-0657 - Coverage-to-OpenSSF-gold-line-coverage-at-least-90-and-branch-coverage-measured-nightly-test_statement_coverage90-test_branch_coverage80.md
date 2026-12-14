@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-14T01:41:00Z'
+updated_date: '2026-12-14T02:07:00Z'
 labels:
   - testing
   - openssf
@@ -74,4 +74,6 @@ Built so far (#469): call-handler extraction 2, reoffer_reply. What a re-offer's
 Built so far (#415): coverage measures app code only (Randy's decision, 2026-12-11): test code (every #[cfg(test)] item via #[cfg_attr(ost_coverage, coverage(off))], the *_tests.rs files, the test server and the call-slot lint) is left out of both the line and branch figures; the floor is the app-code figure, to 0.1.
 
 #562: added coverage(off) to sign_in_page_address_tests and cancelled_call_tests, which merged while #415 was queued; covoff_pr_check.sh now guards the merge loop
+
+Built so far (#563): one PR for the coverage tests of #412, #413, #414, #416 and #417 (branch tests batches 1-4 and batch 8, closed as included), plus the tests written since and the two fixes they found: GIFs and pictures without credentials go through a test's server too (api::emoticons), and a lone < no longer repeats a quote preview's or an outgoing message's text (api::messages).
 <!-- SECTION:NOTES:END -->
