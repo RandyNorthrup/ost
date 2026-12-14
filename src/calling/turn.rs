@@ -231,6 +231,9 @@ struct Allocation {
     /// Our address as the relay sees it (XOR-MAPPED-ADDRESS).
     mapped: Option<SocketAddr>,
     lifetime: u32,
+    /// When `lifetime` was granted (the allocation or its last refresh):
+    /// refreshes count from here, not from when the call starts using it.
+    granted: Option<tokio::time::Instant>,
 }
 
 /// A TURN client: one connection (UDP socket, TCP or TLS stream) to one
@@ -454,6 +457,7 @@ impl TurnClient {
                         relay: Some(relay_addr),
                         mapped: mapped_addr,
                         lifetime,
+                        granted: Some(tokio::time::Instant::now()),
                     };
                     tracing::info!(
                         relay = %relay_addr,
@@ -667,7 +671,9 @@ impl TurnClient {
             // (An answer without a LIFETIME granted what was asked.)
             TurnResponse::Refreshed { lifetime: granted } => {
                 let granted = if granted == 0 { lifetime } else { granted };
-                lock(&self.allocation).lifetime = granted;
+                let mut a = lock(&self.allocation);
+                a.lifetime = granted;
+                a.granted = Some(tokio::time::Instant::now());
                 Ok(granted)
             }
             TurnResponse::Error { code, reason, .. } => {
@@ -685,9 +691,15 @@ impl TurnClient {
     /// again after [`REFRESH_RETRY`] (sooner when less time is left)
     /// while what it refreshes still lasts.
     pub async fn keep_alive(self: Arc<Self>, every: Duration) {
+        // From when the allocation was granted: a call that rang for a
+        // while before using it refreshes it on time (at once if due).
         let started = tokio::time::Instant::now();
-        let mut expires = started + Duration::from_secs(u64::from(self.lifetime()));
-        let mut next_alloc = started + refresh_delay(self.lifetime());
+        let (lifetime, granted) = {
+            let a = lock(&self.allocation);
+            (a.lifetime, a.granted.unwrap_or(started))
+        };
+        let mut expires = granted + Duration::from_secs(u64::from(lifetime));
+        let mut next_alloc = granted + refresh_delay(lifetime);
         let mut next_perm = started + every;
         loop {
             tokio::time::sleep_until(next_alloc.min(next_perm)).await;
