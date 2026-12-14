@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T19:05:00Z'
-updated_date: '2026-12-14T01:18:00Z'
+updated_date: '2026-12-14T01:19:00Z'
 labels:
   - calls
   - meetings
@@ -35,4 +35,6 @@ TASK-0626 built the Share disabled reasons from Teams 26304's ShareButton rules,
   - Advanced protection: "Require unverified participants to verify their info before joining" (off) and "Restrict copying or forwarding of meeting content" (off).
   - Also listed: Enable Green room, Enable multilingual speech recognition, Show meeting info on join screen.
   - No watermark rows and no end-to-end encryption. The meeting policy isn't why: the tenant's Global policy already has AllowWatermarkForScreenSharing and AllowWatermarkForCameraVideo True, according to the test-infra agent. A test-only "OST-TEST watermark" policy granted to test2 on 2026-12-14 reads back identical to Global. Still to find: whether Teams offers watermarks for a Meet now at all (or only for scheduled meetings), and Teams' own gate in its meeting-options code, before the next try.
+
+- Teams 26334's Meeting options form comes from the service. Its client chunks (calling-meeting-options-form, meeting-options-app, meeting-options-panel, on Microsoft's CDN) hold no watermark, green-room or verify-info keys or labels, only MeetingOptions GraphQL fragments. So the service decides per meeting which rows show. Next try: a meeting scheduled by test2 from its calendar (not a Meet now), opening its Meeting options, to see whether the watermark rows appear there.
 <!-- SECTION:NOTES:END -->
