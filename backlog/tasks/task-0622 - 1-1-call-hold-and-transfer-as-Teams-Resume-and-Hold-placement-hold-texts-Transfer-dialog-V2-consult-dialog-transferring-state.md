@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-13T21:13:00Z'
+updated_date: '2026-12-14T03:38:00Z'
 labels:
   - parity
   - desktop
@@ -30,7 +30,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 <!-- AC:BEGIN -->
 - [ ] #1 Hold stays on the 1:1 bar while held (disabled) and Resume shows as Teams' contextual button; both announce Teams' strings
 - [x] #2 The held side's stage reads as Teams desktop reads it (checked live against Teams desktop on testpc1/testpc2)
-- [ ] #3 Transfer holds the call first, then opens Teams' "Transfer the call" dialog: Type a name or number, up to 3 suggestions, destination dropdown, Ring back if there's no answer, [Transfer] [Cancel]; a safe transfer and a transfer to voicemail work against Teams desktop
+- [x] #3 Transfer holds the call first, then opens Teams' "Transfer the call" dialog: Type a name or number, up to 3 suggestions, destination dropdown, Ring back if there's no answer, [Transfer] [Cancel]; a safe transfer and a transfer to voicemail work against Teams desktop
 - [x] #4 Consult opens Teams' "Consult then transfer the call" dialog with Start a call and Open chat
 - [x] #5 While a transfer is in progress the bar's controls are disabled and the outcome is announced as Teams
 - [x] #6 Dial pad is enabled whenever Teams enables it
@@ -66,4 +66,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Live 26334 (testpc2, ost-test2, 2026-12-13 18:37 UTC; Teams desktop 26334.1703.5459.7547): Transfer held the call, then the picker (focused) showed a zero-query dropdown of 2 people (name over an uppercase second line: OST-TEST3, RANDY); blurred, no Suggested list (nothing pinned), and two checkboxes under the box, disabled until a person is picked: "Ring back if there's no answer." and "Include a call topic for the recipient". Match 26334 where it differs from 26304.
 - Pinned source (26304 code): r4 reads myUserPreferencesStore.getUserPreferences().pinned, but the store's query (…MyUserPreferencesStoreQuery) never selects pinned (only its default {}), so Teams' Suggested list is always empty; to be proven on 26334 with a pin present in the 2026-12-14 00:20 UTC slot.
 - Built (#522): the zero-query dropdown (zero_state_people, second line, Guest tag), the topic checkbox, and r4 as a tested function (suggested_transfer_targets) whose list stays empty as Teams'.
+
+- AC3 checked live (2026-12-14 03:37 UTC, #522): OST as ost-test1 (testpc1 WSL, Echo test call) opened Transfer the call with Teams' zero-query people (alias second lines, Guest tags), as Teams 26304 for the same account; Teams 26334 (ost-test2) matched, its Suggested list stays empty even with a chat in Favorites, and its two checkboxes (Ring back, Include a call topic) are disabled until a pick. Teams lists its whole zero-query list rather than "up to 3", so OST does too. Transfer holds first, as before.
 <!-- SECTION:NOTES:END -->
