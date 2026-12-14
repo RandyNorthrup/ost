@@ -328,7 +328,7 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         modal: true; width: 600; padding: 24
         background: FluentSurface { depth: 64; radius: 8 }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
+        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
         contentItem: Column {
             spacing: 0
             Text { text: qsTr("Create rooms"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }

@@ -33,7 +33,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
+    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
 
     readonly property var info: { const r = appHostBackend.appDetailsJson ? JSON.parse(appHostBackend.appDetailsJson) : null; return r && r.app === appId ? r : null }
     readonly property var d: info && info.details ? info.details : null
