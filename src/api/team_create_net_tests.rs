@@ -334,7 +334,7 @@ async fn teams_to_join_are_suggested_found_and_joined() {
     let sent = server.requests_to(&format!("{MT}/beta/teams/joinByCode"));
     assert_eq!(
         sent[0].query("restrictJoinToPublicTeam").as_deref(),
-        Some("false")
+        Some("true")
     );
     assert_eq!(sent[0].json(), json!("abc123"));
 
