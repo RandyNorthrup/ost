@@ -182,7 +182,10 @@ Item {
         // is always the i-th --perf-chats name.)
         if (want.length > 0) return want.map(findChat)
         const open = chatBe.currentChatId
-        return chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 3)
+        // (Chats with a message to show: an open is timed until its
+        // messages show, and a chat with none, such as ost-test1's with OST
+        // Test Room after test calls, timed out at 60 s.)
+        return chats().filter(c => c.id !== open && !c.id.startsWith("48:") && !c.empty && !!c.preview).slice(0, 3)
     }
     function pickChannel() {
         let teams = []
