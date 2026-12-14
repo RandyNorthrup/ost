@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -27,6 +28,8 @@ import QtQuick.Controls.Basic
 // tall, the nav bar 12 24 24 24 with the actions at the end, 8 apart.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     anchors.centerIn: Overlay.overlay
     width: 600
@@ -35,7 +38,7 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
 
     /// "speaker", "mic" or "summary".
     property string page: "speaker"
@@ -152,9 +155,9 @@ Popup {
         return { text: qsTr("Yes, I can hear it"), run: () => { mark(kind, true); go() } }
     }
 
-    // Teams' pictures for each step, working or not, per theme.
+    // Teams' pictures for each step, working or not, per root.th.
     function picture(step, ok) {
-        const t = theme.highContrast ? "hc" : theme.dark ? "dark" : "light"
+        const t = root.th.highContrast ? "hc" : root.th.dark ? "dark" : "light"
         const base = "../assets/illustrations/audio-test-"
         if (step === "speaker") return base + (ok ? "speaker-ok-" + t : "speaker-fail" + (t === "hc" ? "-hc" : "")) + ".svg"
         if (step === "mic") return base + (ok ? "mic-ok-" + t : "mic-fail" + (t === "hc" ? "-hc" : "")) + ".svg"
@@ -168,7 +171,7 @@ Popup {
         Rectangle {
             width: root.width; height: 140
             topLeftRadius: 8; topRightRadius: 8
-            color: theme.pick("#F5F5F5", "#141414", "#000000")
+            color: root.th.pick("#F5F5F5", "#141414", "#000000")
             Image {
                 anchors.centerIn: parent
                 width: 140; height: 140; sourceSize: Qt.size(280, 280)
@@ -179,8 +182,8 @@ Popup {
             // Close (20 from the top and the end).
             Rectangle {
                 x: root.width - 20 - 32; y: 20; width: 32; height: 32; radius: 4
-                color: closeHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
+                color: closeHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
                 Accessible.role: Accessible.Button
@@ -198,13 +201,13 @@ Popup {
                 visible: root.micLoading
                 width: parent.width; height: 4
                 clip: true
-                Rectangle { anchors.fill: parent; color: theme.pick("#E6E6E6", "#3D3D3D", "#FFFFFF") }
+                Rectangle { anchors.fill: parent; color: root.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF") }
                 Rectangle {
                     id: bar; height: 4; width: parent.width * 0.33; radius: 2
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0; color: "transparent" }
-                        GradientStop { position: 0.5; color: theme.brand }
+                        GradientStop { position: 0.5; color: root.th.brand }
                         GradientStop { position: 1; color: "transparent" }
                     }
                     SequentialAnimation on x { running: bar.parent.visible; loops: Animation.Infinite
@@ -230,9 +233,9 @@ Popup {
                       ? (root.micLeft === "error" ? qsTr("No microphones could be found")
                          : root.micUsable ? qsTr("Speak and pause. Do you hear the playback?") : qsTr("All of your microphones have been tested"))
                       : root.allGood ? qsTr("Your audio is ready for the meeting") : qsTr("There was a problem with your audio")
-                font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
                 lineHeight: 28; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -260,9 +263,9 @@ Popup {
                     id: vol
                     x: 0; y: 6 + 8; width: parent.width; height: 24
                     readonly property real span: width - 10
-                    Rectangle { x: 5; y: 11; width: vol.span; height: 2; radius: 8; color: theme.textSecondary }
-                    Rectangle { x: 5; y: 11; width: vol.span * volumeRow.volume / 100; height: 2; radius: 8; color: theme.brand }
-                    Rectangle { x: vol.span * volumeRow.volume / 100; y: 7; width: 10; height: 10; radius: 5; color: theme.brand }
+                    Rectangle { x: 5; y: 11; width: vol.span; height: 2; radius: 8; color: root.th.textSecondary }
+                    Rectangle { x: 5; y: 11; width: vol.span * volumeRow.volume / 100; height: 2; radius: 8; color: root.th.brand }
+                    Rectangle { x: vol.span * volumeRow.volume / 100; y: 7; width: 10; height: 10; radius: 5; color: root.th.brand }
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
@@ -286,7 +289,7 @@ Popup {
                         Rectangle {
                             required property int index
                             width: 6; height: 16; radius: 3
-                            color: (index + 1) / 17 <= root.level / 100 ? theme.brand : theme.stroke
+                            color: (index + 1) / 17 <= root.level / 100 ? root.th.brand : root.th.stroke
                         }
                     }
                 }
@@ -306,8 +309,8 @@ Popup {
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: note
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
             // Summary: each device's result (the icon 8 before it).
             Repeater {
@@ -322,7 +325,7 @@ Popup {
                     bottomPadding: 8
                     FluentIcon {
                         name: res.failed ? "error-circle-20-filled" : "checkmark-circle-20-filled"; size: 20
-                        color: res.failed ? theme.pick("#BC2F32", "#E37D80", "#FFFF00") : theme.pick("#0E700E", "#54B054", "#3FF23F")
+                        color: res.failed ? root.th.pick("#BC2F32", "#E37D80", "#FFFF00") : root.th.pick("#0E700E", "#54B054", "#3FF23F")
                         Accessible.role: Accessible.Graphic
                         Accessible.name: res.failed ? qsTr("Error") : qsTr("Success")
                     }
@@ -333,8 +336,8 @@ Popup {
                             textFormat: Text.PlainText
                             text: res.failed ? (res.modelData === "speaker" ? qsTr("Speaker") : qsTr("Microphone"))
                                   : res.modelData === "speaker" ? qsTr("Speaker: %1").arg(res.name) : qsTr("Microphone: %1").arg(res.name)
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                            color: theme.textSecondary
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                            color: root.th.textSecondary
                         }
                         Text {
                             readonly property string why: res.r === "none" ? (res.modelData === "speaker" ? qsTr("No speakers could be found.") : qsTr("No microphones could be found."))
@@ -345,8 +348,8 @@ Popup {
                             width: parent.width; wrapMode: Text.Wrap
                             textFormat: Text.PlainText
                             text: why
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                            color: theme.textSecondary
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                            color: root.th.textSecondary
                         }
                     }
                 }
@@ -391,18 +394,18 @@ Popup {
         property bool primary: false
         signal clicked()
         width: Math.max(96, nbText.implicitWidth + 24); height: 32; radius: 4
-        color: !enabled ? theme.pick("#F0F0F0", "#141414", "#000000")
-               : primary ? (nbHover.hovered ? theme.brandHover : theme.brandFill)
-               : nbHover.hovered ? theme.menuHover : theme.surface
+        color: !enabled ? root.th.pick("#F0F0F0", "#141414", "#000000")
+               : primary ? (nbHover.hovered ? root.th.brandHover : root.th.brandFill)
+               : nbHover.hovered ? root.th.menuHover : root.th.surface
         border.width: primary ? 0 : 0.67
-        border.color: theme.stroke
+        border.color: root.th.stroke
         Text {
             id: nbText
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: nb.text
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: !nb.enabled ? theme.disabled : nb.primary ? "white" : theme.text
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: !nb.enabled ? root.th.disabled : nb.primary ? "white" : root.th.text
         }
         HoverHandler { id: nbHover; enabled: nb.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: nb.enabled; onTapped: nb.clicked() }
