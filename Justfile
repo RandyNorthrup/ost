@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Teams CLI - Justfile
 
 # List available recipes

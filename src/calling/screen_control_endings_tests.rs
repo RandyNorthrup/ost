@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! How control ends when the other side goes quiet or away: a Take back
 //! or Stop control nobody acknowledges, a viewer leaving with its request
 //! still showing, and the data channel closing on one.

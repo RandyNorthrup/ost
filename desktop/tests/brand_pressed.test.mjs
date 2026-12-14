@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Primary buttons held down (TASK-0791): `node --test desktop/tests/`.
 // Teams' Fluent primary buttons are BrandBackgroundPressed while held:
 // #383966 in light and dark, #1AEBFF in High contrast (measured in Teams

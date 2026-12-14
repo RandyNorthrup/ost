@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """The com.ost.desktop type description qmllint reads, made from the Rust.
 
 OST's QML objects (Backend, ChatBackend, CallBackend…) are QObjects that

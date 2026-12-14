@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Why an invitation failed, through Teams' tables as transcribed:
 //! `NM(code, subCode)` to a terminated reason, then
 //! `getParticipantReasonFromTerminatedReason` to the roster's reason.

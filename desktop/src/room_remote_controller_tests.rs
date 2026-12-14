@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Control Room System's side of the room remote against the engine's
 //! test server: a session started with the room's account, the room's
 //! acceptance, pairing with the beacon's salt, commands and the room's

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Send a Graph v1.0 request with a JSON body and print the reply (test
 //! data aid): `cargo run --example graph_send -- POST /me/events '{...}'`.
 //! Methods: POST, PATCH, DELETE.

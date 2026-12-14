@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // ost-desktop --check-web (TASK-0794): a local page in Qt WebEngine and a
 // script run in it, then exit 0; anything else exits 1. The packaging checks
 // run it on every package (build-appimage.sh, test-installed-app.sh, the

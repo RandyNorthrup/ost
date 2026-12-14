@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Put a small text file in your OneDrive's root (debugging aid, for
 //! sharing tests): `cargo run --example drive_put -- <name> <text>`
 //! (`@<path>` puts that local file's bytes).

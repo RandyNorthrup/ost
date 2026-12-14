@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' biometric settings in the middle tier (passive enrollment
 //! consent), read-only (debugging aid): `cargo run --example biometric_consent`.
 use teams_cli::api::client::TeamsClient;

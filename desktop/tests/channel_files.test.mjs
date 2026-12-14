@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The Files tab's "is this answer ours?" check (desktop/qml/channel_files.mjs,
 // review H7c): `node --test desktop/tests/`.
 import { test } from "node:test";

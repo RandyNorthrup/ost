@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A group chat's audio drop-in as Teams builds it (TASK-0652; Teams 26304,
 // the live roster chunk 805363: the header roster 349182 `hI`, the popover
 // 242900 `J` and the "Ring others to join" dialog `W`). Read from the

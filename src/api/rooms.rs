@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The tenant's meeting rooms for the pre-join screen's Room audio, as
 //! Teams finds them (its RoomService, read from Teams' bundles and
 //! captured from Teams desktop on winpc 2026-11-17):

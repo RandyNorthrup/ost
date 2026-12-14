@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A file's Version history as Teams' Files apps show it
 //! (docs/spec/version-history.md): SharePoint's list item versions, and
 //! its RestoreByLabel and RecycleByLabel.

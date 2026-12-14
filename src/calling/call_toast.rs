@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What Teams' incoming-call toast says about a call besides who calls:
 //! the header above the caller ("Forwarded by", "Call for", "Transferred
 //! by", "On behalf of"), the line under the caller ("is calling you", "is

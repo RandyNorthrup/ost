@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Receiving H.264 video from WebRTC peers (Teams web and the conference
 //! server): RTP payloads (RFC 6184: single NAL units, STAP-A, FU-A) are
 //! reassembled into access units on a dedicated thread, decoded with

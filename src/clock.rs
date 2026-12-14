@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Time on jiff, in the shapes Teams and Graph use.
 //!
 //! OST used chrono until it was declared unmaintained (RUSTSEC-2026-0543);

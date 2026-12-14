@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for tools/lint/qmllint.py's check for files qmllint cuts short, and
 for the com.ost.desktop type description it hands qmllint
 (backend_qmltypes.py).

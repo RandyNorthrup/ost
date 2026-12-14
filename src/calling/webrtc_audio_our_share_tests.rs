@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Our first share in a 1:1 call answered without a sharing line (Teams
 //! desktop 26334's own calls, TASK-0523): the line we add goes into our
 //! re-offer, and once the answer takes it, it's ours in what later

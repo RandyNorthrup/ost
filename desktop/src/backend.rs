@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The QML-facing backend: one QObject that drives the OST engine.
 //!
 //! Engine calls are async and run on a shared Tokio runtime; results are

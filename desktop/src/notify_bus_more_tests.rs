@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 use super::*;
 
 /// A new toast has the server's defaults; actions keep their order.

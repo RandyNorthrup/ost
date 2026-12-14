@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's update check (Settings ▸ About OST, as Teams' "You've got the latest
 //! version"): OST is released on GitHub (the project's releases); the
 //! latest published release is the newest version.

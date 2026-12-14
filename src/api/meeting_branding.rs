@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your organization's meeting backgrounds (Teams Premium's custom meeting
 //! backgrounds; TASK-0641), as Teams' customVideoBackgroundsService
 //! `getTenantPolicyImages` reads them (Teams 26304, bundle 527114, read on

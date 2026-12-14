@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Share's ECS flags with nothing from ECS: Teams' production defaults.
 
 use super::*;

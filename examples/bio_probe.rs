@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' biometric service, read-only (debugging aid):
 //! `cargo run --example bio_probe -- <path>` GETs `{biometricService}/<path>`
 //! (e.g. `v2/voice/enroll/status?enrollmentFilter=Enrolled&checkVoiceRecording=true`).

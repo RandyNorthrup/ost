@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Meeting Recaps' list day by day (debugging aid): `cargo run --example
 //! recap_days -- [region] [days]` prints, for each local day back from
 //! today, the rows Home and Generate audio recap get (subject, event id,

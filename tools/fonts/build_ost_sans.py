@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Build OST Sans, OST's UI font, from Microsoft's Selawik 1.01 (TASK-0727).
 
 Selawik (SIL Open Font License 1.1, Reserved Font Name "Selawik") was made to

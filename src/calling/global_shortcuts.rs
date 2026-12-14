@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' OS-wide call keys (docs/spec/call-and-meeting-window.md §13,
 //! TASK-0620). Teams desktop registers a few of its call shortcuts with the
 //! system so they work while another application has the keyboard: go to

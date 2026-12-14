@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The lobby count, our own server mute and the processing a meeting's
 //! participants report, for pushes and states the other tests don't send.
 

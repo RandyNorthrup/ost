@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # receive_latency's sender: as another test account, send "OST perf ping
 # <epoch ms>" into a chat every few seconds; the receiving client times
 # when each one appears (PerfTest.qml's receive step, or teams_cdp.mjs).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Find a meeting from its ID and passcode as Teams' Join with an ID does
 //! (test aid): `cargo run --example meeting_resolve -- <id> <passcode>`;
 //! prints its join link.

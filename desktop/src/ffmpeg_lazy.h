@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // FFmpeg's libraries, opened the first time the clip editor renders or a
 // video background plays (TASK-0492), not when OST starts. Linked in, they
 // and the ~140 libraries they need were loaded at every start, and their

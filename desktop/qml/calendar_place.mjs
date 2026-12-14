@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Which calendar a calendar action's answer belongs to (TASK-0414). The
 // backend runs the actions of every calendar (the main window's and the
 // Calendar window's, Open in new window) and answers each with

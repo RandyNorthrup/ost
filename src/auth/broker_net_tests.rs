@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The broker's answers with a signed-in account, its tokens minted at the
 //! local HTTPS test server.
 

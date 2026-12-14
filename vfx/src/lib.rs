@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Video effects, as Teams applies them to your camera: Standard and
 //! Portrait blur, a background picture (still or animated), Adjust
 //! brightness (low light), Soft focus and Denoising, on I420 frames. A person segmentation model (PP-HumanSeg, Apache-2.0, run with

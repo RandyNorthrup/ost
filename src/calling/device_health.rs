@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What the devices and the network did, for Teams' test call report
 //! (the quality events its calling stack raises: Microsoft documents the
 //! same events for Azure Communication Services as "User Facing

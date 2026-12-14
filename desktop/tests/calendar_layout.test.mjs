@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The calendar's layout rules (desktop/qml/calendar_layout.js, TASK-0407),
 // with Node's own test runner: `node --test desktop/tests/`. The cases are
 // what Teams showed for ost-test1's calendar on 2026-11-29 (Teams on the

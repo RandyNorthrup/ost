@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive Home's "For you" cards, as Teams' OneDrive app shows them:
 //! your OneDrive's recommendations service
 //! (`{personal}/_api/sp.RecentFileCollection.GetRecommendations`, captured

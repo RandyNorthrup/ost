@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The title bar search's suggestions, as Teams desktop shows them under
 //! the box (captured on winpc 2026-11-27, Teams 26304): Substrate's
 //! suggestions service, scenario "powerbar".

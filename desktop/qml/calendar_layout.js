@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 .pragma library
 // The calendar's layout rules, as Teams' hosted Outlook calendar applies
 // them (read from its bundle, owa.HostedCalendarFunctionalBoot and the

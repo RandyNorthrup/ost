@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The sandbox Copilot's code-mode plans run in (OneDrive's knowledge
 //! agent, TASK-0379; the host side is `teams_cli::api::knowledge_agent`).
 //!

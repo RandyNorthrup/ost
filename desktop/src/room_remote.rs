@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' room remote ("Control Room System") on the desktop
 //! (`teams_cli::api::room_remote`): the room's side, as Teams Rooms does
 //! it (RemoteControllerSessionManager, RemoteControllerConnectionHandler,

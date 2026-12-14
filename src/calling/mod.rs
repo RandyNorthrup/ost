@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call signaling module — parse incoming call invitations and manage call lifecycle.
 //!
 //! This handles signaling only (no media streaming).

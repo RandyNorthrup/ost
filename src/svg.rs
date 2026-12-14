@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Make Teams' SVG pictures draw right in Qt.
 //!
 //! Some of Teams' template icons (Illustrator exports) clip a shape with

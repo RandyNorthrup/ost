@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The QML-facing invokables of the desktop backend's QObject (the cxx-qt
 //! `impl qobject::Backend` block), moved here unchanged from backend.rs.
 //! They run on the Qt thread against the signed-in account, so unit tests

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive's Home for entries the other tests don't have: lists and
 //! playlists with no SharePoint ids, OneDrive for work's own source, a
 //! container in Microsoft's content storage, a list's folder, and Power BI

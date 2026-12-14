@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! H.264 RTP packetization (RFC 6184 + RFC 6190 SVC extensions) and black frame generation.
 //!
 //! Implements X-H264UC packetization per MS-H264PF:

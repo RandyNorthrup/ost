@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' in-meeting Record and transcribe (More ▸ Record and transcribe),
 //! as Teams desktop drives it (captured on winpc, 2026-11-09).
 //!

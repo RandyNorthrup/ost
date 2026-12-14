@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Diagnostic Data Viewer's wire format, as Teams' host speaks it
 //! (captured from Teams 26304 on winpc against a listener, 2026-11-19):
 //! - Connect: `GET http://<ip>:<port>/`, then an empty `POST /` with the

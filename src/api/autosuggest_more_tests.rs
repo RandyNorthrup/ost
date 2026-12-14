@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More of search's suggestion requests: the group chats and images
 //! scopes, and the from:/in: filters' annotations for each kind of pick.
 

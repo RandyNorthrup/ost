@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // An Activity item's ··· menu, as Teams 26304's feed processors build it
 // (worker getSupportedActions and Fu; measured on testpc2 2026-12-09).
 // ActivityView.qml words the keys. `node --test desktop/tests/`.

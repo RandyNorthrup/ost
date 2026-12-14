@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Deletes workflow runs nobody needs any more, every hour: cancelled runs
 # (CI cancels a PR's run when a new commit arrives), failed runs that a newer
 # run has replaced, older runs of a check on the same branch, and runs from

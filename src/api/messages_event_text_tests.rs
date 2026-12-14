@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A chat's system rows (`event_text`, `backroom_event_text`) as Teams
 //! words them, for every kind of event and count of people: who was added
 //! or removed (by whom, with shared history or not, in a meeting chat or

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Chat domain's decisions, apart from its Qt glue (backend_chat.rs),
 //! so they're unit-tested.
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """qmllint over desktop/qml, against a baseline (CONTRIBUTING.md "Code style").
 
 Runs Qt's qmllint on every .qml file (one process per file, in parallel, so

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What a sharer and a viewer do with messages the other tests don't
 //! send: everything while control is off, a cancel or ack from someone
 //! else, a NACK for an unknown sender, and a terminate from a stranger or

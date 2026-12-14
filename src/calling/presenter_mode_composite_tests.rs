@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A presenter's mode on a receiver's stage in the less common layouts: a
 //! flipped side-by-side or reporter, a tall side-by-side presenter, a
 //! standout at the left or on a portrait stage.

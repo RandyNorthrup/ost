@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Minimal SDP answer generator for audio-only calls.
 //!
 //! Parses enough of the incoming SDP offer to extract ICE credentials and

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # OST's releases: a pushed vX.Y.Z tag (or vX.Y.Z-something, a pre-release),
 # signed by a key in .github/release-tag-signers on main (the version job
 # refuses any other), builds every package in a container of the

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Build OST's AppImage from a release build (cargo build --release -p
 # ost-desktop; cargo build --release --bin teams-cli --features audio).
 #

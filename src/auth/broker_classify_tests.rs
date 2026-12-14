@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! How an Azure AD failure is reported to an embedded app.
 
 use super::*;

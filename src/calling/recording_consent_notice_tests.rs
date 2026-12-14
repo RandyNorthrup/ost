@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The recording notice in each case Teams words differently: who started
 //! what, the AI sentence, and the agreement line.
 

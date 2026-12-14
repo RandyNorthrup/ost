@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The AppImage's bundled-libraries SBOM (desktop/packaging/sbom-bundled-libraries.mjs):
 // BUNDLED-LIBRARIES.md, as bundled-libraries.sh writes it, to CycloneDX 1.6.
 import { test } from "node:test";

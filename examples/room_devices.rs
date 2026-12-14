@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Lists the connected room devices (USB speaker + microphone) and the
 //! one Teams' meeting room mode would pick: `room_devices [off]`.
 fn main() {

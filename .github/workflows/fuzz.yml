@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Fuzzing (docs/fuzzing.md): every libFuzzer target in fuzz/ runs for a few
 # minutes each week, spread over four runners, in the same Ubuntu 26.04
 # container as CI. Findings (crashes, hangs, running out of memory) are

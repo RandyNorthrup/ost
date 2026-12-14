@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The navigation rule of the views kept on one site (desktop/qml/
 // pinned_nav.mjs, TASK-0483). `node --test desktop/tests/`.
 import { test } from "node:test";

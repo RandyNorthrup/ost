@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The meeting People pane's sections and order as Teams builds them
 // (TASK-0603). `node --test desktop/tests/`.
 import { test } from "node:test";

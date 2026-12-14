@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A channel's meetings, as Teams' View meetings lists them (the channel
 //! header's meeting menu and its ··· menu; Teams 26304's contextual search
 //! with the ContextualMeetings tab, worker getGroupCalendarEvents): the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The call bar's controls in the cases the bar's tests don't reach: a
 //! personal account's hidden controls, a 1:1 call on hold or parkable,
 //! raise hands in the reactions menu, a personal 1:1 recording, the green

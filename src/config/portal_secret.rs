@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The sign-in's store in the Flatpak: the desktop's Secret portal
 //! (`org.freedesktop.portal.Secret`, which GNOME Keyring and KWallet
 //! serve) hands the app a secret of its own, kept in the desktop keyring;

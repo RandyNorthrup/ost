@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' agenda timer (the Facilitator's agenda in the meeting timer
 //! strip): the edits its editor makes to `agendaTimer.sections`, as its
 //! lazy-meeting-timer bundle does them (research: scratchpad

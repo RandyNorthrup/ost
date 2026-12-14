@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Content from camera, the camera side: a camera opened for its
 //! setup dialog, every frame put through [`ost_vfx::content_camera`]
 //! (edge detection, rectification with pillar boxing, whiteboard clean-up

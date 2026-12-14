@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Recognition service (debugging aid):
 //! `cargo run --example biometric -- status`
 //! `cargo run --example biometric -- face-sign <photo.jpg>` (signature only, nothing stored)

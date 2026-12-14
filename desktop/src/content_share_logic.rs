@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Content sharing's decisions (content_share.rs), apart from the
 //! CallBackend QObject's invokables and the Qt-thread glue that run them,
 //! so they're measured and unit-tested: which meeting's content a reply

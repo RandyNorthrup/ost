@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Chat domain (docs/desktop-backend.md): search (the top box's
 //! suggestions, the results page, find in a chat), people (pickers, the
 //! new chat's suggestions, Go to, contacts). QML: `chatBackend` (Main.qml).

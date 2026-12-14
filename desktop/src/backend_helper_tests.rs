@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Tests of backend.rs' free helpers (outside the Backend QObject): the
 //! JSON shaped for QML, settings readers, keys and text helpers. None of
 //! them needs Qt's event loop or a signed-in account.

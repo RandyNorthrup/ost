@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A chat's Shared tab (TASK-0639): everything shared in the chat, from
 //! Substrate's AllFiles service, as Teams 26304 asks for it (captured on
 //! winpc, 2026-12-09):

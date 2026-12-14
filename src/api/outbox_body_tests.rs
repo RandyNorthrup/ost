@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The POST body for what the other tests don't send: pictures with their
 //! blur hashes, a Loop component, and an app's message back.
 

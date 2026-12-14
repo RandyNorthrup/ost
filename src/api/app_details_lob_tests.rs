@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More like this for your organization's own app: its other apps are
 //! "from the same developer" (left out here), an uploaded app with no
 //! tenant never shows, and an app with only "Microsoft" as category has

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Store data: its collections (the store content doc on the CDN,
 //! over the burnt-in collection list), the ranked catalog, and the
 //! in-context Store that "Add agent to the chat/channel" opens.

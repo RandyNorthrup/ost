@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Better Together's decisions (better_together.rs), apart from the
 //! commands sent over the service, the phone scans and the Qt-thread glue
 //! that run them, so they're measured and unit-tested: the Manage devices

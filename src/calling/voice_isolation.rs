@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Voice isolation (its "PNS", personalized noise suppression;
 //! TASK-0181): with your voice profile, only your voice goes out in calls.
 //!

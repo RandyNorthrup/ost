@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // PowerPoint Live's host, as Teams' bundled PowerPoint bootstrapper is
 // (ppt-1js-bootstrapper PreviewSessionLoader / FrameContainerContext;
 // docs/spec/content-sharing.md §3): the slide show page is form-posted into

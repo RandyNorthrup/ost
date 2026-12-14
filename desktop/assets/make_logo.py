@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Make OST's logo: a wide "OST" plate in front of three people, drawn in
 the style of Fluent's 2023 app icons. Everything is rounded and shaded with
 smooth gradients in Fluent UI's brand purples: the plate runs from #4F52B2

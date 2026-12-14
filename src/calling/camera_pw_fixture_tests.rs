@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! camera_pw against a real PipeWire server: the device fixtures'
 //! (tools/coverage/fixtures.sh) camera, a videotestsrc node, found in the
 //! camera list and streamed. Ignored unless built for the Coverage workflow

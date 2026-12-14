@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The call window's control bar, built as Teams desktop builds its
 //! "unified bar" (module 414673, docs/spec/call-and-meeting-window.md §1):
 //! not from a fixed list but from the calling service's layout config.

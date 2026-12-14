@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Whether Interpreter is ours to turn on, against the engine's test
 //! server: the meeting policy, a Copilot licence, and "for everyone".
 

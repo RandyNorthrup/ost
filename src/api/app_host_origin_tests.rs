@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Which origins and stage addresses an app's frame may use, for the
 //! shapes the other tests don't send: a password without a user name,
 //! malformed valid-domain entries, and stage addresses that aren't plain

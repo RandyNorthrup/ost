@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The disk cache's remaining paths: private files, a body that can't be
 //! put in place, use marks, tags, the cache folder, and fetches as of now.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Breakout rooms as a meeting's participant sees them (captured from a
 //! meeting Teams desktop organized, 2026-11-11): when the organizer
 //! creates, opens or closes rooms, each participant's call gets a

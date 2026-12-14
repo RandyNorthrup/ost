@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Build the FFmpeg that OST's AppImage (and so the tarball and AUR ost-bin)
 # bundles, from a pinned upstream release with only what OST uses
 # (TASK-0655):

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An app's details as Teams shows them in its About dialog
 //! (`app-details-northstar-dialog`), and sharing an app as Teams' Share
 //! form does.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // Sign-in, as Teams: Microsoft's sign-in page (Teams on the web's sign-in,

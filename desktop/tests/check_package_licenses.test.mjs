@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // desktop/packaging/check-package-licenses.sh rpm_unpack: the release job
 // (which holds the signing key) unpacks an RPM's payload only when every
 // member is a plain file or folder inside its own tree (TASK-0584).

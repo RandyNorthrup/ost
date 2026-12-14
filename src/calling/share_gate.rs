@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Share button: when it is disabled, and the tooltip that says why
 //! (ShareButton `dk` and its container `mk` in Teams' bundle
 //! unified-bar-container-manager, Teams desktop 26304).

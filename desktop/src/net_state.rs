@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Whether the machine is online, as Teams' offline banner reads the OS's
 //! network state (its `isOnline()`): NetworkManager's connectivity (none
 //! or portal-free "limited" without a route counts as offline). Without

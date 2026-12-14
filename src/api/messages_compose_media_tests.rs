@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What the fun picker and the compose box send as Teams sends it (pasted
 //! pictures, custom emoji, stickers), and the meeting chat settings'
 //! sentences the other tests don't reach.

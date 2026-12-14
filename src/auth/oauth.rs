@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Sign-in (device code, or Teams on the web's browser sign-in) and the
 //! Skype token exchange.
 

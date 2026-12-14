@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What a meeting asks of us before it lets us in, as Teams' pre-join
 //! handles it (TASK-0625): a CAPTCHA (Teams' join shield "HIP" challenge),
 //! the pre-meeting consent ("consent to join"), and who an email one-time

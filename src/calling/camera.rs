@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Cameras: the list Settings > Devices, the pre-join screen and a call's
 //! camera menu offer, and capture from the chosen one as I420 frames.
 //!

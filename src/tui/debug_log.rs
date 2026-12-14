@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Debug log pane for displaying captured tracing output in the TUI.
 
 use ratatui::{

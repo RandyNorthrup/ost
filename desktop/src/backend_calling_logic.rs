@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Calling domain's decisions, apart from its Qt glue
 //! (backend_calling.rs), so they're unit-tested.
 

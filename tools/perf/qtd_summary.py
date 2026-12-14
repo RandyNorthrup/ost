@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Where a qmlprofiler trace spends the GUI thread (TASK-0515).
 
 Usage: qtd_summary.py <trace.qtd> [--file Conversation.qml] [--lines A-B] [--top N]

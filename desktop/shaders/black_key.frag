@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 #version 440
 // A video drawn over black where its own picture is transparent (a WebM
 // with an alpha channel, which the video decoder drops): the black

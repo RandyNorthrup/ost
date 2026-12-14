@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! GET a chat-service path and print the JSON (debugging aid):
 //! `cargo run --example chat_get -- '/v1/users/ME/conversations/<id>/rcmetadata?startTime=0&pageSize=50'`.
 use teams_cli::api::client::TeamsClient;

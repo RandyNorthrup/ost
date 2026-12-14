@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The room's answers to a remote's commands (Teams Rooms' command
 //! classes' checks), the layouts it offers, and which session a command
 //! belongs to.
