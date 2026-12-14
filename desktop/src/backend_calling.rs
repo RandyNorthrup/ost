@@ -11084,6 +11084,7 @@ fn call_was_cancelled(e: &anyhow::Error) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod cancelled_call_tests {
     use super::call_was_cancelled;
 
