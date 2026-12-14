@@ -372,10 +372,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The build's dependencies, and the app's own runtime ones (debian/
+      # control's ost-desktop Depends: its Qt image plugins and QML
+      # modules), so the start-up guard below starts it as users run it.
       - name: Install build dependencies
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
+          run=$(sed -n '/^Package: ost-desktop$/,/^Description:/p' desktop/packaging/debian/control \
+            | sed -n '/^Depends:/,/^[A-Z][A-Za-z-]*:/p' | sed '1s/^Depends://; $d' \
+            | tr ',' '\n' | sed 's/(.*)//; s/|.*//; s/[[:space:]]//g' | grep -v '^\${' | grep .)
+          # shellcheck disable=SC2086  # one package per word
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache $run
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -399,8 +406,11 @@ jobs:
       - name: qmllint's type description matches the build's
         run: python3 tools/lint/backend_qmltypes.py --check target/cxxqt/qml_modules/com/ost/desktop/plugin.qmltypes
       # A startup several times slower than before fails here (generous
-      # limits, not noise; docs/perf/benchmarks.md).
-      - name: Startup performance guard
+      # limits, not noise; docs/perf/benchmarks.md), and so does a start
+      # whose QML doesn't load cleanly: a Qt or QML warning or error that
+      # main doesn't have (tools/perf/startup-warnings.txt), such as a type
+      # that won't load or an import cycle that stops Main.qml.
+      - name: Startup performance guard (and no new QML warnings)
         run: sh tools/perf/ci_guard.sh target/debug/ost-desktop
       # VideoFrame (desktop/src/video_item.rs) fed synthetic frames, its
       # drawing read back pixel by pixel (qml/VideoItemTest.qml): Qt Quick's

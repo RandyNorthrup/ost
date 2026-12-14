@@ -1,0 +1,16 @@
+# Qt and QML warnings, criticals and fatals that main prints while it starts
+# (tools/perf/ci_guard.sh, CI's Build and test: offscreen, a fresh home, no
+# account). Numbers are N and addresses ADDR. Any other warning at start-up fails
+# CI. This list may only shrink: fix a warning, then rewrite it with
+# CI_GUARD_UPDATE=1 sh tools/perf/ci_guard.sh target/debug/ost-desktop
+    SignInWeb_QMLTYPE_N::userScripts
+PulseAudioService: pa_context_connect() failed
+QQmlExpression: Expression qrc:/qt/qml/com/ost/desktop/qml/SignInWeb.qml:N:N depends on non-bindable properties:
+QRhiGlesN: Failed to create context
+QRhiGlesN: Failed to create temporary context
+QVulkanInstance: Failed to initialize Vulkan
+This plugin does not support createPlatformVulkanInstance
+Unable to detect GPU vendor.
+qrc:/qt/qml/com/ost/desktop/qml/Main.qml:N:N
+qrc:/qt/qml/com/ost/desktop/qml/Main.qml:N:N: QML Binding: Binding loop detected for property "value":
+qrc:/qt/qml/com/ost/desktop/qml/PerfTest.qml:N:N: QML Connections: Detected function "onFrameSwapped" in Connections element. This is probably intended to be a signal handler but no signal of the target matches the name.

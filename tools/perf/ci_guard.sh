@@ -10,6 +10,13 @@
 #
 #   sh tools/perf/ci_guard.sh target/debug/ost-desktop
 #
+# Each start also has to load its QML cleanly: Qt's and QML's warnings and
+# errors (a type that won't load, an import cycle, a TypeError in a binding
+# at start-up) are compared with tools/perf/startup-warnings.txt, the ones
+# main has, and any other fails the guard. CI_GUARD_UPDATE=1 rewrites that
+# list from these runs (after fixing warnings: it may only shrink);
+# CI_GUARD_RUNS sets how many starts (default 3).
+#
 # The limits are generous on purpose (a debug build on a 4-core hosted
 # runner): they catch a startup that got several times slower (something
 # heavy moved onto the UI thread, a QML import cycle), not noise.
@@ -27,10 +34,13 @@ epoch_ms() { ns=$(date +%s%N); echo "${ns%??????}"; }
 bin=${1:?usage: ci_guard.sh <ost-desktop built with --features test-harness>}
 qml_limit=${PERF_GUARD_QML_READY_MS:-60000}
 frame_limit=${PERF_GUARD_FIRST_FRAME_MS:-65000}
+baseline=${CI_GUARD_BASELINE:-$(cd "$(dirname "$0")" && pwd)/startup-warnings.txt}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 qml=""; frame=""
-for i in 1 2 3; do
+i=0
+while [ "$i" -lt "${CI_GUARD_RUNS:-3}" ]; do
+  i=$((i + 1))
   H="$T/home$i"
   mkdir -p "$H/run"
   chmod 700 "$H/run"
@@ -39,6 +49,7 @@ for i in 1 2 3; do
   env HOME="$H" XDG_RUNTIME_DIR="$H/run" XDG_CONFIG_HOME="$H/config" XDG_STATE_HOME="$H/state" \
     XDG_CACHE_HOME="$H/cache" XDG_DATA_HOME="$H/data" BROWSER=/bin/true \
     QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 \
+    QT_MESSAGE_PATTERN='qtmsg %{type}: %{if-category}%{category}: %{endif}%{message}' \
     timeout -k 5 240 "$bin" --perf-test --perf-startup "--perf-t0=$t0" >"$T/run$i.log" 2>&1
   status=$?
   set -e
@@ -80,6 +91,41 @@ for i in 1 2 3; do
   qml="$qml $q"
   frame="$frame $f"
 done
+# Qt's and QML's warnings, criticals and fatals from every start (tagged
+# "qtmsg <type>:" by QT_MESSAGE_PATTERN, with the lines that continue one:
+# indented, or a qrc:/file: location), less the harness's own PERF lines,
+# with this run's homes as $HOME and numbers and addresses as N and ADDR, so
+# one start's timings or line numbers don't make a warning new.
+seen=$T/warnings.txt
+for f in "$T"/run*.log; do
+  awk '
+    /^qtmsg (warning|critical|fatal): / { sub(/^qtmsg [a-z]+: /, ""); keep = ($0 !~ /^qml: PERF /); if (keep) print; next }
+    /^qtmsg / { keep = 0; next }
+    keep && /^([ \t]|qrc:|file:)/ { print; next }
+    { keep = 0 }
+  ' "$f"
+done | sed -E "s#$T/home[0-9]+#\$HOME#g; s/0x[0-9a-fA-F]+/ADDR/g; s/[0-9]+/N/g; s/[[:space:]]+\$//" | LC_ALL=C sort -u > "$seen"
+if [ "${CI_GUARD_UPDATE:-}" = 1 ]; then
+  { grep '^#' "$baseline" 2>/dev/null || true; cat "$seen"; } > "$T/baseline.new"
+  cp "$T/baseline.new" "$baseline"
+  echo "wrote the $(grep -c . "$seen" || true) kinds of start-up warnings to $baseline"
+else
+  { grep -v '^#' "$baseline" 2>/dev/null || true; } | grep . > "$T/allowed" || true
+  new=$(grep -vxFf "$T/allowed" "$seen" || true)
+  gone=$(grep -vxFf "$seen" "$T/allowed" || true)
+  [ -z "$gone" ] || printf '%s\n' "$gone" | while IFS= read -r l; do
+    echo "::notice::a listed start-up warning didn't show (if it's gone for good, CI_GUARD_UPDATE=1 drops it): $l"
+  done
+  if [ -n "$new" ]; then
+    printf '%s\n' "$new" | while IFS= read -r l; do
+      echo "::error::a QML/Qt warning main doesn't have at start-up (tools/perf/startup-warnings.txt): $l"
+    done
+    echo "Every start's Qt and QML warnings, most frequent first:"
+    grep -h '^qtmsg \(warning\|critical\|fatal\): ' "$T"/run*.log | sort | uniq -c | sort -rn | head -n 40
+    exit 1
+  fi
+  echo "start-up warnings: $(grep -c . "$seen" || true) kinds, all on main's list"
+fi
 # shellcheck disable=SC2086  # $1 is a space-separated list of numbers, split on purpose
 median() { printf '%s\n' $1 | sort -n | awk '{a[NR]=$1} END {if (NR) print a[int((NR+1)/2)]}'; }
 mq=$(median "$qml")
