@@ -2262,7 +2262,13 @@ async fn a_channel_meeting_is_cancelled_in_its_teams_calendar() {
         format!("{err:#}").contains("Cancel the channel meeting"),
         "{err:#}"
     );
-    // Any other event of yours goes to Outlook (here: no browser sign-in).
+    // Any other event of yours goes to Outlook, which needs a work
+    // account's sign-in that can broker Outlook's token (the browser sign-in
+    // or, issue #402, a work device-code one): a personal device-code
+    // sign-in has none, and Outlook isn't asked.
+    let mut personal = ts::signed_in_config();
+    personal.auth_flow = Some(crate::auth::TEAMS_LIVE_DEVICE_FLOW.into());
+    let client = server.sign_in_with(personal);
     assert!(
         cancel_meeting(&client, &json!({"id": "E1"}), "", "", "")
             .await

@@ -424,14 +424,20 @@ async fn a_personal_mint_saves_the_rotated_refresh_token() {
 }
 
 #[tokio::test]
-async fn embedded_apps_get_brokered_tokens_from_the_browser_sign_in_only() {
+async fn embedded_apps_get_brokered_tokens_from_a_work_sign_in_only() {
     let _one = ONE_AT_A_TIME.lock().await;
     let server = MockServer::start();
-    server.sign_in();
+    // A personal account's device-code sign-in brokers nothing (a work
+    // account's, auth_flow None, brokers through Teams desktop's client:
+    // broker_net_tests' a_device_code_sign_in_brokers_through_teams_desktops_client).
+    let mut personal = signed_in_config();
+    personal.auth_flow = Some(super::super::TEAMS_LIVE_DEVICE_FLOW.into());
+    server.sign_in_with(personal);
     let e = brokered_token("app-id", "https://app.example", "api://app/.default", None)
         .await
         .unwrap_err();
-    assert!(format!("{e}").contains("browser sign-in"), "{e}");
+    assert!(format!("{e}").contains("work account"), "{e}");
+    assert!(server.requests().is_empty());
 
     let mut c = signed_in_config();
     c.auth_flow = Some(super::super::TEAMS_WEB_FLOW.into());
