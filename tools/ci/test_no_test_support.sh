@@ -22,6 +22,14 @@ expect 1 "$t/plain-dirty"
 expect 0 "$t/clean"
 expect 1 "$t/dirty"
 
+# An artifact that can't be unpacked is an error (2), never clean.
+printf 'not a tarball' >"$t/broken.tar.xz"
+expect 2 "$t/broken.tar.xz"
+# Given by a relative path, from another directory.
+cd "$t"
+expect 1 "plain-dirty"
+cd - >/dev/null
+
 # Packed: the names are compressed away until the archive is unpacked.
 tar -C "$t/clean" -cJf "$t/clean.tar.xz" .
 tar -C "$t/dirty" -cJf "$t/dirty.tar.xz" .

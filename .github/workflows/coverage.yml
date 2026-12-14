@@ -195,7 +195,9 @@ jobs:
             echo "::error::Line coverage $lines is below the floor of $COVERAGE_FLOOR%"
             exit 1
           fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # (also when the floor fails, to see which files moved)
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-lcov
           path: |

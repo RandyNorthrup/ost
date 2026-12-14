@@ -19,29 +19,41 @@ set -eu
 found=0
 for a in "$@"; do
   [ -e "$a" ] || { echo "no-test-support: $a: not found" >&2; exit 2; }
+  # (absolute before any cd below)
+  abs=$(realpath "$a")
   work=$(mktemp -d)
+  # Each unpacking's failure ends the run (exit 2), never a clean verdict.
+  unpacked=0
   case "$a" in
-    *.deb) dpkg-deb -x "$a" "$work/x" ;;
-    *.rpm) mkdir "$work/x" && (cd "$work/x" && rpm2cpio "$(realpath "$a")" | cpio -idm --quiet) ;;
+    *.deb) dpkg-deb -x "$abs" "$work/x" && unpacked=1 ;;
+    *.rpm)
+      # (no pipefail in sh: the cpio archive goes through a file)
+      mkdir "$work/x" && rpm2cpio "$abs" >"$work/payload.cpio" \
+        && (cd "$work/x" && cpio -idm --quiet <"$work/payload.cpio") && unpacked=1 ;;
     *.AppImage)
-      cp "$a" "$work/app" && chmod 755 "$work/app"
-      (cd "$work" && ./app --appimage-extract >/dev/null) && mv "$work/squashfs-root" "$work/x" ;;
+      cp "$abs" "$work/app" && chmod 755 "$work/app" \
+        && (cd "$work" && ./app --appimage-extract >/dev/null) && mv "$work/squashfs-root" "$work/x" && unpacked=1 ;;
     *.tar|*.tar.gz|*.tgz|*.tar.xz|*.tar.zst)
-      mkdir "$work/x" && tar -xf "$a" -C "$work/x" ;;
+      mkdir "$work/x" && tar -xf "$abs" -C "$work/x" && unpacked=1 ;;
     *.flatpak)
-      ostree init --repo="$work/repo" --mode=archive-z2 >/dev/null
-      flatpak build-import-bundle --no-update-summary "$work/repo" "$a" >/dev/null
-      ref=$(ostree refs --repo="$work/repo" | head -n 1)
-      ostree checkout --repo="$work/repo" -U "$ref" "$work/x" ;;
-    *) if [ -d "$a" ]; then ln -s "$(realpath "$a")" "$work/x"; else mkdir "$work/x" && cp "$a" "$work/x/"; fi ;;
+      ostree init --repo="$work/repo" --mode=archive-z2 >/dev/null \
+        && flatpak build-import-bundle --no-update-summary "$work/repo" "$abs" >/dev/null \
+        && ref=$(ostree refs --repo="$work/repo" | head -n 1) && [ -n "$ref" ] \
+        && ostree checkout --repo="$work/repo" -U "$ref" "$work/x" && unpacked=1 ;;
+    *) if [ -d "$abs" ]; then ln -s "$abs" "$work/x"; else mkdir "$work/x" && cp "$abs" "$work/x/"; fi && unpacked=1 ;;
   esac
+  files=$(find -L "$work/x/" -type f 2>/dev/null | wc -l)
+  if [ "$unpacked" != 1 ] || [ "$files" = 0 ]; then
+    echo "no-test-support: $a: couldn't be unpacked (or held no files)" >&2
+    rm -rf "$work"; exit 2
+  fi
   hits=$(grep -rlaE 'OST_MOCK_SERVICES(_CA)?' "$work/x/" || true)
   if [ -n "$hits" ]; then
     echo "::error::$a carries test-support code (OST_MOCK_SERVICES):" >&2
     printf '%s\n' "$hits" | sed "s|^$work/x/|  |" >&2
     found=1
   else
-    echo "no-test-support: $a: clean ($(find -L "$work/x/" -type f | wc -l) files scanned)"
+    echo "no-test-support: $a: clean ($files files scanned)"
   fi
   rm -rf "$work"
 done
