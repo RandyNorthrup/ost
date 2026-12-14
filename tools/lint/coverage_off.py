@@ -31,7 +31,12 @@ ATTR = "#[cfg_attr(ost_coverage, coverage(off))]"
 
 # An item's cfg attribute on a line of its own.
 CFG = re.compile(r"^(\s*)#\[cfg\((.*)\)\]\s*$")
-TEST_SERVER = 'feature = "test-support"'
+# Features no release build ever enables (release.yml, desktop/packaging:
+# build-deb.sh's debian/rules, the rpm spec, the AppImage and tarball from the
+# .deb build, the Flatpak manifest and the AUR PKGBUILD build ost-desktop
+# with its default features and teams-cli with `audio`): code compiled only
+# with them is test code, as `test` is.
+TEST_ONLY_FEATURES = ("test-support", "test-harness", "dev-hooks", "fuzzing")
 # Lines that may sit between an item's cfg and the item itself.
 ATTRIBUTE = re.compile(r"^\s*(#\[|///|//!)")
 VIS = r"(pub(\([^)]*\))?\s+)?"
@@ -65,17 +70,18 @@ def top_level_args(s):
 
 
 def tests_only(predicate):
-    """Whether a cfg predicate compiles its item for tests only: `test`,
-    `all(..., test, ...)`, or `any(...)` of `test` and the test server's
-    feature. (`any(test, <a real build>)` is app code in that build.)"""
+    """Whether a cfg predicate compiles its item for tests only: `test`, a
+    feature no release enables (TEST_ONLY_FEATURES), `all(...)` with one of
+    those, or `any(...)` of only those. (`any(test, <a real build>)` is app
+    code in that build.)"""
     p = predicate.strip()
-    if p == "test":
+    if p == "test" or re.fullmatch(r'feature\s*=\s*"([^"]+)"', p) and p.split('"')[1] in TEST_ONLY_FEATURES:
         return True
     if p.startswith("all(") and p.endswith(")"):
         return any(tests_only(a) for a in top_level_args(p[4:-1]))
     if p.startswith("any(") and p.endswith(")"):
         args = top_level_args(p[4:-1])
-        return bool(args) and all(tests_only(a) or a == TEST_SERVER for a in args)
+        return bool(args) and all(tests_only(a) for a in args)
     return False
 
 

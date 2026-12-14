@@ -1044,6 +1044,7 @@ fn crc32(data: &[u8]) -> u32 {
 /// indication, else a response to our request), for the fuzzers in
 /// `fuzz/` only (the `fuzzing` feature; never in a normal build).
 #[cfg(feature = "fuzzing")]
+#[cfg_attr(ost_coverage, coverage(off))]
 #[doc(hidden)]
 pub mod fuzzing {
     use super::*;
