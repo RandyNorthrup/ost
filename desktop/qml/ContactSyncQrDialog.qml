@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -19,13 +20,15 @@ import QtQuick.Controls.Basic
 // code." with Refresh.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 600; height: 519
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     property string rows: ""
@@ -63,8 +66,8 @@ Popup {
         Rectangle {
             id: closeBtn
             x: 543; y: 25; width: 32; height: 32; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeBtn, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeBtn, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -74,14 +77,14 @@ Popup {
             x: 40; y: 79; width: parent.width - 80
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             text: qsTr("Sync or import your device contacts using Teams mobile app")
-            font.family: theme.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Text {
             x: (parent.width - 320) / 2; y: 128; width: 320
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             text: qsTr("Scan the QR code below to get the mobile app and follow the steps")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
         }
         Item {
             id: codeBox
@@ -122,15 +125,15 @@ Popup {
                     textFormat: Text.PlainText
                     text: root.expired ? qsTr("Your QR code has expired, click %1 to generate a new code.").arg(qsTr("Refresh"))
                         : qsTr("We've run into an issue")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                 }
                 Rectangle {
                     id: refreshBtn
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.max(96, refreshLabel.implicitWidth + 24); height: 32; radius: 4
-                    color: refreshHover.hovered ? theme.rowHover : theme.surface
-                    border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    Text { id: refreshLabel; anchors.centerIn: parent; text: qsTr("Refresh"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(refreshBtn, theme.text) }
+                    color: refreshHover.hovered ? root.th.rowHover : root.th.surface
+                    border.width: 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                    Text { id: refreshLabel; anchors.centerIn: parent; text: qsTr("Refresh"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(refreshBtn, root.th.text) }
                     HoverHandler { id: refreshHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.load() }
                     Accessible.role: Accessible.Button
@@ -144,12 +147,12 @@ Popup {
             width: Math.max(120, copyRow.implicitWidth + 24); height: 32; radius: 4
             enabled: root.link.length > 0 && !root.expired
             opacity: enabled ? 1 : 0.5
-            color: copyHover.hovered ? theme.brandHover : theme.brandFill
+            color: copyHover.hovered ? root.th.brandHover : root.th.brandFill
             Row {
                 id: copyRow
                 anchors.centerIn: parent; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: root.copied ? "checkmark-20" : "link-20"; size: 20; color: theme.onFill(copyBtn, "white") }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copy Link"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(copyBtn, "white") }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: root.copied ? "checkmark-20" : "link-20"; size: 20; color: root.th.onFill(copyBtn, "white") }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copy Link"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(copyBtn, "white") }
             }
             HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { backend.copyHtml("", root.link); root.copied = true } }
