@@ -4,7 +4,7 @@ title: 'Chat list: community and quick view names stop before the hovered ···
 status: To Do
 assignee: []
 created_date: '2026-12-13T20:35:00Z'
-updated_date: '2026-12-14T00:14:00Z'
+updated_date: '2026-12-14T00:17:00Z'
 labels:
   - parity
   - desktop
@@ -46,4 +46,6 @@ Chat rows already stop the name 10 before the ··· on hover.
   - On a two-line row (previews on) the ··· is 12 from the row's end (the actions slot has no end padding), and the text area, with no end padding, ends 8 before it. OST had the two-line ··· 4 px too far right. It now sits 12 in, and the name and preview end 8 before it.
   - No row carries a New badge today, so the New badge's own gap to the ··· (#2, #5) couldn't be measured. In Teams' bundles the badge sits in the slot after the name, with 10 px (spacingHorizontalMNudge) either side.
 - Still open: #1 in Dark and High contrast (the limits don't depend on the theme, but the check ran in Light only); the New badge's measured gap (#2, #5).
+
+Built so far: every chat list row's text (chat name and two-line preview, community, team, channel, Copilot and quick view labels, and a quick view's New badge) ends before the hovered ··· at Teams 26334's measured place: 10 before it on one-line rows, 8 on two-line rows. The two-line ··· sits 12 from the row's end, and a call's sound-wave takes the time stamp's place. --chat-overlap-check checks it all: 0 failures on this branch, 15 with main's limits. Left: the check in Dark and High contrast, and Teams' New badge gap, unmeasured until a quick view shows a New badge (the badge ends with the text area meanwhile).
 <!-- SECTION:NOTES:END -->
