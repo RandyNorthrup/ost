@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -13,6 +14,8 @@ import QtQuick.Controls.Basic
 // tab.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property bool allowTabs: true
     /// [{threadId, title, members: [{id, name}]}]
     property var tabs: []
@@ -24,7 +27,7 @@ Popup {
     padding: 4
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-    background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+    background: FluentSurface { depth: 16; radius: 4; color: root.th.menu }
     /// Open under the header button, its end at the button's (parented to
     /// the header, which outlives its buttons).
     function openFor(button) {
@@ -38,8 +41,8 @@ Popup {
         Text {
             x: 8; height: 32; verticalAlignment: Text.AlignVCenter
             text: qsTr("Options")
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-            color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+            color: root.th.textSecondary
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -58,14 +61,14 @@ Popup {
         Item {
             visible: root.tabs.length > 0
             width: root.availableWidth; height: 9
-            Rectangle { x: -4; y: 4; width: root.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.divider }
+            Rectangle { x: -4; y: 4; width: root.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: root.th.divider }
         }
         Text {
             visible: root.tabs.length > 0
             x: 8; height: 32; verticalAlignment: Text.AlignVCenter
             text: qsTr("Chat tabs")
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-            color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+            color: root.th.textSecondary
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -100,11 +103,11 @@ Popup {
         readonly property bool isSwitch: switchOn !== undefined
         signal activated()
         width: root.availableWidth; height: isSwitch ? 36 : 32; radius: 4
-        color: rh.hovered ? theme.menuHover : "transparent"
+        color: rh.hovered ? root.th.menuHover : "transparent"
         FluentIcon {
             visible: !!r.icon
             x: 6; anchors.verticalCenter: parent.verticalCenter; size: 20
-            name: r.icon; color: rh.hovered ? theme.brand : theme.textStrong
+            name: r.icon; color: rh.hovered ? root.th.brand : root.th.textStrong
         }
         Avatar {
             visible: !r.icon
@@ -116,27 +119,27 @@ Popup {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: r.label; elide: Text.ElideRight
-            font.family: theme.font; font.pixelSize: 14
-            color: rh.hovered ? theme.text : theme.textStrong
+            font.family: root.th.font; font.pixelSize: 14
+            color: rh.hovered ? root.th.text : root.th.textStrong
         }
         Rectangle {
             visible: r.isSwitch
             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
             width: 40; height: 20; radius: 10
-            color: r.switchOn ? (rh.hovered ? theme.brandHover : theme.checkedFill) : "transparent"
+            color: r.switchOn ? (rh.hovered ? root.th.brandHover : root.th.checkedFill) : "transparent"
             border.width: r.switchOn ? 0 : 0.67
-            border.color: rh.hovered ? theme.text : theme.textStrong
+            border.color: rh.hovered ? root.th.text : root.th.textStrong
             Rectangle {
                 width: 14; height: 14; radius: 7
                 anchors.verticalCenter: parent.verticalCenter
                 x: r.switchOn ? parent.width - width - 3 : 3
-                color: r.switchOn ? theme.hc("white", "#1AEBFF") : (rh.hovered ? theme.text : theme.textStrong)
+                color: r.switchOn ? root.th.hc("white", "#1AEBFF") : (rh.hovered ? root.th.text : root.th.textStrong)
             }
         }
         FluentIcon {
             visible: r.chevron
             anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
-            name: "chevron-right-16"; size: 16; color: theme.textStrong
+            name: "chevron-right-16"; size: 16; color: root.th.textStrong
         }
         HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: r.activated() }
