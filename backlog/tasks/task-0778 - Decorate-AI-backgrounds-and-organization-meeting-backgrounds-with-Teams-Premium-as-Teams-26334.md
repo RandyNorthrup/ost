@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T19:04:00Z'
-updated_date: '2026-12-14T01:16:00Z'
+updated_date: '2026-12-14T02:43:00Z'
 labels:
   - calls
   - video-effects
@@ -45,4 +45,10 @@ Follow-up to TASK-0641, whose live checks ran on a tenant without Teams Premium:
 - The panel then shows Decorate's buttons only while the video-filters policy is AllFilters or unset (_shouldShowStyleMyRoomButtons). There is no device or GPU check on this path.
 - The upsell (decorateMeetingBackgroundUpsellEnabled) is for personal accounts only.
 - Next: read the three ECS values through OST's backend.ecsSetting, and isTPManagement, for a Premium user.
+
+- ECS as OST reads it for ost-test5 (same tenant; backend.ecsSetting, 2026-12-14 02:34 UTC):
+  - host.enableLicenseCheckForTeamsPremium "true";
+  - calling.enableDecorateMeetingBackground not set by ECS (Teams' built-in default applies);
+  - ai.enableDecorateMeetingBackgroundAiAccessPolicyCheck not set.
+  So with test2's Premium seat (isTPManagement) in place, Decorate hinges on the calling switch's default and Microsoft's rollout for this tenant. The tenant can't change that. The default's value isn't in the entry bundle; still to find.
 <!-- SECTION:NOTES:END -->
