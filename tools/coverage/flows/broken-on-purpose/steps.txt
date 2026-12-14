@@ -1,7 +1,0 @@
-# Deliberately wrong (this PR's own run only, then removed): the checker
-# must fail a flow whose expectation misses. Read receipts are turned off,
-# but this expects them on.
-rc js settingsBackend.loadReadReceipts()
-expect 30 settingsBackend.readReceipts == true
-rc js settingsBackend.changeReadReceipts(false)
-expect 5 settingsBackend.readReceipts == true

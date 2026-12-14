@@ -154,11 +154,6 @@ jobs:
           built=$(date +%s)
           python3 tools/coverage/flows/run.py --app "$app" --mock target/mock/debug/ost-mock-services \
             --work "$RUNNER_TEMP/flows" tools/coverage/flows/settings tools/coverage/flows/calendar
-          # (this pull request's own run) the checker must fail a broken flow
-          if python3 tools/coverage/flows/run.py --app "$app" --mock target/mock/debug/ost-mock-services \
-            --work "$RUNNER_TEMP/flows" tools/coverage/flows/broken-on-purpose; then
-            echo "::error::the flow checker passed broken-on-purpose"; exit 1
-          fi
           end=$(date +%s)
           echo "Integration flows: $((end - start)) s in all, $((built - start)) s of it building, $((end - built)) s running the flows" | tee -a "$GITHUB_STEP_SUMMARY"
       # The report needs the packages again: without them it covers only the
