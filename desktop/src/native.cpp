@@ -293,6 +293,7 @@ extern "C" void ost_quit_application() noexcept
 #include <QtGui/QScreen>
 #include <QtGui/qguiapplication_platform.h>
 #include <cstdint>
+#include <cstdlib>
 #include <dlfcn.h>
 
 // Teams' notification banners (its "custom notifications" window, measured
@@ -606,7 +607,7 @@ QPointer<QWindow> &banner_keys_from()
     static QPointer<QWindow> from;
     return from;
 }
-void x11_give_keyboard(QWindow *to)
+void x11_give_keyboard(QWindow *to, QWindow *from)
 {
 #if QT_CONFIG(xcb)
     auto *x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
@@ -614,20 +615,40 @@ void x11_give_keyboard(QWindow *to)
     void *lib = c ? dlopen("libxcb.so.1", RTLD_NOW | RTLD_NOLOAD) : nullptr;
     if (!lib)
         return;
-    struct XcbVoidCookie
+    struct XcbCookie
     {
         unsigned int sequence;
     };
-    auto set_input_focus = reinterpret_cast<XcbVoidCookie (*)(xcb_connection_t *, uint8_t, uint32_t, uint32_t)>(
+    struct XcbInputFocusReply
+    {
+        uint8_t response_type;
+        uint8_t revert_to;
+        uint16_t sequence;
+        uint32_t length;
+        uint32_t focus;
+    };
+    auto get_input_focus = reinterpret_cast<XcbCookie (*)(xcb_connection_t *)>(dlsym(lib, "xcb_get_input_focus"));
+    auto get_input_focus_reply = reinterpret_cast<XcbInputFocusReply *(*)(xcb_connection_t *, XcbCookie, void **)>(
+            dlsym(lib, "xcb_get_input_focus_reply"));
+    auto set_input_focus = reinterpret_cast<XcbCookie (*)(xcb_connection_t *, uint8_t, uint32_t, uint32_t)>(
             dlsym(lib, "xcb_set_input_focus"));
     auto flush = reinterpret_cast<int (*)(xcb_connection_t *)>(dlsym(lib, "xcb_flush"));
-    if (!set_input_focus || !flush)
+    if (!get_input_focus || !get_input_focus_reply || !set_input_focus || !flush)
+        return;
+    // Only while the keyboard is still the banner's, or nobody's (None 0,
+    // PointerRoot 1): Qt's focus window is null too when you switched to
+    // another application, and that switch stands.
+    XcbInputFocusReply *r = get_input_focus_reply(c, get_input_focus(c), nullptr);
+    const uint32_t now = r ? r->focus : 0;
+    std::free(r);
+    if (now > 1 && (!from || now != static_cast<uint32_t>(from->winId())))
         return;
     // (revert to the parent, as Qt's own; the current server time)
     set_input_focus(c, 2, static_cast<uint32_t>(to->winId()), 0);
     flush(c);
 #else
     Q_UNUSED(to);
+    Q_UNUSED(from);
 #endif
 }
 
@@ -682,7 +703,8 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
 // Let the banner window titled `title` take the keyboard (`on`: Ctrl+Alt+T,
 // a click in Send a quick reply) or refuse it again (Wayland layer shell).
 // On X11, the window it took the keyboard from gets it back as it lets go,
-// unless another window has taken it already (a click there).
+// unless the keyboard has gone elsewhere already (a click in another
+// window, a switch to another application).
 extern "C" void ost_banner_keys(const char *title, bool on) noexcept
 {
     if (!onGuiThread())
@@ -698,7 +720,7 @@ extern "C" void ost_banner_keys(const char *title, bool on) noexcept
         QWindow *back = banner_keys_from();
         banner_keys_from() = nullptr;
         if (back && back->isVisible() && (!focus || focus == w))
-            x11_give_keyboard(back);
+            x11_give_keyboard(back, w);
         return;
     }
     const LayerShell *ls = layer_shell();
