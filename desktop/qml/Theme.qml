@@ -41,8 +41,9 @@ QtObject {
     /// contrast (the #1AEBFF hover and selection, a white primary button),
     /// else its usual colour.
     /// `fills` is the Rectangle (or a list of them) that may be under it;
-    /// a hidden one doesn't count.
-    function onFill(fills, normal) {
+    /// a hidden one doesn't count. (Typed, as hc is, so the views' compiled
+    /// bindings call it directly: TASK-0782's creation bench.)
+    function onFill(fills: var, normal: color): color {
         if (!highContrast) return normal
         const list = Array.isArray(fills) ? fills : [fills]
         for (let i = 0; i < list.length; i++) {
@@ -87,7 +88,7 @@ QtObject {
         const c = f.shades
         return { "#FFDD57": c[3], "#F7AB40": c[4], "#D48300": c[1], "#C77B00": c[1], "#BA7300": c[2] }
     }
-    function hc(normal, hcValue) { return highContrast ? hcValue : normal }
+    function hc(normal: color, hcValue: color): color { return highContrast ? hcValue : normal }
     readonly property color titleBar: classic ? "#444791" : chrome
     readonly property color titleIcon: classic ? "#FFFFFF" : icon
     readonly property color titleIconDisabled: classic ? "#BDBDBD" : disabled
