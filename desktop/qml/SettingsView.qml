@@ -5580,7 +5580,7 @@ Rectangle {
                             required property int index
                             readonly property bool expanded: appPerms.open === modelData.id
                             width: permList.width
-                            height: expanded ? 94.6 + modelData.permissions.length * 48 + 2.5 + 20 + 13 : 65.33
+                            height: expanded ? 94.6 + permCol.height + 2.5 + 13 : 65.33
                             Rectangle {
                                 visible: permAppRow.index > 0
                                 x: 18.6; y: -5.3; width: parent.width - 37.2; height: 0.67
@@ -5602,6 +5602,7 @@ Rectangle {
                                 Accessible.name: qsTr("App permissions for %1").arg(permAppRow.modelData.name)
                             }
                             Column {
+                                id: permCol
                                 visible: permAppRow.expanded
                                 x: 58.6; y: 94.6; width: parent.width - 58.6 - 40
                                 Repeater {
@@ -5610,11 +5611,14 @@ Rectangle {
                                         id: permRow
                                         required property var modelData
                                         readonly property var glyph: ({ media: "camera", geolocation: "location", notifications: "alert", midi: "music-note-2", openExternal: "open" })[modelData.kind] || "shield"
-                                        width: parent.width; height: 48
+                                        // (A narrow window: the title and subtitle wrap before the
+                                        // toggle and the row grows, rather than run under it.)
+                                        readonly property real textWidth: width - 70.7 - 49.9 - 12
+                                        width: parent.width; height: Math.max(48, (permSub.visible ? permSub.y + permSub.height : permTitle.height) + 9.5)
                                         FluentIcon { x: 0; y: 7.3; size: 20; name: permRow.glyph + "-20-filled"; color: theme.text }
                                         FluentIcon { x: 35; y: 7.3; size: 20; name: permRow.glyph + "-20"; color: theme.text }
-                                        Text { x: 70.7; y: 0; textFormat: Text.PlainText; text: permRow.modelData.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                        Text { visible: !!permRow.modelData.subtitle; x: 70.7; y: 22.5; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                        Text { id: permTitle; x: 70.7; y: 0; width: permRow.textWidth; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: permRow.modelData.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                        Text { id: permSub; visible: !!permRow.modelData.subtitle; x: 70.7; y: permTitle.height + 2.5; width: permRow.textWidth; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
                                         SettingsParts.Toggle {
                                             x: parent.width - 49.9; y: 9.3
                                                                     on: { appPerms.rev; return appHostBackend.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
@@ -5625,6 +5629,7 @@ Rectangle {
                                 }
                                 Text {
                                     y: 2.5
+                                    width: parent.width; wrapMode: Text.Wrap
                                     textFormat: Text.StyledText
                                     text: qsTr("<strong>Note:</strong> Permission updates will be applied the next time you open or refresh this app.")
                                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
