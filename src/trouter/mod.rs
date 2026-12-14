@@ -1608,6 +1608,7 @@ async fn report_activity(
 /// The frame decoders as the socket feeds them, for the fuzzers in `fuzz/`
 /// only (the `fuzzing` feature; never in a normal build).
 #[cfg(feature = "fuzzing")]
+#[cfg_attr(ost_coverage, coverage(off))]
 #[doc(hidden)]
 pub mod fuzzing {
     /// One text frame from the socket: the `3:::` data frame decoded once

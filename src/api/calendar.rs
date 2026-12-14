@@ -5276,6 +5276,7 @@ fn cancel_event_request(ews: &str, scope: &str, note: &str, tz: &str) -> serde_j
 /// OWS/EWS JSON and Graph), reachable for the fuzzers in `fuzz/` only
 /// (the `fuzzing` feature; never in a normal build).
 #[cfg(feature = "fuzzing")]
+#[cfg_attr(ost_coverage, coverage(off))]
 #[doc(hidden)]
 pub mod fuzzing {
     use super::*;

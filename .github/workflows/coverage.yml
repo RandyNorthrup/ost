@@ -60,8 +60,10 @@ env:
   RUSTFLAGS: --cfg ost_coverage
   # Files that are test code: the tests kept in files of their own, the
   # engine's test harness, the desktop's call-slot lint (a test), and the
-  # QML cache key (build.rs's, compiled into the desktop for its tests only).
-  COVERAGE_TEST_CODE: '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key)\.rs$'
+  # QML cache key (build.rs's, compiled into the desktop for its tests only),
+  # and the test harness's own checks (net_guard_test, video_item_test:
+  # test-harness builds only, a feature no release enables).
+  COVERAGE_TEST_CODE: '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$'
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
   COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast
   # The lowest line coverage (percent, to 0.1) the run passes with, on the

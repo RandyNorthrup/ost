@@ -17,7 +17,10 @@ import coverage_off  # noqa: E402
 
 ATTR = coverage_off.ATTR
 # The workflow's pattern as of this check's introduction.
-TEST_CODE = re.compile(r"(_tests|/src/test_support|desktop/src/call_slot_scopes)\.rs$")
+TEST_CODE = re.compile(
+    r"(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key"
+    r"|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$"
+)
 
 
 def findings(text, path="src/api/thing.rs"):
@@ -32,6 +35,12 @@ class Predicates(unittest.TestCase):
             'all(feature = "audio", test)',
             'any(test, feature = "test-support")',
             "any(test)",
+            # Features no release build enables are test code too.
+            'feature = "test-support"',
+            'feature = "test-harness"',
+            'feature = "dev-hooks"',
+            'all(feature = "test-harness", unix)',
+            'any(feature = "test-harness", test)',
         ]:
             self.assertTrue(coverage_off.tests_only(p), p)
 
@@ -41,7 +50,8 @@ class Predicates(unittest.TestCase):
             'any(test, all(feature = "audio", target_os = "linux"))',
             'any(test, feature = "audio")',
             "not(test)",
-            'feature = "test-support"',
+            'not(feature = "test-harness")',
+            'any(feature = "test-harness", feature = "audio")',
             "all(unix, not(test))",
         ]:
             self.assertFalse(coverage_off.tests_only(p), p)

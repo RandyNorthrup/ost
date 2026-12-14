@@ -440,6 +440,7 @@ pub(crate) mod test_route {
     /// own server, every host resolves to it and only its authority is
     /// trusted.
     #[cfg(feature = "test-support")]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn process_route() -> Option<(SocketAddr, reqwest::Certificate)> {
         static PROCESS: std::sync::OnceLock<Option<(SocketAddr, reqwest::Certificate)>> =
             std::sync::OnceLock::new();
