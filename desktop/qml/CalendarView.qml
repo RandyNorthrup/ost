@@ -3271,18 +3271,23 @@ Item {
         readonly property bool live: !!ev.start_utc && root.now >= new Date(root.evStart(ev) - 5 * 60000) && root.now < root.evEnd(ev)
         // Teams' card takes the keyboard; Esc closes it and the focus goes
         // back to its event (Teams on the web, 2026-11-29). An invitation's
-        // message box isn't focused on open (Teams 26334 after a real
-        // click, 2026-12-14, TASK-0777).
+        // card puts it on its Tentative button, with no ring until the
+        // keyboard moves it, not in its message box (Teams 26334 after a
+        // real click, document.activeElement, 2026-12-14, TASK-0777).
         focus: true
         property Item tile: null
-        // Its message box and Cancel button, once what it shows is made.
+        // Its message box, Cancel and Tentative buttons, once what it shows is made.
         property var noteRef: null
         property var cancelBtnRef: null
         /// Its button row, Join and Chat, for --cal-card-test (TASK-0742).
         property var buttonsRef: null
         property var joinRef: null
         property var chatRef: null
-        onOpened: root.handlesFor = ev.id || ""
+        property var tentativeRef: null
+        onOpened: {
+            root.handlesFor = ev.id || ""
+            if (tentativeRef && tentativeRef.visible) { tentativeRef.ringOff = true; tentativeRef.forceActiveFocus() }
+        }
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
             // (Made first: where it goes depends on its height.)
@@ -3640,7 +3645,9 @@ Item {
                                 // Teams 26334's #54B054, #E37D80 and #ECA5D1, TASK-0777.)
                                 model: [{ r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: "#0E700E", d: "#54B054" }, { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: "#BC2F32", d: "#E37D80" }, { r: "Tentative", t: qsTr("Tentative"), icon: "question-20", c: "#6B0043", d: "#ECA5D1" }]
                                 PeekButton {
+                                    id: rsvpBtn
                                     required property var modelData
+                                    Component.onCompleted: if (modelData.r === "Tentative") details.tentativeRef = rsvpBtn
                                     icon: modelData.icon; iconColor: theme.pick(modelData.c, modelData.d, modelData.d); label: modelData.t
                                     onClicked: details.respond(modelData.r, details.series && details.rsvpSeries)
                                     Accessible.name: modelData.t
@@ -3784,6 +3791,10 @@ Item {
         property string split: ""
         property real minWidth: 0
         property color iconColor: primary ? "white" : theme.textStrong
+        // (Focused without a ring, as a page focuses a button after a click,
+        // until the focus leaves it: the card's Tentative on open.)
+        property bool ringOff: false
+        onActiveFocusChanged: if (!activeFocus) ringOff = false
         signal clicked()
         width: chevronOnly ? 24 : iconOnly ? 32 : Math.max(minWidth, pkRow.implicitWidth + 25)
         height: 32; radius: split ? 0 : 4
@@ -3820,7 +3831,7 @@ Item {
         activeFocusOnTab: true
         Keys.onReturnPressed: clicked()
         Keys.onSpacePressed: clicked()
-        Rectangle { visible: pk.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 5; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
+        Rectangle { visible: pk.activeFocus && !pk.ringOff; anchors.fill: parent; anchors.margins: -2; radius: 5; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
         Accessible.role: Accessible.Button
         Accessible.name: label
     }

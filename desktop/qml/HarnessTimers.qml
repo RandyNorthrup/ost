@@ -4760,7 +4760,12 @@ QtObject {
                 const hold = parseInt(arg("cal-hold", "2")), list = arg("cal-cards").split("|"), k = Math.floor((step - 2) / hold), sub = list[k]
                 if (!sub) { Qt.quit(); return }
                 if ((step - 2) % hold === 0) console.warn("CALTEST card", sub, needCalendar().cardForTest(sub), Date.now())
-                else if ((step - 2) % hold === 1) { console.warn("CALTEST card layout", sub, JSON.stringify(needCalendar().cardLayoutForTest())); cap("card-" + k) }
+                else if ((step - 2) % hold === 1) {
+                    // (And where the keyboard focus is, with its ring or not: TASK-0777.)
+                    const f = window.activeFocusItem
+                    console.warn("CALTEST card layout", sub, JSON.stringify(needCalendar().cardLayoutForTest()), "focus", f ? String(f.Accessible.name) : "", f && f.ringOff !== undefined ? "ring " + !f.ringOff : "")
+                    cap("card-" + k)
+                }
                 else if ((step - 2) % hold === hold - 1) needCalendar().detailsForTest.close()
             } else if (arg("cal-oof") && step >= 2) {
                 // --cal-oof=<title> --cal-start=<ISO day>: the work plan's Set
