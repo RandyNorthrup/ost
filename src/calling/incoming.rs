@@ -2480,6 +2480,21 @@ pub async fn answer(
     with_video: bool,
     microphone_on: bool,
 ) -> Result<ActiveCall> {
+    let never = std::future::pending::<()>();
+    answer_unless_left(http, skype_token, call, with_video, microphone_on, never).await
+}
+
+/// [`answer`], withdrawn when `left` (Leave) resolves while the answer
+/// waits for the push channel: it then fails with "Call cancelled" and
+/// nothing is sent (TASK-0803).
+pub async fn answer_unless_left(
+    http: &reqwest::Client,
+    skype_token: &str,
+    call: IncomingCall,
+    with_video: bool,
+    microphone_on: bool,
+    left: impl std::future::Future,
+) -> Result<ActiveCall> {
     // Teams answers every call with its own callbacks (calling-pluginless
     // `qV`: the callAcceptance's links, each `lt(session, path)` =
     // `${baseMessagingChannelUrl}/callAgent/${sessionId}/${uuid}${path}`),
@@ -2490,8 +2505,13 @@ pub async fn answer(
         "Not a call invitation"
     );
     // Answered while the push channel is (re)connecting: the answer waits
-    // for it, as a placed call does (TASK-0803).
-    let endpoint = crate::trouter::endpoint_for_call().await?;
+    // for it, as a placed call does (TASK-0803); Leave stops the wait.
+    let endpoint = tokio::select! {
+        // (One already there goes first.)
+        biased;
+        endpoint = crate::trouter::endpoint_for_call() => endpoint?,
+        _ = left => anyhow::bail!("Call cancelled"),
+    };
     let me = Some(match call.forked.as_ref() {
         Some(v) => local_participant(Some(v), endpoint)?,
         None => local_participant_for(None, call.call_id().as_deref(), endpoint)?,
@@ -3552,6 +3572,26 @@ impl CallAuth {
             call,
             with_video,
             microphone_on,
+        )
+        .await
+    }
+
+    /// [`Self::answer`], withdrawn when `left` (Leave) resolves while it
+    /// waits for the push channel ([`answer_unless_left`]).
+    pub async fn answer_unless_left(
+        &self,
+        call: IncomingCall,
+        with_video: bool,
+        microphone_on: bool,
+        left: impl std::future::Future,
+    ) -> Result<ActiveCall> {
+        answer_unless_left(
+            &self.http,
+            &self.skype_token,
+            call,
+            with_video,
+            microphone_on,
+            left,
         )
         .await
     }
