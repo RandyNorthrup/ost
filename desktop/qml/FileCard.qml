@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
@@ -29,6 +30,8 @@ import QtQuick.Window
 // no shadow, white under the head.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The file (a message's properties.files entry, as parse_files reads it).
     property var file: ({})
     /// The preview picture (a local file URL), or "".
@@ -70,30 +73,30 @@ Item {
         return "ft-" + k + "-32"
     }
 
-    FluentSurface { visible: !root.compact; anchors.fill: parent; depth: root.post ? 0 : 2; radius: root.post ? 8 : 6; color: theme.surface }
+    FluentSurface { visible: !root.compact; anchors.fill: parent; depth: root.post ? 0 : 2; radius: root.post ? 8 : 6; color: root.th.surface }
     Rectangle {
         id: chip
         visible: root.compact
         anchors.fill: parent
         radius: root.footer ? 6 : 4
-        color: chipHover.hovered || root.hoverForTest ? theme.hc(theme.pick("#F5F5F5", "#333333", "#000000"), theme.hcHighlight) : root.footer ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : theme.surface
+        color: chipHover.hovered || root.hoverForTest ? root.th.hc(root.th.pick("#F5F5F5", "#333333", "#000000"), root.th.hcHighlight) : root.footer ? root.th.pick("#FAFAFA", "#1F1F1F", "#000000") : root.th.surface
         border.width: root.footer ? 0 : root.hair
-        border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+        border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         // (The footer's top corners are square, against the player.)
         Rectangle { visible: root.footer; width: parent.width; height: 6; color: parent.color }
         FluentSurface { visible: !root.footer; z: -1; anchors.fill: parent; depth: 2; radius: 4; color: "transparent" }
         // A video: its purple play file type icon (Teams free's chips).
         FluentIcon { x: root.footer ? 12 : 18; anchors.verticalCenter: parent.verticalCenter; size: root.footer ? 32 : 24
-            name: root.video ? "ft-video-32" : root.file.file_type && ["png", "jpg", "jpeg", "gif", "bmp", "webp", "heic"].indexOf(String(root.file.file_type).toLowerCase()) >= 0 ? "image-20" : "document-20"; color: theme.onFill(chip, theme.textSecondary) }
+            name: root.video ? "ft-video-32" : root.file.file_type && ["png", "jpg", "jpeg", "gif", "bmp", "webp", "heic"].indexOf(String(root.file.file_type).toLowerCase()) >= 0 ? "image-20" : "document-20"; color: root.th.onFill(chip, root.th.textSecondary) }
         Text {
             x: root.footer ? 53 : 54; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - x - 44
             textFormat: Text.PlainText
             text: root.file.name || ""
             elide: Text.ElideMiddle
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.onFill(chip, theme.text)
+            color: root.th.onFill(chip, root.th.text)
         }
         HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openRequested() }
@@ -103,8 +106,8 @@ Item {
             id: chipMore
             x: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 32; radius: 4
-            color: chipMoreHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: theme.onFill(chipMore, chipMoreHover.hovered ? theme.textStrong : theme.textSecondary) }
+            color: chipMoreHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: root.th.onFill(chipMore, chipMoreHover.hovered ? root.th.textStrong : root.th.textSecondary) }
             HoverHandler { id: chipMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.menuRequested(chipMore) }
             ToolTip.visible: chipMoreHover.hovered
@@ -120,12 +123,12 @@ Item {
         radius: root.post ? 8 : 6
         color: "transparent"
         border.width: root.hair
-        border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+        border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         z: 3
     }
     // (A post's card clips its preview to its rounded corners, as Teams'
     // overflow: hidden; the card sits on the white post.)
-    RoundedCorners { visible: root.post && root.previewArea; anchors.fill: parent; radius: 8; background: theme.surface; z: 2 }
+    RoundedCorners { visible: root.post && root.previewArea; anchors.fill: parent; radius: 8; background: root.th.surface; z: 2 }
     Item {
         id: inner
         visible: !root.compact
@@ -136,14 +139,14 @@ Item {
         Rectangle {
             id: head
             width: parent.width; height: 48.67
-            color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+            color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
             radius: root.post ? 7.33 : 5.33
             Rectangle { y: parent.height - 6; width: parent.width; height: 6; color: parent.color; visible: root.previewArea }
-            Rectangle { y: parent.height - root.hair; width: parent.width; height: root.hair; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000"); visible: root.previewArea }
+            Rectangle { y: parent.height - root.hair; width: parent.width; height: root.hair; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000"); visible: root.previewArea }
             Rectangle {
                 id: main
                 x: 8; y: 2; width: root.width - 81.33; height: 44; radius: 8
-                color: mainHover.hovered || root.hoverForTest ? theme.hc(theme.surface, theme.hcHighlight) : "transparent"
+                color: mainHover.hovered || root.hoverForTest ? root.th.hc(root.th.surface, root.th.hcHighlight) : "transparent"
                 FluentIcon { x: 4; y: 6; size: 32; name: root.typeIcon(root.file.file_type) }
                 Column {
                     x: 44; anchors.verticalCenter: parent.verticalCenter
@@ -153,9 +156,9 @@ Item {
                         textFormat: Text.PlainText
                         text: root.file.name || ""
                         elide: Text.ElideRight
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.onFill(main, theme.text)
+                        color: root.th.onFill(main, root.th.text)
                     }
                     Text {
                         visible: text !== ""
@@ -163,9 +166,9 @@ Item {
                         textFormat: Text.PlainText
                         text: root.file.location || ""
                         elide: Text.ElideRight
-                        font.family: theme.font; font.pixelSize: 12
+                        font.family: root.th.font; font.pixelSize: 12
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: theme.onFill(main, theme.textSecondary)
+                        color: root.th.onFill(main, root.th.textSecondary)
                     }
                 }
                 HoverHandler { id: mainHover; cursorShape: Qt.PointingHandCursor }
@@ -181,7 +184,7 @@ Item {
                 Rectangle {
                     width: 32; height: 31.33; radius: 4
                     color: "transparent"
-                    FluentIcon { anchors.centerIn: parent; size: 20; name: "share-20"; color: shareHover.hovered ? theme.brand : theme.textSecondary }
+                    FluentIcon { anchors.centerIn: parent; size: 20; name: "share-20"; color: shareHover.hovered ? root.th.brand : root.th.textSecondary }
                     HoverHandler { id: shareHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.shareRequested() }
                     ToolTip.visible: shareHover.hovered
@@ -193,8 +196,8 @@ Item {
                 Rectangle {
                     id: moreButton
                     width: 32; height: 31.33; radius: 6
-                    color: moreHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: theme.onFill(moreButton, moreHover.hovered ? theme.textStrong : theme.textSecondary) }
+                    color: moreHover.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: root.th.onFill(moreButton, moreHover.hovered ? root.th.textStrong : root.th.textSecondary) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.menuRequested(moreButton) }
                     ToolTip.visible: moreHover.hovered
@@ -209,7 +212,7 @@ Item {
         Rectangle {
             visible: root.previewArea
             y: 48.67; width: parent.width; height: root.previewHeight
-            color: theme.pick("#F5F5F5", "#141414", "#000000")
+            color: root.th.pick("#F5F5F5", "#141414", "#000000")
             FluentIcon { visible: !root.hasPreview; anchors.centerIn: parent; size: 32; name: root.typeIcon(root.file.file_type) }
             Image {
                 id: pic
