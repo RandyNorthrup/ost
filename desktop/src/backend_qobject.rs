@@ -5413,6 +5413,7 @@ fn sign_in_page_address(url: &str) -> &str {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod sign_in_page_address_tests {
     #[test]
     fn keeps_the_host_and_path_only() {
