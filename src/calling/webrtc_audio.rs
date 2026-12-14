@@ -1304,6 +1304,9 @@ impl LocalAudio {
             candidates.push(candidate);
             client
         });
+        for c in &candidates {
+            tracing::debug!(candidate = %c.to_sdp_line(), "ICE candidate gathered");
+        }
         Ok(Self {
             socket: Arc::new(socket),
             relay,

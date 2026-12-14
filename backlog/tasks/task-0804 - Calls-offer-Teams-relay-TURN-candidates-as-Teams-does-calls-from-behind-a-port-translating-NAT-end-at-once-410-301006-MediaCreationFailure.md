@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-14T04:22:00Z'
+updated_date: '2026-12-14T06:15:00Z'
 labels:
   - calls
   - networking
@@ -34,3 +35,22 @@ Live evidence (meetx, 2026-12-14, integration harness build d39699139):
 - [ ] #4 Live: a call from winpc's NAT WSL connects (no 410/301006), and a normal call on testpc2's mirrored WSL is unchanged; checked with ost-test5 or another test account
 - [ ] #5 Tests: a loopback TURN server covers relay allocation and relayed media
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+PR #581 (branch calls-teams-relays) does this work and supersedes #395, which is credited as co-author.
+- Cause: no call ever offered a relay candidate, and the srflx candidate came from Google STUN. OST's FlightProxy relay-token call (POST api.flightproxy…/api/v2/ep/relay/token) is not what Teams does.
+- What Teams does (26304, calling-pluginless): the RelayManager t$ uses the TRAP fetcher a$. It sends GET https://teams.microsoft.com/trap/tokens with api-version: 2, traceparent, X-MS-Migration: True and the IC3 token as Bearer (X-Skypetoken for personal accounts), and retries once on a 401. The answer is {expires, tokens:[{realm,username,password}]}, refreshed after max(expires − 9720 min, 4 %). The relays are default.relay.teams.microsoft.com on UDP 3478, TCP 443 and TLS 443, realm rtcmedia, with the turn/turn/turns URLs in that order. Gathering completes at the first relay candidate or after 20 s; the STUN wait is 5 s.
+- Live probes: the default relay answers an unauthenticated Binding, and answers a UDP Allocate with 300 Try Alternate (the alternate relay then answers 401). TCP and TLS 443 answer 401 directly.
+- Built:
+  - relays.rs: configuration, TRAP fetch and cache, gathering.
+  - turn.rs rewritten: UDP/TCP/TLS, 300/438 handling, per-address permissions, channels, refresh and release.
+  - media_socket.rs: MediaSocket and Route; every session loop goes through it.
+  - No Google STUN anywhere.
+- AC #3: call SDP is logged at debug (redacted), and each gathered candidate is logged at debug. A placed call's offer is logged when it is sent.
+- AC #1 note: Teams takes its credentials from TRAP (teams.microsoft.com/trap/tokens), not FlightProxy, and OST now does the same.
+- rport: the srflx candidate always named the host port; it is now set explicitly from the host candidate and tested.
+- Tests: a loopback TURN server (UDP and TCP), the TRAP request, gathering order and fallbacks, and a session whose media runs through the relay.
+- Still to do: AC #4 live checks on winpc NAT WSL and on a normal call.
+<!-- SECTION:NOTES:END -->
