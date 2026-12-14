@@ -270,7 +270,7 @@ Item {
         width: 600; padding: 24.67
         anchors.centerIn: parent
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
+        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
         contentItem: Column {
             spacing: 16
             Text { width: 550.66; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to delete it?"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading }

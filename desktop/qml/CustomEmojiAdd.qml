@@ -107,7 +107,7 @@ Item {
         anchors.centerIn: parent
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 4; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
+        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
 
         Text {
             x: 24.7; y: 24.7; height: 28; verticalAlignment: Text.AlignVCenter
