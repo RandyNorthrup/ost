@@ -2683,3 +2683,34 @@ async fn a_start_up_that_keeps_failing_gives_up_after_four_tries_and_is_not_retr
         2
     );
 }
+
+/// OST Test 5's first run (2026-12-14): StartupData answered 204 with
+/// OwaInvalidUserLanguageException, the language post answered 417, and
+/// the mailbox worked all the same. As the page, the start-up is asked
+/// again after the post however it went.
+#[tokio::test]
+async fn the_start_up_is_asked_again_after_a_language_post_outlook_refuses() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.sequence(
+        "POST",
+        STARTUP,
+        vec![
+            Reply::status(204).header("x-owa-error", "OwaInvalidUserLanguageException"),
+            Reply::json(200, json!({"owaUserConfig": {}})),
+        ],
+    );
+    server.on("POST", LANG, |_| Reply::status(417));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    let startup = server.requests_to(STARTUP);
+    assert_eq!(startup.len(), 2);
+    assert_eq!(startup[1].url, format!("{STARTUP}?bO=1&app=Calendar&n=0"));
+    assert_eq!(server.requests_to(LANG).len(), 1);
+    // Made: the next request doesn't start Outlook up again.
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 2);
+}

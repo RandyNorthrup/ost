@@ -2838,23 +2838,33 @@ async fn outlook_boot() -> Result<()> {
                     .header("origin", "https://outlook.office.com")
                     .body(lang_post_body(&crate::i18n::locale(), &zone))
                     .send()
-                    .await
-                    .context("Outlook's language and time zone weren't saved")?;
-                let lang_err = r
-                    .headers()
-                    .get("x-owa-error")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or_default()
-                    .to_string();
+                    .await;
                 // (As the page: saved unless Outlook names an error or
-                // answers 400 or more; a 204 is saved.)
-                if !lang_err.is_empty() || r.status().as_u16() >= 400 {
-                    bail!(
-                        "Outlook didn't save the mailbox's language and time zone: {} {lang_err}",
-                        r.status()
-                    );
+                // answers 400 or more, a 204 is saved; either way the
+                // start-up is asked again, as the page asks it after its
+                // post however that went. OST Test 5's first run: the post
+                // answered 417 and the mailbox was set up all the same.)
+                match r {
+                    Ok(r) => {
+                        let lang_err = r
+                            .headers()
+                            .get("x-owa-error")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or_default()
+                            .to_string();
+                        if !lang_err.is_empty() || r.status().as_u16() >= 400 {
+                            tracing::info!(status = r.status().as_u16(), error = %lang_err, zone, "Outlook: the language and time zone post answered; asking the start-up again");
+                        } else {
+                            tracing::info!(
+                                zone,
+                                "Outlook: the mailbox's language and time zone saved"
+                            );
+                        }
+                    }
+                    Err(e) => tracing::info!(
+                        "Outlook: the language and time zone post: {e:#}; asking the start-up again"
+                    ),
                 }
-                tracing::info!(zone, "Outlook: the mailbox's language and time zone saved");
                 saved = true;
                 bo = "1";
             }
