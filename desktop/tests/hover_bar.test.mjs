@@ -17,8 +17,8 @@ vm.runInNewContext(SOURCE + "\nObject.assign(out, { barX });", { out: lib });
 const { barX } = lib;
 
 // OST's chat bar: 7 + 6 x 32 + 8 (reactions, More reactions, divider),
-// one action, More options, 6.
-const BAR = 7 + 6 * 32 + 8 + 32 + 32 + 6;
+// one action, More options, 7 (Teams desktop 26334: 246 wide).
+const BAR = 7 + 6 * 32 + 8 + 32 + 32 + 7;
 
 test("a long message's bar sits on its end edge", () => {
     // Incoming, 600 wide at x 64 in an 1000-wide list.
@@ -70,4 +70,11 @@ test("channel posts and replies (anchor at 0) stay inside their card", () => {
     assert.equal(barX(0, 790, BAR, 800), 790 - BAR);
     // A card narrower than the bar: from its start.
     assert.equal(barX(0, 240, BAR, 250), 0);
+});
+
+test("the bar sits on a whole pixel, as Teams' popover", () => {
+    // Teams desktop 26334 (2026-12-14): a bubble from 558 to 838.52 had its
+    // 246 px bar at 593, not 592.52.
+    assert.equal(barX(558, 280.52, 246, 1172), 593);
+    assert.equal(barX(558, 280.27, 246, 1172), 592);
 });
