@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-14T00:27:00Z'
+updated_date: '2026-12-14T02:32:00Z'
 labels:
   - packaging
   - qtwebengine
@@ -27,3 +28,9 @@ Qt's prebuilt Qt WebEngine 6.140.0 (TASK-0654, #432) has no proprietary codecs: 
 - [ ] #3 The AppImage (so the tarball and AUR ost-bin) and the Flatpak use it
 - [ ] #4 ost-desktop --check-web reports canPlayType for H.264 and AAC, and the AppImage and Flatpak checks fail unless both play
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Open question (coordinator, 2026-12-14): the .rpm uses the distribution's Qt WebEngine. Release dry run 49190965183 showed Fedora 45's and openSUSE Tumbleweed's already at 6.140.0 (Chrome 140), and Fedora builds it without H.264 or AAC. Once our own build exists, list the options for the .rpm with trade-offs: depend on the distribution's build (as now), bundle ours, or recommend RPM Fusion's. Don't change the .rpm until Randy decides.
+<!-- SECTION:NOTES:END -->
