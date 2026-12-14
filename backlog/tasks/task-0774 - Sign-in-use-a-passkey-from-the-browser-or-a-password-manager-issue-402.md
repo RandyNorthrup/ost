@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-13T17:16:00Z'
-updated_date: '2026-12-13T19:40:00Z'
+updated_date: '2026-12-14T07:51:00Z'
 labels:
   - sign-in
   - desktop
@@ -50,4 +50,7 @@ Built so far: TASK-0723 (#447), OST's WebAuthn dialog for the embedded sign-in, 
 - --webauthn-dialog-test now makes the dialog as the sign-in does (offerBrowser) and takes the browser's way at the end (cancel, then browserChosen).
 
 - 2026-12-13 19:38–19:40 UTC, linuxlt (Randy's slot, input-guarded; ~/scratch-ost402 removed after): Qt 6.12.1's own qml runtime (the pinned archives #432 uses) with OST's WebAuthDialog over a localhost page that asks for a passkey as Microsoft's passkey step does, with no key present. The page asked at 844 ms; the request reached the dialog at 1001 ms in Discovery (state 7), so the dialog showed at once ("Use your security key ... Or cancel to choose another way to sign in"). Cancel called the request's cancel, and the page's navigator.credentials.get() rejected with NotAllowedError (1696 ms after it asked); the dialog closed (Cancelled). So with Qt 6.12, Cancel leads to Microsoft's other ways to sign in end to end.
+
+- 2026-12-14 07:48 UTC, live evidence from a real affected account: the #402 reporter confirmed on #559 that the device-code sign-in worked for the same Entra work account that got stuck at Microsoft's passkey prompt. They tested an unmodified build of 96efb087c in a fresh, isolated Wayland profile with no fallback; OST logged `device sign-in complete`, and their 20 JS and 11 Rust checks passed.
+- The branch was rebased onto main afterwards. Only main's changes come in; the one conflict was HarnessTimers.qml's imports, both kept.
 <!-- SECTION:NOTES:END -->
