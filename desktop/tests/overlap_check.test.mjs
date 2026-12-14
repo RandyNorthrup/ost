@@ -201,7 +201,8 @@ test("a clipping tile inside a list: the list's foot is fine, the tile's own cut
 test("the Calendar's short tile cut at its right edge is allowed (Teams does it); cut at its foot it isn't", () => {
     const line = text("Microsoft Teams Meeting", { x: 5, y: 1, width: 135, height: 14 });
     const tile = item("QQuickItem", { x: 240, y: 460, width: 60, height: 16, clip: true }, [line]);
-    const cal = item("CalendarView_QMLTYPE_9", { width: 1184, height: 650 }, [tile]);
+    const grid = list({ x: 0, y: 0, width: 1184, height: 650 }, [tile]);
+    const cal = item("CalendarView_QMLTYPE_9", { width: 1184, height: 650 }, [grid]);
     const opts = scanOpts();
     assert.deepEqual(findOverlaps(cal, 1184, T, 80, opts), []);
     assert.equal(opts.allowed.length, 1);
@@ -269,4 +270,29 @@ test("a presence or count badge on an avatar's corner is allowed; a small icon i
     badge.x = 13; badge.y = 13;
     assert.deepEqual(findOverlaps(item("Avatar_QMLTYPE_13", { width: 400, height: 100 }, [avatar, badge]), 400, T, 80, scanOpts()).map(x => x.kind), ["picture over picture"]);
     assert.equal(badgeOnCorner({ a: { x: 0, y: 0, w: 40, h: 40 } }), false);
+});
+
+test("the Calendar allowance is for event content only: a toolbar label cut at its side is still reported", () => {
+    const label = text("Work week of December 14", { x: 0, y: 2, width: 220, height: 20 });
+    const bar = item("QQuickItem", { x: 300, y: 8, width: 120, height: 24, clip: true }, [label]);
+    const cal = item("CalendarView_QMLTYPE_9", { width: 1184, height: 650 }, [bar]);
+    assert.deepEqual(findOverlaps(cal, 1184, T, 80, scanOpts()).map(x => [x.kind, x.cut]), [["text cut off", "x"]]);
+});
+
+test("an icon sliding over an avatar's side isn't a badge: reported", () => {
+    const avatar = item("QQuickImage", { x: 0, y: 0, width: 28, height: 28, status: 1, paintedWidth: 28, paintedHeight: 28 });
+    const icon2 = item("FluentIcon_QMLTYPE_7", { x: 20, y: 4, width: 20, height: 20 }); // over the right side, mid-height
+    const f = findOverlaps(item("PeopleRow_QMLTYPE_14", { width: 400, height: 100 }, [avatar, icon2]), 400, T, 80, scanOpts());
+    assert.deepEqual(f.map(x => x.kind), ["picture over picture"]);
+});
+
+test("a flyout raised in the window (z > 0, opaque background) is its own layer; a plain panel over the messages isn't", () => {
+    const msg = text("A message under the flyout", { x: 600, y: 200, width: 300, height: 20 });
+    const name = text("OST Test 2", { x: 16, y: 40, width: 200, height: 20 });
+    const back = item("QQuickRectangle", { x: 0, y: 0, width: 320, height: 500, color: { a: 1 } });
+    const flyout = item("ParticipantsPane_QMLTYPE_15", { x: 580, y: 160, width: 320, height: 500, z: 2 }, [back, name]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [item("QQuickItem", { width: 1000, height: 700 }, [msg]), flyout]);
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, scanOpts()), []);
+    flyout.z = 0; // not raised: what it paints over the message is reported
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, scanOpts()).map(x => x.kind).sort(), ["text covered", "text over text"]);
 });
