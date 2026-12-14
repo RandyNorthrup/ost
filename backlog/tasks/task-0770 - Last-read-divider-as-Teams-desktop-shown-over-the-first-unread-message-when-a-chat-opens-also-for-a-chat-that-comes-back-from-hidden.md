@@ -3,9 +3,11 @@ id: TASK-0770
 title: >-
   Last read divider as Teams desktop: shown over the first unread message when a
   chat opens, also for a chat that comes back from hidden
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-13T16:12:00Z'
+updated_date: '2026-12-14T08:19:00Z'
 labels:
   - parity
   - desktop
@@ -29,7 +31,18 @@ TASK-0614 built OST's Last read rule, so this case escapes it: either OST marks 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Teams' rule for when the Last read divider shows and clears is read from its bundles and documented in docs/spec
+- [x] #1 Teams' rule for when the Last read divider shows and clears is read from its bundles and documented in docs/spec
 - [ ] #2 OST shows the divider where Teams does (ordinary unread chat, and a hidden chat that a new message brings back), with Teams' text, rule, colours and spacing
 - [ ] #3 Compared side by side with Teams desktop on testpc2 in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-13/14 (Teams desktop 26334, testpc2): the rule and the divider's look are read from the bundles and written into docs/spec/messages-and-composer.md ("Last read", Teams desktop 26334). Live on 2026-12-14 at 08:08-08:10 UTC, OST main 84a114fc9 as test2 and test3 sending:
+  - B: OST perf chat 18, Teams opened first: Teams showed the line; OST, opened after Teams had read the chat, showed none.
+  - C: the same chat, OST opened first: OST showed the line at y 666, its text at 988 (51.92 wide), lines 558-967.5 and 1060.4-1470; Teams too, at y 666, text 988.52 (50.97 wide), after OST had read it.
+  - A: OST Test 3, Teams having opened it earlier in its session: Teams showed the line.
+- So the look and placement match. The difference left is whose horizon: Teams keeps its own until it opens the chat again, so another device reading the chat doesn't take its line; OST asks the server at open (read_at_open). To do: open with the read position this run last knew for the chat when another device has advanced the server's since.
+- The 2026-12-12 hidden-chat case and the 2026-12-13 tries without a line were the same effect: OST or a stale Teams had read the chat first (Teams' push had stalled until a restart).
+<!-- SECTION:NOTES:END -->

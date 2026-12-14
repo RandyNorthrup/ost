@@ -4,11 +4,11 @@ title: >-
   Chat view overlaps from Randys 2026-12-13 screenshot: the empty-chat
   placeholder over an open chat, event text past the pane, the compose box gone
   after a cancelled call
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-13T20:41:00Z'
-updated_date: '2026-12-13T23:57:00Z'
+updated_date: '2026-12-14T08:19:00Z'
 labels:
   - parity
   - desktop
@@ -32,7 +32,7 @@ Causes found in the code: (1) and (3) the conversation treats an open chat whose
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The empty view text shows only when no chat is open, never over a chat; a chat opened without its name takes its name from the chat list, with its header and compose box
+- [x] #1 The empty view text shows only when no chat is open, never over a chat; a chat opened without its name takes its name from the chat list, with its header and compose box
 - [x] #2 Event rows (calls, recordings, members...) wrap within the pane at every width, their text beside the time as Teams
 - [x] #3 Hanging up a ringing outgoing call shows no error; the chat keeps its compose box
 - [x] #4 The hover reaction bar over a bubble is where Teams desktop puts it (checked live)
@@ -54,4 +54,18 @@ Causes found in the code: (1) and (3) the conversation treats an open chat whose
 
 - AC #4, the hover reaction bar, checked live 2026-12-13 22:55 UTC on testpc2 (Teams desktop 26334, DPR 1, the newest message in the one-on-one with OST Test 3 at a 1600 x 852 window; OST hovered with the real pointer through wslpoint.sh, Teams through its page). Teams' bar sits with its right edge on the bubble's right edge and its bottom on the bubble's top; OST's does too, within 0.5 px. The buttons sit at the same offsets (7, 39, 71, 103, More reactions 135, divider 167, action 175, More 207).
 - Two 1 px differences, fixed in #544: Teams' bar is 246 wide with 7 px after the last button and every button 32 x 32; OST's was 245 wide, 6 px after, its reaction and action buttons 32 x 31 (the November measurement at DPR 1.5). OST's new 246 x 32 gets re-measured live in the next locked session.
+
+- AC #1 live, 2026-12-14 05:00-05:03 UTC (testpc1's WSL, test1, #534's own build): opening the 1:1 with OST Test Room without its name fills in "OST Test Room" from the chat list, with its header and compose box and no empty view text; opening OST Test Team / General without its name fills in "General" from the teams list, with the channel header, Posts and "Post in channel".
+- #544 re-measured live, 2026-12-14 08:07 UTC (testpc2, Teams desktop 26334, the newest message from OST Test 3 at 1600 x 852): OST's bar is 246 x 32 with every button 32 x 32 at 7, 39, 71, 103, 135, the divider 167, 175 and 207, as Teams'; its right edge on the bubble's. Teams' bar sits on a whole pixel (x 593 for a bubble ending at 838.52); OST's at 592.27, its bubble 0.25 px narrower (Selawik; OST Sans in #446).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Randy's overlap report (2026-12-13) is fixed: the empty view's "Select a chat to start messaging" no longer draws over an open chat, event rows wrap beside their time instead of running past the pane, a call hung up while it rang shows no error, and the compose box and header stay.
+
+- A chat or channel opened without its name (a toast, a call, a link) takes it from the chat or teams list (select_chat, listed_chat_name), and the conversation counts as open by its id (chatOpen).
+- Call and recording rows wrap in what's left beside their time; a call row grows with its text.
+- The hover bar matches Teams desktop 26334: its place, and 246 x 32 with 32 x 32 buttons (#544).
+- overlap_check.mjs and --chat-overlap-test check what the chat view draws over itself; checked live across four sizes, two heights and three themes in a one-on-one, a group, a meeting chat and a channel.
+<!-- SECTION:FINAL_SUMMARY:END -->

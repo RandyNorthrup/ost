@@ -1,11 +1,11 @@
 ---
 id: TASK-0709
 title: 'Important messages: the IMPORTANT label over the bubble, as Teams 26334'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:57:00Z'
-updated_date: '2026-12-14T06:57:00Z'
+updated_date: '2026-12-15T05:36:00Z'
 labels:
   - parity
   - desktop
@@ -31,7 +31,7 @@ OST today:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An important message shows Teams' IMPORTANT label (12 px semibold #D13438, right-aligned with the bubble) in its header, and an urgent one Teams' URGENT label, for your messages and others'
+- [x] #1 An important message shows Teams' IMPORTANT label (12 px semibold #D13438, right-aligned with the bubble) in its header, and an urgent one Teams' URGENT label, for your messages and others'
 - [x] #2 Light, Dark and High contrast colours match Teams'
 - [x] #3 Compared side by side with Teams desktop on testpc2
 <!-- AC:END -->
@@ -47,6 +47,11 @@ OST today:
 - Not checked live: an urgent message, or someone else's important one. Both take the same code path.
 
 Built so far: #444 shows IMPORTANT over a grouped important message of yours, checked live in Light, Dark and High contrast. Still open: AC #1's urgent label and someone else's important or urgent message (same code path, not yet checked live; needs test3 to send them).
+
+- AC #1 live, 2026-12-14 07:57-08:07 UTC (testpc2, Teams desktop 26334, OST main 84a114fc9 as test2, test3 sending): test3's important message (first of a group) and urgent message (grouped under it), 1600 x 852:
+  - URGENT over the grouped bubble: Teams 558, 694, 46.17 x 16, 12 px 600 #D13438; OST the same.
+  - IMPORTANT after the name and time: Teams 732.3, 638, 67.5 x 16; OST 732.92, 638, 68.59 x 16. The 1.09 px is Selawik Semibold's width (the name before it and the label itself); OST Sans (#446) brings it to Teams'.
+- Urgent's repeat notification: OST notified both messages once (notify_bus at 07:57:56 and 07:58:01) and never again (none at 2, 4 or 6 minutes). Teams' repeat couldn't be seen on testpc2 this time (its push had stalled until a restart, and its toasts aren't Windows notifications). Filed as its own task.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
