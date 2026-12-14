@@ -289,8 +289,9 @@ fn handle(
         };
         let a = lock(&alloc);
         if let (Some(peer), Some(data)) = (a.channels.get(&number), msg.get(4..4 + len)) {
-            let _ = a.relayed.send_to(data, peer);
+            // Counted before it goes: whoever receives it sees the count.
             lock(state).counts.to_peers += 1;
+            let _ = a.relayed.send_to(data, peer);
         }
         return;
     }
@@ -321,8 +322,8 @@ fn handle(
         if let (Some(peer), Some(data)) = (peer, data)
             && a.permitted.contains(&peer.ip())
         {
-            let _ = a.relayed.send_to(&data, peer);
             lock(state).counts.to_peers += 1;
+            let _ = a.relayed.send_to(&data, peer);
         }
         return;
     }
@@ -435,8 +436,8 @@ fn handle(
                             }
                         }
                     };
-                    client.send(&out);
                     lock(&state).counts.to_client += 1;
+                    client.send(&out);
                 }
             });
             message(
