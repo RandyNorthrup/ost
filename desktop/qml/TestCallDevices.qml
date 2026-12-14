@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' Device settings pane as the test call results show it (Show
@@ -15,7 +16,9 @@ import QtQuick
 // spatial audio (as in Settings ▸ Devices).
 Rectangle {
     id: pane
-    color: theme.pane
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
+    color: pane.th.pane
     implicitHeight: 714
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Device settings")
@@ -32,13 +35,13 @@ Rectangle {
 
     component Label: Text {
         x: 22.7; height: 17.1
-        font.family: theme.font; font.pixelSize: 12
-        color: theme.textSecondary
+        font.family: pane.th.font; font.pixelSize: 12
+        color: pane.th.textSecondary
     }
     component Heading: Text {
         x: 22.7; height: 20
-        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+        color: pane.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -52,8 +55,8 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: sl.label
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            font.family: pane.th.font; font.pixelSize: 14
+            color: pane.th.text
         }
         SettingsParts.Toggle {
             anchors.right: parent.right; anchors.rightMargin: 8
@@ -67,8 +70,8 @@ Rectangle {
     Text {
         x: 20.7; y: 20.7
         text: qsTr("Device settings")
-        font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-        color: theme.text
+        font.family: pane.th.font; font.pixelSize: 16; font.weight: Font.Bold
+        color: pane.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
