@@ -1963,8 +1963,10 @@ Item {
             Column {
                 width: parent.width
                 spacing: 6
+                // (A narrow window wraps the row: the duration and All day go
+                // on a second line instead of past the form's edge, 800 px.)
                 FieldRow {
-                    icon: "clock-20"; height: 32
+                    icon: "clock-20"; height: root.readOnly ? 32 : timeFlow.height
                     Text {
                         visible: root.readOnly
                         anchors.verticalCenter: parent.verticalCenter
@@ -1973,8 +1975,10 @@ Item {
                             : theme.fmtDate(root.startAt, "ddd M/d/yyyy") + " " + root.fmtTime(root.startAt) + " - " + root.fmtTime(root.endAt)
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                     }
-                    Row {
+                    Flow {
+                        id: timeFlow
                         visible: !root.readOnly
+                        width: parent.width
                         spacing: 10
                         DatePickerField {
                             id: startDate
@@ -1992,7 +1996,10 @@ Item {
                             onOpenList: timeList.show(startTime, false)
                             onTyped: t => { const d = root.parseTime(t, root.startAt); if (d) root.setStart(d) }
                         }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-right-20"; size: 20; color: theme.textSecondary }
+                        Item {
+                            width: 20; height: 32
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-right-20"; size: 20; color: theme.textSecondary }
+                        }
                         DatePickerField {
                             id: endDate
                             width: 134; height: 32
@@ -2012,14 +2019,14 @@ Item {
                         }
                         Text {
                             visible: !root.allDay
-                            anchors.verticalCenter: parent.verticalCenter
+                            height: 32; verticalAlignment: Text.AlignVCenter
                             textFormat: Text.PlainText
                             text: root.durLabel(root.durationMin)
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.Medium; color: theme.textSecondary
                             Accessible.name: qsTr("Meeting duration %1").arg(root.durSpoken(root.durationMin))
                         }
                         Row {
-                            anchors.verticalCenter: parent.verticalCenter
+                            height: 32
                             spacing: 8
                             SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.allDay; outline: true; accessible: qsTr("All day"); onToggled: { root.allDay = !root.allDay; root.markDirty() } }
                             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("All day"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Medium; color: theme.textSecondary }
@@ -2293,15 +2300,17 @@ Item {
                 Rectangle {
                     id: detailsBox
                     width: scroller.fieldW
-                    height: (root.readOnly ? 0 : 32) + Math.max(83, editor.contentHeight + 24)
+                    height: (root.readOnly ? 0 : fmtBar.height) + Math.max(83, editor.contentHeight + 24)
                     radius: 4
                     color: theme.inputFilled
-                    Row {
+                    // (A narrow window wraps the formatting buttons onto a
+                    // second line instead of past the box's edge, 800 px.)
+                    Flow {
                         id: fmtBar
                         // (Outlook's form: above its attachments toolbar.)
                         parent: root.outlookEdit ? oFmtSlot : detailsBox
                         visible: !root.readOnly
-                        height: 32
+                        width: parent ? parent.width : 0
                         FmtButton { icon: "fmt-bold"; tip: qsTr("Bold"); onClicked: root.wrapSelection("<b>", "</b>") }
                         FmtButton { icon: "fmt-italic"; tip: qsTr("Italic"); onClicked: root.wrapSelection("<i>", "</i>") }
                         FmtButton { icon: "fmt-underline"; tip: qsTr("Underline"); onClicked: root.wrapSelection("<u>", "</u>") }
@@ -2346,7 +2355,7 @@ Item {
                         // Outlook's form: in its body card (black text; an
                         // invitation's #616161, read-only).
                         parent: root.outlookEdit ? oBodySlot : root.outlookRead ? oReadBody : detailsBox
-                        x: root.outlookPage ? 0 : 12; y: root.outlookPage ? 0 : fmtBar.visible ? 44 : 12
+                        x: root.outlookPage ? 0 : 12; y: root.outlookPage ? 0 : fmtBar.visible ? fmtBar.height + 12 : 12
                         width: parent.width - (root.outlookPage ? 0 : 24)
                         textFormat: TextEdit.RichText
                         wrapMode: TextEdit.Wrap
@@ -3043,11 +3052,12 @@ Item {
                     Rectangle {
                         id: strip
                         x: 0.67; y: 6.67 + edBox.chipsH + edBox.area; width: parent.width - 1.34
-                        height: 46.5 + (root.formatOpen ? 40 : 0)
+                        // (The formatting buttons' rows, one unless a narrow window wraps them.)
+                        height: 46.5 + (root.formatOpen ? fmtBar.height + 8 : 0)
                         radius: 4; color: theme.inputFilled
-                        Item { id: oFmtSlot; visible: root.formatOpen; x: 7; y: 8; width: parent.width - 14; height: 32 }
+                        Item { id: oFmtSlot; visible: root.formatOpen; x: 7; y: 8; width: parent.width - 14; height: fmtBar.height }
                         Row {
-                            x: 7; y: (root.formatOpen ? 40 : 0) + 8.5; spacing: 4
+                            x: 7; y: (root.formatOpen ? fmtBar.height + 8 : 0) + 8.5; spacing: 4
                             // Attach ▾ (Outlook's "Attach from": Browse this
                             // computer, OneDrive, Upload and share).
                             OutlookToolButton {
