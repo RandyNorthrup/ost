@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -23,7 +24,9 @@ import QtQuick.Controls.Basic
 // place at 960 to 1000 px, beside it from 1024).
 Rectangle {
     id: root
-    color: theme.surface
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
+    color: root.th.surface
     /// The requests (chat list entries with `request`), newest first.
     property var requests: []
     property string selectedId: ""
@@ -40,8 +43,8 @@ Rectangle {
         if (!t) return ""
         const d = new Date(t), n = new Date()
         if (isNaN(d.getTime())) return ""
-        if (d.toDateString() === n.toDateString()) return theme.time(d)
-        return d.getFullYear() === n.getFullYear() ? theme.dateNoYear(d) : theme.dateShortYear(d)
+        if (d.toDateString() === n.toDateString()) return root.th.time(d)
+        return d.getFullYear() === n.getFullYear() ? root.th.dateNoYear(d) : root.th.dateShortYear(d)
     }
 
     Item {
@@ -58,13 +61,13 @@ Rectangle {
         Text {
             x: root.inPlace ? 65 : 32; y: 19
             text: qsTr("Requests")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
-        Rectangle { y: 60; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { y: 60; width: parent.width; height: 0.67; color: root.th.divider }
         ListView {
             id: list
             y: 72; width: parent.width; height: parent.height - y
@@ -79,13 +82,13 @@ Rectangle {
                 width: list.width; height: 60
                 Rectangle {
                     id: fill
-                    x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
-                    color: row.sel ? theme.selected : rh.hovered ? theme.rowHover : "transparent"
+                    x: 16; width: parent.width - 32; height: parent.height; radius: root.th.radius
+                    color: row.sel ? root.th.selected : rh.hovered ? root.th.rowHover : "transparent"
                 }
                 Rectangle {
                     visible: row.modelData.unread === true && !row.sel
                     x: 22; y: 28; width: 4; height: 4; radius: 2
-                    color: theme.onFill(fill, theme.text)
+                    color: root.th.onFill(fill, root.th.text)
                 }
                 // (A group's request: its merged picture, under the name of
                 // whoever added you.)
@@ -102,10 +105,10 @@ Rectangle {
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: row.modelData.inviterName || row.modelData.name || ""
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     font.weight: row.modelData.unread === true && !row.sel ? Font.Bold : Font.Normal
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.onFill(fill, theme.text)
+                    color: root.th.onFill(fill, root.th.text)
                 }
                 Text {
                     id: timeText
@@ -113,8 +116,8 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: root.stamp(row.modelData.time)
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.onFill(fill, theme.textStrong)
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: root.th.onFill(fill, root.th.textStrong)
                 }
                 HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openRequest(row.modelData.id, row.modelData.name || "") }
@@ -123,7 +126,7 @@ Rectangle {
             }
         }
     }
-    Rectangle { x: root.paneWidth; width: 0.67; height: parent.height; color: theme.divider }
+    Rectangle { x: root.paneWidth; width: 0.67; height: parent.height; color: root.th.divider }
     // Nothing picked yet: Teams free's picture (192, light or dark) and the
     // line 6 under it, centred under a header's height (61) in the rest.
     Item {
@@ -133,7 +136,7 @@ Rectangle {
             id: pic
             anchors.horizontalCenter: parent.horizontalCenter
             y: Math.max(16, (61 + parent.height - (192 + 6 + 22)) / 2)
-            source: theme.dark ? "../assets/illustrations/tfl-requests-select-d.png" : "../assets/illustrations/tfl-requests-select-l.png"
+            source: root.th.dark ? "../assets/illustrations/tfl-requests-select-d.png" : "../assets/illustrations/tfl-requests-select-l.png"
             width: 192; height: 192
             smooth: true
         }
@@ -143,9 +146,9 @@ Rectangle {
             width: Math.min(parent.width - 48, 480)
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             text: qsTr("Select a chat request item to accept or block.")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
     }
 }
