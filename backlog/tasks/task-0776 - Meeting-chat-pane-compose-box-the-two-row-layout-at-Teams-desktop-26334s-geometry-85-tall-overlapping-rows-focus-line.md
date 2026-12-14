@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:34:00Z'
-updated_date: '2026-12-13T19:37:00Z'
+updated_date: '2026-12-14T06:53:00Z'
 labels:
   - parity
   - desktop
@@ -56,4 +56,6 @@ Screenshots (meeting-extras agent's scratch): shots/s15-compose-unfocused.png, s
   - Text is 14/20, #FFFFFF in Dark and High contrast. Placeholder ink: #616161, #ADADAD, #FFFFFF. Send icon: #D6D6D6 in Dark, #FFFFFF in High contrast.
   - Wrapping: the editor row grows upwards 20 px a line (y 603 h 42 at 1 line, 583 h 62 at 2, 543 h 102 at 4). The toolbar stays put (643, 45 tall, Send at 955,649) and the footer grows upwards with it. The ckeditor has overflow-y hidden and max-height none; there was no limit by 4 lines.
   - Screenshots in the meeting-extras agent's scratch: shots/s16-dark-*.png, s16-hc-*.png, s16-wrap2.png, s16-wrapN.png.
+
+- Takes over TASK-0772's remaining items: the meeting chat pane's compose box height, its rows, radii and focus line (the shared ComposeBox). TASK-0772 fixed the pane's gutters and its right and bottom edges.
 <!-- SECTION:NOTES:END -->
