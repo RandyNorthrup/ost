@@ -13,6 +13,8 @@ import QtQuick
 // from the session's state.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The session (content_sharing::Session as JSON).
     property var session: null
     /// The presenter's own board address (call_content_json's board).
@@ -86,8 +88,9 @@ Item {
     // Excel Live: the session's context goes to the app whenever it changes
     // (Teams' onExtensibleAppContextChanged, first when the page loads).
     function pushExcelContext() {
-        if (kind === "extensible_app" && boardLoader.item && excelContext)
-            boardLoader.item.sendFrameMessage("onExtensibleAppContextChanged", [excelContext])
+        const board = boardLoader.item as WebApp
+        if (kind === "extensible_app" && board && excelContext)
+            board.sendFrameMessage("onExtensibleAppContextChanged", [excelContext])
     }
     onExcelContextChanged: pushExcelContext()
     // The board's address for viewers who already loaded the frame:
@@ -100,12 +103,13 @@ Item {
         // Whiteboard's own boards only (as the frame itself).
         if (!callBackend.contentStageFrameAllowed(kind, String(stateObj.url))) return
         sentUrl = stateObj.url
-        boardLoader.item.sendFrameMessage("whiteboardUrlChanged", stateObj.passThrough !== undefined && stateObj.passThrough !== null
-                                          ? [stateObj.url, stateObj.passThrough] : [stateObj.url])
+        const board = boardLoader.item as WebApp
+        board.sendFrameMessage("whiteboardUrlChanged", stateObj.passThrough !== undefined && stateObj.passThrough !== null
+                               ? [stateObj.url, stateObj.passThrough] : [stateObj.url])
     }
     onStateObjChanged: pushBoard()
 
-    Rectangle { anchors.fill: parent; color: theme.surface; radius: 4 }
+    Rectangle { anchors.fill: parent; color: root.th.surface; radius: 4 }
     Loader {
         id: boardLoader
         anchors.fill: parent
@@ -141,10 +145,10 @@ Item {
     property string pptLayout: "ContentOnly"
     property string pptCameoKey: ""
     /// The deck PowerPoint shows has a cameo.
-    readonly property bool pptCameoDetected: pptLoader.item ? pptLoader.item.cameoDetected : false
+    readonly property bool pptCameoDetected: pptLoader.item ? (pptLoader.item as PptLiveStage).cameoDetected : false
     signal pptNavigated(string state)
     /// Test hook: the presenter's next slide (Teams' Next).
-    function pptNextForTest() { if (pptLoader.item) pptLoader.item.next() }
+    function pptNextForTest() { const p = pptLoader.item as PptLiveStage; if (p) p.next() }
     Loader {
         id: pptLoader
         anchors.fill: parent
@@ -166,8 +170,8 @@ Item {
         visible: !boardLoader.active && !pptLoader.active
         anchors.centerIn: parent
         text: root.session ? qsTr("Loading…") : ""
-        color: theme.textSecondary
-        font.family: theme.font; font.pixelSize: 14
+        color: root.th.textSecondary
+        font.family: root.th.font; font.pixelSize: 14
     }
     Connections {
         target: root
