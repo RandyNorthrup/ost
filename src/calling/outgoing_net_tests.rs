@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An answered call's requests to the conversation and call controller
 //! (outgoing.rs), driven through the local HTTPS test server
 //! (src/test_support.rs): what each action sends where, with which

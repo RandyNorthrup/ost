@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! STUN attributes in the shapes the other tests don't send: USERNAME
 //! after another attribute or cut short, and XOR-MAPPED-ADDRESS values
 //! that are short, of an unknown family, or IPv6 with a short transaction.

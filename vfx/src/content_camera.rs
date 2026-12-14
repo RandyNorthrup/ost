@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Content from camera effects on I420 camera frames (SlimCV's
 //! "scan" effects that Teams' setup dialog drives through
 //! `applyScanVideoEffect` / `scanVideoEffect`):

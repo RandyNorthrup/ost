@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' team list, team order and tags against the local test server
 //! (src/test_support.rs).
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Checks for OST Sans (TASK-0727), with the standard library only.
 
 - The shipped files are the ones build_ost_sans.py made (tools/fonts/ost-sans.sha256),

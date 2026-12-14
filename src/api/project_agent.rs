@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Channel Agent (its "project agent", the StatusReportAgent) as
 //! Create team's "Add Channel Agent" adds it (Teams 26304: the checkbox in
 //! 785683, the installer hook 131175, its worker resolvers in the shared

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Translate one chat message and print the result (debugging aid):
 //! `cargo run --example translate_raw -- <conv> <message id> <target lang>`.
 use teams_cli::api::client::TeamsClient;

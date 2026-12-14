@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """The Fluent UI System Icons vendored in desktop/assets/icons.
 
 desktop/assets/icons/fluent-sources.tsv names, for every icon taken from

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Strings from the Edge WebView2 runtime's locale .pak files, read out of
 Microsoft's WebView2 Fixed Version cabinet (developer side of TASK-0233).
 

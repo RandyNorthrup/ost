@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Store: Teams apps in your organization's app catalog (Graph's
 //! appCatalogs), with their descriptions and icons.
 

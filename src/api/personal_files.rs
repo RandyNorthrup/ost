@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Files and photos in a personal account's (Teams free) chats, as Teams
 //! for personal use does them (captured on teams.live.com as OST Personal
 //! 1 and 2, 2026-11-28; docs/research/personal-accounts-protocol.md §7.12):

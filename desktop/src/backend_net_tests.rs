@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! backend.rs' network helpers (outside the Backend QObject) against the
 //! engine's local HTTPS test server (teams_cli::test_support, the
 //! `test-support` feature; docs/testing/coverage.md): what each asks of

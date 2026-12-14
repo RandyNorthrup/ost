@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // What a view draws over itself (desktop/qml/overlap_check.mjs, TASK-0785),
 // over item trees modelled on the chat view. `node --test desktop/tests/`.
 import { test } from "node:test";

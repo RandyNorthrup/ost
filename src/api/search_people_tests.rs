@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Search's People section and the parts of a reply that aren't a
 //! section: each person with their first address (else their sign-in
 //! name), title, department and company; the search terms kept from the

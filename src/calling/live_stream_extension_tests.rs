@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 use super::*;
 
 /// What isn't an extension a demuxer or FFmpeg's HLS goes by reads as

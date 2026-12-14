@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Bring-your-own-device (BYOD) meeting rooms, as Teams finds them: a USB
 //! device that is both a speaker and a microphone (Teams' composite audio
 //! device, a room speakerphone or bar) is a "connected room device"; one

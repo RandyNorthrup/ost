@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The chats this run of OST has loaded (desktop/qml/chat_session.mjs,
 // TASK-0706). `node --test desktop/tests/`.
 import { test } from "node:test";

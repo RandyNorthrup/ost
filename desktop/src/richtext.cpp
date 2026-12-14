@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The compose box's rich text, as Teams' formatting bar edits it: formats
 // applied to the QTextDocument behind a QML TextEdit (cxx-qt has no
 // bindings for QTextCursor), and the document written out as the small,

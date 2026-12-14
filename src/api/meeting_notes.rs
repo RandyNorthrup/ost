@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A meeting's notes (the call window's Notes), as Teams gets or makes
 //! them (docs/spec/call-and-meeting-window.md "Notes"; Teams' modules
 //! 648378 call-meeting-notes, 600612 its helper, services-io-collab-object,

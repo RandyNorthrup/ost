@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Recognition: your voice and face profiles in Teams' biometric
 //! service (Settings ▸ Recognition, Teams' biometric-enrollment app).
 //!

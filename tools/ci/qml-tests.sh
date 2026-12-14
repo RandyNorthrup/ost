@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # The QML unit tests: every tst_*.qml in the repository (desktop/tests and
 # anywhere else; target/, vendor/, .git and node_modules aside), each run
 # on its own by Qt's qmltestrunner, offscreen with Qt Quick's software

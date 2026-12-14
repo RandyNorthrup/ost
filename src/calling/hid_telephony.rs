@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Headset call controls over HID telephony, as Teams' HID service drives
 //! them (Settings ▸ Devices ▸ "Sync device buttons").
 //!

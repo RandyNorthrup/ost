@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Custom emoji against the local test server: the CSA list, add and
 //! delete requests, the AMS picture and the effective policies.
 

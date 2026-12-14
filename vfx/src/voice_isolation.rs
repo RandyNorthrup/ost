@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Voice isolation: Teams' noise suppression mode that keeps only your own
 //! voice. Teams conditions a proprietary model on your voice profile; OST does
 //! the same job with an open speaker-verification model (3D-Speaker CAM++,

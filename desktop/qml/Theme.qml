@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import "message_date.mjs" as MessageDate
 import "markdown_safe.mjs" as MarkdownSafe

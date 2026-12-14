@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The call-controller and conversation requests, driven through the local
 //! HTTPS test server (docs/testing/coverage.md): what each sends (URL,
 //! headers, body) and how it reads the service's answers and errors.

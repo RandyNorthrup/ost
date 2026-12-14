@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A message's formatting for the terminal: the sanitized HTML the desktop
 //! reads (and its flow parts: quotes, code blocks, pictures) as styled
 //! lines. Headings, quotes, code blocks and list items get their own line

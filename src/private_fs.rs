@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Owner-only files and folders for what OST keeps on disk (its state,
 //! settings and per-account files): folders 0700, files 0600, written
 //! atomically so a crash or a second writer never leaves a torn file.

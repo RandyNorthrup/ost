@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A 1:1 call answered without a screen-sharing line (Teams desktop
 //! 26334's own calls, TASK-0523), whose re-offer later adds the other
 //! side's: turned down outside BUNDLE, else taken in place of the line

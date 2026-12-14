@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 #version 440
 // The clip recorder's Board, as Stream's board block splits the picture:
 // left of `ratio` the picture's middle strip (not squeezed), right of it

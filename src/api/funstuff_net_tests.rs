@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The fun picker's requests against the local test server (test_support).
 
 use serde_json::json;

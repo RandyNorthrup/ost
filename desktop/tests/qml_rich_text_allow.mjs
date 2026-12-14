@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Rich-text bindings the QML text-format lint (qml_text_format.mjs) accepts:
 // Text/Label/TextEdit whose non-literal text renders as StyledText, RichText
 // or Markdown. Each was read and either takes only sanitized HTML or escapes

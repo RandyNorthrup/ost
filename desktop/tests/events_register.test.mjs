@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The Events Register dialog's read-only First name, Last name and Email
 // (desktop/qml/EventsView.qml, TASK-0790): `node --test desktop/tests/`.
 // Teams' dialog (Teams web, OST Test 6 previewing a draft webinar's

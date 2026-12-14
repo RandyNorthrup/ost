@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The bodies of OST's fuzz targets (docs/fuzzing.md). Each `fuzz_targets/`
 //! binary hands libFuzzer's input to one function here, and
 //! `tests/replay.rs` runs the committed seeds and regression inputs through

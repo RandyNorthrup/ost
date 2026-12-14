@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // What this run of OST has seen of each chat, shared by every view of it
 // (the main window's conversation, pop-outs, side chats): a JavaScript
 // module is loaded once per QML engine, so its state is the app's.

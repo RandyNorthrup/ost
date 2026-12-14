@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Add a channel Page tab whose page isn't made yet (no componentUrl), as a
 //! New page leaves it, to see what Teams and OST do with it; or remove a
 //! tab again (test aid):

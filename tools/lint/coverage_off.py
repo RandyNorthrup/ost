@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Check that OST's Rust test code stays out of the coverage figures.
 
 The Coverage workflow measures app code only (docs/testing/coverage.md,

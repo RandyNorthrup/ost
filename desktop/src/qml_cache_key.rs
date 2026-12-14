@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The QML disk cache's key: a hash of the shipped QML and JavaScript
 //! sources (TASK-0766). Shared by build.rs, which compiles it in as
 //! `OST_QML_SOURCES_KEY`, and the desktop app's tests, which recompute it.

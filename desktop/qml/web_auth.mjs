@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // WebAuthDialog.qml's view of a WebAuthn request (Qt WebEngine's
 // QWebEngineWebAuthUxRequest, which Qt shows no dialog for; issue #402,
 // TASK-0723). Tested by desktop/tests/web_auth.test.mjs.

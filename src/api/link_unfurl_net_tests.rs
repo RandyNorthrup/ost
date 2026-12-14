@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! App link unfurling against the local test server: the saved app index,
 //! your apps (entitlements) and the apps' queryLink invokes.
 //!

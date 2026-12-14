@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Two WebRTC audio sessions calling each other over local UDP sockets
 //! (ICE, DTLS-SRTP, Opus), and the receive and send loops driven packet by
 //! packet. No device is opened: in test builds the session's microphone and

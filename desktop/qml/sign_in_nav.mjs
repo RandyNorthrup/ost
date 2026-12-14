@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // SignIn.qml's rule for the sign-in page's navigations (TASK-0464).
 // Tested by desktop/tests/sign_in_nav.test.mjs.
 //

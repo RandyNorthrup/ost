@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! BlurHash (blurha.sh), which Teams sends with a pasted picture
 //! (`properties.blurHash`: `[{blurhash, imageId}]`, 4 x 3 components, as
 //! its compose box's `blurhash` encode gives them) so other clients can

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Reassembling a camera's RTP payloads: a timestamp change mid-picture,
 //! STAP-A with a bad length, FU-A pieces without their start, an access
 //! unit that's only SVC layers, and waiting for an IDR after a loss.

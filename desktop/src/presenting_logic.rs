@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Presenting's decisions (presenting.rs), apart from the CallBackend
 //! QObject's invokables, the remote control portal and the Qt-thread glue
 //! that run them, so they're measured and unit-tested: what the call

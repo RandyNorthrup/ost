@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The lint's reading of Rust text: nested block comments, raw and byte
 //! raw strings with hashes, char literals and lifetimes hide nothing that
 //! follows them, and what's awaited is named through `?` and paths.

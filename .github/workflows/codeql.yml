@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # CodeQL code scanning (Security > Code scanning, tool "CodeQL"; the
 # required "CodeQL" check). It analyses what GitHub's default setup analysed
 # until TASK-0720, in the same way: the same five languages, the default query

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! ICE agents checking each other over local UDP sockets, a fake STUN
 //! server for the reflexive candidate, and the parsers' edge cases.
 

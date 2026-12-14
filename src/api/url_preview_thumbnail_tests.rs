@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 use super::*;
 
 /// Teams' URL proxy and media hosts over https; nothing else, nor

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Recommendation reasons and mentions of you as Teams keeps them, for
 //! shapes the other tests don't have: reasons written with spaces,
 //! hyphens or capitals in a row, and mentions whose name is found in the

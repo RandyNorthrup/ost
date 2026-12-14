@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A recording's recap resolved from its day's contents: its own thread
 //! and file kept, the service's file address taken, its transcript not
 //! made its recap.

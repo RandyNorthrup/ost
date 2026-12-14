@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Tests for tools/ci/no-test-support.sh: it passes artifacts without the
 # mock-services names and fails the ones with them, packed or not.
 set -eu

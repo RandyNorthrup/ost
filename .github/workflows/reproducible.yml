@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Reproducible builds (docs/security/reproducible-builds.md): builds the
 # Ubuntu 26.04 release files (the ost-desktop and teams-cli .debs, the
 # AppImage and the tarball) twice, as release.yml's ubuntu job builds them,

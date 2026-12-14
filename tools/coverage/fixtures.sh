@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # fixtures.sh: the device fixtures OST's device tests run against (docs/testing/coverage.md,
 # "Device fixtures"), private to one directory so they never touch a desktop session's own:
 #

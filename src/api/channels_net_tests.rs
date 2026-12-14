@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The channel and team requests against the local test server
 //! (src/test_support.rs): what each sends and how it reads the answers.
 

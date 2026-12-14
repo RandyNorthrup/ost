@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Two calls at once, as Teams' Consult then transfer and Merge Calls use
 //! them: the call you're in is put on hold, a second (consult) call is
 //! placed to someone, and from there you transfer the first call to them

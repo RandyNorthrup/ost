@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST desktop: a native Qt 6 / QML client on the OST engine.
 
 // Coverage runs (.github/workflows/coverage.yml) set `ost_coverage` and

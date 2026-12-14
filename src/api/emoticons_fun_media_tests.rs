@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A message's GIFs and stickers kept on disk: fetched once from Giphy or
 //! Teams' sticker host (here the test server, which answers the picture
 //! client too), counted while on screen, and gone with the account at

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Join with an ID (`resolve_meeting_id`) and a breakout room's kept main
 //! meeting conversation (`keep_conversation`) against the local test
 //! server, with a Trouter endpoint for this thread: the meeting an ID and

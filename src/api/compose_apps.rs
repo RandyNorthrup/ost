@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Installed apps' compose actions: what Teams' "Actions and apps" ("+")
 //! lists after its own items, and what picking one does (measured on winpc
 //! 2026-11-20 in OST group test, and read from Teams' message extension

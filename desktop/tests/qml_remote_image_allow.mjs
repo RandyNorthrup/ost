@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Image sources the QML remote-picture lint (qml_remote_image.mjs) accepts
 // without the engine's checked fetch: each was traced to a value that is
 // always local (a file Rust wrote into OST's cache, a file the user picked,

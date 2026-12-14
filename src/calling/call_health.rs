@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Call health pane (More ▸ Settings ▸ Call health; research:
 //! scratchpad ch/spec.md, session 744c3998): what OST measures of the
 //! call's media and how Teams turns it into the pane's values.

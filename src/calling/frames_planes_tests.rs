@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A packed 4:2:0 picture's planes for sizes the other tests don't use:
 //! empty, a chroma plane too short, a stride narrower than a row, and a
 //! size the buffer doesn't hold.

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Run OST's integration flows (docs/testing/coverage.md, "Integration coverage").
 
 Each flow is a directory with:

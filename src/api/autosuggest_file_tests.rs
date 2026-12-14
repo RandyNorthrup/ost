@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A file suggestion's line for the shapes the other tests don't send: no
 //! author, a sharer known only by address, an Outlook attachment, a
 //! sharer-less match, a channel file found by its author or outside a

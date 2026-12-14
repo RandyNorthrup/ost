@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Presence values as OST shows them: the presence service's availability
 // (Available, AvailableIdle, Away, BeRightBack, Busy, BusyIdle,
 // DoNotDisturb, Offline, PresenceUnknown) and activity (InACall,

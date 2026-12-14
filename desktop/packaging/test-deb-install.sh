@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Install OST's .deb packages with apt and check that they run, on the
 # Debian or Ubuntu release they were built for (as root, in its container):
 #

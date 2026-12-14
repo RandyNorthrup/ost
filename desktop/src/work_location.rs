@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Workplace check-in over Wi-Fi (TASK-0149), as Teams desktop does it
 //! (Teams 26304: the ADL job's action strategy with adlWiredCheckout, and
 //! the worker's WifiAutoLocationHelper). With the tenant's work-location

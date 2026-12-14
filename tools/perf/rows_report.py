@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """A message row's cost, from a run's log (TASK-0515).
 
 Usage: rows_report.py <run log> [<run log> ...]

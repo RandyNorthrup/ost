@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams' timeline navigation in a chat (TASK-0614): the floating "Jump to
 // newest", "Jump to last read" and "New messages" buttons and Ctrl+J
 // (Teams' UnreadThreadNavigation). Read from Teams 26304's message pane

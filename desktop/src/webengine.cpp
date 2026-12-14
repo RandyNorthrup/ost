@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Qt WebEngine needs Qt Quick on a graphics API it can share textures with,
 // chosen before the QGuiApplication exists. OST doesn't link Qt WebEngine:
 // QML loads it (its QtWebEngine import) the first time a web page is shown

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The CLI's commands (`teams-cli chats`, `teams`, …) against the test server.
 
 use crate::test_support::MockServer;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' "Meeting info" pane (More ▸ Meeting info, Teams' calling meeting
 //! info panel), from the same data Teams uses:
 //!

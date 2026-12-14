@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The keys of Teams' voice settings, and any ringtone in them (debugging
 //! aid): `cargo run --example voice_settings_keys`.
 #[tokio::main]

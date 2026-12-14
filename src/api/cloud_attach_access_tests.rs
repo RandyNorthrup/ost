@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Whether a 1:1 chat's other person can open a cloud file linked in a
 //! message (SharePoint's CheckPermissions, as Teams checks before it shows
 //! "The recipient can't access this item"), against the test server.

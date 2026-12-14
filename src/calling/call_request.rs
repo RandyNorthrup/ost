@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Requests a call makes of the calling service, prepared while the caller
 //! holds the call and sent without it (review perf L4, TASK-0490).
 //!

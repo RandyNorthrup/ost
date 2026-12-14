@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A plan run in this process's VM (`run_vm`) when it can't run or its
 //! host goes away: each ends with Teams' failure reason.
 

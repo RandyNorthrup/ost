@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams Premium's pill and menu row for the licences, policies and ECS
 //! settings the other tests don't reach: a Premium licence, a trial
 //! licence without management, the lazy eligibility check, a policy that

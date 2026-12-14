@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 #[path = "src/qml_cache_key.rs"]

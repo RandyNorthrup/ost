@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Trouter socket against a local WebSocket server.
 
 use super::tests::{WsServer, connect_local, local_server};

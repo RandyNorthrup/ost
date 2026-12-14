@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Set or clear a channel's `defaultTabHiddenApps::ChannelPageTab` flag
 //! (Teams keeps the stand-in Page away while it's set; test aid):
 //! `cargo run --example page_tab_hidden -- <channel id> on|off`.

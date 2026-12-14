@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The title bar's history and slash commands (TASK-0632).
 import { test } from "node:test";
 import assert from "node:assert/strict";

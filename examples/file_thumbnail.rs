@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A file's search-card thumbnail, as Teams fetches it (debugging aid):
 //! `cargo run --example file_thumbnail -- <file url> [out.png]`.
 use teams_cli::api::{client::TeamsClient, files};

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call waiting (TASK-0502), as Teams desktop does it (measured 2026-12-03
 //! on testpc2, OST Test 2 in a 1:1 call and then in a Meet now meeting,
 //! called by a second person): the second call rings with the usual

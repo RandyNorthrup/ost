@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' chat send pipeline (docs/spec/send-pipeline.md):
 //! - the optimistic message (Teams' "client lie");
 //! - the POST, with its transport retries;

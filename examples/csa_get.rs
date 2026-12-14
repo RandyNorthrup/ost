@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! GET a chat service aggregator (CSA) path with an AAD token for
 //! chatsvcagg and print the JSON (debugging aid):
 //! `cargo run --example csa_get -- api/v1/customemoji/metadata`.

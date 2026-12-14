@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for tools/lint/coverage_off.py: which test-only Rust items it
 finds unmarked, which it leaves alone, and what --fix adds.
 

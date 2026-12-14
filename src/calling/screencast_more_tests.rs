@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The screen share's state that runs without the portal: its restore
 //! token file and the shared screen's place.
 

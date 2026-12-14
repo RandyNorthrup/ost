@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Camera pictures in the pixel formats cameras deliver (through V4L2 or
 //! PipeWire, including libcamera's), converted to the I420 the encoder,
 //! the video effects and the preview take: BT.601, studio range.

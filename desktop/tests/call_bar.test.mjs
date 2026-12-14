@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The call bar's clock and click protection (TASK-0619).
 import { test } from "node:test";
 import assert from "node:assert/strict";

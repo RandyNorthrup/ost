@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The TURN client against a fake TURN server on a local UDP socket, and
 //! FlightProxy's relay token answers through the local HTTPS server.
 

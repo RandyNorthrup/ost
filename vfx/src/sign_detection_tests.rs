@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More sign detection tests (TASK-0536): the detector frame by frame. The
 //! MoveNet model isn't in the repository (OST downloads it); a stand-in pose
 //! model reads the keypoints off the picture's first row (51 points: each

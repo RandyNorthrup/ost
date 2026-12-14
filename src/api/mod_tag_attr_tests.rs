@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A tag's attributes when the tag name runs straight into its end, or an
 //! attribute's `=` ends the text.
 

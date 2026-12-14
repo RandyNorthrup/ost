@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Add contact's body for the less usual picks: a person known only by
 //! one of their addresses, or by neither, someone who isn't a person, and
 //! a typed contact's checks; and which contacts take their profile's name.

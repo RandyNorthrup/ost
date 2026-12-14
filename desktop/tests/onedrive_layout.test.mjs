@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // OneDrive's responsive layout (desktop/qml/onedrive_layout.mjs, TASK-0402),
 // checked against what Teams' OneDrive did when its window was resized on
 // winpc (2026-11-30): `node --test desktop/tests/`.

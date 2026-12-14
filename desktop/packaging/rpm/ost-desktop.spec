@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # OST's RPM packages (ost-desktop, teams-cli) for Fedora and openSUSE,
 # built against the distribution's Rust, Qt, FFmpeg, PipeWire, OpenSSL and
 # webrtc-audio-processing by desktop/packaging/build-rpm.sh.

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Audits the dependencies, and builds and tests, every push to main and every
 # pull request; the builds run on Ubuntu 26.04
 # with its own Qt, Rust and libraries: the same container and build

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Add or remove a person in a group chat as Teams does (test aid, e.g.
 //! the event group chat's "X and Y joined…" lines):
 //! `cargo run --example chat_member -- add|remove <chat id> <object id>`.

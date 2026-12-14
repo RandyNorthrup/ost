@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Tokens minted from the stored refresh token, kept until they near
 //! expiry (TASK-0458). [`super::oauth::access_token_expiring`] and
 //! [`super::oauth::brokered_tokens`] used to ask Azure AD for a new token

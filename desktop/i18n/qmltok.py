@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 """A small QML/JavaScript tokenizer: enough to find string literals and
 what surrounds them.
 

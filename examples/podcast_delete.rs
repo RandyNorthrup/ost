@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! List your audio recaps (Teams' podcasts) and delete the test ones (test
 //! aid): `cargo run --example podcast_delete -- [region] [--delete]` lists
 //! each id, status and meeting subject; with --delete it deletes those made

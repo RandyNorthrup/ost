@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Converting planar, semi-planar and RGB pictures: YV12's plane order,
 //! NV21's chroma order, and every way the planes can be too short.
 

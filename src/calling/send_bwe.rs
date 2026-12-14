@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Send-side bandwidth estimation, as Teams' clients do it for Call
 //! health's "Teams send limit" (network-sent-bw-estimate) and their video
 //! encoder: every RTP packet we send carries a transport-wide sequence

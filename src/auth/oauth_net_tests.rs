@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Sign-in, refresh and minted tokens against the local HTTPS test server
 //! standing in for Azure AD and Teams' authsvc. The thread's test
 //! configuration stands in for the profile ([`MockServer::sign_in`]), so

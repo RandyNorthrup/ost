@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Bluetooth room discovery for the pre-join screen's Room audio
 //! ("Nearby"), as its BluetoothLEService does it: while Room audio looks
 //! for rooms, scan for Bluetooth LE advertisements with Microsoft's

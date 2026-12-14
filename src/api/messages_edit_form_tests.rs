@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your message in the edit box, for what the other tests don't put in
 //! it: a Loop link Teams unfurled, a sticker, a picture whose id can't be
 //! used, a marker with no picture, a custom emoji and a shared contact's

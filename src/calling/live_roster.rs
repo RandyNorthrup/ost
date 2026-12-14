@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Who is in a chat's call when you aren't: Teams subscribes to the call's
 //! conversation without joining it (calling-pluginless `subscribeToCall`,
 //! a conversation request with no call to the liveness entry's

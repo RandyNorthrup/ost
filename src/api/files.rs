@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Files in chats, as Teams does them: the sender uploads to their own
 //! OneDrive ("Microsoft Teams Chat Files"), shares the file with the chat's
 //! members, and posts the message with a `properties.files` record. The

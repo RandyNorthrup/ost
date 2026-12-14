@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Sign language mode "actively signing" signal: while you sign with
 //! your camera on, your client tells the meeting, so you count as an active
 //! speaker.

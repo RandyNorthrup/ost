@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Create or upload's new files against the local test server
 //! (docs/testing/coverage.md).
 

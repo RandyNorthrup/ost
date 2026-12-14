@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Events ▸ Manage ▸ Manage immersive collections (Teams' immersive
 //! worlds service and Microsoft 365 groups), as Teams desktop 26304 does it
 //! (services-immersive-worlds, r_data-resolvers-immersive-worlds, the

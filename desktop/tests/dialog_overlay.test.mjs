@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Dialog overlays (TASK-0806): Teams dims the window behind a dialog with
 // Fluent v9's colorBackgroundOverlay, blackAlpha[40] (rgba(0, 0, 0, 0.4)) in
 // light and blackAlpha[50] (rgba(0, 0, 0, 0.5)) in High contrast

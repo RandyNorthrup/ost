@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Where OST's tokens may go: the one check every request that attaches a
 //! Teams, Skype, IC3 or Graph token makes on its exact destination.
 //!

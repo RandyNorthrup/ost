@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 use super::*;
 
 fn out(jitter: Option<f64>, loss: Option<f64>) -> Sample {

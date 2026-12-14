@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! ost-mock-services: Microsoft's services as OST's integration flows need
 //! them (docs/testing/coverage.md, "Integration coverage"). Built only with
 //! teams-cli's `test-support` feature, which no release has.

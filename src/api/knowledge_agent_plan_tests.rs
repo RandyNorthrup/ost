@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! execute_plan's result and progress for the cases the other tests don't
 //! reach: a partly failed plan, the tool-call budget spent without an
 //! error code, and a failed call's progress.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Settings ▸ Find in Settings, as Teams desktop's (settings-app "Juno
 //! search", MSTeams 26304, read on winpc 2026-11-29).
 //!

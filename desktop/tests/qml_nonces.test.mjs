@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A secret QML hands to a page (a console channel's prefix, a nonce) comes
 // from the OS's random source (Backend.randomToken), never Math.random,
 // which isn't meant to be unguessable (Q25 audit, overall #17.2).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Activity feed: Teams' `48:notifications` stream (a personal
 //! account's is a thread of its own, see [`feed`]). Each message
 //! carries a `properties.activity` record (what happened, who did it,

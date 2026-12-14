@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Copilot's Markdown made safe for Text.MarkdownText: no picture and no raw
 // HTML, whatever the input (desktop/qml/markdown_safe.mjs, TASK-0459,
 // TASK-0566). `node --test desktop/tests/`.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A group chat's audio drop-in as Teams builds it (TASK-0652).
 // `node --test desktop/tests/`.
 import { test } from "node:test";

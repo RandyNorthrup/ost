@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The headset call service's decisions (hfp_calls.rs), apart from the
 //! D-Bus I/O on the system and session buses that runs them, so they're
 //! measured and unit-tested: whose commands count, the caller id, what the

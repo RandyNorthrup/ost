@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! RTP headers that are short, padded or carry extensions in forms the
 //! other tests don't send (RFC 3550 §5.3.1, RFC 8285), and the H.264
 //! research summary of aggregation packets and padding.

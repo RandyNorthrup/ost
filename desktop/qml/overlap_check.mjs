@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // What a view draws over itself (TASK-0785): walks a Qt Quick item tree in
 // paint order (an item, then its children by z, stable) and returns what's
 // wrong among the items on show:
