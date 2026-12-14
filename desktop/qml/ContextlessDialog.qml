@@ -557,7 +557,7 @@ Popup {
                     id: openButton
                     visible: root.personal
                     x: (parent.width - width) / 2 - 1; width: 173; height: 32; radius: 4
-                    color: openTap.pressed ? root.th.pick("#383966", "#383966", "#1AEBFF") : openHover.hovered ? root.th.brandHover : root.th.brandFill
+                    color: openTap.pressed ? root.th.brandPressed : openHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Open"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textOnBrand }
                     HoverHandler { id: openHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { id: openTap; onTapped: { const a = root.app; root.close(); root.openApp(a.id, a.name) } }

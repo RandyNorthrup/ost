@@ -20,8 +20,9 @@ test("Theme.brandPressed is Teams' held primary fill", () => {
 });
 
 // The primary buttons TASK-0791 covers, each held in Theme.brandPressed.
-const BUTTONS = ["CallAlert.qml", "ContentCameraDialog.qml", "CopilotUpsellView.qml", "DiscoverView.qml",
-                 "JumpButton.qml", "PlansPage.qml", "SettingsParts.qml", "WorkPlanSetup.qml"];
+const BUTTONS = ["CallAlert.qml", "ContentCameraDialog.qml", "ContextlessDialog.qml", "CopilotUpsellView.qml",
+                 "DiscoverView.qml", "JumpButton.qml", "PlansPage.qml", "ProfileCard.qml", "SettingsParts.qml",
+                 "WorkPlanSetup.qml"];
 
 test("the primary buttons are Theme.brandPressed while held", () => {
     for (const f of BUTTONS) {
