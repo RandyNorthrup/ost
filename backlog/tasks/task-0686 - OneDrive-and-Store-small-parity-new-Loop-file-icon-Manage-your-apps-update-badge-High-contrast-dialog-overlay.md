@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-11T23:58:00Z'
-updated_date: '2026-12-12T02:36:00Z'
+updated_date: '2026-12-14T06:12:00Z'
 labels:
   - parity
   - desktop
@@ -47,6 +47,11 @@ OST: the older Loop page icon, no update badge, and an opaque black overlay behi
 - The Manage your apps update badge moved to TASK-0722 (it needs installedAppsForUser.updateCount, a data change of its own).
 
 - Live 2026-12-12 (testpc1, OST as test3 next to Teams' capture): For you cards head Loop files with Loop's product logo and show the new Loop tile icon; Recent rows show the new icon; the Store dialogs' High contrast overlay leaves the window visible as Teams (colorBackgroundOverlay rgba(0,0,0,0.5)).
+
+- 2026-12-14, meetx (taking over the stale #445 on the coordinator's audit): rebased once onto main. One conflict, AppPermissionsDialog.qml: main had moved its content into a Loader (TASK-0492). Kept main's file and re-applied this PR's one line, the High contrast overlay #80000000.
+- Re-checked against Microsoft's sources:
+  - ft-loop-20 and ft-loop-32 are byte for byte the CDN's item-types/{20,32}/loop.svg (fabric-cdn-prod_20260506.001), and loop-product-16 is its brand-icons/product/svg/loop_16x1.svg.
+  - The overlay is Fluent v9's colorBackgroundOverlay: blackAlpha[50] = rgba(0, 0, 0, 0.5) in High contrast (packages/tokens/src/alias/highContrastColor.ts), blackAlpha[40] in light. That is the theme.hc("#66000000", "#80000000") all eight Store dialogs now use.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
