@@ -96,7 +96,9 @@ async fn relayed_routes_go_through_the_relay() {
     assert_eq!(at, relayed);
     assert_eq!(ice::get_transaction_id(&buf[..n]), Some(txn));
     assert_eq!(ice::parse_binding_response(&buf[..n]), Some(them));
-    // One not signed with our password gets nothing.
-    assert!(!s.answer_check(&data, from, "wrong-password-wrong").await);
+    // One not signed with our password gets nothing (another password,
+    // made at run time: tests keep no fixed keys).
+    let other = uuid::Uuid::new_v4().simple().to_string();
+    assert!(!s.answer_check(&data, from, &other).await);
     assert_eq!(relay.counts().to_peers, 3);
 }

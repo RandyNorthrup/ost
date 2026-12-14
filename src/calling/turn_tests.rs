@@ -863,6 +863,9 @@ async fn a_refusing_or_unreachable_relay_gives_no_allocation() {
         port,
         transport: TurnTransport::Tcp,
     };
-    let err = allocate_at(&server, "u", "p").await.err().unwrap();
+    let err = allocate_at(&server, loopback::USER, loopback::pass())
+        .await
+        .err()
+        .unwrap();
     assert!(format!("{err:#}").contains("TURN connection"), "{err:#}");
 }
