@@ -2655,3 +2655,31 @@ async fn outlooks_start_up_is_one_request_for_a_known_mailbox_and_never_blocks_t
     // (A 403 isn't asked again.)
     assert_eq!(server.requests_to(STARTUP).len(), 1);
 }
+
+/// A start-up that keeps failing: four tries (asked again on its retry
+/// answers, a moment more each time), then the action goes without it;
+/// the next request doesn't try it again so soon (never in a loop).
+#[tokio::test]
+async fn a_start_up_that_keeps_failing_gives_up_after_four_tries_and_is_not_retried_at_once() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.on("POST", STARTUP, |_| Reply::status(503));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 4);
+    assert!(
+        server
+            .requests_to("https://outlook.office.com/owa/lang.owa")
+            .is_empty()
+    );
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 4);
+    assert_eq!(
+        server
+            .requests_to(&format!("{OWA}CancelCalendarEvent"))
+            .len(),
+        2
+    );
+}
