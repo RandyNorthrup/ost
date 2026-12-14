@@ -3003,6 +3003,18 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         let unread = raw_convs
             .get(i)
             .is_some_and(|c| super::messages::is_unread(c, &me));
+        // (The read position as this list knew it: a chat opens with it if
+        // another device has read further since, TASK-0770.)
+        if let Some(p) = raw_convs.get(i).and_then(|c| {
+            super::messages::read_position(
+                c.pointer("/properties/consumptionhorizon")
+                    .and_then(|h| h.as_str()),
+                c.pointer("/properties/consumptionHorizonBookmark")
+                    .and_then(|h| h.as_str()),
+            )
+        }) {
+            super::messages::remember_read_position(&id, p);
+        }
         // OST_DEBUG_UNREAD=1: each chat's read state and what decided it
         // (TASK-0707: comparing OST's unread chats with Teams').
         if std::env::var_os("OST_DEBUG_UNREAD").is_some()

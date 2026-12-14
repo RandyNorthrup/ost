@@ -10197,7 +10197,10 @@ async fn load_messages(
         .lock()
         .unwrap()
         .entry(chat_id.clone())
-        .or_insert(position);
+        .or_insert(api::messages::opening_read_position(
+            position,
+            api::messages::known_read_position(&chat_id),
+        ));
     let cleared = facts.cleared_ms;
     let (mut timeline, has_older) = {
         let mut map = older_pages().lock().unwrap();
