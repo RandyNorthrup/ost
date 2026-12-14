@@ -192,7 +192,16 @@ impl qobject::Backend {
         let generation = DEVICE_SIGN_IN.fetch_add(1, AtomicOrdering::SeqCst) + 1;
         // (Only the latest one changes the screen.)
         let current = move || DEVICE_SIGN_IN.load(AtomicOrdering::SeqCst) == generation;
-        tracing::info!("device sign-in: starting");
+        // A personal account's sign-in (Microsoft's work page handed the
+        // address over to the personal one) goes on as a personal account's
+        // device-code sign-in: Teams' native client for personal accounts,
+        // its code at microsoft.com/link (Codex review).
+        let personal = self
+            .rust()
+            .browser_sign_in
+            .as_ref()
+            .is_some_and(|b| b.is_personal());
+        tracing::info!(personal, "device sign-in: starting");
         self.as_mut().set_device_sign_in_json(QString::from(
             serde_json::json!({ "state": "starting" })
                 .to_string()
@@ -210,7 +219,12 @@ impl qobject::Backend {
                 })
                 .to_string()
             };
-            let pending = match teams_cli::auth::begin_sign_in().await {
+            let begun = if personal {
+                teams_cli::auth::begin_personal_sign_in().await
+            } else {
+                teams_cli::auth::begin_sign_in().await
+            };
+            let pending = match begun {
                 Ok(p) => p,
                 Err(e) => {
                     tracing::warn!("device sign-in: {}", short_error(&e));
