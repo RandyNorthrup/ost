@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -17,6 +18,8 @@ import QtQuick.Controls.Basic
 // and is off while there's a message or no name.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// Your templates ({id, name}) a name mustn't repeat.
     property var templates: []
     property string error: ""
@@ -47,21 +50,21 @@ Popup {
     width: Math.min(parent ? parent.width * 0.417 : 600, 600)
     height: 216
     padding: 0
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     Text {
         x: 24; y: 24; width: root.width - 48 - 40; height: 28
         verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
         text: qsTr("Save as a template")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
         Accessible.role: Accessible.Heading; Accessible.name: text
     }
     Rectangle {
         id: closeBtn
         x: root.width - 20 - 32; y: 22; width: 32; height: 32; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeBtn, theme.textStrong) }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeBtn, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -69,24 +72,24 @@ Popup {
     Text {
         x: 24; y: 70; height: 20; verticalAlignment: Text.AlignVCenter
         text: qsTr("Template name", "meetingRecap:k1244ssdf")
-        font.family: theme.font; font.pixelSize: 14; color: theme.text
+        font.family: root.th.font; font.pixelSize: 14; color: root.th.text
     }
     Rectangle {
         x: 24; y: 95; width: root.width - 48; height: 35; radius: 4
-        color: theme.surface
-        border.color: theme.stroke; border.width: 1
-        Rectangle { visible: field.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brandForeground1 }
+        color: root.th.surface
+        border.color: root.th.stroke; border.width: 1
+        Rectangle { visible: field.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brandForeground1 }
         TextInput {
             id: field
             x: 5; width: parent.width - 10; anchors.verticalCenter: parent.verticalCenter
             clip: true
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
-            selectionColor: theme.selectionFill; selectedTextColor: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+            selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
             onTextEdited: root.error = root.check(text)
             Text {
                 visible: !field.text
                 text: qsTr("Give your template a name", "meetingRecap:k55y38ci7")
-                font: field.font; color: theme.textTertiary
+                font: field.font; color: root.th.textTertiary
             }
             Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Template name", "meetingRecap:k1244ssdf")
         }
@@ -96,7 +99,7 @@ Popup {
         wrapMode: Text.Wrap
         textFormat: Text.PlainText
         text: root.error
-        font.family: theme.font; font.pixelSize: 12; color: theme.pick("#B10E1C", "#DC626D", "#FFFFFF")
+        font.family: root.th.font; font.pixelSize: 12; color: root.th.pick("#B10E1C", "#DC626D", "#FFFFFF")
         Accessible.role: Accessible.AlertMessage; Accessible.name: text
     }
     Row {
@@ -114,15 +117,15 @@ Popup {
         property bool primary: false
         signal clicked()
         width: Math.max(96, dbText.implicitWidth + 24); height: 32; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (dbHover.hovered ? theme.brandHover : theme.brandFill) : (dbHover.hovered ? theme.menuHover : theme.surface)
-        border.color: !enabled ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : primary ? "transparent" : theme.stroke; border.width: primary && enabled ? 0 : 1
+        color: !enabled ? root.th.bgDisabled : primary ? (dbHover.hovered ? root.th.brandHover : root.th.brandFill) : (dbHover.hovered ? root.th.menuHover : root.th.surface)
+        border.color: !enabled ? root.th.pick("#E0E0E0", "#424242", "#3FF23F") : primary ? "transparent" : root.th.stroke; border.width: primary && enabled ? 0 : 1
         Text {
             id: dbText
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: db.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: !db.enabled ? theme.disabled : theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: !db.enabled ? root.th.disabled : root.th.onFill(db, db.primary ? root.th.textOnBrand : root.th.text)
         }
         HoverHandler { id: dbHover; enabled: db.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: db.enabled; onTapped: db.clicked() }
