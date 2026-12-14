@@ -6,6 +6,14 @@ description = "Lightweight CLI client for Microsoft Teams"
 license = "MIT"
 publish = false
 
+# The integration flows' stand-in for Microsoft's services
+# (docs/testing/coverage.md, "Integration coverage"): test-support builds
+# only, never a release.
+[[bin]]
+name = "ost-mock-services"
+path = "tools/mock-services/main.rs"
+required-features = ["test-support"]
+
 [dependencies]
 # hidraw ioctls (headset call controls) and usbfs (their UCQ string)
 libc = "0.2"

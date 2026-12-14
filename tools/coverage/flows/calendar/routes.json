@@ -1,0 +1,3 @@
+[
+  {"method": "GET", "prefix": "https://graph.microsoft.com/v1.0/me/calendarView", "status": 200, "file": "calendar-week.json"}
+]
