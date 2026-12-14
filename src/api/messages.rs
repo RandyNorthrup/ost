@@ -6240,6 +6240,9 @@ pub async fn mark_read(
     client
         .chat_request(reqwest::Method::PUT, &url, &body)
         .await?;
+    if let Ok(id) = last_message_id.parse::<u64>() {
+        remember_read_position(chat_id, id);
+    }
     Ok(())
 }
 
@@ -6501,6 +6504,43 @@ pub async fn conversation_state(
             .and_then(|h| h.as_str()),
     );
     Ok((ConversationFacts::from_reply(&v), position))
+}
+
+/// The read position this run last knew for each chat: the chat list's
+/// (its loads) and our own (mark_read), whichever is later. Teams keeps its
+/// own horizon until it opens a chat, so another device reading the chat
+/// meanwhile doesn't take its "Last read" line away (Teams desktop 26334,
+/// 278429 `y` / 982756 `_`; TASK-0770).
+static KNOWN_READ: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// Note a read position for `chat_id` (kept only if it's later than the
+/// one known).
+pub fn remember_read_position(chat_id: &str, position: u64) {
+    let mut known = KNOWN_READ.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = known
+        .get_or_insert_with(Default::default)
+        .entry(chat_id.to_string())
+        .or_insert(position);
+    *entry = (*entry).max(position);
+}
+
+/// The read position this run knew for `chat_id`, if any.
+pub fn known_read_position(chat_id: &str) -> Option<u64> {
+    KNOWN_READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat_id).copied())
+}
+
+/// The read position a chat opens with (its "Last read" line goes after
+/// it): the server's, or the one this run knew if that is earlier.
+pub fn opening_read_position(server: Option<u64>, known: Option<u64>) -> Option<u64> {
+    match (server, known) {
+        (Some(s), Some(k)) => Some(s.min(k)),
+        (s, k) => s.or(k),
+    }
 }
 
 /// Your read position: the consumption horizon, unless Mark as unread
@@ -9128,6 +9168,39 @@ mod tests {
         assert_eq!(
             read_position(Some("300;3000;x"), Some("149;2000;y")),
             Some(300)
+        );
+    }
+
+    #[test]
+    fn a_chat_opens_with_the_read_position_this_run_knew_if_earlier() {
+        // (TASK-0770: Teams keeps its own horizon, so another device reading
+        // the chat after this run last knew it doesn't take the line away.)
+        assert_eq!(
+            super::opening_read_position(Some(300), Some(200)),
+            Some(200)
+        );
+        assert_eq!(
+            super::opening_read_position(Some(200), Some(300)),
+            Some(200)
+        );
+        assert_eq!(super::opening_read_position(Some(200), None), Some(200));
+        assert_eq!(super::opening_read_position(None, Some(200)), Some(200));
+        assert_eq!(super::opening_read_position(None, None), None);
+        // What this run knows only moves forward (the list's loads, our reads).
+        super::remember_read_position("19:known-read-test@thread.v2", 500);
+        super::remember_read_position("19:known-read-test@thread.v2", 400);
+        assert_eq!(
+            super::known_read_position("19:known-read-test@thread.v2"),
+            Some(500)
+        );
+        super::remember_read_position("19:known-read-test@thread.v2", 600);
+        assert_eq!(
+            super::known_read_position("19:known-read-test@thread.v2"),
+            Some(600)
+        );
+        assert_eq!(
+            super::known_read_position("19:never-listed@thread.v2"),
+            None
         );
     }
 
