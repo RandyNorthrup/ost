@@ -6,7 +6,6 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T18:03:00Z'
-updated_date: '2026-12-14T03:26:00Z'
 labels:
   - calendar
   - card
@@ -28,13 +27,3 @@ An invitation's calendar card differs from Teams desktop 26334 in Dark and High 
 - [ ] #3 Where the keyboard focus goes when an invitation card opens is checked with a real click in Teams 26334, and OST puts it there too
 - [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
-
-## Implementation Notes
-
-<!-- SECTION:NOTES:BEGIN -->
-Teams 26334's values, read from its DOM on testpc2 as OST Test 2 (2026-12-14 03:08-03:20 UTC / 2026-12-13 19:08-19:20 PT; Teams' theme through teams_theme.sh, back to Light after; the card opened with a trusted click, CDP Input.dispatchMouseEvent):
-- RSVP icons (Fluent icon font, the button's I.fui-Icon-font), the same in Dark and High contrast: Accept #54B054, Decline #E37D80, Tentative #ECA5D1. Join's and Chat's icons are white.
-- Buttons (Join, Chat, Accept, Decline, Tentative), in Dark and in High contrast: fill #292929, a 1 px #666666 border, the label white.
-- The message box in both: #292929, a 1 px #666666 border at the top and #ADADAD at the foot.
-- Focus after a real click on the tile: the card's Tentative button (document.activeElement), with no visible ring; the message box isn't focused. So OST's focusing it on open differs (AC #3).
-<!-- SECTION:NOTES:END -->
