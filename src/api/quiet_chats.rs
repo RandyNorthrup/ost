@@ -230,6 +230,19 @@ pub fn note_synced(chat: &serde_json::Value, me: &str, session: u64) {
     let empty = chat.get("isEmptyConversation").is_some_and(|e| {
         e.as_bool() == Some(true) || e.as_str().is_some_and(|s| s.eq_ignore_ascii_case("true"))
     });
+    // (The fields this rule reads, never the message itself, for checking
+    // a sync's chats against Teams': RUST_LOG=teams_cli::api::quiet_chats=debug.)
+    tracing::debug!(
+        chat = chat.get("id").and_then(|i| i.as_str()).unwrap_or_default(),
+        empty_field = ?chat.get("isEmptyConversation"),
+        last_keys = ?chat
+            .get("lastMessage")
+            .and_then(|l| l.as_object())
+            .map(|o| o.keys().cloned().collect::<Vec<_>>()),
+        last_type = ?chat.pointer("/lastMessage/messageType"),
+        last_id = ?chat.pointer("/lastMessage/id"),
+        "synced chat"
+    );
     let (Some(id), Some(last)) = (
         chat.get("id").and_then(|i| i.as_str()),
         chat.get("lastMessage"),
