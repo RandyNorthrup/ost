@@ -1,5 +1,0 @@
-[
-  {"method": "GET", "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties", "status": 200,
-   "json": {"readReceiptsEnabled": "true"}},
-  {"method": "PUT", "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties", "status": 200, "json": {}}
-]
