@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
@@ -22,13 +23,15 @@ import QtQuick.Shapes
 //   changes. Saving writes defaultMessageReactions and preferredSkinToneIndex.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     modal: true; focus: true
     width: 600; height: 392.7
     padding: 0
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 4; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
+    background: FluentSurface { depth: 64; radius: 4; color: root.th.surface }
+    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
 
     readonly property int maxSlots: 5
     // Client ids, as the hover bar shows them.
@@ -74,13 +77,13 @@ Popup {
     Text {
         x: 24.7; y: 24.7; width: 550.7; height: 28; verticalAlignment: Text.AlignVCenter
         text: qsTr("Customize your reactions & appearance in Teams")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
         Accessible.role: Accessible.Heading
     }
     Text {
         x: 24.7; y: 61.3; height: 18.7; verticalAlignment: Text.AlignVCenter
         text: qsTr("Click on a reaction below, then choose an emoji to replace it with.")
-        font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+        font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
     }
     Row {
         id: slotRow
@@ -94,11 +97,11 @@ Popup {
                 readonly property string key: index < root.slots.length ? root.slots[index] : ""
                 readonly property bool lit: slotHover.hovered || root.picking === index || activeFocus
                 width: 46; height: 46; radius: 4
-                color: lit ? theme.menuHover : theme.surface
-                border.color: lit ? theme.strokeHover : theme.stroke
+                color: lit ? root.th.menuHover : root.th.surface
+                border.color: lit ? root.th.strokeHover : root.th.stroke
                 activeFocusOnTab: true
                 Emoticon { visible: !!slot.key; x: 8; y: 8; key: slot.key; named: "medium"; size: 30 }
-                FluentIcon { visible: !slot.key; anchors.centerIn: parent; name: "add-24"; size: 24; color: theme.onFill(slot, theme.textStrong) }
+                FluentIcon { visible: !slot.key; anchors.centerIn: parent; name: "add-24"; size: 24; color: root.th.onFill(slot, root.th.textStrong) }
                 HoverHandler { id: slotHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { slot.forceActiveFocus(); root.openPicker(slot, slot.index) } }
                 Keys.onPressed: event => {
@@ -116,7 +119,7 @@ Popup {
         wrapMode: Text.Wrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         text: qsTr("Choose a skin tone. After selection, reactions and emoji will appear with this skin tone.")
-        font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+        font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
     }
     Row {
         x: 24.7 + (550.7 - (6 * 42 + 5 * 15)) / 2; y: 258.7
@@ -149,12 +152,12 @@ Popup {
                 Rectangle {
                     visible: radio.checked
                     x: 6; y: 40; width: 30; height: 4; radius: 2
-                    color: theme.brand
+                    color: root.th.brand
                 }
                 Rectangle {
                     visible: radio.activeFocus
                     anchors.fill: parent; radius: 4
-                    color: "transparent"; border.color: theme.text; border.width: 2
+                    color: "transparent"; border.color: root.th.text; border.width: 2
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.setTone(radio.index) }
@@ -171,8 +174,8 @@ Popup {
         Rectangle {
             id: hcFill1
             width: 96; height: 31.3; radius: 4
-            color: cancelHover.hovered && !root.saving ? theme.menuHover : theme.surface; border.color: theme.stroke
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, root.saving ? theme.disabled : theme.text) }
+            color: cancelHover.hovered && !root.saving ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.saving ? root.th.disabled : root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !root.saving; onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -182,8 +185,8 @@ Popup {
             id: hcFill2
             readonly property bool can: root.changed && !root.saving
             width: 96; height: 31.3; radius: 4
-            color: !can ? theme.bgDisabled : saveHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, parent.can ? "white" : theme.disabledStrong) }
+            color: !can ? root.th.bgDisabled : saveHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, parent.can ? "white" : root.th.disabledStrong) }
             HoverHandler { id: saveHover; cursorShape: parent.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: parent.can; onTapped: backend.saveReactionPrefs(JSON.stringify(root.slots), root.tone) }
             Accessible.role: Accessible.Button
