@@ -470,7 +470,7 @@
   },
   "desktop/qml/EventsView.qml": {
    "import": 6,
-   "missing-property": 15,
+   "missing-property": 14,
    "unqualified": 78
   },
   "desktop/qml/ExistingPageDialog.qml": {
