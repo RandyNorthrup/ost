@@ -60,6 +60,7 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
     let port = socket.local_addr().unwrap().port();
     LocalAudio {
         socket: Arc::new(socket),
+        relay: None,
         ufrag: format!("uf{n}"),
         pwd: format!("{n}").repeat(24),
         ssrc: 1000 * n,
@@ -152,6 +153,71 @@ pub(in crate::calling) async fn call(
     a.set_local_sdp(offer_sdp);
     b.set_local_sdp(answer_sdp);
     (a, b)
+}
+
+/// When only our relay reaches the peer, ICE's path runs from our relay
+/// candidate and the call's media goes through the TURN allocation both
+/// ways: the peer's checks and DTLS come through the relay (with a
+/// permission for its address), ours go back through it (on a channel once
+/// bound), and the allocation is released when the call ends.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_runs_through_our_relay_when_only_it_reaches_the_peer() {
+    use super::super::turn::loopback::{self, LoopbackTurn};
+    let relay = LoopbackTurn::start();
+    let client = super::super::turn::allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+        .await
+        .unwrap();
+    let (da, db) = (give_devices(), give_devices());
+    let (mut la, lb) = (local(31, false).await, local(32, false).await);
+    // A offers only its relay candidate.
+    la.candidates = vec![super::super::relays::relay_candidate(&client).unwrap()];
+    la.relay = Some(client);
+    let offer_sdp = la.offer_sdp();
+    assert!(offer_sdp.contains(" typ relay raddr "), "{offer_sdp}");
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    // B's answer names an address nothing answers on: A can't reach B
+    // straight, only B's checks to A's relay address tell A where B is.
+    let sink = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (b_port, sink_port) = (
+        lb.socket.local_addr().unwrap().port(),
+        sink.local_addr().unwrap().port(),
+    );
+    let answer_sdp = answer_sdp
+        .replace(
+            &format!("m=audio {b_port} "),
+            &format!("m=audio {sink_port} "),
+        )
+        .replace(
+            &format!(" {b_port} typ host"),
+            &format!(" {sink_port} typ host"),
+        );
+    assert!(
+        answer_sdp.contains(&format!(" {sink_port} typ host")),
+        "{answer_sdp}"
+    );
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+
+    // A's tone plays at B and B's at A, every packet through the relay.
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+    let counts = relay.counts();
+    assert!(counts.to_peers > 5 && counts.to_client > 5, "{counts:?}");
+    assert_eq!(counts.bad_signatures, 0);
+    // A permission for B's address, and a channel for its media.
+    assert!(
+        counts.permissions >= 1 && counts.bindings >= 1,
+        "{counts:?}"
+    );
+    assert!(b.stats().await.packets_received > 0);
+
+    drop((a, b));
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while relay.allocations() > 0 {
+        assert!(std::time::Instant::now() < deadline, "not released");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(relay.counts().refreshes.last(), Some(&0));
 }
 
 // Opus and the substituted devices exist only with the audio feature.
@@ -521,7 +587,7 @@ struct Rx {
     /// The peer's SRTP (its keys are the loop's remote ones).
     peer_srtp: srtp::SrtpStreams,
     dtls_rx: std_mpsc::Receiver<Vec<u8>>,
-    peer_rx: mpsc::Receiver<SocketAddr>,
+    peer_rx: mpsc::Receiver<Route>,
     stats: Arc<Mutex<WebRtcStats>>,
     speaker: std_mpsc::Receiver<Vec<[i16; 2]>>,
     held: Arc<AtomicBool>,
@@ -582,11 +648,11 @@ async fn start_rx() -> Rx {
     let slot: KeyframeSlot = Arc::new(std::sync::Mutex::new(Some(keyframe.clone())));
     let task = tokio::spawn(recv_loop(RecvCtx {
         health: Default::default(),
-        socket,
+        socket: Arc::new(MediaSocket::from(socket)),
         local_pwd: local_pwd.clone(),
         remote_pwd: remote_pwd.clone(),
         pending: pending.clone(),
-        remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap()))),
+        remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap().into()))),
         remote_ufrag: "them".into(),
         dtls_tx,
         peer_tx,
@@ -697,7 +763,7 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
     let path = tokio::time::timeout(Duration::from_secs(5), rx.peer_rx.recv())
         .await
         .unwrap();
-    assert_eq!(path, Some(peer_addr));
+    assert_eq!(path, Some(Route::direct(peer_addr)));
     // An answer to one of our checks, signed by the peer, names a path
     // too (here from another socket of the peer's).
     let other = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -707,7 +773,7 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
     let path = tokio::time::timeout(Duration::from_secs(5), rx.peer_rx.recv())
         .await
         .unwrap();
-    assert_eq!(path, Some(other.local_addr().unwrap()));
+    assert_eq!(path, Some(Route::direct(other.local_addr().unwrap())));
 
     // DTLS from an address ICE never checked is dropped...
     let stranger = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -842,8 +908,8 @@ async fn start_tx(bwe: bool) -> Tx {
     let held = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Mutex::new(WebRtcStats::default()));
     let task = tokio::spawn(send_loop(SendCtx {
-        socket,
-        remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap()))),
+        socket: Arc::new(MediaSocket::from(socket)),
+        remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap().into()))),
         srtp: Arc::new(Mutex::new(Some(
             srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
         ))),
@@ -1061,8 +1127,8 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let fwd = tokio::spawn(forward_video(
         rx,
-        socket,
-        peer.local_addr().unwrap(),
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
         srtp,
         super::super::call_health::Kind::VideoSend,
         OUR_VIDEO,

@@ -12,6 +12,11 @@
 //! One task owns the socket's receive side and demultiplexes by first byte
 //! (RFC 7983): STUN (0-3) is answered or matched, DTLS (20-63) feeds the
 //! handshake, RTP/RTCP (128-191) is decrypted and played.
+//!
+//! Our candidates are a host one, a server-reflexive one and a relay one
+//! on Teams' relays (super::relays). Everything goes through the call's
+//! [`MediaSocket`]: when ICE's path runs from our relay candidate, through
+//! the TURN allocation (kept alive for the call and released after it).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -30,6 +35,7 @@ use openssl::x509::{X509, X509NameBuilder};
 use tokio::net::UdpSocket;
 use tokio::sync::{Mutex, mpsc};
 
+use super::media_socket::{MediaSocket, Route};
 use super::{ice, rtp, srtp};
 
 #[cfg(feature = "audio")]
@@ -123,6 +129,24 @@ const DTLS_QUEUE: usize = 256;
 const RECV_BUF: usize = 65536;
 /// STUN consent / keep-alive period (RFC 7675 asks for <= 5 s on average).
 const CONSENT_INTERVAL: Duration = Duration::from_secs(4);
+/// Our host candidate's priority (Teams desktop's: type preference 126,
+/// local preference 65535).
+const HOST_PRIORITY: u32 = 2_130_706_431;
+/// The PRIORITY our checks carry from the host candidate.
+const CHECK_PRIORITY: u32 = 1_694_498_815;
+
+/// A candidate pair's priority (RFC 8445 6.1.2.3, without the tie bit):
+/// the lower of the two candidates' priorities ranks it first.
+fn pair_priority(ours: u32, theirs: u32) -> u64 {
+    (u64::from(ours.min(theirs)) << 32).saturating_add(2 * u64::from(ours.max(theirs)))
+}
+
+/// The PRIORITY of our checks from the relay candidate: as the host
+/// one's, with the relay candidate's local preference and component
+/// (below every check from the host candidate).
+fn relayed_check_priority(transport: super::turn::TurnTransport) -> u32 {
+    (CHECK_PRIORITY & 0xFF00_0000) | (super::relays::relay_priority(transport) & 0x00FF_FFFF)
+}
 
 /// The SRTP keys a DTLS handshake exported (local, remote), by profile.
 #[derive(Debug, Clone)]
@@ -1210,6 +1234,10 @@ fn audio_section(sdp: &str) -> Option<String> {
 /// Our side of the answer.
 pub struct LocalAudio {
     pub socket: Arc<UdpSocket>,
+    /// The TURN allocation our relay candidate stands for, if gathering
+    /// got one (released when the call ends, or when this is dropped
+    /// unused).
+    pub relay: Option<super::turn::TurnClient>,
     pub ufrag: String,
     pub pwd: String,
     pub ssrc: u32,
@@ -1245,34 +1273,40 @@ pub struct LocalAudio {
 }
 
 impl LocalAudio {
-    /// Bind the media socket and gather host and server-reflexive candidates.
+    /// Bind the media socket and gather its candidates, as Teams does:
+    /// host, server-reflexive (Teams' relay as the STUN server) and relay
+    /// (a TURN allocation on Teams' relays), in that order. Without relays
+    /// (no token, no answer) the call goes with host and server-reflexive,
+    /// or host alone.
     pub async fn prepare() -> Result<Self> {
         let socket = UdpSocket::bind("0.0.0.0:0")
             .await
             .context("Bind media socket")?;
         let port = socket.local_addr()?.port();
         let local_ip = super::sdp::get_local_ip();
-        let mut candidates = vec![ice::IceCandidate {
+        let host = ice::IceCandidate {
             foundation: "1".into(),
             component: 1,
             transport: ice::Transport::Udp,
-            priority: 2130706431,
+            priority: HOST_PRIORITY,
             address: local_ip.clone(),
             port,
             candidate_type: ice::CandidateType::Host,
             raddr: None,
             rport: None,
-        }];
-        if let Some(mut srflx) =
-            ice::gather_srflx_candidate(&socket, ice::DEFAULT_STUN_SERVER).await
-        {
-            // Its base is our host candidate (the socket is bound to any
-            // address, which says 0.0.0.0).
-            srflx.raddr = Some(local_ip.clone());
-            candidates.push(srflx);
-        }
+        };
+        let gathered = super::relays::gather(&socket, &host).await;
+        let mut candidates = vec![host];
+        // (The server-reflexive one's base is the host candidate: raddr
+        // and rport name it.)
+        candidates.extend(gathered.srflx);
+        let relay = gathered.relay.map(|(candidate, client)| {
+            candidates.push(candidate);
+            client
+        });
         Ok(Self {
             socket: Arc::new(socket),
+            relay,
             ufrag: super::sdp::generate_ice_ufrag(),
             pwd: super::sdp::generate_ice_pwd(),
             ssrc: super::video::generate_ssrc(),
@@ -1591,11 +1625,13 @@ impl LocalAudio {
             .unwrap_or(9)
     }
 
-    /// The candidate `c=`/`m=` name: the server-reflexive one, else the first.
+    /// The candidate `c=`/`m=` name: the server-reflexive one, else the
+    /// relay one (a host address behind a NAT is nobody's to reach), else
+    /// the first.
     fn default_candidate(&self) -> Option<&ice::IceCandidate> {
-        self.candidates
-            .iter()
-            .find(|c| c.candidate_type == ice::CandidateType::ServerReflexive)
+        let of = |t: ice::CandidateType| self.candidates.iter().find(|c| c.candidate_type == t);
+        of(ice::CandidateType::ServerReflexive)
+            .or_else(|| of(ice::CandidateType::Relay))
             .or(self.candidates.first())
     }
 
@@ -1996,8 +2032,8 @@ pub struct WebRtcAudioSession {
 
 #[cfg(feature = "video")]
 struct VideoOut {
-    socket: Arc<UdpSocket>,
-    peer: SocketAddr,
+    socket: Arc<MediaSocket>,
+    peer: Route,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
     /// The payload type (moves when we take a sharing line the other side
     /// added, TASK-0523).
@@ -3010,13 +3046,17 @@ impl WebRtcAudioSession {
         controlling: bool,
         dtls_client: bool,
     ) -> Result<Self> {
-        let socket = local.socket.clone();
+        // The call's socket, and its relay when gathering got one.
+        let socket = Arc::new(MediaSocket::new(
+            local.socket.clone(),
+            local.relay.map(Arc::new),
+        ));
         // Bounded: a flood of DTLS-looking datagrams is dropped, not queued.
         let (dtls_tx, dtls_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(DTLS_QUEUE);
-        let (peer_tx, mut peer_rx) = mpsc::channel::<SocketAddr>(8);
+        let (peer_tx, mut peer_rx) = mpsc::channel::<Route>(8);
         let srtp_ctx: Arc<Mutex<Option<srtp::SrtpStreams>>> = Arc::new(Mutex::new(None));
         let stats = Arc::new(Mutex::new(WebRtcStats::default()));
-        let remote: Arc<Mutex<Option<SocketAddr>>> = Arc::new(Mutex::new(None));
+        let remote: Arc<Mutex<Option<Route>>> = Arc::new(Mutex::new(None));
 
         // Meetings: the transport-wide sequence goes in the extension id
         // our SDP gave it.
@@ -3061,6 +3101,13 @@ impl WebRtcAudioSession {
         let spk_tx: Option<std::sync::mpsc::SyncSender<Vec<[i16; 2]>>> = None;
 
         let mut tasks = super::task_guard::TaskSet::new();
+        // The relay's allocation, permissions and channels stay alive for
+        // the call (it is released when the call's tasks and socket go).
+        if let Some(relay) = socket.relay() {
+            tasks.push(tokio::spawn(
+                relay.clone().keep_alive(super::turn::PERMISSION_REFRESH),
+            ));
+        }
         let held = Arc::new(AtomicBool::new(local.start_held));
         // Each speaker's own audio (x-much2), when the meeting took it.
         let much_pt = Arc::new(std::sync::atomic::AtomicU8::new(
@@ -3269,77 +3316,117 @@ impl WebRtcAudioSession {
             ],
         })));
 
-        // ICE: check every remote candidate until one answers; the peer's
-        // own checks reaching us (handled in recv_loop) also identify it.
+        // ICE: check every remote candidate until one answers, from our
+        // host candidate and, through the relay, from our relay one; the
+        // peer's own checks reaching us (handled in recv_loop) also
+        // identify it.
         let username = format!("{}:{}", offer.ice_ufrag, local.ufrag);
         let tie_breaker = random_u64();
-        let checks = {
-            let (socket, username, pwd, pending) = (
-                socket.clone(),
-                username.clone(),
-                offer.ice_pwd.clone(),
-                pending.clone(),
-            );
-            let targets: Vec<SocketAddr> = offer
-                .candidates
-                .iter()
-                .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
-                .filter_map(ice::IceCandidate::socket_addr)
-                .collect();
-            let checks = tokio::spawn(async move {
+        let targets: Vec<SocketAddr> = offer
+            .candidates
+            .iter()
+            .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
+            .filter_map(ice::IceCandidate::socket_addr)
+            .collect();
+        let check_round = {
+            let (username, pwd, pending) =
+                (username.clone(), offer.ice_pwd.clone(), pending.clone());
+            move |socket: Arc<MediaSocket>, routes: Vec<Route>, priority: u32| async move {
                 for _ in 0..30 {
-                    for t in &targets {
+                    for to in &routes {
                         let txn = ice::generate_transaction_id();
                         let req = ice::build_ice_binding_request(
                             &txn,
                             &username,
                             pwd.as_bytes(),
-                            1694498815,
+                            priority,
                             controlling,
                             tie_breaker,
                         );
                         pending.sent(txn);
-                        let _ = socket.send_to(&req, t).await;
+                        let _ = socket.send_to(&req, *to).await;
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
-            });
-            // Stopped when ICE ends, and when this start fails first.
-            super::task_guard::AbortOnDrop::from(checks)
+            }
         };
+        // Stopped when ICE ends, and when this start fails first.
+        let checks = super::task_guard::AbortOnDrop::spawn(check_round.clone()(
+            socket.clone(),
+            targets.iter().copied().map(Route::direct).collect(),
+            CHECK_PRIORITY,
+        ));
+        // Through the relay: the peer's addresses (of the relay's family)
+        // need permissions first, and then its checks reach us there too.
+        let relay_checks = socket.relay().map(|relay| {
+            let (relay, socket) = (relay.clone(), socket.clone());
+            let routes: Vec<Route> = targets
+                .iter()
+                .filter(|t| {
+                    relay
+                        .relay_addr()
+                        .is_some_and(|r| r.is_ipv4() == t.is_ipv4())
+                })
+                .copied()
+                .map(Route::relayed)
+                .collect();
+            let priority = relayed_check_priority(relay.transport());
+            super::task_guard::AbortOnDrop::spawn(async move {
+                let peers: Vec<SocketAddr> = routes.iter().map(|r| r.addr).collect();
+                let granted = relay.create_permissions(&peers).await;
+                tracing::info!(
+                    granted,
+                    of = peers.len(),
+                    "ICE: relay permissions for the peer"
+                );
+                if granted > 0 {
+                    check_round(socket, routes, priority).await;
+                }
+            })
+        });
         let first = tokio::time::timeout(ICE_TIMEOUT, peer_rx.recv())
             .await
             .ok()
             .flatten()
             .context("ICE found no path to the caller")?;
-        // A direct path answering a moment later is better than the
-        // peer's relay (DTLS through a media processor's relay candidate
-        // can fail to arrive): wait briefly for the others and take the
-        // highest-priority remote candidate that answered.
-        let rank = |a: &SocketAddr| {
+        // A direct path answering a moment later is better than a relayed
+        // one, ours or the peer's (DTLS through a media processor's relay
+        // candidate can fail to arrive): wait briefly for the others and
+        // take the best pair that answered (RFC 8445 6.1.2.3: the lower of
+        // the two candidates' priorities first).
+        let our_relay = socket
+            .relay()
+            .map(|r| super::relays::relay_priority(r.transport()));
+        let remote_priority = |a: SocketAddr| {
             offer
                 .candidates
                 .iter()
                 .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
-                .find(|c| c.socket_addr() == Some(*a))
-                .map(|c| u64::from(c.priority))
+                .find(|c| c.socket_addr() == Some(a))
+                .map(|c| c.priority)
                 // An address the peer checked us from (peer reflexive).
-                .unwrap_or(u64::from(u32::MAX) / 2)
+                .unwrap_or(u32::MAX / 2)
+        };
+        let rank = |r: &Route| {
+            let ours = match (r.relayed, our_relay) {
+                (true, Some(p)) => p,
+                _ => HOST_PRIORITY,
+            };
+            pair_priority(ours, remote_priority(r.addr))
         };
         let mut peer = first;
         if offer
             .candidates
             .iter()
             .any(|c| c.candidate_type == ice::CandidateType::Relay)
+            || first.relayed
         {
             // The best a path can rank: once one that good answered, no
             // other can beat it, and the wait ends there (TASK-0497: the
             // media processor's host path usually answers first).
-            let best = offer
-                .candidates
+            let best = targets
                 .iter()
-                .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
-                .map(|c| u64::from(c.priority))
+                .map(|t| rank(&Route::direct(*t)))
                 .max()
                 .unwrap_or(0);
             let until = tokio::time::Instant::now() + Duration::from_millis(600);
@@ -3355,8 +3442,20 @@ impl WebRtcAudioSession {
             }
         }
         checks.abort();
+        drop(relay_checks);
         *remote.lock().await = Some(peer);
         tracing::info!(%peer, "ICE connected");
+        // Through our relay: a channel for the peer, so media goes with a
+        // 4-byte header (WebRTC binds one once it sends data).
+        if peer.relayed
+            && let Some(relay) = socket.relay().cloned()
+        {
+            tasks.push(tokio::spawn(async move {
+                if let Err(e) = relay.bind(peer.addr).await {
+                    tracing::info!("TURN channel not bound (Send indications go on): {:#}", e);
+                }
+            }));
+        }
 
         // DTLS (client, since we answered setup:active).
         let (keys, dtls) = {
@@ -3537,7 +3636,7 @@ impl WebRtcAudioSession {
                         &txn,
                         &username,
                         pwd.as_bytes(),
-                        1694498815,
+                        CHECK_PRIORITY,
                         controlling,
                         tie_breaker,
                     );
@@ -3701,7 +3800,7 @@ const MAX_ICE_PATHS: usize = 32;
 struct RecvCtx {
     /// This call's health counts (its media path's liveness).
     health: Arc<super::call_health::Media>,
-    socket: Arc<UdpSocket>,
+    socket: Arc<MediaSocket>,
     local_pwd: String,
     /// The peer's ICE password: responses to our checks are signed with it.
     remote_pwd: String,
@@ -3709,12 +3808,12 @@ struct RecvCtx {
     pending: ice::PendingChecks,
     /// The peer ICE chose (None until then): only its media counts for
     /// congestion control.
-    remote: Arc<Mutex<Option<SocketAddr>>>,
+    remote: Arc<Mutex<Option<Route>>>,
     /// The peer's ICE ufrag: only its checks name the peer (a call that
     /// rang several devices hears from each that answered early).
     remote_ufrag: String,
     dtls_tx: std::sync::mpsc::SyncSender<Vec<u8>>,
-    peer_tx: mpsc::Sender<SocketAddr>,
+    peer_tx: mpsc::Sender<Route>,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
     stats: Arc<Mutex<WebRtcStats>>,
     spk_tx: Option<std::sync::mpsc::SyncSender<Vec<[i16; 2]>>>,
@@ -3761,11 +3860,11 @@ async fn recv_loop(ctx: RecvCtx) {
     let mut decoder = super::audio_codec::Decoder::new(ctx.opus_pt);
     let mut rr_logged = std::time::Instant::now() - Duration::from_secs(10);
     let mut bwe_logged = std::time::Instant::now() - Duration::from_secs(10);
-    let mut announced = std::collections::HashSet::<SocketAddr>::new();
+    let mut announced = std::collections::HashSet::<Route>::new();
     // Addresses ICE checked (a check signed with our password from the
     // peer's ufrag, or the answer to ours signed with theirs): only they
     // may speak DTLS. Whichever of them the peer nominates works.
-    let mut ice_paths = std::collections::HashSet::<SocketAddr>::new();
+    let mut ice_paths = std::collections::HashSet::<Route>::new();
     let mut off_path_dtls = 0u8;
     let mut dtls_seen = false;
     let mut unsigned_logged = 0u8;
@@ -3819,7 +3918,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 // the peer's forks may check us); an unsigned or forged one
                 // gets nothing and names no path.
                 let signed = ice::is_stun_request(data)
-                    && ice::answer_check(&ctx.socket, data, from, &ctx.local_pwd).await;
+                    && ctx.socket.answer_check(data, from, &ctx.local_pwd).await;
                 // Either their check reached us or ours was answered: this
                 // address works.
                 // Every working address is reported once (ICE picks the best).
@@ -4210,8 +4309,8 @@ async fn recv_loop(ctx: RecvCtx) {
 const LATE_WINDOW: i16 = 100;
 
 struct SendCtx {
-    socket: Arc<UdpSocket>,
-    remote: Arc<Mutex<Option<SocketAddr>>>,
+    socket: Arc<MediaSocket>,
+    remote: Arc<Mutex<Option<Route>>>,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
     ssrc: u32,
     stats: Arc<Mutex<WebRtcStats>>,
@@ -4316,8 +4415,8 @@ fn tone_packet(tone: &Tone, step: u32) -> Option<(bool, [u8; 4])> {
 #[cfg(feature = "video")]
 async fn forward_video(
     mut rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
-    socket: Arc<UdpSocket>,
-    peer: SocketAddr,
+    socket: Arc<MediaSocket>,
+    peer: Route,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
     kind: super::call_health::Kind,
     ssrc: u32,
@@ -4510,11 +4609,11 @@ async fn send_loop(mut ctx: SendCtx) {
     }
 }
 
-/// Blocking DTLS transport over the shared socket: writes go straight out,
-/// reads come from the receive loop's DTLS channel.
+/// Blocking DTLS transport over the shared socket (or the relay): writes
+/// go straight out, reads come from the receive loop's DTLS channel.
 struct DtlsIo {
-    socket: Arc<UdpSocket>,
-    peer: SocketAddr,
+    socket: Arc<MediaSocket>,
+    peer: Route,
     rx: std::sync::mpsc::Receiver<Vec<u8>>,
     /// How long a read waits for a datagram.
     wait: Duration,
@@ -4566,8 +4665,8 @@ impl std::io::Write for DtlsIo {
 /// Run the DTLS handshake and export SRTP keys: (our keying material, the
 /// peer's), and the session (a meeting's data channel runs in it).
 fn dtls_handshake(
-    socket: Arc<UdpSocket>,
-    peer: SocketAddr,
+    socket: Arc<MediaSocket>,
+    peer: Route,
     rx: std::sync::mpsc::Receiver<Vec<u8>>,
     identity: &DtlsIdentity,
     expected_fingerprint: &str,
@@ -4830,10 +4929,10 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     async fn dtls_reads_end_when_the_receive_loop_does() {
         use std::io::Read;
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
-        let peer = socket.local_addr().unwrap();
+        let peer = socket.local_addr().unwrap().into();
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(DTLS_QUEUE);
         let mut io = DtlsIo {
-            socket,
+            socket: Arc::new(MediaSocket::from(socket)),
             peer,
             rx,
             wait: Duration::from_millis(5),
@@ -4997,7 +5096,14 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         };
         let client_id = DtlsIdentity::generate().unwrap();
         let (keys, _session) = tokio::task::spawn_blocking(move || {
-            dtls_handshake(a, b_addr, rx, &client_id, &server_fp, true)
+            dtls_handshake(
+                Arc::new(MediaSocket::from(a)),
+                b_addr.into(),
+                rx,
+                &client_id,
+                &server_fp,
+                true,
+            )
         })
         .await
         .unwrap()
@@ -5078,7 +5184,14 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         };
         let server_id = DtlsIdentity::generate().unwrap();
         let (keys, _session) = tokio::task::spawn_blocking(move || {
-            dtls_handshake(a, b_addr, rx, &server_id, &client_fp, false)
+            dtls_handshake(
+                Arc::new(MediaSocket::from(a)),
+                b_addr.into(),
+                rx,
+                &server_id,
+                &client_fp,
+                false,
+            )
         })
         .await
         .unwrap()
@@ -5622,6 +5735,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 };
             LocalAudio {
                 socket: Arc::new(socket),
+                relay: None,
                 ufrag: "abcd".into(),
                 pwd: "p".repeat(24),
                 ssrc: 42,
@@ -5661,6 +5775,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
             let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
             LocalAudio {
                 socket: Arc::new(socket),
+                relay: None,
                 ufrag: "abcd".into(),
                 pwd: "p".repeat(24),
                 ssrc: 42,

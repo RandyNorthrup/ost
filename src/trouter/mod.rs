@@ -192,6 +192,9 @@ impl PublishedEndpoints {
             *CURRENT_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = Some(c.clone());
             // A call waiting for the push channel goes on now.
             ENDPOINT_PUBLISHED.notify_waiters();
+            // Calls can come now: the media relays' token is fetched (if
+            // not kept already), so the first call doesn't wait for it.
+            crate::calling::relays::prefetch();
         }
         if let Some(b) = &better_together {
             *BETTER_TOGETHER.lock().unwrap_or_else(|e| e.into_inner()) = Some(b.clone());

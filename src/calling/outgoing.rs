@@ -5892,6 +5892,9 @@ async fn start_tagged(
     } else {
         local.offer_sdp()
     };
+    // Logged (and dumped) as it goes, so a call the service turns down at
+    // once still shows what we offered.
+    super::incoming::debug_dump("sdp-call-offer", &offer);
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
     // Into the conversation we kept: as the participant we are there.
     let participant_id = match &target {
@@ -6319,7 +6322,6 @@ async fn start_tagged(
     // and hang-up); a callback re-registration on it is not something the
     // web client does.
 
-    super::incoming::debug_dump("sdp-call-offer", &offer);
     super::incoming::debug_dump("sdp-call-answer", &acceptance.sdp);
     // TASK-0342 research: the processor's choice for our camera
     // (X-H264UC is 122) when a meeting offer puts it first. Any other call
