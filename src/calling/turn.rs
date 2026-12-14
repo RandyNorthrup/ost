@@ -664,9 +664,11 @@ impl TurnClient {
             })
             .await?;
         match answer {
-            TurnResponse::Refreshed { lifetime } => {
-                lock(&self.allocation).lifetime = lifetime;
-                Ok(lifetime)
+            // (An answer without a LIFETIME granted what was asked.)
+            TurnResponse::Refreshed { lifetime: granted } => {
+                let granted = if granted == 0 { lifetime } else { granted };
+                lock(&self.allocation).lifetime = granted;
+                Ok(granted)
             }
             TurnResponse::Error { code, reason, .. } => {
                 bail!("TURN Refresh failed: {} {}", code, reason)
@@ -679,20 +681,37 @@ impl TurnClient {
     /// dropped: the allocation is refreshed a minute before it ends (half
     /// way through a lifetime under two minutes, as WebRTC does), the
     /// permissions and bindings every `every` (a minute before a
-    /// permission ends). A failed refresh is tried again next time.
+    /// permission ends). A refresh that fails renewed nothing: it is tried
+    /// again after [`REFRESH_RETRY`] (sooner when less time is left)
+    /// while what it refreshes still lasts.
     pub async fn keep_alive(self: Arc<Self>, every: Duration) {
-        let mut next_alloc = tokio::time::Instant::now() + refresh_delay(self.lifetime());
-        let mut next_perm = tokio::time::Instant::now() + every;
+        let started = tokio::time::Instant::now();
+        let mut expires = started + Duration::from_secs(u64::from(self.lifetime()));
+        let mut next_alloc = started + refresh_delay(self.lifetime());
+        let mut next_perm = started + every;
         loop {
             tokio::time::sleep_until(next_alloc.min(next_perm)).await;
             let now = tokio::time::Instant::now();
             if now >= next_alloc {
                 let lifetime = self.lifetime();
-                match self.refresh(lifetime).await {
-                    Ok(granted) => tracing::debug!(granted, "TURN allocation refreshed"),
-                    Err(e) => tracing::warn!("TURN allocation refresh failed: {:#}", e),
+                let result = self.refresh(lifetime).await;
+                let now = tokio::time::Instant::now();
+                match result {
+                    Ok(granted) => {
+                        tracing::debug!(granted, "TURN allocation refreshed");
+                        expires = now + Duration::from_secs(u64::from(granted));
+                        next_alloc = now + refresh_delay(granted);
+                    }
+                    Err(e) => {
+                        let left = expires.saturating_duration_since(now);
+                        tracing::warn!(
+                            left_s = left.as_secs(),
+                            "TURN allocation refresh failed: {:#}",
+                            e
+                        );
+                        next_alloc = now + retry_delay(left).unwrap_or(every);
+                    }
                 }
-                next_alloc = tokio::time::Instant::now() + refresh_delay(self.lifetime());
             }
             if now >= next_perm {
                 let ips: Vec<SocketAddr> = lock(&self.permitted)
@@ -700,7 +719,8 @@ impl TurnClient {
                     .map(|ip| SocketAddr::new(*ip, 0))
                     .collect();
                 let granted = self.create_permissions(&ips).await;
-                if granted < ips.len() {
+                let mut failed = granted < ips.len();
+                if failed {
                     tracing::warn!(granted, of = ips.len(), "TURN permission refresh failed");
                 }
                 let bound: Vec<(SocketAddr, u16)> = lock(&self.inbox.channels)
@@ -711,9 +731,17 @@ impl TurnClient {
                 for (peer, n) in bound {
                     if let Err(e) = self.channel_bind(peer, n).await {
                         tracing::warn!("TURN channel refresh failed: {:#}", e);
+                        failed = true;
                     }
                 }
-                next_perm = tokio::time::Instant::now() + every;
+                // A permission lasts a minute past its refresh: a failed
+                // one is tried again soon.
+                next_perm = tokio::time::Instant::now()
+                    + if failed {
+                        REFRESH_RETRY.min(every)
+                    } else {
+                        every
+                    };
             }
         }
     }
@@ -867,6 +895,19 @@ impl Drop for TurnClient {
         // The call (or the gathering that made it) is over.
         self.release();
     }
+}
+
+/// How long after a failed refresh it is tried again, at most.
+pub const REFRESH_RETRY: Duration = Duration::from_secs(5);
+
+/// When to try a failed allocation refresh again, with `left` before the
+/// allocation ends: after [`REFRESH_RETRY`], or half of what is left when
+/// that is less. None once it has ended (nothing is left to refresh).
+pub fn retry_delay(left: Duration) -> Option<Duration> {
+    if left.is_zero() {
+        return None;
+    }
+    Some(REFRESH_RETRY.min(left / 2).max(Duration::from_millis(100)))
 }
 
 /// When to refresh an allocation of `lifetime` seconds: a minute before it
@@ -1555,6 +1596,23 @@ mod tests {
         // Never at once, even for a lifetime of 0 or 1.
         assert_eq!(refresh_delay(0), Duration::from_secs(1));
         assert_eq!(refresh_delay(1), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn failed_refreshes_are_tried_again_while_the_allocation_lasts() {
+        assert_eq!(
+            retry_delay(Duration::from_secs(60)),
+            Some(Duration::from_secs(5))
+        );
+        assert_eq!(
+            retry_delay(Duration::from_secs(4)),
+            Some(Duration::from_secs(2))
+        );
+        assert_eq!(
+            retry_delay(Duration::from_millis(50)),
+            Some(Duration::from_millis(100))
+        );
+        assert_eq!(retry_delay(Duration::ZERO), None);
     }
 
     #[test]
