@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import "sign_in_sso.mjs" as SignInSso
 
 // Sign-in, as Teams: Microsoft's sign-in page (Teams on the web's sign-in,
 // in OST's web profile so embedded apps share the session). Its return
@@ -37,13 +38,8 @@ Rectangle {
             shown = true
             setSource("SignInWeb.qml", { signIn: root, backend: backend, window_: window, theme: root.theme })
         }
-        Component.onCompleted: {
-            const sso = root.webProfile ? root.webProfile.prepareSso() : null
-            if (!sso || sso.lookedUp) { show(); return }
-            sso.lookedUpChanged.connect(show)
-            ssoWait.start()
-        }
-        Timer { id: ssoWait; interval: 3000; onTriggered: signInView.show() }
+        Component.onCompleted: SignInSso.whenLookedUp(root.webProfile ? root.webProfile.prepareSso() : null, show, ssoWait)
+        Timer { id: ssoWait; interval: 3000 }
     }
 
     // While the sign-in is redeemed, or after it failed: OST's card.
