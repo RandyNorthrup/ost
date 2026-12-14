@@ -176,14 +176,14 @@ QtObject {
         else if (harness.overlapCommand(cmd, arg)) {}
         else console.warn("RC unknown", cmd)
     }
-    // The overlap and clipping scan (OverlapScan.qml, overlap_scan.mjs):
-    // overlapScan(name, options) checks the main window as it is now and
-    // logs "OVERLAP <name> <json>"; pictures overlap-<name>.png and
-    // overlap-<name>-marked.png go to --overlap-out=<dir> (or --shots=).
-    // The rc and tl command files take "overlap <name> [json options]",
-    // "size <W>x<H>" and "view <app>"; --overlap-test sweeps views and
-    // sizes (overlapTest below). Options: tol, reportElided,
-    // reportOffscreen, dump (also logs the item snapshot as OVERLAPSNAP).
+    // The whole-window overlap scan (OverlapScan.qml, over the one detector,
+    // overlap_check.mjs findOverlaps): overlapScan(name, options) checks
+    // the main window as it is now and logs "OVERLAP <name> <json>";
+    // pictures overlap-<name>.png and overlap-<name>-marked.png go to
+    // --overlap-out=<dir> (or --shots=). The rc and tl command files take
+    // "overlap <name> [json options]", "size <W>x<H>" and "view <app>";
+    // --overlap-test sweeps views and sizes (overlapTest below). Options:
+    // findOverlaps' cuts, layouts, layers (true by default) and limit.
     property var overlapScanner: null
     readonly property string overlapDir: ((Qt.application.arguments.find(a => a.startsWith("--overlap-out=")) || "").slice(14)
         || (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "").slice(8))

@@ -5,7 +5,7 @@
 // over item trees modelled on the chat view. `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findOverlaps } from "../qml/overlap_check.mjs";
+import { findOverlaps, ALLOW, badgeOnCorner } from "../qml/overlap_check.mjs";
 
 const T = { ElideNone: 3, NoWrap: 0, AlignRight: 2, AlignHCenter: 4, AlignBottom: 0x40, AlignVCenter: 0x80 };
 
@@ -14,10 +14,12 @@ const T = { ElideNone: 3, NoWrap: 0, AlignRight: 2, AlignHCenter: 4, AlignBottom
 function item(type, props, children = []) {
     const it = Object.assign({ visible: true, opacity: 1, z: 0, x: 0, y: 0, width: 0, height: 0, clip: false, parent: null, children }, props);
     it.toString = () => type + "(0x1)";
-    it.mapToItem = (_to, px, py) => {
-        let x = it.x + px, y = it.y + py;
-        for (let p = it.parent; p; p = p.parent) { x += p.x; y += p.y }
-        return { x, y };
+    // (an item's `scale`, if any, about its top-left, as an app zoom scales
+    // the window's content; with a size, the mapped size too, as Qt's does)
+    it.mapToItem = (_to, px, py, w, h) => {
+        let x = px, y = py, k = 1;
+        for (let p = it; p; p = p.parent) { const sc = p.scale === undefined ? 1 : p.scale; x = p.x + x * sc; y = p.y + y * sc; k *= sc }
+        return w === undefined ? { x, y } : { x, y, width: w * k, height: h * k };
     };
     for (const c of children) c.parent = it;
     return it;
@@ -159,4 +161,112 @@ test("an icon over a text is text over picture; moved clear of it, nothing", () 
     assert.deepEqual(findOverlaps(item("MeetingForm_QMLTYPE_4", { width: 1008, height: 712 }, [t, i]), 1008, T).map(x => x.kind), ["text over picture"]);
     i.x = 700;
     assert.deepEqual(findOverlaps(item("MeetingForm_QMLTYPE_4", { width: 1008, height: 712 }, [t, i]), 1008, T), []);
+});
+
+// The whole-window scan's rules (OverlapScan.qml passes these options; the
+// checks above don't).
+const scanOpts = extra => Object.assign({ layers: true, cuts: true, layouts: true, windowHeight: 700, allow: ALLOW, allowed: [] }, extra);
+
+test("a popup in the Overlay over the content is its own layer: not compared with what's under it", () => {
+    const under = text("Chat name under the menu", { x: 100, y: 100, width: 200, height: 20 });
+    const menuItem = text("Pin", { x: 20, y: 10, width: 120, height: 20 });
+    const menu = item("QQuickPopupItem", { x: 90, y: 92, width: 160, height: 40 }, [menuItem]);
+    const overlay = item("QQuickOverlay", { width: 1000, height: 700 }, [menu]);
+    const root = item("QQuickRootItem", { width: 1000, height: 700 }, [item("Main_QMLTYPE_1", { width: 1000, height: 700 }, [under]), overlay]);
+    assert.deepEqual(findOverlaps(root, 1000, T).map(x => x.kind), ["text over text"]);
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, scanOpts()), []);
+});
+
+test("cut off by a clipping parent that isn't a list: its glyphs, with the edges; a list's scroll cut is fine", () => {
+    const t = text("A line cut at its foot", { x: 0, y: 30, width: 100, height: 40 });
+    const pane = item("QQuickItem", { x: 0, y: 0, width: 100, height: 50, clip: true }, [t]);
+    const root = item("Pane_QMLTYPE_2", { width: 1000, height: 700 }, [pane]);
+    const f = findOverlaps(root, 1000, T, 80, scanOpts());
+    assert.deepEqual(f.map(x => [x.kind, x.cut, x.by]), [["text cut off", "y", "QQuickItem"]]);
+    assert.deepEqual(findOverlaps(root, 1000, T), []); // without the option, as before
+    // the box is cut, but the glyphs (contentWidth 60) aren't: fine
+    const short = text("Short", { x: 0, y: 0, width: 140, height: 20, contentWidth: 60 });
+    const narrow = item("QQuickItem", { x: 0, y: 0, width: 100, height: 50, clip: true }, [short]);
+    assert.deepEqual(findOverlaps(item("Pane_QMLTYPE_2", { width: 1000, height: 700 }, [narrow]), 1000, T, 80, scanOpts()), []);
+});
+
+test("a clipping tile inside a list: the list's foot is fine, the tile's own cut is reported against the tile", () => {
+    const inTile = text("Planning sync with the whole team", { x: 2, y: 2, width: 200, height: 16 });
+    const tile = item("QQuickItem", { x: 20, y: 580, width: 120, height: 40, clip: true }, [inTile]);
+    const rows = list({ x: 0, y: 0, width: 1000, height: 600 }, [tile]);
+    const f = findOverlaps(item("Agenda_QMLTYPE_5", { width: 1000, height: 700 }, [rows]), 1000, T, 80, scanOpts());
+    assert.deepEqual(f.map(x => [x.kind, x.cut]), [["text cut off", "x"]]); // the tile's right edge, not the list's foot
+});
+
+test("the Calendar's short tile cut at its right edge is allowed (Teams does it); cut at its foot it isn't", () => {
+    const line = text("Microsoft Teams Meeting", { x: 5, y: 1, width: 135, height: 14 });
+    const tile = item("QQuickItem", { x: 240, y: 460, width: 60, height: 16, clip: true }, [line]);
+    const cal = item("CalendarView_QMLTYPE_9", { width: 1184, height: 650 }, [tile]);
+    const opts = scanOpts();
+    assert.deepEqual(findOverlaps(cal, 1184, T, 80, opts), []);
+    assert.equal(opts.allowed.length, 1);
+    assert.match(opts.allowed[0].reason, /calendar tile/);
+    line.y = 10; line.width = 50; line.contentWidth = 50; // now cut at its foot only
+    assert.deepEqual(findOverlaps(cal, 1184, T, 80, scanOpts()).map(x => [x.kind, x.cut]), [["text cut off", "y"]]);
+});
+
+test("a horizontal list cuts at its sides as it scrolls; a cut at its top or foot is across it", () => {
+    const card = text("A card's caption", { x: 900, y: 10, width: 200, height: 16 });
+    const strip = list({ x: 0, y: 100, width: 1000, height: 120, orientation: 1 }, [card]);
+    assert.deepEqual(findOverlaps(item("Strip_QMLTYPE_6", { width: 1000, height: 700 }, [strip]), 1000, T, 80, scanOpts()), []);
+    card.x = 40; card.y = 110;
+    assert.deepEqual(findOverlaps(item("Strip_QMLTYPE_6", { width: 1000, height: 700 }, [strip]), 1000, T, 80, scanOpts()).map(x => x.kind),
+        ["text runs past the side of a list"]);
+});
+
+test("children of a Row, Column or Layout drawn over each other", () => {
+    const a = item("Button_QMLTYPE_8", { x: 0, y: 0, width: 80, height: 32 }), b = item("Button_QMLTYPE_8", { x: 70, y: 0, width: 80, height: 32 });
+    const row = item("QQuickRowLayout", { x: 10, y: 10, width: 200, height: 32 }, [a, b]);
+    const root = item("Toolbar_QMLTYPE_10", { width: 1000, height: 700 }, [row]);
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, scanOpts()).map(x => x.kind), ["layout items overlap"]);
+    b.x = 88;
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, scanOpts()), []);
+});
+
+test("with the window's height: text below the window and a picture past its edge", () => {
+    const t = text("Below the fold", { x: 10, y: 690, width: 120, height: 20 });
+    const i = item("FluentIcon_QMLTYPE_7", { x: 990, y: 10, width: 20, height: 20 });
+    const root = item("Main_QMLTYPE_1", { width: 1000, height: 700 }, [t, i]);
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, scanOpts()).map(x => x.kind).sort(), ["picture runs past the window", "text runs past the window"]);
+    assert.deepEqual(findOverlaps(root, 1000, T).map(x => x.kind), []); // width only, text only, as before
+});
+
+test("an Image with no picture loaded paints nothing, so a placeholder icon in its place is fine", () => {
+    const thumb = item("QQuickImage", { x: 0, y: 0, width: 120, height: 96, status: 2, paintedWidth: 0, paintedHeight: 0 });
+    const placeholder = item("FluentIcon_QMLTYPE_7", { x: 44, y: 32, width: 32, height: 32 });
+    const card = item("UrlPreviewCard_QMLTYPE_11", { width: 400, height: 200 }, [thumb, placeholder]);
+    assert.deepEqual(findOverlaps(card, 400, T), []);
+    Object.assign(thumb, { status: 1, paintedWidth: 120, paintedHeight: 96 }); // loaded, still under the icon
+    assert.deepEqual(findOverlaps(card, 400, T).map(x => x.kind), ["picture over picture"]);
+});
+
+test("a text field scrolls its long text inside itself: no overflow", () => {
+    const field = text("a long search that scrolls inside the box", { x: 10, y: 10, width: 120, height: 24, contentWidth: 300, cursorPosition: 41 });
+    assert.deepEqual(findOverlaps(item("SearchBox_QMLTYPE_12", { width: 400, height: 100 }, [field]), 400, T, 80, scanOpts()), []);
+});
+
+test("under an app zoom (the content scaled to 60%) widths are in window pixels too", () => {
+    // at 60%, x 900 is 540 in the window and the 100 px text 60 px: it ends at the 600 px window's edge;
+    // an unscaled width (100) would put it past the edge
+    const t = text("Settings", { x: 900, y: 10, width: 100, height: 20 });
+    const content = item("Main_QMLTYPE_1", { width: 1000, height: 700, scale: 0.6 }, [t]);
+    assert.deepEqual(findOverlaps(content, 600, T), []);
+    t.x = 960; // now 576 + 60 = 636: past it
+    assert.deepEqual(findOverlaps(content, 600, T).map(x => x.kind), ["text runs past the window"]);
+});
+
+test("a presence or count badge on an avatar's corner is allowed; a small icon in its middle isn't", () => {
+    const avatar = item("QQuickImage", { x: 0, y: 0, width: 40, height: 40, status: 1, paintedWidth: 40, paintedHeight: 40 });
+    const badge = item("FluentIcon_QMLTYPE_7", { x: 28, y: 28, width: 14, height: 14 });
+    const opts = scanOpts();
+    assert.deepEqual(findOverlaps(item("Avatar_QMLTYPE_13", { width: 400, height: 100 }, [avatar, badge]), 400, T, 80, opts), []);
+    assert.match(opts.allowed[0].reason, /badge/);
+    badge.x = 13; badge.y = 13;
+    assert.deepEqual(findOverlaps(item("Avatar_QMLTYPE_13", { width: 400, height: 100 }, [avatar, badge]), 400, T, 80, scanOpts()).map(x => x.kind), ["picture over picture"]);
+    assert.equal(badgeOnCorner({ a: { x: 0, y: 0, w: 40, h: 40 } }), false);
 });
