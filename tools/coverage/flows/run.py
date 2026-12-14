@@ -255,7 +255,8 @@ def main(argv=None):
     ap.add_argument("--work", default=None)
     ap.add_argument("flows", nargs="+")
     a = ap.parse_args(argv)
-    work = a.work or tempfile.mkdtemp(prefix="ost-flows-")
+    # (absolute: the harness reads --rc-commands as a file:// path)
+    work = os.path.abspath(a.work or tempfile.mkdtemp(prefix="ost-flows-"))
     failed = []
     for path in a.flows:
         app = shlex.split(a.app)
