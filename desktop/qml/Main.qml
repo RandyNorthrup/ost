@@ -603,8 +603,8 @@ Window {
     }
     Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; needCalendar().newMeeting() } }
     // (a group chat's call asks first, as the header's: Conversation.groupCall)
-    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !window.callBe.callState && !conversation.callsDisabled) conversation.groupCall(false) }
-    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !window.callBe.callState && !conversation.callsDisabled) conversation.groupCall(true) }
+    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) conversation.groupCall(false) }
+    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) conversation.groupCall(true) }
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
     Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
@@ -628,7 +628,7 @@ Window {
         const ringing = callBackend.callState === "ringing"
         if (id === "accept-audio") { if (ringing) callBackend.acceptCall(false) }
         // (with video only where the call's toast allows it)
-        else if (id === "accept-video") { if (ringing) window.callBe.acceptCall(window.callBe.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
+        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
         else if (id === "decline") { if (ringing) callBackend.declineCall() }
         else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
         // The in-app card, else one the system shows (GNOME, or without
@@ -1505,17 +1505,17 @@ Window {
         base.videoAllowed = c.videoAllowed !== false
         return base
     }
-    readonly property var ringingToast: window.callBe.callToastJson ? JSON.parse(window.callBe.callToastJson) : null
+    readonly property var ringingToast: callBackend.callToastJson ? JSON.parse(callBackend.callToastJson) : null
     function showRingingCall() {
         // (A Teams Rooms device rings on its home screen instead.)
-        if (ringing && !backend.roomMode) banners.add(callToast({ id: "call", kind: "call", title: window.callBe.callPeer, senderMri: window.callBe.callPeerId, video: window.callBe.callVideoOffered, silent: true }, ringingToast))
+        if (ringing && !backend.roomMode) banners.add(callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true }, ringingToast))
     }
     onRingingChanged: {
         if (ringing) { showRingingCall(); return }
         // A queue's call someone else took: its toast says who for 4 s
         // (TASK-0628), with no buttons.
         if (ringingToast && ringingToast.answered && !backend.roomMode) {
-            const t = callToast({ id: "call", kind: "call", title: window.callBe.callPeer, senderMri: window.callBe.callPeerId, silent: true }, ringingToast)
+            const t = callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, silent: true }, ringingToast)
             t.answered = ringingToast.answered
             banners.add(t)
             answeredToast.restart()
@@ -1566,7 +1566,7 @@ Window {
             if (r === "transferred") { needCallWindow().retryReason = ""; needCallWindow().handoff = true; return }
             // Answered on another device: Teams' "Call was answered by"
             // end screen in the call's window (TASK-0628).
-            if (r === "acceptedElsewhere") { window.needCallWindow().answeredBy = window.callBe.callAnsweredBy || ""; window.needCallWindow().retryReason = r; return }
+            if (r === "acceptedElsewhere") { window.needCallWindow().answeredBy = callBackend.callAnsweredBy || ""; window.needCallWindow().retryReason = r; return }
             // The meeting wants its checks answered (again): Teams' pre-join
             // comes back with the CAPTCHA or the consent (TASK-0625).
             if (r === "captchaRequired" || r === "consentRequired") {
@@ -1808,10 +1808,10 @@ Window {
     // who's who, its picker's people (Teams' zero-query people, and its
     // Suggested list, asked for as the dialog opens) and safe transfer (ECS
     // enableSafeTransfer and safeTransferPolicy, or ignoreSafeTransferPolicy).
-    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferState"; value: window.callBe.callTransfer }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferState"; value: callBackend.callTransfer }
     Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "myOid"; value: backend.userMri }
-    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "peerOid"; value: window.callBe.callPeerId }
-    readonly property var transferPeople: window.callBe.transferPeopleJson ? JSON.parse(window.callBe.transferPeopleJson) : ({ people: [], suggested: [] })
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "peerOid"; value: callBackend.callPeerId }
+    readonly property var transferPeople: callBackend.transferPeopleJson ? JSON.parse(callBackend.transferPeopleJson) : ({ people: [], suggested: [] })
     Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggestions"; value: window.transferPeople.people || [] }
     Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggested"; value: window.transferPeople.suggested || [] }
     Binding {
@@ -1822,15 +1822,15 @@ Window {
     Connections {
         target: callWindowHolder.item
         ignoreUnknownSignals: true
-        function onTransfer(oid, name, to, topic, ringBack) { window.callBe.transferCall(oid, to, topic, ringBack) }
-        function onTransferPickerOpened() { window.callBe.loadTransferPeople() }
+        function onTransfer(oid, name, to, topic, ringBack) { callBackend.transferCall(oid, to, topic, ringBack) }
+        function onTransferPickerOpened() { callBackend.loadTransferPeople() }
     }
     // A dropped call's Rejoin (a group chat's call, by its thread) and Call
     // back (TASK-0628), from the call window once it's made.
     Connections {
         target: callWindowHolder.item
         ignoreUnknownSignals: true
-        function onRejoinCall(thread, title) { window.callBe.rejoinCall(thread, title) }
+        function onRejoinCall(thread, title) { callBackend.rejoinCall(thread, title) }
         function onCallBack(mri, name) { window.callBackDropped(mri, name) }
     }
     LazyView {
@@ -2761,7 +2761,7 @@ Window {
     property var wlBanner: null
     /// The people of your latest 1:1 calls, newest first ({id, name, sub}).
     function recentCallPeople() {
-        const calls = window.callBe.callsJson ? JSON.parse(window.callBe.callsJson) : []
+        const calls = callBackend.callsJson ? JSON.parse(callBackend.callsJson) : []
         const seen = {}, out = []
         for (const c of calls) {
             const m = c.peer_mri || ""
@@ -3355,13 +3355,10 @@ Window {
     /// Activity's open item is a missed call or voicemail: Calls beside it.
     readonly property bool activityCalls: rail.current === "activity" && activityView.selectedId.length > 0
         && (activityView.selectedKind === "missedCall" || activityView.selectedKind === "voicemail")
-    // The call backend, untyped (qmllint 6.10 can't see its members until
-    // TASK-0664 describes the backends' types; goes away with it).
-    readonly property var callBe: callBackend
     /// A dropped call's Call back (TASK-0628): a new call to them (a phone
     /// number is dialled, as the Calls app does).
     function callBackDropped(mri, name) {
-        if (String(mri).startsWith("4:")) window.callBe.callPhoneNumber(String(mri).slice(2))
+        if (String(mri).startsWith("4:")) callBackend.callPhoneNumber(String(mri).slice(2))
         else needProfileCard().startCall(mri, name, false)
     }
     // The Calls app's speed dial is your contacts' speed dial tag
