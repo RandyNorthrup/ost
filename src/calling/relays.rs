@@ -266,7 +266,7 @@ pub fn parse_credentials(body: &serde_json::Value, realm: &str) -> Result<Creden
 
 /// A fetched token and when to fetch again.
 struct Cached {
-    /// The token URL and the calling token it was fetched with.
+    /// The token URL and the account (its MRI) it was fetched for.
     key: (String, String),
     credentials: Credentials,
     refresh_at: std::time::Instant,
@@ -289,16 +289,12 @@ fn with_cache<R>(f: impl FnOnce(&mut Option<Cached>) -> R) -> R {
 /// calling token or the fetch fails: the call goes without relays.
 pub async fn credentials(relays: &Relays) -> Option<Credentials> {
     let config = crate::config::Config::load().ok()?;
-    let personal = super::consumer::is_personal_config(&config);
-    let token = super::consumer::calling_token(&config)?;
-    let skype = config.get_skype_token().map(|t| t.token);
-    let auth = TrapAuth {
-        token: token.clone(),
-        skype: personal,
-        // A work account's Skype token, for a 401 that asks for it.
-        other: skype.filter(|_| !personal).map(|s| (s, true)),
-    };
-    let key = (relays.token_url.clone(), token);
+    // Kept for the account, as Teams keeps it (not for the calling
+    // token, which is renewed every hour).
+    let key = (
+        relays.token_url.clone(),
+        config.self_mri().unwrap_or_default(),
+    );
     let cached = with_cache(|c| {
         c.as_ref()
             .filter(|c| c.key == key && std::time::Instant::now() < c.refresh_at)
@@ -307,6 +303,15 @@ pub async fn credentials(relays: &Relays) -> Option<Credentials> {
     if cached.is_some() {
         return cached;
     }
+    let personal = super::consumer::is_personal_config(&config);
+    let token = super::consumer::calling_token(&config)?;
+    let skype = config.get_skype_token().map(|t| t.token);
+    let auth = TrapAuth {
+        token,
+        skype: personal,
+        // A work account's Skype token, for a 401 that asks for it.
+        other: skype.filter(|_| !personal).map(|s| (s, true)),
+    };
     let started = std::time::Instant::now();
     match fetch_credentials(
         &crate::auth::token_hosts::http_client(),
