@@ -11040,11 +11040,13 @@ QtObject {
     // its ongoing call instead), stay 50 s (capturing the header before and
     // in the call, and the call window), log the call state, hang up.
     Timer {
-        running: Qt.application.arguments.indexOf("--meet-now-test") >= 0 && backend.signedIn && chatList.chats.some(c => c.name === "OST group test")
+        // (--meet-now-chat=<name>, "~" for spaces: that chat instead of OST group test)
+        readonly property string chatName: (Qt.application.arguments.find(a => a.startsWith("--meet-now-chat=")) || "--meet-now-chat=OST~group~test").slice(16).replace(/~/g, " ")
+        running: Qt.application.arguments.indexOf("--meet-now-test") >= 0 && backend.signedIn && chatList.chats.some(c => c.name === chatName)
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === chatName); chatBackend.selectChat(c.id, c.name) }
             else if (step === 1) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-header.png")))
             else if (step === 2) { if (Qt.application.arguments.indexOf("--meet-join") >= 0) callBackend.joinGroupCall(); else callBackend.meetNow() }
             else if (step === 6) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-incall.png")))
