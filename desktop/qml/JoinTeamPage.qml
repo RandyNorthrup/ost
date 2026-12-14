@@ -336,6 +336,7 @@ Rectangle {
         Text {
             id: errText
             width: parent.width; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: codeError.text
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.text
