@@ -2497,3 +2497,110 @@ async fn a_channel_meetings_update_carries_the_loaded_meeting() {
         .unwrap_err();
     assert!(err.to_string().contains("Offline to Online"), "{err}");
 }
+
+/// A mailbox never opened in Outlook on the web (OST Test 4 and 6,
+/// TASK-0809): every action answered an empty 204 until Outlook's start-up
+/// saved its language and time zone. The first Outlook request now waits
+/// for the start-up, as Teams' hosted calendar boots: StartupData, its
+/// language/time-zone error, `lang.owa`, StartupData again (`bO=1`), then
+/// the action; once a run.
+#[tokio::test]
+async fn outlooks_start_up_saves_a_new_mailboxs_language_and_time_zone_before_its_first_action() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.sequence(
+        "POST",
+        STARTUP,
+        vec![
+            Reply::status(500).header(
+                "x-owa-error",
+                "Microsoft.Exchange.Clients.Owa2.Server.Core.OwaInvalidTimezoneException",
+            ),
+            Reply::json(200, json!({"owaUserConfig": {}})),
+        ],
+    );
+    server.on("POST", LANG, |_| Reply::status(204));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+
+    let outlook: Vec<String> = server
+        .requests()
+        .into_iter()
+        .map(|r| r.url)
+        .filter(|u| u.starts_with("https://outlook.office.com/"))
+        .collect();
+    assert_eq!(outlook.len(), 4, "{outlook:?}");
+    assert_eq!(outlook[0], format!("{STARTUP}?app=Calendar&n=0"));
+    assert_eq!(outlook[1], format!("{LANG}?app=Calendar"));
+    assert_eq!(outlook[2], format!("{STARTUP}?bO=1&app=Calendar&n=0"));
+    assert!(
+        outlook[3].starts_with(&format!("{OWA}CancelCalendarEvent")),
+        "{outlook:?}"
+    );
+
+    let startup = server.requests_to(STARTUP);
+    let r = &startup[0];
+    assert!(r.header("authorization").unwrap().starts_with("Bearer "));
+    assert_eq!(r.header("action"), Some("StartupData"));
+    assert_eq!(r.header("x-owa-actionsource"), Some("StartupData"));
+    assert_eq!(r.header("x-req-source"), Some("Calendar"));
+    assert_eq!(r.header("x-owa-hosted-ux"), Some("true"));
+    assert_eq!(r.header("x-owa-host-app"), Some("teams_desktop"));
+    assert!(r.header("x-anchormailbox").unwrap().starts_with("OID:"));
+    let lang = &server.requests_to(LANG)[0];
+    assert!(lang.header("authorization").unwrap().starts_with("Bearer "));
+    assert_eq!(
+        lang.header("content-type"),
+        Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(
+        lang.header("x-owa-canary"),
+        Some("X-OWA-CANARY_cookie_is_null_or_empty")
+    );
+    let body = lang.text();
+    assert!(body.starts_with("localeName=en-US&tzid="), "{body}");
+    assert!(body.ends_with("&saveLanguageAndTimezone=1"), "{body}");
+
+    // Once a run: the next action goes straight to Outlook.
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 2);
+    assert_eq!(server.requests_to(LANG).len(), 1);
+}
+
+/// A mailbox Outlook on the web already knows: one StartupData, no
+/// language post; a start-up that keeps failing is logged and the action
+/// still goes (it then fails as Outlook answers it: an empty 204 is no
+/// answer, not a success).
+#[tokio::test]
+async fn outlooks_start_up_is_one_request_for_a_known_mailbox_and_never_blocks_the_action() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.json("POST", STARTUP, 200, json!({"owaUserConfig": {}}));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 1);
+    assert!(
+        server
+            .requests_to("https://outlook.office.com/owa/lang.owa")
+            .is_empty()
+    );
+
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.on("POST", STARTUP, |_| Reply::status(403));
+    server.on("POST", &format!("{OWA}GetCalendarEvent"), |_| {
+        Reply::status(204)
+    });
+    let err = crate::api::event_form::outlook_event("EV_1")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("no answer (204)"), "{err}");
+    // (A 403 isn't asked again.)
+    assert_eq!(server.requests_to(STARTUP).len(), 1);
+}

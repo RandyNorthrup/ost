@@ -1458,6 +1458,7 @@ async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde
         path.starts_with("/api/v2.0/me/") && !path.contains(".."),
         "Not an Outlook path"
     );
+    outlook_ready().await;
     let (token, _) = crate::auth::oauth::brokered_token(
         HOSTED_CALENDAR_APP,
         "https://outlook.office.com",
@@ -2628,6 +2629,286 @@ pub const HOSTED_CALENDAR_APP: &str = "ceb96695-e468-48ba-ba21-35e2a242d396";
 /// on the web fails every action without one).
 pub(crate) const OWA_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36 Edg/134.0.0.0";
 
+/// The errors Outlook's start-up answers for a mailbox with no language or
+/// time zone yet, one never opened in Outlook on the web (the hosted
+/// calendar's "langtz" errors, owa.hostedcalendar 2026-12-14).
+const LANG_TZ_ERRORS: [&str; 3] = [
+    "OwaInvalidTimezoneException",
+    "OwaInvalidOperationException",
+    "OwaInvalidUserLanguageException",
+];
+
+/// The start-up's answers asked again, as the hosted calendar's
+/// StartupData `shouldRetry` (0 is no answer at all).
+fn startup_retries(status: u16) -> bool {
+    matches!(status, 0 | 204 | 404 | 408 | 449 | 507) || status >= 500
+}
+
+/// What the start-up's answer says (status, X-OWA-Error, body) means: done,
+/// the language and time zone to save, asked again, or a failure.
+#[derive(Debug, PartialEq, Eq)]
+enum StartupAnswer {
+    Ready,
+    LanguageAndTimeZone,
+    Again,
+    Failed,
+}
+
+fn startup_answer(status: u16, owa_error: &str, body: &str) -> StartupAnswer {
+    if LANG_TZ_ERRORS
+        .iter()
+        .any(|e| owa_error.contains(e) || body.contains(e))
+    {
+        return StartupAnswer::LanguageAndTimeZone;
+    }
+    // (A 200 is the start-up only with JSON, as the page's check.)
+    if status == 200
+        && owa_error.is_empty()
+        && serde_json::from_str::<serde_json::Value>(body).is_ok()
+    {
+        return StartupAnswer::Ready;
+    }
+    if status == 200 || startup_retries(status) {
+        StartupAnswer::Again
+    } else {
+        StartupAnswer::Failed
+    }
+}
+
+/// The language and time zone `lang.owa` saves: the app's language as a
+/// browser names it ("en-US", "de-DE"), as the page posts
+/// navigator.language, and the system's zone (IANA), as the page posts
+/// Intl's.
+fn lang_post_body(locale: &str, zone: &str) -> String {
+    let lang = if locale.is_empty() {
+        "en-US".to_string()
+    } else {
+        let mut parts: Vec<String> = locale.split('-').map(str::to_string).collect();
+        if let Some(last) = parts.last_mut().filter(|p| p.len() == 2) {
+            *last = last.to_ascii_uppercase();
+        }
+        parts.join("-")
+    };
+    let enc = |v: &str| url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>();
+    format!(
+        "localeName={}&tzid={}&saveLanguageAndTimezone=1",
+        enc(&lang),
+        enc(zone)
+    )
+}
+
+/// Outlook on the web's start-up for this mailbox, made once before the
+/// first Outlook request, as Teams' hosted calendar boots before its first
+/// action (owa.hostedcalendar, captured as OST Test 6 2026-12-14):
+/// `startupdata.ashx` (StartupData). When it answers that the mailbox has
+/// no language or time zone yet (one never opened in Outlook on the web,
+/// whose every action then answers an empty 204), they are saved as the
+/// page does (`lang.owa`, `saveLanguageAndTimezone=1`) and StartupData is
+/// asked again (`bO=1`); its retry answers are asked again, up to three
+/// times.
+async fn outlook_boot() -> Result<()> {
+    let (token, _) = crate::auth::oauth::brokered_token(
+        HOSTED_CALENDAR_APP,
+        "https://outlook.office.com",
+        "https://outlook.office.com/.default",
+        None,
+    )
+    .await?;
+    let cfg = crate::config::Config::load().ok();
+    let tenant = cfg.as_ref().and_then(|c| c.tenant_id()).unwrap_or_default();
+    let anchor = cfg
+        .as_ref()
+        .and_then(|c| c.object_id())
+        .map(|o| format!("OID:{o}@{tenant}"))
+        .unwrap_or_default();
+    let http = crate::auth::token_hosts::http_client();
+    let mut bo = "";
+    let mut saved = false;
+    for n in 0..4 {
+        let url = if bo.is_empty() {
+            "https://outlook.office.com/owa/startupdata.ashx?app=Calendar&n=0".to_string()
+        } else {
+            format!("https://outlook.office.com/owa/startupdata.ashx?bO={bo}&app=Calendar&n=0")
+        };
+        let answer = http
+            .post(url)
+            .bearer_auth(&token)
+            .header("x-anchormailbox", &anchor)
+            .header("user-agent", OWA_USER_AGENT)
+            .header("action", "StartupData")
+            .header("x-owa-actionsource", "StartupData")
+            .header("x-req-source", "Calendar")
+            .header("x-owa-hosted-ux", "true")
+            .header("x-owa-host-app", "teams_desktop")
+            .header("x-owa-correlationid", uuid::Uuid::new_v4().to_string())
+            .header("x-message-count", "0")
+            .header("x-calendar-folders", "1")
+            .header("x-calendar-view", "0")
+            .header("x-scenarioguid", "accountPolicy")
+            .header(
+                "prefer",
+                "exchange.behavior=\"IncludeThirdPartyOnlineMeetingProviders\"",
+            )
+            .header("origin", "https://outlook.office.com")
+            .send()
+            .await;
+        let (status, err, body) = match answer {
+            Ok(r) => {
+                let status = r.status().as_u16();
+                let err = r
+                    .headers()
+                    .get("x-owa-error")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_string();
+                (status, err, r.text().await.unwrap_or_default())
+            }
+            Err(e) => {
+                tracing::debug!("Outlook start-up: {e:#}");
+                (0, String::new(), String::new())
+            }
+        };
+        let what = startup_answer(status, &err, &body);
+        tracing::info!(try_n = n, status, error = %err, ?what, "Outlook start-up");
+        match what {
+            StartupAnswer::Ready => return Ok(()),
+            StartupAnswer::LanguageAndTimeZone if !saved => {
+                let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+                let r = http
+                    .post("https://outlook.office.com/owa/lang.owa?app=Calendar")
+                    .bearer_auth(&token)
+                    .header("x-anchormailbox", &anchor)
+                    .header("user-agent", OWA_USER_AGENT)
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    // (The page's canary without Outlook's cookie.)
+                    .header("x-owa-canary", "X-OWA-CANARY_cookie_is_null_or_empty")
+                    .header("x-owa-hosted-ux", "true")
+                    .header("x-owa-host-app", "teams_desktop")
+                    .header("origin", "https://outlook.office.com")
+                    .body(lang_post_body(&crate::i18n::locale(), &zone))
+                    .send()
+                    .await
+                    .context("Outlook's language and time zone weren't saved")?;
+                let lang_err = r
+                    .headers()
+                    .get("x-owa-error")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_string();
+                // (As the page: saved unless Outlook names an error or
+                // answers 400 or more; a 204 is saved.)
+                if !lang_err.is_empty() || r.status().as_u16() >= 400 {
+                    bail!(
+                        "Outlook didn't save the mailbox's language and time zone: {} {lang_err}",
+                        r.status()
+                    );
+                }
+                tracing::info!(zone, "Outlook: the mailbox's language and time zone saved");
+                saved = true;
+                bo = "1";
+            }
+            StartupAnswer::LanguageAndTimeZone | StartupAnswer::Again => {
+                if saved {
+                    // (Saving takes Outlook a moment.)
+                    tokio::time::sleep(std::time::Duration::from_millis(1000 * (n as u64))).await;
+                }
+            }
+            StartupAnswer::Failed => bail!("Outlook's start-up: {status} {err}"),
+        }
+    }
+    bail!("Outlook's start-up didn't answer")
+}
+
+/// Outlook's start-up ([`outlook_boot`]), once a run, before its first
+/// request; a failed one is logged and the requests go ahead (each then
+/// fails as Outlook answers it). Tests make it only when they ask for it
+/// ([`boot_outlook_in_tests`]), on their own thread, as the test server's
+/// route is.
+async fn outlook_ready() {
+    #[cfg(not(test))]
+    {
+        static BOOT: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+        BOOT.get_or_init(|| async {
+            if let Err(e) = outlook_boot().await {
+                tracing::warn!("Outlook start-up: {e:#}");
+            }
+        })
+        .await;
+    }
+    #[cfg(test)]
+    {
+        if !test_boot::WANTED.with(|w| w.get()) || test_boot::DONE.with(|d| d.get()) {
+            return;
+        }
+        test_boot::DONE.with(|d| d.set(true));
+        if let Err(e) = outlook_boot().await {
+            tracing::warn!("Outlook start-up: {e:#}");
+        }
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod test_boot {
+    thread_local! {
+        pub static WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        pub static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+}
+
+/// Tests: make Outlook's start-up before this thread's first Outlook request.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn boot_outlook_in_tests() {
+    test_boot::WANTED.with(|w| w.set(true));
+    test_boot::DONE.with(|d| d.set(false));
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod boot_tests {
+    use super::*;
+
+    #[test]
+    fn the_start_up_reads_its_answers_as_the_hosted_calendar() {
+        use StartupAnswer::*;
+        assert_eq!(startup_answer(200, "", "{\"owaUserConfig\":{}}"), Ready);
+        // A 200 without JSON is asked again, as the page's check.
+        assert_eq!(startup_answer(200, "", "<html>"), Again);
+        for e in LANG_TZ_ERRORS {
+            let named = format!("Microsoft.Exchange.Clients.Owa2.Server.Core.{e}");
+            assert_eq!(startup_answer(500, &named, ""), LanguageAndTimeZone, "{e}");
+            assert_eq!(
+                startup_answer(200, "", &format!("{{\"ErrorCode\":\"{e}\"}}")),
+                LanguageAndTimeZone,
+                "{e}"
+            );
+        }
+        for status in [204, 404, 408, 449, 507, 500, 503, 0] {
+            assert_eq!(startup_answer(status, "", ""), Again, "{status}");
+        }
+        for status in [400, 401, 403] {
+            assert_eq!(startup_answer(status, "", ""), Failed, "{status}");
+        }
+    }
+
+    #[test]
+    fn the_start_up_posts_the_language_and_time_zone_as_a_browser_names_them() {
+        assert_eq!(
+            lang_post_body("", "America/Los_Angeles"),
+            "localeName=en-US&tzid=America%2FLos_Angeles&saveLanguageAndTimezone=1"
+        );
+        assert_eq!(
+            lang_post_body("de-de", "Europe/Berlin"),
+            "localeName=de-DE&tzid=Europe%2FBerlin&saveLanguageAndTimezone=1"
+        );
+        assert_eq!(
+            lang_post_body("sr-latn-rs", "UTC"),
+            "localeName=sr-latn-RS&tzid=UTC&saveLanguageAndTimezone=1"
+        );
+    }
+}
+
 /// One Outlook on the web service action as Teams' hosted calendar sends
 /// it: the request JSON URL-encoded in `x-owa-urlpostdata`, an empty body,
 /// and its headers (`action`, `x-owa-actionsource`, `x-req-source:
@@ -2637,6 +2918,7 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
     if !action.bytes().all(|b| b.is_ascii_alphanumeric()) {
         bail!("Not an action: {action}");
     }
+    outlook_ready().await;
     let (token, _) = crate::auth::oauth::brokered_token(
         HOSTED_CALENDAR_APP,
         "https://outlook.office.com",
@@ -2713,8 +2995,10 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
         .and_then(|c| c.as_str())
         .unwrap_or_default();
     tracing::debug!(action, %status, class, code = v.pointer("/Body/ResponseCode").and_then(|c| c.as_str()).unwrap_or_default(), "Outlook action answered");
-    // An empty 204 is no answer: Outlook didn't take the action (seen for
-    // OST Test 3's RespondToCalendarEvent), not a success.
+    // An empty 204 is no answer: Outlook didn't take the action, not a
+    // success (every action of a mailbox never opened in Outlook on the
+    // web, until its start-up saves its language and time zone: OST Test 3,
+    // 4 and 6, TASK-0809).
     if status == reqwest::StatusCode::NO_CONTENT && text.trim().is_empty() {
         bail!("{action}: Outlook gave no answer (204)");
     }
@@ -2746,6 +3030,7 @@ pub async fn ows(
     if !ows_path_ok(path) {
         bail!("Not an Outlook service path: {path}");
     }
+    outlook_ready().await;
     let (token, _) = crate::auth::oauth::brokered_token(
         HOSTED_CALENDAR_APP,
         "https://outlook.office.com",
