@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-13T19:38:00Z'
-updated_date: '2026-12-13T19:41:00Z'
+updated_date: '2026-12-14T02:14:00Z'
 labels:
   - calls
   - meetings
@@ -46,4 +46,10 @@ Code reading (2026-12-13 19:40 UTC, main a73c5623d):
   - OST test3 solo Meet now, Chat through runControl("ChatButton"): the pane should show the meeting chat and compose at once.
   - Send a test message; test2 opens the link in Teams and sees it.
   - Then test2 posts while OST's pane is closed, and clicking OST's bubble should open the meeting chat.
+
+- Live, 2026-12-14 01:50-02:14 UTC, three runs. testpc2 WSL, integration harness build with this change's QML (rq4: rq2 plus the bubble fix) through OST_QML_DIR, QML disk cache off, ost-test3, solo Meet now, 1008x712:
+  - Notes ("48:notes") selected in the main window first.
+  - The bar's Chat button (callWindow.runControl("ChatButton")): within 5 s the pane's chatId equals callThreadId, its chatName is set, and the compose box shows. "OST meet now chat check (test accounts only)" was sent and shows in the pane (all three runs).
+  - The chat bubble's openChat() (its click handler), with Notes selected and the pane closed: the pane opens on the meeting chat, Everyone tab (all three runs).
+- Not yet checked from Teams. test2 opened OST's join link (the short https://teams.microsoft.com/meet/<id>?p= form, as msteams:/meet/...) in Teams 26334 and pressed Join now. Teams stayed on its "Meeting join | Microsoft Teams meeting" page (probably the lobby, the organizer's OST not admitting) and never reached the meeting. So the message as Teams sees it and a visible bubble are left for the next window.
 <!-- SECTION:NOTES:END -->
