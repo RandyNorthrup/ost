@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -18,6 +19,8 @@ import QtQuick.Controls.Basic
 // The address comes from the middle tier (made when the channel has none).
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string teamName: ""
     property var channel: ({})
@@ -57,7 +60,7 @@ Popup {
 
     anchors.centerIn: Overlay.overlay
     modal: true; width: 600; padding: 24
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 
     component Subtle: Rectangle {
         id: sb
@@ -65,12 +68,12 @@ Popup {
         property string label
         signal clicked()
         width: sbRow.implicitWidth + 24; height: 31.3; radius: 4
-        color: sbHover.hovered ? theme.rowHover : "transparent"
+        color: sbHover.hovered ? dlg.th.rowHover : "transparent"
         Row {
             id: sbRow
             x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: sb.icon; color: theme.onFill(sb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sb, theme.textStrong) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: sb.icon; color: dlg.th.onFill(sb, dlg.th.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sb.label; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(sb, dlg.th.textStrong) }
         }
         HoverHandler { id: sbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: sb.enabled; onTapped: sb.clicked() }
@@ -86,10 +89,10 @@ Popup {
         Rectangle {
             x: 8; y: 8; width: 16; height: 16; radius: 8
             color: "transparent"
-            border.color: rb.chosen ? theme.brandForeground1 : theme.textSecondary; border.width: 0.67
-            Rectangle { visible: rb.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brandForeground1 }
+            border.color: rb.chosen ? dlg.th.brandForeground1 : dlg.th.textSecondary; border.width: 0.67
+            Rectangle { visible: rb.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: dlg.th.brandForeground1 }
         }
-        Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.label; font.family: theme.font; font.pixelSize: 14; color: rb.chosen ? theme.text : theme.textSecondary }
+        Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.label; font.family: dlg.th.font; font.pixelSize: 14; color: rb.chosen ? dlg.th.text : dlg.th.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.allowed = rb.key }
         Accessible.role: Accessible.RadioButton
@@ -99,11 +102,11 @@ Popup {
 
     contentItem: Column {
         spacing: 0
-        Text { text: qsTr("Get email address"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { text: qsTr("Get email address"); font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
         Item { width: 1; height: 23 }
         Rectangle {
             width: parent.width; height: 32; radius: 4
-            color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+            color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
             TextInput {
                 id: field
                 anchors.fill: parent; leftPadding: 12; rightPadding: 12
@@ -111,14 +114,14 @@ Popup {
                 readOnly: true
                 selectByMouse: true
                 text: dlg.busy && !dlg.email ? "" : dlg.shown
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
-                selectionColor: theme.selectionFill
-                selectedTextColor: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.text
+                selectionColor: dlg.th.selectionFill
+                selectedTextColor: dlg.th.text
                 clip: true
                 Accessible.name: qsTr("Email address")
             }
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : 0; color: theme.brand }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : 0; color: dlg.th.brand }
         }
         Item { width: 1; height: 10 }
         Subtle { icon: "delete-20"; label: qsTr("Remove email address"); enabled: !!dlg.email && !dlg.busy; onClicked: { dlg.busy = true; chatBackend.channelAction("email-remove", dlg.teamId, dlg.channel.id, "") } }
@@ -134,8 +137,8 @@ Popup {
             Item { width: 1; height: 10 }
             Rectangle {
                 x: 30; width: 490.7; height: 32; radius: 4
-                color: theme.surface
-                border.color: theme.divider; border.width: 0.67
+                color: dlg.th.surface
+                border.color: dlg.th.divider; border.width: 0.67
                 TextInput {
                     id: domainField
                     anchors.fill: parent; leftPadding: 12; rightPadding: 12
@@ -143,10 +146,10 @@ Popup {
                     enabled: dlg.allowed === "domains"
                     text: dlg.domains
                     onTextEdited: dlg.domains = text
-                    font.family: theme.font; font.pixelSize: 14
-                    color: enabled ? theme.text : theme.disabled
+                    font.family: dlg.th.font; font.pixelSize: 14
+                    color: enabled ? dlg.th.text : dlg.th.disabled
                     clip: true
-                    Text { visible: !domainField.text; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("e.g. microsoft.com, gmail.com"); font: domainField.font; color: theme.disabled }
+                    Text { visible: !domainField.text; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("e.g. microsoft.com, gmail.com"); font: domainField.font; color: dlg.th.disabled }
                     Accessible.name: qsTr("Domains")
                 }
             }
@@ -156,7 +159,7 @@ Popup {
             topPadding: 8
             textFormat: Text.PlainText
             text: dlg.failure
-            font.family: theme.font; font.pixelSize: 12; color: theme.danger
+            font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.danger
         }
         Item { width: 1; height: 24 }
         Row {
@@ -165,9 +168,9 @@ Popup {
             Rectangle {
                 id: hcFill1
                 width: 96; height: 31.3; radius: 4
-                color: closeHover.hovered ? theme.rowHover : theme.surface
-                border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+                color: closeHover.hovered ? dlg.th.rowHover : dlg.th.surface
+                border.color: dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill1, dlg.th.text) }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.close() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -176,8 +179,8 @@ Popup {
                 id: hcFill2
                 readonly property bool on: !!dlg.email && !dlg.busy
                 width: 96; height: 31.3; radius: 4
-                color: !on ? theme.pick("#F0F0F0", "#141414", "#000000") : primaryHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: dlg.advanced ? qsTr("Save") : qsTr("Copy"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, parent.on ? "white" : theme.disabled) }
+                color: !on ? dlg.th.pick("#F0F0F0", "#141414", "#000000") : primaryHover.hovered ? dlg.th.brandHover : dlg.th.brandFill
+                Text { anchors.centerIn: parent; text: dlg.advanced ? qsTr("Save") : qsTr("Copy"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill2, parent.on ? "white" : dlg.th.disabled) }
                 HoverHandler { id: primaryHover; cursorShape: parent.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler {
                     enabled: parent.on
