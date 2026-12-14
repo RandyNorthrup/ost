@@ -259,9 +259,7 @@ Window {
     /// The preheated meeting's type ("Scheduled", "Recurring", "MeetNow"…)
     /// and who's in it ({present, organizers, lobby, people}).
     property string meetingType: ""
-    /// Teams' pre-join alert for the meeting (calling-app fO;
-    /// meeting_options::prejoin_alert): "preventScreenCaptureAudioOnly",
-    /// "watermarkUnsupported", "watermarkAnonymous" or "".
+    /// A link error or the meeting's alert (meeting_options::prejoin_alert).
     property string alertType: ""
     property var prejoinPeople: ({ present: 0, organizers: 0, lobby: 0, people: [] })
     /// Teams' meeting context under the title (TASK-0625): the date line
@@ -453,8 +451,8 @@ Window {
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
         findRooms()
-        callBackend.checkPrejoinPhone(url)
         show(); raise(); requestActivate()
+        callBackend.checkPrejoinPhone(url)
         titleField.forceActiveFocus(); titleField.cursorPosition = titleField.text.length
     }
     signal narrowAudioMenuForTestSignal(bool open)
@@ -485,11 +483,12 @@ Window {
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
         transfer = false
+        // takeDetails ignores hidden windows, and link errors arrive synchronously.
+        show(); raise(); requestActivate()
         if (!companion) {
             findRooms()
             callBackend.checkPrejoinPhone(url)
         }
-        show(); raise(); requestActivate()
     }
     /// Add this device: joined at once without audio either way, the
     /// camera off; the other device stays in (Teams' joinContentOnly; the
@@ -519,7 +518,7 @@ Window {
     // Teams' Join now: the state allows joining (not held in the lobby,
     // not already connecting), an audio choice is made (a room picked for
     // Room audio), and you're online.
-    readonly property bool canJoin: !lobby && !connecting && online && (audio !== "room" || !!room)
+    readonly property bool canJoin: alertType !== "unsupportedLink" && !lobby && !connecting && online && (audio !== "room" || !!room)
     // Teams names the devices in use (the system's default by its own
     // name), as their pickers do.
     property int devicesRev: 0
@@ -769,6 +768,7 @@ Window {
             color: theme.text
             text: {
                 switch (win.alertType) {
+                case "unsupportedLink": return theme.esc(qsTr("OST can’t join this meeting link. Ask the organizer for a new link."))
                 // (With its Learn more link: ECS
                 // preventScreenCaptureLearnMoreLink.)
                 case "preventScreenCaptureAudioOnly":

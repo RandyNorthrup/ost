@@ -7029,8 +7029,8 @@ impl qobject::CallBackend {
             runtime().spawn(load_dial_plan());
             return;
         }
-        // A link OST can't join (not a meetup-join link): the meeting's
-        // invitation in your calendar says whether it has dial-in.
+        calling::set_prejoin_info_json(QString::from(r#"{"alert":"unsupportedLink"}"#));
+        // The calendar invitation may still offer dial-in.
         let event_id = serde_json::from_str::<serde_json::Value>(&calendar::events_json())
             .ok()
             .and_then(|v| {
