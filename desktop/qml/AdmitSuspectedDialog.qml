@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -10,13 +11,15 @@ import QtQuick.Controls
 // the guest's screening when they're admitted.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 600; height: 264.7
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     property string personId: ""
@@ -31,14 +34,14 @@ Popup {
         x: 24; y: 24.7; width: 518.7; height: 28
         verticalAlignment: Text.AlignVCenter
         text: qsTr("Admit this unverified bot?")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+        color: root.th.text
     }
     Rectangle {
         id: hcFill1
         x: 551.3; y: 25.5; width: 24; height: 23.3; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button
@@ -53,8 +56,8 @@ Popup {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: root.personName
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.text
         }
         UnverifiedBadge { anchors.verticalCenter: parent.verticalCenter }
     }
@@ -62,8 +65,8 @@ Popup {
         x: 24.7; y: 114.7; width: 550.7
         wrapMode: Text.Wrap
         text: qsTr("External bots might record or transcribe your meeting and cause sensitive information to leave your org. Admit this bot only if you know and trust it.")
-        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+        color: root.th.text
     }
     // "This isn't a bot"
     Item {
@@ -71,15 +74,15 @@ Popup {
         Rectangle {
             id: hcFill2
             x: 8; y: 8; width: 16; height: 16; radius: 2
-            color: root.notBot ? theme.brandFill : "transparent"
-            border.color: root.notBot ? theme.brandFill : theme.textSecondary; border.width: 0.67
-            FluentIcon { visible: root.notBot; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(hcFill2, "white") }
+            color: root.notBot ? root.th.brandFill : "transparent"
+            border.color: root.notBot ? root.th.brandFill : root.th.textSecondary; border.width: 0.67
+            FluentIcon { visible: root.notBot; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(hcFill2, "white") }
         }
         Text {
             x: 36; anchors.verticalCenter: parent.verticalCenter
             text: qsTr("This isn't a bot")
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.textSecondary
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.notBot = !root.notBot }
@@ -93,9 +96,9 @@ Popup {
         Rectangle {
             id: hcFill3
             width: 96; height: 31.3; radius: 4
-            color: admitHover.hovered ? theme.menuHover : theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Admit"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, theme.text) }
+            color: admitHover.hovered ? root.th.menuHover : root.th.surface
+            border.color: root.th.stroke; border.width: 0.67
+            Text { anchors.centerIn: parent; text: qsTr("Admit"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.text) }
             HoverHandler { id: admitHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { root.close(); root.admit(root.personId, root.personName, root.notBot) } }
             Accessible.role: Accessible.Button
@@ -104,8 +107,8 @@ Popup {
         Rectangle {
             id: hcFill4
             width: 96; height: 31.3; radius: 4
-            color: denyHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Deny"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, "white") }
+            color: denyHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Deny"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, "white") }
             HoverHandler { id: denyHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { root.close(); root.deny(root.personId, root.personName) } }
             Accessible.role: Accessible.Button
