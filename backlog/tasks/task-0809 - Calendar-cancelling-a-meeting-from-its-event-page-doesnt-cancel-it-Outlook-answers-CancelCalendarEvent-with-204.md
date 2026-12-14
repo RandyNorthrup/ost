@@ -3,9 +3,11 @@ id: TASK-0809
 title: >-
   Calendar: cancelling a meeting from its event page doesn't cancel it (Outlook
   answers CancelCalendarEvent with 204)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-14T06:56:00Z'
+updated_date: '2026-12-14T07:47:00Z'
 labels:
   - calendar
   - bug
@@ -38,3 +40,11 @@ Also: check every Outlook/Graph call OST treats as failed on 202/204. Some are s
 - [ ] #2 A 204/202 from Outlook or Graph is treated as success or failure as that endpoint defines it, with tests for each call that can return one
 - [ ] #3 GetCalendarEvent's 204 for a just-created meeting is handled (retried or explained), not shown as an error
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Cause, found 2026-12-14 07:30-07:42 UTC (Sun 23:30-23:42 PT) on OST Test 6 (testpc2, cal14 = #490's head, debug logs): a mailbox never opened in Outlook on the web answers EVERY Outlook service action with an empty 204, not only GetCalendarEvent and CancelCalendarEvent (GetCalendarFoldersV2, GetUserUnifiedGroups, GetOwaUserConfiguration, GetCalendarView too), and Graph's /me/mailboxSettings/timeZone answers with no body. OST Test 2's mailbox (opened through Teams' hosted calendar for weeks) always worked, so it's the account, not how the meeting was made (test4's meetings came from Graph, test6's from Teams' middle tier). After Teams on the web's Calendar opened once as test6 (Outlook's hosted calendar booting), the same OST build read the event (GetCalendarEvent 200) and cancelled it from its page (CancelCalendarEvent 200 NoError, CALTEST cancelled true).
+What Teams does (owa.hostedcalendar.e26feb6a.js, Teams' hosted calendar; its requests captured as test6, no authorization/cookies kept): before any action it boots with POST owa/startupdata.ashx?app=Calendar&n=0 (action StartupData). On the language/time-zone errors (OwaInvalidTimezoneException, OwaInvalidOperationException, OwaInvalidUserLanguageException: its 'langtz') it posts owa/lang.owa?app=Calendar (form: localeName=navigator.language, tzid=Intl's zone, saveLanguageAndTimezone=1; X-OWA-CANARY_cookie_is_null_or_empty without Outlook's cookie) and asks StartupData again with bO=1 (then reloads with hostedCalendarLangtzRetry=1). StartupData is asked again on 0/204/404/408/449/507/5xx, up to 3 times.
+Fix (task-0809-outlook-204): OST makes the same start-up once a run before its first Outlook request (owa_action, ows, the Outlook REST post): StartupData, and on 'langtz' the lang.owa post with the app's language and the system's IANA zone, then StartupData again. A failed start-up is logged and the requests go ahead. An empty 204 from an Outlook action stays 'no answer' (a failure); Graph's writes already take 202/204 as success (event respond verbs 202, delete 204, patch). Tests: the start-up's answer rules, the language post body, and the whole sequence against the test server.
+<!-- SECTION:NOTES:END -->
