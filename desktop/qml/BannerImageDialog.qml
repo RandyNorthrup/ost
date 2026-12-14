@@ -26,6 +26,8 @@ import QtCore
 // Done gives the framed part at the picture's own resolution, as a PNG.
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     onAboutToShow: inside.active = true
     property url source: ""
     property real zoom: 1
@@ -55,7 +57,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     modal: true; width: 918; padding: 0
     height: hasPicture ? 560.7 : 504.7
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 
     FileDialog {
         id: files
@@ -71,13 +73,13 @@ Popup {
         property string label
         signal clicked()
         width: obRow.implicitWidth + 24; height: 31.3; radius: 4
-        color: obHover.hovered ? theme.rowHover : theme.surface
-        border.color: theme.stroke; border.width: 0.67
+        color: obHover.hovered ? dlg.th.rowHover : dlg.th.surface
+        border.color: dlg.th.stroke; border.width: 0.67
         Row {
             id: obRow
             anchors.centerIn: parent; spacing: 6
-            FluentIcon { visible: !!ob.icon; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ob.icon; color: theme.onFill(ob, theme.text) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
+            FluentIcon { visible: !!ob.icon; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ob.icon; color: dlg.th.onFill(ob, dlg.th.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(ob, dlg.th.text) }
         }
         HoverHandler { id: obHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ob.clicked() }
@@ -94,16 +96,16 @@ Popup {
                 Text {
                     x: 32; y: 27
                     text: qsTr("Add a background image")
-                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+                    font.family: dlg.th.font; font.pixelSize: 18; font.weight: Font.Bold
                     lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: dlg.th.text
                     Accessible.role: Accessible.Heading
                 }
                 Rectangle {
                     id: hcFill1
                     x: 862; y: 24; width: 32; height: 32; radius: 4
-                    color: xHover.hovered ? theme.rowHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: theme.onFill(hcFill1, theme.text) }
+                    color: xHover.hovered ? dlg.th.rowHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: dlg.th.onFill(hcFill1, dlg.th.text) }
                     HoverHandler { id: xHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.close() }
                     Accessible.role: Accessible.Button
@@ -117,7 +119,7 @@ Popup {
                     Shape {
                         anchors.fill: parent
                         ShapePath {
-                            strokeColor: theme.stroke; strokeWidth: 2.67
+                            strokeColor: dlg.th.stroke; strokeWidth: 2.67
                             strokeStyle: ShapePath.DashLine; dashPattern: [2, 2]
                             fillColor: "transparent"
                             startX: 3; startY: 1.3
@@ -135,8 +137,8 @@ Popup {
                         anchors.horizontalCenter: parent.horizontalCenter; y: 168
                         textFormat: Text.PlainText
                         text: qsTr("To get the best result, choose an image that's at least %1x%2 px.").arg(848).arg(244)
-                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
+                        font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        color: dlg.th.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
                     }
                     OutlineButton {
                         x: parent.width - 14.3 - width; y: 314
@@ -195,34 +197,34 @@ Popup {
                     leftPadding: 5; rightPadding: 5
                     background: Rectangle {
                         x: zoomSlider.leftPadding; y: (zoomSlider.height - 2) / 2
-                        width: zoomSlider.availableWidth; height: 2; color: theme.stroke
+                        width: zoomSlider.availableWidth; height: 2; color: dlg.th.stroke
                     }
                     handle: Rectangle {
                         x: zoomSlider.leftPadding + zoomSlider.visualPosition * zoomSlider.availableWidth - 5
                         y: (zoomSlider.height - 10) / 2
                         width: 10; height: 10; radius: 5
-                        color: theme.textSecondary
+                        color: dlg.th.textSecondary
                     }
                     Accessible.name: qsTr("Image Crop slider. The number value represents amplifying multiplier.")
                 }
                 // The hint and the buttons.
                 Row {
                     x: 32; y: dlg.hasPicture ? 504.7 : 448.7; spacing: 8
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "info-12"; color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF") }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "info-12"; color: dlg.th.pick("#0F0F0F", "#FFFFFF", "#FFFFFF") }
                     Text {
                         textFormat: Text.PlainText
                         text: qsTr("To get the best result, choose an image that's at least %1x%2 px.").arg(848).arg(244)
-                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
+                        font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        color: dlg.th.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
                     }
                 }
                 Rectangle {
                     id: hcFill2
                     x: dlg.hasPicture ? 686 : 790; y: dlg.hasPicture ? 496.7 : 440.7
                     width: 96; height: 32; radius: 4
-                    color: cancelHover.hovered ? theme.rowHover : theme.surface
-                    border.color: theme.stroke; border.width: 0.67
-                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                    color: cancelHover.hovered ? dlg.th.rowHover : dlg.th.surface
+                    border.color: dlg.th.stroke; border.width: 0.67
+                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill2, dlg.th.text) }
                     HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.close() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
@@ -232,8 +234,8 @@ Popup {
                     visible: dlg.hasPicture
                     x: 790; y: 496.7
                     width: 96; height: 32; radius: 4
-                    color: doneHover.hovered ? theme.brandHover : theme.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("Done"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
+                    color: doneHover.hovered ? dlg.th.brandHover : dlg.th.brandFill
+                    Text { anchors.centerIn: parent; text: qsTr("Done"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill3, "white") }
                     HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.finish() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Done")
