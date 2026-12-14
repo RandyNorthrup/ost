@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-14T04:22:00Z'
-updated_date: '2026-12-14T06:15:00Z'
+updated_date: '2026-12-14T06:54:00Z'
 labels:
   - calls
   - networking
@@ -30,10 +30,10 @@ Live evidence (meetx, 2026-12-14, integration harness build d39699139):
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 OST's offers and answers carry Teams relay candidates from Microsoft's relays (credentials from FlightProxy as Teams gets them), over UDP and TCP/TLS 443 as Teams uses them, and no longer use Google's STUN
-- [ ] #2 When a relay pair wins, media flows through the TURN client
+- [x] #2 When a relay pair wins, media flows through the TURN client
 - [ ] #3 The offer SDP and every gathered candidate (host, srflx, relay) are logged at debug, with secrets redacted
 - [ ] #4 Live: a call from winpc's NAT WSL connects (no 410/301006), and a normal call on testpc2's mirrored WSL is unchanged; checked with ost-test5 or another test account
-- [ ] #5 Tests: a loopback TURN server covers relay allocation and relayed media
+- [x] #5 Tests: a loopback TURN server covers relay allocation and relayed media
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -53,4 +53,6 @@ PR #581 (branch calls-teams-relays) does this work and supersedes #395, which is
 - rport: the srflx candidate always named the host port; it is now set explicitly from the host candidate and tested.
 - Tests: a loopback TURN server (UDP and TCP), the TRAP request, gathering order and fallbacks, and a session whose media runs through the relay.
 - Still to do: AC #4 live checks on winpc NAT WSL and on a normal call.
+
+ACs checked where tests prove them: #2 by webrtc_audio session_tests::a_call_runs_through_our_relay_when_only_it_reaches_the_peer, #5 by the turn/relays/media_socket loopback-relay tests. #1 (Microsoft's relays, live) and #4 are left for the live run. #3 is built (debug logs: call SDP and each gathered candidate) but no test asserts the log lines.
 <!-- SECTION:NOTES:END -->
