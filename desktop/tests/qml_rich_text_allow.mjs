@@ -26,7 +26,7 @@ export const RICH_TEXT_ALLOW = [
   // AgentStore.qml
   { file: "AgentStore.qml", id: "401e153fbb", why: "every outside string in it is escaped in QML first" }, // "<b>" + theme.esc(card.app.average_text) + "</b> (" + theme.esc(card.a
   // AnalyticsChart.qml
-  { file: "AnalyticsChart.qml", id: "9cfd42485c", why: "every outside string in it is escaped in QML first" }, // "<font color=\"" + chart.colors[index % chart.colors.length] + "\">●</
+  { file: "AnalyticsChart.qml", id: "be0180123f", why: "every outside string in it is escaped in QML first" }, // "<font color=\"" + chart.colors[index % chart.colors.length] + "\">●</
   // AnalyticsView.qml
   { file: "AnalyticsView.qml", id: "1783372eb3", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // av.result ? "<b>" + av.dateLabel(av.result.start) + "</b> - <b>" + av.
   // AppDetailsDialog.qml
