@@ -152,7 +152,7 @@ export const RICH_TEXT_ALLOW = [
   // MeetingFileShareDialog.qml
   { file: "MeetingFileShareDialog.qml", id: "83d62f6a78", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + theme.brandForeground1 + "; }</style>" + qsTr("
   // MeetingInfoPane.qml
-  { file: "MeetingInfoPane.qml", id: "84d6c6b3ae", why: "meeting body from meeting_info::body_for_display (html_safe::sanitize)" }, // root.info ? "<html><head><style>a { color: " + theme.brandLink + "; te
+  { file: "MeetingInfoPane.qml", id: "aa14c291ac", why: "meeting body from meeting_info::body_for_display (html_safe::sanitize)" }, // root.info ? "<html><head><style>a { color: " + root.th.brandLink + "; te
   // MeetingRecapsView.qml
   { file: "MeetingRecapsView.qml", id: "9176ea3263", why: "every outside string in it is escaped in QML first" }, // chipPop.mode === "task" ? root.taskLine(clip.modelData) : root.mention
   // MentionsView.qml
