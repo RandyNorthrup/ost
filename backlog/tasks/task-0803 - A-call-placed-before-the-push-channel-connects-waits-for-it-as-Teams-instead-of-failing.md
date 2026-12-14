@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-14T03:43:00Z'
-updated_date: '2026-12-14T03:50:00Z'
+updated_date: '2026-12-14T04:08:00Z'
 labels:
   - calls
 dependencies: []
@@ -37,3 +37,14 @@ A call placed in the first seconds after OST starts, before the Trouter push cha
 4. Tests: wait unit tests, a call placed before the endpoint goes through once it appears, bounded failure, Leave stops the wait; existing immediate-failure tests updated
 5. Remote test run via wslbuild, PR, CI, Codex
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Teams (~/teams-26304, calling-pluginless): each call request's dispatcher runs a `[waitForTrouter]` step, `signalingSession.ensureMessageChannelReady` → `getTrouterUrlAsync()`. That is a deferred promise settled only when Trouter connects (or rejected when it stops or resets), with no limit of its own. Trouter's connect attempts time out at 20 s (`trouterConnectTimeoutInMs: 2e4`). `trouterReadyTimeoutInMs: 6e4` is in the config defaults, but nothing reads it.
+- OST: `trouter::wait_for_endpoint(timeout)` on a Notify signalled where CURRENT_ENDPOINT is published (and by `test_endpoint::set`). `endpoint_for_call()` waits up to `ENDPOINT_WAIT` = 30 s: one hung 20 s connect attempt plus the retry. After that the call fails with "Push channel didn't connect in time".
+- Wired into start_tagged (every placed call and join; Leave stops the wait as "Call cancelled"), resolve_meeting_id, keep_conversation, incoming answer (the endpoint is passed into the sync local_participant builders; the ringing probe stays immediate) and LiveRoster::subscribe_as.
+- Desktop unchanged: the call state (calling / connecting) is set before the spawned placement, so the window shows it during the wait, and nothing ends a call still calling or connecting.
+- Known edge: hanging up while an answer waits doesn't stop it (answer() takes no cancel, as before). That only matters if the socket drops just as the call rings.
+- Tests: cargo test --lib -- calling:: trouter:: on testpc1, 994 passed, including the 11 new or updated ones.
+<!-- SECTION:NOTES:END -->
