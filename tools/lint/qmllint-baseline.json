@@ -888,7 +888,7 @@
   },
   "desktop/qml/ProfileCard.qml": {
    "import": 3,
-   "missing-property": 8,
+   "missing-property": 7,
    "unqualified": 19
   },
   "desktop/qml/ProfilePictureDialog.qml": {
