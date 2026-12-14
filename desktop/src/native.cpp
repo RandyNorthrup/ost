@@ -627,22 +627,44 @@ void x11_give_keyboard(QWindow *to, QWindow *from)
         uint32_t length;
         uint32_t focus;
     };
+    struct XcbQueryTreeReply
+    {
+        uint8_t response_type;
+        uint8_t pad0;
+        uint16_t sequence;
+        uint32_t length;
+        uint32_t root;
+        uint32_t parent;
+    };
     auto get_input_focus = reinterpret_cast<XcbCookie (*)(xcb_connection_t *)>(dlsym(lib, "xcb_get_input_focus"));
     auto get_input_focus_reply = reinterpret_cast<XcbInputFocusReply *(*)(xcb_connection_t *, XcbCookie, void **)>(
             dlsym(lib, "xcb_get_input_focus_reply"));
+    auto query_tree = reinterpret_cast<XcbCookie (*)(xcb_connection_t *, uint32_t)>(dlsym(lib, "xcb_query_tree"));
+    auto query_tree_reply = reinterpret_cast<XcbQueryTreeReply *(*)(xcb_connection_t *, XcbCookie, void **)>(
+            dlsym(lib, "xcb_query_tree_reply"));
     auto set_input_focus = reinterpret_cast<XcbCookie (*)(xcb_connection_t *, uint8_t, uint32_t, uint32_t)>(
             dlsym(lib, "xcb_set_input_focus"));
     auto flush = reinterpret_cast<int (*)(xcb_connection_t *)>(dlsym(lib, "xcb_flush"));
-    if (!get_input_focus || !get_input_focus_reply || !set_input_focus || !flush)
+    if (!get_input_focus || !get_input_focus_reply || !query_tree || !query_tree_reply || !set_input_focus || !flush)
         return;
     // Only while the keyboard is still the banner's, or nobody's (None 0,
-    // PointerRoot 1): Qt's focus window is null too when you switched to
+    // PointerRoot 1, or the root window it reverts to when the banner
+    // unmaps first): Qt's focus window is null too when you switched to
     // another application, and that switch stands.
+    const uint32_t banner = from ? static_cast<uint32_t>(from->winId()) : 0;
     XcbInputFocusReply *r = get_input_focus_reply(c, get_input_focus(c), nullptr);
     const uint32_t now = r ? r->focus : 0;
     std::free(r);
-    if (now > 1 && (!from || now != static_cast<uint32_t>(from->winId())))
+    uint32_t root = 0;
+    if (now > 1 && now != banner) {
+        XcbQueryTreeReply *t = query_tree_reply(c, query_tree(c, static_cast<uint32_t>(to->winId())), nullptr);
+        root = t ? t->root : 0;
+        std::free(t);
+    }
+    if (now > 1 && now != banner && now != root) {
+        qInfo("banner keyboard: left where it went (window 0x%x)", now);
         return;
+    }
     // (revert to the parent, as Qt's own; the current server time)
     set_input_focus(c, 2, static_cast<uint32_t>(to->winId()), 0);
     flush(c);
