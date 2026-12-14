@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtMultimedia
@@ -19,7 +20,9 @@ import QtMultimedia
 // starts a new group chat, as Start chat does.
 Rectangle {
     id: root
-    color: theme.pick("#F5F2FA", "#1F1F1F", "#000000")
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
+    color: root.th.pick("#F5F2FA", "#1F1F1F", "#000000")
     signal startGroupChat()
     signal learnMore()
     readonly property string cdn: "https://tflteams.public.onecdn.static.microsoft/evergreen-assets/"
@@ -32,17 +35,17 @@ Rectangle {
         id: banner
         visible: root.bannerShown
         width: parent.width; height: visible ? 36 : 0
-        color: theme.pick("#FFFFFF", "#292929", "#000000")
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
-        FluentIcon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 16; color: theme.textSecondary }
+        color: root.th.pick("#FFFFFF", "#292929", "#000000")
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        FluentIcon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 16; color: root.th.textSecondary }
         Row {
             x: 40; anchors.verticalCenter: parent.verticalCenter
             spacing: 5
-            Text { text: qsTr("Communities is retiring soon. Use a group chat to stay connected."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { text: qsTr("Communities is retiring soon. Use a group chat to stay connected."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Text {
                 text: qsTr("Learn more")
-                font.family: theme.font; font.pixelSize: 14; font.underline: true
-                color: theme.brandForeground1
+                font.family: root.th.font; font.pixelSize: 14; font.underline: true
+                color: root.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.learnMore() }
                 Accessible.role: Accessible.Link
@@ -53,9 +56,9 @@ Rectangle {
             id: startChat
             anchors.right: dismiss.left; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
             width: startText.implicitWidth + 16; height: 24; radius: 4
-            color: sch.hovered ? theme.rowHover : theme.surface
-            border.color: theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
-            Text { id: startText; anchors.centerIn: parent; text: qsTr("Start chat"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(startChat, theme.text) }
+            color: sch.hovered ? root.th.rowHover : root.th.surface
+            border.color: root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
+            Text { id: startText; anchors.centerIn: parent; text: qsTr("Start chat"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(startChat, root.th.text) }
             HoverHandler { id: sch; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.startGroupChat() }
             Accessible.role: Accessible.Button
@@ -65,8 +68,8 @@ Rectangle {
             id: dismiss
             anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
             width: 24; height: 24; radius: 4
-            color: dh.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(dismiss, theme.text) }
+            color: dh.hovered ? root.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(dismiss, root.th.text) }
             HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.bannerShown = false }
             Accessible.role: Accessible.Button
@@ -103,22 +106,22 @@ Rectangle {
             x: 40
             anchors.verticalCenter: parent.verticalCenter
             width: 300
-            Text { width: parent.width; text: qsTr("Build your community"); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 24; font.bold: true; lineHeight: 32; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { width: parent.width; text: qsTr("Build your community"); wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 24; font.bold: true; lineHeight: 32; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
             Item { width: 1; height: 10 }
-            Text { width: parent.width; text: qsTr("Bring your community together in one place to plan events, stay organized, and get more done."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 16; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { width: parent.width; text: qsTr("Bring your community together in one place to plan events, stay organized, and get more done."); wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 16; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Item { width: 1; height: 24 }
             Rectangle {
                 id: createOwn
                 width: createText.implicitWidth + 34; height: 40; radius: 4
-                color: coh.hovered ? theme.brandHover : theme.brandFill
-                Text { id: createText; anchors.centerIn: parent; text: qsTr("Create your own"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(createOwn, "#FFFFFF") }
+                color: coh.hovered ? root.th.brandHover : root.th.brandFill
+                Text { id: createText; anchors.centerIn: parent; text: qsTr("Create your own"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.onFill(createOwn, "#FFFFFF") }
                 HoverHandler { id: coh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: createDialog.open() }
                 Accessible.role: Accessible.Button
                 Accessible.name: createText.text
             }
             Item { width: 1; height: 48 }
-            Text { text: qsTr("Create with a template"); font.family: theme.font; font.pixelSize: 20; font.bold: true; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { text: qsTr("Create with a template"); font.family: root.th.font; font.pixelSize: 20; font.bold: true; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Item { width: 1; height: 16 }
             Row {
                 spacing: 8
@@ -131,14 +134,14 @@ Rectangle {
                         required property var modelData
                         required property int index
                         width: tplRow.implicitWidth + 26; height: 32; radius: 16
-                        color: th.hovered ? theme.rowHover : theme.surface
-                        border.color: theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
+                        color: th.hovered ? root.th.rowHover : root.th.surface
+                        border.color: root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
                         Row {
                             id: tplRow
                             anchors.centerIn: parent
                             spacing: 8
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: tpl.modelData.icon; size: 20; color: theme.onFill(tpl, theme.text) }
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tpl.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(tpl, theme.text) }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: tpl.modelData.icon; size: 20; color: root.th.onFill(tpl, root.th.text) }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tpl.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(tpl, root.th.text) }
                         }
                         HoverHandler { id: th; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: createDialog.open() }
@@ -159,13 +162,13 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         width: 600; height: 422; padding: 0
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         Rectangle {
             id: closeBtn
             x: parent.width - 24 - 32; y: 16; width: 32; height: 32; radius: 4
-            color: clh.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeBtn, theme.text) }
+            color: clh.hovered ? root.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeBtn, root.th.text) }
             HoverHandler { id: clh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: createDialog.close() }
             Accessible.role: Accessible.Button
@@ -176,9 +179,9 @@ Rectangle {
             Image { anchors.horizontalCenter: parent.horizontalCenter; width: 160; height: 160; sourceSize: Qt.size(192, 192); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "illustrations/webp/192/chat-people-l-standard-192x192.webp") }
                 asynchronous: true }
             Item { width: 1; height: 24 }
-            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Create a group chat"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Create a group chat"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Item { width: 1; height: 8 }
-            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Communities is retiring soon. Create a group chat to connect, share and collaborate."); font.family: theme.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Communities is retiring soon. Create a group chat to connect, share and collaborate."); font.family: root.th.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Item { width: 1; height: 24 }
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -195,9 +198,9 @@ Rectangle {
         property bool primary: false
         signal picked()
         width: Math.max(96, dbText.implicitWidth + 24); height: 32; radius: 4
-        color: primary ? (dbh.hovered ? theme.brandHover : theme.brandFill) : dbh.hovered ? theme.rowHover : theme.surface
-        border.color: primary ? "transparent" : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
-        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, db.primary ? "#FFFFFF" : theme.text) }
+        color: primary ? (dbh.hovered ? root.th.brandHover : root.th.brandFill) : dbh.hovered ? root.th.rowHover : root.th.surface
+        border.color: primary ? "transparent" : root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
+        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(db, db.primary ? "#FFFFFF" : root.th.text) }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: db.picked() }
         Accessible.role: Accessible.Button
