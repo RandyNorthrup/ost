@@ -7599,6 +7599,8 @@ Rectangle {
         // The meeting chat pane's always is (Teams 26304 at 540 wide, with
         // Loop components among its seven tools: winpc 2026-11-29).
         compact: (!root.pane && root.width < 480) || root.paneLoop
+        // A meeting's chat pane: Teams' two-row box (TASK-0776).
+        twoRow: root.paneLoop
         sendTo: root.threadPane ? "thread" : ""
         sendToInline: root.composeSendToInline
         threadSubject: root.threadsLayout
