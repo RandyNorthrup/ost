@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T19:05:00Z'
+updated_date: '2026-12-14T01:13:00Z'
 labels:
   - calls
   - meetings
@@ -26,3 +27,12 @@ TASK-0626 built the Share disabled reasons from Teams 26304's ShareButton rules,
 - [ ] #2 OST joins a watermarked meeting as Teams treats a client that can't enforce the watermark: stage, banners and the Share button's disabled tooltip, checked side by side
 - [ ] #3 The test meeting is cancelled afterwards
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-14 01:12 UTC, Teams 26334 on testpc2 as ost-test2 (Teams Premium active), in its own Meet now: Controls > "View more options" (Meeting options).
+  - Advanced protection: "Require unverified participants to verify their info before joining" (off) and "Restrict copying or forwarding of meeting content" (off).
+  - Also listed: Enable Green room, Enable multilingual speech recognition, Show meeting info on join screen.
+  - No watermark rows and no end-to-end encryption: Teams shows those only when the organizer's meeting policy allows them (AllowWatermarkForScreenSharing / AllowWatermarkForCameraVideo, end-to-end encryption), all off by default. That needs a tenant policy for test2 only, through the coordinator, before this task can make a watermarked meeting.
+<!-- SECTION:NOTES:END -->
