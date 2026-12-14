@@ -93,7 +93,7 @@ Window {
             if (!sso) sso = ssoMaker.createObject(window)
             return sso
         }
-        function prepareSso() { ssoObject().prepare(backend.userMail) }
+        function prepareSso() { const s = ssoObject(); s.prepare(backend.userMail); return s }
         // The renewal's page and the profile compiled in the background
         // (Qt WebEngine's import with them), then `then` (TASK-0492).
         property var renewWarm: []
