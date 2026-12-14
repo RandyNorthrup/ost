@@ -62,7 +62,7 @@ wlinject outputs
 1920x1080@-1920,0` starts a compositor that renders to memory (own runtime directory and D-Bus
 session; nothing appears on the real screen). Then `run <id> -- <cmd>` starts a client inside,
 `windows`, `layers`, `focus`, `to-output`, `shot <file> [output]` and `input <wlinject args>` drive
-and inspect it, and `stop <id>` ends it. Hyprland runs nested in an invisible headless sway (0.53 has
+and inspect it, and `stop <id>` ends it. Hyprland runs nested in an invisible headless KWin (0.53 has
 no headless-only mode) and needs a GPU render node. KWin (`kwin_wayland --virtual`) gives every
 output the first `--out`'s size (positions and scales apply per output, normalised so the
 leftmost starts at 0); its screenshots go through `kwin-shot.py` (ScreenShot2, which needs a GPU
