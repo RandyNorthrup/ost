@@ -634,6 +634,9 @@ impl qobject::CalendarBackend {
                     // beyond Graph, its time suggestions, and what it saves
                     // at once (email reminders, a new category,
                     // attachments).
+                    // Outlook's language and time zone post on its own (the
+                    // harness, TASK-0809).
+                    "outlookLanguage" => api::calendar::save_outlook_language_and_time_zone().await,
                     "outlookEvent" => {
                         let mut v = api::event_form::outlook_event(&s("id")).await?;
                         v["id"] = s("id").into();
