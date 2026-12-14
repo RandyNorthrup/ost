@@ -124,6 +124,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # First, as it takes seconds: the fuzz targets' own Cargo.lock still
+      # resolves their manifests (a dependency bump that moves an exact pin,
+      # as Dependabot's do, must update it too; the fuzz replay found that
+      # only after its packages installed).
+      - name: The fuzz workspace's Cargo.lock is up to date
+        run: cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
       # --workspace: every member's graph (teams-cli, ost-desktop, ost-vfx),
       # not only the root package's. cargo-deny and cargo-audit are pinned
       # in the script.
