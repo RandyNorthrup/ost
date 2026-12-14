@@ -1523,8 +1523,6 @@ Rectangle {
         return { callers: joinButton.callers.map(p => p.mri), shown: joinButton.shown, hidden: joinButton.hidden,
                  visible: joinButton.visible, inCall: root.inThisCall, popover: liveRosterPopover.opened, ring: ringOthersDialog.stateForTest() }
     }
-    /// The call backend, for the audio drop-in's Join and Ring (qualified).
-    readonly property var callApi: callBackend
     // Leaving this chat's call (or answering another) closes its Ring
     // others to join dialog.
     onInThisCallChanged: if (!inThisCall) ringOthersDialog.close()
