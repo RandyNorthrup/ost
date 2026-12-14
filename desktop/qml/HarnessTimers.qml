@@ -10,6 +10,7 @@ import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "sign_in_nav.mjs" as SignInNav
 import "overlap_check.mjs" as OverlapCheck
+import "web_auth.mjs" as WebAuth
 
 // The desktop test harness's timers (the --*-test launch flags and the
 // harness runs docs/desktop.md describes), moved out of Main.qml: built in
@@ -22,6 +23,55 @@ import "overlap_check.mjs" as OverlapCheck
 // qmllint disable unqualified
 QtObject {
     id: harness
+
+    // --webauthn-auto-pin-test=<pin> or =@<file> (issue #402): every
+    // WebAuthn dialog (web_auth.mjs reports each state it shows) answers as
+    // a person would, a moment after the state shows: the key's PIN (set,
+    // when it asks for a new one) and the first account. @<file> reads the
+    // PIN from that file (ost-signin's file mode writes it; the run shreds
+    // it), so a real PIN is never on the command line. Logs WEBAUTHN-AUTO
+    // lines (never the PIN) and pictures each state
+    // (*-autopin-<n>-<state>.png). Harness builds only.
+    readonly property string autoPinArg: (Qt.application.arguments.find(a => a.startsWith("--webauthn-auto-pin-test=")) || "").slice(25)
+    property string autoPin: ""
+    property int autoStep: 0
+    property var autoDialog: null
+    property Timer autoAnswer: Timer {
+        interval: 1500
+        onTriggered: {
+            const d = harness.autoDialog
+            if (!d || !d.opened || !d.view || !d.request) return
+            const n = ++harness.autoStep
+            console.warn("WEBAUTHN-AUTO", n, d.stateName, d.view.kind, d.view.title || "")
+            if (window.shotPath) {
+                const w = d.parent ? d.parent.Window.window : window
+                const item = w && w.contentItem ? w.contentItem : window.contentItem
+                item.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-autopin-" + n + "-" + d.stateName + ".png")))
+            }
+            if (d.view.kind === "pin") {
+                if (!harness.autoPin.length) { console.warn("WEBAUTHN-AUTO no PIN to answer with"); return }
+                d.pinField.text = harness.autoPin
+                d.confirmField.text = harness.autoPin
+                Qt.callLater(d.primary)
+            } else if (d.view.kind === "account") {
+                d.chosen = 0
+                Qt.callLater(d.primary)
+            }
+        }
+    }
+    Component.onCompleted: {
+        if (!autoPinArg.length) return
+        WebAuth.watch(dialog => { harness.autoDialog = dialog; harness.autoAnswer.restart() })
+        if (autoPinArg.indexOf("@") !== 0) { autoPin = autoPinArg; return }
+        const x = new XMLHttpRequest()
+        x.onreadystatechange = () => {
+            if (x.readyState !== XMLHttpRequest.DONE) return
+            harness.autoPin = String(x.responseText || "").trim()
+            console.warn("WEBAUTHN-AUTO pin", harness.autoPin.length ? "read" : "missing")
+        }
+        x.open("GET", "file://" + autoPinArg.slice(1))
+        x.send()
+    }
 
     // Moved from Main.qml (TASK-0589): the harness runs' own state and
     // helpers. Harness code reads them as harness.<name>.
