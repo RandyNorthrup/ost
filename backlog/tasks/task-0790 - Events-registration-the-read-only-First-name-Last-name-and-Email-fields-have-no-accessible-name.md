@@ -3,11 +3,11 @@ id: TASK-0790
 title: >-
   Events registration: the read-only First name, Last name and Email fields have
   no accessible name
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-13T22:24:00Z'
-updated_date: '2026-12-13T22:57:00Z'
+updated_date: '2026-12-14T02:33:00Z'
 labels:
   - qml
   - bug
@@ -25,8 +25,8 @@ EventsView.qml's registration form Field gives its box Accessible.name: parent.p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each read-only registration field has its label as its accessible name, as Teams names them (checked against Teams)
-- [ ] #2 A test covers the accessible names of the fields
+- [x] #1 Each read-only registration field has its label as its accessible name, as Teams names them (checked against Teams)
+- [x] #2 A test covers the accessible names of the fields
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -43,3 +43,11 @@ EventsView.qml's registration form Field gives its box Accessible.name: parent.p
 - Teams (web, Chrome 159, OST Test 6, 2026-12-13): a draft webinar's Preview > Register shows the dialog; Chrome's accessibility tree names the three disabled, required text boxes "First name", "Last name" and "Email" (no "*"). The draft was cancelled afterwards (Manage shows no drafts).
 - A Qt Quick Test can't load EventsView.qml: it imports com.ost.desktop (RichText, registered from Rust), which qmltestrunner doesn't have. The test reads the QML instead, as app_tile.test.mjs does for its accessible names.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The Events Register dialog's read-only First name, Last name and Email boxes are named by their labels for a screen reader (fieldBox.label; they read parent.parent.label, one level past the field, and had no name), as Teams names them (Teams web, a draft webinar's Preview > Register: text boxes "First name", "Last name" and "Email", without the required "*").
+
+Test: events_register.test.mjs (the box's name binding and the three fields' names; red on main). A Qt Quick Test can't load EventsView.qml (it imports com.ost.desktop). qmllint: EventsView missing-property 15 to 14.
+<!-- SECTION:FINAL_SUMMARY:END -->
