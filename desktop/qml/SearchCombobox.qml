@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -14,6 +15,8 @@ import QtQuick.Controls.Basic
 // (12 px, NeutralForeground2).
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// [{key, label, sublabel}]
     property var options: []
     property string current: ""
@@ -46,18 +49,18 @@ Item {
 
     Rectangle {
         anchors.fill: parent; radius: 4
-        color: theme.surface
-        border.color: !root.enabled ? theme.pick("#E0E0E0", "#424242", "#FFFFFF") : hover.hovered ? theme.strokeHover : theme.stroke; border.width: 0.67
-        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened || field.activeFocus ? 2 : 0.67; color: list.opened || field.activeFocus ? theme.brand : root.enabled ? theme.textSecondary : theme.pick("#E0E0E0", "#424242", "#000000") }
-        FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-16"; size: 16; color: root.enabled ? theme.text : theme.disabled }
+        color: root.th.surface
+        border.color: !root.enabled ? root.th.pick("#E0E0E0", "#424242", "#FFFFFF") : hover.hovered ? root.th.strokeHover : root.th.stroke; border.width: 0.67
+        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened || field.activeFocus ? 2 : 0.67; color: list.opened || field.activeFocus ? root.th.brand : root.enabled ? root.th.textSecondary : root.th.pick("#E0E0E0", "#424242", "#000000") }
+        FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-16"; size: 16; color: root.enabled ? root.th.text : root.th.disabled }
         TextInput {
             id: field
             x: 28; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 28 - 40
             clip: true
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             selectByMouse: true
-            selectionColor: theme.brand
+            selectionColor: root.th.brand
             // (Tab reaches the box, as Fluent's Combobox input)
             activeFocusOnTab: root.enabled
             Accessible.role: Accessible.ComboBox
@@ -75,10 +78,10 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.currentOption ? root.currentOption.label : root.placeholder
-                font: field.font; color: !root.enabled ? theme.disabled : root.currentOption ? theme.text : theme.textSecondary
+                font: field.font; color: !root.enabled ? root.th.disabled : root.currentOption ? root.th.text : root.th.textSecondary
             }
         }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.enabled ? theme.textSecondary : theme.disabled }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.enabled ? root.th.textSecondary : root.th.disabled }
         HoverHandler { id: hover; cursorShape: Qt.IBeamCursor }
         TapHandler { onTapped: list.opened ? list.close() : root.openList() }
     }
@@ -87,7 +90,7 @@ Item {
         width: root.width
         height: root.listHeight
         padding: 4
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         onOpened: {
             const i = root.shown.findIndex(o => o.key === root.current)
             view.currentIndex = i
@@ -105,13 +108,13 @@ Item {
                 required property var modelData
                 required property int index
                 width: view.width; height: 50; radius: 4
-                color: optHover.hovered || view.currentIndex === index ? theme.menuHover : "transparent"
-                FluentIcon { visible: opt.modelData.key === root.current; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.onFill(opt, theme.text) }
+                color: optHover.hovered || view.currentIndex === index ? root.th.menuHover : "transparent"
+                FluentIcon { visible: opt.modelData.key === root.current; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: root.th.onFill(opt, root.th.text) }
                 Column {
                     x: 28; y: 6; width: parent.width - 36
                     spacing: 2
-                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: opt.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.text) }
-                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: opt.modelData.sublabel || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(opt, theme.textSecondary) }
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: opt.modelData.label; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(opt, root.th.text) }
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: opt.modelData.sublabel || ""; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(opt, root.th.textSecondary) }
                 }
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.picked(opt.modelData.key); list.close() } }
