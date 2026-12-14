@@ -20,6 +20,8 @@ import QtQuick.Controls.Basic
 // 232 wide) at 50), a divider and Customize (32, the icon at 24).
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The channel as the team list has it: {id, name, general, notify,
     /// owner, layout, description, shown}.
     property var channel: ({})
@@ -358,7 +360,7 @@ Item {
         onAboutToShow: notifyInside.active = true
         padding: 4
         width: 290 + 8
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         readonly property var choices: [
             { mode: "all", icon: "alert-on-20", label: qsTr("All new messages"), hint: qsTr("New messages, all @mentions, and replies to followed threads") },
             { mode: "mentions", icon: "alert-20", label: qsTr("@mentions and replies"), hint: qsTr("All @mentions and replies to followed threads") },
@@ -376,8 +378,8 @@ Item {
                         leftPadding: 8; rightPadding: 8
                         verticalAlignment: Text.AlignVCenter
                         text: qsTr("Select what content notifies you")
-                        font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                        color: theme.textSecondary
+                        font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                        color: root.th.textSecondary
                     }
                     Repeater {
                         model: notifyFlyout.choices
@@ -386,13 +388,13 @@ Item {
                             required property var modelData
                             readonly property bool current: (root.channel.notify || "mentions") === modelData.mode
                             width: 290; height: 64; radius: 4
-                            color: choiceHover.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { visible: choice.current; x: 4; y: 8; size: 16; name: "checkmark-16"; color: theme.onFill(choice, theme.textStrong) }
-                            FluentIcon { x: 24; y: 6; size: 20; name: choice.modelData.icon; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
+                            color: choiceHover.hovered ? root.th.menuHover : "transparent"
+                            FluentIcon { visible: choice.current; x: 4; y: 8; size: 16; name: "checkmark-16"; color: root.th.onFill(choice, root.th.textStrong) }
+                            FluentIcon { x: 24; y: 6; size: 20; name: choice.modelData.icon; color: root.th.onFill(choice, choiceHover.hovered ? root.th.text : root.th.textStrong) }
                             Column {
                                 x: 50; y: 6; width: 232
-                                Text { textFormat: Text.PlainText; text: choice.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
-                                Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: choice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, theme.textSecondary) }
+                                Text { textFormat: Text.PlainText; text: choice.modelData.label; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(choice, choiceHover.hovered ? root.th.text : root.th.textStrong) }
+                                Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: choice.modelData.hint; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(choice, root.th.textSecondary) }
                             }
                             HoverHandler { id: choiceHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { notifyFlyout.close(); menu.close(); if (!choice.current) root.act("notify", choice.modelData.mode) } }
@@ -403,14 +405,14 @@ Item {
                     }
                     Item {
                         width: 290; height: 5
-                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: theme.divider }
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: root.th.divider }
                     }
                     Rectangle {
                         id: hcFill1
                         width: 290; height: 32; radius: 4
-                        color: customHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "options-20"; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
-                        Text { x: 48; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
+                        color: customHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "options-20"; color: root.th.onFill(hcFill1, customHover.hovered ? root.th.text : root.th.textStrong) }
+                        Text { x: 48; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill1, customHover.hovered ? root.th.text : root.th.textStrong) }
                         HoverHandler { id: customHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { notifyFlyout.close(); menu.close(); root.needNotifyDialog().start(root.channel) } }
                         Accessible.role: Accessible.MenuItem
@@ -478,15 +480,15 @@ Item {
         anchors.centerIn: Overlay.overlay
         modal: true; width: 600; padding: 0
         height: bodyCol.y + bodyCol.implicitHeight + 8 + 31.3 + 32.7
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         Text {
             x: 30.7; y: 22.7; width: 508.8
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: cd.titleText
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+            font.family: root.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Component.onCompleted: bodyCol.y = Qt.binding(() => y + height + 10)
         }
@@ -497,9 +499,9 @@ Item {
             Rectangle {
                 id: hcFill2
                 width: 96; height: 31.3; radius: 4
-                color: cdCancelHover.hovered ? theme.rowHover : theme.surface
-                border.color: theme.stroke; border.width: 0.67
-                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.cancelText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                color: cdCancelHover.hovered ? root.th.rowHover : root.th.surface
+                border.color: root.th.stroke; border.width: 0.67
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.cancelText; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                 HoverHandler { id: cdCancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: cd.close() }
                 Accessible.role: Accessible.Button; Accessible.name: cd.cancelText
@@ -509,8 +511,8 @@ Item {
                 visible: cd.actionShown
                 // (Fluent's button: 96 at least, wider for a longer label.)
                 width: Math.max(96, cdAction.implicitWidth + 24); height: 31.3; radius: 4
-                color: cdOkHover.hovered ? theme.brandHover : theme.brandFill
-                Text { id: cdAction; anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.actionText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
+                color: cdOkHover.hovered ? root.th.brandHover : root.th.brandFill
+                Text { id: cdAction; anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.actionText; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, "white") }
                 HoverHandler { id: cdOkHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { cd.close(); cd.accepted() } }
                 Accessible.role: Accessible.Button; Accessible.name: cd.actionText
@@ -545,7 +547,7 @@ Item {
             text: leaveDialog.failed ? qsTr("Something went wrong when you tried to leave.")
                 : leaveDialog.lastOwner ? qsTr("You're the last owner of the %1 channel. There has to be at least one other owner for you to leave the channel.").arg(leaveDialog.channel.name || "")
                 : qsTr("Are you sure you want to leave the channel \"%1\"?").arg(leaveDialog.channel.name || "")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
         }
         Item { width: 1; height: 12 }
         Connections {
@@ -570,18 +572,18 @@ Item {
         Text {
             width: parent.width; wrapMode: Text.Wrap
             text: qsTr("This will freeze all conversations in the channel. You can restore the channel any time.")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
         }
         Item {
             width: parent.width; height: 36
             Rectangle {
                 id: hcFill4
                 x: 8; y: 10; width: 16; height: 16; radius: 2
-                color: archiveDialog.readOnly ? theme.brand : "transparent"
-                border.color: archiveDialog.readOnly ? theme.brand : theme.textSecondary; border.width: 0.67
-                FluentIcon { visible: archiveDialog.readOnly; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: theme.onFill(hcFill4, "white") }
+                color: archiveDialog.readOnly ? root.th.brand : "transparent"
+                border.color: archiveDialog.readOnly ? root.th.brand : root.th.textSecondary; border.width: 0.67
+                FluentIcon { visible: archiveDialog.readOnly; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: root.th.onFill(hcFill4, "white") }
             }
-            Text { x: 36; y: 8; text: qsTr("Make the SharePoint folder read-only for team members"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: archiveDialog.readOnly ? theme.text : theme.textSecondary }
+            Text { x: 36; y: 8; text: qsTr("Make the SharePoint folder read-only for team members"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: archiveDialog.readOnly ? root.th.text : root.th.textSecondary }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: archiveDialog.readOnly = !archiveDialog.readOnly }
             Accessible.role: Accessible.CheckBox
@@ -598,16 +600,16 @@ Item {
         Text {
             width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.StyledText
-            readonly property string esc: theme.esc(deleteDialog.channel.name || "")
+            readonly property string esc: root.th.esc(deleteDialog.channel.name || "")
             // A private channel has its own site, so Teams says its files go
             // too (measured 2026-11-09).
             text: deleteDialog.channel.channel_type === 1
                 ? qsTr("Are you sure you want to delete the <0>%1</0> channel? All files and conversations will be deleted.").arg(esc).replace("<0>", "<b>").replace("</0>", "</b>")
                 : deleteDialog.site ? qsTr("Are you sure you want to delete the <0>%1</0> channel? All conversations will be deleted. <1>Your files are still accessible here</1>.").arg(esc).replace("<0>", "<b>").replace("</0>", "</b>")
-                    .replace("<1>", () => "<a href=\"" + theme.esc(String(deleteDialog.site).replace(/"/g, "%22").replace(/</g, "%3C").replace(/>/g, "%3E") + "/Shared%20Documents/" + encodeURI(deleteDialog.channel.name || "")) + "\">").replace("</1>", "</a>")
+                    .replace("<1>", () => "<a href=\"" + root.th.esc(String(deleteDialog.site).replace(/"/g, "%22").replace(/</g, "%3C").replace(/>/g, "%3E") + "/Shared%20Documents/" + encodeURI(deleteDialog.channel.name || "")) + "\">").replace("</1>", "</a>")
                 : qsTr("Are you sure you want to delete the <0>%1</0> channel? All conversations will be deleted.").arg(esc).replace("<0>", "<b>").replace("</0>", "</b>") + " "
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
-            linkColor: theme.brandForeground1
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
+            linkColor: root.th.brandForeground1
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
