@@ -2714,3 +2714,47 @@ async fn the_start_up_is_asked_again_after_a_language_post_outlook_refuses() {
     cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
     assert_eq!(server.requests_to(STARTUP).len(), 2);
 }
+
+/// The language post goes as the page's fetch: with the cookies the
+/// start-up's answers set (its credentials) and the canary from them, the
+/// zone as written (its slash), a browser's Accept and Accept-Language.
+#[tokio::test]
+async fn the_language_post_carries_the_start_ups_cookies_and_canary_as_the_page() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.sequence(
+        "POST",
+        STARTUP,
+        vec![
+            Reply::status(500)
+                .header("x-owa-error", "OwaInvalidUserLanguageException")
+                .header("set-cookie", "X-OWA-CANARY=canary-1; path=/; secure")
+                .header("set-cookie", "UC=uc-1; path=/; secure; HttpOnly"),
+            Reply::json(200, json!({"owaUserConfig": {}})),
+        ],
+    );
+    server.on("POST", LANG, |_| Reply::status(204));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    let lang = &server.requests_to(LANG)[0];
+    assert_eq!(lang.header("x-owa-canary"), Some("canary-1"));
+    assert_eq!(
+        lang.header("cookie"),
+        Some("X-OWA-CANARY=canary-1; UC=uc-1")
+    );
+    assert_eq!(lang.header("accept"), Some("*/*"));
+    assert_eq!(lang.header("accept-language"), Some("en-US,en;q=0.9"));
+    assert!(lang.header("expect").is_none());
+    let body = lang.text();
+    assert!(body.starts_with("localeName=en-US&tzid="), "{body}");
+    assert!(!body.contains("%2F"), "{body}");
+    // The start-up asked again carries them too.
+    let again = &server.requests_to(STARTUP)[1];
+    assert_eq!(
+        again.header("cookie"),
+        Some("X-OWA-CANARY=canary-1; UC=uc-1")
+    );
+}
