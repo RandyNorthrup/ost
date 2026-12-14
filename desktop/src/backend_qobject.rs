@@ -270,6 +270,12 @@ impl qobject::Backend {
                         // Microsoft's page in OST isn't needed any more.
                         this.as_mut().rust_mut().browser_sign_in = None;
                         this.as_mut().set_sign_in_page(QString::default());
+                        // The same checks as the sign-in in OST: one
+                        // personal account at a time (Teams' rule), then
+                        // the organization's policy (Codex review).
+                        if this.as_mut().refuse_second_personal() {
+                            return;
+                        }
                         if this.as_mut().refuse_by_policy() {
                             return;
                         }
