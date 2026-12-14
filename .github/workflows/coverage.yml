@@ -68,7 +68,15 @@ env:
   # test-harness builds only, a feature no release enables).
   COVERAGE_TEST_CODE: '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$'
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
-  COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast
+  # The unit tests and the integration flows' app share one build: the
+  # same features for both (the test harness and teams-cli's test-support,
+  # code no release enables and the measurement leaves out as test code,
+  # docs/testing/coverage.md), so the app's build reuses every crate the
+  # tests' build compiled.
+  COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast,teams-cli/test-support,ost-desktop/test-harness
+  # The same set as teams-cli's alone (dev-hooks is what test-harness turns
+  # on), for building ost-mock-services in that build too.
+  MOCK_FEATURES: audio,video,screencast,test-support,dev-hooks
   # The lowest line coverage (percent, to 0.1) the run passes with, on the
   # app-code figure with COVERAGE_IGNORE's files left out: raise it as
   # coverage grows, never lower it to pass.
@@ -146,8 +154,9 @@ jobs:
       - name: Integration flows
         run: |
           start=$(date +%s)
-          CARGO_TARGET_DIR=target/mock cargo build --locked -p teams-cli --features test-support --bin ost-mock-services
-          app="cargo llvm-cov run --no-report --locked -p ost-desktop --bin ost-desktop --features ost-desktop/test-harness,teams-cli/test-support,$COVERAGE_FEATURES --"
+          # (in the tests' build: only the binaries themselves compile here)
+          cargo llvm-cov run --no-report --locked -p teams-cli --bin ost-mock-services --features "$MOCK_FEATURES" -- --help || true
+          app="cargo llvm-cov run --no-report --locked -p ost-desktop --bin ost-desktop --features $COVERAGE_FEATURES --"
           $app --version
           # The release check (tools/ci/no-test-support.sh) must find this
           # build's test-support code.
@@ -155,7 +164,7 @@ jobs:
             echo "::error::tools/ci/no-test-support.sh passed a test-support build"; exit 1
           fi
           built=$(date +%s)
-          python3 tools/coverage/flows/run.py --app "$app" --mock target/mock/debug/ost-mock-services \
+          python3 tools/coverage/flows/run.py --app "$app" --mock target/llvm-cov-target/debug/ost-mock-services \
             --work "$RUNNER_TEMP/flows" tools/coverage/flows/settings tools/coverage/flows/calendar
           end=$(date +%s)
           echo "Integration flows: $((end - start)) s in all, $((built - start)) s of it building, $((end - built)) s running the flows" | tee -a "$GITHUB_STEP_SUMMARY"
