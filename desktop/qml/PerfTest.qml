@@ -149,7 +149,10 @@ Item {
     property real lastFrame: 0
     property var frameLog: null
     Connections {
-        target: perf.win
+        // (null until HarnessTests sets the window: a Connections whose
+        // target is undefined falls back to its parent, PerfTest, which has
+        // no frameSwapped, and warns about this handler as it is created.)
+        target: perf.win || null
         function onFrameSwapped() {
             const now = Date.now()
             if (perf.frameLog && perf.lastFrame > 0) perf.frameLog.push(now - perf.lastFrame)
