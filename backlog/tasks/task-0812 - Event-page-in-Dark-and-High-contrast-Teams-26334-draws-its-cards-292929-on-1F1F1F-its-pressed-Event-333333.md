@@ -1,0 +1,30 @@
+---
+id: TASK-0812
+title: >-
+  Event page in Dark and High contrast: Teams 26334 draws its cards #292929 on
+  #1F1F1F, its pressed Event #333333
+status: To Do
+assignee: []
+created_date: '2026-12-15T04:12:00Z'
+labels:
+  - calendar
+  - theme
+dependencies: []
+priority: medium
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+An opened event's page (Outlook's event page in its window, OST's outlookPage form) doesn't take Teams 26334's colours in Dark and High contrast. Measured from captures at 1600 x 852 as OST Test 2 on testpc2 (Teams: t3d_page / t3h_page, 2026-12-12; OST: #527's build cal16, o6d_page_page / o6c_page_page, 2026-12-14 11:36-11:43 UTC / 03:36-03:43 PT), the dominant colours of the same areas:
+- Dark, Teams: the page #1F1F1F; its cards (the command bar strip, the form's sections, the Tracking pane, the body box) #292929; the pressed Event toggle #333333; Join and Chat #292929 with a #666666 edge; Cancel's icon #DC5F63; links #BA7CFF; the time row's text #ADADAD. OST: everything #1F1F1F (no cards), Event #383838, Join's edge #373737, Cancel's icon #A4262C, links #8D61BE.
+- High contrast, Teams: the page #1F1F1F; the command bar strip and the form's sections #292929; the Tracking pane and the body box #000000; Event #333333 with white text; Join #292929 with a #777777 edge; Cancel's icon #DC5F63; links #BA7CFF. OST: everything #000000 with white outlines, Event cyan #1AEBFF with black text, Join's edge #555555, links #8458B5.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 In Dark the event page draws its command bar strip, form sections, Tracking pane and body box as #292929 cards on #1F1F1F, as Teams 26334
+- [ ] #2 In High contrast the command bar strip and form sections are #292929, the Tracking pane and the body box #000000, as Teams 26334
+- [ ] #3 The pressed Event/Series toggle, Join and Chat, Cancel's icon and links take Teams' colours in Dark and High contrast
+- [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
+<!-- AC:END -->
