@@ -122,18 +122,27 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
         msg["messagetype"].as_str().unwrap_or_default(),
         msg.get("properties"),
     );
+    let new = ms(time);
+    // What the list is ordered by (`activity`, as the overview made it;
+    // else the last message's time).
+    let activity = |c: &Value| {
+        c["activity"]
+            .as_i64()
+            .or_else(|| c["time"].as_str().and_then(ms))
+    };
     let mut row = chats.remove(i);
+    if let Some(n) = new {
+        row["activity"] = json!(activity(&row).map_or(n, |a| a.max(n)));
+    }
     row["time"] = json!(time);
     row["sender"] = json!(msg["imdisplayname"].as_str());
     row["preview"] = json!(preview);
     row["previewSystem"] = json!(system);
-    // Above the first row no newer than the message (the list is newest
+    // Above the first row with no later activity (the list is newest
     // first), so several chats updated by one push keep their messages'
     // order.
     let top = usize::from(chats.first().is_some_and(|c| c["id"] == "48:notes"));
-    let new = ms(time);
-    let newer =
-        |c: &Value| new.is_some_and(|n| c["time"].as_str().and_then(ms).is_some_and(|t| t > n));
+    let newer = |c: &Value| new.is_some_and(|n| activity(c).is_some_and(|t| t > n));
     let at = top + chats.iter().skip(top).take_while(|c| newer(c)).count();
     chats.insert(at.min(chats.len()), row);
     true
@@ -257,6 +266,37 @@ mod tests {
         ));
         let ids: Vec<_> = chats.iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["48:notes", "19:a", "19:b", "19:h", "19:e"]);
+    }
+
+    /// The list is ordered by activity (a chat joined at 17:02 whose last
+    /// message is older lists above a 17:01 message): a pushed row goes in
+    /// by it, and takes its message's time as its activity.
+    #[test]
+    fn a_pushed_row_goes_in_by_activity() {
+        let at = |t: &str| teams_cli::clock::millis(teams_cli::clock::parse_instant(t).unwrap());
+        let mut chats = vec![
+            json!({"id": "48:notes"}),
+            json!({"id": "19:joined", "time": "2026-12-13T10:00:00Z",
+                   "activity": at("2026-12-13T17:02:00Z")}),
+            json!({"id": "19:a", "time": "2026-12-13T17:01:00Z",
+                   "activity": at("2026-12-13T17:01:00Z")}),
+            json!({"id": "19:b", "time": "2026-12-13T15:00:00Z",
+                   "activity": at("2026-12-13T15:00:00Z")}),
+        ];
+        assert!(apply_pushed_message(
+            &mut chats,
+            "19:b",
+            &message("2026-12-13T17:00:00Z", "b")
+        ));
+        let ids: Vec<_> = chats.iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["48:notes", "19:joined", "19:a", "19:b"]);
+        assert_eq!(chats[3]["activity"], at("2026-12-13T17:00:00Z"));
+        assert!(apply_pushed_message(
+            &mut chats,
+            "19:b",
+            &message("2026-12-13T17:03:00Z", "b again")
+        ));
+        assert_eq!(chats[1]["id"], "19:b");
     }
 
     /// A message with only the time it was written still has a time, and
