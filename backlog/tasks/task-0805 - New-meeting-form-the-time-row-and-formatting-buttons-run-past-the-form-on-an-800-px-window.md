@@ -3,7 +3,7 @@ id: TASK-0805
 title: >-
   New meeting form: the time row and formatting buttons run past the form on an
   800 px window
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-14T04:30:00Z'
 updated_date: '2026-12-15T12:25:00Z'
@@ -25,11 +25,11 @@ At OST's narrowest window, 800x600 (current main, with #543's merged detector), 
 <!-- AC:BEGIN -->
 - [x] #1 At 800x600 and wider, nothing in the New meeting form runs past the form or a box (the --cal-overlaps check: 0 on form and assistant)
 - [x] #2 The time row and the formatting buttons wrap onto a second line when they don't fit, and their boxes grow with them
-- [ ] #3 Checked in Light, Dark and High contrast
+- [x] #3 Checked in Light, Dark and High contrast
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Live (2026-12-14 11:29-11:32 UTC / 03:29-03:32 PT, cal21 = this branch, testpc2 WSL, OST Test 2, 800x600, Light): --cal-overlaps over the 13 surfaces: 0 findings, form 0 and assistant 0 (main had form 1 here); the form's capture (f16_form_l) shows the time row wrapped, All day on its own line under the dates, nothing past the form's edge. Left: AC #3, the form at 800x600 in Dark and High contrast (the 2026-12-15 12:11 run opened Outlook's New event, not this form).
+Live (2026-12-14 11:29-11:32 UTC / 03:29-03:32 PT, cal21 = this branch, testpc2 WSL, OST Test 2, 800x600, Light): --cal-overlaps over the 13 surfaces: 0 findings, form 0 and assistant 0 (main had form 1 here); the form's capture (f16_form_l) shows the time row wrapped, All day on its own line under the dates, nothing past the form's edge. Dark and High contrast live (2026-12-15 14:56-15:02 UTC / 06:56-07:02 PT, cal21, testpc2 WSL, OST Test 2, 800x600, --cal-theme): form 0 and assistant 0 in both (captures f23_f578d_ov-form, f23_f578h_ov-form: the time row, All day under the dates, nothing past the form's edge). The two other findings in both, Work week's and Week's "text runs past the window", are a long-titled test event's title inside its clipped tile at the window's edge (the grid, not this form). AC #3 checked.
 <!-- SECTION:NOTES:END -->
