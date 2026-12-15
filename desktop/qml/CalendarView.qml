@@ -1389,6 +1389,8 @@ Item {
     // #FFF200 on #000000 days (measured 2026-11-23: busy #999100 and free,
     // tentative and ended #4D4900 at 90 %, text #000000 / #E6E6E6, Month
     // #FFFFFF, ended #BEBEBE; bars #FFF200 at 90 %).
+    /// Teams for personal use keeps its own toolbar spacing (TASK-0748).
+    readonly property bool personalBar: backend.personalAccount
     readonly property color calPrimary: theme.pick("#5B5FC7", "#7F85F5", "#FFF200")
     /// Away (show as Out of office): the palette's freeBusyAwayColor.
     readonly property color awayColor: theme.pick("#B4009E", "#F500D8", "#F500D8")
@@ -2205,7 +2207,9 @@ Item {
         color: primary ? (bbh.hovered ? theme.brandHover : v9Fill ? theme.pick("#5B5FC7", "#4F52B2", "#4F52B2") : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
         Row {
             id: bbRow
-            x: bb.v9 && bb.width <= bb.v9Content + bb.padL + bb.padR ? bb.padL : (bb.width - (bb.v9 ? bb.v9Content : implicitWidth)) / 2
+            // (An icon-only button, Meet now's and New's below a 1000 px frame:
+            // its icon centred, not at the v9 padding, Codex.)
+            x: bb.iconOnly ? (bb.width - implicitWidth) / 2 : bb.v9 && bb.width <= bb.v9Content + bb.padL + bb.padR ? bb.padL : (bb.width - (bb.v9 ? bb.v9Content : implicitWidth)) / 2
             anchors.verticalCenter: parent.verticalCenter; spacing: bb.v9 ? 0 : 6
             FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.iconOnly || bb.v9 ? 20 : 16; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
             Item { visible: bb.v9 && !!bb.icon && !!bb.label; width: 6; height: 1 }
@@ -2308,7 +2312,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             // (Teams 26334's buttons sit edge to edge, as the overflow
             // counts them; 4 before New.)
-            spacing: backend.personalAccount ? 4 : 0
+            spacing: root.personalBar ? 4 : 0
             BarButton2 {
                 id: viewButton
                 v9: true
@@ -2367,7 +2371,7 @@ Item {
             }
             // (A 16 px divider; Teams for personal use's with the row's 4
             // either side.)
-            Item { width: backend.personalAccount ? 8 : 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: parent.width / 2 - 0.5; width: 1; height: 20; color: backend.personalAccount ? theme.dividerSoft : theme.pick("#E0E0E0", "#525252", "#FFFFFF") } }
+            Item { width: root.personalBar ? 8 : 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: parent.width / 2 - 0.5; width: 1; height: 20; color: root.personalBar ? theme.dividerSoft : theme.pick("#E0E0E0", "#525252", "#FFFFFF") } }
             // Teams for personal use's calendar (teams.live.com, measured
             // 2026-11-28): Join with an ID, Meet now and New meeting.
             Row {
@@ -2433,7 +2437,7 @@ Item {
             }
         }
         // (Teams 26334: the grid's #D1D1D1 under the toolbar.)
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: backend.personalAccount ? theme.dividerSoft : root.calLine }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.personalBar ? theme.dividerSoft : root.calLine }
     }
 
     // ── Day / Work week / Week ──────────────────────────────────────────
@@ -4774,7 +4778,8 @@ Item {
         anchors.centerIn: parent
         modal: true; dim: false; padding: 24
         width: 600
-        background: FluentSurface { depth: 64; radius: 8; color: theme.menu; borderColor: theme.hc("transparent", "#FFFFFF") }
+        // (A FluentSurface's own colours: theme.menu, white edge in High contrast.)
+        background: FluentSurface { depth: 64; radius: 8 }
     }
     // Behind a calendar dialog: the calendar under 40 % black and its side
     // pane under a further 28 % (Teams 26334: #FFFFFF to #999999, the
@@ -4788,8 +4793,10 @@ Item {
         sourceComponent: Component {
             // (Dark: #242424 to #121212, 50 % black; Teams 26334.)
             Rectangle {
+                id: dimFill
                 color: theme.pick("#66000000", "#80000000", "#80000000")
-                Rectangle { visible: root.paneInline && !theme.dark && !theme.highContrast; width: pane.width; height: parent.height; color: "#47000000" }
+                // (The side pane a further 28 % only in Light, whose dim is 40 %.)
+                Rectangle { visible: root.paneInline && dimFill.color.a < 0.45; width: pane.width; height: dimFill.height; color: "#47000000" }
                 MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
             }
         }
@@ -4889,7 +4896,7 @@ Item {
                     Row {
                         height: 36
                         spacing: 2
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meeting ID"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { id: jidLabel; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meeting ID"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         NavButton {
                             anchors.verticalCenter: parent.verticalCenter
                             icon: "info-16"; iconSize: 12; tip: qsTr("You'll find the meeting ID with the other join info near the bottom of the meeting invite.")
@@ -4900,7 +4907,7 @@ Item {
                     Item { width: 1; height: 2 }
                     Field600 { id: idField; hint: qsTr("Type a meeting ID"); Component.onCompleted: joinId.idFieldRef = idField }
                     Item { width: 1; height: 18 }
-                    Text { height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Meeting passcode"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Meeting passcode"); font.family: jidLabel.font.family; font.pixelSize: 14; color: jidLabel.color }
                     Item { width: 1; height: 12 }
                     Field600 { id: passField; hint: qsTr("Type a meeting passcode"); Component.onCompleted: joinId.passFieldRef = passField }
                     Item { width: 1; height: 16 }
