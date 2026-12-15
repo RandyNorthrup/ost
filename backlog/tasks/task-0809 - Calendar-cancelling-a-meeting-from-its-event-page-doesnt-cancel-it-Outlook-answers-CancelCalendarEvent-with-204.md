@@ -3,11 +3,11 @@ id: TASK-0809
 title: >-
   Calendar: cancelling a meeting from its event page doesn't cancel it (Outlook
   answers CancelCalendarEvent with 204)
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-14T06:56:00Z'
-updated_date: '2026-12-14T08:16:00Z'
+updated_date: '2026-12-15T06:45:00Z'
 labels:
   - calendar
   - bug
@@ -36,7 +36,7 @@ Also: check every Outlook/Graph call OST treats as failed on 202/204. Some are s
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Cancelling a meeting you organize from its event page cancels it (attendees get the cancellation), verified live
+- [x] #1 Cancelling a meeting you organize from its event page cancels it (attendees get the cancellation), verified live
 - [x] #2 A 204/202 from Outlook or Graph is treated as success or failure as that endpoint defines it, with tests for each call that can return one
 - [x] #3 GetCalendarEvent's 204 for a just-created meeting is handled (retried or explained), not shown as an error
 <!-- AC:END -->
@@ -54,4 +54,6 @@ Live proof on a fresh mailbox, OST Test 5 (testpc2 WSL, profile calagent5), 2026
 - As Teams' page, the start-up now asks StartupData again (bO=1) after the language post however it answered (the build above logged the 417 as a failed start-up; d0f6b2fbb's follow-up asks again), with a test for it.
 - Failure bounds (d0f6b2fbb): the requests wait for the start-up at most 15 s; at most 4 tries; a failed one is tried again only 5 minutes later; it runs on the first Outlook request, never at app start.
 AC #2: Outlook's empty 204 for an action stays a failure ('no answer'); the start-up's own 204 is asked again; lang.owa as the page; Graph's 202 (respond verbs) and 204 (patch, delete) were already success, with tests (calendar_net_tests). AC #3: the event page's GetCalendarEvent no longer gets a 204 (the start-up first), shown live above; its failure stays quiet in the page (the Outlook-only fields left out). AC #1 left: a meeting with an attendee cancelled from its page (test2 inviting test3, 2026-12-14 11:20 UTC window).
+
+AC #1 live, with an attendee (2026-12-14 11:23-11:26 UTC / 03:23-03:26 PT, testpc2's WSL, OST Test 2, #597's build cal24): 'OST TEST 809 cancel' made with OST Test 3 invited, then cancelled from its page: the start-up's one StartupData (200, Ready), GetCalendarEvent 200, CancelCalendarEvent 200 NoError, CALTEST cancelled true; the cleanup at 11:47 found 'Canceled: OST TEST 809 cancel' (cancelled) in OST Test 3's calendar, so the attendee got the cancellation, and deleted it.
 <!-- SECTION:NOTES:END -->
