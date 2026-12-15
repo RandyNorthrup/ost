@@ -10672,6 +10672,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
     let call_tag = event_call_tag(json);
+    // A tag this process never gave a call belongs to a call of an earlier
+    // run (the chat socket's endpoint is kept across runs, so Trouter can
+    // bring its late events here): never this run's.
+    if let Some(tag) = call_tag.as_deref()
+        && !teams_cli::calling::outgoing::call_tag_issued(tag)
+    {
+        tracing::debug!(tag, "event for a call tag this run never gave out");
+        return;
+    }
     // The consult call's events (its own callback tag): its end takes us
     // back to the held call; the rest is its own.
     if let Some(tag) = call_tag.clone() {

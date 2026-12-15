@@ -550,6 +550,9 @@ async fn a_work_session_registers_reports_activity_and_handles_pushes() {
     let negotiate = &server.requests_to("https://go.trouter.teams.microsoft.com/v4/a")[0];
     assert_eq!(negotiate.header("x-skypetoken"), Some("test-skype"));
     let epid = negotiate.query("epid").unwrap();
+    // The chat socket is the kept endpoint (TASK-0707: Trouter delivers what
+    // it stored for it while OST was away).
+    assert_eq!(epid, super::registrar::messaging_endpoint_id());
     let sid = &server.requests_to(&format!("{WORK_SOCKET}/socket.io/1/"))[0];
     assert_eq!(sid.header("x-skypetoken"), Some("test-skype"));
     assert_eq!(sid.query("epid").as_deref(), Some(epid.as_str()));
