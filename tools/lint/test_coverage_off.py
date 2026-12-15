@@ -159,5 +159,40 @@ class Main(unittest.TestCase):
             self.assertIn("src/lib.rs:1: test-only `mod tests {`", out.getvalue())
 
 
+class LeftOutPrograms(unittest.TestCase):
+    """COVERAGE_TEST_CODE may leave out a program's folder only when the
+    program is built with test-only features alone."""
+
+    PATTERN = re.compile(r"(_tests|/tools/mock-services/[^/]+|/tools/other/[^/]+)\.rs$")
+
+    def tree(self, root, required):
+        os.makedirs(os.path.join(root, "tools/mock-services"))
+        os.makedirs(os.path.join(root, "tools/other"))
+        for f in ("tools/mock-services/main.rs", "tools/mock-services/trouter.rs", "tools/other/main.rs"):
+            open(os.path.join(root, f), "w").close()
+        with open(os.path.join(root, "Cargo.toml"), "w") as f:
+            f.write(f'[[bin]]\nname = "ost-mock-services"\npath = "tools/mock-services/main.rs"\n{required}\n')
+
+    def found(self, required):
+        with tempfile.TemporaryDirectory() as root:
+            self.tree(root, required)
+            return coverage_off.check_left_out_programs(root, self.PATTERN)
+
+    def test_a_test_only_program_may_be_left_out(self):
+        got = self.found('required-features = ["test-support"]')
+        # Only the folder no such program lives in.
+        self.assertEqual([g.split(":")[0] for g in got], ["tools/other/main.rs"])
+
+    def test_a_program_a_release_could_build_may_not(self):
+        for required in ['required-features = ["audio"]', 'required-features = ["test-support", "audio"]', ""]:
+            got = self.found(required)
+            self.assertIn("tools/mock-services/main.rs", [g.split(":")[0] for g in got], required)
+            self.assertIn("tools/mock-services/trouter.rs", [g.split(":")[0] for g in got], required)
+
+    def test_a_dependency_feature_counts_by_its_name(self):
+        got = self.found('required-features = ["teams-cli/test-support"]')
+        self.assertEqual([g.split(":")[0] for g in got], ["tools/other/main.rs"])
+
+
 if __name__ == "__main__":
     unittest.main()

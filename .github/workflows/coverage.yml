@@ -64,9 +64,11 @@ env:
   # Files that are test code: the tests kept in files of their own, the
   # engine's test harness, the desktop's call-slot lint (a test), and the
   # QML cache key (build.rs's, compiled into the desktop for its tests only),
-  # and the test harness's own checks (net_guard_test, video_item_test:
-  # test-harness builds only, a feature no release enables).
-  COVERAGE_TEST_CODE: '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$'
+  # the test harness's own checks (net_guard_test, video_item_test:
+  # test-harness builds only, a feature no release enables), and the
+  # integration flows' mock services (tools/mock-services: a program built
+  # only with test-support; tools/lint/coverage_off.py checks that).
+  COVERAGE_TEST_CODE: '(_tests|/src/test_support|/tools/mock-services/[^/]+|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$'
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
   # The unit tests and the integration flows' app share one build: the
   # same features for both (the test harness and teams-cli's test-support,
