@@ -3,10 +3,11 @@ id: TASK-0795
 title: >-
   Qt WebEngine built from source with proprietary codecs for the AppImage and
   the Flatpak
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-14T00:27:00Z'
-updated_date: '2026-12-14T02:32:00Z'
+updated_date: '2026-12-15T04:12:00Z'
 labels:
   - packaging
   - qtwebengine
@@ -33,4 +34,8 @@ Qt's prebuilt Qt WebEngine 6.140.0 (TASK-0654, #432) has no proprietary codecs: 
 
 <!-- SECTION:NOTES:BEGIN -->
 - Open question (coordinator, 2026-12-14): the .rpm uses the distribution's Qt WebEngine. Release dry run 49190965183 showed Fedora 45's and openSUSE Tumbleweed's already at 6.140.0 (Chrome 140), and Fedora builds it without H.264 or AAC. Once our own build exists, list the options for the .rpm with trade-offs: depend on the distribution's build (as now), bundle ours, or recommend RPM Fusion's. Don't change the .rpm until Randy decides.
+
+- 2026-12-14 run 1 (passkey agent, linuxlt, flatpak-builder in the freedesktop 25.08 SDK, -j6): failed after 1 h 39 min at ninja step 14118/24972, compiling device/bluetooth/bluez/bluetooth_adapter_bluez.cc: chromeos/constants/chromeos_features.h is missing (Qt's Chromium ships chromeos/constants without sources). Peak use about 14.5 GB of 31 GB; no OOM.
+- Cause: the hybrid patch turns on use_bluez; three Linux-built files include that header without using it. A scan of device/bluetooth and device/fido for includes of headers the tarball lacks found no others in Linux-built files (the ash/ and nearby ones are already under IS_CHROMEOS; device/bluetooth/chromeos/, cast/ and device/fido/cros/ aren't built here).
+- desktop/packaging/qtwebengine/: build-qtwebengine.sh (flatpak-builder with ccache, -j as given, nice/ionice; writes the tarball, its SHA-256 and inputs.txt), qtwebengine-build.yml (the qt module runs fetch-qt.sh itself, with network, so the archive list stays in one place), patches/0001 (the WebAuthn hybrid transport, reviewed) and 0002 (drops the three unused includes).
 <!-- SECTION:NOTES:END -->
