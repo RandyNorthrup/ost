@@ -1,0 +1,34 @@
+# Chats (backend_chat.rs, with event_hub.rs and src/trouter): the chat list,
+# a chat opened and read, a message sent, and pushes on Teams' push channel
+# (the mock Trouter, tools/mock-services/trouter.rs): a new message in the
+# open chat, one in another chat (unread there), someone typing. The chat
+# service's answers follow teams-cli's unit tests (src/api/chat_net_tests.rs,
+# messages_net_tests.rs), with synthetic ids and names.
+timeout 150
+expect 30 chatList.chats.map(c => c.name) == ["Test User (You)","Flow Colleague","Flow check group"]
+rc js chatBackend.selectChat("19:flowgroup@thread.v2", "Flow check group")
+expect 15 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text) == ["Flow check: group hello","Flow check: a reply"]
+rc js chatBackend.sendMessage("Flow check: sent from the flow")
+expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).slice(-1) == ["Flow check: sent from the flow"]
+push 20 push-new-message.json
+expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).slice(-1) == ["Flow check: pushed hello"]
+push 20 push-other-chat.json
+expect 10 chatList.chats.map(c => [c.name, c.unread]) == [["Test User (You)",false],["Flow Colleague",true],["Flow check group",false]]
+push 20 push-typing.json
+expect 10 [chatBackend.typingText, chatBackend.typingChatsJson] == ["Flow Colleague is typing","[\"19:flowgroup@thread.v2\"]"]
+# The open chat's menus: a reaction, Pin, Rename, Mute, Delete (each as the
+# request the chat service gets).
+rc js chatBackend.toggleReaction("1797210000000", "like", true)
+rc js chatBackend.setMessagePinned("1797210000000", true)
+rc js chatBackend.renameChat("Flow check renamed group")
+rc js chatBackend.setChatMuted("19:flowgroup@thread.v2", true)
+rc js chatBackend.deleteMessage("1797200000000")
+sleep 3
+request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages/1797210000000/properties?name=emotions "emotions"
+request PUT https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowgroup%40thread.v2/properties?name=pinnedItems 1797210000000
+request PUT https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowgroup%40thread.v2/properties?name=topic "topic":"Flow check renamed group"
+request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/properties?name=alerts "alerts":"false"
+request DELETE https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages/1797200000000?behavior=softDelete
+request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages?
+request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/properties?name=consumptionhorizon
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages Flow check: sent from the flow
