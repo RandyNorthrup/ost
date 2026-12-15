@@ -7,7 +7,9 @@
 // text holding brackets, as a GitHub app's "[sample[bot]](url)", and
 // backslash escapes ("\_", "\[") of ASCII punctuation, as CommonMark; and
 // how an Adaptive Card's ColumnSet shares its width when its columns don't
-// fit. desktop/tests/card_markdown.test.mjs.
+// fit. Teams desktop 26334: card Markdown through react-markdown (477354
+// `processMarkdown` -> `rC`), columns as flex items (739952 `adjustSize`);
+// docs/spec/message-types.md. desktop/tests/card_markdown.test.mjs.
 
 // An escaped character waits as a private-use stand-in (U+F000 + its
 // code), so no other Markdown rule reads it.
