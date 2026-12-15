@@ -22592,7 +22592,8 @@ QtObject {
     // --activity-calendar-test with --shots=<dir>: a Calendar item opens
     // its meeting's page beside the feed, as Teams shows it (TASK-0635).
     // The newest Calendar item (ACTCAL open: the pane shown, the page in
-    // it, its subject; actcal-pane png), the next one, a chat's item (the
+    // it, its subject; actcal-pane png; an invitation's RSVP popover,
+    // ACTCAL rsvp, actcal-rsvp png), the next one, a chat's item (the
     // page leaves), the first again, then the page's Close (Escape's path:
     // the page leaves, the feed stays). Items it opened that were unread
     // are made unread again; nothing else changes.
@@ -22630,8 +22631,20 @@ QtObject {
                 open(cal[0])
                 return
             }
-            if (st === 4) { log("open", cal[0].preview, pane()); shot("pane"); return }
-            if (st === 5) { if (cal.length > 1) open(cal[1]); return }
+            if (st === 4) {
+                log("open", cal[0].preview, pane()); shot("pane")
+                // (An invitation: Teams' RSVP ▾ and its popover.)
+                const f = window.calendarView ? window.calendarView.form : null
+                if (f && activityMeetingPane.hosting) log("rsvp", f.rsvpForTest(true))
+                return
+            }
+            if (st === 5) { if (activityMeetingPane.hosting) shot("rsvp"); return }
+            if (st === 6) {
+                const f = window.calendarView ? window.calendarView.form : null
+                if (f && activityMeetingPane.hosting) log("rsvp closed", f.rsvpForTest(false))
+                if (cal.length > 1) open(cal[1])
+                return
+            }
             if (st === 8) { log("second", cal.length > 1 ? cal[1].preview : "", pane()); shot("second"); return }
             if (st === 9) {
                 const other = activityView.items.find(i => i.thread_id && !i.reply_chain && !window.activityMeetingOf(i) && ["app", "missedCall", "voicemail"].indexOf(i.kind) < 0)

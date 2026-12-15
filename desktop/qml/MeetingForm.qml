@@ -4624,6 +4624,14 @@ Item {
                  outlook: outlookPage, answered: outlookAnswer, bar: primaryLabel, dirty: dirty }
     }
     function addedTabActionForTest(key, t) { addedTabAction(key, t) }
+    /// The RSVP button and its popover (--activity-calendar-test): `show`
+    /// opens it (false closes it); what it shows.
+    function rsvpForTest(show) {
+        if (show && rsvpBarBtn.visible) rsvpPop.openFor(rsvpBarBtn)
+        else if (!show) rsvpPop.close()
+        return { button: rsvpBarBtn.visible, open: rsvpPop.opened, notify: rsvpPop.notify, events: rsvpPop.blockRows.map(b => b.subject),
+                 hours: rsvpPop.hourRows.map(h => h.label), x: Math.round(rsvpPop.x), y: Math.round(rsvpPop.y), w: rsvpPop.width, h: Math.round(rsvpPop.height) }
+    }
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
     /// An answered invitation's response menu (Accepted ▾), opened.
