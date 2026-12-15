@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-14T07:22:00Z'
+updated_date: '2026-12-15T05:25:00Z'
 labels:
   - testing
   - openssf
@@ -82,4 +82,6 @@ Built so far (#564): device fixtures, phase 1's pilot. tools/coverage/fixtures.s
 Built so far (#565): integration coverage, phase 2a. In test-support builds only, the shared HTTP clients can be routed to ost-mock-services (OST_MOCK_SERVICES, loopback, its own authority only); the Coverage job runs the app offscreen under cargo llvm-cov against it through tools/coverage/flows (settings' read receipts, the calendar's week), each flow failing on any miss. Code behind features no release enables (test-support, test-harness, dev-hooks, fuzzing) counts as test code. A release check unpacks every package and fails on the route's names.
 
 Built so far (#589): the integration flows share the unit tests' build (one feature set, COVERAGE_FEATURES with teams-cli/test-support and ost-desktop/test-harness; ost-mock-services built in the same llvm-cov target), so the Coverage job no longer builds everything twice.
+
+Built so far (#625): device fixtures, batch 2. A mock Camera portal (tools/coverage/mock_portal.py) on the fixtures' bus; the camera tests also run through it (OST_CAMERA_PORTAL=1, as the Flatpak), and camera_pw.rs comes back into the measurement, over the bar.
 <!-- SECTION:NOTES:END -->
