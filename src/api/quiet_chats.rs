@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Chats the chat service lists without a last message (TASK-0707).
 //!
 //! A group chat someone makes for you and nobody writes in yet holds only
