@@ -139,7 +139,7 @@ Built so far (#478, 2026-12-13): the profile flyout's warm-up also builds its st
 
 Built so far (ring-only call window, 2026-12-14): a call that only rang here (answered elsewhere, declined, or given up by the caller) makes no call window. Three paths built it at the call's end: callWindowHolder.shown on "ended", the end reason's handler (needCallWindow().retryReason) and the call-state handler's room-device reset; all three now touch only a window the call made. linuxlt 2026-12-14 05:22-05:41 UTC, OST Test 1 rung by OST Test Room (hung up after 20 s), memprobe 185 s after the ring: main+steps (base16) built the window, 11,797 objects (26,266 in all, PSS 410.8 MB at 272 s with memprobe preloaded); with the change (b51) none, 14,469 in all, PSS 360.9 and 362.8 MB.
 
-Built so far (TASK-0492.01, 2026-12-15): the away trim runs again after a burst of work while nobody uses OST (a message: +12 MB kept instead of +53-59), and a pushed whole new message updates its chat's row without a full chat-list read; idle CPU unchanged. Details in TASK-0492.01.
+Built so far (#627, 2026-12-15): the away trim runs again after a burst of work while nobody uses OST (a message: +12 MB kept instead of +53-59), and a pushed whole new message updates its chat's row without a full chat-list read; idle CPU unchanged. Details in the subtask on the message memory.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
