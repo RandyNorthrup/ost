@@ -4198,18 +4198,16 @@ Window {
     }
     readonly property var peopleApp: peopleHolder.item
     function needPeopleApp() { return peopleHolder.get() }
-    /// Your contacts (the People app's list), read once per change of the
-    /// backend's list.
-    property string contactsRead: ""
-    property var contactsList: []
-    function contacts() {
+    /// Your contacts (the People app's list), parsed once per change of the
+    /// backend's list. A binding, not a cache that contacts() fills: the
+    /// Calls app's speed dial Binding reads contacts(), and a function that
+    /// writes properties its caller's binding depends on is a binding loop
+    /// (each new [] re-ran it).
+    readonly property var contactsList: {
         const j = chatBackend.contactsJson
-        if (j !== contactsRead) {
-            contactsRead = j
-            try { contactsList = (j ? JSON.parse(j).contacts : null) || [] } catch (e) { contactsList = [] }
-        }
-        return contactsList
+        try { return (j ? JSON.parse(j).contacts : null) || [] } catch (e) { return [] }
     }
+    function contacts() { return contactsList }
     // A personal account's People app (Teams for personal use's).
     Loader {
         id: personalPeople
