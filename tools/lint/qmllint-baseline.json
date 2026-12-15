@@ -323,7 +323,7 @@
    "use-proper-function": 3
   },
   "desktop/qml/ConfirmDialog.qml": {
-   "unqualified": 32
+   "unqualified": 1
   },
   "desktop/qml/ConnectorCard.qml": {
    "missing-property": 2,
@@ -497,7 +497,7 @@
    "unqualified": 1
   },
   "desktop/qml/FluentSurface.qml": {
-   "unqualified": 4
+   "unqualified": 1
   },
   "desktop/qml/FormatBar.qml": {
    "unqualified": 94
@@ -678,8 +678,8 @@
    "unqualified": 9
   },
   "desktop/qml/MenuPopup.qml": {
-   "missing-property": 6,
-   "unqualified": 140
+   "missing-property": 4,
+   "unqualified": 4
   },
   "desktop/qml/MessageHost.qml": {
    "unqualified": 150
@@ -751,7 +751,7 @@
    "unqualified": 12
   },
   "desktop/qml/OutlineDropdown.qml": {
-   "unqualified": 35
+   "unqualified": 1
   },
   "desktop/qml/OutlookAcceptableTimes.qml": {
    "unqualified": 1
