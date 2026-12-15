@@ -141,7 +141,9 @@ jobs:
           # The device tests (fixture_tests) on their own, against
           # tools/coverage/fixtures.sh's PipeWire camera on a private session
           # bus, which no other test sees; their coverage adds to the rest.
-          eval "$(sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
+          # Its mock portal refuses camera requests from a connection that
+          # hasn't named OST first, as KDE's does in effect (TASK-0819).
+          eval "$(OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
           cargo llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --no-report -- fixture_tests
           sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
@@ -273,7 +275,7 @@ jobs:
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- --skip fixture_tests
           # The device tests on their own against the fixtures (as the line job).
-          eval "$(sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
+          eval "$(OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- fixture_tests
           sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"

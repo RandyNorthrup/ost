@@ -80,7 +80,7 @@ impl ScreenCapture {
             Source::Screen => SourceType::MONITOR,
             Source::Window => SourceType::WINDOW,
         };
-        // (OST named to the portal first: TASK-0819.)
+        // OST named to the portal first (TASK-0819).
         super::global_shortcuts::register_host_app().await;
         let proxy = Screencast::new()
             .await
