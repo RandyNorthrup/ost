@@ -24,7 +24,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "AddMembersDialog.qml", id: "6b7a681b0b", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // opt.candidate ? dlg.marked(opt.candidate.name) : qsTr("Add %1 as a gue
   { file: "AddMembersDialog.qml", id: "971865a2e7", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // opt.candidate ? dlg.marked(opt.candidate.detail) : ""
   // AgentStore.qml
-  { file: "AgentStore.qml", id: "401e153fbb", why: "every outside string in it is escaped in QML first" }, // "<b>" + theme.esc(card.app.average_text) + "</b> (" + theme.esc(card.a
+  { file: "AgentStore.qml", id: "9830b43cc5", why: "every outside string in it is escaped in QML first" }, // "<b>" + root.th.esc(card.app.average_text) + "</b> (" + root.th.esc(card.a
   // AnalyticsChart.qml
   { file: "AnalyticsChart.qml", id: "be0180123f", why: "every outside string in it is escaped in QML first" }, // "<font color=\"" + chart.colors[index % chart.colors.length] + "\">●</
   // AnalyticsView.qml
