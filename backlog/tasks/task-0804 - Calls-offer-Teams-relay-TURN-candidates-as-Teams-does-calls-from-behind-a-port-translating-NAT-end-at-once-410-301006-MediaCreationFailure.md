@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-14T04:22:00Z'
-updated_date: '2026-12-14T06:54:00Z'
+updated_date: '2026-12-15T05:11:00Z'
 labels:
   - calls
   - networking
@@ -29,9 +29,9 @@ Live evidence (meetx, 2026-12-14, integration harness build d39699139):
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OST's offers and answers carry Teams relay candidates from Microsoft's relays (credentials from FlightProxy as Teams gets them), over UDP and TCP/TLS 443 as Teams uses them, and no longer use Google's STUN
+- [x] #1 OST's offers and answers carry Teams relay candidates from Microsoft's relays (credentials from FlightProxy as Teams gets them), over UDP and TCP/TLS 443 as Teams uses them, and no longer use Google's STUN
 - [x] #2 When a relay pair wins, media flows through the TURN client
-- [ ] #3 The offer SDP and every gathered candidate (host, srflx, relay) are logged at debug, with secrets redacted
+- [x] #3 The offer SDP and every gathered candidate (host, srflx, relay) are logged at debug, with secrets redacted
 - [ ] #4 Live: a call from winpc's NAT WSL connects (no 410/301006), and a normal call on testpc2's mirrored WSL is unchanged; checked with ost-test5 or another test account
 - [x] #5 Tests: a loopback TURN server covers relay allocation and relayed media
 <!-- AC:END -->
@@ -55,4 +55,19 @@ PR #581 (branch calls-teams-relays) does this work and supersedes #395, which is
 - Still to do: AC #4 live checks on winpc NAT WSL and on a normal call.
 
 ACs checked where tests prove them: #2 by webrtc_audio session_tests::a_call_runs_through_our_relay_when_only_it_reaches_the_peer, #5 by the turn/relays/media_socket loopback-relay tests. #1 (Microsoft's relays, live) and #4 are left for the live run. #3 is built (debug logs: call SDP and each gathered candidate) but no test asserts the log lines.
+
+Live check on winpc's NAT WSL passed. The calls agent ran it at 2026-12-15 05:06–05:10 UTC with ost-test5, on main + #581 at 5cb825b3; the log is at winpc WSL /home/ost/live581run/nat581-ost.log.
+- Gathering:
+  - "TRAP token for the media relays" (expires=604800, 202 ms)
+  - "TURN: the relay redirects" 52.115.242.116:3478 → 52.115.153.80:3478, then "TURN allocated" (lifetime 120, Udp)
+  - "relayCandidate" priority=184548351, 162 ms
+- Candidates: host 172.19.x:39993, srflx 47.6.x:54475 (raddr and rport name the host), relay 52.115.153.80:54963. No Google STUN.
+- Echo test call: connected, with no 410/301006.
+  - Relay permissions granted 1 of 1, and the relayed path answered ICE checks. ICE chose the direct path to the media server.
+  - DTLS-SRTP was established. Audio went both ways: 1253 packets sent, 734 received, 0 undecryptable.
+  - "TURN allocation released" at hang-up.
+- Meet now join (the case that ended after 0.33 s): the preheat and the join both connected, and the allocation was released at leave.
+- AC #1 is checked: the live run shows the relay candidate from Microsoft's relays and no Google STUN. TCP and TLS 443 are built and tested against the loopback relay.
+- AC #3 is checked: the debug logs carried the candidates and the SDP.
+- AC #4 stays open until the normal-network call (testpc1 mirrored, booked for 07:40 UTC). No live call has yet needed the relay as its selected path; the relayed media path is covered by session_tests::a_call_runs_through_our_relay_when_only_it_reaches_the_peer.
 <!-- SECTION:NOTES:END -->
