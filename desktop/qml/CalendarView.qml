@@ -3300,6 +3300,8 @@ Item {
     function openPageForTest() { const form = needForm(); return { open: formLayer.visible, subject: form.event.subject || "", calendar: form.event.calendar_id || "", readOnly: form.readOnly, mode: form.mode, team: form.teamCalendarEvent,
                                           organizer: form.event.organizer || "", forwardable: form.forwardable, required: form.required.map(p => p.name), optional: form.optional.map(p => p.name), body: (form.detail.body_html || "").length } }
     function pageFormForTest() { return needForm() }
+    /// Whether the event's window shows (the harness's --cal-window-close).
+    function formShownForTest() { return formLayer.visible }
     /// A meeting from a channel's Meetings pane (the team's group
     /// calendar's): its page from the team's calendar, as Teams opens it
     /// there even when the meeting is in your calendar too (winpc as its
