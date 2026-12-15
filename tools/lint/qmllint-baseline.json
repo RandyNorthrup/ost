@@ -290,7 +290,7 @@
    "unqualified": 12
   },
   "desktop/qml/CloudAttach.qml": {
-   "unqualified": 27
+   "unqualified": 5
   },
   "desktop/qml/CloudPicker.qml": {
    "unqualified": 11,
@@ -327,7 +327,7 @@
   },
   "desktop/qml/ConnectorCard.qml": {
    "missing-property": 2,
-   "unqualified": 33
+   "unqualified": 26
   },
   "desktop/qml/ContactSyncQrDialog.qml": {
    "unqualified": 26
@@ -474,7 +474,7 @@
    "use-proper-function": 1
   },
   "desktop/qml/FileCard.qml": {
-   "unqualified": 36
+   "unqualified": 1
   },
   "desktop/qml/FileCardMenu.qml": {
    "missing-property": 5,
@@ -537,7 +537,7 @@
    "unqualified": 2
   },
   "desktop/qml/HeroCard.qml": {
-   "unqualified": 28
+   "unqualified": 8
   },
   "desktop/qml/HoverBar.qml": {
    "unqualified": 24
@@ -861,7 +861,7 @@
    "unqualified": 1
   },
   "desktop/qml/PreviewBody.qml": {
-   "unqualified": 34
+   "unqualified": 1
   },
   "desktop/qml/ProfileCard.qml": {
    "import": 3,
