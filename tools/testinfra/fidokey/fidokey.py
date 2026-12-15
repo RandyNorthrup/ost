@@ -508,6 +508,8 @@ class Authenticator:
             8,
         )
         self.save()
+        # (a new PIN: a pinToken issued before it must not authorise anything after it)
+        self.pin_token = secrets.token_bytes(32)
 
     def clientPIN(self, p):
         if p.get(1) != 1:
