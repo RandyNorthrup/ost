@@ -131,6 +131,21 @@ pub(crate) fn refresh() {
     CALENDAR.with(|c| c.refresh_calendar());
 }
 
+/// An event deleted outside the calendar's own actions (an appointment's
+/// Delete goes through the backend's deleteEvent): a made event still
+/// waiting for a read is forgotten too, so the next read can't bring it
+/// back (TASK-0768).
+pub(crate) fn forget_created(id: &str) {
+    let args = serde_json::json!({ "id": id });
+    CALENDAR.with(|mut c| {
+        let keep = calendar_logic::forget_pending(&c.rust().pending_created, &args);
+        if keep != c.rust().pending_created {
+            c.as_mut().rust_mut().pending_created = keep;
+            c.as_mut().show_pending();
+        }
+    });
+}
+
 #[derive(Default)]
 pub struct CalendarRust {
     calendar_json: QString,
