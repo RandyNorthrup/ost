@@ -22,7 +22,7 @@ On 2026-12-15 test1's meeting chat "OST calendar test: created from OST" (the --
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 --cal-attendee refuses an address that isn't an OST test account (CALTEST refused attendee …, the run quits) and --calendar-test invites no one
+- [ ] #1 --cal-attendee can only invite an OST test account (the backend refuses anyone else in a harness run and logs it) and --calendar-test invites no one
 - [ ] #2 In a harness run, the calendar actions that send to people (schedule, update, forward, cancel, propose) and createEvent refuse an argument naming a non-test address, with a warning in the log and the action's error
 - [ ] #3 The check is off in a normal build and in a harness build started without harness flags: a test proves a normal build doesn't refuse
 - [ ] #4 Unit tests cover test and non-test addresses, nested attendee shapes and thread ids that look like addresses

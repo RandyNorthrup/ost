@@ -4769,12 +4769,10 @@ QtObject {
                 const f = needCalendar().pageFormForTest()
                 f.typeTitleForTest(arg("cal-schedule"))
                 f.setTimesForTest(s, new Date(s.getTime() + parseInt(arg("cal-minutes", "30")) * 60000))
-                // OST test accounts only (TASK-0841): anyone else is refused
-                // and the run ends, nothing sent.
+                // (OST test accounts only: in a harness run the backend refuses
+                // anyone else, OST_HARNESS_ACCOUNTS's addresses aside, and
+                // logs "Refused in a test run"; nothing is sent. TASK-0841.)
                 const att = arg("cal-attendee").trim()
-                if (att && !/^ost-[a-z0-9-]+@scnetsolutions\.com$/i.test(att)) {
-                    console.warn("CALTEST refused attendee: not an OST test account"); Qt.quit(); return
-                }
                 if (att) f.addAttendeeForTest(att, att)
                 if (arg("cal-location")) f.setLocationForTest(arg("cal-location"))
                 if (arg("cal-body")) f.typeBodyForTest(arg("cal-body"))
