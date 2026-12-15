@@ -67,3 +67,32 @@ test("columns that don't fit shrink as flex items (0 1 auto, 1 1 50px), never pa
     // No room at all: the shrinking columns are 0, never negative.
     assert.deepEqual(M.columnWidths(["500px", "auto"], [0, 80], 400, 0), [500, 0]);
 });
+
+test("deeply nested link-shaped text is read in linear time", () => {
+    // (Codex on #617: rechecking each label for links made this exponential.)
+    const deep = "[".repeat(2000) + "x" + "](https://a.test)".repeat(2000);
+    const t0 = Date.now();
+    const out = link(deep);
+    assert.ok(Date.now() - t0 < 500, "took " + (Date.now() - t0) + " ms");
+    // Only the innermost is a link; the brackets around it stay text.
+    assert.ok(out.startsWith("[".repeat(1999) + "<https://a.test|x>"));
+    const wide = "[a](https://b.test) ".repeat(5000);
+    const t1 = Date.now();
+    assert.equal(link(wide), "<https://b.test|a> ".repeat(5000));
+    assert.ok(Date.now() - t1 < 500, "took " + (Date.now() - t1) + " ms");
+});
+
+test("a shrinking column keeps a fixed-size image or icon whole", () => {
+    // (Codex on #617: a 36 px avatar beside a long auto line got 15.5.)
+    const w = M.columnWidths(["auto", "auto"], [36, 900], 416, 12, [36, 0]);
+    assert.equal(w[0], 36);
+    assert.ok(Math.abs(w[1] - (416 - 12 - 36)) < 1e-9);
+    // Without a least width the flex shrink alone applies.
+    const v = M.columnWidths(["auto", "auto"], [36, 900], 416, 12);
+    assert.ok(Math.abs(v[0] - 36 * 404 / 936) < 1e-9);
+    // A stretch column beside them shrinks too, from 50.
+    const s = M.columnWidths(["auto", "stretch", "auto"], [36, 0, 900], 416, 24, [36, 0, 0]);
+    assert.equal(s[0], 36);
+    assert.ok(Math.abs(s[0] + s[1] + s[2] + 24 - 416) < 1e-9);
+    assert.ok(Math.abs(s[1] / s[2] - 50 / 900) < 1e-9);
+});

@@ -107,8 +107,11 @@ Item {
             compare(title.lineCount, 1)
             // The author line in its auto column wraps within the card.
             const author = shown(adaptive, "commented")[0]
-            // (Rich text counts its lines as one: its height shows them, 20 each.)
-            verify(author.height >= 40, "the author line wraps: " + author.height)
+            // (Rich text counts its lines as one: its height shows them,
+            // 20 a line, the last one a little less on some fonts.)
+            verify(author.height > 30, "the author line wraps: " + author.height)
+            // ...beside the avatar, which keeps its 36 px (no overlap).
+            verify(author.mapToItem(adaptive, 0, 0).x >= 16 + 36 + 12 - 0.5, "the author line starts after the avatar: " + author.mapToItem(adaptive, 0, 0).x)
         }
     }
 }
