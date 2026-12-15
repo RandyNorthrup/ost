@@ -363,7 +363,7 @@
   },
   "desktop/qml/CopilotPopover.qml": {
    "missing-property": 9,
-   "unqualified": 54
+   "unqualified": 4
   },
   "desktop/qml/CopilotUpsellView.qml": {
    "unqualified": 39
@@ -598,7 +598,7 @@
   "desktop/qml/LoopChromeBar.qml": {
    "import": 2,
    "missing-property": 3,
-   "unqualified": 51
+   "unqualified": 13
   },
   "desktop/qml/LoopCommandingSurface.qml": {
    "import": 2,
@@ -731,7 +731,7 @@
    "unqualified": 73
   },
   "desktop/qml/OdspCopilotPane.qml": {
-   "unqualified": 15
+   "unqualified": 9
   },
   "desktop/qml/OneDriveShare.qml": {
    "import": 2,
@@ -757,7 +757,7 @@
    "unqualified": 1
   },
   "desktop/qml/OutlookEditorSettings.qml": {
-   "unqualified": 56
+   "unqualified": 5
   },
   "desktop/qml/OutlookEmailReminder.qml": {
    "unqualified": 1
@@ -769,7 +769,7 @@
    "unqualified": 32
   },
   "desktop/qml/OutlookUploadTo.qml": {
-   "unqualified": 57
+   "unqualified": 4
   },
   "desktop/qml/PaPane.qml": {
    "import": 2,
@@ -893,7 +893,7 @@
    "unqualified": 35
   },
   "desktop/qml/ReasoningBlock.qml": {
-   "unqualified": 47
+   "unqualified": 5
   },
   "desktop/qml/RecapCard.qml": {
    "unqualified": 36
