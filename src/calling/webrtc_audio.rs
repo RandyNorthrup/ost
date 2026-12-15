@@ -3359,19 +3359,27 @@ impl WebRtcAudioSession {
             targets.iter().copied().map(Route::direct).collect(),
             CHECK_PRIORITY,
         ));
-        // Through the relay: the peer's addresses (of the relay's family)
-        // need permissions first, and then its checks reach us there too.
+        // Through the relay: the peer's best addresses (of the relay's
+        // family, at most MAX_ICE_PATHS) need permissions first, and then
+        // its checks reach us there too; ours go to those permitted.
         let relay_checks = socket.relay().map(|relay| {
             let (relay, socket) = (relay.clone(), socket.clone());
-            let routes: Vec<Route> = targets
+            let mut ranked: Vec<&ice::IceCandidate> = offer
+                .candidates
                 .iter()
+                .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
+                .collect();
+            ranked.sort_by_key(|c| std::cmp::Reverse(c.priority));
+            let mut routes: Vec<Route> = ranked
+                .into_iter()
+                .filter_map(ice::IceCandidate::socket_addr)
                 .filter(|t| {
                     relay
                         .relay_addr()
                         .is_some_and(|r| r.is_ipv4() == t.is_ipv4())
                 })
-                .copied()
                 .map(Route::relayed)
+                .take(MAX_ICE_PATHS)
                 .collect();
             let priority = relayed_check_priority(relay.transport());
             super::task_guard::AbortOnDrop::spawn(async move {
@@ -3382,7 +3390,8 @@ impl WebRtcAudioSession {
                     of = peers.len(),
                     "ICE: relay permissions for the peer"
                 );
-                if granted > 0 {
+                routes.retain(|r| relay.permits(r.addr.ip()));
+                if !routes.is_empty() {
                     check_round(socket, routes, priority).await;
                 }
             })

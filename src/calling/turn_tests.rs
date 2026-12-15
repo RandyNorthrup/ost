@@ -846,6 +846,27 @@ async fn refreshes_count_from_the_grant_not_from_the_call() {
     assert!(at >= Duration::from_millis(1900), "{at:?}");
 }
 
+/// A peer naming many addresses gets permissions for the first
+/// MAX_PERMISSIONS distinct ones only, each asked once.
+#[tokio::test]
+async fn permissions_are_capped_and_asked_once_per_address() {
+    let relay = LoopbackTurn::start();
+    let client = allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+        .await
+        .unwrap();
+    let many: Vec<SocketAddr> = (0..200u16)
+        .flat_map(|n| {
+            let ip = std::net::Ipv4Addr::new(127, 0, (n / 250) as u8, (n % 250 + 1) as u8);
+            // Each address twice, on two ports.
+            [SocketAddr::from((ip, 4000)), SocketAddr::from((ip, 4001))]
+        })
+        .collect();
+    assert_eq!(client.create_permissions(&many).await, MAX_PERMISSIONS);
+    assert_eq!(relay.counts().permissions, MAX_PERMISSIONS);
+    assert!(client.permits("127.0.0.1".parse().unwrap()));
+    assert!(!client.permits("127.0.0.200".parse().unwrap()));
+}
+
 #[tokio::test]
 async fn a_refusing_or_unreachable_relay_gives_no_allocation() {
     let refusing = LoopbackTurn::with(loopback::Options {
