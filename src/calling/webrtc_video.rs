@@ -1399,22 +1399,54 @@ pub fn fit_to_fs(w: u32, h: u32, max_fs: u32) -> (u32, u32) {
     (nw.max(2), nh.max(2))
 }
 
-/// One plane resized (bilinear).
+/// One plane halved: each output pixel the mean of a 2x2 block.
+fn halve_plane(src: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+    let (hw, hh) = (w / 2, h / 2);
+    let mut out = vec![0u8; hw * hh];
+    for (y, row) in out.chunks_exact_mut(hw).enumerate() {
+        let (a, b) = (
+            &src[2 * y * w..][..2 * hw],
+            &src[(2 * y + 1) * w..][..2 * hw],
+        );
+        for ((o, t), u) in row.iter_mut().zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
+            *o = ((t[0] as u16 + t[1] as u16 + u[0] as u16 + u[1] as u16 + 2) >> 2) as u8;
+        }
+    }
+    (out, hw, hh)
+}
+
+/// One plane resized: halved (2x2 means) while it shrinks by half or more,
+/// so a large step down doesn't alias, then bilinear, in 8-bit fixed point
+/// with each column's taps worked out once.
 fn scale_plane(src: &[u8], w: usize, h: usize, nw: usize, nh: usize, out: &mut Vec<u8>) {
-    let fx = w as f32 / nw as f32;
-    let fy = h as f32 / nh as f32;
-    for y in 0..nh {
-        let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, (h - 1) as f32);
-        let (y0, wy) = (sy as usize, sy.fract());
-        let y1 = (y0 + 1).min(h - 1);
-        for x in 0..nw {
-            let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (w - 1) as f32);
-            let (x0, wx) = (sx as usize, sx.fract());
-            let x1 = (x0 + 1).min(w - 1);
-            let p = |yy: usize, xx: usize| src[yy * w + xx] as f32;
-            let top = p(y0, x0) * (1.0 - wx) + p(y0, x1) * wx;
-            let bottom = p(y1, x0) * (1.0 - wx) + p(y1, x1) * wx;
-            out.push((top * (1.0 - wy) + bottom * wy).round() as u8);
+    let mut halved;
+    let (mut src, mut w, mut h) = (src, w, h);
+    while w >= 2 * nw && h >= 2 * nh && w >= 2 && h >= 2 {
+        let (p, hw, hh) = halve_plane(src, w, h);
+        halved = p;
+        (src, w, h) = (&halved, hw, hh);
+    }
+    // Where a sample falls in the source (pixel centres aligned): its
+    // first pixel and the next one's weight out of 256.
+    let tap = |i: usize, n: usize, len: usize| -> (usize, u32) {
+        let s = ((i as f32 + 0.5) * len as f32 / n as f32 - 0.5).clamp(0.0, (len - 1) as f32);
+        (s as usize, (s.fract() * 256.0).round() as u32)
+    };
+    let cols: Vec<(usize, usize, u32)> = (0..nw)
+        .map(|x| {
+            let (x0, f) = tap(x, nw, w);
+            (x0, (x0 + 1).min(w - 1), f)
+        })
+        .collect();
+    let start = out.len();
+    out.resize(start + nw * nh, 0);
+    for (y, row) in out[start..].chunks_exact_mut(nw).enumerate() {
+        let (y0, fy) = tap(y, nh, h);
+        let (top, bottom) = (&src[y0 * w..][..w], &src[(y0 + 1).min(h - 1) * w..][..w]);
+        for (o, &(x0, x1, fx)) in row.iter_mut().zip(&cols) {
+            let t = top[x0] as u32 * (256 - fx) + top[x1] as u32 * fx;
+            let b = bottom[x0] as u32 * (256 - fx) + bottom[x1] as u32 * fx;
+            *o = ((t * (256 - fy) + b * fy + (1 << 15)) >> 16) as u8;
         }
     }
 }
@@ -2249,6 +2281,27 @@ mod tests {
         assert_eq!(s.len(), 4 * 2 * 3 / 2);
         assert!(s[..8].iter().all(|&v| v == 200));
         assert!(s[8..].iter().all(|&v| v == 100));
+    }
+
+    #[test]
+    fn scaling_follows_a_ramp_and_averages_fine_detail_away() {
+        // A horizontal ramp keeps its values (bilinear, 1280 to 960).
+        let (w, h) = (1280usize, 8usize);
+        let ramp: Vec<u8> = (0..h).flat_map(|_| (0..w).map(|x| (x / 5) as u8)).collect();
+        let mut out = Vec::new();
+        scale_plane(&ramp, w, h, 960, 6, &mut out);
+        for (x, &v) in out[..960].iter().enumerate() {
+            let want = ((x as f32 + 0.5) * 1280.0 / 960.0 - 0.5) / 5.0;
+            assert!((v as f32 - want).abs() <= 1.0, "x {x}: {v} vs {want}");
+        }
+        // A one-pixel checkerboard shrunk 4x is flat grey, not a moire.
+        let (w, h) = (64usize, 64usize);
+        let checks: Vec<u8> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| if (x + y) % 2 == 0 { 0 } else { 255 }))
+            .collect();
+        let mut out = Vec::new();
+        scale_plane(&checks, w, h, 16, 16, &mut out);
+        assert!(out.iter().all(|&v| (127..=129).contains(&v)), "{out:?}");
     }
 
     #[test]
