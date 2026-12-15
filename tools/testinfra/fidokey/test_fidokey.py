@@ -140,6 +140,17 @@ class Authenticator(unittest.TestCase):
             self.auth.handle(8, {})
         self.assertEqual(e.exception.code, fidokey.NOT_ALLOWED)
 
+    def test_reset_invalidates_a_held_pin_token(self):
+        # (Codex review) a pinToken from before a reset must not authorise anything after it
+        old = self.auth.pin_token
+        self.auth.handle(7, {})
+        self.assertNotEqual(self.auth.pin_token, old)
+        cdh = os.urandom(32)
+        with self.assertRaises(fidokey.CtapError) as e:
+            self.auth.handle(1, {1: cdh, 2: RP, 3: {"id": b"u1", "name": "x"}, 4: ES256,
+                                 8: fidokey.mac16(old, cdh), 9: 1})
+        self.assertEqual(e.exception.code, fidokey.PIN_AUTH_INVALID)
+
     def test_state_file_is_private_and_persists(self):
         self.make(b"u1", "ost-test1")
         path = os.path.join(self.dir.name, "state.json")
