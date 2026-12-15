@@ -9529,54 +9529,13 @@ impl qobject::ChatBackend {
             channel_id.to_string(),
             arg.to_string(),
         );
-        // Your teams and channels' ops are about all your teams.
-        if !channel.ends_with("@thread.tacv2")
-            && !op.starts_with("chat-notify")
-            && !matches!(
-                op.as_str(),
-                "quick-saved"
-                    | "quick-followed"
-                    | "quick-mentions"
-                    | "quick-mention-read"
-                    | "quick-unsave"
-                    | "quick-unfollow"
-                    | "notify-tagged"
-                    | "notify-on"
-                    | "notify-off"
-                    | "people-list"
-                    | "people-list-add"
-                    | "people-list-remove"
-                    | "meeting-chat-report-info"
-                    | "chat-apps"
-                    | "channel-apps"
-                    | "chat-app-remove"
-                    | "cross-team-analytics"
-                    | "invitations"
-                    | "invitation-answer"
-                    | "create-team"
-                    | "channel-agent-offered"
-                    | "channel-agent-add"
-                    | "channel-agent-wait"
-                    | "group-people"
-                    | "team-templates"
-                    | "team-template"
-                    | "my-groups"
-                    | "teams-suggested"
-                    | "teams-find"
-                    | "team-join"
-                    | "team-join-code"
-                    | "discover-feed"
-                    | "discover-feedback"
-                    | "discover-exclude"
-                    | "discover-include"
-                    | "discover-excluded"
-            )
-        {
-            return;
-        }
         // The team's thread id and the channel's facts, from the list.
         let teams: serde_json::Value =
             serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
+        if !channel_action_reaches(&op, &channel, &teams) {
+            tracing::warn!("channel {op}: not a team's or channel's thread");
+            return;
+        }
         let team_entry = teams
             .as_array()
             .into_iter()
@@ -11251,3 +11210,71 @@ fn last_meeting_toast() -> &'static std::sync::Mutex<Option<MeetingToast>> {
     static LAST: OnceLock<std::sync::Mutex<Option<MeetingToast>>> = OnceLock::new();
     LAST.get_or_init(|| std::sync::Mutex::new(None))
 }
+
+/// Whether `channel_action` sends `op` for `channel`: an op about all your
+/// teams (or a chat's notifications) always; any other only for a team's or
+/// channel's thread. That's a `@thread.tacv2` id, or a legacy team's
+/// `@thread.skype` one (GitHub #614), which only the team list tells from a
+/// group chat's: those share the suffix, so it counts only when `teams`
+/// (teams_json) names it as a team's thread or one of its channels.
+pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json::Value) -> bool {
+    if op.starts_with("chat-notify")
+        || matches!(
+            op,
+            "quick-saved"
+                | "quick-followed"
+                | "quick-mentions"
+                | "quick-mention-read"
+                | "quick-unsave"
+                | "quick-unfollow"
+                | "notify-tagged"
+                | "notify-on"
+                | "notify-off"
+                | "people-list"
+                | "people-list-add"
+                | "people-list-remove"
+                | "meeting-chat-report-info"
+                | "chat-apps"
+                | "channel-apps"
+                | "chat-app-remove"
+                | "cross-team-analytics"
+                | "invitations"
+                | "invitation-answer"
+                | "create-team"
+                | "channel-agent-offered"
+                | "channel-agent-add"
+                | "channel-agent-wait"
+                | "group-people"
+                | "team-templates"
+                | "team-template"
+                | "my-groups"
+                | "teams-suggested"
+                | "teams-find"
+                | "team-join"
+                | "team-join-code"
+                | "discover-feed"
+                | "discover-feedback"
+                | "discover-exclude"
+                | "discover-include"
+                | "discover-excluded"
+        )
+    {
+        return true;
+    }
+    if channel.ends_with("@thread.tacv2") {
+        return true;
+    }
+    channel.ends_with("@thread.skype")
+        && teams.as_array().into_iter().flatten().any(|t| {
+            t["thread_id"].as_str() == Some(channel)
+                || t["channels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|c| c["id"].as_str() == Some(channel))
+        })
+}
+
+#[cfg(test)]
+#[path = "backend_chat_reach_tests.rs"]
+mod reach_tests;
