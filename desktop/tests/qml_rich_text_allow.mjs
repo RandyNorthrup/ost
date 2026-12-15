@@ -170,8 +170,8 @@ export const RICH_TEXT_ALLOW = [
   { file: "OneDriveShare.qml", id: "d054960469", why: "every outside string in it is escaped in QML first" }, // root.person ? root.th.esc(root.person.name || "") + " <b>" + (root.perso
   { file: "OneDriveShare.qml", id: "75a58d120d", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (direct.expanded ? "<b>" + qsTr("Direct Access") + "</b>" : qsTr("Dire
   // OneDriveView.qml
-  { file: "OneDriveView.qml", id: "7eb4557eee", why: "every outside string in it is escaped in QML first" }, // (fc.modelData.actor ? "<b>" + theme.esc(fc.modelData.actor) + "</b> " 
-  { file: "OneDriveView.qml", id: "0f87b3c62d", why: "every outside string in it is escaped in QML first" }, // (a.lead ? "<b>" + theme.esc(a.lead) + "</b> " + theme.esc(a.rest) : th
+  { file: "OneDriveView.qml", id: "3b0be3867f", why: "every outside string in it is escaped in QML first" }, // (fc.modelData.actor ? "<b>" + root.th.esc(fc.modelData.actor) + "</b> " 
+  { file: "OneDriveView.qml", id: "2a6d0d0942", why: "every outside string in it is escaped in QML first" }, // (a.lead ? "<b>" + root.th.esc(a.lead) + "</b> " + root.th.esc(a.rest) : th
   // PeoplePane.qml
   { file: "PeoplePane.qml", id: "697048a6e4", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.boldedPrefix(opt.modelData.name || "", root.query)
   { file: "PeoplePane.qml", id: "edfa5e34f8", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.boldedPrefix(opt.modelData.detail || "", root.query)
