@@ -169,13 +169,18 @@ impl Drop for Reset {
     }
 }
 
+/// A mask as the worker gives it: from a frame taken now, in no time.
+fn fresh(mask: Vec<f32>) -> (std::time::Instant, std::time::Duration, Vec<f32>) {
+    (std::time::Instant::now(), std::time::Duration::ZERO, mask)
+}
+
 /// A processor whose segmentation "worker" is a channel the test holds
 /// (no model thread), with `mask` as the newest mask.
-fn with_mask(mask: Vec<f32>) -> (Processor, mpsc::Receiver<Vec<u8>>) {
+fn with_mask(mask: Vec<f32>) -> (Processor, mpsc::Receiver<(std::time::Instant, Vec<u8>)>) {
     let mut p = Processor::new();
     let (tx, rx) = mpsc::sync_channel(1);
     p.to_worker = Some(tx);
-    *p.newest.lock().unwrap() = Some(mask);
+    *p.newest.lock().unwrap() = Some(fresh(mask));
     (p, rx)
 }
 
@@ -666,7 +671,7 @@ fn blur_backgrounds_go_behind_you() {
         assert_eq!(f, want, "{kind:?}");
         // The model was handed the frame.
         assert_eq!(
-            rx.try_recv().unwrap(),
+            rx.try_recv().unwrap().1,
             model_input(&frame, w as u32, h as u32)
         );
         // Everyone: the camera as it is.
@@ -694,10 +699,10 @@ fn masks_are_eased_and_kept_until_a_new_one() {
     assert_eq!(f, ramp(16, 16));
     assert!(!p.have_mask);
     // The first mask is taken as it is, the next blended 60 %.
-    *p.newest.lock().unwrap() = Some(all(1.0));
+    *p.newest.lock().unwrap() = Some(fresh(all(1.0)));
     p.process(w, h, &mut f);
     assert!(p.have_mask && p.mask[0] == 1.0);
-    *p.newest.lock().unwrap() = Some(all(0.0));
+    *p.newest.lock().unwrap() = Some(fresh(all(0.0)));
     p.process(w, h, &mut f);
     assert!((p.mask[0] - 0.4).abs() < 1e-6);
     // The model is busy (its queue full): frames go on without waiting.

@@ -566,10 +566,26 @@ pub fn model_input(data: &[u8], w: u32, h: u32) -> Vec<u8> {
     rgb
 }
 
+/// How the background mask keeps up (for measuring; `Processor::stats`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stats {
+    /// How old the frame the mask in use was made from is, as it is used.
+    pub mask_age: Option<std::time::Duration>,
+    /// How long the model took for the newest mask.
+    pub segment: std::time::Duration,
+}
+
+/// A mask from the worker: when its frame was taken, how long the model
+/// took, the mask.
+type Segmented = (std::time::Instant, std::time::Duration, Vec<f32>);
+
 /// Applies the chosen effects to camera frames.
 pub struct Processor {
-    to_worker: Option<mpsc::SyncSender<Vec<u8>>>,
-    newest: Arc<Mutex<Option<Vec<f32>>>>,
+    to_worker: Option<mpsc::SyncSender<(std::time::Instant, Vec<u8>)>>,
+    newest: Arc<Mutex<Option<Segmented>>>,
+    /// When the frame behind the newest mask was taken.
+    mask_from: Option<std::time::Instant>,
+    stats: Stats,
     /// The mask used, eased towards each new one.
     mask: Vec<f32>,
     have_mask: bool,
@@ -593,6 +609,8 @@ impl Processor {
         Self {
             to_worker: None,
             newest: Arc::new(Mutex::new(None)),
+            mask_from: None,
+            stats: Stats::default(),
             mask: vec![0.0; MASK * MASK],
             have_mask: false,
             fitted: None,
@@ -602,9 +620,14 @@ impl Processor {
         }
     }
 
-    fn worker(&mut self) -> Option<&mpsc::SyncSender<Vec<u8>>> {
+    /// How the mask kept up with the last frame.
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    fn worker(&mut self) -> Option<&mpsc::SyncSender<(std::time::Instant, Vec<u8>)>> {
         if self.to_worker.is_none() {
-            let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1);
+            let (tx, rx) = mpsc::sync_channel::<(std::time::Instant, Vec<u8>)>(1);
             let newest = self.newest.clone();
             let spawned = std::thread::Builder::new()
                 .name("ost-vfx-segment".into())
@@ -616,9 +639,10 @@ impl Processor {
                             return;
                         }
                     };
-                    while let Ok(rgb) = rx.recv() {
+                    while let Ok((taken, rgb)) = rx.recv() {
+                        let started = std::time::Instant::now();
                         if let Ok(mask) = seg.segment(&rgb) {
-                            *newest.lock().unwrap() = Some(mask);
+                            *newest.lock().unwrap() = Some((taken, started.elapsed(), mask));
                         }
                     }
                 });
@@ -684,11 +708,14 @@ impl Processor {
             return;
         }
         // A new picture for the model when it is free (the newest frame).
+        let taken = std::time::Instant::now();
         let input = model_input(data, width, height);
         if let Some(tx) = self.worker() {
-            let _ = tx.try_send(input);
+            let _ = tx.try_send((taken, input));
         }
-        if let Some(m) = self.newest.lock().unwrap().take() {
+        if let Some((from, took, m)) = self.newest.lock().unwrap().take() {
+            self.mask_from = Some(from);
+            self.stats.segment = took;
             if self.have_mask {
                 for (a, b) in self.mask.iter_mut().zip(m.iter()) {
                     *a = *a * 0.4 + *b * 0.6;
@@ -701,6 +728,7 @@ impl Processor {
         if !self.have_mask {
             return;
         }
+        self.stats.mask_age = self.mask_from.map(|t| taken.saturating_duration_since(t));
         if s.soft_focus {
             soften(
                 &mut data[..w * h],
