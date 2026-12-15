@@ -3,9 +3,10 @@ id: TASK-0812
 title: >-
   Event page in Dark and High contrast: Teams 26334 draws its cards #292929 on
   #1F1F1F, its pressed Event #333333
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T04:12:00Z'
+updated_date: '2026-12-15T12:25:00Z'
 labels:
   - calendar
   - theme
@@ -23,8 +24,14 @@ An opened event's page (Outlook's event page in its window, OST's outlookPage fo
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 In Dark the event page draws its command bar strip, form sections, Tracking pane and body box as #292929 cards on #1F1F1F, as Teams 26334
-- [ ] #2 In High contrast the command bar strip and form sections are #292929, the Tracking pane and the body box #000000, as Teams 26334
+- [x] #1 In Dark the event page draws its command bar strip, form sections, Tracking pane and body box as #292929 cards on #1F1F1F, as Teams 26334
+- [x] #2 In High contrast the command bar strip and form sections are #292929, the Tracking pane and the body box #000000, as Teams 26334
 - [ ] #3 The pressed Event/Series toggle, Join and Chat, Cancel's icon and links take Teams' colours in Dark and High contrast
 - [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Live (2026-12-15 12:13-12:17 UTC / 04:13-04:17 PT, cal28 = this branch, testpc2 WSL, OST Test 2, an invitation from OST Test 6, its page in Light, Dark and High contrast; f20l/f20d/f20h_812_page): Dark: the command bar strip, the form card, Tracking and the body card #292929 (the page itself #141414 here, as this branch's page fills the calendar; #527's window page is #1F1F1F); High contrast: the strip and the form card #292929, Tracking and the body card #000000, no white outlines; Join #292929 in both. Light unchanged (#FFFFFF cards on #FAFAFA). Left: AC #3's pressed Event toggle and Cancel's icon (an organizer's page: the 2026-12-15 14:35 UTC window) and AC #4's side by side with them. Found in this check, filed apart: TASK-0829 (a body's own dark text, Teams' meeting template, unreadable in Dark and High contrast) and TASK-0830 (High contrast's disabled controls green, Teams' grey).
+<!-- SECTION:NOTES:END -->
