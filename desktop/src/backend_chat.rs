@@ -5589,13 +5589,7 @@ impl qobject::ChatBackend {
         // reading the list (TASK-0492.01).
         let mut applied: HashSet<String> = HashSet::new();
         for w in whole.iter().filter(|w| w.complete) {
-            let arrival = |m: &&serde_json::Value| {
-                m["originalarrivaltime"]
-                    .as_str()
-                    .and_then(teams_cli::clock::parse_instant)
-                    .map_or(i64::MIN, teams_cli::clock::millis)
-            };
-            if let Some(m) = w.messages.iter().max_by_key(arrival)
+            if let Some(m) = w.messages.iter().max_by_key(|m| chat_logic::message_ms(m))
                 && chat_logic::apply_pushed_message(
                     &mut self.as_mut().rust_mut().chats,
                     &w.conversation_id,
@@ -5681,6 +5675,12 @@ impl qobject::ChatBackend {
             self.as_mut().publish_chats();
         }
         if settled {
+            // A read of the list already under way began before these
+            // messages, and its rows replace these: it reads once more
+            // when done.
+            if CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
+                self.as_mut().reload_chats();
+            }
             // (What a read of the list would also have checked: the unread
             // state of chats whose properties changed.)
             self.as_mut().check_unread();
@@ -5774,9 +5774,8 @@ impl qobject::ChatBackend {
     /// Reload the chat list quietly (new chats, new order), keeping unread
     /// flags. Pushes arriving while a reload runs are folded into it.
     pub(super) fn reload_chats(self: Pin<&mut Self>) {
-        static RUNNING: AtomicBool = AtomicBool::new(false);
         static AGAIN: AtomicBool = AtomicBool::new(false);
-        if RUNNING.swap(true, Ordering::SeqCst) {
+        if CHAT_RELOAD_RUNNING.swap(true, Ordering::SeqCst) {
             AGAIN.store(true, Ordering::SeqCst);
             return;
         }
@@ -5786,7 +5785,7 @@ impl qobject::ChatBackend {
             let result = load_overview().await;
             let read_ms = started.elapsed().as_millis() as u64;
             let _ = qt.queue(move |mut this| {
-                RUNNING.store(false, Ordering::SeqCst);
+                CHAT_RELOAD_RUNNING.store(false, Ordering::SeqCst);
                 match result {
                     Ok((_, chats)) => {
                         let shown = std::time::Instant::now();

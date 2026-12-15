@@ -6705,6 +6705,8 @@ const CHAT_LIMIT: usize = 50;
 /// (`reload_chats_soon`), and the longest it waits in a steady stream.
 const CHAT_RELOAD_QUIET: std::time::Duration = std::time::Duration::from_millis(400);
 const CHAT_RELOAD_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// A read of the chat list (`reload_chats`) is under way.
+static CHAT_RELOAD_RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// The engine runtime's worker threads: one per CPU, at least 4 (so a few
 /// slow tasks, a keyring read or a busy JSON parse, don't hold up the
