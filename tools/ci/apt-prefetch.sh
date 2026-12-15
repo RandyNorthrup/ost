@@ -56,16 +56,34 @@ say() { echo "apt-prefetch: $*"; [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "apt 
 helper=/usr/lib/apt/apt-helper
 command -v apt-get > /dev/null && [ -x "$helper" ] || exit 0
 
-list=$(mktemp)
+list=$(mktemp) uris=$(mktemp) hashes=$(mktemp)
 # --print-uris lists what the command would download, one
-# 'uri' name size hash per line, without installing anything. It prints the
-# MD5 sum unless told otherwise: ask for the SHA-256 from the signed index,
-# as apt-get trusts a cached file of the right size without checking it
-# again (a corrupted one only fails later, in dpkg).
-apt-get --print-uris -qq -o Acquire::ForceHash=SHA256 "$@" 2> /dev/null |
-  sed -n "s/^'\([^' ]*\)' \([^ /]*\) \([0-9][0-9]*\) \(SHA256:[0-9a-f]\{64\}\)$/\1 \2 \3 \4/p" > "$list"
+# 'uri' name size [hash] per line, without installing anything. Its hash is
+# the MD5 sum where the index has one (Ubuntu 26.10's indexes have none, and
+# then it prints nothing), so each file's hash comes from the signed indexes
+# instead: apt-cache show of the package's version (name_version_arch.deb,
+# with an epoch's ":" as "%3a"), matched on the pool path, SHA-512 where the
+# index has it (26.10 has only that) and else SHA-256. apt-get trusts a
+# cached file of the right size without checking it again (a corrupted one
+# only fails later, in dpkg), so a file without one of those hashes is left
+# to apt-get.
+apt-get --print-uris -qq "$@" 2> /dev/null |
+  sed -n "s/^'\([^' ]*\/pool\/[^' ]*\)' \([^ /]*\) \([0-9][0-9]*\)\( .*\)\{0,1\}$/\1 \2 \3/p" > "$uris"
+# shellcheck disable=SC2046  # one package=version per word
+apt-cache show $(awk '{ n = $2; sub(/\.deb$/, "", n); split(n, p, "_"); gsub(/%3a/, ":", p[2]); print p[1] "=" p[2] }' "$uris") 2> /dev/null |
+  awk 'function out() { if (f != "" && h512 != "") print f, "SHA512", h512; else if (f != "" && h256 != "") print f, "SHA256", h256
+                         f = h256 = h512 = "" }
+       /^Filename: / { f = $2 } /^SHA256: / { h256 = $2 } /^SHA512: / { h512 = $2 } /^$/ { out() } END { out() }' > "$hashes"
+# (The uri's path is percent-encoded: "+" is "%2b".)
+awk 'NR == FNR { t[$1] = $2; h[$1] = $3; next }
+     { k = $1; sub(/^.*\/pool\//, "pool/", k)
+       gsub(/%2[bB]/, "+", k); gsub(/%3[aA]/, ":", k); gsub(/%7[eE]/, "~", k)
+       ok = (t[k] == "SHA512" && length(h[k]) == 128) || (t[k] == "SHA256" && length(h[k]) == 64)
+       if ((k in h) && ok && h[k] !~ /[^0-9a-f]/) print $1, $2, $3, t[k] ":" h[k] }' "$hashes" "$uris" > "$list"
 n=$(wc -l < "$list")
+rm -f "$uris" "$hashes"
 if [ "$n" = 0 ]; then rm -f "$list"; exit 0; fi
+mkdir -p /var/cache/apt/archives/partial
 OST_PREFETCH_TMP=$(mktemp -d -p /var/cache/apt/archives/partial)
 # apt-helper downloads as _apt, as apt does.
 chown _apt "$OST_PREFETCH_TMP" 2> /dev/null || true
