@@ -39,12 +39,12 @@ tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 1 --suite idle
 
 **The allocator's own counters.** With `RUST_LOG=…,ost_mem=debug` each idle trim logs the heap in use (`heap_used_mb`, chunk headers included), the free space inside it (`heap_free_mb`, what fragmentation holds) and the blocks mapped on their own (`mapped_mb`). For a running build without that log, `sudo gdb -p <pid> -batch -ex 'call (void)malloc_stats()'` prints each arena's size and use to OST's stderr. Count heaptrack's live allocations from a run ended with `kill -KILL`: one ended with SIGTERM closes the window and frees its QML first, so its "leaked" total is only what survived that teardown (TASK-0492).
 
-**Receive latency (TASK-0547).** One sender serves both clients, so they time the same messages: OST on linuxlt and Teams desktop on testpc1 both watch the `OST perf chat 1` chat (`targets.json` `receive_chat`) as ost-test1, and OST Test 2 sends the pings from linuxlt. Every member of that chat is an OST test account: `OST group test`, the chat used before, has a real person in it since 2026-12-15, and the pings reached him. OST's send and receive steps refuse a chat with any other member (`send_delivered refused` / `receive_latency refused`, with its member names). Start both receivers first, then the sender:
+**Receive latency (TASK-0547).** One sender serves both clients, so they time the same messages: OST on linuxlt and Teams desktop on testpc1 both watch the `OST perf chat 18` chat (`targets.json` `receive_chat`) as ost-test1, and OST Test 2 sends the pings from linuxlt. Every member of that chat is an OST test account: `OST group test`, the chat used before, has a real person in it since 2026-12-15, and the pings reached him. OST's send and receive steps refuse a chat with any other member (`send_delivered refused` / `receive_latency refused`, with its member names). Start both receivers first, then the sender:
 
 ```sh
 # 1. OST (linuxlt): opens the chat and times each ping for 150 s.
 OST_PROFILE=spatest tools/perf/ost_bench.py target/release/ost-desktop ost.jsonl --runs 1 --suite receive \
-  --timeout 400 -- --perf-receive-chat="OST~perf~chat~1" --perf-receive-secs=150
+  --timeout 400 -- --perf-receive-chat="OST~perf~chat~18" --perf-receive-secs=150
 # 2. Teams desktop (from the laptop, CDP tunnel up): the same chat, 150 s.
 tools/perf/teams_desktop.sh receive 150
 # 3. The sender (linuxlt), once both are watching: 6 pings, 15 s apart, to the id step 1 logged

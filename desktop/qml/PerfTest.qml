@@ -32,7 +32,7 @@ import QtQuick
 //             --perf-chats chat: send_delivered (sent to the server's id);
 //             each is deleted again
 //   receive   for --perf-receive-secs (120), in --perf-receive-chat=<name>
-//             (default "OST perf chat 1", tools/perf/targets.json
+//             (default "OST perf chat 18", tools/perf/targets.json
 //             receive_chat): receive_latency for each "OST perf ping
 //             <epoch ms>" that arrives (tools/perf/ping.sh sends them), to
 //             the frame that shows it ("model": to the timeline that has it)
@@ -495,7 +495,7 @@ Item {
     }
 
     function step_receive(done) {
-        const c = findChat(arg("--perf-receive-chat", "OST perf chat 1"))
+        const c = findChat(arg("--perf-receive-chat", "OST perf chat 18"))
         if (!c) { log("receive_latency nochat"); done(); return }
         if (!testOnlyChat(c)) { log("receive_latency refused", JSON.stringify(c.name), "not only OST test accounts", JSON.stringify(c.memberNames || [])); done(); return }
         const seen = {}, pings = []
