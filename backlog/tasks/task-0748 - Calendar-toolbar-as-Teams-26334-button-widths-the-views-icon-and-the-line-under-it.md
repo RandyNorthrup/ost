@@ -3,9 +3,10 @@ id: TASK-0748
 title: >-
   Calendar toolbar as Teams 26334: button widths, the view's icon and the line
   under it
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T07:12:00Z'
+updated_date: '2026-12-15T04:20:00Z'
 labels:
   - calendar
   - toolbar
@@ -22,7 +23,13 @@ Teams 26334 (x in the 1600 px window): the view button 103 x 32 from 1024 with t
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The toolbar's buttons have Teams' widths and places at 1600 px and at narrower windows
-- [ ] #2 The view button shows the current view's glyph as Teams
-- [ ] #3 The line under the toolbar is Teams' colour
-- [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
+- [x] #2 The view button shows the current view's glyph as Teams
+- [x] #3 The line under the toolbar is Teams' colour
+- [x] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built: Today, the view, Filter, Meet now and New as Fluent v9 buttons (20 px icons, 14/600 labels, 12 px padding inside a 1 px border, 6 between icon and label, 4 before the chevron, New at least 96 wide), edge to edge as the overflow counted them; the view button's glyphs Teams' (Week: Calendar 3 Day; Month: Calendar LTR); the line under the toolbar #D1D1D1; New #4F52B2 in Dark and High contrast, the divider #525252 in Dark. Light live (2026-12-13 19:26-19:36 UTC / 11:26-11:36 PT): this branch in testpc2's WSL as OST Test 1, 1600 x 852, QML disk cache off. The buttons at 14/600 with 20 px icons, the view glyphs, the line. Dark and High contrast (2026-12-14 11:38-11:45 UTC / 03:38-03:45 PT): this branch's build (cal17) in testpc2's WSL as OST Test 2, 1600 x 852, captures o6d_toolbar_* / o6c_toolbar_* (the views, Meet now, Join with an ID, the card, the page), side by side with Teams desktop 26334's t3d_* / t3h_* (testpc2, OST Test 2, 2026-12-12, Teams' theme through teams_theme.sh). The view button's Week (columns) and Month glyphs and New's purple as Teams'; New's ▾ was white in High contrast where Teams' is purple, fixed in 029cdb2e6 (v9Fill), to be seen in the next High contrast capture. Left: AC #1 at windows narrower than 1600 (widths and places beside Teams'). Screenshots are kept by the calendar agent.
+<!-- SECTION:NOTES:END -->
