@@ -133,6 +133,7 @@ on:
       - src/calling/display.rs
       - src/calling/e2ee.rs
       - src/calling/frames.rs
+      - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
       - src/calling/incoming.rs
       - src/calling/join_checks.rs
@@ -332,6 +333,7 @@ on:
       - src/calling/display.rs
       - src/calling/e2ee.rs
       - src/calling/frames.rs
+      - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
       - src/calling/incoming.rs
       - src/calling/join_checks.rs
