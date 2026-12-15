@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -27,6 +28,8 @@ import QtQuick.Controls
 // renderLocalNSIFeedbackForm (TASK-0646).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var call
     property Item anchorItem
     signal left()
@@ -37,7 +40,7 @@ Popup {
     topPadding: 10.67; leftPadding: 10.67; rightPadding: 10.67; bottomPadding: 6.67
     width: 173
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface; HoverHandler { id: hover; onHoveredChanged: if (!hovered) root.left() } }
+    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface; HoverHandler { id: hover; onHoveredChanged: if (!hovered) root.left() } }
     // Teams' prompt is the popover's own state: answered, it goes until the
     // popover opens again (its surface mounts afresh).
     property bool answered: false
@@ -74,9 +77,9 @@ Popup {
             textFormat: Text.PlainText
             text: root.call ? root.call.networkHeading : ""
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Text {
             visible: !root.good || root.videoOffByUs
@@ -84,9 +87,9 @@ Popup {
             textFormat: Text.PlainText
             text: root.call ? root.call.networkTip : ""
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 12
+            font.family: root.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Item {
             readonly property string label: root.bad && root.videoFlowing ? qsTr("Turn off all video")
@@ -100,13 +103,13 @@ Popup {
                 y: 10
                 readonly property bool usable: actionRow.label !== qsTr("All video off")
                 width: Math.max(96, actionText.implicitWidth + 20 + 6 + 24); height: 32; radius: 4
-                color: usable && ah.hovered ? theme.menuHover : theme.surface
-                border.color: theme.stroke; border.width: 1
+                color: usable && ah.hovered ? root.th.menuHover : root.th.surface
+                border.color: root.th.stroke; border.width: 1
                 opacity: usable ? 1 : 0.45
                 Row {
                     anchors.centerIn: parent; spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: actionRow.label === qsTr("Turn on all video") ? "video-20" : "video-off"; size: 20; color: theme.onFill(hcFill1, theme.text) }
-                    Text { id: actionText; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: actionRow.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text) }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: actionRow.label === qsTr("Turn on all video") ? "video-20" : "video-off"; size: 20; color: root.th.onFill(hcFill1, root.th.text) }
+                    Text { id: actionText; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: actionRow.label; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill1, root.th.text) }
                 }
                 HoverHandler { id: ah; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler {
@@ -137,8 +140,8 @@ Popup {
                 width: parent.width - thumbs.width
                 text: qsTr("Was this accurate?", "calling:kb4c90hxq")
                 wrapMode: Text.Wrap
-                font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
-                color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+                font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
+                color: root.th.pick("#707070", "#ADADAD", "#FFFFFF")
             }
             Row {
                 id: thumbs
@@ -156,7 +159,7 @@ Popup {
                             x: 6; y: 0.67
                             name: thumbHover.hovered ? thumb.modelData.icon + "-filled" : thumb.modelData.icon
                             size: 20
-                            color: thumbHover.hovered ? theme.brand : theme.textStrong
+                            color: thumbHover.hovered ? root.th.brand : root.th.textStrong
                         }
                         HoverHandler { id: thumbHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.answer(thumb.modelData.accurate) }
