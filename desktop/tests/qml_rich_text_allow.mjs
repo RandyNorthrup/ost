@@ -47,7 +47,7 @@ export const RICH_TEXT_ALLOW = [
   // AvailabilityBox.qml
   { file: "AvailabilityBox.qml", id: "7b90cdec40", why: "noteHtml from Rust presence::sanitize_note_html; the plain note is escaped" }, // box.noteHtml || theme.esc(box.note)
   // BreakoutCsvDialog.qml
-  { file: "BreakoutCsvDialog.qml", id: "b54234efcc", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Your CSV should include one column for breakout room names and o
+  { file: "BreakoutCsvDialog.qml", id: "78cf9e1069", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Your CSV should include one column for breakout room names and o
   // CalendarView.qml
   // CallAlert.qml
   { file: "CallAlert.qml", id: "7856bbdbfa", why: "rich only for CallWindow's fixed sign-language alert; every other alert is plain" }, // root.richText ? "<style>a { color: " + theme.brandLink + "; text-decor
