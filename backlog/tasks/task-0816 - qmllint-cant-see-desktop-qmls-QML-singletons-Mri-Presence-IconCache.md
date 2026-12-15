@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@lint-debt-agent'
 created_date: '2026-12-15T04:28:00Z'
-updated_date: '2026-12-15T04:59:00Z'
+updated_date: '2026-12-15T08:20:00Z'
 labels:
   - qml
   - lint
@@ -40,4 +40,7 @@ IconCache, Mri and Presence are QML singletons (pragma Singleton; desktop/build.
 - The qmldir made from the files themselves: IconCache, Mri and Presence are singletons, each other capitalised .qml a type.
 - Full tree on testpc1 with CI's qmllint 6.10.2 (--update, 1 min 22 s): 18615 -> 18483 findings, 29 files lower, none higher; import 60 -> 0, missing-property 606 -> 534.
 - test_qmllint.py: 24 tests OK (the singleton test fails without the qmldir); Ruff clean.
+
+- Rebased after the 14 lint-debt PRs, #618, #623 and #532 (main 26b9d2fce); full tree again with CI's qmllint 6.10.2 on the MacBook (1 min 37 s): 15157 -> 15021, 29 files lower, none higher; import 60 -> 0, missing-property 576 -> 504.
+- test_the_build_registers_exactly_the_files_that_say_pragma_singleton skips where desktop/build.rs is absent (qmllint_pr_check's archive); CI's Lint job has it.
 <!-- SECTION:NOTES:END -->
