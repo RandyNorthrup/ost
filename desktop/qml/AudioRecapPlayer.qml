@@ -37,7 +37,9 @@ Window {
     property var podcast: null
     property bool liked: false
     property bool disliked: false
-    signal closing()
+    /// The player went away (hidden or closed): the recap window drops it.
+    /// (Not `closing`: that is Window's own signal, TASK-0815.)
+    signal dismissed()
     // This player's own reply tag: another recap window's player (or one
     // being torn down) must not take its stream URL (review C-9).
     readonly property string replyTag: "audiorecap:" + Date.now() + ":" + Math.floor(Math.random() * 1e9) + ":"
@@ -46,7 +48,7 @@ Window {
     width: 399
     height: state_ === "error" ? 106 : 152
     color: win.th.pick("#F5F5F5", "#1F1F1F", "#000000")
-    onVisibleChanged: if (!visible) { player.stop(); win.closing() }
+    onVisibleChanged: if (!visible) { player.stop(); win.dismissed() }
 
     /// The answer of the recap window's recapAudio request.
     function result(v) {
