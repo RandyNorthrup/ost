@@ -4,6 +4,7 @@ title: 'Chat list: no gap under the Copilot row, as Teams 26334'
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:21:00Z'
+updated_date: '2026-12-15T04:55:00Z'
 labels:
   - parity
   - desktop
@@ -26,3 +27,9 @@ OST: ChatList.qml puts a 4 px spacer under the Copilot row, so Favorites starts 
 - [ ] #1 The first section starts right under the Copilot row, as Teams 26334 (no spacer)
 - [ ] #2 Compared side by side with Teams desktop 26334 on testpc2
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: the spacer under Copilot is gone. In Teams 26334 (2026-12-15) Quick views starts right under Copilot (y 154 + 32 = 186); OST's matching position wasn't read in the same session, so #1 and #2 wait for the next look.
+<!-- SECTION:NOTES:END -->
