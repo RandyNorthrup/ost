@@ -401,6 +401,18 @@ pub async fn set_chat_notify(
 }
 
 /// Hide a channel from your list, or show it again (Teams' Hide / Show).
+///
+/// As Teams' showChannel resolver (worker module 298743, 2026-12-15):
+/// - a General channel: its `isGeneralChannelFavorite` and your interest
+///   (`enableSendInterestPropertyForGeneralJoinLeave`), nothing else;
+/// - any other channel: your interest, then its `favorite`.
+///
+/// A legacy team with no owner refuses the interest write (HTTP 400,
+/// StoreInvalidInput, "resource group has no owner"; GitHub #614) after the
+/// General channel's visibility, which is what you asked for, was written.
+/// Teams would report that as a failure; OST doesn't, since the channel is
+/// hidden (or shown) as asked: the refusal is logged and the hide stands.
+/// Any other refusal is still an error.
 pub async fn set_hidden(
     client: &TeamsClient,
     channel: &str,
@@ -418,30 +430,53 @@ pub async fn set_hidden(
         enc(channel),
         super::path_segment(&me)
     );
-    let result = client
+    let interest = client
         .chat_request(
             reqwest::Method::PUT,
             &member,
             &serde_json::json!({ "interest": if hidden { "NotInterested" } else { "Interested" } }),
         )
         .await;
-    if let Err(error) = result {
+    match interest {
+        Ok(_) => {}
         // Some topic threads reject permanent NotInterested for inherited
         // members. The user's conversation favorite still controls the sidebar.
-        let http = error.downcast_ref::<super::client::HttpError>();
-        let rejected = http.filter(|h| hidden && h.status == 400).is_some_and(|h| {
-            h.body
-                .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
-                .any(|code| code == "InvalidMemberUpdateRequest-NotInterested")
-        });
-        if !rejected {
-            return Err(error);
+        Err(error) if hidden && topic_rejected_interest(&error) => {}
+        // GitHub #614: the General channel's visibility is written already.
+        Err(error) if general && ownerless_group(&error) => {
+            tracing::info!(
+                "the channel's visibility is saved; its legacy team has no owner, so the interest wasn't"
+            );
         }
+        Err(error) => return Err(error),
     }
-    if hidden || !general {
+    if !general {
         set_property(client, channel, "favorite", favorite).await?;
     }
     Ok(())
+}
+
+/// Whether a topic thread refused a permanent NotInterested for an
+/// inherited member (HTTP 400 with the code
+/// `InvalidMemberUpdateRequest-NotInterested`, matched as a whole token).
+fn topic_rejected_interest(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<super::client::HttpError>()
+        .is_some_and(|h| {
+            h.status == 400
+                && h.body
+                    .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+                    .any(|code| code == "InvalidMemberUpdateRequest-NotInterested")
+        })
+}
+
+/// Whether the chat service refused a membership write because the
+/// channel's group (a legacy team's) has no owner: HTTP 400, StoreInvalidInput
+/// (201), "resource group has no owner".
+fn ownerless_group(e: &anyhow::Error) -> bool {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+        .is_some_and(|h| h.status == 400 && h.body.to_ascii_lowercase().contains("has no owner"))
 }
 
 /// Teams' channel deep link, and the clipboard's HTML for it.
