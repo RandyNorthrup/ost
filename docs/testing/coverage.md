@@ -163,6 +163,15 @@ session's), and adds what the tests use:
   access granted, and a PipeWire remote to the server above. The Coverage
   job runs the camera tests twice, straight from PipeWire and with
   `OST_CAMERA_PORTAL=1` through the portal (as the Flatpak does).
+  Its host app registry (`org.freedesktop.host.portal.Registry.Register`,
+  what `ashpd::register_host_app` calls) takes OST's app ID,
+  `io.github.RandyNorthrup.ost`, once per bus connection and before any
+  portal call, as xdg-desktop-portal does; another ID, a second
+  registration or a late one is an error. Started with
+  `OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1`, it refuses Camera calls from a
+  connection that hasn't registered, so a missing registration fails the
+  test. [`tools/coverage/test_mock_portal.py`](../../tools/coverage/test_mock_portal.py)
+  checks those rules in the Coverage job.
 
 The tests that need them are in `*_fixture_tests.rs` modules
 (`fixture_tests` in the test names) and are `#[ignore]`d, with the reason

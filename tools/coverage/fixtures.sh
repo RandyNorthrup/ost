@@ -13,7 +13,10 @@
 # - a camera: a PipeWire videotestsrc node with media.role=Camera, node.name
 #   ost-fixture-camera ($OST_FIXTURE_CAMERA_NODE);
 # - the desktop portal's Camera interface on that bus (mock_portal.py): access
-#   granted, and a PipeWire remote to the server above.
+#   granted, and a PipeWire remote to the server above; and its host app registry
+#   (org.freedesktop.host.portal.Registry), which takes OST's app ID once per
+#   connection. With OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 set for `start`, the
+#   Camera calls are refused until the connection has registered.
 #
 # The tests that need them are #[ignore]d with the reason "needs the device fixtures"
 # unless built with --cfg ost_coverage (the Coverage workflow, which starts the fixtures
