@@ -165,6 +165,12 @@ Item {
     property bool loading: false
     property string tab: "Details"
     property bool paneOpen: true
+    /// Outlook's page narrower than 1000 (the event window at 90 % of a
+    /// calendar under 1110 wide): Tracking opens over the details card
+    /// instead of beside it, closed until asked for.
+    property bool narrowPane: false
+    readonly property bool paneShown: width >= 1000 ? paneOpen : narrowPane
+    function togglePane() { if (width >= 1000 || !outlookPage) paneOpen = !paneOpen; else narrowPane = !narrowPane }
     property var collapsedTeams: ({})
 
     /// The page's tabs ([key, label]): Teams for personal use has none of
@@ -661,7 +667,7 @@ Item {
         outlookInfo = ({}); outlookAtLoad = ({}); allowForwarding = true; rebookRooms = false; copilotReschedule = false
         acceptDays = defaultAcceptDays(); acceptWeekdays = [1, 2, 3, 4, 5]; acceptTimes = [[0, 720], [720, 780], [780, 1440]]; emailReminders = []; attachments = []
         docLinks = []; timeSuggestions = []; suggestionsKey = ""; facilitatorOn = null; sidePane = ""; bodyLoop = null; spellingOn = false; bodyCritiques = []
-        paneOpen = true
+        paneOpen = true; narrowPane = false
         dirty = false
         // Outlook's form opens with the title focused (its brand line).
         if (outlookEdit) Qt.callLater(() => titleInput.forceActiveFocus())
@@ -1636,7 +1642,7 @@ Item {
         id: scroller
         visible: root.tab === "Details"
         anchors { top: bar.bottom; bottom: parent.bottom; left: parent.left; topMargin: root.outlookPage ? 10 : 0; leftMargin: root.outlookPage ? 16 : 0 }
-        width: root.outlookPage ? (optionsPane.visible && root.paneOpen ? optionsPane.x - 32 : root.width - 32) : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width
+        width: root.outlookPage ? (optionsPane.visible && root.paneOpen && root.width >= 1000 ? optionsPane.x - 32 : root.width - 32) : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width
         contentHeight: root.outlookPage ? ofields.height + 16 : fields.height + 60
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -2721,7 +2727,7 @@ Item {
                         OutlookFieldButton {
                             x: oAttRow.trackX; y: root.attendeesLocked ? 4.33 : 4.33
                             icon: "people-list-20"; label: qsTr("Tracking")
-                            onClicked: root.paneOpen = !root.paneOpen
+                            onClicked: root.togglePane()
                         }
                         OutlookFieldButton {
                             id: respOpts
@@ -3308,17 +3314,17 @@ Item {
         id: optionsPane
         // (Teams for personal use's form has its Meeting options button
         // instead.)
-        visible: root.width >= 1000 && (!root.outlookPage || root.paneOpen) && !backend.personalAccount
-        x: root.outlookPage ? (root.paneOpen ? root.width - 16 - 351 : root.width - 56) : root.paneOpen ? root.width - 368 : root.width - 56
+        visible: (root.width >= 1000 ? !root.outlookPage || root.paneOpen : root.outlookPage && root.narrowPane) && !backend.personalAccount
+        x: root.outlookPage ? (root.paneShown ? root.width - 16 - 351 : root.width - 56) : root.paneShown ? root.width - 368 : root.width - 56
         anchors { top: header.bottom; bottom: parent.bottom; topMargin: root.outlookPage ? 58 : 0; bottomMargin: root.outlookPage ? 16 : 0 }
-        width: root.outlookPage && root.paneOpen ? 351 : root.width - x
+        width: root.outlookPage && root.paneShown ? 351 : root.width - x
         // (Outlook's Tracking pane: a white card, radius 8; "Tracking"
         // 16/600 15 in, a #F0F0F0 line 52 down.)
-        FluentSurface { visible: root.outlookPage && root.paneOpen; anchors.fill: parent; depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent" }
-        Rectangle { visible: root.outlookPage && root.paneOpen; y: 52; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
+        FluentSurface { visible: root.outlookPage && root.paneShown; anchors.fill: parent; depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent" }
+        Rectangle { visible: root.outlookPage && root.paneShown; y: 52; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
         Rectangle { visible: !root.outlookPage; width: 1; height: parent.height; color: theme.dividerSoft }
         Text {
-            visible: root.paneOpen
+            visible: root.paneShown
             x: root.outlookPage ? 15 : 18; y: root.outlookPage ? 10 : root.existing ? 12 : 10
             height: root.outlookPage ? 31 : implicitHeight; verticalAlignment: Text.AlignVCenter
             text: root.existing ? qsTr("Tracking") : qsTr("Options")
@@ -3350,15 +3356,15 @@ Item {
             anchors.right: parent.right; anchors.rightMargin: root.outlookPage ? 15 : 24; y: root.outlookPage ? 10 : 8
             width: 32; height: root.outlookPage ? 31 : 24; radius: 4
             color: collapseHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: root.outlookPage ? "panel-right-contract-20" : root.paneOpen ? "panel-right-20" : "panel-right-expand-20"; size: 20; color: theme.onFill(hcFill2, root.outlookPage ? theme.textStrong : theme.textSecondary) }
+            FluentIcon { anchors.centerIn: parent; name: root.outlookPage ? "panel-right-contract-20" : root.paneShown ? "panel-right-20" : "panel-right-expand-20"; size: 20; color: theme.onFill(hcFill2, root.outlookPage ? theme.textStrong : theme.textSecondary) }
             HoverHandler { id: collapseHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.paneOpen = !root.paneOpen }
+            TapHandler { onTapped: root.togglePane() }
             Accessible.role: Accessible.Button
-            Accessible.name: (root.existing ? qsTr("Tracking") : qsTr("Options")) + ", " + (root.paneOpen ? qsTr("Visible", "calendar:k6nd3g73t") : qsTr("Hidden", "calendar:k3fucthaz"))
+            Accessible.name: (root.existing ? qsTr("Tracking") : qsTr("Options")) + ", " + (root.paneShown ? qsTr("Visible", "calendar:k6nd3g73t") : qsTr("Hidden", "calendar:k3fucthaz"))
         }
         // Options
         Column {
-            visible: root.paneOpen && !root.existing
+            visible: root.paneShown && !root.existing
             x: 18; y: 59
             spacing: 4
             // A virtual appointment's options (its template's): Who can
@@ -3419,7 +3425,7 @@ Item {
         // "Required"/"Optional" under the name).
         Flickable {
             id: oTrack
-            visible: root.paneOpen && root.outlookPage
+            visible: root.paneShown && root.outlookPage
             y: 52; width: parent.width; height: parent.height - y
             contentHeight: oTrackCol.height + 12
             clip: true
@@ -3526,7 +3532,7 @@ Item {
         // Accepted #237B4B, Declined #C4314B, else #616161), ordered by
         // answer as Teams sorts them.
         Flickable {
-            visible: root.paneOpen && root.existing && !root.outlookPage
+            visible: root.paneShown && root.existing && !root.outlookPage
             y: 40; width: parent.width; height: parent.height - y
             contentHeight: tracking.height + 12
             clip: true
