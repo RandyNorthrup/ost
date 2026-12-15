@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-14T06:10:00Z'
+updated_date: '2026-12-15T04:55:00Z'
 labels:
   - parity
   - desktop
@@ -89,4 +89,9 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - The archived channel isn't in either app's list: new channels start hidden. Its Archive icon still needs it shown for OST Test 2, then a check in Light, Dark and High contrast, with the shared icon in Dark and High contrast as well.
 
 - Rebased onto main after #531 (2026-12-14): the channel name now ends before the hovered ··· (from #531) and before the archive icon, with the measured icon and New badge gaps (this PR). The archive icon takes the same theme.onFill colour as the type icon, so it stays legible on High contrast's hover fill.
+
+- #4 live, 2026-12-15 04:38–04:45 UTC (testpc2, OST Test 2, Teams 26334 against OST int7):
+  - The shared icon matches in all three themes: Light #616161 (2026-12-14), Dark #ADADAD in both apps, High contrast #FFFFFF in both.
+  - Teams 26334 doesn't list an archived channel in the left rail. 'OST archived fixture' was shown for OST Test 2 and Teams was restarted, and it still listed only General and the shared fixture under OST Test Team. OST lists the archived channel with its Archive icon. The row code in Teams' bundles has an archive icon, but no live row shows one, so the archive icon can't be compared. That OST lists archived channels at all is the gap, filed as its own task.
+Built so far: shared and private channels carry Teams' icon after the name, with the measured gaps (2 after the name, New 10 after the icon, the small New badge), matched in Light, Dark and High contrast. Archived channels get the Archive icon from Teams' bundles, which can't be compared live because Teams 26334 doesn't list archived channels (new task).
 <!-- SECTION:NOTES:END -->
