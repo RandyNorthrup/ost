@@ -318,3 +318,33 @@ fn the_plugin_is_found_in_the_packages_private_folder_or_beside_the_binary() {
     }
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn the_refresher_follows_the_account_the_sign_in_names() {
+    // Started before the first sign-in: no account.
+    assert_eq!(
+        start_decision(false, None, ""),
+        Start::Restart { drop_header: false }
+    );
+    assert_eq!(start_decision(true, Some(""), ""), Start::Keep);
+    // The sign-in names the account: it starts again for it, and the
+    // header it chose without one goes (Codex).
+    assert_eq!(
+        start_decision(true, Some(""), "ann@contoso.com"),
+        Start::Restart { drop_header: true }
+    );
+    assert_eq!(
+        start_decision(true, Some("ann@contoso.com"), "ann@contoso.com"),
+        Start::Keep
+    );
+    // Another account later: the same.
+    assert_eq!(
+        start_decision(true, Some("ann@contoso.com"), "bob@contoso.com"),
+        Start::Restart { drop_header: true }
+    );
+    // A refresher that stopped (the broker went away) starts again.
+    assert_eq!(
+        start_decision(false, Some("ann@contoso.com"), "ann@contoso.com"),
+        Start::Restart { drop_header: false }
+    );
+}

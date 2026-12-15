@@ -530,14 +530,15 @@ fn start(thread: CxxQtThread<qobject::WebSso>, upn: String) -> bool {
         return false;
     }
     let running = s.task.as_ref().is_some_and(|t| !t.is_finished());
-    if running && s.upn.as_deref() == Some(upn.as_str()) {
-        return true;
-    }
+    let drop_header = match start_decision(running, s.upn.as_deref(), &upn) {
+        Start::Keep => return true,
+        Start::Restart { drop_header } => drop_header,
+    };
     if let Some(t) = s.task.take() {
         t.abort();
     }
     // Another account: the last one's header goes at once.
-    if s.upn.as_deref().is_some_and(|u| u != upn) {
+    if drop_header {
         // SAFETY: on the UI thread (QML's call).
         unsafe { ost_websso_disable() };
     }
@@ -548,6 +549,26 @@ fn start(thread: CxxQtThread<qobject::WebSso>, upn: String) -> bool {
             .abort_handle(),
     );
     true
+}
+
+/// What start() does for account `upn`, given whether the refresher runs
+/// and for which account: keep it (the same account), or start it again,
+/// first dropping the header when it was another account's. A refresher
+/// started before the first sign-in ("") restarts once the sign-in names
+/// the account, and the header it chose without one goes (Codex).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Start {
+    Keep,
+    Restart { drop_header: bool },
+}
+
+pub(crate) fn start_decision(running: bool, current: Option<&str>, upn: &str) -> Start {
+    if running && current == Some(upn) {
+        return Start::Keep;
+    }
+    Start::Restart {
+        drop_header: current.is_some_and(|u| u != upn),
+    }
 }
 
 /// The refresher: look, set or clear the header, wait, again.

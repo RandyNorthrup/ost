@@ -94,6 +94,15 @@ Window {
             return sso
         }
         function prepareSso() { const s = ssoObject(); s.prepare(backend.userMail); return s }
+        // Once a sign-in names the account, the broker's refresher follows
+        // it: a device with several broker accounts gets this account's
+        // header, and one chosen before the sign-in goes if it was another
+        // account's (web_sso.rs start(); TASK-0773, Codex).
+        property Connections ssoAccount: Connections {
+            target: backend
+            function onSignedInChanged() { if (backend.signedIn && webAppsProfile.sso) webAppsProfile.sso.prepare(backend.userMail) }
+            function onUserMailChanged() { if (backend.signedIn && webAppsProfile.sso) webAppsProfile.sso.prepare(backend.userMail) }
+        }
         // The renewal's page and the profile compiled in the background
         // (Qt WebEngine's import with them), then `then` (TASK-0492).
         property var renewWarm: []
