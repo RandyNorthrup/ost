@@ -3385,6 +3385,14 @@ Item {
     /// The event `m` names ({eventId, start (ISO), subject}) among the
     /// loaded ones: by id (Outlook's URL-safe or not), else by its start
     /// and subject (an invitee's canceled copy's is "Canceled: …").
+    /// The events in `list` on `e`'s local day (`e` among them).
+    function sameDayEvents(list, e) {
+        var d = new Date(e.start_utc || "")
+        if (isNaN(d)) return [e]
+        var day0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), day1 = day0 + 86400000
+        var on = (list || []).filter(function (x) { var s = Date.parse(x.start_utc || ""), t = Date.parse(x.end_utc || ""); return !isNaN(s) && !isNaN(t) && s < day1 && t > day0 })
+        return on.some(function (x) { return x.id === e.id }) ? on : on.concat([e])
+    }
     function hostedEventOf(m, list) {
         var evs = list || root.events
         var norm = function (id) { return String(id || "").replace(/-/g, "/").replace(/_/g, "+") }
@@ -3429,7 +3437,7 @@ Item {
     /// lookup's answer comes.
     property string windowsJson: ""
     onWindowsJsonChanged: settlePendingHosted()
-    function hostEvent(host, e) {
+    function hostEvent(host, e, list) {
         if (pendingHosted) { lookupDone(pendingHosted.key); pendingHosted = null }
         hostedMissing = false
         if (!backend.personalAccount) needForm().teamsPage = true
@@ -3442,6 +3450,8 @@ Item {
         keepHostedEdits = false
         if (!kept) openPage(e, "")
         if (form) {
+            // (That day's events, for the RSVP popover's day view.)
+            if (!kept) form.dayEvents = sameDayEvents(list || root.events, e)
             form.parent = host
             formLayer.visible = false; layerOpen = false
             formHost = host
@@ -3461,7 +3471,7 @@ Item {
             return
         }
         var he = hostedEventOf(ph.m, list)
-        if (he) hostEvent(ph.host, he)
+        if (he) hostEvent(ph.host, he, list)
         else { lookupDone(ph.key); pendingHosted = null; hostedMissing = true }
     }
     /// The form back in the calendar (its pane closed or left).
