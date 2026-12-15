@@ -419,9 +419,10 @@ permissions:
   contents: read
 
 concurrency:
-  # A pull request's newer push cancels its older run; main's runs (one
-  # group per commit) never cancel each other.
-  group: fuzz-replay-${{ github.event.pull_request.number || github.sha }}
+  # A pull request's newer push cancels its older run. On main, one group
+  # for every push: the run in progress finishes and only the newest waiting
+  # run is kept, so a burst of merges replays once, not once per merge.
+  group: fuzz-replay-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
