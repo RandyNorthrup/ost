@@ -185,23 +185,36 @@ function allows(r, f) {
 
 /** A small thing on a picture's corner: a presence or count badge on an
  * avatar or icon. At most 20 px, the picture at least 1.4 times as wide, and
- * all of it that's over the picture inside one of the picture's corner squares
- * (40 % of its side), so an icon sliding over an avatar's side isn't one. */
+ * all of it that's over the picture inside one of the picture's corner squares,
+ * so an icon sliding over an avatar's side isn't one. The squares are 40 % of
+ * the picture's side, or 50 % on an icon of 24 px or more: Teams' own Chat
+ * counter badge (fui-CounterBadge, 16x16) sits at the 24 px icon's x+14, y-4
+ * and covers 10x12 of it (the shell agent, live on Teams, 2026-12-15). A
+ * counter's pill, a fill at most 20 tall and 32 wide (it widens with digits),
+ * counts too: OST's hub tile's covers 12x4 of its icon's corner.
+ * Not a parity check: it allows a badge anywhere in that corner band. OST's own
+ * Activity badge sits at x+16, y-2 (2 px off Teams') and its two-digit counts
+ * spread further into the icon (2026-12-15; the shell agent's fix follows
+ * v0.6.0). So an allowed "Activity 25" here doesn't mean OST matches Teams. */
 export function badgeOnCorner(f) {
     if (!f.b) return false;
     const small = f.a.w <= 20 && f.a.h <= 20 ? f.a : f.b.w <= 20 && f.b.h <= 20 ? f.b : null;
-    const big = small === f.a ? f.b : f.a;
-    if (!small || big.w < small.w * 1.4) return false;
-    const over = clipTo(small, big);
+    const pill = !small && f.kind === "picture covered" && f.b.h <= 20 && f.b.w <= 32 ? f.b : null;
+    const badge = small || pill;
+    if (!badge) return false;
+    const big = badge === f.a ? f.b : f.a;
+    if (!pill && big.w < badge.w * 1.4) return false;
+    const over = clipTo(badge, big);
     if (over.w <= 0 || over.h <= 0) return false;
-    const side = 0.4 * Math.min(big.w, big.h);
+    const s = Math.min(big.w, big.h);
+    const side = (s >= 24 ? 0.5 : 0.4) * s;
     return [[big.x, big.y], [big.x + big.w - side, big.y], [big.x, big.y + big.h - side], [big.x + big.w - side, big.y + big.h - side]]
         .some(([x, y]) => over.x >= x - 1 && over.y >= y - 1 && over.x + over.w <= x + side + 1 && over.y + over.h <= y + side + 1);
 }
 
 /** The scan's intended overlaps (OverlapScan.qml passes them). */
 export const ALLOW = Object.freeze([
-    { kind: /^(picture over picture|text over picture)$/, test: badgeOnCorner,
+    { kind: /^(picture over picture|text over picture|picture covered)$/, test: badgeOnCorner,
       reason: "a presence or count badge on an avatar's or icon's corner, as Teams draws them" },
     // (The Calendar agent, TASK-0787: Teams cuts a short event tile's one line
     // at its right edge, full height; a cut at its foot is still a defect.)
