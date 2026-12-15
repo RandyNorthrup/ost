@@ -95,7 +95,10 @@ function stackOf(a, b) {
         if (!isAncestor(p, b)) continue;
         const t = typeOf(p);
         if (!/^QQuick(Row|Column|Flow|RowLayout|ColumnLayout)$/.test(t) || !(p.spacing < 0)) return null;
-        return { spacing: p.spacing, axis: /Column/.test(t) ? "y" : "x" };
+        const axis = /Column/.test(t) ? "y" : "x";
+        // (the spacing in window pixels, as the overlap is: an app zoom scales both)
+        const d = mapRect(p, 0, 0, -p.spacing, -p.spacing);
+        return { spacing: p.spacing, axis, px: axis === "x" ? d.w : d.h };
     }
     return null;
 }
@@ -235,7 +238,8 @@ export const ALLOW = Object.freeze([
 /** An overlap no deeper than a negative-spacing row's (or column's) own
  * spacing, between two of its children (`stack`, see stackOf). */
 export function deliberateStack(f) {
-    return !!f.stack && !!f.overlap && f.overlap[f.stack.axis === "x" ? "w" : "h"] <= -f.stack.spacing + 1;
+    const depth = f.stack && f.stack.px !== undefined ? f.stack.px : f.stack && -f.stack.spacing;
+    return !!f.stack && !!f.overlap && f.overlap[f.stack.axis === "x" ? "w" : "h"] <= depth + 1;
 }
 
 /**

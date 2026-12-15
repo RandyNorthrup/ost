@@ -367,3 +367,14 @@ test("a counter's pill (a fill 24.6x16) over 12x4 of a 24 px icon's corner is al
     pill.width = 40; // wider than a counter: a bar over the icon is still reported
     assert.deepEqual(findOverlaps(item("MtmaHub_QMLTYPE_9", { width: 68, height: 700 }, [icon, pill]), 1000, T, 80, scanOpts()).map(x => x.kind), ["picture covered"]);
 });
+
+test("a roster row's stack under an app zoom (200 %) is still allowed: its spacing is scaled like the overlap (Codex review)", () => {
+    const row = item("QQuickRow", { x: 300, y: 10, width: 54, height: 32, spacing: -10 }, [avatar(0), avatar(22)]);
+    const content = item("QQuickItem", { width: 500, height: 350, scale: 2 }, [row]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [content]);
+    const opts = scanOpts();
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opts), []);
+    assert.ok(opts.allowed.length > 0 && opts.allowed.every(x => x.stack.px === 20));
+    row.children[1].x = 12; // 20 local px over the first: past the spacing at any zoom
+    assert.deepEqual([...new Set(findOverlaps(root, 1000, T, 80, scanOpts()).map(x => x.kind))].sort(), ["layout items overlap", "picture over picture"]);
+});
