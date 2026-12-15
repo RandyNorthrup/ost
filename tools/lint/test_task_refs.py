@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for tools/lint/task_refs.py (TASK-0810)."""
 import contextlib
 import io
