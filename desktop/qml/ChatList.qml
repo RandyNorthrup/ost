@@ -845,6 +845,10 @@ Rectangle {
             } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.list === "blocked") {
                 if (r.ok) root.loadBlocked()
                 else root.appBackend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+            } else if ((r.op === "hide-all" || r.op === "hide" || r.op === "show") && !r.ok) {
+                // A team's Hide all channels or a channel's Hide / Show the
+                // service refused (GitHub #614: these used to fail silently).
+                root.appBackend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             }
         }
     }
