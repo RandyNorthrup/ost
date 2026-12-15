@@ -259,7 +259,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ShareFileDialog.qml", id: "cd8be50b85", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(sug.modelData.name)
   { file: "ShareFileDialog.qml", id: "8d89ac4c97", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(sug.modelData.sub)
   // StoreView.qml
-  { file: "StoreView.qml", id: "401e153fbb", why: "every outside string in it is escaped in QML first" }, // "<b>" + theme.esc(card.app.average_text) + "</b> (" + theme.esc(card.a
+  { file: "StoreView.qml", id: "9830b43cc5", why: "every outside string in it is escaped in QML first" }, // "<b>" + root.th.esc(card.app.average_text) + "</b> (" + root.th.esc(card.a
   // TabAboutDialog.qml
   { file: "TabAboutDialog.qml", id: "f597b04b85", why: "description from Rust tabs::description_html (escapes, then adds its own tags)" }, // aboutDialog.about ? aboutDialog.th.linkCss(linkColor) + aboutDialog.about.descr
   { file: "TabAboutDialog.qml", id: "fe960c2957", why: "the developer name escaped, links through backend.linkHref" }, // aboutDialog.about ? "<a href=\"" + backend.linkHref(aboutDialog.about.
