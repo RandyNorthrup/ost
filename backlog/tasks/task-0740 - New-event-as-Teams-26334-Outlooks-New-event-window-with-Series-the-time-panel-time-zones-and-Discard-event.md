@@ -3,10 +3,10 @@ id: TASK-0740
 title: >-
   New event as Teams 26334: Outlook's New event window with Series, the time
   panel, time zones and Discard event
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T07:09:00Z'
-updated_date: '2026-12-12T08:18:00Z'
+updated_date: '2026-12-15T04:19:00Z'
 labels:
   - calendar
   - event-form
@@ -22,10 +22,16 @@ Teams 26334's New (and New ▾ ▸ Event) opens "New event" in the same 1122 x 7
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 New and New ▸ Event open Teams' New event window with its toolbar, fields and day calendar
+- [x] #1 New and New ▸ Event open Teams' New event window with its toolbar, fields and day calendar
 - [ ] #2 Series, the time panel (repeat, days, until, Time suggestions) and the time zone pickers work as in Teams and save the same event
 - [ ] #3 Close asks Discard event as Teams when something changed
 - [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 - [ ] #5 A slot's double click opens the New event window at that slot's time, as Teams 26334's (Mon 12/14/2026 10:00 AM - 10:30 AM from a 10 AM slot)
 - [ ] #6 Close with nothing changed closes at once, as Teams
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built (d0a92fd43, 92ae16866): the toolbar's New and New ▸ Event open Outlook's New event (the hosted calendar's compose page) in the event page's window; a slot's double click (or Enter) opens it at that slot's time (the compose deep link's startdt and enddt); Teams for personal use keeps its New meeting form. Light live (2026-12-13 19:26-19:36 UTC / 11:26-11:36 PT): this branch in testpc2's WSL as OST Test 1, 1600 x 852, QML disk cache off, the audit's test events (deleted after). New opens Outlook's New event in the same window. Left: AC #2 (Series, the time panel and the time zone pickers saving the same event), #3 and #6 (Close with and without changes), #4 (Dark and High contrast of New event beside Teams'), #5 (a 10 AM slot's double click, live). Screenshots are kept by the calendar agent.
+<!-- SECTION:NOTES:END -->

@@ -3,9 +3,10 @@ id: TASK-0750
 title: >-
   Event page details as Teams 26334: no Copilot or Facilitator rows here, the
   location placeholder, 14 px body, attendee pictures
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T07:13:00Z'
+updated_date: '2026-12-15T04:19:00Z'
 labels:
   - calendar
   - event-page
@@ -22,6 +23,12 @@ For the same meeting Teams 26334's page has no "If conflicts arise, let Copilot 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The page shows the Copilot and Facilitator rows only when Teams does
-- [ ] #2 The location placeholder, the body's size and line height, and the attendees' pictures as Teams
-- [ ] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
+- [x] #2 The location placeholder, the body's size and line height, and the attendees' pictures as Teams
+- [x] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built (7c6f7cadf, 558a0bf8e): Outlook bodies at Teams' 14.67 px (html_attr.mjs innerFontSizesWin, with tests: a sized <font> with sized elements inside drops its size, unless some of its text is outside them); without Copilot no 'let Copilot reschedule' row, no Facilitator line, no Location settings, and the place field reads 'Add a room or location'; attendee chips and the Tracking pane show pictures by address. Light live (2026-12-13 19:26-19:36 UTC / 11:26-11:36 PT): this branch in testpc2's WSL as OST Test 1, 1600 x 852, QML disk cache off, the audit's test events (deleted after). (OST Test 1 has Copilot: its rows show.) Dark and High contrast (2026-12-14 11:34-11:43 UTC / 03:34-03:43 PT): this branch's build (cal16) in testpc2's WSL as OST Test 2, 1600 x 852, captures o6d_window_* / o6d_page_* / o6c_window_* / o6c_page_*, side by side with Teams desktop 26334's t3d_page / t3h_page / t3d_form / t3h_form (testpc2, OST Test 2, 2026-12-12, Teams' theme through teams_theme.sh). As test2 (no Copilot): no Copilot or Facilitator rows, 'Add a room or location', the body at Teams' size, pictures on the chip and in Tracking, as Teams'. Left: AC #1 for a Copilot user (whether Teams 26334 shows the rows and the round Copilot button for one; test1's Copilot Business trial ended 2026-12-14). Screenshots are kept by the calendar agent.
+<!-- SECTION:NOTES:END -->

@@ -3,9 +3,10 @@ id: TASK-0758
 title: >-
   New ▸ Channel meeting: Teams' New meeting form in its own window, as Teams
   26334
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T08:17:00Z'
+updated_date: '2026-12-15T04:19:00Z'
 labels:
   - calendar
   - event-form
@@ -26,3 +27,9 @@ Teams 26334's New ▸ Channel meeting opens Teams' scheduling form in a window o
 - [ ] #2 The form's bar, rows and Options pane as Teams' (no Facilitator row without Copilot)
 - [ ] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built (22b2640ce, 558a0bf8e): New ▸ Channel meeting opens Teams' New meeting form in a window of its own (1225 x 712, 'New meeting', Save only), its bar Show as ▾, 'Category: None ▾' and …; without Copilot no Facilitator row; the window closes once the meeting is saved, and its Category is saved with it. Checked in Light against Teams 2026-12-12 (see the PR). Left: a live run of this build (AC #1-#2) and the Dark and High contrast comparison (AC #3). Screenshots are kept by the calendar agent.
+<!-- SECTION:NOTES:END -->
