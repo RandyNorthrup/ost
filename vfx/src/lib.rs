@@ -1134,7 +1134,9 @@ pub fn soften(
 /// blended into what was shown there; where it changes a lot (you moved),
 /// it is taken as it is, so motion never smears. What counts as "a
 /// little" follows the camera's own grain, measured on each frame (the
-/// median frame-to-frame change), so a clean camera is left alone and a
+/// lower quartile of the frame-to-frame changes: grain moves every point,
+/// you move only some, so moving doesn't raise it while less than three
+/// quarters of the picture moves), so a clean camera is left alone and a
 /// grainy one in low light is calmed (by about half, on a still picture).
 #[derive(Default)]
 pub struct Denoiser {
@@ -1147,8 +1149,12 @@ pub struct Denoiser {
 
 /// The threshold's bounds (luma steps), and its share for chroma.
 const DENOISE_MIN: f32 = 6.0;
-const DENOISE_MAX: f32 = 40.0;
+/// At most this: a higher one blends real edges (a face moving over a dark
+/// backdrop) into what was there, a ghost that trails for frames.
+const DENOISE_MAX: f32 = 28.0;
 const DENOISE_CHROMA: f32 = 0.7;
+/// The threshold per step of grain (the lower quartile of the changes).
+const DENOISE_GRAIN: f32 = 9.0;
 /// How much of a still point's new value is taken (of 256): the rest is
 /// the frames before it.
 const DENOISE_KEEP: u32 = 40;
@@ -1175,24 +1181,30 @@ impl Denoiser {
             self.threshold = 0.0;
             return;
         }
-        // The grain: the median change of a sample of points. Grain of
-        // standard deviation s changes a point by about 0.7 s (median);
-        // four times that covers nearly all of it.
+        // The grain: the lower quartile of the changes of a sample of
+        // points (you moving changes only some of them, which the median
+        // would follow). Read between whole steps: each step stands for
+        // the half step either side of it.
         let mut hist = [0u32; 256];
         let mut n = 0u32;
         for (c, p) in data[..w * h].iter().zip(&self.prev[..w * h]).step_by(7) {
             hist[(*c as i32 - *p as i32).unsigned_abs() as usize] += 1;
             n += 1;
         }
+        let quarter = n as f32 / 4.0;
         let mut seen = 0u32;
-        let median = hist
-            .iter()
-            .position(|&k| {
-                seen += k;
-                seen * 2 >= n
-            })
-            .unwrap_or(0) as f32;
-        let want = (median * 4.0 + 1.0).clamp(DENOISE_MIN, DENOISE_MAX);
+        let mut grain = 0.0;
+        for (step, &k) in hist.iter().enumerate() {
+            if k > 0 && (seen + k) as f32 >= quarter {
+                grain = (step as f32 - 0.5 + (quarter - seen as f32) / k as f32).max(0.0);
+                break;
+            }
+            seen += k;
+        }
+        // On grain alone the lower quartile is about half the median, so
+        // nine times it is about four times the median: as strong on a
+        // still picture as a median would be.
+        let want = (grain * DENOISE_GRAIN + 1.0).clamp(DENOISE_MIN, DENOISE_MAX);
         self.threshold = if self.threshold == 0.0 {
             want
         } else {

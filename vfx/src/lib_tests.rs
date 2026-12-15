@@ -486,8 +486,9 @@ fn the_denoiser_starts_over_on_a_new_size_or_a_reset() {
         b.iter().all(|&v| v == 100),
         "grain: the frame before is kept {b:?}"
     );
-    // The median change (3) times four, plus one: the first threshold.
-    assert_eq!(d.threshold, 13.0);
+    // The lower quartile of the changes (all 3: read as 2.75, a quarter
+    // into the step) times nine, plus one: the first threshold.
+    assert_eq!(d.threshold, 2.75 * DENOISE_GRAIN + 1.0);
     // Another size: taken as it is.
     let mut c = vec![103u8; 4 * 2 * 3 / 2];
     d.apply(4, 2, &mut c);
@@ -495,6 +496,59 @@ fn the_denoiser_starts_over_on_a_new_size_or_a_reset() {
     assert_eq!((d.size, d.threshold), ((4, 2), 0.0));
     d.reset();
     assert!(d.prev.is_empty() && d.size == (0, 0));
+}
+
+#[test]
+fn grain_on_a_still_picture_is_calmed_as_strongly_as_by_the_median() {
+    // A still grey picture with camera grain of about 3 steps (a sum of
+    // uniforms, near normal): the median of the changes is about 3, so the
+    // threshold is about 13, as four times the median gave.
+    let (w, h) = (64usize, 48usize);
+    let len = w * h + 2 * (32 * 24);
+    let mut seed = 0x1234_5678u32;
+    let mut grainy = || -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                let mut sum = 0.0f32;
+                for _ in 0..12 {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    sum += (seed >> 8) as f32 / (1u32 << 24) as f32;
+                }
+                (100.0 + (sum - 6.0) * 3.0).round() as u8
+            })
+            .collect()
+    };
+    let mut d = Denoiser::default();
+    d.apply(w, h, &mut grainy());
+    d.apply(w, h, &mut grainy());
+    assert!(
+        (11.0..=15.0).contains(&d.threshold),
+        "threshold {}",
+        d.threshold
+    );
+}
+
+#[test]
+fn moving_leaves_no_ghost() {
+    // You move across most of the picture (a change of 30, low contrast
+    // over a dark backdrop); the rest has a little grain (2).
+    let (w, h) = (20usize, 10usize);
+    let len = w * h + 2 * (10 * 5);
+    let mut d = Denoiser::default();
+    let mut first = vec![100u8; len];
+    d.apply(w, h, &mut first);
+    let mut next: Vec<u8> = (0..len)
+        .map(|i| if i < w * h && i % w < 12 { 130 } else { 102 })
+        .collect();
+    d.apply(w, h, &mut next);
+    assert!(d.threshold <= DENOISE_MAX);
+    for y in 0..h {
+        for x in 0..12 {
+            assert_eq!(next[y * w + x], 130, "the moved part as it is ({x},{y})");
+        }
+    }
+    // The grain is still calmed.
+    assert_eq!(next[w - 1], 100);
 }
 
 #[test]

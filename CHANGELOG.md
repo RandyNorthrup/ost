@@ -7,6 +7,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Fixed
+
+- Video effects: with denoising on, moving no longer leaves a ghost: a
+  face moving over a dark backdrop was blended into the frames before it
+  and trailed behind.
+
 ## [0.6.0] - 2026-12-15
 
 The first release after 0.5.0: 274 pull requests. The ones users notice first:
