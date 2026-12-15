@@ -20,6 +20,8 @@ import QtQuick.Controls.Basic
 //   first message, "{N} replies", the replies) and the "Send to:" compose.
 Rectangle {
     id: threadsPane
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string channelId: ""
     property string rootId: ""
     property string title: ""
@@ -66,19 +68,19 @@ Rectangle {
         const t = teams.find(t => t.id === threadsPane.teamId) || teams.find(t => (t.channels || []).some(c => c.id === threadsPane.channelId)) || {}
         return { kind: "channel", thread: { teamId: t.thread_id || "", channelId: threadsPane.channelId, replyChainId: threadsPane.rootId, groupId: t.id || threadsPane.teamId, tenantId: backend.tenantId() } }
     }
-    color: theme.surface
+    color: threadsPane.th.surface
     // The header's 32 px icon buttons (the conversation header's).
     component PaneAction: Rectangle {
         id: pa
         property alias icon: paIcon.name
-        property color iconColor: theme.textStrong
+        property color iconColor: threadsPane.th.textStrong
         signal clicked()
-        width: 32; height: 32; radius: theme.radius
+        width: 32; height: 32; radius: threadsPane.th.radius
         anchors.verticalCenter: parent.verticalCenter
-        color: paHover.hovered ? theme.hover : "transparent"
+        color: paHover.hovered ? threadsPane.th.hover : "transparent"
         HoverHandler { id: paHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pa.clicked() }
-        FluentIcon { id: paIcon; anchors.centerIn: parent; size: 20; color: theme.onFill(pa, pa.iconColor) }
+        FluentIcon { id: paIcon; anchors.centerIn: parent; size: 20; color: threadsPane.th.onFill(pa, pa.iconColor) }
         Accessible.role: Accessible.Button
     }
     readonly property string threadKey: rootId ? channelId + ";messageid=" + rootId : ""
@@ -125,7 +127,7 @@ Rectangle {
         title = m ? (m.text || "").split("\n")[0] : ""
         rootId = id
     }
-    Rectangle { z: 3; visible: !threadsPane.copilotOpen; width: 0.67; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; visible: !threadsPane.copilotOpen; width: 0.67; height: parent.height; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // The thread's conversation, made the first time a thread opens (a
     // Conversation is thousands of objects; TASK-0484).
@@ -189,14 +191,14 @@ Rectangle {
     // The header (over the conversation's own).
     Rectangle {
         z: 2
-        x: 0.67; width: parent.width - 0.67; height: theme.headerHeight
-        color: theme.surface
+        x: 0.67; width: parent.width - 0.67; height: threadsPane.th.headerHeight
+        color: threadsPane.th.surface
         // The list's.
         Text {
             visible: !threadsPane.rootId
             x: 25 - 0.67; anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Threads")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+            font.family: threadsPane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: threadsPane.th.text
             Accessible.role: Accessible.Heading
         }
         PaneAction {
@@ -223,27 +225,27 @@ Rectangle {
                 width: followButton.x - x - 12; elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: qsTr("Thread: %1").arg(threadsPane.title)
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                font.family: threadsPane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: threadsPane.th.text
                 Accessible.role: Accessible.Heading
             }
             Text {
                 visible: !threadsPane.copilotOpen
                 x: 20 - 0.67; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Threads")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                font.family: threadsPane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: threadsPane.th.text
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: threadsPane.rootId = "" }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Go to thread list")
             }
-            FluentIcon { visible: !threadsPane.copilotOpen; x: 80 - 0.67; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: theme.text }
+            FluentIcon { visible: !threadsPane.copilotOpen; x: 80 - 0.67; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: threadsPane.th.text }
             Text {
                 visible: !threadsPane.copilotOpen
                 x: 100 - 0.67; anchors.verticalCenter: parent.verticalCenter
                 width: followButton.x - x - 12; elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: threadsPane.title
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                font.family: threadsPane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: threadsPane.th.text
             }
             PaneAction {
                 id: followButton
@@ -260,7 +262,7 @@ Rectangle {
                 visible: threadsPane.copilotAvailable
                 x: threadsPane.copilotOpen ? parent.width - 80 : parent.width - 112.7 + 0.67; height: 31.3
                 icon: threadsPane.copilotOpen ? "copilot-filled-48" : "ai-copilot"
-                iconColor: threadsPane.copilotOpen ? theme.brand : theme.textStrong
+                iconColor: threadsPane.copilotOpen ? threadsPane.th.brand : threadsPane.th.textStrong
                 Accessible.name: threadsPane.copilotOpen ? qsTr("Close Copilot") : qsTr("Open Copilot")
                 onClicked: { threadsPane.copilotOpen = !threadsPane.copilotOpen; console.info("COPILOT thread pane", threadsPane.copilotOpen) }
                 ToolTip.visible: copilotHover.hovered; ToolTip.delay: 500
@@ -272,7 +274,7 @@ Rectangle {
                 id: threadMore
                 x: threadsPane.copilotOpen ? parent.width - 48 : parent.width - 80.7 + 0.67; height: 31.3
                 icon: "more-horizontal-20"
-                iconColor: threadMenu.opened ? theme.brand : theme.textStrong
+                iconColor: threadMenu.opened ? threadsPane.th.brand : threadsPane.th.textStrong
                 Accessible.name: qsTr("More thread options")
                 onClicked: threadMenu.open()
                 MenuPopup {
@@ -301,7 +303,7 @@ Rectangle {
                 onClicked: threadsPane.closed()
             }
         }
-        Rectangle { visible: threadsPane.copilotOpen; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { visible: threadsPane.copilotOpen; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
     }
     CopilotPane {
         id: copilot
@@ -309,7 +311,7 @@ Rectangle {
         open: threadsPane.copilotOpen && !!threadsPane.rootId
         request: threadsPane.copilotRequest
         ask: threadsPane.copilotAsk
-        x: parent.width - width; y: theme.headerHeight
+        x: parent.width - width; y: threadsPane.th.headerHeight
         width: open ? 360 : 0; height: parent.height - y
         onClosed: threadsPane.copilotOpen = false
         onOpenLink: url => threadsPane.openLink(url)
@@ -319,7 +321,7 @@ Rectangle {
     ListView {
         id: list
         visible: !threadsPane.rootId
-        x: 2; y: theme.headerHeight + 4
+        x: 2; y: threadsPane.th.headerHeight + 4
         width: parent.width - 4; height: parent.height - y
         clip: true
         model: threadsPane.threads
@@ -329,7 +331,7 @@ Rectangle {
             id: row
             required property var modelData
             width: list.width; height: 82.5; radius: 4
-            color: rowHover.hovered ? theme.menuHover : "transparent"
+            color: rowHover.hovered ? threadsPane.th.menuHover : "transparent"
             readonly property var repliers: {
                 const seen = {}, out = []
                 for (const r of (modelData.thread_repliers || []).slice().reverse()) {
@@ -345,7 +347,7 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: (row.modelData.text || "").split("\n")[0]
-                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(row, theme.textStrong)
+                font.family: threadsPane.th.font; font.pixelSize: 14; color: threadsPane.th.onFill(row, threadsPane.th.textStrong)
             }
             Text {
                 id: stamp
@@ -353,14 +355,14 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: threadsPane.host ? threadsPane.host.stamp(row.modelData.thread_last) : ""
-                font.family: theme.font; font.pixelSize: 12; color: theme.onFill(row, theme.textStrong)
+                font.family: threadsPane.th.font; font.pixelSize: 12; color: threadsPane.th.onFill(row, threadsPane.th.textStrong)
             }
             Text {
                 x: 68; y: 26; width: parent.width - x - 12; height: 20
                 verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: (row.modelData.thread_last_mine ? qsTr("You") : row.modelData.thread_last_sender || "") + ": " + (row.modelData.thread_last_text || "").replace(/\n/g, " ")
-                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(row, theme.textSecondary)
+                font.family: threadsPane.th.font; font.pixelSize: 14; color: threadsPane.th.onFill(row, threadsPane.th.textSecondary)
             }
             Row {
                 x: 68; y: 50.5; height: 24
@@ -379,13 +381,13 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: row.modelData.thread_replies + (row.modelData.thread_replies === 1 ? " reply" : " replies")
-                    font.family: theme.font; font.pixelSize: 12; color: theme.onFill(row, theme.textStrong)
+                    font.family: threadsPane.th.font; font.pixelSize: 12; color: threadsPane.th.onFill(row, threadsPane.th.textStrong)
                 }
             }
             FluentIcon {
                 visible: row.modelData.following === true
                 anchors.right: parent.right; anchors.rightMargin: 12
-                y: 55.3; name: "chat-multiple-checkmark-20-filled"; size: 14; color: theme.onFill(row, theme.brand)
+                y: 55.3; name: "chat-multiple-checkmark-20-filled"; size: 14; color: threadsPane.th.onFill(row, threadsPane.th.brand)
             }
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: threadsPane.openThread(row.modelData.id) }
