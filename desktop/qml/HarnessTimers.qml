@@ -5109,6 +5109,15 @@ QtObject {
             else if ((arg("cal-outlook-language") || arg("cal-mailbox-settings")) && step === 3) calendarBackend.calendarAction(arg("cal-outlook-language") ? "outlookLanguage" : "mailboxSettings", "{}")
             else if (arg("cal-outlook-language") && arg("cal-mailbox-settings") && step === 6) calendarBackend.calendarAction("mailboxSettings", "{}")
             else if ((arg("cal-outlook-language") || arg("cal-mailbox-settings")) && step === 9) Qt.quit()
+            // --cal-slot-new=<YYYY-MM-DDTHH:MM> (local): a 30-minute slot
+            // selected there and opened as its double click does (New event
+            // at that slot's times, TASK-0740); its compose link logged.
+            else if (arg("cal-slot-new") && step === 4) {
+                const c = needCalendar(), d = new Date(arg("cal-slot-new"))
+                c.selDate = d; c.selStart = d.getHours() * 60 + d.getMinutes(); c.selEnd = c.selStart + 30
+                c.openFormAtSelection()
+                console.warn("CALTEST slot-new", c.selCol, decodeURIComponent(c.composeUrl))
+            } else if (arg("cal-slot-new") && step === 12) { cap("slot-new"); Qt.quit() }
             // --cal-window-close=<subject>: the event's window shut by Esc's
             // action and by its Close, untouched (shuts at once) and after a
             // change (Discard event first; its OK shuts it), TASK-0739.
@@ -5428,7 +5437,7 @@ QtObject {
                 ]
                 if (step >= 1 && step - 1 < seq.length) seq[step - 1]()
             }
-            else if (!arg("cal-respond") && !arg("cal-window-close") && !arg("cal-delete") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && !arg("cal-outlook-language") && !arg("cal-mailbox-settings") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
+            else if (!arg("cal-respond") && !arg("cal-slot-new") && !arg("cal-window-close") && !arg("cal-delete") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && !arg("cal-outlook-language") && !arg("cal-mailbox-settings") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
                 // Pictures: the views, the card and page of --cal-peek, the form and dialogs.
                 const peek = arg("cal-peek")
                 const seq = [
