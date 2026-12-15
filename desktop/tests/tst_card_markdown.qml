@@ -101,17 +101,51 @@ Item {
                     verify(p.x >= 0 && right <= card.width - 16 + 0.5, card + ": " + String(t.text).slice(-60) + " ends at " + right + " in a card " + card.width + " wide")
                 }
             }
-            // The long title without wrap ends in an ellipsis, as Teams'.
+            // The long title without wrap ends in an ellipsis, as Teams',
+            // still rich text with its link at 400 in the bolder line.
             const title = shown(adaptive, "#611")[0]
-            verify(title.truncated, "the one-line title is cut")
-            compare(title.lineCount, 1)
+            verify(title.cutShort, "the one-line title is cut")
+            verify(String(title.text).indexOf("\u2026") > 0, "with an ellipsis: " + String(title.text).slice(-80))
+            verify(title.contentWidth <= title.width + 0.5, "and fits: " + title.contentWidth + " in " + title.width)
+            compare(title.textFormat, Text.RichText)
             // The author line in its auto column wraps within the card.
             const author = shown(adaptive, "commented")[0]
             // (Rich text counts its lines as one: its height shows them,
             // 20 a line, the last one a little less on some fonts.)
             verify(author.height > 30, "the author line wraps: " + author.height)
-            // ...beside the avatar, which keeps its 36 px (no overlap).
-            verify(author.mapToItem(adaptive, 0, 0).x >= 16 + 36 + 12 - 0.5, "the author line starts after the avatar: " + author.mapToItem(adaptive, 0, 0).x)
+            // ...beside the avatar's column, shrunk as Teams' flex shrinks it
+            // (Teams 26304: text at +51.27; the avatar keeps 36 and hangs
+            // into the gap), never over the text.
+            const ax = author.mapToItem(adaptive, 0, 0).x
+            verify(ax > 16 + 12 && ax < 16 + 36 + 12 - 1, "the author line starts where Teams' does: " + ax)
+            let pic = null
+            ;(function find(it) { if (!it || pic) return; if (String(it).indexOf("QQuickImage") === 0 && it.width === 36) { pic = it; return } for (let i = 0; i < it.children.length; i++) find(it.children[i]) })(adaptive)
+            verify(pic, "the avatar")
+            let box = pic.parent
+            while (box && !box.clip) box = box.parent
+            verify(box, "the avatar's column clips what hangs over")
+            verify(box.mapToItem(adaptive, 0, 0).x + box.width <= ax + 0.5, "the avatar never reaches the text: " + (box.mapToItem(adaptive, 0, 0).x + box.width) + " / " + ax)
+        }
+
+        function test_linksAre400() {
+            // Teams draws card links at 400, in bold text too.
+            for (const card of [adaptive, connector]) {
+                for (const t of texts(card)) {
+                    const links = String(t.text).match(/<a [^>]*>/g) || []
+                    for (const l of links)
+                        verify(/font-weight:400/.test(l), card + ": " + l)
+                }
+            }
+        }
+
+        function test_connectorLinesDontOverlap() {
+            // A wrapped line pushes the next one down (rich text reports one
+            // line for a wrapped paragraph: its height decides).
+            const ts = texts(connector).map(t => ({ t: t, y: t.mapToItem(connector, 0, 0).y })).sort((p, q) => p.y - q.y)
+            const sub = shown(connector, "#611")[0]
+            verify(sub.implicitHeight > 30, "the subtitle wraps: " + sub.implicitHeight)
+            for (let i = 1; i < ts.length; i++)
+                verify(ts[i].y >= ts[i - 1].y + ts[i - 1].t.implicitHeight - 0.5, String(ts[i].t.text).slice(-40) + " at " + ts[i].y + " under " + String(ts[i - 1].t.text).slice(-40) + " ending " + (ts[i - 1].y + ts[i - 1].t.implicitHeight))
         }
     }
 }

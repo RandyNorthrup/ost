@@ -126,7 +126,7 @@ Item {
         s = s.replace(/\*\*([^*]+)\*\*/g, '<b style="font-weight:700">$1</b>')
         s = s.replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1<i>$2</i>')
         s = s.replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, '$1<i>$2</i>')
-        s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => '<a href="' + links[Number(i)] + '" style="color:' + card.th.brandForeground1 + '">').replace(/\u0003/g, "</a>")
+        s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => '<a href="' + links[Number(i)] + '" style="color:' + card.th.brandForeground1 + ';font-weight:400">').replace(/\u0003/g, "</a>")
         const lines = s.split(/\r?\n/)
         let out = "", list = ""
         for (const line of lines) {
@@ -254,21 +254,6 @@ Item {
         }
         return Math.ceil(w)
     }
-    /// The width a column can't shrink under: its widest fixed-size image
-    /// or icon (text wraps or ends in an ellipsis instead).
-    function fixedWidth(items) {
-        let w = 0
-        for (const i of items) {
-            const t = lc(i.type, "")
-            if (t === "image" && (i.width && /px$/.test(String(i.width)) || imagePx[lc(i.size, "")]))
-                w = Math.max(w, i.width && /px$/.test(String(i.width)) ? parseFloat(i.width) : imagePx[lc(i.size, "")])
-            else if (t === "icon")
-                w = Math.max(w, ({ xxsmall: 16, xsmall: 20, small: 24, standard: 32, medium: 48, large: 56, xlarge: 72, xxlarge: 96 })[lc(i.size, "standard")] || 32)
-            else if (t === "container")
-                w = Math.max(w, fixedWidth(i.items || []))
-        }
-        return Math.ceil(w)
-    }
     function componentFor(type) {
         switch (lc(type, "")) {
         case "textblock": return textBlock
@@ -296,13 +281,39 @@ Item {
             property string parentStyle
             readonly property string sz: card.lc(e.size, "default")
             width: parent ? parent.width : 0
-            // One that may be cut (no wrap, or maxLines) ends in an ellipsis
-            // as Teams': styled text, as Qt elides no rich text (TASK-0813).
-            readonly property bool cut: e.wrap !== true || e.maxLines > 0
-            text: (cut ? "" : card.th.linkCss(linkColor)) + card.markdown(e.text)
-            textFormat: cut ? Text.StyledText : Text.RichText
+            // One that may be cut ends in an ellipsis as Teams' (TASK-0813).
+            // Qt elides no rich text: one without wrap stays rich text (its
+            // links at 400 in bold text, as Teams') cut to what fits with
+            // the ellipsis (fit); one with maxLines is styled text, elided.
+            readonly property bool clamp: e.wrap === true && e.maxLines > 0
+            readonly property bool oneLine: e.wrap !== true
+            readonly property string html: card.markdown(e.text)
+            /// The characters that fit with the ellipsis (-1: all fit).
+            property int fitCount: -1
+            /// Cut short to fit (one line).
+            readonly property bool cutShort: oneLine && fitCount >= 0
+            text: (clamp ? "" : card.th.linkCss(linkColor)) + (cutShort ? CardMd.truncateHtml(html, fitCount) : html)
+            textFormat: clamp ? Text.StyledText : Text.RichText
             wrapMode: e.wrap === true ? Text.Wrap : Text.NoWrap
-            elide: cut ? Text.ElideRight : Text.ElideNone
+            elide: clamp ? Text.ElideRight : Text.ElideNone
+            function fit() {
+                if (!oneLine) return
+                const css = card.th.linkCss(linkColor)
+                const fits = h => { fitMeasure.text = css + h; return fitMeasure.implicitWidth <= width + 0.5 }
+                if (width <= 0 || fits(html)) { fitCount = -1; return }
+                let lo = 0, hi = CardMd.visibleLength(html)
+                while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fits(CardMd.truncateHtml(html, mid))) lo = mid; else hi = mid - 1 }
+                fitCount = lo
+            }
+            onWidthChanged: fit()
+            onHtmlChanged: fit()
+            Component.onCompleted: fit()
+            Text {
+                id: fitMeasure
+                visible: false
+                textFormat: Text.RichText; wrapMode: Text.NoWrap
+                font: parent.font
+            }
             maximumLineCount: e.maxLines > 0 ? e.maxLines : (e.wrap === true ? 100000 : 1)
             lineHeight: card.lineH[sz] || 20; lineHeightMode: Text.FixedHeight
             font.family: card.lc(e.fontType, "") === "monospace" ? "monospace" : card.th.font
@@ -596,7 +607,12 @@ Item {
             readonly property real inner: width - 2 * pad
             readonly property real gaps: { let g = 0; for (let i = 1; i < cols.length; i++) g += card.spacingOf(cols[i]); return g }
             property var autoWidths: ({})
-            readonly property var widths: CardMd.columnWidths(cols.map(c => c.width), cols.map((c, i) => autoWidths[i] || 0), inner, gaps, cols.map(c => card.fixedWidth(c.items || [])))
+            readonly property var widths: CardMd.columnWidths(cols.map(c => c.width), cols.map((c, i) => autoWidths[i] || 0), inner, gaps)
+            // The gap after each column (none after the last), and whether
+            // the columns shrank under their content: their content then
+            // draws only up to the next column (columnClip).
+            readonly property var gapsAfter: cols.map((c, i) => i + 1 < cols.length ? card.spacingOf(cols[i + 1]) : 0)
+            readonly property bool shrunk: cols.some((c, i) => String(c.width).toLowerCase() === "auto" && (widths[i] || 0) < (autoWidths[i] || 0) - 0.5)
             width: parent ? parent.width : 0
             height: row.height + 2 * pad
             color: styled ? card.styleBg(myStyle) : "transparent"
@@ -622,12 +638,21 @@ Item {
                             width: cs.widths[colSlot.index] || 0
                             height: colItems.height + 2 * cpad
                             color: colStyled ? card.styleBg(colStyle) : "transparent"
-                            ElementList {
-                                id: colItems
-                                x: colBox.cpad; width: Math.max(0, colBox.width - 2 * colBox.cpad)
-                                y: card.lc(colSlot.modelData.verticalContentAlignment, "top") === "center" ? (colBox.height - height) / 2 : card.lc(colSlot.modelData.verticalContentAlignment, "top") === "bottom" ? colBox.height - height - colBox.cpad : colBox.cpad
-                                items: colSlot.modelData.items || []
-                                parentStyle: colBox.colStyle
+                            // A fixed-size image keeps its size in a column
+                            // shrunk under it and hangs into the gap after it, as
+                            // Teams' (26304: a 36 px avatar in a 23.27 px
+                            // column), but never over the next column.
+                            Item {
+                                width: CardMd.columnClip(cs.widths, cs.gapsAfter, colSlot.index)
+                                height: colBox.height
+                                clip: cs.shrunk
+                                ElementList {
+                                    id: colItems
+                                    x: colBox.cpad; width: Math.max(0, colBox.width - 2 * colBox.cpad)
+                                    y: card.lc(colSlot.modelData.verticalContentAlignment, "top") === "center" ? (colBox.height - height) / 2 : card.lc(colSlot.modelData.verticalContentAlignment, "top") === "bottom" ? colBox.height - height - colBox.cpad : colBox.cpad
+                                    items: colSlot.modelData.items || []
+                                    parentStyle: colBox.colStyle
+                                }
                             }
                             // Auto columns take their content's natural width.
                             readonly property real natural: card.naturalWidth(colSlot.modelData.items || [])
