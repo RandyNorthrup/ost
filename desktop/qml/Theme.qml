@@ -338,13 +338,13 @@ QtObject {
     readonly property color input: pick("#FFFFFF", "#292929", "#000000")          // compose box
     readonly property color selected: pick("#FFFFFF", "#242424", "#1AEBFF")       // the open row in a pane
     readonly property color rowHover: pick("#EBEBEB", "#2E2E2E", "#1AEBFF")
-    /// Teams 26334's tree row fills (fui-TreeItemLayout, the chat list's
-    /// rows; testpc2 2026-12-12): hover and pressed lighten the pane in
-    /// Light (white at 0.7 and 0.5: #FCFCFC and #FAFAFA on #F5F5F5). In
-    /// Dark they are #232323 and #202020 on the #1A1A1A pane, as Teams'
-    /// screen shows them (real pixels, 2026-12-15; the 0.8 / 0.5 #242424
-    /// read from the styles came out 1 darker). High contrast fills them in
-    /// Highlight. The open row is `selected`.
+    /// Teams' tree row fills (fui-TreeItemLayout, the chat list's rows):
+    /// hover and pressed lighten the pane in Light (white at 0.7 and 0.5:
+    /// #FCFCFC and #FAFAFA on #F5F5F5; 26334, testpc2 2026-12-12). In Dark
+    /// they are #232323 and #202020 on the #1A1A1A pane, as Teams 26304 (the
+    /// reference build since Teams rolled 26334 back) shows them on screen
+    /// (2026-12-15). High contrast fills them in Highlight. The open row is
+    /// `selected`.
     readonly property color listRowHover: pick("#B3FFFFFF", "#232323", hcHighlight)
     readonly property color listRowPressed: pick("#80FFFFFF", "#202020", hcHighlight)
     function listRowFill(isSelected, hovered, pressed) { return isSelected ? selected : pressed ? listRowPressed : hovered ? listRowHover : "transparent" }
