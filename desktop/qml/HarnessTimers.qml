@@ -97,6 +97,24 @@ QtObject {
     // --call-person=<oid>: call that person (as the Calls app does: open the
     // 1:1 chat with them and call), then behave as --call-out.
     readonly property string callPersonOid: (Qt.application.arguments.find(a => a.startsWith("--call-person=")) || "").slice(14)
+    // A group chat for the harness's calls and Meet nows (a Meet now in a
+    // group chat rings its members): --test-call-chat=<name>, else the first
+    // group chat whose members are all OST test accounts ("OST ..."), never
+    // a meeting's chat. Null when there is none: such a test doesn't call.
+    // (2026-12-15: "OST group test" has a real person's account in it, and a
+    // Meet now there rang him.)
+    function testCallChat() {
+        const want = (Qt.application.arguments.find(a => a.startsWith("--test-call-chat=")) || "").slice(17)
+        const testOnly = c => !!c.isGroup && !c.meeting && (c.memberNames || []).length >= 2 && c.memberNames.every(n => /^OST /.test(n))
+        return chatList.chats.find(c => (want === "" || c.name === want) && testOnly(c)) || null
+    }
+    // A picture for upload tests, made here (a blue gradient, w x h) and
+    // saved to `path` (the format from its extension).
+    function makeTestPicture(path, w, h) {
+        const r = Qt.createQmlObject('import QtQuick; Rectangle { x: -4000; gradient: Gradient { GradientStop { position: 0; color: "#2b4c8c" } GradientStop { position: 1; color: "#9cc8ee" } } }', window.contentItem)
+        r.width = w; r.height = h
+        r.grabToImage(res => { res.saveToFile(path); r.destroy() })
+    }
     readonly property bool callTest: callOut || Qt.application.arguments.indexOf("--call-test") >= 0 || Qt.application.arguments.indexOf("--hold-test") >= 0 || Qt.application.arguments.some(a => a.indexOf("--transfer-test=") === 0) || Qt.application.arguments.indexOf("--call-panes") >= 0
     property string favName: ""
     readonly property bool callPanes: Qt.application.arguments.indexOf("--call-panes") >= 0
@@ -11366,15 +11384,16 @@ QtObject {
     // effects picker with None, Standard blur, Portrait blur, a catalog
     // picture and an animated background, Adjust brightness and Soft focus,
     // then the "More video effects" pane. With --video-effects-call it then
-    // starts a Meet now in "OST group test" with the camera on, opens
-    // Camera ▾ and the Video effects and settings pane (both tabs), adds
-    // /tmp/ost-bg-test.jpg with Add new (and the too small
-    // /tmp/ost-bg-small.png), opens Show all, removes the upload and
-    // hangs up (--video-effects-hold: after two minutes with a catalog
-    // picture behind you). The effects are put back as they were. Logs VFX
-    // lines.
+    // starts a Meet now in a group chat of test accounts only
+    // (testCallChat(): --test-call-chat=<name>, else the first such chat)
+    // with the camera on, opens Camera ▾ and the Video effects and settings
+    // pane (both tabs), adds a picture it makes (/tmp/ost-bg-test.jpg) with
+    // Add new (and a too small one, /tmp/ost-bg-small.png), opens Show all,
+    // removes the upload and hangs up (--video-effects-hold: after two
+    // minutes with a catalog picture behind you). The effects are put back as
+    // they were. Logs VFX lines.
     Timer {
-        running: Qt.application.arguments.indexOf("--video-effects-test") >= 0 && backend.signedIn && chatList.chats.some(c => c.name === "OST group test")
+        running: Qt.application.arguments.indexOf("--video-effects-test") >= 0 && backend.signedIn && chatList.chats.length > 0
         interval: 2000; repeat: true
         property int step: 0
         property int holdSteps: 0
@@ -11412,7 +11431,17 @@ QtObject {
             case 30: needPreJoin().effectsPaneOpen = false; needPreJoin().cameraOn = false; break
             case 31: capPre("cameraoff"); break
             case 32: needPreJoin().cancel(); if (!inCall) step = 61; break
-            case 33: { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name); break }
+            case 33: {
+                // Only test accounts are rung (a Meet now in a group chat
+                // rings its members), and the uploads are pictures made here.
+                const c = harness.testCallChat()
+                if (!c) { log("no group chat of test accounts only; not calling"); needPreJoin().cancel(); step = 61; break }
+                log("call chat", c.name, c.memberNames)
+                chatBackend.selectChat(c.id, c.name)
+                harness.makeTestPicture("/tmp/ost-bg-test.jpg", 1280, 720)
+                harness.makeTestPicture("/tmp/ost-bg-small.png", 64, 36)
+                break
+            }
             case 34: callBackend.meetNow(); break
             case 40: log("call", callBackend.callState); if (!needCallWindow().cameraOn) needCallWindow().runControl("VideoButton"); break
             case 43: needCallWindow().videoOptionsForTest(); break
