@@ -273,6 +273,9 @@ fn portal_remote() -> Result<std::os::fd::OwnedFd> {
         anyhow::bail!("Camera access was denied");
     }
     portal_runtime()?.block_on(async {
+        // An unsandboxed OST names itself to the portal first, or KDE's
+        // camera portal cancels the request (TASK-0819).
+        super::global_shortcuts::register_host_app().await;
         let camera = tokio::time::timeout(PORTAL_TIMEOUT, ashpd::desktop::camera::Camera::new())
             .await
             .context("The desktop's camera portal didn't answer")?
