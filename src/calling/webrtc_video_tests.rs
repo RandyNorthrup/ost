@@ -353,7 +353,7 @@ fn senders_say_when_they_ended_and_keyframes_are_requested_by_fir_too() {
     let mut bad = pli(1, 42);
     bad[3] = 9;
     assert!(!wants_keyframe(&bad, 42));
-    assert_eq!(capture_format(None), (SEND_W, SEND_H, 15));
+    assert_eq!(capture_format(None), (SEND_W, SEND_H, 30));
     assert_eq!(
         capture_format(Some(super::super::camera::AVATAR_DEVICE)),
         (AVATAR_W, AVATAR_H, 30)

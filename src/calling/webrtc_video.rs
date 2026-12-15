@@ -1258,11 +1258,14 @@ pub fn efficiency() -> bool {
     EFFICIENCY.load(Ordering::Relaxed)
 }
 
-/// What we send: 640x360 at 15 fps, about 600 kbit/s, a keyframe every 2 s.
-pub const SEND_W: u32 = 640;
-pub const SEND_H: u32 = 360;
-const SEND_FPS: u32 = 15;
-const SEND_KBPS: u32 = 600;
+/// What we send: 1280x720 at 30 fps, about 1.5 Mbit/s, a keyframe every
+/// 2 s, as Teams sends its camera in a 1:1 call (and as the avatar). A
+/// meeting's media processor asks for less where it wants less (vdclc), and
+/// the send-side estimate caps the bitrate.
+pub const SEND_W: u32 = 1280;
+pub const SEND_H: u32 = 720;
+const SEND_FPS: u32 = 30;
+const SEND_KBPS: u32 = 1500;
 
 /// How one outgoing stream is encoded.
 #[derive(Clone, Copy)]
