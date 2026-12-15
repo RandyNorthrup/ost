@@ -624,6 +624,11 @@ impl qobject::CalendarBackend {
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let result: anyhow::Result<serde_json::Value> = async {
+                // A harness run sends to OST test accounts only (TASK-0841).
+                if let Some(why) = calendar_logic::harness_refusal(calendar_logic::harness_run(), &op, &args) {
+                    tracing::warn!(op = %op, "{why}");
+                    anyhow::bail!(why);
+                }
                 let client = TeamsClient::new().await?;
                 match op.as_str() {
                     "detail" => api::calendar::event_detail(&client, &s("calendar"), &s("id")).await,

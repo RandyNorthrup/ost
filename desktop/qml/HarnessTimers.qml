@@ -1466,6 +1466,7 @@ QtObject {
 
     // --calendar-test: schedule a Teams meeting tomorrow 3 PM in the test
     // account's calendar, then report whether it came back with a link.
+    // It invites no one (its attendee list is empty; TASK-0841).
     Timer {
         running: Qt.application.arguments.indexOf("--calendar-test") >= 0 && backend.signedIn
         interval: 4000
@@ -5014,7 +5015,13 @@ QtObject {
                 const f = needCalendar().pageFormForTest()
                 f.typeTitleForTest(arg("cal-schedule"))
                 f.setTimesForTest(s, new Date(s.getTime() + parseInt(arg("cal-minutes", "30")) * 60000))
-                if (arg("cal-attendee")) f.addAttendeeForTest(arg("cal-attendee"), arg("cal-attendee"))
+                // OST test accounts only (TASK-0841): anyone else is refused
+                // and the run ends, nothing sent.
+                const att = arg("cal-attendee").trim()
+                if (att && !/^ost-[a-z0-9-]+@scnetsolutions\.com$/i.test(att)) {
+                    console.warn("CALTEST refused attendee: not an OST test account"); Qt.quit(); return
+                }
+                if (att) f.addAttendeeForTest(att, att)
                 if (arg("cal-location")) f.setLocationForTest(arg("cal-location"))
                 if (arg("cal-body")) f.typeBodyForTest(arg("cal-body"))
                 // --cal-category=<name>, --cal-reminder=<minutes>, --cal-private:

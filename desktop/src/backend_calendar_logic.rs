@@ -298,10 +298,210 @@ pub(crate) fn forget_pending(pending: &[Pending], args: &Value) -> Vec<Pending> 
         .collect()
 }
 
+/// The calendar actions that send to other people: an invitation, an
+/// update, a forward, a cancellation, a proposal (TASK-0841).
+const SENDS: &[&str] = &["schedule", "update", "forward", "cancel", "propose"];
+
+/// The keys whose string is a person's address in a calendar action's
+/// arguments (the form's attendees, Forward's people, an event's).
+const ADDRESS_KEYS: &[&str] = &["address", "email", "mail", "upn", "userprincipalname"];
+
+/// An OST test account (ost-…@scnetsolutions.com, the test tenant's).
+pub(crate) fn is_test_account(address: &str) -> bool {
+    let a = address
+        .trim()
+        .trim_start_matches("mailto:")
+        .to_ascii_lowercase();
+    a.split_once('@').is_some_and(|(local, domain)| {
+        domain == "scnetsolutions.com"
+            && local.strip_prefix("ost-").is_some_and(|rest| {
+                !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+    })
+}
+
+/// Whether a bare string reads as a mail address (not a thread id such as
+/// 19:…@thread.v2, nor text).
+fn mail_like(s: &str) -> bool {
+    let s = s.trim().trim_start_matches("mailto:");
+    s.split_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty()
+            && !local.contains(':')
+            && domain.contains('.')
+            && !domain.starts_with("thread.")
+            && !domain.starts_with("unq.")
+            && !s.chars().any(char::is_whitespace)
+    })
+}
+
+/// The addresses a calendar action's arguments name that aren't OST test
+/// accounts.
+pub(crate) fn non_test_addresses(args: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m {
+                    match x.as_str() {
+                        Some(s) if ADDRESS_KEYS.contains(&k.to_ascii_lowercase().as_str()) => {
+                            if s.contains('@') && !is_test_account(s) {
+                                out.push(s.trim().to_string());
+                            }
+                        }
+                        Some(_) => {}
+                        None => walk(x, out),
+                    }
+                }
+            }
+            Value::Array(a) => {
+                for x in a {
+                    match x.as_str() {
+                        Some(s) if mail_like(s) && !is_test_account(s) => {
+                            out.push(s.trim().to_string())
+                        }
+                        Some(_) => {}
+                        None => walk(x, out),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(args, &mut out);
+    out
+}
+
+/// Whether the refusal is on: a test-harness build started with a harness
+/// flag (an argument "--…"). Never in a normal build, so real users invite
+/// anyone (TASK-0841).
+pub(crate) fn guard_active(harness_build: bool, args: &[String]) -> bool {
+    harness_build && args.iter().any(|a| a.starts_with("--"))
+}
+
+/// This run's [`guard_active`].
+pub(crate) fn harness_run() -> bool {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    guard_active(cfg!(feature = "test-harness"), &args)
+}
+
+/// Why a harness run refuses a calendar action (one that sends to people
+/// and names someone who isn't an OST test account); None when it may go.
+pub(crate) fn harness_refusal(active: bool, op: &str, args: &Value) -> Option<String> {
+    if !active || !SENDS.contains(&op) {
+        return None;
+    }
+    let bad = non_test_addresses(args);
+    (!bad.is_empty()).then(|| {
+        format!(
+            "Refused in a test run: {op} names {} address(es) that aren't OST test accounts",
+            bad.len()
+        )
+    })
+}
+
+/// [`harness_refusal`] for createEvent's attendee list.
+pub(crate) fn harness_refuses_attendees(active: bool, attendees: &[String]) -> Option<String> {
+    let bad = attendees.iter().filter(|a| !is_test_account(a)).count();
+    (active && bad > 0)
+        .then(|| format!("Refused in a test run: {bad} attendee(s) that aren't OST test accounts"))
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_ost_test_accounts_count_as_test_accounts() {
+        for ok in [
+            "ost-test1@scnetsolutions.com",
+            "OST-Test5@ScNetSolutions.com",
+            "mailto:ost-test-room@scnetsolutions.com",
+            " ost-testpk@scnetsolutions.com ",
+        ] {
+            assert!(is_test_account(ok), "{ok}");
+        }
+        for bad in [
+            "someone@scnetsolutions.com",
+            "ost-test1@example.com",
+            "ost-@scnetsolutions.com",
+            "ost-test1@scnetsolutions.com.evil.example",
+            "ost-te st@scnetsolutions.com",
+            "",
+        ] {
+            assert!(!is_test_account(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_harness_run_refuses_a_non_test_attendee_in_any_shape() {
+        let form = json!({ "form": { "title": "x", "required": [{ "address": "ost-test5@scnetsolutions.com", "name": "OST Test 5" }],
+            "optional": [{ "address": "Someone@Example.com", "name": "Someone" }] } });
+        assert_eq!(
+            non_test_addresses(&form),
+            vec!["Someone@Example.com".to_string()]
+        );
+        assert!(harness_refusal(true, "schedule", &form).is_some_and(|w| w.contains("1 address")));
+        let forward = json!({ "people": [{ "address": "a@b.example" }, { "address": "ost-test2@scnetsolutions.com" }] });
+        assert!(harness_refusal(true, "forward", &forward).is_some());
+        let plain = json!({ "attendees": ["x@y.example", "ost-test3@scnetsolutions.com"] });
+        assert_eq!(non_test_addresses(&plain).len(), 1);
+        let cancel = json!({ "event": { "id": "AAMk", "attendees": [{ "email": "z@y.example", "name": "Z" }] } });
+        assert!(harness_refusal(true, "cancel", &cancel).is_some());
+    }
+
+    #[test]
+    fn thread_ids_and_test_accounts_go_through() {
+        let ok = json!({ "form": { "required": [{ "address": "ost-test5@scnetsolutions.com" }], "channel": "19:abc@thread.tacv2",
+            "links": ["19:meeting_x@thread.v2", "48:notes@unq.gbl.spaces", "a sentence with @ in it"] }, "teamId": "19:t@thread.skype" });
+        assert!(non_test_addresses(&ok).is_empty());
+        assert_eq!(harness_refusal(true, "schedule", &ok), None);
+        // (Reads never refuse: they send nothing.)
+        assert_eq!(
+            harness_refusal(
+                true,
+                "availability",
+                &json!({ "people": [{ "address": "a@b.example" }] })
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_normal_build_never_refuses() {
+        let real = json!({ "form": { "required": [{ "address": "a.person@example.com" }] } });
+        let flags = vec!["--cal-test".to_string()];
+        // A normal (release) build: off whatever it was started with.
+        assert!(!guard_active(false, &flags));
+        assert!(!guard_active(false, &[]));
+        assert_eq!(
+            harness_refusal(guard_active(false, &flags), "schedule", &real),
+            None
+        );
+        assert_eq!(
+            harness_refuses_attendees(
+                guard_active(false, &flags),
+                &["a.person@example.com".to_string()]
+            ),
+            None
+        );
+        // A test-harness build started without harness flags (or with just a link): off too.
+        assert!(!guard_active(true, &[]));
+        assert!(!guard_active(
+            true,
+            &["msteams:/l/meetup-join/19%3ameeting_a%40thread.v2/0".to_string()]
+        ));
+        // A harness run: on.
+        assert!(guard_active(true, &flags));
+        assert!(harness_refusal(guard_active(true, &flags), "schedule", &real).is_some());
+        assert!(harness_refuses_attendees(true, &["a.person@example.com".to_string()]).is_some());
+        assert_eq!(
+            harness_refuses_attendees(true, &["ost-test2@scnetsolutions.com".to_string()]),
+            None
+        );
+        // This test binary is no harness run (cargo test's own arguments aside).
+        assert!(!harness_run() || cfg!(feature = "test-harness"));
+    }
 
     #[test]
     fn a_change_to_a_made_event_ends_its_wait() {
