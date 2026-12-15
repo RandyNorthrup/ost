@@ -265,7 +265,7 @@
    "unqualified": 19
   },
   "desktop/qml/ChatRequestView.qml": {
-   "unqualified": 35
+   "unqualified": 2
   },
   "desktop/qml/ChatWindow.qml": {
    "unqualified": 11
@@ -315,7 +315,7 @@
    "unqualified": 23
   },
   "desktop/qml/ComposeAppPanel.qml": {
-   "unqualified": 30
+   "unqualified": 8
   },
   "desktop/qml/ComposeBox.qml": {
    "import": 2,
@@ -414,7 +414,7 @@
    "unqualified": 43
   },
   "desktop/qml/DraftsView.qml": {
-   "unqualified": 42
+   "unqualified": 1
   },
   "desktop/qml/DrivePerfTest.qml": {
    "unqualified": 13
@@ -426,7 +426,7 @@
    "unqualified": 60
   },
   "desktop/qml/EditorCard.qml": {
-   "unqualified": 22
+   "unqualified": 2
   },
   "desktop/qml/EffectTile.qml": {
    "unqualified": 34
@@ -893,7 +893,7 @@
    "unqualified": 1
   },
   "desktop/qml/ReactionSummary.qml": {
-   "unqualified": 35
+   "unqualified": 2
   },
   "desktop/qml/ReasoningBlock.qml": {
    "unqualified": 47
@@ -964,7 +964,7 @@
    "unqualified": 28
   },
   "desktop/qml/SearchCombobox.qml": {
-   "unqualified": 32
+   "unqualified": 1
   },
   "desktop/qml/SearchPreview.qml": {
    "unqualified": 49
@@ -1036,7 +1036,7 @@
    "unqualified": 3
   },
   "desktop/qml/SmartReplyFeedback.qml": {
-   "unqualified": 32
+   "unqualified": 3
   },
   "desktop/qml/StoreButton.qml": {
    "unqualified": 14
@@ -1167,7 +1167,7 @@
    "unqualified": 27
   },
   "desktop/qml/WhoReacted.qml": {
-   "unqualified": 32
+   "unqualified": 4
   },
   "desktop/qml/WorkflowsDialog.qml": {
    "unqualified": 21
