@@ -3,9 +3,11 @@
 
 //! Video effects, as Teams applies them to your camera: Standard and
 //! Portrait blur, a background picture (still or animated), Adjust
-//! brightness (low light), Soft focus and Denoising, on I420 frames. A person segmentation model (PP-HumanSeg, Apache-2.0, run with
-//! tract) finds you in the picture on a worker thread; each frame uses the
-//! newest mask, smoothed over time, so the camera never waits for it.
+//! brightness (low light), Soft focus and Denoising, on I420 frames. A person
+//! segmentation model (MediaPipe Selfie Segmentation, landscape, Apache-2.0,
+//! run with tract) finds you in the picture on a worker thread, a few ms a
+//! frame: each frame waits a moment for its own mask (so the mask fits it
+//! as you move), and takes the newest one when the model is late.
 
 // Coverage runs (.github/workflows/coverage.yml) set `ost_coverage` and
 // leave test code out of the measurement with `coverage(off)`.
@@ -25,8 +27,13 @@ pub mod content_camera;
 pub mod sign_detection;
 pub mod voice_isolation;
 
-/// The model's input and mask size.
+/// The mask's size (MASK x MASK over the whole frame, whatever its shape).
 pub const MASK: usize = 192;
+
+/// The model's input: the frame shrunk to MODEL_W x MODEL_H (16:9, a
+/// camera's shape), RGB.
+pub const MODEL_W: usize = 256;
+pub const MODEL_H: usize = 144;
 
 /// The largest side a frame handed over by a page (a video app's or the
 /// avatar's) may have: 8K.
@@ -45,7 +52,9 @@ pub fn yuv420_len(w: u32, h: u32) -> Option<usize> {
         .map(|n| n / 2)
 }
 
-static MODEL: &[u8] = include_bytes!("../human_segmentation_pphumanseg_2023mar.onnx");
+/// MediaPipe Selfie Segmentation (landscape), made for video calls: about
+/// 6 ms a frame on one core, so a mask can be made for every frame.
+static MODEL: &[u8] = include_bytes!("../selfie_segmentation_landscape.onnx");
 
 /// What is behind you.
 #[derive(Clone, Default)]
@@ -494,45 +503,112 @@ pub fn current() -> Settings {
     settings().lock().unwrap().clone()
 }
 
-/// Person segmentation: a 192 x 192 RGB picture in, the chance that each
-/// point is a person (0–1) out.
+/// Person segmentation: the frame as [`model_input`] shrinks it in, the
+/// chance that each point is a person (0–1) out, MASK x MASK.
 pub struct Segmenter {
     model: Arc<TypedRunnableModel>,
 }
 
 impl Segmenter {
     pub fn new() -> anyhow::Result<Self> {
+        Self::from_onnx(MODEL)
+    }
+
+    /// A model taking 1 x 3 x MODEL_H x MODEL_W, giving MODEL_W x MODEL_H
+    /// chances first.
+    fn from_onnx(onnx: &[u8]) -> anyhow::Result<Self> {
         let model = tract_onnx::onnx()
-            .model_for_read(&mut &MODEL[..])?
-            .with_input_fact(0, f32::fact([1, 3, MASK, MASK]).into())?
+            // The file names its batch size, which tract can't unify with
+            // the one we give.
+            .with_ignore_output_shapes(true)
+            .with_ignore_value_info(true)
+            .model_for_read(&mut &onnx[..])?
+            .with_input_fact(0, f32::fact([1, 3, MODEL_H, MODEL_W]).into())?
             .into_optimized()?
             .into_runnable()?;
         Ok(Self { model })
     }
 
-    /// `rgb`: MASK x MASK x 3 bytes. The mask, MASK x MASK.
+    /// `rgb`: MODEL_W x MODEL_H x 3 bytes ([`model_input`]). The mask,
+    /// MASK x MASK.
     pub fn segment(&self, rgb: &[u8]) -> anyhow::Result<Vec<f32>> {
-        // PP-HumanSeg's input: RGB scaled to −1..1 (mean 0.5, std 0.5).
-        let input: Tensor =
-            tract_ndarray::Array4::<f32>::from_shape_fn((1, 3, MASK, MASK), |(_, c, y, x)| {
-                rgb[(y * MASK + x) * 3 + c] as f32 / 127.5 - 1.0
-            })
-            .into();
+        if rgb.len() != MODEL_W * MODEL_H * 3 {
+            anyhow::bail!("the segmentation model's input has the wrong size");
+        }
+        let p = self.run(rgb)?;
+        Ok(to_mask(&p))
+    }
+
+    /// `rgb`: a frame shrunk to MASK x MASK x 3 bytes (the desktop
+    /// client's clip backdrop hands those over). The mask, MASK x MASK.
+    ///
+    /// A method of its own: a MASK x MASK picture has as many bytes as the
+    /// model's input (192 x 192 = 256 x 144), so the size can't tell them
+    /// apart.
+    pub fn segment_square(&self, rgb: &[u8]) -> anyhow::Result<Vec<f32>> {
+        if rgb.len() != MASK * MASK * 3 {
+            anyhow::bail!("the segmentation model's input has the wrong size");
+        }
+        let p = self.run(&square_to_model(rgb))?;
+        Ok(to_mask(&p))
+    }
+
+    /// The model on its MODEL_W x MODEL_H RGB input: the chance that each
+    /// point is a person, MODEL_W x MODEL_H.
+    fn run(&self, rgb: &[u8]) -> anyhow::Result<Vec<f32>> {
+        // MediaPipe's input: RGB scaled to 0..1, planar.
+        let input: Tensor = tract_ndarray::Array4::<f32>::from_shape_fn(
+            (1, 3, MODEL_H, MODEL_W),
+            |(_, c, y, x)| rgb[(y * MODEL_W + x) * 3 + c] as f32 / 255.0,
+        )
+        .into();
         let out = self.model.run(tvec!(input.into()))?;
-        let logits = out
+        let p = out
             .first()
             .ok_or_else(|| anyhow::anyhow!("the segmentation model gave no output"))?
             .to_plain_array_view::<f32>()?;
-        let mut mask = vec![0f32; MASK * MASK];
-        for y in 0..MASK {
-            for x in 0..MASK {
-                // Two classes (background, person): the person's softmax.
-                let (b, p) = (logits[[0, 0, y, x]], logits[[0, 1, y, x]]);
-                mask[y * MASK + x] = 1.0 / (1.0 + (b - p).exp());
-            }
+        let p = p
+            .as_slice()
+            .ok_or_else(|| anyhow::anyhow!("the segmentation model's output isn't contiguous"))?;
+        if p.len() < MODEL_W * MODEL_H {
+            anyhow::bail!("the segmentation model's output is too small");
         }
-        Ok(mask)
+        Ok(p[..MODEL_W * MODEL_H].to_vec())
     }
+}
+
+/// A MASK x MASK picture as the model's MODEL_W x MODEL_H input (nearest).
+fn square_to_model(rgb: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; MODEL_W * MODEL_H * 3];
+    for y in 0..MODEL_H {
+        let sy = (y * MASK + MASK / 2) / MODEL_H;
+        for x in 0..MODEL_W {
+            let sx = (x * MASK + MASK / 2) / MODEL_W;
+            out[(y * MODEL_W + x) * 3..][..3].copy_from_slice(&rgb[(sy * MASK + sx) * 3..][..3]);
+        }
+    }
+    out
+}
+
+/// The model's MODEL_W x MODEL_H output onto the MASK x MASK grid
+/// (bilinear).
+fn to_mask(p: &[f32]) -> Vec<f32> {
+    let mut mask = vec![0f32; MASK * MASK];
+    let at = |n: usize, of: usize, i: usize| {
+        let f = ((i as f32 + 0.5) * n as f32 / of as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+        let i0 = f.floor() as usize;
+        (i0, (i0 + 1).min(n - 1), f - i0 as f32)
+    };
+    for my in 0..MASK {
+        let (y0, y1, ty) = at(MODEL_H, MASK, my);
+        for mx in 0..MASK {
+            let (x0, x1, tx) = at(MODEL_W, MASK, mx);
+            let a = p[y0 * MODEL_W + x0] * (1.0 - tx) + p[y0 * MODEL_W + x1] * tx;
+            let b = p[y1 * MODEL_W + x0] * (1.0 - tx) + p[y1 * MODEL_W + x1] * tx;
+            mask[my * MASK + mx] = (a * (1.0 - ty) + b * ty).clamp(0.0, 1.0);
+        }
+    }
+    mask
 }
 
 /// An I420 frame's colours at a point (nearest), as RGB.
@@ -551,20 +627,24 @@ fn rgb_at(data: &[u8], w: usize, h: usize, x: usize, y: usize) -> [u8; 3] {
     ]
 }
 
-/// The frame shrunk to the model's input.
+/// The frame shrunk to the model's input (MODEL_W x MODEL_H RGB).
 pub fn model_input(data: &[u8], w: u32, h: u32) -> Vec<u8> {
     let (w, h) = (w as usize, h as usize);
-    let mut rgb = vec![0u8; MASK * MASK * 3];
-    for my in 0..MASK {
-        for mx in 0..MASK {
-            let x = (mx * w + w / 2) / MASK;
-            let y = (my * h + h / 2) / MASK;
+    let mut rgb = vec![0u8; MODEL_W * MODEL_H * 3];
+    for my in 0..MODEL_H {
+        for mx in 0..MODEL_W {
+            let x = (mx * w + w / 2) / MODEL_W;
+            let y = (my * h + h / 2) / MODEL_H;
             let p = rgb_at(data, w, h, x.min(w - 1), y.min(h - 1));
-            rgb[(my * MASK + mx) * 3..][..3].copy_from_slice(&p);
+            rgb[(my * MODEL_W + mx) * 3..][..3].copy_from_slice(&p);
         }
     }
     rgb
 }
+
+/// How long a frame waits for its own mask: a little under a frame at
+/// 30 fps, less what the effects take.
+pub const MASK_WAIT: std::time::Duration = std::time::Duration::from_millis(15);
 
 /// How the background mask keeps up (for measuring; `Processor::stats`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -629,6 +709,13 @@ impl Inbox {
 pub struct Processor {
     to_worker: Option<Arc<Inbox>>,
     newest: Arc<Mutex<Option<Segmented>>>,
+    /// Rung by the worker when a mask is in.
+    mask_ready: Arc<Condvar>,
+    /// Set once the worker's model has loaded (a frame waits for a mask
+    /// only then).
+    model_up: Arc<std::sync::atomic::AtomicBool>,
+    /// How long a frame waits for its own mask (else it takes the newest).
+    wait: std::time::Duration,
     /// When the frame behind the newest mask was taken.
     mask_from: Option<std::time::Instant>,
     stats: Stats,
@@ -663,6 +750,9 @@ impl Processor {
         Self {
             to_worker: None,
             newest: Arc::new(Mutex::new(None)),
+            mask_ready: Arc::new(Condvar::new()),
+            model_up: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            wait: MASK_WAIT,
             mask_from: None,
             stats: Stats::default(),
             mask: vec![0.0; MASK * MASK],
@@ -684,6 +774,7 @@ impl Processor {
             let inbox = Arc::new(Inbox::default());
             let rx = inbox.clone();
             let newest = self.newest.clone();
+            let (ready, up) = (self.mask_ready.clone(), self.model_up.clone());
             let spawned = std::thread::Builder::new()
                 .name("ost-vfx-segment".into())
                 .spawn(move || {
@@ -694,10 +785,12 @@ impl Processor {
                             return;
                         }
                     };
+                    up.store(true, std::sync::atomic::Ordering::Relaxed);
                     while let Some((taken, rgb)) = rx.wait() {
                         let started = std::time::Instant::now();
                         if let Ok(mask) = seg.segment(&rgb) {
                             *newest.lock().unwrap() = Some((taken, started.elapsed(), mask));
+                            ready.notify_all();
                         }
                     }
                 });
@@ -762,13 +855,29 @@ impl Processor {
             self.have_mask = false;
             return;
         }
-        // A new picture for the model when it is free (the newest frame).
+        // This frame for the model; its mask is waited for a moment (the
+        // model takes a few ms), so that it fits this frame. A busy model
+        // isn't waited for longer: the newest mask is used.
         let taken = std::time::Instant::now();
         let input = model_input(data, width, height);
         if let Some(inbox) = self.worker() {
             inbox.put((taken, input));
         }
-        if let Some((from, took, m)) = self.newest.lock().unwrap().take() {
+        let mut newest = self.newest.lock().unwrap();
+        if !self.wait.is_zero() && self.model_up.load(std::sync::atomic::Ordering::Relaxed) {
+            newest = self
+                .mask_ready
+                .wait_timeout_while(
+                    newest,
+                    self.wait,
+                    |n| !matches!(n, Some((from, ..)) if *from >= taken),
+                )
+                .unwrap()
+                .0;
+        }
+        let got = newest.take();
+        drop(newest);
+        if let Some((from, took, m)) = got {
             self.mask_from = Some(from);
             self.stats.segment = took;
             if self.have_mask {
@@ -1039,23 +1148,66 @@ fn alpha_at(mask: &[f32], w: usize, h: usize, x: usize, y: usize) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// You over `back` (both I420, the same size), by the mask.
-pub fn composite(data: &mut [u8], back: &[u8], mask: &[f32], w: usize, h: usize) {
-    for y in 0..h {
-        for x in 0..w {
-            let a = alpha_at(mask, w, h, x, y);
-            let i = y * w + x;
-            data[i] = (data[i] as f32 * a + back[i] as f32 * (1.0 - a)) as u8;
+/// Where a frame's column (or row) `x` of `n` falls on the mask: the two
+/// mask points beside it and the second's weight, as [`alpha_at`] has it.
+fn mask_tap(x: usize, n: usize) -> (usize, usize, f32) {
+    let f = (x as f32 + 0.5) * MASK as f32 / n as f32 - 0.5;
+    let x0 = f.floor().clamp(0.0, (MASK - 1) as f32) as usize;
+    (
+        (x0),
+        (x0 + 1).min(MASK - 1),
+        (f - x0 as f32).clamp(0.0, 1.0),
+    )
+}
+
+/// [`alpha_at`] for a whole row (`yt` the row's tap, `xs` its columns'):
+/// the same arithmetic, without working out the taps for every point.
+fn alpha_row(
+    mask: &[f32],
+    yt: (usize, usize, f32),
+    xs: &[(usize, usize, f32)],
+    out: &mut Vec<f32>,
+) {
+    let (y0, y1, ty) = yt;
+    let (r0, r1) = (&mask[y0 * MASK..][..MASK], &mask[y1 * MASK..][..MASK]);
+    out.clear();
+    out.extend(xs.iter().map(|&(x0, x1, tx)| {
+        let a = r0[x0] * (1.0 - tx) + r0[x1] * tx;
+        let b = r1[x0] * (1.0 - tx) + r1[x1] * tx;
+        let p = a * (1.0 - ty) + b * ty;
+        // Smoothstep from 0.3 to 0.7.
+        let t = ((p - 0.3) / 0.4).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }));
+}
+
+/// `back` where `a` is 0, `data` where it is 1, else the two blended.
+fn blend_row(data: &mut [u8], back: &[u8], alpha: &[f32]) {
+    for ((d, b), &a) in data.iter_mut().zip(back).zip(alpha) {
+        if a <= 0.0 {
+            *d = *b;
+        } else if a < 1.0 {
+            *d = (*d as f32 * a + *b as f32 * (1.0 - a)) as u8;
         }
     }
+}
+
+/// You over `back` (both I420, the same size), by the mask.
+pub fn composite(data: &mut [u8], back: &[u8], mask: &[f32], w: usize, h: usize) {
+    let mut alpha = Vec::with_capacity(w);
+    let xs: Vec<_> = (0..w).map(|x| mask_tap(x, w)).collect();
+    for y in 0..h {
+        alpha_row(mask, mask_tap(y, h), &xs, &mut alpha);
+        let i = y * w;
+        blend_row(&mut data[i..i + w], &back[i..i + w], &alpha);
+    }
     let (cw, ch) = (w / 2, h / 2);
+    let xs: Vec<_> = (0..cw).map(|x| mask_tap(x * 2 + 1, w)).collect();
     for y in 0..ch {
-        for x in 0..cw {
-            let a = alpha_at(mask, w, h, x * 2 + 1, y * 2 + 1);
-            for plane in [w * h, w * h + cw * ch] {
-                let i = plane + y * cw + x;
-                data[i] = (data[i] as f32 * a + back[i] as f32 * (1.0 - a)) as u8;
-            }
+        alpha_row(mask, mask_tap(y * 2 + 1, h), &xs, &mut alpha);
+        for plane in [w * h, w * h + cw * ch] {
+            let i = plane + y * cw;
+            blend_row(&mut data[i..i + cw], &back[i..i + cw], &alpha);
         }
     }
 }

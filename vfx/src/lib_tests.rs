@@ -180,6 +180,7 @@ fn with_mask(mask: Vec<f32>) -> (Processor, Arc<Inbox>) {
     let mut p = Processor::new();
     let rx = Arc::new(Inbox::default());
     p.to_worker = Some(rx.clone());
+    p.wait = Duration::ZERO;
     *p.newest.lock().unwrap() = Some(fresh(mask));
     (p, rx)
 }
@@ -567,12 +568,12 @@ fn the_models_input_is_the_frame_shrunk() {
         }
     }
     let rgb = model_input(&f, w as u32, h as u32);
-    assert_eq!(rgb.len(), MASK * MASK * 3);
+    assert_eq!(rgb.len(), MODEL_W * MODEL_H * 3);
     assert_eq!(&rgb[..3], &[254, 254, 254]);
-    let last = (MASK * MASK - 1) * 3;
+    let last = (MODEL_W * MODEL_H - 1) * 3;
     assert_eq!(&rgb[last..last + 3], &[0, 0, 0]);
-    assert_eq!(&rgb[(MASK / 2 - 1) * 3..][..3], &[254, 254, 254]);
-    assert_eq!(&rgb[(MASK / 2 + 1) * 3..][..3], &[0, 0, 0]);
+    assert_eq!(&rgb[(MODEL_W / 2 - 1) * 3..][..3], &[254, 254, 254]);
+    assert_eq!(&rgb[(MODEL_W / 2 + 1) * 3..][..3], &[0, 0, 0]);
     // A frame smaller than the model's picture: each point repeated.
     let small = model_input(&flat(4, 4, 81, 90, 240), 4, 4);
     let red = yuv_to_rgb(81.0, 90.0, 240.0);
@@ -582,11 +583,44 @@ fn the_models_input_is_the_frame_shrunk() {
 #[test]
 fn the_segmentation_model_runs() {
     let seg = Segmenter::new().expect("the model in the repository loads");
-    let grey = vec![128u8; MASK * MASK * 3];
+    let grey = vec![128u8; MODEL_W * MODEL_H * 3];
     let mask = seg.segment(&grey).unwrap();
     assert_eq!(mask.len(), MASK * MASK);
     assert!(mask.iter().all(|v| (0.0..=1.0).contains(v)));
     assert_eq!(seg.segment(&grey).unwrap(), mask, "deterministic");
+    // The desktop client's square picture has its own method; other sizes
+    // aren't taken.
+    let square = seg.segment_square(&vec![128u8; MASK * MASK * 3]).unwrap();
+    assert_eq!(square.len(), MASK * MASK);
+    assert!(seg.segment(&[0u8; 30]).is_err());
+    assert!(
+        seg.segment_square(&grey).is_ok(),
+        "same byte count as MASK x MASK"
+    );
+}
+
+/// A camera frame's model input reaches the model as it is. (A MASK x
+/// MASK picture has as many bytes, 192 x 192 x 3 = 256 x 144 x 3; taking
+/// every frame for one scrambled it, and the person was found only in
+/// patches or not at all.) An identity model hands the input back: its
+/// first channel (red, 0-1) is the "mask".
+#[test]
+fn a_camera_frame_reaches_the_model_unchanged() {
+    let identity = onnx::model(
+        &[onnx::node("Identity", &["x"], &["y"], &[])],
+        &[],
+        onnx::FLOAT,
+        onnx::FLOAT,
+        0,
+    );
+    let seg = Segmenter::from_onnx(&identity).unwrap();
+    let rgb: Vec<u8> = (0..MODEL_H)
+        .flat_map(|y| (0..MODEL_W).flat_map(move |x| [(x ^ y) as u8, y as u8, x as u8]))
+        .collect();
+    let red: Vec<f32> = rgb.iter().step_by(3).map(|&r| r as f32 / 255.0).collect();
+    assert_eq!(seg.segment(&rgb).unwrap(), to_mask(&red));
+    // The square picture is resampled first: a different mask.
+    assert_ne!(seg.segment_square(&rgb).unwrap(), to_mask(&red));
 }
 
 #[test]

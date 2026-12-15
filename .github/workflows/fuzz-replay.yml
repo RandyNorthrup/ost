@@ -208,7 +208,7 @@ on:
       - src/trouter/registrar.rs
       - src/trouter/session.rs
       - src/trouter/websocket.rs
-      - vfx/human_segmentation_pphumanseg_2023mar.onnx
+      - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs
       - vfx/src/content_camera.rs
       - vfx/src/lib.rs
@@ -410,7 +410,7 @@ on:
       - src/trouter/registrar.rs
       - src/trouter/session.rs
       - src/trouter/websocket.rs
-      - vfx/human_segmentation_pphumanseg_2023mar.onnx
+      - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs
       - vfx/src/content_camera.rs
       - vfx/src/lib.rs

@@ -7,6 +7,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Changed
+
+- Video effects: background blur and pictures cut you out with MediaPipe
+  Selfie Segmentation instead of PP-HumanSeg: a mask takes 7 ms instead of
+  45 ms, and each frame is cut out with its own mask, so the edge no longer
+  lags behind when you move. The app is 6 MB smaller.
+
 ### Fixed
 
 - Video effects: the background mask no longer lags behind you when the
