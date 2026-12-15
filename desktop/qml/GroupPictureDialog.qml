@@ -38,7 +38,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: dlg.th.hc("#66000000", "#000000") }
+    Overlay.modal: Rectangle { color: dlg.th.hc("#66000000", "#80000000") }
     readonly property var presets: ["Beetle", "Unicorn", "Dog face", "Thinking face", "Globe showing Europe-Africa", "Teamwork",
         "Nurture growth", "Fostering innovation", "Holding magic", "Partnership", "Hands forming heart shape", "Screaming megaphone",
         "Multitasking octopus", "Buoy the beach guard", "Magic bunny", "Research", "Things gone wrong", "Camera", "Calendar",
