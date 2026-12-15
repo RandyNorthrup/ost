@@ -62,6 +62,7 @@ fn start_sender(cfg: SendConfig, ssrc: u32) -> Sender {
                     tx: otx,
                     pt: 107,
                     line: RtpLine::new(ssrc),
+                    bwe: None,
                 },
                 &stop,
                 &keyframe,

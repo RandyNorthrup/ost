@@ -1258,14 +1258,17 @@ pub fn efficiency() -> bool {
     EFFICIENCY.load(Ordering::Relaxed)
 }
 
-/// What we send: 1280x720 at 30 fps, about 1.5 Mbit/s, a keyframe every
-/// 2 s, as Teams sends its camera in a 1:1 call (and as the avatar). A
-/// meeting's media processor asks for less where it wants less (vdclc), and
-/// the send-side estimate caps the bitrate.
+/// What we send: 1280x720 at 30 fps, a keyframe every 2 s, as Teams sends
+/// its camera in a 1:1 call (and as the avatar). A meeting's media
+/// processor asks for less where it wants less (vdclc), and the call's
+/// send-side estimate caps the bitrate.
 pub const SEND_W: u32 = 1280;
 pub const SEND_H: u32 = 720;
 const SEND_FPS: u32 = 30;
-const SEND_KBPS: u32 = 1500;
+/// Without a send-side estimate (a 1:1 call whose peer doesn't do
+/// transport-wide congestion control) nothing backs off on a poor uplink,
+/// so the camera keeps the rate it always had; the size follows it.
+const SEND_KBPS: u32 = 600;
 /// With a send-side estimate, the camera goes up to this: 720p30 of a
 /// webcam at 1.5 Mbit/s is 41.7 dB (PSNR, camera test clip, GPU or
 /// OpenH264 alike), at 2.5 Mbit/s 43.0 dB, about Teams' own 720p rate.
@@ -1533,13 +1536,15 @@ impl RtpLine {
 impl VideoSender {
     /// Open the camera (`device`, else /dev/video0) and start sending RTP
     /// packets (payload type `pt`) on `line` to `out`; in a meeting,
-    /// `control` carries what the media processor asks for.
+    /// `control` carries what the media processor asks for, and `bwe` is
+    /// the call's send-side estimate when it has one.
     pub fn start(
         out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
         pt: u8,
         line: Arc<RtpLine>,
         device: Option<String>,
         control: Option<Arc<SendControl>>,
+        bwe: Option<super::send_bwe::Shared>,
     ) -> anyhow::Result<Self> {
         let (w, h, fps) = capture_format(device.as_deref());
         let cfg = if device.as_deref() == Some(super::camera::AVATAR_DEVICE) {
@@ -1557,7 +1562,12 @@ impl VideoSender {
                 let _camera = camera;
                 send_loop(
                     frames,
-                    RtpOut { tx: out, pt, line },
+                    RtpOut {
+                        tx: out,
+                        pt,
+                        line,
+                        bwe,
+                    },
                     &stop2,
                     &key2,
                     cfg,
@@ -1581,6 +1591,7 @@ impl VideoSender {
         capture: super::screencast::ScreenCapture,
         frames: mpsc::Receiver<super::camera::YuvFrame>,
         control: Option<Arc<SendControl>>,
+        bwe: Option<super::send_bwe::Shared>,
     ) -> anyhow::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let keyframe = Arc::new(AtomicBool::new(true));
@@ -1592,7 +1603,12 @@ impl VideoSender {
                 let _capture = capture;
                 send_loop(
                     frames,
-                    RtpOut { tx: out, pt, line },
+                    RtpOut {
+                        tx: out,
+                        pt,
+                        line,
+                        bwe,
+                    },
                     &stop2,
                     &key2,
                     SCREEN,
@@ -1633,6 +1649,8 @@ struct RtpOut {
     tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     pt: u8,
     line: Arc<RtpLine>,
+    /// The call's send-side estimate, when it has one.
+    bwe: Option<super::send_bwe::Shared>,
 }
 
 /// WebRTC's CPU overuse detection, for the camera: when the effects (if
@@ -1845,6 +1863,56 @@ impl BitrateScaler {
     }
 }
 
+/// A sender's frame rate and bitrate now, and the rate its bitrate scaler
+/// goes by.
+#[derive(Debug, PartialEq)]
+struct Rates {
+    fps: u32,
+    kbps: u32,
+    /// None while the call's estimate is still settling.
+    scaler_kbps: Option<u32>,
+}
+
+/// The rates for `cfg` (`motion`: a shared screen that moves), given the
+/// call's send-side `estimate` (bit/s, settled) and a meeting processor's
+/// `limits`.
+fn rates(
+    cfg: &SendConfig,
+    motion: bool,
+    estimate: Option<(u64, bool)>,
+    limits: Option<SendLimits>,
+) -> Rates {
+    let (base_fps, base_kbps) = if motion {
+        (MOTION_FPS, MOTION_KBPS)
+    } else if estimate.is_some() {
+        (cfg.fps, cfg.estimated_kbps)
+    } else {
+        (cfg.fps, cfg.kbps)
+    };
+    // What the uplink takes for video: what the estimate leaves after
+    // audio and packet overhead (Teams' encoder follows its send limit the
+    // same way), else the configured rate.
+    let uplink_kbps = match estimate {
+        Some((bps, _)) => {
+            base_kbps.min((((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32)
+        }
+        None => base_kbps,
+    };
+    Rates {
+        fps: limits.map_or(base_fps, |l| l.max_fps.clamp(1, 30)),
+        kbps: limits
+            .map_or(base_kbps, |l| l.max_kbps.clamp(50, 4000))
+            .min(uplink_kbps),
+        // The bitrate scaler follows the uplink alone: a meeting's layer
+        // request and efficiency mode come with their own size, and a cap
+        // that is lifted mustn't leave the camera small. It waits until the
+        // estimate has settled from its start rate.
+        scaler_kbps: estimate
+            .is_none_or(|(_, settled)| settled)
+            .then_some(uplink_kbps),
+    }
+}
+
 /// The smallest of several frame size limits, ignoring the unlimited (0).
 pub fn smallest_fs<const N: usize>(limits: [u32; N]) -> u32 {
     limits.into_iter().filter(|&l| l > 0).min().unwrap_or(0)
@@ -1876,7 +1944,12 @@ fn send_loop(
     let mut encoder: Option<((u32, u32, u32, u32), super::codec::H264Encoder)> = None;
     let mut last: Option<super::camera::YuvFrame> = None;
     let mut last_sent = std::time::Instant::now();
-    let RtpOut { tx: out, pt, line } = out;
+    let RtpOut {
+        tx: out,
+        pt,
+        line,
+        bwe,
+    } = out;
     let ssrc = line.ssrc();
     // Call health: OpenH264 encodes in software.
     let media = super::call_health::current();
@@ -1896,22 +1969,16 @@ fn send_loop(
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());
         let motion = cfg.health == super::call_health::Kind::ShareSend && screen_motion();
-        let (base_fps, base_kbps) = if motion {
-            (MOTION_FPS, MOTION_KBPS)
-        } else if super::send_bwe::current_bps() > 0 {
-            (cfg.fps, cfg.estimated_kbps)
-        } else {
-            (cfg.fps, cfg.kbps)
-        };
-        let fps = limits.map_or(base_fps, |l| l.max_fps.clamp(1, 30));
-        let kbps = limits.map_or(base_kbps, |l| l.max_kbps.clamp(50, 4000));
-        // In a meeting, also what the send-side estimate leaves for video
-        // after audio and packet overhead (Teams' encoder follows its send
-        // limit the same way).
-        let kbps = match super::send_bwe::current_bps() {
-            0 => kbps,
-            bps => kbps.min((((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32),
-        };
+        // This call's estimate (bit/s), and whether it has settled.
+        let estimate = bwe.as_ref().map(|b| {
+            let side = b.lock().unwrap_or_else(|e| e.into_inner());
+            (side.bps(), side.settled(std::time::Instant::now()))
+        });
+        let Rates {
+            fps,
+            kbps,
+            scaler_kbps,
+        } = rates(&cfg, motion, estimate, limits);
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
         let kbps = if efficient {
@@ -2081,7 +2148,7 @@ fn send_loop(
         if cfg.effects {
             let interval = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
             let spent = (effects_done - started) + (done - encoding);
-            if let Some(level) = scaler.note(kbps, fps) {
+            if let Some(level) = scaler_kbps.and_then(|k| scaler.note(k, fps)) {
                 tracing::info!(
                     level,
                     kbps,
@@ -2755,6 +2822,39 @@ mod bitrate_tests {
         (from..=from + secs)
             .filter_map(|t| s.note_at(kbps, fps, t0 + Duration::from_secs(t)))
             .last()
+    }
+
+    #[test]
+    fn the_scaler_follows_the_uplink_not_the_caps() {
+        let layer = SendLimits {
+            max_fs: 920,
+            max_kbps: 300,
+            max_fps: 30,
+        };
+        // A 1:1 call without an estimate: the old 600 kbit/s, which the
+        // scaler goes by too.
+        assert_eq!(
+            rates(&CAMERA, false, None, None),
+            Rates {
+                fps: 30,
+                kbps: 600,
+                scaler_kbps: Some(600)
+            }
+        );
+        // An estimate of 4 Mbit/s: up to 2.5 Mbit/s. A meeting's small
+        // layer caps what is sent, not what the scaler sees.
+        let settled = Some((4_000_000, true));
+        assert_eq!(rates(&CAMERA, false, settled, None).kbps, 2500);
+        let r = rates(&CAMERA, false, settled, Some(layer));
+        assert_eq!((r.kbps, r.scaler_kbps), (300, Some(2500)));
+        // A poor uplink: 85 % of what the estimate leaves after audio,
+        // for both.
+        let r = rates(&CAMERA, false, Some((500_000, true)), None);
+        assert_eq!((r.kbps, r.scaler_kbps), (370, Some(370)));
+        // Still settling from the start rate: sent at what it allows, but
+        // the size isn't changed yet.
+        let r = rates(&CAMERA, false, Some((600_000, false)), None);
+        assert_eq!((r.kbps, r.scaler_kbps), (455, None));
     }
 
     #[test]

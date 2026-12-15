@@ -32,6 +32,9 @@ const TREND_GAIN: f64 = 4.0;
 const SMOOTHING: f64 = 0.9;
 /// How long send history is kept for matching feedback.
 const HISTORY: Duration = Duration::from_secs(5);
+/// How long after the first feedback the estimate is taken as settled
+/// (from its start rate towards what the uplink takes).
+const SETTLE: Duration = Duration::from_secs(5);
 
 /// The estimate for this process's call (bit/s; 0 when nothing yet): Call
 /// health and the video encoder read it.
@@ -65,6 +68,9 @@ pub struct SendSide {
     next_seq: u64,
     history: BTreeMap<u64, Sent>,
     estimator: Estimator,
+    /// This call's estimate (bit/s), and when its first feedback came.
+    bps: f64,
+    first_feedback: Option<Instant>,
 }
 
 impl Default for SendSide {
@@ -79,7 +85,21 @@ impl SendSide {
             next_seq: 1,
             history: BTreeMap::new(),
             estimator: Estimator::new(START_BPS),
+            bps: START_BPS,
+            first_feedback: None,
         }
+    }
+
+    /// This call's estimate (bit/s): the start rate until feedback comes.
+    pub fn bps(&self) -> u64 {
+        self.bps as u64
+    }
+
+    /// Whether the estimate has had SETTLE of feedback to move from its
+    /// start rate to what the uplink takes.
+    pub fn settled(&self, now: Instant) -> bool {
+        self.first_feedback
+            .is_some_and(|t| now.saturating_duration_since(t) >= SETTLE)
     }
 
     /// Give an RTP packet (no extensions yet, as ours are built) its
@@ -131,6 +151,8 @@ impl SendSide {
             }
         }
         if let Some(b) = updated {
+            self.bps = b;
+            self.first_feedback.get_or_insert(now);
             CURRENT.store(b as u64, Ordering::Relaxed);
         }
         updated

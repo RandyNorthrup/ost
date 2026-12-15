@@ -2672,6 +2672,7 @@ impl WebRtcAudioSession {
                 v.rtp.clone(),
                 device,
                 Some(self.send_control.clone()),
+                v.bwe.clone(),
             )?;
             *v.keyframe_req.lock().unwrap_or_else(|e| e.into_inner()) =
                 Some(sender.keyframe.clone());
@@ -2929,6 +2930,7 @@ impl WebRtcAudioSession {
             capture,
             frames,
             Some(self.share_control.clone()),
+            v.bwe.clone(),
         )?;
         *v.keyframe_req.lock().unwrap_or_else(|e| e.into_inner()) = Some(sender.keyframe.clone());
         let fwd = tokio::spawn(forward_video(
