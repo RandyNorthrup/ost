@@ -96,16 +96,21 @@ const ADDRESS_KEYS: &[&str] = &[
 /// one of the addresses in OST_HARNESS_ACCOUNTS (comma separated: the
 /// personal test accounts, kept out of the source).
 pub fn is_test_account(address: &str) -> bool {
+    is_test_account_in(address, extra_test_accounts())
+}
+
+/// OST_HARNESS_ACCOUNTS's addresses (lower case): the test accounts
+/// besides the test tenant's (the pages' guard gets them too).
+pub fn extra_test_accounts() -> &'static [String] {
     static EXTRA: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    let extra = EXTRA.get_or_init(|| {
+    EXTRA.get_or_init(|| {
         std::env::var("OST_HARNESS_ACCOUNTS")
             .unwrap_or_default()
             .split(',')
             .map(|a| a.trim().to_ascii_lowercase())
             .filter(|a| a.contains('@'))
             .collect()
-    });
-    is_test_account_in(address, extra)
+    })
 }
 
 /// [`is_test_account`] with its extra addresses given.
