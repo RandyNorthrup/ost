@@ -6344,6 +6344,9 @@ async fn start_tagged(
     } else {
         WebRtcOffer::parse(&acceptance.sdp)
     };
+    if let Some(answer) = &parsed {
+        local.take_answered_twcc(answer);
+    }
     // Preheated or joined without audio: held from the first frame (as
     // set_held below).
     local.start_held = preheat || without_audio;

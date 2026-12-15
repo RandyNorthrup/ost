@@ -72,6 +72,7 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         dtmf_pt: Some(PT_DTMF_DEFAULT),
         meeting: false,
         twcc_id: super::super::twcc::EXTENSION_ID,
+        twcc: true,
         answered_pts: None,
         start_muted: false,
         start_held: false,

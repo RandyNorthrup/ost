@@ -7,6 +7,15 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Fixed
+
+- Calls: in a 1:1 call the other person's camera now comes in sharp. OST
+  offered and sent transport-wide congestion feedback only in meetings, so
+  a Teams client sending to us stayed at its starting estimate (a live call
+  received 640x360 at 8 fps and 203 kbit/s); now 1:1 calls use it whenever
+  the offer has the extension, and what we send follows our uplink too
+  instead of a fixed rate.
+
 ## [0.6.0] - 2026-12-15
 
 The first release after 0.5.0: 274 pull requests. The ones users notice first:
