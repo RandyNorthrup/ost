@@ -451,7 +451,7 @@ jobs:
       # and codec libraries: the build dependencies, as CI installs them.
       - name: Install build dependencies
         run: |
-          sh tools/ci/apt-mirror.sh
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3
       - name: This workflow's paths cover every file the fuzz targets reach
