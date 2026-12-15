@@ -132,15 +132,42 @@ fn calling_id_from(env: Option<String>, path: Option<std::path::PathBuf>) -> Str
 /// each run lost them. A second client of the same profile on one machine
 /// names its own (`OST_CHAT_ENDPOINT_ID`), and a profile copied to another
 /// machine makes a new one there: the id is kept with the machine's id.
+/// A second instance given only `OST_CALLING_ENDPOINT_ID` (the emulated
+/// phone, set by hand) gets a chat id made from that one instead of the
+/// kept one, so it can't take the first instance's socket.
 pub fn messaging_endpoint_id() -> &'static str {
     static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     ID.get_or_init(|| {
         messaging_id_from(
             std::env::var("OST_CHAT_ENDPOINT_ID").ok(),
+            std::env::var("OST_CALLING_ENDPOINT_ID").ok(),
             calling_id_path().map(|p| p.with_file_name("chat-endpoint-id")),
             &machine_id(),
         )
     })
+}
+
+/// A chat endpoint id made from a calling one: the same calling id always
+/// gives the same chat id, and never the calling id itself.
+fn chat_id_for_calling(calling: &str) -> String {
+    let fnv = |salt: &str| {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in salt.bytes().chain(calling.bytes()) {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    };
+    let (a, b) = (fnv("ost-chat-endpoint/1:"), fnv("ost-chat-endpoint/2:"));
+    // A UUID's shape (version 4, RFC 4122 variant), so it reads as one.
+    format!(
+        "{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}",
+        a >> 32,
+        (a >> 16) & 0xffff,
+        a & 0x0fff,
+        ((b >> 48) & 0x3fff) | 0x8000,
+        b & 0xffff_ffff_ffff
+    )
 }
 
 /// This machine's id (systemd's machine-id; the host name where there is
@@ -155,15 +182,20 @@ fn machine_id() -> String {
         .unwrap_or_default()
 }
 
-/// [`messaging_endpoint_id`]: the one `env` names, else the one kept at
+/// [`messaging_endpoint_id`]: the one `env` names, else one made from the
+/// calling id `calling_env` names (a second instance), else the one kept at
 /// `path` for this `machine` ("<id>\n<machine>"), else a new one, kept there.
 fn messaging_id_from(
     env: Option<String>,
+    calling_env: Option<String>,
     path: Option<std::path::PathBuf>,
     machine: &str,
 ) -> String {
     if let Some(id) = env.filter(|s| uuid::Uuid::parse_str(s).is_ok()) {
         return id;
+    }
+    if let Some(calling) = calling_env.filter(|s| uuid::Uuid::parse_str(s).is_ok()) {
+        return chat_id_for_calling(&calling);
     }
     if let Some(id) = path
         .as_ref()
