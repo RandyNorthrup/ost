@@ -30,6 +30,7 @@ fn frame(n: u8, w: u32, h: u32) -> super::super::camera::YuvFrame {
 const TEST_CFG: SendConfig = SendConfig {
     fps: 15,
     kbps: 300,
+    estimated_kbps: 300,
     preview: Some("test-video-preview"),
     repeat: Some(Duration::from_millis(300)),
     health: super::super::call_health::Kind::VideoSend,

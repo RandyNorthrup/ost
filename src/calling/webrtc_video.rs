@@ -1266,12 +1266,20 @@ pub const SEND_W: u32 = 1280;
 pub const SEND_H: u32 = 720;
 const SEND_FPS: u32 = 30;
 const SEND_KBPS: u32 = 1500;
+/// With a send-side estimate, the camera goes up to this: 720p30 of a
+/// webcam at 1.5 Mbit/s is 41.7 dB (PSNR, camera test clip, GPU or
+/// OpenH264 alike), at 2.5 Mbit/s 43.0 dB, about Teams' own 720p rate.
+const SEND_KBPS_ESTIMATED: u32 = 2500;
 
 /// How one outgoing stream is encoded.
 #[derive(Clone, Copy)]
 struct SendConfig {
     fps: u32,
     kbps: u32,
+    /// The bitrate it may go up to once the send-side estimate says how
+    /// much the uplink takes (a meeting's processor still caps it per
+    /// layer); `kbps` until then.
+    estimated_kbps: u32,
     /// Publish a preview of what we send under this frame key.
     preview: Option<&'static str>,
     /// Resend the last picture this often when nothing new arrives (a
@@ -1293,6 +1301,7 @@ const AVATAR_FPS: u32 = 30;
 const AVATAR: SendConfig = SendConfig {
     fps: AVATAR_FPS,
     kbps: 1500,
+    estimated_kbps: 1500,
     preview: Some("self"),
     repeat: None,
     health: super::call_health::Kind::VideoSend,
@@ -1311,6 +1320,7 @@ fn capture_format(device: Option<&str>) -> (u32, u32, u32) {
 const CAMERA: SendConfig = SendConfig {
     fps: SEND_FPS,
     kbps: SEND_KBPS,
+    estimated_kbps: SEND_KBPS_ESTIMATED,
     preview: Some("self"),
     repeat: None,
     health: super::call_health::Kind::VideoSend,
@@ -1331,6 +1341,7 @@ static SHARE_PREVIEW_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 const SCREEN: SendConfig = SendConfig {
     fps: 10,
     kbps: 1500,
+    estimated_kbps: 1500,
     preview: Some(SHARE_PREVIEW),
     repeat: Some(std::time::Duration::from_secs(1)),
     health: super::call_health::Kind::ShareSend,
@@ -1887,6 +1898,8 @@ fn send_loop(
         let motion = cfg.health == super::call_health::Kind::ShareSend && screen_motion();
         let (base_fps, base_kbps) = if motion {
             (MOTION_FPS, MOTION_KBPS)
+        } else if super::send_bwe::current_bps() > 0 {
+            (cfg.fps, cfg.estimated_kbps)
         } else {
             (cfg.fps, cfg.kbps)
         };
