@@ -24,6 +24,11 @@ Each flow is a directory with:
                  request <METHOD> <url prefix> [<text the body has>]
                                         checked once the app has quit: the mock
                                         services were sent such a request.
+                 norequest <METHOD> <url prefix>
+                                        checked once the app has quit: no such request was
+                                        sent
+                 nolog <regex>          checked once the app has quit: no line of the app's
+                                        log matches it
                In a step, {work} is the flow's own folder (the app's downloads go to its
                downloads/, XDG_DOWNLOAD_DIR).
 
@@ -81,6 +86,8 @@ class Flow:
         self.rc_count = 0
         self.mock_proc = self.app_proc = None
         self.wanted = []
+        self.unwanted = []
+        self.unlogged = []
         self.pushes = 0
         self.steps = self.read_steps()
         first = self.steps[0][1].split() if self.steps else []
@@ -278,6 +285,10 @@ class Flow:
                     self.push(float(secs), file.strip())
                 elif word == "request":
                     self.wanted.append(rest.split(" ", 2))
+                elif word == "norequest":
+                    self.unwanted.append(rest.split(" ", 1))
+                elif word == "nolog":
+                    self.unlogged.append(rest)
                 else:
                     raise FlowFailed(f"unknown step {word!r}")
             except FlowFailed as e:
@@ -325,6 +336,15 @@ class Flow:
                     + (f" with {body!r}" if body else "")
                     + f" among the {len(sent)} sent"
                 )
+        for method, prefix in self.unwanted:
+            hit = next((r for r in sent if r["method"] == method and r["url"].startswith(prefix)), None)
+            if hit:
+                raise FlowFailed(f"norequest: {method} {hit['url'][:200]} was sent")
+        for regex in self.unlogged:
+            pat = re.compile(regex)
+            hit = next((line for line in self.lines() if pat.search(line)), None)
+            if hit:
+                raise FlowFailed(f"nolog /{regex}/: {hit[:200]}")
 
 
 def main(argv=None):

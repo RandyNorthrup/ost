@@ -242,7 +242,8 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   works through the steps, and quits the app through its harness. Steps
   drive the app with harness commands (`rc js …`), wait for log lines,
   check values the app shows (`expect … == <JSON>`) and check the requests
-  the services got (`request`). `rc watch <backend> <signal>,…` logs a
+  the services got (`request`; `norequest` for one that must not be sent,
+  `nolog` for a log line that must not appear). `rc watch <backend> <signal>,…` logs a
   backend's signals (an action's answer) for a wait. Any miss fails the
   flow, and any failed flow fails the job.
 - **Time.** Each flow names its own limit (`timeout <secs>`, its first
