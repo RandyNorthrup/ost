@@ -1255,7 +1255,7 @@ Item {
                 onClicked: root.command("popout")
             }
         }
-        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
     }
 
     // ── command bar ─────────────────────────────────────────────────
@@ -1651,7 +1651,7 @@ Item {
             }
             BarButton2 { visible: !root.readOnly; icon: "more-horizontal-20"; label: ""; accessible: qsTr("Meeting options"); onClicked: { root.paneOpen = true } }
         }
-        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
     }
     // Copilot's 44 px round button right of the command bar (white, the
     // depth-16 shadow, its 24 px logo).
