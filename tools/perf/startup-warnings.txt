@@ -3,9 +3,7 @@
 # account). Numbers are N and addresses ADDR. Any other warning at start-up fails
 # CI. This list may only shrink: fix a warning, then rewrite it with
 # CI_GUARD_UPDATE=1 sh tools/perf/ci_guard.sh target/debug/ost-desktop
-    SignInWeb_QMLTYPE_N::userScripts
 PulseAudioService: pa_context_connect() failed
-QQmlExpression: Expression qrc:/qt/qml/com/ost/desktop/qml/SignInWeb.qml:N:N depends on non-bindable properties:
 QRhiGlesN: Failed to create context
 QRhiGlesN: Failed to create temporary context
 QVulkanInstance: Failed to initialize Vulkan

@@ -16,11 +16,6 @@ WebEngineView {
     required property var window_
     /// The app's theme (for the WebAuthn dialog).
     required property Theme theme
-    // The page's user scripts (Qt WebEngine doesn't describe their
-    // collection's type to qmllint).
-    // qmllint disable unresolved-type
-    readonly property var scripts: view.userScripts
-    // qmllint enable unresolved-type
     // OST's shared web profile, once it exists (see WebApp).
     property bool ready: false
     Component.onCompleted: Qt.callLater(() => {
@@ -48,7 +43,14 @@ WebEngineView {
             + "    }\n"
             + "  }, 300);\n"
             + "})();"
-        scripts.insert(watch)
+        // Inserted here, not through a property bound to userScripts: that
+        // property has no change signal, so a binding on it warned at start-up
+        // ("depends on non-bindable properties"). The existing suppression
+        // moves with the access: Qt WebEngine doesn't describe the script
+        // collection's type to qmllint.
+        // qmllint disable unresolved-type
+        view.userScripts.insert(watch)
+        // qmllint enable unresolved-type
         ready = true
     })
     onJavaScriptConsoleMessage: (level, message, line, source) => {
