@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-13T23:07:00Z'
-updated_date: '2026-12-14T07:24:00Z'
+updated_date: '2026-12-15T04:07:00Z'
 labels:
   - desktop
   - notifications
@@ -35,4 +35,10 @@ Live so far (notifycap in each bus, cache off):
 - Signed out, OST's test notification through the desktop path: testpc1 WSLg (Wayland: no banner window; X11 with OST_SYSTEM_NOTIFICATIONS=1) and the headless KWin, sway and Hyprland sandboxes on linuxlt: app OST, icon io.github.RandyNorthrup.ost, 'This is a test notification' / 'Message preview.', category im.received, 5 s; a click reaches OST (the test notification has no action of its own).
 - Signed in, 2026-12-14 07:10 UTC (OST Test 2 on testpc1 WSLg Wayland; OST Test 3 sends): a 1:1 message's notification: summary 'OST Test 3', body the message, action default 'Open', category im.received, 5 s; clicking it opened the chat with OST Test 3. A meeting OST Test 3 started (OST Test 2 invited): summary the meeting's subject, body 'OST Test 3 started the meeting', actions Join / Chat / Open, category call, no timeout; Join brought OST to the meeting's chat, active (whether the pre-join window opened wasn't logged then: --notify-watch logs it now).
 - Not settled yet: the Do not disturb pair (OST had the chat with OST Test 3 open after the click, and OST, as Teams, doesn't notify for the chat you're in, so both messages stayed quiet), and Teams' toasts on testpc2 (the watcher saw none: Teams was likely on that chat too). Both go into a second run with OST and Teams away from the chat.
+
+Second run, 2026-12-14 13:20 UTC (OST Test 2 on testpc1 WSLg Wayland; Teams as OST Test 2 on testpc2, on its Calendar; OST Test 3 sends and starts):
+- A scheduled meeting OST Test 3 started: Join opens the pre-join on both sides. Teams' toast (372x272, 'OST Test 3 started the meeting') Join opened its 'Meeting join | <subject>' window; OST's notification Join opened OST's pre-join (prejoin true, no call) with the main window on the meeting's chat. Parity.
+- A Meet now in a group chat of only OST Test 2 and OST Test 3 (made for the run and left after): no toast in Teams and no notification in OST. Parity in its own right; a three-person chat's Meet now is the next check.
+- The Do not disturb pair showed both messages: OST Test 3 is on OST Test 2's priority-access list (left from TASK-0607's checks), and priority contacts break through Do not disturb in Teams and OST alike. Re-run with the list emptied.
+- A 1:1 message's click opened the chat again.
 <!-- SECTION:NOTES:END -->
