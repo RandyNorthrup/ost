@@ -96,7 +96,7 @@
    "unqualified": 27
   },
   "desktop/qml/AudioRecapPlayer.qml": {
-   "unqualified": 40
+   "unqualified": 4
   },
   "desktop/qml/AudioSettingsPane.qml": {
    "unqualified": 24
@@ -336,8 +336,7 @@
    "unqualified": 81
   },
   "desktop/qml/ContentStage.qml": {
-   "missing-property": 4,
-   "unqualified": 26
+   "unqualified": 24
   },
   "desktop/qml/ContextlessDialog.qml": {
    "unqualified": 15
@@ -901,13 +900,13 @@
    "unqualified": 7
   },
   "desktop/qml/RecapTab.qml": {
-   "unqualified": 34
+   "unqualified": 1
   },
   "desktop/qml/RecapTemplateEditor.qml": {
    "unqualified": 7
   },
   "desktop/qml/RecapTemplateNameDialog.qml": {
-   "unqualified": 30
+   "unqualified": 1
   },
   "desktop/qml/RecapWindow.qml": {
    "import": 2,
@@ -915,7 +914,7 @@
    "unqualified": 35
   },
   "desktop/qml/RecordStartDialog.qml": {
-   "unqualified": 29
+   "unqualified": 3
   },
   "desktop/qml/RecordingConsent.qml": {
    "unqualified": 12
