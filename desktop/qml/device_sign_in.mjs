@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // DeviceSignInCard.qml's view of the sign-in finished in the user's own
 // browser (backend.deviceSignInJson; issue #402: a passkey in the browser
 // or a password manager, which OST's web view can't reach, used through

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The sign-in in the user's own browser (desktop/qml/device_sign_in.mjs;
 // issue #402). `node --test desktop/tests/`.
 import { test } from "node:test";
