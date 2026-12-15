@@ -7,8 +7,10 @@ import QtWebEngine
 // --websso-redirect-test (test-harness builds; TASK-0773, Codex P1): the
 // identity broker's credential (its PRT SSO cookie) reaches
 // https://login.microsoftonline.com and nothing else, redirects included;
-// a new account's replaces it; signing out takes it out; and it never goes
-// into Qt's default profile, which other web views fall back to. The real
+// a new account's replaces it; signing out takes it out; it leaves the
+// store a few seconds after the sign-in request it was set for, and at its
+// lifetime; and it never goes into Qt's default profile, which other web
+// views fall back to. The real
 // sign-in plugin, with stand-in credentials (WebSso.harnessRedirectCredential),
 // on a profile of its own; the pages come through
 // src/websso_redirect_test.rs's local proxy, which keeps the real host
@@ -23,22 +25,32 @@ Item {
     readonly property string second: "ost-harness-second-account-credential"
     // Each step: the page, the view that loads it, and the credential set
     // first (undefined: as it is; "": taken out, as signing out does).
+    // Each step: the page, the view that loads it, the credential set
+    // first (undefined: as it is; "": taken out, as signing out does) with
+    // its lifetime, and how long to wait before loading.
     readonly property var steps: [
         // Off-origin, http:// on the same host and off it, the same host
-        // (allowed) and a lookalike, each a redirect from the sign-in host.
+        // (allowed) and a lookalike, each a redirect from the sign-in host
+        // (set afresh for each: its sign-in request takes it out after).
         { url: "https://login.microsoftonline.com/start/offorigin", credential: first },
-        { url: "https://login.microsoftonline.com/start/downgrade" },
-        { url: "https://login.microsoftonline.com/start/downgrade-off" },
-        { url: "https://login.microsoftonline.com/start/same" },
-        { url: "https://login.microsoftonline.com/start/lookalike" },
-        // Lookalike hosts and plain http loaded directly.
-        { url: "https://login.microsoftonline.com.attacker.test/landing/lookalike" },
-        { url: "https://xlogin.microsoftonline.com/landing/lookalike" },
-        { url: "http://login.microsoftonline.com/landing/plain" },
+        { url: "https://login.microsoftonline.com/start/downgrade", credential: first },
+        { url: "https://login.microsoftonline.com/start/downgrade-off", credential: first },
+        { url: "https://login.microsoftonline.com/start/same", credential: first },
+        { url: "https://login.microsoftonline.com/start/lookalike", credential: first },
+        // Lookalike hosts and plain http loaded directly, while it is set.
+        { url: "https://login.microsoftonline.com.attacker.test/landing/lookalike", credential: first },
+        { url: "https://xlogin.microsoftonline.com/landing/lookalike", credential: first },
+        { url: "http://login.microsoftonline.com/landing/plain", credential: first },
         // Another account's credential replaces the first.
         { url: "https://login.microsoftonline.com/landing/switched", credential: second },
         // Signed out: none.
         { url: "https://login.microsoftonline.com/landing/cleared", credential: "" },
+        // Used: its sign-in request takes it out a few seconds later.
+        { url: "https://login.microsoftonline.com/landing/use-1", credential: first },
+        { url: "https://login.microsoftonline.com/landing/use-2", wait: 4000 },
+        // Unused, it goes at its lifetime (an off-host page meanwhile).
+        { url: "https://capture.test/landing/expiry-start", credential: first, lifetime: 1500 },
+        { url: "https://login.microsoftonline.com/landing/expired", wait: 3000 },
         // Qt's default profile never gets it, even while it is set.
         { url: "https://login.microsoftonline.com/landing/default", credential: first, view: "default" }
     ]
@@ -75,10 +87,16 @@ Item {
         step++
         if (step >= steps.length) { judge(); return }
         const s = steps[step]
+        if (s.wait) { later.interval = s.wait; later.restart() } else load()
+    }
+    Timer { id: later; onTriggered: t.load() }
+    function load() {
+        const s = steps[step]
+        const lifetime = s.lifetime || 60000
         if (s.credential !== undefined) {
-            attached = sso.harnessRedirectCredential(view.profile, s.credential) && attached
+            attached = sso.harnessRedirectCredential(view.profile, s.credential, lifetime) && attached
             // (The default profile is offered it too: the plugin refuses.)
-            if (s.view === "default") sso.harnessRedirectCredential(plain.profile, s.credential)
+            if (s.view === "default") sso.harnessRedirectCredential(plain.profile, s.credential, lifetime)
         }
         stuck.restart()
         if (s.view === "default") plain.url = s.url
@@ -104,6 +122,12 @@ Item {
             fails.push("the credential stayed after signing out")
         if (at("login.microsoftonline.com", "/landing/default").some(h => !!h.credential))
             fails.push("Qt's default profile got the credential")
+        if (!at("login.microsoftonline.com", "/landing/use-1").some(h => h.credential === first))
+            fails.push("the credential wasn't there for its sign-in request")
+        if (at("login.microsoftonline.com", "/landing/use-2").some(h => !!h.credential))
+            fails.push("the credential stayed after its sign-in request")
+        if (at("login.microsoftonline.com", "/landing/expired").some(h => !!h.credential))
+            fails.push("the credential stayed past its lifetime")
         const wanted = [
             ["capture.test", "/landing/offorigin"],
             ["login.microsoftonline.com", "/landing/downgrade"],
@@ -115,12 +139,16 @@ Item {
             ["login.microsoftonline.com", "/landing/plain"],
             ["login.microsoftonline.com", "/landing/switched"],
             ["login.microsoftonline.com", "/landing/cleared"],
+            ["login.microsoftonline.com", "/landing/use-1"],
+            ["login.microsoftonline.com", "/landing/use-2"],
+            ["capture.test", "/landing/expiry-start"],
+            ["login.microsoftonline.com", "/landing/expired"],
             ["login.microsoftonline.com", "/landing/default"]
         ]
         const missing = wanted.filter(w => !at(w[0], w[1]).length).map(w => w[0] + w[1])
         if (missing.length) fails.push("never reached: " + missing.join(" "))
         if (fails.length) console.warn("WEBSSOREDIRECT FAIL", fails.join("; "))
-        else console.warn("WEBSSOREDIRECT PASS", hits.length, "requests; the credential only on https://login.microsoftonline.com, replaced by a new account's, gone after signing out, never in the default profile")
+        else console.warn("WEBSSOREDIRECT PASS", hits.length, "requests; the credential only on https://login.microsoftonline.com, replaced by a new account's, gone after signing out, after its sign-in request and at its lifetime, never in the default profile")
         Qt.quit()
     }
     Component.onCompleted: {

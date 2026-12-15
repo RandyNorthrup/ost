@@ -300,7 +300,7 @@ extern "C" void ost_mouse_move(void *item, double x, double y, int press) noexce
 // below runs past ost_websso_hold's list. All on the UI thread.
 namespace {
 using WebSsoAttach = bool (*)(QObject *);
-using WebSsoSet = void (*)(const char *, const char *);
+using WebSsoSet = void (*)(const char *, const char *, int);
 WebSsoAttach webSsoAttach = nullptr;
 WebSsoSet webSsoSet = nullptr;
 // The web profiles that want the header: attached once the plugin is in.
@@ -341,14 +341,15 @@ extern "C" void ost_websso_hold(void *profile) noexcept
         webSsoAttach(p);
 }
 
-// The broker's header, `name: value`: the plugin loaded from `path` on
-// the first call, the held profiles given its interceptor, and the header
-// set. False if the plugin couldn't be loaded (nothing changes then).
-extern "C" bool ost_websso_enable(const char *path, const char *name, const char *value) noexcept
+// The broker's cookie, `name=value`, good for `lifetimeMs`: the plugin
+// loaded from `path` on the first call, the held profiles given it, and
+// the cookie set. False if the plugin couldn't be loaded (nothing changes
+// then).
+extern "C" bool ost_websso_enable(const char *path, const char *name, const char *value, int lifetimeMs) noexcept
 {
     if (!webSsoAttach && (!path || !loadWebSsoPlugin(path)))
         return false;
-    webSsoSet(name, value);
+    webSsoSet(name, value, lifetimeMs);
     webSsoProfiles.removeAll(QPointer<QObject>());
     for (const QPointer<QObject> &p : std::as_const(webSsoProfiles))
         webSsoAttach(p.data());
@@ -360,5 +361,5 @@ extern "C" bool ost_websso_enable(const char *path, const char *name, const char
 extern "C" void ost_websso_disable() noexcept
 {
     if (webSsoSet)
-        webSsoSet(nullptr, nullptr);
+        webSsoSet(nullptr, nullptr, 0);
 }

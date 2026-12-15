@@ -29,14 +29,25 @@
 // --websso-redirect-test showed (Codex P1); it now proves the cookie's
 // reach instead. The cookie's name and value come from src/web_sso.rs,
 // which checks them; they are checked again here (visible ASCII only).
+//
+// And it stays in the store only as long as it is wanted: a sign-in
+// request it was set for (a page or frame going to the sign-in host) takes
+// it out a few seconds later, and its lifetime (src/web_sso.rs: its own
+// expiry, at most ten minutes) takes it out if none comes. So whatever
+// the profile writes for crash recovery (Qt before 6.11 writes session
+// cookies there) holds at most one such short-lived value. A request
+// interceptor watches for that sign-in request; it adds nothing.
 #include <QtCore/QByteArray>
 #include <QtCore/QList>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
 #include <QtCore/QString>
+#include <QtCore/QTimer>
 #include <QtCore/QUrl>
 #include <QtNetwork/QNetworkCookie>
 #include <QtWebEngineCore/QWebEngineCookieStore>
+#include <QtWebEngineCore/QWebEngineUrlRequestInfo>
+#include <QtWebEngineCore/QWebEngineUrlRequestInterceptor>
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
 
 #define OST_WEBSSO_EXPORT extern "C" __attribute__((visibility("default")))
@@ -47,6 +58,9 @@ namespace {
 QList<QPointer<QQuickWebEngineProfile>> profiles;
 QByteArray cookieName;
 QByteArray cookieValue;
+// How long after its sign-in request the cookie goes (that request is on
+// its way by then; Microsoft's own session takes over from it).
+constexpr int afterUseMs = 3000;
 
 // The credential's one origin.
 const QUrl &signInOrigin()
@@ -97,6 +111,45 @@ void apply(QQuickWebEngineProfile *profile, const QByteArray &previous)
     else
         store->setCookie(credential(cookieName, cookieValue), signInOrigin());
 }
+
+// Takes the cookie out of every profile when it fires: its lifetime, or a
+// few seconds after its sign-in request.
+QTimer &dropTimer()
+{
+    static QTimer *timer = [] {
+        auto *t = new QTimer();
+        t->setSingleShot(true);
+        QObject::connect(t, &QTimer::timeout, [] {
+            cookieValue.clear();
+            profiles.removeAll(QPointer<QQuickWebEngineProfile>());
+            for (const QPointer<QQuickWebEngineProfile> &p : std::as_const(profiles))
+                apply(p.data(), cookieName);
+        });
+        return t;
+    }();
+    return *timer;
+}
+
+// Watches for the sign-in request the cookie was set for: a page or frame
+// going to the sign-in host while it is set. Adds and changes nothing.
+class SignInWatch final : public QWebEngineUrlRequestInterceptor
+{
+public:
+    using QWebEngineUrlRequestInterceptor::QWebEngineUrlRequestInterceptor;
+
+    void interceptRequest(QWebEngineUrlRequestInfo &info) override
+    {
+        const auto type = info.resourceType();
+        if (cookieValue.isEmpty() || !signInHost(info.requestUrl())
+            || (type != QWebEngineUrlRequestInfo::ResourceTypeMainFrame
+                && type != QWebEngineUrlRequestInfo::ResourceTypeSubFrame))
+            return;
+        // (The UI thread in Qt 6.) Sooner than its lifetime only.
+        QTimer &t = dropTimer();
+        if (!t.isActive() || t.remainingTime() > afterUseMs)
+            t.start(afterUseMs);
+    }
+};
 } // namespace
 
 // `profile` (a QQuickWebEngineProfile, as WebEngineProfilePrototype's
@@ -110,15 +163,21 @@ OST_WEBSSO_EXPORT bool ost_websso_plugin_attach(QObject *profile) noexcept
     if (!p || p == QQuickWebEngineProfile::defaultProfile())
         return false;
     profiles.removeAll(QPointer<QQuickWebEngineProfile>());
-    if (!profiles.contains(QPointer<QQuickWebEngineProfile>(p)))
+    if (!profiles.contains(QPointer<QQuickWebEngineProfile>(p))) {
         profiles.append(QPointer<QQuickWebEngineProfile>(p));
+        // (The watch is the profile's child, and goes with it; OST sets
+        // no other interceptor on it.)
+        auto *watch = new SignInWatch(p);
+        p->setUrlRequestInterceptor(watch);
+    }
     apply(p, QByteArray());
     return true;
 }
 
-// The cookie from now on; an empty or unsafe name or value takes it out of
-// every profile.
-OST_WEBSSO_EXPORT void ost_websso_plugin_set(const char *name, const char *value) noexcept
+// The cookie from now on, for `lifetimeMs` at most (and until its sign-in
+// request); an empty or unsafe name or value, or no lifetime, takes it out
+// of every profile.
+OST_WEBSSO_EXPORT void ost_websso_plugin_set(const char *name, const char *value, int lifetimeMs) noexcept
 {
     QByteArray n(name ? name : "");
     QByteArray v(value ? value : "");
@@ -126,9 +185,15 @@ OST_WEBSSO_EXPORT void ost_websso_plugin_set(const char *name, const char *value
         v.clear();
     if (!cookieSafe(n))
         n = cookieName;
+    if (lifetimeMs <= 0)
+        v.clear();
     const QByteArray previous = cookieName;
     cookieName = n;
     cookieValue = v;
+    if (v.isEmpty())
+        dropTimer().stop();
+    else
+        dropTimer().start(lifetimeMs);
     profiles.removeAll(QPointer<QQuickWebEngineProfile>());
     for (const QPointer<QQuickWebEngineProfile> &p : std::as_const(profiles))
         apply(p.data(), previous);
