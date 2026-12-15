@@ -71,11 +71,20 @@ pub mod qobject {
         /// the broker has given one; nothing happens without the broker.
         #[qinvokable]
         unsafe fn attach(self: Pin<&mut WebSso>, profile: *mut QObject, upn: &QString);
-        /// (Test-harness builds, --websso-redirect-test) `profile` gets the
-        /// sign-in plugin with a stand-in credential, no broker asked;
-        /// false without the plugin, and always in other builds.
+        /// Signed out: the refresher stops and the credential leaves every
+        /// profile (the next sign-in prepares it again).
         #[qinvokable]
-        unsafe fn harness_redirect_attach(self: Pin<&mut WebSso>, profile: *mut QObject) -> bool;
+        fn signed_out(self: Pin<&mut WebSso>);
+        /// (Test-harness builds, --websso-redirect-test) `profile` gets the
+        /// sign-in plugin with stand-in credential `value` ("" takes it
+        /// out, as signing out does), no broker asked; false without the
+        /// plugin or for a profile it refuses, and always in other builds.
+        #[qinvokable]
+        unsafe fn harness_redirect_credential(
+            self: Pin<&mut WebSso>,
+            profile: *mut QObject,
+            value: &QString,
+        ) -> bool;
         /// (The same) what the test's servers saw, as JSON; "[]" in other
         /// builds.
         #[qinvokable]
@@ -118,10 +127,6 @@ const SSO_URL: &str = "https://login.microsoftonline.com/";
 /// The header that carries the cookie.
 pub(crate) const HEADER: &str = "x-ms-RefreshTokenCredential";
 
-/// --websso-redirect-test's stand-in credential (visible ASCII, as the
-/// plugin requires): no account's.
-#[cfg(feature = "test-harness")]
-const HARNESS_CREDENTIAL: &str = "ost-harness-stand-in-credential";
 /// A cookie this long or longer isn't one (they are about 2.5 KB).
 const MAX_COOKIE: usize = 16 * 1024;
 /// How often the cookie is fetched again, and how soon after a failure.
@@ -512,13 +517,30 @@ impl qobject::WebSso {
 
     /// # Safety
     /// `profile` is null or a live QObject, on the UI thread (QML's call).
-    unsafe fn harness_redirect_attach(self: Pin<&mut Self>, profile: *mut cxx_qt::QObject) -> bool {
+    fn signed_out(self: Pin<&mut Self>) {
+        let mut s = shared();
+        if let Some(t) = s.task.take() {
+            t.abort();
+        }
+        s.upn = None;
+        drop(s);
+        // SAFETY: on the UI thread (QML's call).
+        unsafe { ost_websso_disable() };
+    }
+
+    /// # Safety
+    /// `profile` is null or a live QObject, on the UI thread (QML's call).
+    unsafe fn harness_redirect_credential(
+        self: Pin<&mut Self>,
+        profile: *mut cxx_qt::QObject,
+        value: &QString,
+    ) -> bool {
         #[cfg(feature = "test-harness")]
         {
             let (Some(path), false) = (plugin(), profile.is_null()) else {
                 return false;
             };
-            let (Ok(name), Ok(value)) = (CString::new(HEADER), CString::new(HARNESS_CREDENTIAL))
+            let (Ok(name), Ok(value)) = (CString::new(HEADER), CString::new(value.to_string()))
             else {
                 return false;
             };
@@ -531,7 +553,7 @@ impl qobject::WebSso {
         }
         #[cfg(not(feature = "test-harness"))]
         {
-            let _ = profile;
+            let _ = (profile, value);
             false
         }
     }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 //! `--websso-redirect-test` (test-harness builds; TASK-0773, Codex P1):
-//! the identity broker's credential header goes to
+//! the identity broker's credential (its PRT SSO cookie) goes to
 //! https://login.microsoftonline.com and nowhere else, redirects included.
 //!
 //! Local servers stand in for the web: a proxy that Chromium sends every
@@ -215,6 +215,13 @@ fn answer(stream: &mut impl Write, head: &str, scheme: &'static str) {
             host = v.split(':').next().unwrap_or_default().to_ascii_lowercase();
         } else if k == "x-ms-refreshtokencredential" {
             credential = Some(v);
+        } else if k == "cookie" && credential.is_none() {
+            // (The cookie the plugin sets, by its name.)
+            credential = v.split(';').find_map(|c| {
+                let (name, value) = c.trim().split_once('=')?;
+                name.eq_ignore_ascii_case("x-ms-refreshtokencredential")
+                    .then(|| value.to_string())
+            });
         }
     }
     HITS.lock().unwrap_or_else(|e| e.into_inner()).push(Hit {
