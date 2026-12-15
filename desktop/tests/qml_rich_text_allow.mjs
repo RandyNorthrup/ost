@@ -39,7 +39,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "AppLinkCard.qml", id: "9d493fac43", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // backend.safeCardHtml(body.content.text || "")
   { file: "AppLinkCard.qml", id: "ef41b528ad", why: "every outside string in it is escaped in QML first" }, // card.appCard ? "<style>a { text-decoration: none; color: " + card.th.bra
   // AppPermissionsDialog.qml
-  { file: "AppPermissionsDialog.qml", id: "eac6ef2ca2", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + theme.brandForeground1 + "; text-decoration: no
+  { file: "AppPermissionsDialog.qml", id: "c07f1bf1b5", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + root.th.brandForeground1 + "; text-decoration: no
   // AttendanceView.qml
   { file: "AttendanceView.qml", id: "98fa365691", why: "numbers and local times only" }, // parent.modelData.value
   // AudioSettingsPane.qml
