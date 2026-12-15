@@ -23,7 +23,7 @@
    "unqualified": 24
   },
   "desktop/qml/AdmitSuspectedDialog.qml": {
-   "unqualified": 26
+   "unqualified": 1
   },
   "desktop/qml/AgendaTimerRow.qml": {
    "unqualified": 2
@@ -102,7 +102,7 @@
    "unqualified": 24
   },
   "desktop/qml/AudioTestDialog.qml": {
-   "unqualified": 54
+   "unqualified": 17
   },
   "desktop/qml/AutoLocationDialog.qml": {
    "unqualified": 16
@@ -170,7 +170,7 @@
    "unqualified": 4
   },
   "desktop/qml/CallHealthPane.qml": {
-   "unqualified": 39
+   "unqualified": 2
   },
   "desktop/qml/CallQualitySurvey.qml": {
    "unqualified": 56
@@ -190,7 +190,7 @@
    "use-proper-function": 2
   },
   "desktop/qml/CameraSettingsDialog.qml": {
-   "unqualified": 37
+   "unqualified": 7
   },
   "desktop/qml/CaptionStylesPane.qml": {
    "unqualified": 21
@@ -199,7 +199,7 @@
    "unqualified": 16
   },
   "desktop/qml/CaptionsSettingsMenu.qml": {
-   "unqualified": 32
+   "unqualified": 1
   },
   "desktop/qml/CaptionsWindow.qml": {
    "unqualified": 51
@@ -429,7 +429,7 @@
    "unqualified": 22
   },
   "desktop/qml/EffectTile.qml": {
-   "unqualified": 34
+   "unqualified": 3
   },
   "desktop/qml/EmojiPanel.qml": {
    "unqualified": 19
@@ -750,7 +750,7 @@
    "unqualified": 34
   },
   "desktop/qml/OtherDeviceBanner.qml": {
-   "unqualified": 27
+   "unqualified": 12
   },
   "desktop/qml/OutlineDropdown.qml": {
    "unqualified": 35
@@ -952,7 +952,7 @@
    "unqualified": 8
   },
   "desktop/qml/RoomRemotePane.qml": {
-   "unqualified": 35
+   "unqualified": 1
   },
   "desktop/qml/RoundedCorners.qml": {
    "unqualified": 1
@@ -1092,7 +1092,7 @@
    "unqualified": 29
   },
   "desktop/qml/TestCallDevices.qml": {
-   "unqualified": 32
+   "unqualified": 24
   },
   "desktop/qml/TestCallReport.qml": {
    "unqualified": 13
