@@ -1,9 +1,11 @@
 ---
 id: TASK-0816
 title: qmllint can't see desktop/qml's QML singletons (Mri, Presence, IconCache)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@lint-debt-agent'
 created_date: '2026-12-15T04:28:00Z'
+updated_date: '2026-12-15T04:59:00Z'
 labels:
   - qml
   - lint
@@ -19,7 +21,23 @@ IconCache, Mri and Presence are QML singletons (pragma Singleton; desktop/build.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 qmllint reads desktop/qml with each singleton declared as one, made from the files themselves
-- [ ] #2 A test fails if a file has pragma Singleton and desktop/build.rs doesn't register it as one, or the other way round
-- [ ] #3 No finding about these singletons is left, and the baseline is lowered for every finding that goes (no count raised)
+- [x] #1 qmllint reads desktop/qml with each singleton declared as one, made from the files themselves
+- [x] #2 A test fails if a file has pragma Singleton and desktop/build.rs doesn't register it as one, or the other way round
+- [x] #3 No finding about these singletons is left, and the baseline is lowered for every finding that goes (no count raised)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. tools/lint/qmllint.py writes a qmldir into its scratch copy of each directory: each QML type, and as a singleton each file with pragma Singleton.
+2. Tests: the qmldir content; a real qmllint run on a file using a singleton; build.rs registers exactly the pragma Singleton files.
+3. Full tree with CI's qmllint 6.10.2; lower the baseline (never raise it).
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- The qmldir made from the files themselves: IconCache, Mri and Presence are singletons, each other capitalised .qml a type.
+- Full tree on testpc1 with CI's qmllint 6.10.2 (--update, 1 min 22 s): 18615 -> 18483 findings, 29 files lower, none higher; import 60 -> 0, missing-property 606 -> 534.
+- test_qmllint.py: 24 tests OK (the singleton test fails without the qmldir); Ruff clean.
+<!-- SECTION:NOTES:END -->
