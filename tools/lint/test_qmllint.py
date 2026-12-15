@@ -240,6 +240,37 @@ class BackendTypes(unittest.TestCase):
             self.assertEqual([(w["id"], w["line"]) for w in warnings], [("missing-property", 7)], warnings)
 
 
+class Singletons(unittest.TestCase):
+    """The QML singletons (TASK-0816): the lint's qmldir declares them as the
+    build registers them."""
+
+    def test_qmldir_lists_each_type_and_marks_singletons(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in (
+                ("Single.qml", "pragma Singleton\nimport QtQml\nQtObject {}\n"),
+                ("Plain.qml", qml()),
+                ("lower.qml", qml()),
+            ):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            self.assertEqual(qmllint.qmldir_for(d), "Plain 1.0 Plain.qml\nsingleton Single 1.0 Single.qml\n")
+
+    def test_the_build_registers_exactly_the_files_that_say_pragma_singleton(self):
+        with open(os.path.join(qmllint.ROOT, "desktop", "build.rs"), encoding="utf-8") as f:
+            build = f.read()
+        start = build.index("let singletons = [")
+        listed = build[start + len("let singletons = [") : build.index("]", start)]
+        registered = sorted(n.split("/")[-1] for n in json.loads("[" + listed.strip().rstrip(",") + "]"))
+
+        def says_singleton(name):
+            with open(os.path.join(qmllint.QML, name), encoding="utf-8") as f:
+                return qmllint.SINGLETON.search(f.read())
+
+        marked = sorted(n for n in os.listdir(qmllint.QML) if n.endswith(".qml") and says_singleton(n))
+        self.assertEqual(registered, marked)
+        self.assertTrue(marked, "the tree has singletons")
+
+
 @unittest.skipUnless(HAVE_QMLLINT, f"no qmllint at {qmllint.QMLLINT}")
 class RealQmllint(unittest.TestCase):
     def setUp(self):
@@ -297,6 +328,17 @@ class RealQmllint(unittest.TestCase):
         with open(os.path.join(self.dir.name, "UsesBadge.qml"), encoding="utf-8") as f:
             self.assertEqual(f.read(), text)
         self.assertEqual(sorted(os.listdir(self.dir.name)), ["Badge.qml", "UsesBadge.qml"])
+
+    def test_a_singleton_reads_as_one(self):
+        with open(os.path.join(self.dir.name, "Single.qml"), "w", encoding="utf-8") as f:
+            f.write(
+                "pragma Singleton\nimport QtQml\n\nQtObject {\n"
+                "    readonly property int value: 1\n    function twice(n) { return 2 * n }\n}\n"
+            )
+        _, found, error, cut = self.lint("UsesSingle.qml", qml("    property int v: Single.value + Single.twice(2)\n"))
+        self.assertIsNone(error)
+        self.assertFalse(cut)
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":
