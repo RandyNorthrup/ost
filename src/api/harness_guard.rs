@@ -16,9 +16,11 @@
 //! The per-action code only builds requests; this decides. Off in a normal
 //! run: real users invite anyone.
 //!
-//! Its scope is the calendar only: its classification passes every other request
-//! untouched, harness run or not (Graph's chat posts, reactions, presence
-//! and files, the middle tier's chats). Chats' and calls' safety in a
+//! Its scope is the calendar, and Graph's Teams meetings (onlineMeetings)
+//! whose body names participants: its classification passes every other
+//! request untouched, harness run or not (Graph's chat posts, reactions,
+//! presence and files, a Teams meeting without participants, the middle
+//! tier's chats). Chats' and calls' safety in a
 //! harness run comes from the harness's choice of test-only chats (#662),
 //! not from here.
 
@@ -148,14 +150,28 @@ fn mri_only(m: &serde_json::Map<String, Value>) -> bool {
         })
 }
 
+/// Whether an object is a Teams meeting's participant named only by their
+/// directory id (Graph's meetingParticipantInfo with an identity and no
+/// upn): it can't be checked.
+fn identity_only(m: &serde_json::Map<String, Value>) -> bool {
+    m.get("identity").and_then(|i| i.get("user")).is_some()
+        && !m.iter().any(|(k, x)| {
+            ADDRESS_KEYS.contains(&k.to_ascii_lowercase().as_str())
+                && x.as_str().is_some_and(|s| s.contains('@'))
+        })
+}
+
 /// The people a JSON value names who aren't OST test accounts (addresses;
-/// a person known only by an MRI counts as one).
+/// a person known only by an MRI or a directory id counts as one).
 pub fn non_test_addresses(v: &Value) -> Vec<String> {
     fn walk(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::Object(m) => {
                 if mri_only(m) {
                     out.push(m["mri"].as_str().unwrap_or_default().to_string());
+                }
+                if identity_only(m) {
+                    out.push("identity-only participant".to_string());
                 }
                 for (k, x) in m {
                     match x.as_str() {
@@ -262,6 +278,11 @@ pub(crate) fn classify(
     let has = |k: &str| lower.iter().any(|s| s == k);
     match host.as_str() {
         "graph.microsoft.com" => {
+            // A Teams meeting made or changed through Graph invites the
+            // participants its body names: in scope when it names any.
+            if lower.iter().any(|s| s == "onlinemeetings") {
+                return body.get("participants").map(|_| Target::Nothing);
+            }
             // (Free/busy and time suggestions are reads, sent as POSTs.)
             if ["getschedule", "findmeetingtimes"].contains(&last.as_str()) {
                 return None;

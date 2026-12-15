@@ -383,3 +383,54 @@ async fn a_harness_runs_chat_writes_pass_whoever_they_name() {
     );
     harness_run_in_tests(false);
 }
+
+#[tokio::test]
+async fn a_teams_meetings_participants_are_checked() {
+    let g = "https://graph.microsoft.com/v1.0";
+    let with = |attendees: Value| {
+        json!({ "subject": "s", "participants": {
+        "organizer": { "upn": "ost-test1@scnetsolutions.com", "identity": { "user": { "id": "o-1" } } },
+        "attendees": attendees } })
+    };
+    let real =
+        with(json!([{ "upn": "someone@example.com", "identity": { "user": { "id": "u-1" } } }]));
+    let tests = with(
+        json!([{ "upn": "ost-test2@scnetsolutions.com", "identity": { "user": { "id": "u-2" } } }]),
+    );
+    let id_only = with(json!([{ "identity": { "user": { "id": "u-3" } } }]));
+    let post = url(&format!("{g}/me/onlineMeetings"));
+    let patch = url(&format!("{g}/me/onlineMeetings/m-1"));
+    assert_eq!(
+        classify(&Method::POST, &post, &none(), &real),
+        Some(Target::Nothing)
+    );
+    assert_eq!(
+        classify(&Method::PATCH, &patch, &none(), &tests),
+        Some(Target::Nothing)
+    );
+    assert_eq!(
+        classify(&Method::POST, &post, &none(), &json!({ "subject": "s" })),
+        None
+    );
+    harness_run_in_tests(true);
+    for (body, refused) in [(&real, true), (&id_only, true), (&tests, false)] {
+        let b = serde_json::to_vec(body).unwrap();
+        assert_eq!(
+            check(&Method::POST, &post, &none(), Some(&b))
+                .await
+                .is_err(),
+            refused,
+            "{body}"
+        );
+        assert_eq!(
+            check(&Method::PATCH, &patch, &none(), Some(&b))
+                .await
+                .is_err(),
+            refused,
+            "{body}"
+        );
+    }
+    harness_run_in_tests(false);
+    let b = serde_json::to_vec(&real).unwrap();
+    assert!(check(&Method::POST, &post, &none(), Some(&b)).await.is_ok());
+}
