@@ -49,7 +49,19 @@ the slowest one, so it adds nothing to CI's wall time.
   other [TestCase](https://doc.qt.io/qt-6/qml-qttest-testcase.html)
   functions rather than calling its internals.
 - What the component reads from the window around it (`theme`, `backend`)
-  must be given in the test file: a `QtObject` with the members it uses.
+  must be given in the test file. For the theme, make the app's own
+  (`Ost.Theme { id: theme }`). For a Rust backend, `import com.ost.desktop`
+  and make its stand-in under the name the component reads
+  (`ChatBackend { id: chatBackend }`; TASK-0818). The script makes that
+  module from desktop/src's bridges on every run
+  (`tools/lint/backend_qmltypes.py --mocks`), so each stand-in has exactly
+  the real type's properties, signals and methods, with the same names and
+  types. A component calling a member the backend doesn't have fails, as it
+  would in the app. A test sets the stand-in's properties, emits its
+  signals, chooses what a method gives back (`mockReturns`: a value, or a
+  function of the arguments) and checks the calls made (`mockCalls`:
+  `[name, args…]` each). [tst_backend_mocks.qml](../../desktop/tests/tst_backend_mocks.qml)
+  shows each.
 - Call `failOnWarning(/.?/)` in `init()` so a warning (a binding's
   TypeError, an undefined property) fails the test instead of scrolling
   past.
