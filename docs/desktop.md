@@ -320,7 +320,7 @@ your address, or at the first sign-in the device's only account; it asks
 for a fresh one every 25 minutes. It is a credential, so it goes only to
 `https://login.microsoftonline.com` exactly: OST sets it in the web
 profile's cookie store as a host-only cookie of that origin (Secure,
-HttpOnly, for the session only, never on disk), and Chromium's own cookie
+HttpOnly, for the session only: never written to disk with Qt 6.11 or later, which can keep session cookies out of crash recovery; an older Qt writes session cookies for crash recovery), and Chromium's own cookie
 rules keep it there: not to a lookalike or longer host, not over `http://`,
 not along a redirect off the host. (A request header, as Edge adds it,
 would follow a redirect to its next hop in Qt WebEngine.) Signing out
