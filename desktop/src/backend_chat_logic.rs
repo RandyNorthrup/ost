@@ -72,15 +72,33 @@ pub(crate) fn clear_channel_unread(teams: &mut Value, ids: &[String]) -> bool {
     changed
 }
 
+/// When a message (as the chat service lists it) arrived: its arrival
+/// time, or else when it was written.
+pub(crate) fn message_time(msg: &Value) -> Option<&str> {
+    msg["originalarrivaltime"]
+        .as_str()
+        .or_else(|| msg["composetime"].as_str())
+        .filter(|t| !t.is_empty())
+}
+
+/// `message_time` in ms since the epoch, `i64::MIN` for none: the newest
+/// of several messages has the largest.
+pub(crate) fn message_ms(msg: &Value) -> i64 {
+    message_time(msg)
+        .and_then(teams_cli::clock::parse_instant)
+        .map_or(i64::MIN, teams_cli::clock::millis)
+}
+
 /// A new message a push carried whole (`msg`, as the chat service lists
 /// it) applied to its chat's row in the chat list (`chats`, as
 /// `load_overview` makes it): the row's time, sender and preview become
-/// the message's, and the row moves up to the top (under your own notes
-/// row), as Teams updates its list from the message without reading the
-/// list again (TASK-0492.01). Whether the row is now up to date: false
-/// when the chat has no row the list shows as it is (none, your notes,
-/// hidden, unlisted or empty, which a read of the list settles), or the
-/// message has no time. A message older than the row's own changes nothing.
+/// the message's, and the row moves up above every row with older
+/// activity (under your own notes row), as Teams updates its list from
+/// the message without reading the list again (TASK-0492.01). Whether
+/// the row is now up to date: false when the chat has no row the list
+/// shows as it is (none, your notes, hidden, unlisted or empty, which a
+/// read of the list settles), or the message has no time. A message
+/// older than the row's own changes nothing.
 pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value) -> bool {
     let Some(i) = chats.iter().position(|c| c["id"].as_str() == Some(id)) else {
         return false;
@@ -90,11 +108,7 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
     if id == "48:notes" || flag("hidden") || flag("unlisted") || flag("empty") {
         return false;
     }
-    let Some(time) = msg["originalarrivaltime"]
-        .as_str()
-        .or_else(|| msg["composetime"].as_str())
-        .filter(|t| !t.is_empty())
-    else {
+    let Some(time) = message_time(msg) else {
         return false;
     };
     let ms = |t: &str| teams_cli::clock::parse_instant(t).map(teams_cli::clock::millis);
@@ -113,8 +127,15 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
     row["sender"] = json!(msg["imdisplayname"].as_str());
     row["preview"] = json!(preview);
     row["previewSystem"] = json!(system);
+    // Above the first row no newer than the message (the list is newest
+    // first), so several chats updated by one push keep their messages'
+    // order.
     let top = usize::from(chats.first().is_some_and(|c| c["id"] == "48:notes"));
-    chats.insert(top.min(chats.len()), row);
+    let new = ms(time);
+    let newer =
+        |c: &Value| new.is_some_and(|n| c["time"].as_str().and_then(ms).is_some_and(|t| t > n));
+    let at = top + chats.iter().skip(top).take_while(|c| newer(c)).count();
+    chats.insert(at.min(chats.len()), row);
     true
 }
 
@@ -217,6 +238,39 @@ mod tests {
         assert_eq!(chats[1]["previewSystem"], false);
         // The row keeps its other fields.
         assert_eq!(chats[2]["preview"], "old a");
+    }
+
+    /// Two chats updated by one push, the older message applied last,
+    /// keep their messages' order: the row goes under newer ones.
+    #[test]
+    fn a_pushed_row_goes_under_newer_rows() {
+        let mut chats = rows();
+        assert!(apply_pushed_message(
+            &mut chats,
+            "19:a",
+            &message("2026-12-13T17:02:00Z", "a again")
+        ));
+        assert!(apply_pushed_message(
+            &mut chats,
+            "19:b",
+            &message("2026-12-13T17:01:00Z", "b")
+        ));
+        let ids: Vec<_> = chats.iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["48:notes", "19:a", "19:b", "19:h", "19:e"]);
+    }
+
+    /// A message with only the time it was written still has a time, and
+    /// the newest of several is the one with the latest.
+    #[test]
+    fn a_message_time_falls_back_to_when_it_was_written() {
+        let composed = json!({"composetime": "2026-12-13T17:03:00Z"});
+        let arrived = message("2026-12-13T17:02:00Z", "x");
+        assert_eq!(message_time(&composed), Some("2026-12-13T17:03:00Z"));
+        assert!(message_ms(&composed) > message_ms(&arrived));
+        assert_eq!(message_ms(&json!({"composetime": ""})), i64::MIN);
+        let both = [arrived, composed];
+        let newest = both.iter().max_by_key(|m| message_ms(m)).unwrap();
+        assert_eq!(newest["composetime"], "2026-12-13T17:03:00Z");
     }
 
     /// A long message is cut as the list cuts it.
