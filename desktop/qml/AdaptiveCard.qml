@@ -254,6 +254,21 @@ Item {
         }
         return Math.ceil(w)
     }
+    /// The width a column can't shrink under: its widest fixed-size image
+    /// or icon (text wraps or ends in an ellipsis instead).
+    function fixedWidth(items) {
+        let w = 0
+        for (const i of items) {
+            const t = lc(i.type, "")
+            if (t === "image" && (i.width && /px$/.test(String(i.width)) || imagePx[lc(i.size, "")]))
+                w = Math.max(w, i.width && /px$/.test(String(i.width)) ? parseFloat(i.width) : imagePx[lc(i.size, "")])
+            else if (t === "icon")
+                w = Math.max(w, ({ xxsmall: 16, xsmall: 20, small: 24, standard: 32, medium: 48, large: 56, xlarge: 72, xxlarge: 96 })[lc(i.size, "standard")] || 32)
+            else if (t === "container")
+                w = Math.max(w, fixedWidth(i.items || []))
+        }
+        return Math.ceil(w)
+    }
     function componentFor(type) {
         switch (lc(type, "")) {
         case "textblock": return textBlock
@@ -581,7 +596,7 @@ Item {
             readonly property real inner: width - 2 * pad
             readonly property real gaps: { let g = 0; for (let i = 1; i < cols.length; i++) g += card.spacingOf(cols[i]); return g }
             property var autoWidths: ({})
-            readonly property var widths: CardMd.columnWidths(cols.map(c => c.width), cols.map((c, i) => autoWidths[i] || 0), inner, gaps)
+            readonly property var widths: CardMd.columnWidths(cols.map(c => c.width), cols.map((c, i) => autoWidths[i] || 0), inner, gaps, cols.map(c => card.fixedWidth(c.items || [])))
             width: parent ? parent.width : 0
             height: row.height + 2 * pad
             color: styled ? card.styleBg(myStyle) : "transparent"

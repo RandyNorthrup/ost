@@ -35,24 +35,16 @@ export function restoreEscapes(s, wrap) {
     });
 }
 
-// The index of the "]" that closes the "[" at `open`, or -1 (brackets
-// nest; a blank line ends the search, as it ends a paragraph).
-function closingBracket(s, open) {
-    let depth = 0;
-    for (let j = open; j < s.length; j++) {
-        const c = s[j];
-        if (c === "[") depth++;
-        else if (c === "]" && --depth === 0) return j;
-        else if (c === "\n" && s[j + 1] === "\n") return -1;
-    }
-    return -1;
-}
+// The longest link destination read (a URL longer than this stays text):
+// keeps the scan linear in the text.
+const MAX_URL = 4096;
 
 // The index of the ")" that ends the destination opened at `paren`, or -1:
 // no white space in it, parentheses balanced.
 function closingParen(s, paren) {
     let depth = 0;
-    for (let j = paren; j < s.length; j++) {
+    const stop = Math.min(s.length, paren + MAX_URL);
+    for (let j = paren; j < stop; j++) {
         const c = s[j];
         if (/\s/.test(c)) return -1;
         if (c === "(") depth++;
@@ -66,32 +58,43 @@ function closingParen(s, paren) {
 /// white space. Brackets that hold a link of their own aren't one (the
 /// inner link is). Run on protectEscapes' output: escaped brackets don't
 /// count. `url` comes with its escapes restored; `text` keeps them for the
-/// caller's other rules.
+/// caller's other rules. One pass pairs the brackets (a blank line ends
+/// the open ones), so any text is read in linear time.
 export function replaceLinks(s, fn) {
+    const pairs = [];
+    const open = [];
+    for (let j = 0; j < s.length; j++) {
+        const c = s[j];
+        if (c === "[") open.push(j);
+        else if (c === "]" && open.length) pairs.push({ open: open.pop(), close: j });
+        else if (c === "\n" && s[j + 1] === "\n") open.length = 0;
+    }
+    // The candidates: brackets with text, followed by a destination.
+    const links = [];
+    for (const p of pairs) {
+        if (p.close === p.open + 1 || s[p.close + 1] !== "(") continue;
+        const end = closingParen(s, p.close + 1);
+        if (end > p.close + 2) links.push({ open: p.open, close: p.close, end: end, inner: false });
+    }
+    links.sort((x, y) => x.open - y.open);
+    // A candidate inside another's text makes that one plain brackets
+    // (and every one around it): a stack of the candidates still open.
+    const around = [];
+    const settle = () => { const done = around.pop(); if (done.inner && around.length && around[around.length - 1].close > done.open) around[around.length - 1].inner = true; };
+    for (const l of links) {
+        while (around.length && around[around.length - 1].close < l.open) settle();
+        if (around.length) around[around.length - 1].inner = true;
+        around.push(l);
+    }
+    while (around.length) settle();
     let out = "";
     let i = 0;
-    for (;;) {
-        const open = s.indexOf("[", i);
-        if (open < 0) break;
-        const close = closingBracket(s, open);
-        const end = close > 0 && s[close + 1] === "(" ? closingParen(s, close + 1) : -1;
-        const text = end > 0 ? s.slice(open + 1, close) : "";
-        const url = end > 0 ? s.slice(close + 2, end) : "";
-        if (!text || !url || hasLink(text)) {
-            out += s.slice(i, open + 1);
-            i = open + 1;
-            continue;
-        }
-        out += s.slice(i, open) + fn(text, restoreEscapes(url), s.slice(open, end + 1));
-        i = end + 1;
+    for (const l of links) {
+        if (l.inner || l.open < i) continue;
+        out += s.slice(i, l.open) + fn(s.slice(l.open + 1, l.close), restoreEscapes(s.slice(l.close + 2, l.end)), s.slice(l.open, l.end + 1));
+        i = l.end + 1;
     }
     return out + s.slice(i);
-}
-
-function hasLink(s) {
-    let found = false;
-    replaceLinks(s, () => { found = true; return ""; });
-    return found;
 }
 
 /// The text one line of card Markdown shows (for its natural width): links
@@ -117,8 +120,10 @@ export function plainText(s) {
 /// Adaptive Cards' flex basis, more than there is), the renderer's flex
 /// layout shrinks the auto and stretch columns by their size ("0 1 auto",
 /// "1 1 50px"; min-width 0), and px columns keep theirs ("0 0 auto"): no
-/// column runs past the card.
-export function columnWidths(specs, natural, inner, gaps) {
+/// column runs past the card. `minimums` (by index) keeps a column at least
+/// as wide as a fixed-size image or icon in it, which Teams' CSS would let
+/// spill over the next column.
+export function columnWidths(specs, natural, inner, gaps, minimums) {
     const kinds = specs.map((spec, i) => {
         const w = spec === undefined || spec === null ? "stretch" : String(spec).toLowerCase();
         if (/px$/.test(w)) return { px: parseFloat(w) || 0 };
@@ -136,7 +141,20 @@ export function columnWidths(specs, natural, inner, gaps) {
         const rest = Math.max(0, room - auto);
         return kinds.map(k => k.px !== undefined ? k.px : k.auto !== undefined ? k.auto : rest * k.wt / Math.max(weights, 1));
     }
-    const basis = auto + 50 * flexible;
-    const keep = basis > 0 ? Math.max(0, room) / basis : 0;
-    return kinds.map(k => k.px !== undefined ? k.px : (k.auto !== undefined ? k.auto : 50) * keep);
+    // Shrink by size; a column that would go under its least (a fixed-size
+    // image or icon in it) keeps that, and the rest shrink again.
+    const least = kinds.map((k, i) => k.px !== undefined ? k.px : Math.max(0, Number((minimums || [])[i]) || 0));
+    const out = kinds.map(k => k.px !== undefined ? k.px : null);
+    for (;;) {
+        let basis = 0, held = 0;
+        kinds.forEach((k, i) => { if (out[i] === null) basis += k.auto !== undefined ? k.auto : 50; else if (k.px === undefined) held += out[i]; });
+        const keep = basis > 0 ? Math.max(0, room - held) / basis : 0;
+        let again = false;
+        kinds.forEach((k, i) => {
+            if (out[i] !== null) return;
+            const w = (k.auto !== undefined ? k.auto : 50) * keep;
+            if (w < least[i]) { out[i] = least[i]; again = true; }
+        });
+        if (!again) return kinds.map((k, i) => out[i] !== null ? out[i] : (k.auto !== undefined ? k.auto : 50) * keep);
+    }
 }

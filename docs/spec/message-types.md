@@ -500,6 +500,7 @@ Read from Teams desktop 26334's bundles (2026-12-15):
   - auto `0 0 auto` and stretch `1 0 auto` only in a ColumnSet whose `minWidth` is `auto`.
 
   So when an auto column's content doesn't fit, it and the stretch columns shrink by their size, and nothing runs past the card. OST (`columnWidths`) shrinks auto columns by their content and stretch and weighted ones from 50. When everything fits, it shares the rest by weight as before.
+- A sized image keeps a fixed width: `small` is `width: 36px`, without a max-width. This is `applySize` in Teams desktop 26304's 927719, now testpc2's version. With `min-width: 0` on its column, Teams' CSS would let it spill over the next column. OST keeps a column at least as wide as its widest fixed-size image or icon (`fixedWidth`), and the other columns shrink instead.
 - Still to compare side by side with Teams desktop: a synthetic GitHub-style review card sent as `properties.cards` (§10) in a test chat.
 
 ## 10. Cards inside `RichText/Html` messages (`properties.cards`)
