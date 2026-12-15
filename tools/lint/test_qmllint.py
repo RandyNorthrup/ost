@@ -255,6 +255,10 @@ class Singletons(unittest.TestCase):
                     f.write(text)
             self.assertEqual(qmllint.qmldir_for(d), "Plain 1.0 Plain.qml\nsingleton Single 1.0 Single.qml\n")
 
+    # (qmllint_pr_check's tree has desktop/qml, desktop/src and tools/lint only.)
+    @unittest.skipUnless(
+        os.path.exists(os.path.join(qmllint.ROOT, "desktop", "build.rs")), "desktop/build.rs isn't in this tree"
+    )
     def test_the_build_registers_exactly_the_files_that_say_pragma_singleton(self):
         with open(os.path.join(qmllint.ROOT, "desktop", "build.rs"), encoding="utf-8") as f:
             build = f.read()
