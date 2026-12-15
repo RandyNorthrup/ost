@@ -100,6 +100,15 @@ jobs:
             else echo "previous head ${BEFORE:0:8}: $ok/8 jobs passed, tested on base ${prev_base:0:8} vs now ${BASE:0:8}; running everything"; fi
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+      # AGENTS.md: "Never reference future tasks (only tasks with id < current
+      # task id)": an added task-file line naming a higher-numbered task fails
+      # (tools/lint/task_refs.py, TASK-0810; Done tasks' older mentions are
+      # accepted). Here, as this job always runs with the full history (so a
+      # backlog- or docs-only push, which skips Lint, is checked too); not in
+      # Lint, whose container checkout has no .git (git comes later, with the
+      # build dependencies).
+      - name: Task files name no later task
+        run: sh tools/lint/lint.sh tasks
   audit:
     # The dependency policy (SECURITY.md, "Dependency policy";
     # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
