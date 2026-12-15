@@ -4583,6 +4583,9 @@ impl qobject::Backend {
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => {
                     this.as_mut().set_status_text(QString::default());
+                    // (An event just made and deleted before a read had it
+                    // mustn't come back with the next read, TASK-0768.)
+                    calendar::forget_created(&id);
                     calendar::refresh();
                 }
                 Err(e) => this
