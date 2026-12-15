@@ -7,6 +7,9 @@ Each flow is a directory with:
   routes.json  the mock services' answers for it (ost-mock-services' format),
                added after common-routes.json's (a flow's route wins);
   steps.txt    what to do and check, one step a line ('#' comments):
+                 timeout <secs>         the flow's own time limit, from the app's start
+                                        through its last step (default 120); a flow over it
+                                        fails. Once, before the other steps.
                  wait <secs> <regex>    until the app's log has a line matching it
                  rc <command>           a harness command (desktop/qml/HarnessTimers.qml:
                                         "js <expression>" logs "RC js <its JSON>")
@@ -17,16 +20,20 @@ Each flow is a directory with:
                  request <METHOD> <url prefix> [<text the body has>]
                                         checked once the app has quit: the mock
                                         services were sent such a request.
+               In a step, {work} is the flow's own folder (the app's downloads go to its
+               downloads/, XDG_DOWNLOAD_DIR).
 
 The app (an ost-desktop built with test-harness and teams-cli/test-support) runs
 offscreen in a throwaway profile, signed in as the unit tests' synthetic account,
 against ost-mock-services; every other HTTP proxy is a dead port. At the end it
 quits through the harness (so a coverage build writes its profile). A flow fails
-on the first wait that times out, on a request that wasn't sent, or if the app
-doesn't quit; the run exits 1 if any flow failed.
+on the first wait that times out, on a request that wasn't sent, if the app
+doesn't quit, or past its timeout; the run exits 1 if any flow failed. --budget
+caps all the flows together (the Coverage workflow's 10 minutes): once it's spent,
+the flows still to run fail without starting.
 
   run.py --app target/debug/ost-desktop --mock target/debug/ost-mock-services \\
-         [--work DIR] FLOW_DIR...
+         [--work DIR] [--budget SECS] FLOW_DIR...
 
 --app is a command (split as a shell would): the Coverage workflow passes
 "cargo llvm-cov run --no-report … --", so the app runs instrumented and its
@@ -45,6 +52,8 @@ import sys
 import tempfile
 import time
 
+# A flow's time limit when its steps.txt names none.
+DEFAULT_TIMEOUT = 120
 HERE = os.path.dirname(os.path.abspath(__file__))
 STARTED = r"qml: RC state"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -68,6 +77,32 @@ class Flow:
         self.rc_count = 0
         self.mock_proc = self.app_proc = None
         self.wanted = []
+        self.steps = self.read_steps()
+        first = self.steps[0][1].split() if self.steps else []
+        if first[:1] == ["timeout"]:
+            self.timeout = float(first[1])
+            self.steps = self.steps[1:]
+        else:
+            self.timeout = DEFAULT_TIMEOUT
+        if any(line.split()[0] == "timeout" for _, line in self.steps):
+            raise FlowFailed("timeout goes first in steps.txt, once")
+        self.deadline = None
+
+    def read_steps(self):
+        steps = []
+        for n, raw in enumerate(open(os.path.join(self.path, "steps.txt")), 1):
+            line = raw.strip()
+            if line and not line.startswith("#"):
+                steps.append((n, line.replace("{work}", self.dir)))
+        return steps
+
+    def left(self, secs):
+        """`secs`, or what's left of the flow's time when that's less; a
+        flow past its time fails."""
+        left = self.deadline - time.time()
+        if left <= 0:
+            raise FlowFailed(f"over the flow's timeout ({self.timeout:.0f}s)")
+        return min(secs, left)
 
     def env(self):
         e = dict(os.environ)
@@ -78,6 +113,7 @@ class Flow:
             XDG_DATA_HOME=os.path.join(self.dir, "data"),
             XDG_CACHE_HOME=os.path.join(self.dir, "cache"),
             XDG_STATE_HOME=os.path.join(self.dir, "state"),
+            XDG_DOWNLOAD_DIR=os.path.join(self.dir, "downloads"),
         )
         return e
 
@@ -124,7 +160,9 @@ class Flow:
             RUST_LOG=os.environ.get("RUST_LOG", "warn,ost_desktop=info"),
             NO_COLOR="1",
         )
+        os.makedirs(env["XDG_DOWNLOAD_DIR"], exist_ok=True)
         open(self.rc, "w").close()
+        self.deadline = time.time() + self.timeout
         self.app_proc = subprocess.Popen(
             self.app + [f"--rc-commands={self.rc}"],
             env=env,
@@ -146,18 +184,19 @@ class Flow:
 
     def wait(self, secs, regex, since=0):
         pat = re.compile(regex)
-        end = time.time() + secs
+        end = time.time() + self.left(secs)
         while time.time() < end:
             if any(pat.search(line) for line in self.lines()[since:]):
                 return
             if self.app_proc.poll() is not None:
                 raise FlowFailed(f"the app exited ({self.app_proc.returncode}) while waiting for /{regex}/")
             time.sleep(0.25)
+        self.left(secs)
         raise FlowFailed(f"no line matched /{regex}/ in {secs}s")
 
     def expect(self, secs, want, expression):
         """`js expression` until its RC js line is `want` (JSON)."""
-        end = time.time() + secs
+        end = time.time() + self.left(secs)
         got = None
         while time.time() < end:
             since = len(self.lines())
@@ -171,6 +210,7 @@ class Flow:
             if got == want:
                 return
             time.sleep(1)
+        self.left(secs)
         raise FlowFailed(f"{expression} was {got}, not {want}, after {secs}s")
 
     def send(self, command):
@@ -180,10 +220,7 @@ class Flow:
 
     def run_steps(self):
         self.wait(120, STARTED)
-        for n, raw in enumerate(open(os.path.join(self.path, "steps.txt")), 1):
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
+        for n, line in self.steps:
             word, _, rest = line.partition(" ")
             try:
                 if word == "wait":
@@ -198,7 +235,7 @@ class Flow:
                 elif word == "rc":
                     self.send(rest)
                 elif word == "sleep":
-                    time.sleep(float(rest))
+                    time.sleep(self.left(float(rest)))
                 elif word == "request":
                     self.wanted.append(rest.split(" ", 2))
                 else:
@@ -255,8 +292,10 @@ def main(argv=None):
     ap.add_argument("--app", required=True)
     ap.add_argument("--mock", required=True)
     ap.add_argument("--work", default=None)
+    ap.add_argument("--budget", type=float, default=None, help="all the flows' time, in seconds")
     ap.add_argument("flows", nargs="+")
     a = ap.parse_args(argv)
+    began = time.time()
     # (absolute: the harness reads --rc-commands as a file:// path)
     work = os.path.abspath(a.work or tempfile.mkdtemp(prefix="ost-flows-"))
     failed = []
@@ -264,9 +303,20 @@ def main(argv=None):
         app = shlex.split(a.app)
         if len(app) == 1:
             app = [os.path.abspath(app[0])]
-        flow = Flow(path, app, os.path.abspath(a.mock), work)
         started = time.time()
         error = None
+        if a.budget is not None and started - began >= a.budget:
+            failed.append(os.path.basename(os.path.normpath(path)))
+            print(f"FAIL {failed[-1]}: not run, the flows' budget ({a.budget:.0f}s) is spent")
+            continue
+        try:
+            flow = Flow(path, app, os.path.abspath(a.mock), work)
+        except FlowFailed as e:
+            failed.append(os.path.basename(os.path.normpath(path)))
+            print(f"FAIL {failed[-1]}: {e}")
+            continue
+        if a.budget is not None:
+            flow.timeout = min(flow.timeout, a.budget - (started - began))
         try:
             flow.start()
             flow.run_steps()
@@ -290,7 +340,7 @@ def main(argv=None):
                 print("   ", line[:200])
         else:
             print(f"ok   {flow.name} ({took:.0f}s)")
-    summary = f"{len(a.flows) - len(failed)} of {len(a.flows)} flows passed"
+    summary = f"{len(a.flows) - len(failed)} of {len(a.flows)} flows passed in {time.time() - began:.0f}s"
     print(summary + (f"; failed: {', '.join(failed)}" if failed else ""))
     return 1 if failed else 0
 

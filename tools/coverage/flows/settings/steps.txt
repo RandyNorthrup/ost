@@ -1,6 +1,7 @@
 # Settings > Privacy's read receipts (backend_settings.rs): read from the
 # chat service's properties (on, where the property starts off), then
 # turned off and saved.
+timeout 90
 expect 5 settingsBackend.readReceipts == false
 rc js settingsBackend.loadReadReceipts()
 expect 30 settingsBackend.readReceipts == true

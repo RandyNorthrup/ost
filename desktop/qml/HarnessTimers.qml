@@ -191,6 +191,20 @@ QtObject {
         else if (cmd === "layout") callWindow.layout = arg
         else if (cmd === "videosfirst") callWindow.videosFirst = arg === "on"
         else if (cmd === "react") callWindow.sendReaction(arg)
+        // watch <backend> <signal>[,<signal>...]: log each time one of
+        // those signals of a backend (its QML id) is emitted, as "RC signal
+        // <backend>.<signal> <its arguments as JSON>", for as long as the app
+        // runs (the integration flows wait on them: tools/coverage/flows).
+        else if (cmd === "watch") {
+            const parts = arg.split(" ")
+            const backends = { backend: backend, chatBackend: chatBackend, filesBackend: filesBackend, calendarBackend: calendarBackend,
+                               settingsBackend: settingsBackend, callBackend: callBackend, appHostBackend: appHostBackend }
+            const target = backends[parts[0]]
+            for (const s of (parts[1] || "").split(",").filter(x => x)) {
+                if (!target || !target[s] || typeof target[s].connect !== "function") { console.warn("RC watch: no signal", parts[0] + "." + s); continue }
+                target[s].connect(function () { console.warn("RC signal", parts[0] + "." + s, JSON.stringify(Array.prototype.slice.call(arguments))) })
+            }
+        }
         // js <expression>: evaluate in the harness (callWindow, window,
         // callBackend in scope) and log the result as JSON (stage checks).
         else if (cmd === "js") {
