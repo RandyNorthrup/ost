@@ -4618,6 +4618,15 @@ impl qobject::Backend {
             .map(|a| a.trim().to_string())
             .filter(|a| !a.is_empty())
             .collect();
+        // A harness run invites OST test accounts only (TASK-0841).
+        if let Some(why) = super::calendar_logic::harness_refuses_attendees(
+            super::calendar_logic::harness_run(),
+            &attendees,
+        ) {
+            tracing::warn!("createEvent: {why}");
+            self.as_mut().set_status_text(QString::from(why));
+            return;
+        }
         self.as_mut()
             .set_status_text(QString::from(tr("Scheduling...")));
         let qt = self.qt_thread();
