@@ -71,6 +71,13 @@ pub struct SendSide {
     estimator: Estimator,
 }
 
+/// A send side under our own offers' id (`twcc::EXTENSION_ID`).
+impl Default for SendSide {
+    fn default() -> Self {
+        Self::new(super::twcc::EXTENSION_ID)
+    }
+}
+
 impl SendSide {
     pub fn new(id: u8) -> Self {
         SendSide {
