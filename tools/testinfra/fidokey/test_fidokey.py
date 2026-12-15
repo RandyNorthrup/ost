@@ -120,6 +120,15 @@ class Authenticator(unittest.TestCase):
             self.make(b"u1", "ost-test1")
         self.assertEqual(e.exception.code, fidokey.KEEPALIVE_CANCEL)
 
+    def test_reset_clears_a_soft_pin_block(self):
+        # (Codex review) three wrong PINs leave a soft block; a reset is a fresh key, so none is left
+        self.auth.s["pin_hash"] = "00" * 16
+        self.auth.consecutive = 3
+        self.assertIsNone(self.auth.handle(7, {}))
+        self.assertEqual(self.auth.consecutive, 0)
+        self.assertIsNone(self.auth.s["pin_hash"])
+        self.assertEqual(self.auth.s["retries"], 8)
+
     def test_state_file_is_private_and_persists(self):
         self.make(b"u1", "ost-test1")
         path = os.path.join(self.dir.name, "state.json")

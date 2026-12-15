@@ -15,6 +15,7 @@ Enabled and disabled with ostcast.sh (which installs the .portal file and portal
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -234,6 +235,16 @@ def serve(args):
     backend = Backend(bus, args)
     name = dbus.service.BusName(NAME, bus, do_not_queue=True)
     loop = GLib.MainLoop()
+    # (`ostcast.sh disable` sends SIGTERM: quit the loop so the cleanup below stops every producer,
+    # which run in their own sessions and would otherwise outlive the backend)
+    try:  # (GLibUnix from GLib 2.80; older systems have only GLib.unix_signal_add)
+        from gi.repository import GLibUnix
+
+        signal_add = GLibUnix.signal_add
+    except (ImportError, ValueError):
+        signal_add = GLib.unix_signal_add
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal_add(GLib.PRIORITY_DEFAULT, sig, lambda: loop.quit() or False)
     try:
         loop.run()
     finally:

@@ -538,6 +538,7 @@ class Authenticator:
     def reset(self, p):
         self.wait_touch()
         self.s.update(pin_hash=None, retries=8, creds=[])
+        self.consecutive = 0  # (a fresh key: no soft PIN block left from before the reset)
         self.save()
         self.event(what="reset")
         return None
@@ -999,14 +1000,17 @@ def serve(args):
                             hashlib.sha256(words[1].encode()).digest()[:16].hex(),
                             8,
                         )
+                        auth.consecutive = 0
                         auth.save()
                 elif c == "clear-pin":
                     with auth.lock:
                         auth.s["pin_hash"], auth.s["retries"] = None, 8
+                        auth.consecutive = 0
                         auth.save()
                 elif c == "wipe":
                     with auth.lock:
                         auth.s.update(pin_hash=None, retries=8, creds=[])
+                        auth.consecutive = 0
                         auth.save()
                 elif c == "stop":
                     running = False
