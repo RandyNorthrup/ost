@@ -30,7 +30,7 @@ export const RICH_TEXT_ALLOW = [
   // AnalyticsView.qml
   { file: "AnalyticsView.qml", id: "1783372eb3", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // av.result ? "<b>" + av.dateLabel(av.result.start) + "</b> - <b>" + av.
   // AppDetailsDialog.qml
-  { file: "AppDetailsDialog.qml", id: "57708b7e1f", why: "description from Rust tabs::description_html (escapes, then adds its own tags)" }, // root.d ? theme.linkCss(linkColor) + root.d.description : ""
+  { file: "AppDetailsDialog.qml", id: "a06b89a2e5", why: "description from Rust tabs::description_html (escapes, then adds its own tags)" }, // root.d ? root.ui.linkCss(linkColor) + root.d.description : ""
   { file: "AppDetailsDialog.qml", id: "2d786b99ce", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(true)
   { file: "AppDetailsDialog.qml", id: "23b169e991", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(false)
   // AppLinkCard.qml
