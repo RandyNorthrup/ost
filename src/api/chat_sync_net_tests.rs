@@ -481,3 +481,73 @@ async fn a_roster_changed_while_closed_is_synced_at_the_next_start() {
     KEPT_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// After a Trouter message loss (TASK-0707): a delta from the kept token,
+/// whatever the timers, naming only the chats that weren't known and have
+/// no message yet (an empty chat made while OST was away); none without a
+/// kept token.
+#[tokio::test]
+async fn a_message_loss_reads_the_delta_for_chats_made_while_away() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-loss-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let (server, client) = start();
+    // No kept token yet: nothing to read a delta from.
+    assert!(new_chats_after_loss(&client).await.is_empty());
+    assert!(server.requests_to(DELTA).is_empty());
+
+    let known = "19:00000000000000000000000000000001@thread.v2";
+    server.json(
+        "GET",
+        CLEAN,
+        200,
+        json!({
+            "chats": [{"id": known, "chatType": "chat", "isEmptyConversation": true,
+                       "lastMessage": {"id": null, "messageType": null}}],
+            "metadata": {"syncToken": "token-1"}
+        }),
+    );
+    engage_communities(&client).await.unwrap();
+
+    let made = "19:00000000000000000000000000000002@thread.v2";
+    let said = "19:00000000000000000000000000000003@thread.v2";
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({
+            "chats": [
+                // Known before: not new, even with its placeholder.
+                {"id": known, "chatType": "chat", "isEmptyConversation": true,
+                 "lastMessage": {"id": null, "messageType": null}},
+                // Made while away, nothing said: read it.
+                {"id": made, "chatType": "chat", "isEmptyConversation": true,
+                 "lastMessage": {"id": null, "messageType": null, "content": null}},
+                // New but with a message the delta names: its push data is there.
+                {"id": said, "chatType": "chat",
+                 "lastMessage": {"id": "1797000000000", "messageType": "RichText/Html"}}
+            ],
+            "metadata": {"syncToken": "token-2"}
+        }),
+    );
+    // (The communities' own timer isn't due: the loss reads anyway.)
+    assert_eq!(new_chats_after_loss(&client).await, [made]);
+    let d = server.requests_to(DELTA);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].header("x-ms-synctoken"), Some("token-1"));
+    assert_eq!(with_state(|s| s.token.clone()).as_deref(), Some("token-2"));
+    // The next loss: those are known now.
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({ "chats": [{"id": made, "chatType": "chat", "isEmptyConversation": true,
+                           "lastMessage": {"id": null}}],
+                "metadata": {"syncToken": "token-3"} }),
+    );
+    assert!(new_chats_after_loss(&client).await.is_empty());
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -37,6 +37,10 @@ pub enum EventKind {
     /// A presence push (`{"presence": [{mri, presence: {…}}]}`) for the
     /// people the socket follows (`api::presence::parse_push`).
     Presence,
+    /// Trouter says pushes may have been lost while the socket was away
+    /// (`trouter.message_loss`): `{"tags": [...]}`, the flows to read again
+    /// ("messaging", "" for presence, "tps", ...), each told once per loss.
+    MessageLoss,
 }
 
 /// One pushed event; `json` is the decoded event body.

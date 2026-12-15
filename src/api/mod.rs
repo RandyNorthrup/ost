@@ -128,7 +128,7 @@ pub use chat::{
 };
 pub use chat_sync::{
     Community, community_link, community_link_text, community_unfollow_or_leave,
-    engage_communities, known_communities, mark_community_read,
+    engage_communities, known_communities, mark_community_read, new_chats_after_loss,
 };
 pub use me::UserInfo;
 pub use presence::PresenceInfo;

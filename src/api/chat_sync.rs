@@ -1026,3 +1026,88 @@ mod tests {
 #[cfg(test)]
 #[path = "chat_sync_net_tests.rs"]
 pub(super) mod net_tests;
+
+/// After Trouter says chat pushes may have been lost while OST was away
+/// (`trouter.message_loss`, "messaging"; Teams' TrouterMessagingListener
+/// then "triggers delta sync"): reads the delta after the kept token now,
+/// whatever the timers say, and gives the chats it names that weren't known
+/// before and have no message yet in what the sync says (an empty chat
+/// someone added you to while OST was closed: its AddMember is what Teams
+/// was pushed, and what the caller reads from the chat's first page, as
+/// Teams reads `conversations/<id>` and its `/messages` then). Without a
+/// kept token there is no delta: the start-up's clean sync lists every chat.
+pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
+    let me = client.self_mri().unwrap_or_default();
+    let session = crate::auth::session();
+    with_state(|s| load_kept(s, &me));
+    let _one = IN_FLIGHT.lock().await;
+    let Some((token, known)) = with_state(|s| {
+        if s.retry_at.is_some_and(|at| Instant::now() < at) {
+            return None;
+        }
+        let token = s.token.clone()?;
+        s.requests += 1;
+        Some((token, s.kinds.keys().cloned().collect::<HashSet<String>>()))
+    }) else {
+        return Vec::new();
+    };
+    let answer = sync(client, Some(&token)).await;
+    let mut snap = None;
+    let new = with_state(|s| {
+        let now = Instant::now();
+        match answer {
+            Ok(v) => {
+                let (kinds, next) = kinds_from(&v);
+                absorb_communities(s, &v, true, now);
+                s.members.extend(members_from(&v));
+                s.kinds.extend(kinds);
+                if next.is_some() {
+                    s.token = next;
+                }
+                s.synced_at = Some(now);
+                s.retry_at = None;
+                s.failures = 0;
+                snap = kept_snapshot(s);
+                let new = new_empty_chats(&v, &known);
+                tracing::info!(
+                    new = new.len(),
+                    requests = s.requests,
+                    "chat sync read (after a message loss)"
+                );
+                new
+            }
+            Err(e) => {
+                s.failures += 1;
+                if token_refused(&e) {
+                    s.token = None;
+                    snap = kept_snapshot(s);
+                }
+                let retry_after = e
+                    .chain()
+                    .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+                    .and_then(|h| h.retry_after);
+                s.retry_at = Some(now + backoff(s.failures, retry_after));
+                tracing::warn!("chat sync after a message loss failed: {e:#}");
+                Vec::new()
+            }
+        }
+    });
+    write_kept(snap, session);
+    new
+}
+
+/// The chats a delta names that weren't `known` before and whose last
+/// message it leaves empty (no id: the placeholder an empty chat comes with).
+fn new_empty_chats(v: &serde_json::Value, known: &HashSet<String>) -> Vec<String> {
+    v.get("chats")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|c| {
+            c.pointer("/lastMessage/id")
+                .is_none_or(|id| id.is_null() || id.as_str().is_some_and(str::is_empty))
+        })
+        .filter_map(|c| c.get("id")?.as_str().map(str::to_string))
+        .filter(|id| !known.contains(id) && id.starts_with("19:"))
+        .collect()
+}

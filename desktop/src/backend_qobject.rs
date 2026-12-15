@@ -1139,6 +1139,35 @@ impl qobject::Backend {
                     outbox().replay();
                     continue;
                 }
+                // Pushes lost while away (TASK-0707): each flow read again
+                // as Teams' Trouter listeners do on `trouter.message_loss`.
+                if ev.kind == EventKind::MessageLoss {
+                    let tags: Vec<String> = serde_json::from_str::<serde_json::Value>(&ev.json)
+                        .ok()
+                        .and_then(|v| v["tags"].as_array().cloned())
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(|t| t.as_str().map(str::to_string))
+                        .collect();
+                    // "messaging": the delta sync, and the chats it names
+                    // as new read as their pushes would have been.
+                    if tags.iter().any(|t| t == "messaging") {
+                        runtime().spawn(resync_lost_chats());
+                    }
+                    // "": presence (TrouterPresenceListener).
+                    if tags.iter().any(String::is_empty) {
+                        crate::backend_chat::poll_presence_now();
+                    }
+                    // "tps": the tpsUpdate pushes, of which OST takes the
+                    // calendar's: the calendar reloads as on its push.
+                    if tags.iter().any(|t| t == "tps") {
+                        teams_cli::event_hub::publish(EventKind::Calendar, "{}".to_string());
+                    }
+                    // "messagingsync" and "pinnedchannel": no Teams listener
+                    // reads anything again for them (Teams' worker bundles,
+                    // 2026-12-15); they're only acknowledged.
+                    continue;
+                }
                 if ev.kind == EventKind::Call {
                     if let Some(call) = CALL.thread() {
                         on_call_event(&call, &ev.json).await;
@@ -5783,5 +5812,38 @@ mod sign_in_page_address_tests {
             "https://login.microsoft.com/x/fido/get"
         );
         assert_eq!(super::sign_in_page_address("about:blank"), "about:blank");
+    }
+}
+
+/// Trouter said chat pushes may have been lost while OST was away: reads
+/// the delta after the kept sync token, and for each chat it names as new
+/// (one someone added you to meanwhile), the chat's first page, handed to
+/// the push handling as the `NewMessage` pushes Trouter would have brought
+/// (Teams reads `conversations/<id>` and its `/messages` for a chat it learns
+/// of so, captured 2026-12-15). TASK-0707's cold case.
+async fn resync_lost_chats() {
+    let Ok(client) = TeamsClient::new().await else {
+        return;
+    };
+    if client.is_personal() {
+        return;
+    }
+    for id in api::new_chats_after_loss(&client).await {
+        match api::messages::first_page(&client, &id).await {
+            Ok(messages) => {
+                tracing::info!(
+                    messages = messages.len(),
+                    "a chat made while away: read as its pushes"
+                );
+                // (Oldest first, as they were pushed.)
+                for m in messages.iter().rev() {
+                    teams_cli::event_hub::publish(
+                        teams_cli::event_hub::EventKind::Chat,
+                        api::messages::as_new_message_push(&id, m),
+                    );
+                }
+            }
+            Err(e) => tracing::warn!("reading a chat made while away failed: {}", short_error(&e)),
+        }
     }
 }
