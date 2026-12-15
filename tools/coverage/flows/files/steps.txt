@@ -31,7 +31,7 @@ expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.librari
 rc js filesBackend.driveLoad("libraries", "", "")
 expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["libraries","",["Documents"]]
 rc js filesBackend.driveLoad("recycle", "", "")
-expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["recycle","",["Flow check old.txt"]]
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["recycle","",["Flow check not there.txt"]]
 
 # The recycle bin's Restore and Delete.
 rc js filesBackend.driveRestore("66666666-0000-4000-8000-000000000001")
