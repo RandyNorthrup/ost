@@ -100,7 +100,8 @@ Window {
         // account's (web_sso.rs start(); TASK-0773, Codex).
         property Connections ssoAccount: Connections {
             target: backend
-            function onSignedInChanged() { if (backend.signedIn && webAppsProfile.sso) webAppsProfile.sso.prepare(backend.userMail) }
+            // (Signing out takes the credential out of every profile.)
+            function onSignedInChanged() { if (!webAppsProfile.sso) return; if (backend.signedIn) webAppsProfile.sso.prepare(backend.userMail); else webAppsProfile.sso.signedOut() }
             function onUserMailChanged() { if (backend.signedIn && webAppsProfile.sso) webAppsProfile.sso.prepare(backend.userMail) }
         }
         // The renewal's page and the profile compiled in the background

@@ -351,3 +351,18 @@ fn the_refresher_follows_the_account_the_sign_in_names() {
         Start::Restart { drop_header: false }
     );
 }
+
+/// Signing out takes the credential out of every profile: Main.qml's
+/// sign-in watcher calls WebSso.signedOut when the account signs out
+/// (--websso-redirect-test proves the plugin then sends none).
+#[test]
+fn signing_out_takes_the_credential_out() {
+    let main = include_str!("../qml/Main.qml");
+    let watcher = &main[main.find("property Connections ssoAccount").unwrap()..];
+    let watcher = &watcher[..watcher.find("\n        }\n").unwrap()];
+    assert!(watcher.contains("else webAppsProfile.sso.signedOut()"));
+    let src = include_str!("web_sso.rs");
+    let body = &src[src.find("fn signed_out(self: Pin<&mut Self>)").unwrap()..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    assert!(body.contains("t.abort()") && body.contains("ost_websso_disable()"));
+}
