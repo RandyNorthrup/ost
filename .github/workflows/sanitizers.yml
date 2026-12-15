@@ -54,6 +54,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies, clang and nightly Rust
         run: |
+          sh tools/ci/apt-mirror.sh
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl clang
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"
