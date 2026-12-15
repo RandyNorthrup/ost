@@ -11001,3 +11001,32 @@ mod compose_media_kinds_tests;
 #[cfg(test)]
 #[path = "messages_edit_form_tests.rs"]
 mod edit_form_tests;
+
+/// A chat's newest messages as the chat service gives them (its first
+/// page, newest first): what Teams reads for a chat it was told of while
+/// pushes were lost (TASK-0707), so they can be handled as the pushes
+/// would have been.
+pub async fn first_page(client: &TeamsClient, chat_id: &str) -> Result<Vec<serde_json::Value>> {
+    let url = messages_url(&client.chat_service_url(), chat_id, 20, None);
+    let page: serde_json::Value = client
+        .chat_get(&url)
+        .await?
+        .json()
+        .await
+        .context("Failed to parse messages response")?;
+    Ok(page["messages"].as_array().cloned().unwrap_or_default())
+}
+
+/// A message from a chat's page as the chat service's `NewMessage` push
+/// for it (the event Trouter would have brought).
+pub fn as_new_message_push(chat_id: &str, message: &serde_json::Value) -> String {
+    let id = message["id"].as_str().unwrap_or_default();
+    serde_json::json!({
+        "type": "EventMessage",
+        "resourceType": "NewMessage",
+        "resourceLink": format!("https://notifications.skype.net/v1/users/ME/conversations/{chat_id}/messages/{id}"),
+        "time": message["originalarrivaltime"].clone(),
+        "resource": message,
+    })
+    .to_string()
+}

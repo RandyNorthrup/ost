@@ -1224,3 +1224,25 @@ async fn a_calls_recap_is_gathered_across_older_pages() {
     );
     assert_eq!(server.requests_to(&url).len(), 6);
 }
+
+/// TASK-0707: a message read from a chat made while OST was away, handed
+/// to the push handling as the `NewMessage` push Trouter would have brought:
+/// the chat is named, and it's unread when someone else added you.
+#[test]
+fn a_chat_read_after_a_message_loss_is_handled_as_its_push() {
+    let chat = "19:00000000000000000000000000000002@thread.v2";
+    let added = json!({
+        "id": "1797309257720",
+        "conversationid": chat,
+        "conversationLink": format!("https://teams.microsoft.com/api/chatsvc/amer/v1/users/ME/conversations/{chat}"),
+        "type": "Message",
+        "messagetype": "ThreadActivity/AddMember",
+        "content": "<addmember><eventtime>1797309257719</eventtime><initiator>8:orgid:someone</initiator></addmember>",
+        "from": "https://teams.microsoft.com/api/chatsvc/amer/v1/users/ME/contacts/19:00000000000000000000000000000002@thread.v2",
+        "originalarrivaltime": "2026-12-15T04:34:17.720Z"
+    });
+    let push = as_new_message_push(chat, &added);
+    let p = crate::event_hub::ChatPush::parse(&push);
+    assert_eq!(p.conversation_ids(), [chat]);
+    assert_eq!(p.unread_conversation_ids("8:orgid:me"), [chat]);
+}

@@ -4167,7 +4167,12 @@ impl qobject::ChatBackend {
                     }
                     Err(e) => tracing::warn!("presence lookup failed: {}", short_error(&e)),
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                // (Sooner when Trouter says presence pushes may have been
+                // lost while away: Teams reads presence again then.)
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
+                    _ = presence_now().notified() => {}
+                }
                 // Priority access and Notify when available change on other
                 // devices too: read them again every quarter hour.
                 polls += 1;
@@ -12289,6 +12294,19 @@ fn schedule_urgent_repeats(
             }
         }
     });
+}
+
+/// Wakes the presence poll at once ([`poll_presence_now`]).
+fn presence_now() -> &'static tokio::sync::Notify {
+    static NOW: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+    NOW.get_or_init(tokio::sync::Notify::new)
+}
+
+/// Reads the watched people's presence now instead of at the next minute:
+/// Trouter said presence pushes may have been lost while the socket was
+/// away (`trouter.message_loss`, tag "", Teams' TrouterPresenceListener).
+pub(crate) fn poll_presence_now() {
+    presence_now().notify_one();
 }
 
 #[cfg(test)]

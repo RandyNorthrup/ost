@@ -958,3 +958,87 @@ async fn sessions_that_break_end_with_their_error() {
     assert_eq!(crate::test_support::websockets_opened().len(), 3);
     assert!(current_endpoint().is_none());
 }
+
+/// TASK-0707: Trouter's loss report reaches the app once per flow tag (a
+/// repeat of the same report isn't told again), and each report is
+/// acknowledged with `trouter.processed_message_loss`, as Teams does.
+#[tokio::test]
+async fn a_message_loss_is_told_once_and_acknowledged() {
+    let _endpoints = ENDPOINTS.lock().await;
+    let server = MockServer::start();
+    server.sign_in();
+    trouter(
+        &server,
+        session::WORK_HOST,
+        WORK_SOCKET,
+        WORK_SURL,
+        Some(REGISTRAR),
+        "SID1",
+    );
+    server.json("POST", REGISTRAR, 201, json!({}));
+    server.json(
+        "POST",
+        "https://login.microsoftonline.com/",
+        200,
+        json!({"access_token": "test-presence", "expires_in": 3600}),
+    );
+    server.json(
+        "PUT",
+        "https://presence.teams.microsoft.com/v1/me/endpoints/",
+        200,
+        json!({}),
+    );
+    let loss = r#"{"name":"trouter.message_loss","args":[{"droppedIndicators":[{"tag":"","etag":"2026-12-15T08:28:26.1Z"},{"tag":"messaging","etag":"2026-12-15T08:28:26.2Z"},{"tag":"tps","etag":"2026-12-15T08:28:26.3Z"}]}]}"#;
+    let (tx, mut seen) = tokio::sync::mpsc::unbounded_channel::<String>();
+    ws_server(&server, move |_path, mut ws| {
+        let tx = tx.clone();
+        async move {
+            ws.send(Message::text("1::")).await.unwrap();
+            // (user.activity)
+            let _ = next_text(&mut ws).await;
+            ws.send(Message::text("6:::1+[]")).await.unwrap();
+            for n in [2, 3] {
+                ws.send(Message::text(format!("5:{n}::{loss}")))
+                    .await
+                    .unwrap();
+                let _ = tx.send(next_text(&mut ws).await);
+                let _ = tx.send(next_text(&mut ws).await);
+            }
+            ws.close(None).await.unwrap();
+        }
+    })
+    .await;
+    let mut events = crate::event_hub::subscribe();
+    let ended = tokio::time::timeout(
+        Duration::from_secs(20),
+        connect_and_run_inner(QUIET, &never),
+    )
+    .await
+    .expect("the session ends");
+    let _ = ended_with(ended);
+
+    for n in [2, 3] {
+        // The socket.io ack, then Teams' processed acknowledgement.
+        assert_eq!(seen.recv().await.unwrap(), format!("6:{n}::"));
+        let ack = seen.recv().await.unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(ack.strip_prefix("5:::").unwrap()).unwrap();
+        assert_eq!(body["name"], "trouter.processed_message_loss");
+        assert_eq!(
+            body["args"][0]["droppedIndicators"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| d["tag"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["", "messaging", "tps"]
+        );
+    }
+    let mut told = Vec::new();
+    while let Ok(ev) = events.try_recv() {
+        if ev.kind == EventKind::MessageLoss {
+            told.push(ev.json);
+        }
+    }
+    assert_eq!(told, [r#"{"tags":["","messaging","tps"]}"#]);
+}
