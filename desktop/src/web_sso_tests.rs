@@ -405,3 +405,22 @@ fn the_cookie_stays_only_as_long_as_it_is_good() {
     );
     assert_eq!(cookie_lifetime("not-a-jwt", now), Some(cap));
 }
+
+/// The refresher waits for its next fetch, or less: as soon as a sign-in
+/// used the cookie, so the next sign-in gets a fresh one (Codex).
+#[tokio::test(start_paused = true)]
+async fn the_refresher_fetches_again_once_the_cookie_was_used() {
+    let start = tokio::time::Instant::now();
+    let mut asked = 0;
+    let used = wait_or_used(COOKIE_LIFETIME, Duration::from_secs(2), || {
+        asked += 1;
+        asked == 3
+    })
+    .await;
+    assert!(used);
+    assert_eq!(start.elapsed(), Duration::from_secs(6));
+    // Unused, it waits the whole time.
+    let start = tokio::time::Instant::now();
+    assert!(!wait_or_used(Duration::from_secs(10), Duration::from_secs(2), || false).await);
+    assert_eq!(start.elapsed(), Duration::from_secs(10));
+}

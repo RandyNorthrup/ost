@@ -326,7 +326,7 @@ not along a redirect off the host. (A request header, as Edge adds it,
 would follow a redirect to its next hop in Qt WebEngine.) Signing out
 takes it out, another account's replaces it, and Qt's default profile,
 which other web views fall back to, never gets it (`--websso-redirect-test`
-proves each). It also stays in the store only until the sign-in request it was set for (a few seconds after it) or its own lifetime (at most ten minutes), so a crash-recovery copy on disk holds at most one such short-lived value. The code that sets it is a small plugin, `libost-websso.so`, in each package's private
+proves each). It also stays in the store only until the sign-in request it was set for (a few seconds after it) or its own lifetime (at most ten minutes), so a crash-recovery copy on disk holds at most one such short-lived value. Once a sign-in has used it, OST asks the broker for the next one within about two seconds, so the next sign-in (another web app, a renewal) has one too. The code that sets it is a small plugin, `libost-websso.so`, in each package's private
 library folder (`lib/ost-desktop` beside `bin`; lib64 on Fedora and
 openSUSE), loaded only once the broker has given a cookie. The Flatpak
 may talk to the broker for this (`--talk-name=com.microsoft.identity.broker1`;
