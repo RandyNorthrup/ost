@@ -134,7 +134,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "FindPane.qml", id: "090d8da701", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pane.clamped(hitRow.modelData.text, width)
   { file: "FindPane.qml", id: "de78754675", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pane.bolded((hitRow.modelData.sender_name || "") + ", " + pane.when(hi
   // ForwardCard.qml
-  { file: "ForwardCard.qml", id: "539f7e6a8a", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // !root.forward ? "" : root.forward.deleted ? "<i>" + qsTr("This message
+  { file: "ForwardCard.qml", id: "fbc1b4cb3f", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // !root.forward ? "" : root.forward.deleted ? "<i>" + qsTr("This message
   // ForwardDialog.qml
   { file: "ForwardDialog.qml", id: "82cfd82791", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(opt.modelData.name)
   { file: "ForwardDialog.qml", id: "b575768d43", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(opt.modelData.sub)
