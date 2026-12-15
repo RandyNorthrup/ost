@@ -17,21 +17,6 @@ pub const EXTENSION_ID: u8 = 3;
 pub const EXTENSION_URI: &str =
     r"http:\\www.ietf.org\id\draft-holmer-rmcat-transport-wide-cc-extensions-01";
 
-/// The id the current call uses: ours when we offered, the media
-/// processor's when we answered its offer (the move after a lobby
-/// admission: Teams answers with the offer's ids, there 5).
-static CURRENT_ID: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(EXTENSION_ID);
-
-/// The transport-wide sequence extension's id in this call.
-pub fn extension_id() -> u8 {
-    CURRENT_ID.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Use `id` for the transport-wide sequence from now on.
-pub fn set_extension_id(id: u8) {
-    CURRENT_ID.store(id, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// The id an SDP (a media processor's offer) gives the transport-wide
 /// sequence extension.
 pub fn offered_extension_id(sdp: &str) -> Option<u8> {
@@ -50,8 +35,12 @@ const DELTA_US: i64 = 250;
 const REFERENCE_US: i64 = 64_000;
 
 /// The transport-wide sequence number in an RTP packet (one-byte or
-/// two-byte header extensions), if it has one.
-pub fn sequence_number(rtp: &[u8]) -> Option<u16> {
+/// two-byte header extensions), if it has one under `id`: the id the
+/// packet's call negotiated (ours when we offered, the processor's when we
+/// answered its offer; after a lobby admission's move that is 5). Each
+/// call keeps its own, so a held meeting resumes with its id whatever
+/// another call used meanwhile.
+pub fn sequence_number(rtp: &[u8], id: u8) -> Option<u16> {
     let b0 = *rtp.first()?;
     if b0 & 0x10 == 0 {
         return None;
@@ -67,29 +56,29 @@ pub fn sequence_number(rtp: &[u8]) -> Option<u16> {
     let mut i = 0;
     if profile == 0xBEDE {
         while i < ext.len() {
-            let id = ext[i] >> 4;
+            let this = ext[i] >> 4;
             let len = usize::from(ext[i] & 0x0f) + 1;
-            if id == 0 {
+            if this == 0 {
                 i += 1;
                 continue;
             }
-            if id == 15 {
+            if this == 15 {
                 break;
             }
-            if id == extension_id() && len == 2 {
+            if this == id && len == 2 {
                 return Some(u16::from_be_bytes([*ext.get(i + 1)?, *ext.get(i + 2)?]));
             }
             i += 1 + len;
         }
     } else if profile & 0xfff0 == 0x1000 {
         while i + 1 < ext.len() {
-            let id = ext[i];
-            if id == 0 {
+            let this = ext[i];
+            if this == 0 {
                 i += 1;
                 continue;
             }
             let len = usize::from(ext[i + 1]);
-            if id == extension_id() && len == 2 {
+            if this == id && len == 2 {
                 return Some(u16::from_be_bytes([*ext.get(i + 2)?, *ext.get(i + 3)?]));
             }
             i += 2 + len;
@@ -256,9 +245,11 @@ mod tests {
 
     #[test]
     fn reads_the_transport_sequence_number() {
-        assert_eq!(sequence_number(&rtp_with(4660)), Some(4660));
+        assert_eq!(sequence_number(&rtp_with(4660), EXTENSION_ID), Some(4660));
+        // Under another call's id the element isn't the sequence.
+        assert_eq!(sequence_number(&rtp_with(4660), 5), None);
         let plain = [0x80u8, 107, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0xaa];
-        assert_eq!(sequence_number(&plain), None);
+        assert_eq!(sequence_number(&plain, EXTENSION_ID), None);
     }
 
     /// Decode a feedback packet: (base, statuses, deltas in 250 µs).

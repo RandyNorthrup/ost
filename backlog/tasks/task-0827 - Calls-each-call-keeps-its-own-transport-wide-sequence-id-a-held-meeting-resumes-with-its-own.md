@@ -3,9 +3,11 @@ id: TASK-0827
 title: >-
   Calls: each call keeps its own transport-wide sequence id (a held meeting
   resumes with its own)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calls-agent'
 created_date: '2026-12-15T11:57:00Z'
+updated_date: '2026-12-15T12:01:00Z'
 labels:
   - calls
 dependencies: []
@@ -24,3 +26,11 @@ The id of the transport-wide sequence extension, which our RTP packets are stamp
 - [ ] #2 The process-wide id and its reset when a call ends are gone
 - [ ] #3 Tests: a second call with another id, started and ended, leaves the first call's id alone; a 1:1 call that ends while a meeting is held leaves the meeting stamping and reading its own id
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. twcc::sequence_number and send_bwe::add_extension take the call's id; SendSide carries it (send_bwe::shared(id)); the receive loop's RecvCtx carries twcc_id.
+2. Remove twcc::CURRENT_ID, extension_id/set_extension_id, the set at session start and the reset in Drop.
+3. Tests: two calls at once each stamp/read their own id; a 1:1 call answered and ended while a meeting is held leaves the meeting stamping and reading its id; fuzz harness and seeds follow the new signatures.
+<!-- SECTION:PLAN:END -->
