@@ -129,7 +129,7 @@
    "unqualified": 40
   },
   "desktop/qml/AvatarPicker.qml": {
-   "unqualified": 36
+   "unqualified": 14
   },
   "desktop/qml/BannerImageDialog.qml": {
    "unqualified": 32
@@ -331,7 +331,7 @@
    "unqualified": 33
   },
   "desktop/qml/ContactSyncQrDialog.qml": {
-   "unqualified": 26
+   "unqualified": 6
   },
   "desktop/qml/ContentCameraDialog.qml": {
    "unqualified": 81
@@ -367,7 +367,7 @@
    "unqualified": 54
   },
   "desktop/qml/CopilotUpsellView.qml": {
-   "unqualified": 39
+   "unqualified": 5
   },
   "desktop/qml/CoreAppWindow.qml": {
    "missing-property": 5,
@@ -445,7 +445,7 @@
    "unqualified": 10
   },
   "desktop/qml/EventPeoplePicker.qml": {
-   "unqualified": 40
+   "unqualified": 4
   },
   "desktop/qml/EventStagePreview.qml": {
    "missing-property": 5,
@@ -746,8 +746,7 @@
    "use-proper-function": 2
   },
   "desktop/qml/OofPage.qml": {
-   "missing-property": 7,
-   "unqualified": 34
+   "unqualified": 1
   },
   "desktop/qml/OtherDeviceBanner.qml": {
    "unqualified": 27
@@ -768,7 +767,7 @@
    "unqualified": 9
   },
   "desktop/qml/OutlookNewCategory.qml": {
-   "unqualified": 32
+   "unqualified": 1
   },
   "desktop/qml/OutlookUploadTo.qml": {
    "unqualified": 57
@@ -791,7 +790,7 @@
   "desktop/qml/PeopleTagPicker.qml": {
    "import": 2,
    "missing-property": 1,
-   "unqualified": 30
+   "unqualified": 4
   },
   "desktop/qml/PeopleView.qml": {
    "unqualified": 12
@@ -828,7 +827,7 @@
    "missing-property": 1
   },
   "desktop/qml/PlansPage.qml": {
-   "unqualified": 35
+   "unqualified": 9
   },
   "desktop/qml/PlaylistPicker.qml": {
    "unqualified": 4
@@ -872,7 +871,7 @@
    "unqualified": 19
   },
   "desktop/qml/ProfilePictureDialog.qml": {
-   "unqualified": 33
+   "unqualified": 7
   },
   "desktop/qml/QuantityBox.qml": {
    "unqualified": 6
