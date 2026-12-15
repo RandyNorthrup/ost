@@ -21,12 +21,11 @@ QtObject {
         storageName: wp.backend.webStorageName()
         // As a browser keeps them: persistent cookies on disk
         // (Microsoft's "Stay signed in" session, which the silent
-        // renewal uses), session cookies only for this run. From Qt 6.11
-        // not even written for crash recovery (OnlyPersistentCookies;
-        // AllowPersistentCookies writes them): the identity broker's
-        // credential is a session cookie (TASK-0773, Codex). Before 6.11
-        // Qt has no such policy.
-        persistentCookiesPolicy: WebEngineProfile["OnlyPersistentCookies"] ?? WebEngineProfile.AllowPersistentCookies
+        // renewal uses), session cookies only for this run. (With the
+        // identity broker's credential, a session cookie, the sign-in
+        // plugin keeps session cookies out of crash recovery too where Qt
+        // can: src/websso_plugin.cpp.)
+        persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
         httpCacheType: WebEngineProfile.DiskHttpCache
         // Every permission request reaches OST's own check (the app,
         // its pages, its App permissions), so turning a permission off
