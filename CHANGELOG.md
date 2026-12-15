@@ -9,6 +9,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Changed
 
+- Calls: with `OST_VAAPI_DECODE=1`, others' cameras and shared screens
+  are decoded by the graphics chip (VA-API) where its driver has an H.264
+  decoder: nine 720p cameras take 23 % of a processor core instead of
+  52 %. It is off by default for now; a stream the graphics chip can't
+  take (interlaced, other profiles) is decoded by OpenH264 as before, and
+  so is everything without the variable or with `OST_VAAPI=0`.
+
 - Calls: your camera and screen share are encoded to H.264 by the graphics
   chip (VA-API) where its driver has an H.264 encoder: a 720p frame takes
   2.1 ms instead of 5.8 ms, and a busy computer keeps sending 720p at

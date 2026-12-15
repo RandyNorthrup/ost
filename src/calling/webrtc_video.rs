@@ -399,28 +399,229 @@ impl Drop for VideoReceiver {
     }
 }
 
+/// A stream's decoder on the GPU (VA-API), when there is one.
+#[cfg(all(feature = "video", target_os = "linux"))]
+type GpuDecoder = super::vaapi_h264_dec::Decoder;
+#[cfg(not(all(feature = "video", target_os = "linux")))]
+type GpuDecoder = std::convert::Infallible;
+
+/// The GPU's H.264 decoder for a new stream (None: OpenH264 decodes).
+/// Only with `OST_VAAPI_DECODE=1` for now (see `vaapi_h264_dec::enabled`).
+fn open_gpu_decoder() -> Option<Box<GpuDecoder>> {
+    #[cfg(all(feature = "video", target_os = "linux"))]
+    {
+        if !super::vaapi_h264_dec::enabled() {
+            return None;
+        }
+        super::vaapi_h264_dec::Decoder::open().map(Box::new)
+    }
+    #[cfg(not(all(feature = "video", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Decode with the GPU: the pictures, or what to do instead.
+#[cfg(all(feature = "video", target_os = "linux"))]
+fn gpu_decode(
+    gpu: &mut GpuDecoder,
+    au: &[u8],
+) -> Result<Vec<super::vaapi_h264_dec::Picture>, super::vaapi_h264_dec::Error> {
+    gpu.decode(au)
+}
+
+#[cfg(not(all(feature = "video", target_os = "linux")))]
+fn gpu_decode(gpu: &mut GpuDecoder, _au: &[u8]) -> Result<Vec<()>, ()> {
+    match *gpu {}
+}
+
+/// Failures of the GPU decoder in a row before a stream goes to OpenH264.
+const GPU_GIVE_UP: u32 = 3;
+
+/// What the GPU made of an access unit, as [`GpuFallback`] weighs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GpuOutcome {
+    /// Pictures to show.
+    Shown,
+    /// None yet (one waiting for its turn to be output).
+    Quiet,
+    /// None: no picture to start at yet (joined mid-stream, or after
+    /// damage).
+    Waiting,
+    /// Damaged (a lost reference, a gap): it waits for a keyframe.
+    Damaged,
+    /// The GPU failed it (including a picture that couldn't be read).
+    Failed,
+    /// Not a stream the GPU decodes.
+    Refused,
+}
+
+/// Whether a stream stays on the GPU.
+#[derive(Debug, PartialEq, Eq)]
+enum GpuNext {
+    Stay,
+    /// To OpenH264, for good, and why.
+    ToCpu(&'static str),
+}
+
+/// When a stream leaves the GPU for OpenH264: a stream the GPU refuses at
+/// once; after GPU_GIVE_UP failures in a row; after GPU_WAIT_LIMIT with
+/// nothing to start at; and after GPU_WAIT_LIMIT of damage without a
+/// picture shown (a stream the GPU keeps failing on). A pause in the
+/// stream starts none of these clocks.
+#[derive(Default)]
+struct GpuFallback {
+    failures: u32,
+    waiting: Option<std::time::Instant>,
+    failing: Option<std::time::Instant>,
+}
+
+impl GpuFallback {
+    fn note(&mut self, outcome: GpuOutcome, now: std::time::Instant) -> GpuNext {
+        let over = |since: &mut Option<std::time::Instant>| {
+            now.saturating_duration_since(*since.get_or_insert(now)) >= GPU_WAIT_LIMIT
+        };
+        if outcome != GpuOutcome::Waiting {
+            self.waiting = None;
+        }
+        match outcome {
+            GpuOutcome::Shown => {
+                *self = Self::default();
+                GpuNext::Stay
+            }
+            GpuOutcome::Quiet => {
+                self.failures = 0;
+                GpuNext::Stay
+            }
+            GpuOutcome::Waiting if over(&mut self.waiting) => {
+                GpuNext::ToCpu("no picture the GPU can start at")
+            }
+            GpuOutcome::Waiting => GpuNext::Stay,
+            GpuOutcome::Damaged if over(&mut self.failing) => {
+                GpuNext::ToCpu("the GPU shows nothing of this stream")
+            }
+            GpuOutcome::Damaged => GpuNext::Stay,
+            GpuOutcome::Failed => {
+                self.failures += 1;
+                if self.failures >= GPU_GIVE_UP {
+                    GpuNext::ToCpu("the GPU keeps failing")
+                } else {
+                    GpuNext::Stay
+                }
+            }
+            GpuOutcome::Refused => GpuNext::ToCpu("not a stream the GPU decodes"),
+        }
+    }
+}
+
+#[cfg(all(feature = "video", target_os = "linux"))]
+fn gpu_outcome(
+    r: &Result<Vec<super::vaapi_h264_dec::Picture>, super::vaapi_h264_dec::Error>,
+    synced: bool,
+) -> GpuOutcome {
+    use super::vaapi_h264_dec::Error;
+    match r {
+        Ok(p) if !p.is_empty() => GpuOutcome::Shown,
+        Ok(_) if synced => GpuOutcome::Quiet,
+        Ok(_) => GpuOutcome::Waiting,
+        Err(Error::Broken(_)) => GpuOutcome::Damaged,
+        Err(Error::Unsupported(_)) => GpuOutcome::Refused,
+        Err(_) => GpuOutcome::Failed,
+    }
+}
+
+#[cfg(not(all(feature = "video", target_os = "linux")))]
+fn gpu_outcome(_: &Result<Vec<()>, ()>, _: bool) -> GpuOutcome {
+    GpuOutcome::Refused
+}
+
+/// Publish a decoded picture (planes `y`, `u`, `v`, `strides` their rows'
+/// lengths) as `key`'s next frame.
+fn show_picture(
+    key: &str,
+    health: &super::call_health::Stream,
+    decoded: &mut u64,
+    (w, h): (usize, usize),
+    (y, u, v): (&[u8], &[u8], &[u8]),
+    strides: (usize, usize, usize),
+) {
+    // Kept as YUV planes: the video tiles convert the colours on the GPU
+    // (and RGBA readers on demand).
+    let masked = super::frames::implicit_mask(key);
+    let mut planes = super::frames::YuvBuilder::new(w as u32, h as u32, masked);
+    if !planes.copy_planes(y, u, v, strides) {
+        return;
+    }
+    if masked {
+        // A presenter in Standout or Reporter: their background, cut out
+        // into the luma, clears.
+        let (luma, alpha, stride) = planes.luma_alpha_mut();
+        ost_vfx::implicit_mask_planes(y, strides.0, w, h, luma, stride, alpha, stride);
+        if decoded.is_multiple_of(150) {
+            let clear = (0..h)
+                .map(|r| {
+                    alpha[r * stride..r * stride + w]
+                        .iter()
+                        .filter(|&&a| a == 0)
+                        .count()
+                })
+                .sum::<usize>();
+            tracing::info!(
+                key,
+                w,
+                h,
+                clear_percent = clear * 100 / (w * h).max(1),
+                "presenter camera with implicit mask"
+            );
+        }
+    }
+    // OST_VIDEO_STATS=1: statistics of a received camera picture, never
+    // the picture (protocol research).
+    if key != "share"
+        && decoded.is_multiple_of(150)
+        && std::env::var_os("OST_VIDEO_STATS").is_some()
+    {
+        let stats = frame_stats(y, u, v, strides, w, h);
+        tracing::info!(key, %stats, "camera frame stats");
+    }
+    super::frames::publish_yuv(key, w as u32, h as u32, planes.finish());
+    health.frame(w as u32, h as u32);
+    *decoded += 1;
+    if *decoded == 1 || decoded.is_multiple_of(300) {
+        tracing::info!(decoded = *decoded, w, h, "video frames decoded");
+    }
+}
+
 fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str) {
-    // Call health: what's decoded (in software) of others' cameras or a
-    // shared screen.
+    // Call health: what's decoded of others' cameras or a shared screen,
+    // and where.
     let kind = if key == "share" {
         super::call_health::Kind::ShareRecv
     } else {
         super::call_health::Kind::VideoRecv
     };
     let media = super::call_health::current();
-    media.set_codec(kind, "H264 sw");
     let health = media.stream(kind, 0);
+    // The GPU decodes while it can; OpenH264 (made when first needed) takes
+    // the stream over when the GPU can't (a stream it doesn't do, or it
+    // fails), and keeps it.
+    let mut gpu = open_gpu_decoder();
+    let mut fallback = GpuFallback::default();
+    // The debug overlay's numbers for this stream (keyed like its frames).
+    match gpu {
+        Some(_) => {
+            media.set_codec(kind, "H264 hw");
+            tracing::info!(key, "video receive: H.264 decoded on the GPU (VA-API)");
+        }
+        None => {
+            media.set_codec(kind, "H264 sw");
+            tracing::info!(key, "video receive: H.264 decoded on the CPU (OpenH264)");
+        }
+    }
     use openh264::OpenH264API;
     use openh264::decoder::{Decoder, DecoderConfig};
     use openh264::formats::YUVSource;
-    let mut decoder =
-        match Decoder::with_api_config(OpenH264API::from_source(), DecoderConfig::new()) {
-            Ok(d) => d,
-            Err(e) => {
-                tracing::warn!("H.264 decoder unavailable: {e:?}");
-                return;
-            }
-        };
+    let mut soft: Option<Decoder> = None;
     let mut reorder = Reorder::default();
     let mut depack = Depacketizer::default();
     let mut decoded = 0u64;
@@ -458,66 +659,90 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                         }
                         want.store(false, Ordering::Relaxed);
                     }
-                    match decoder.decode(&au) {
-                        Ok(Some(yuv)) => {
-                            let (w, h) = yuv.dimensions();
-                            // Kept as YUV planes: the video tiles convert the
-                            // colours on the GPU (and RGBA readers on demand).
-                            let masked = super::frames::implicit_mask(key);
-                            let mut planes =
-                                super::frames::YuvBuilder::new(w as u32, h as u32, masked);
-                            if !planes.copy_planes(yuv.y(), yuv.u(), yuv.v(), yuv.strides()) {
-                                continue;
+                    if let Some(g) = gpu.as_mut() {
+                        let result = gpu_decode(g, &au);
+                        let outcome = gpu_outcome(&result, gpu_synced(g));
+                        let next = fallback.note(outcome, std::time::Instant::now());
+                        match &result {
+                            #[cfg(all(feature = "video", target_os = "linux"))]
+                            Err(e) => {
+                                tracing::debug!(key, why = ?e, "GPU H.264 decoder needs a keyframe")
                             }
-                            if masked {
-                                // A presenter in Standout or Reporter: their
-                                // background, cut out into the luma, clears.
-                                let (luma, alpha, stride) = planes.luma_alpha_mut();
-                                ost_vfx::implicit_mask_planes(
-                                    yuv.y(),
-                                    yuv.strides().0,
-                                    w,
-                                    h,
-                                    luma,
-                                    stride,
-                                    alpha,
-                                    stride,
-                                );
-                                if decoded.is_multiple_of(150) {
-                                    let clear = (0..h)
-                                        .map(|r| {
-                                            alpha[r * stride..r * stride + w]
-                                                .iter()
-                                                .filter(|&&a| a == 0)
-                                                .count()
-                                        })
-                                        .sum::<usize>();
-                                    tracing::info!(
+                            #[cfg(not(all(feature = "video", target_os = "linux")))]
+                            Err(_) => {}
+                            Ok(_) => {}
+                        }
+                        if outcome == GpuOutcome::Waiting {
+                            received.gpu_waits += 1;
+                        }
+                        if outcome != GpuOutcome::Shown && outcome != GpuOutcome::Quiet {
+                            want.store(true, Ordering::Relaxed);
+                        }
+                        if let GpuNext::ToCpu(why) = next {
+                            tracing::info!(
+                                key,
+                                why,
+                                "video receive: this stream is decoded on the CPU (OpenH264)"
+                            );
+                            gpu = None;
+                            media.set_codec(kind, "H264 sw");
+                        }
+                        match result {
+                            Ok(pictures) => {
+                                #[cfg(all(feature = "video", target_os = "linux"))]
+                                for pic in pictures {
+                                    received.pictures += 1;
+                                    let strides = pic.strides();
+                                    show_picture(
                                         key,
-                                        w,
-                                        h,
-                                        clear_percent = clear * 100 / (w * h).max(1),
-                                        "presenter camera with implicit mask"
+                                        &health,
+                                        &mut decoded,
+                                        (pic.width, pic.height),
+                                        (&pic.y, &pic.u, &pic.v),
+                                        strides,
                                     );
                                 }
+                                #[cfg(not(all(feature = "video", target_os = "linux")))]
+                                let _ = pictures;
+                                // (Nothing to start at: OpenH264 starts at
+                                // the next picture, not this one.)
+                                continue;
                             }
-                            // OST_VIDEO_STATS=1: statistics of a received camera
-                            // picture, never the picture (protocol research).
-                            if key != "share"
-                                && decoded.is_multiple_of(150)
-                                && std::env::var_os("OST_VIDEO_STATS").is_some()
-                            {
-                                let stats =
-                                    frame_stats(yuv.y(), yuv.u(), yuv.v(), yuv.strides(), w, h);
-                                tracing::info!(key, %stats, "camera frame stats");
+                            // Still on the GPU: it waits for a keyframe.
+                            Err(_) if gpu.is_some() => continue,
+                            // OpenH264 starts with this picture (an IDR
+                            // if the stream is to recover).
+                            Err(_) => {}
+                        }
+                    }
+                    let decoder = match soft.as_mut() {
+                        Some(d) => d,
+                        None => {
+                            match Decoder::with_api_config(
+                                OpenH264API::from_source(),
+                                DecoderConfig::new(),
+                            ) {
+                                Ok(d) => soft.insert(d),
+                                Err(e) => {
+                                    tracing::warn!("H.264 decoder unavailable: {e:?}");
+                                    return;
+                                }
                             }
-                            super::frames::publish_yuv(key, w as u32, h as u32, planes.finish());
-                            health.frame(w as u32, h as u32);
-                            decoded += 1;
+                        }
+                    };
+                    let result = decoder.decode(&au);
+                    match result {
+                        Ok(Some(yuv)) => {
                             received.pictures += 1;
-                            if decoded == 1 || decoded.is_multiple_of(300) {
-                                tracing::info!(decoded, w, h, "video frames decoded");
-                            }
+                            let (w, h) = yuv.dimensions();
+                            show_picture(
+                                key,
+                                &health,
+                                &mut decoded,
+                                (w, h),
+                                (yuv.y(), yuv.u(), yuv.v()),
+                                yuv.strides(),
+                            );
                         }
                         Ok(None) => {}
                         Err(e) => {
@@ -533,9 +758,24 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
     }
 }
 
-/// What a received stream went through, logged every few seconds
-/// (packets, keyframes, units lost, pictures shown, decoder errors, and
-/// the reorder buffer's counts).
+/// Whether the GPU decoder has a picture to decode from (an IDR or I
+/// picture since it started or since an error).
+#[cfg(all(feature = "video", target_os = "linux"))]
+fn gpu_synced(g: &GpuDecoder) -> bool {
+    g.synced()
+}
+#[cfg(not(all(feature = "video", target_os = "linux")))]
+fn gpu_synced(g: &GpuDecoder) -> bool {
+    match *g {}
+}
+
+/// The GPU decoder waits this long for a picture it can start at before
+/// OpenH264 takes the stream over.
+const GPU_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// What a received stream went through, logged every few seconds while
+/// packets come (why a stream shows few pictures: packets out of order or
+/// lost, waiting for a keyframe, decoder errors).
 #[derive(Default)]
 struct ReceiveStats {
     packets: u64,
@@ -546,6 +786,7 @@ struct ReceiveStats {
     i_pictures: u64,
     lost: u64,
     pictures: u64,
+    gpu_waits: u64,
     errors: u64,
     last: Option<std::time::Instant>,
     pictures_logged: u64,
@@ -573,6 +814,7 @@ impl ReceiveStats {
             lost_units = self.lost,
             pictures = self.pictures,
             fps = format!("{fps:.1}"),
+            gpu_waits = self.gpu_waits,
             errors = self.errors,
             early = r.early,
             late = r.late,
@@ -2303,6 +2545,50 @@ pub fn pli(sender: u32, media: u32) -> Vec<u8> {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// When a stream leaves the GPU: refused at once; after three failures
+    /// in a row; after 3 s of waiting for a picture to start at or of
+    /// damage without a picture shown; never because of a pause.
+    #[test]
+    fn a_stream_leaves_the_gpu_when_it_keeps_failing_there() {
+        use GpuOutcome::*;
+        let t0 = std::time::Instant::now();
+        let at = |ms: u64| t0 + std::time::Duration::from_millis(ms);
+        let stays = |f: &mut GpuFallback, o, ms| f.note(o, at(ms)) == GpuNext::Stay;
+
+        let mut f = GpuFallback::default();
+        assert!(!stays(&mut f, Refused, 0));
+
+        let mut f = GpuFallback::default();
+        assert!(stays(&mut f, Failed, 0) && stays(&mut f, Failed, 10));
+        assert!(stays(&mut f, Quiet, 20), "a good picture ends the run");
+        assert!(stays(&mut f, Failed, 30) && stays(&mut f, Failed, 40));
+        assert!(!stays(&mut f, Failed, 50));
+
+        let mut f = GpuFallback::default();
+        assert!(stays(&mut f, Waiting, 0) && stays(&mut f, Waiting, 2_999));
+        assert!(!stays(&mut f, Waiting, 3_000));
+
+        // Damage: pictures shown in between start the clock again.
+        let mut f = GpuFallback::default();
+        assert!(stays(&mut f, Damaged, 0) && stays(&mut f, Damaged, 2_000));
+        assert!(stays(&mut f, Shown, 2_500));
+        assert!(stays(&mut f, Damaged, 4_000) && stays(&mut f, Damaged, 6_999));
+        assert!(!stays(&mut f, Damaged, 7_000));
+
+        // Quiet output (pictures waiting for their turn) doesn't stop the
+        // damage clock: nothing has been shown.
+        let mut f = GpuFallback::default();
+        assert!(stays(&mut f, Damaged, 0) && stays(&mut f, Quiet, 1_000));
+        assert!(!stays(&mut f, Damaged, 3_000));
+
+        // A pause in the stream (no access units) is no failure: the
+        // first damage after it starts the clock.
+        let mut f = GpuFallback::default();
+        assert!(stays(&mut f, Shown, 0));
+        assert!(stays(&mut f, Damaged, 60_000));
+        assert!(stays(&mut f, Damaged, 62_000));
+    }
 
     #[test]
     fn frame_stats_split_background_edge_and_person() {

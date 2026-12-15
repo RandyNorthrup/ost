@@ -186,6 +186,7 @@ on:
       - src/calling/twcc.rs
       - src/calling/vaapi.rs
       - src/calling/vaapi_h264.rs
+      - src/calling/vaapi_h264_dec.rs
       - src/calling/vaapi_jpeg.rs
       - src/calling/video.rs
       - src/calling/voice_isolation.rs
@@ -392,6 +393,7 @@ on:
       - src/calling/twcc.rs
       - src/calling/vaapi.rs
       - src/calling/vaapi_h264.rs
+      - src/calling/vaapi_h264_dec.rs
       - src/calling/vaapi_jpeg.rs
       - src/calling/video.rs
       - src/calling/voice_isolation.rs

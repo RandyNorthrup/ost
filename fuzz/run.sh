@@ -16,7 +16,7 @@
 #
 # FUZZ_FEATURES (default "video") are the fuzz crate's features: "video"
 # needs the camera and codec build dependencies; set it empty without them
-# (the h264_depacketizer target is then left out).
+# (the h264_depacketizer and h264_headers targets are then left out).
 set -eu
 secs=${1:?usage: fuzz/run.sh SECONDS [SHARD SHARDS] [TARGET...]}
 shift
@@ -33,7 +33,7 @@ toolchain=${FUZZ_TOOLCHAIN:-nightly}
 cd "$(dirname "$0")/.."
 
 all=$(cargo "+$toolchain" fuzz list)
-[ -n "$features" ] || all=$(printf '%s\n' "$all" | grep -vx h264_depacketizer)
+[ -n "$features" ] || all=$(printf '%s\n' "$all" | grep -vx -e h264_depacketizer -e h264_headers)
 if [ $# -gt 0 ]; then
   picked="$*"
 else

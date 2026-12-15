@@ -120,6 +120,8 @@ pub mod vaapi;
 #[cfg(all(feature = "video", target_os = "linux"))]
 pub mod vaapi_h264;
 #[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi_h264_dec;
+#[cfg(all(feature = "video", target_os = "linux"))]
 pub mod vaapi_jpeg;
 pub mod video;
 pub mod voice_isolation;

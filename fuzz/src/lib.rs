@@ -360,6 +360,14 @@ pub fn h264_depacketizer(data: &[u8]) {
     }
 }
 
+/// A received H.264 stream (Annex B, as the depacketizer hands it on)
+/// through the GPU decoder's parsers: the parameter sets kept by id, each
+/// slice header read against the ones it names.
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub fn h264_headers(data: &[u8]) {
+    calling::vaapi_h264_dec::fuzzing::headers(data);
+}
+
 /// Call signalling JSON (invitations, callbacks, re-offers, transfers,
 /// parks) as Trouter delivers it.
 pub fn call_signaling(data: &[u8]) {
@@ -690,6 +698,8 @@ pub fn targets() -> Vec<Target> {
     let mut all = TARGETS.to_vec();
     #[cfg(feature = "video")]
     all.push(("h264_depacketizer", h264_depacketizer));
+    #[cfg(all(feature = "video", target_os = "linux"))]
+    all.push(("h264_headers", h264_headers));
     all
 }
 
