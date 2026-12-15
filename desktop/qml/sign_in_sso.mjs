@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The sign-in page and the identity broker (TASK-0773): Microsoft's page is
 // shown once the broker has been looked for, so its first request carries
 // the device's sign-in when there is one, or when `timer` (3 s) fires,

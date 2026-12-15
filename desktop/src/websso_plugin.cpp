@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Single sign-on through Microsoft's identity broker (TASK-0773): the
 // request interceptor that gives OST's web profile the device's sign-in.
 //

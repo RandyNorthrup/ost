@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The identity broker's sign-in (web_sso.rs) against stand-ins answered
 //! over a private D-Bus connection (a socket pair, no bus daemon): a bus
 //! with or without the broker, and brokers answering as 2.0.1 and 3.x do.
