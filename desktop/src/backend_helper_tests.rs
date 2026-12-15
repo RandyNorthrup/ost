@@ -1467,6 +1467,15 @@ fn urgent_repeats_are_claimed_once_for_twenty_minutes() {
 }
 
 #[test]
+fn urgent_reminders_stop_when_the_message_is_withdrawn() {
+    // Deleted by its sender, or edited so it's no longer urgent.
+    assert!(chat::urgent_withdrawn(true, "urgent"));
+    assert!(chat::urgent_withdrawn(false, "high"));
+    assert!(chat::urgent_withdrawn(false, ""));
+    assert!(!chat::urgent_withdrawn(false, "urgent"));
+}
+
+#[test]
 fn urgent_reminders_stop_when_that_message_is_read_or_seen() {
     // Read on any device: the read position reached the message.
     assert!(chat::urgent_message_read(
