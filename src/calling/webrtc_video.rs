@@ -1821,6 +1821,20 @@ impl BitrateScaler {
         }
     }
 
+    /// A scaler starting at the step `kbps` at `fps` suits (the largest
+    /// whose minimum it reaches; as it is without a rate yet).
+    pub fn starting_at(kbps: Option<u32>, fps: u32) -> Self {
+        let level = kbps.map_or(0, |k| {
+            (0..BITRATE_FS.len())
+                .find(|&l| k as f64 >= Self::min_kbps(l, fps))
+                .unwrap_or(BITRATE_FS.len() - 1)
+        });
+        Self {
+            level,
+            ..Self::new()
+        }
+    }
+
     /// The largest frame size now (0: any).
     pub fn max_fs(&self) -> u32 {
         BITRATE_FS[self.level]
@@ -1959,7 +1973,18 @@ fn send_loop(
     let mut last_frame: Option<std::time::Instant> = None;
     let mut effects = cfg.effects.then(ost_vfx::Processor::new);
     let mut overuse = Overuse::new();
-    let mut scaler = BitrateScaler::new();
+    // This call's estimate (bit/s, settled), if it has one.
+    let estimate_now = || {
+        bwe.as_ref().and_then(|b| {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .estimate(std::time::Instant::now())
+        })
+    };
+    // Without an estimate the size the configured rate suits from the
+    // start (no extra encoder a moment into the call).
+    let start = rates(&cfg, false, estimate_now(), None);
+    let mut scaler = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
     let mut stats = SendStats::default();
     let mut logged = std::time::Instant::now();
     // TASK-0342 research: the camera in X-H264UC once negotiated.
@@ -1969,11 +1994,7 @@ fn send_loop(
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());
         let motion = cfg.health == super::call_health::Kind::ShareSend && screen_motion();
-        // This call's estimate (bit/s), and whether it has settled.
-        let estimate = bwe.as_ref().map(|b| {
-            let side = b.lock().unwrap_or_else(|e| e.into_inner());
-            (side.bps(), side.settled(std::time::Instant::now()))
-        });
+        let estimate = estimate_now();
         let Rates {
             fps,
             kbps,
@@ -2855,6 +2876,19 @@ mod bitrate_tests {
         // the size isn't changed yet.
         let r = rates(&CAMERA, false, Some((600_000, false)), None);
         assert_eq!((r.kbps, r.scaler_kbps), (455, None));
+    }
+
+    #[test]
+    fn without_an_estimate_the_scaler_starts_at_the_rates_size() {
+        // 600 kbit/s at 30 fps: 540p from the first frame.
+        let start = rates(&CAMERA, false, None, None);
+        let s = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
+        assert_eq!(s.max_fs(), 2040);
+        // An estimate still settling: as it is until it has.
+        let start = rates(&CAMERA, false, Some((600_000, false)), None);
+        assert_eq!(BitrateScaler::starting_at(start.scaler_kbps, 30).level(), 0);
+        assert_eq!(BitrateScaler::starting_at(Some(1500), 30).level(), 0);
+        assert_eq!(BitrateScaler::starting_at(Some(10), 30).level(), 4);
     }
 
     #[test]

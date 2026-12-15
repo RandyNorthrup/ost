@@ -71,6 +71,8 @@ pub struct SendSide {
     /// This call's estimate (bit/s), and when its first feedback came.
     bps: f64,
     first_feedback: Option<Instant>,
+    /// When the first packet went (feedback is expected after it).
+    first_sent: Option<Instant>,
 }
 
 impl Default for SendSide {
@@ -87,7 +89,20 @@ impl SendSide {
             estimator: Estimator::new(START_BPS),
             bps: START_BPS,
             first_feedback: None,
+            first_sent: None,
         }
+    }
+
+    /// The estimate as a sender goes by it: (bit/s, settled), or None when
+    /// SETTLE has passed since the first packet without any feedback (a
+    /// peer that agreed to transport-wide feedback but doesn't send it:
+    /// the call has no estimate).
+    pub fn estimate(&self, now: Instant) -> Option<(u64, bool)> {
+        let silent = self.first_feedback.is_none()
+            && self
+                .first_sent
+                .is_some_and(|t| now.saturating_duration_since(t) >= SETTLE);
+        (!silent).then(|| (self.bps(), self.settled(now)))
     }
 
     /// This call's estimate (bit/s): the start rate until feedback comes.
@@ -105,6 +120,7 @@ impl SendSide {
     /// Give an RTP packet (no extensions yet, as ours are built) its
     /// transport-wide sequence number and remember when it went.
     pub fn stamp(&mut self, rtp: &mut Vec<u8>, now: Instant) {
+        self.first_sent.get_or_insert(now);
         let seq = self.next_seq;
         self.next_seq += 1;
         if add_extension(rtp, seq as u16) {
