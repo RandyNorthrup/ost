@@ -182,6 +182,8 @@ pub struct Depacketizer {
     /// A packet went missing: wait for the next IDR.
     broken: bool,
     has_idr: bool,
+    /// The picture has a slice that isn't I (it needs what came before).
+    has_inter: bool,
 }
 
 /// What a packet completed.
@@ -200,11 +202,24 @@ pub enum Output {
 const START: [u8; 4] = [0, 0, 0, 1];
 
 /// Whether `nal` is the first slice (first_mb_in_slice 0) of a non-IDR
-/// picture coded as I (slice_type 2 or 7): a picture to start decoding at
-/// without what came before.
+/// picture coded as I (slice_type 2 or 7). Only slice_type 7 says every
+/// slice of the picture is I; with 2 the others are checked too
+/// ([`is_inter_slice`]).
 pub fn starts_i_picture(nal: &[u8]) -> bool {
+    matches!(slice_start(nal), Some((0, kind)) if kind % 5 == 2)
+}
+
+/// Whether `nal` is a non-IDR slice that isn't I (P, B, SP, SI, or one
+/// that can't be read): it refers to pictures before it.
+pub fn is_inter_slice(nal: &[u8]) -> bool {
+    nal.first().is_some_and(|b| b & 0x1f == 1)
+        && !matches!(slice_start(nal), Some((_, kind)) if kind % 5 == 2)
+}
+
+/// A non-IDR slice's first_mb_in_slice and slice_type.
+fn slice_start(nal: &[u8]) -> Option<(u32, u32)> {
     if nal.len() < 2 || nal[0] & 0x1f != 1 {
-        return false;
+        return None;
     }
     // The slice header starts with two Exp-Golomb numbers.
     let bit_at = |i: usize| nal.get(1 + i / 8).map(|b| (b >> (7 - i % 8)) & 1);
@@ -226,7 +241,7 @@ pub fn starts_i_picture(nal: &[u8]) -> bool {
         }
         Some((1 << zeros) - 1 + v)
     };
-    matches!((ue(), ue()), (Some(0), Some(kind)) if kind % 5 == 2)
+    Some((ue()?, ue()?))
 }
 
 /// Whether an Annex B access unit holds an IDR slice (NAL type 5).
@@ -249,6 +264,9 @@ impl Depacketizer {
         if nal[0] & 0x1f == 5 || starts_i_picture(nal) {
             self.has_idr = true;
         }
+        if is_inter_slice(nal) {
+            self.has_inter = true;
+        }
         self.au.extend_from_slice(&START);
         self.au.extend_from_slice(nal);
     }
@@ -270,6 +288,7 @@ impl Depacketizer {
             self.au.clear();
             self.fu = None;
             self.has_idr = false;
+            self.has_inter = false;
             self.broken = true;
         }
         self.timestamp = Some(p.timestamp);
@@ -318,7 +337,9 @@ impl Depacketizer {
             return if lost { Output::Lost } else { Output::Pending };
         }
         let au = std::mem::take(&mut self.au);
-        let idr = std::mem::take(&mut self.has_idr);
+        // A keyframe: an IDR picture, or an I picture with no slice that
+        // isn't I (slice_type 2 promises that for its own slice only).
+        let idr = std::mem::take(&mut self.has_idr) & !std::mem::take(&mut self.has_inter);
         self.fu = None;
         self.timestamp = None;
         if self.broken && !idr {

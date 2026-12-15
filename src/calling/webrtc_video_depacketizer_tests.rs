@@ -90,6 +90,41 @@ fn an_i_picture_ends_the_wait_after_a_loss() {
     ));
 }
 
+/// slice_type 2 says only its own slice is I: a picture whose first slice
+/// is I and a later one P (first_mb 1, slice_type 0) still needs what was
+/// lost, so it doesn't end the wait. All slices I (2, 2) does.
+#[test]
+fn an_i_first_slice_with_p_slices_after_is_no_keyframe() {
+    // STAP-A: two slices of one picture.
+    let stap = |a: &[u8], b: &[u8]| {
+        let mut p = vec![0x18];
+        for n in [a, b] {
+            p.extend_from_slice(&(n.len() as u16).to_be_bytes());
+            p.extend_from_slice(n);
+        }
+        p
+    };
+    let mut d = Depacketizer::default();
+    assert!(matches!(
+        d.push(&pkt(1, 100, true, &[0x65, 0x88])),
+        Output::AccessUnit(_, true)
+    ));
+    // seq 2 lost. first_mb 0 slice_type 2 (b1 011 = 0xB0), then first_mb 1
+    // slice_type 0 (010 1 = 0x50): I then P.
+    assert_eq!(
+        d.push(&pkt(3, 300, true, &stap(&[0x41, 0xB0], &[0x41, 0x50]))),
+        Output::Lost
+    );
+    // I then I (first_mb 1, slice_type 2: 010 011 = 0x4C).
+    assert!(matches!(
+        d.push(&pkt(4, 400, true, &stap(&[0x41, 0xB0], &[0x41, 0x4C]))),
+        Output::AccessUnit(_, true)
+    ));
+    assert!(is_inter_slice(&[0x41, 0x50]));
+    assert!(!is_inter_slice(&[0x41, 0x4C]));
+    assert!(!is_inter_slice(&[0x65, 0x88]));
+}
+
 #[test]
 fn i_pictures_are_told_from_their_first_slice() {
     // first_mb 0 + slice_type 7 / 2: I; 5 / 0: P; first_mb 1: not the start.
