@@ -3147,7 +3147,9 @@ Item {
                     visible: n > 0
                     x: 0; y: 31.6 + (monthArea.rowsPerCell - 1) * 26
                     width: parent.width - 8; height: 24; radius: 4
-                    color: moreH.hovered ? theme.pick("#EBEBEB", "#5C5C5C", "#1AEBFF") : theme.pick("#F0F0F0", "#141414", "#000000")
+                    // (High contrast: Teams 26334's #5C5C5C under white text, measured
+                    // 2026-12-12; OST's was black.)
+                    color: moreH.hovered ? theme.pick("#EBEBEB", "#5C5C5C", "#1AEBFF") : theme.pick("#F0F0F0", "#141414", "#5C5C5C")
                     Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + parent.n; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     HoverHandler { id: moreH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.view = "day"; root.start = root.startFor(cell.day) } }
