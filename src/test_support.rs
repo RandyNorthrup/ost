@@ -146,10 +146,14 @@ struct Route {
     handler: Handler,
 }
 
+/// What answers WebSockets opened under a URL prefix ([`MockServer::socket`]).
+type SocketHandler = Arc<dyn Fn(WsPeer) + Send + Sync>;
+
 #[derive(Default)]
 struct State {
     routes: Mutex<Vec<Route>>,
     requests: Mutex<Vec<Request>>,
+    sockets: Mutex<Vec<(String, SocketHandler)>>,
 }
 
 impl State {
@@ -362,6 +366,22 @@ impl MockServer {
         self
     }
 
+    /// Answers the WebSockets opened at `wss://` addresses under `prefix`
+    /// on this server's own HTTPS port (its certificate authority, a
+    /// certificate for the host asked for) with `handler`, called on the
+    /// connection's thread. For clients that reach the server through the
+    /// mock services route (`trouter::websocket::connect_to_mock_services`);
+    /// a test's own sockets use [`Self::websocket`]. The opening request
+    /// is recorded with the others, its URL `wss://…`.
+    pub fn socket(&self, prefix: &str, handler: impl Fn(WsPeer) + Send + Sync + 'static) -> &Self {
+        self.state
+            .sockets
+            .lock()
+            .unwrap()
+            .push((prefix.to_string(), Arc::new(handler)));
+        self
+    }
+
     /// Answers `method` requests under `prefix` with `status` and `body`.
     pub fn json(&self, method: &str, prefix: &str, status: u16, body: serde_json::Value) -> &Self {
         let reply = Reply::json(status, body);
@@ -436,7 +456,7 @@ impl MockServer {
         accept_loop(listener, self.stopped.clone(), move |stream| {
             let mut headers = Vec::new();
             let accepted = tokio_tungstenite::tungstenite::accept_hdr(
-                stream,
+                Box::new(stream) as Box<dyn WsIo>,
                 |req: &tokio_tungstenite::tungstenite::handshake::server::Request, resp| {
                     for (k, v) in req.headers() {
                         headers.push((
@@ -537,8 +557,14 @@ pub struct WsPeer {
     pub url: String,
     /// Header names in lower case.
     pub headers: Vec<(String, String)>,
-    ws: tokio_tungstenite::tungstenite::WebSocket<TcpStream>,
+    ws: tokio_tungstenite::tungstenite::WebSocket<Box<dyn WsIo>>,
 }
+
+/// A WebSocket's transport: plain TCP ([`MockServer::websocket`]) or the
+/// server's TLS ([`MockServer::socket`]).
+trait WsIo: Read + Write + Send {}
+
+impl<T: Read + Write + Send> WsIo for T {}
 
 impl WsPeer {
     pub fn header(&self, name: &str) -> Option<&str> {
@@ -695,6 +721,43 @@ fn serve(acceptor: &SslAcceptor, stream: TcpStream, state: &State) {
             body
         };
         let host = find("host").unwrap_or_else(|| host.clone());
+        if find("upgrade").is_some_and(|v| v.eq_ignore_ascii_case("websocket")) {
+            let url = format!("wss://{host}{target}");
+            let handler = state
+                .sockets
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .find(|(prefix, _)| url.starts_with(prefix.as_str()))
+                .map(|(_, h)| h.clone());
+            if let (Some(handler), Some(key)) = (handler, find("sec-websocket-key")) {
+                state.requests.lock().unwrap().push(Request {
+                    method,
+                    url: url.clone(),
+                    headers: headers.clone(),
+                    body,
+                });
+                let accept =
+                    tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes());
+                let read_ahead = reader.buffer().to_vec();
+                let mut tls = reader.into_inner();
+                let switched = format!(
+                    "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: {accept}\r\n\r\n"
+                );
+                if tls.write_all(switched.as_bytes()).is_err() || tls.flush().is_err() {
+                    return;
+                }
+                let ws = tokio_tungstenite::tungstenite::WebSocket::from_partially_read(
+                    Box::new(tls) as Box<dyn WsIo>,
+                    read_ahead,
+                    tokio_tungstenite::tungstenite::protocol::Role::Server,
+                    None,
+                );
+                handler(WsPeer { url, headers, ws });
+                return;
+            }
+        }
         let req = Request {
             method,
             url: format!("https://{host}{target}"),
