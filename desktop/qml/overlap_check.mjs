@@ -53,7 +53,9 @@
 
 const round = v => Math.round(v * 10) / 10;
 
-function typeOf(it) { return String(it).replace(/\(0x[0-9a-f]+.*$/, "").replace(/_QMLTYPE_\d+/, "") }
+// (an item's C++ type: a QML component's "Foo_QMLTYPE_12" is Foo, and a Qt type that a QML file
+// gave extra properties, "QQuickColumn_QML_361", is QQuickColumn, so it's still checked as one)
+function typeOf(it) { return String(it).replace(/\(0x[0-9a-f]+.*$/, "").replace(/_QMLTYPE_\d+/, "").replace(/_QML_\d+$/, "") }
 
 /** The nearest named (QML-defined) type above an item, to say where it is. */
 function placeOf(it) {
