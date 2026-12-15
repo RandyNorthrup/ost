@@ -4633,10 +4633,6 @@ async fn room_incoming(
             "room mode: meeting details"
         );
     }
-    let auto_exit = match &kind {
-        Some(k) => k.adhoc,
-        None => auto_exit,
-    };
     // Teams Rooms' title for the call: from its conversation (the chat's
     // topic and kind, else who else is in it).
     let (title, thread_meeting) = match tokio::time::timeout(
@@ -4657,27 +4653,20 @@ async fn room_incoming(
         ),
     };
     // Without the invitation's meeting details, the chat's meeting.
-    let auto_exit = match (&kind, &thread_meeting) {
-        (None, Some(m)) if !m.meeting_type.is_empty() => m.meeting_type == "Adhoc",
-        _ => auto_exit,
-    };
-    let meeting_end = kind
-        .and_then(|k| k.end)
-        .or_else(|| {
-            thread_meeting
-                .as_ref()
-                .map(|m| m.end.clone())
-                .filter(|e| !e.is_empty() && !e.starts_with("0001-"))
-        })
-        .unwrap_or_default();
+    let auto_exit = calling_logic::room_auto_exit(
+        auto_exit,
+        kind.as_ref().map(|k| k.adhoc),
+        thread_meeting.as_ref().map(|m| m.meeting_type.as_str()),
+    );
+    let meeting_end = calling_logic::room_meeting_end(
+        kind.and_then(|k| k.end),
+        thread_meeting.as_ref().map(|m| m.end.as_str()),
+    );
     tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
-    let accept = match decision {
-        Decision::Accept { video } => Some(video),
-        Decision::Ring(reason) => {
-            tracing::info!(reason, "room mode: ringing on the console");
-            None
-        }
-    };
+    let accept = calling_logic::room_accepts(&decision);
+    if let Decision::Ring(reason) = decision {
+        tracing::info!(reason, "room mode: ringing on the console");
+    }
     let _ = qt.queue(move |mut this| {
         calling::set_call_peer(QString::from(peer.as_str()));
         calling::set_call_peer_id(QString::from(peer_id.as_str()));
