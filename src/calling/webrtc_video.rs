@@ -1630,7 +1630,12 @@ pub struct Overuse {
     level: usize,
     /// The share of a frame's time spent, eased over about a second.
     busy: f64,
-    changed: std::time::Instant,
+    /// Since when the camera has been over OVERUSE_HIGH (a step down
+    /// after OVERUSE_DOWN of it), and since when a step up would have had
+    /// room (a step up after OVERUSE_UP of it). A brief stall that eases
+    /// back under starts neither clock again from where it was.
+    over: Option<std::time::Instant>,
+    room: Option<std::time::Instant>,
     /// The camera's own frame size (pixels), what step 0 sends.
     camera_px: u32,
 }
@@ -1655,7 +1660,8 @@ impl Overuse {
         Self {
             level: 0,
             busy: 0.0,
-            changed: std::time::Instant::now(),
+            over: None,
+            room: None,
             camera_px: SEND_W * SEND_H,
         }
     }
@@ -1677,33 +1683,48 @@ impl Overuse {
         &mut self,
         spent: std::time::Duration,
         interval: std::time::Duration,
+        size: (u32, u32),
+    ) -> Option<usize> {
+        self.note_at(std::time::Instant::now(), spent, interval, size)
+    }
+
+    /// [`Overuse::note`] at `now`.
+    fn note_at(
+        &mut self,
+        now: std::time::Instant,
+        spent: std::time::Duration,
+        interval: std::time::Duration,
         (w, h): (u32, u32),
     ) -> Option<usize> {
         let share = spent.as_secs_f64() / interval.as_secs_f64().max(1e-3);
         self.busy = self.busy * 0.95 + share * 0.05;
-        let since = self.changed.elapsed();
-        let next = if self.busy > OVERUSE_HIGH
-            && since >= OVERUSE_DOWN
-            && self.level + 1 < OVERUSE_FS.len()
-        {
-            self.level + 1
-        } else if self.level > 0 && since >= OVERUSE_UP {
-            // What a frame would cost a step larger.
+        // How long a condition has held without a break (0: it doesn't).
+        let held = |since: &mut Option<std::time::Instant>, holds: bool| {
+            if holds {
+                now.saturating_duration_since(*since.get_or_insert(now))
+            } else {
+                *since = None;
+                std::time::Duration::ZERO
+            }
+        };
+        let over = self.busy > OVERUSE_HIGH && self.level + 1 < OVERUSE_FS.len();
+        // What a frame would cost a step larger.
+        let room = self.level > 0 && {
             let up = match OVERUSE_FS[self.level - 1] {
                 0 => self.camera_px as f64,
                 fs => (fs * 256) as f64,
             };
-            let ratio = up / (w * h).max(1) as f64;
-            if self.busy * ratio < OVERUSE_LOW {
-                self.level - 1
-            } else {
-                return None;
-            }
+            self.busy * up / ((w * h).max(1) as f64) < OVERUSE_LOW
+        };
+        let next = if held(&mut self.over, over) >= OVERUSE_DOWN {
+            self.level + 1
+        } else if held(&mut self.room, room) >= OVERUSE_UP {
+            self.level - 1
         } else {
             return None;
         };
         self.level = next;
-        self.changed = std::time::Instant::now();
+        (self.over, self.room) = (None, None);
         // Measured afresh at the new size.
         self.busy = OVERUSE_HIGH * 0.75;
         Some(next)
@@ -2454,55 +2475,99 @@ mod depacketizer_tests;
 #[cfg_attr(ost_coverage, coverage(off))]
 mod overuse_tests {
     use super::*;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
-    fn aged(mut o: Overuse, by: Duration) -> Overuse {
-        o.changed -= by;
-        o
+    const FRAME: Duration = Duration::from_millis(33);
+
+    /// Frames that each take `spent`, one every FRAME from `*t`: the first
+    /// step change, if any.
+    fn run(
+        o: &mut Overuse,
+        t: &mut Instant,
+        n: usize,
+        spent: Duration,
+        size: (u32, u32),
+    ) -> Option<usize> {
+        (0..n).find_map(|_| {
+            *t += FRAME;
+            o.note_at(*t, spent, FRAME, size)
+        })
     }
 
     #[test]
     fn overload_steps_down_and_room_steps_back_up() {
-        let frame = Duration::from_millis(33);
-        let mut o = aged(Overuse::new(), OVERUSE_DOWN);
-        // 30 ms of every 33: over OVERUSE_HIGH once eased in.
-        let stepped = (0..200).find_map(|_| o.note(Duration::from_millis(30), frame, (1280, 720)));
-        assert_eq!(stepped, Some(1));
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        // 30 ms of every 33: over OVERUSE_HIGH once eased in, then for
+        // OVERUSE_DOWN.
+        let start = t;
+        assert_eq!(
+            run(&mut o, &mut t, 400, Duration::from_millis(30), (1280, 720)),
+            Some(1)
+        );
+        assert!(t - start >= OVERUSE_DOWN);
         assert_eq!(o.max_fs(), 2040);
         // Not again at once: measured afresh first.
-        assert_eq!(o.note(Duration::from_millis(30), frame, (960, 540)), None);
-        // Light work for long enough: back to the full size.
-        let mut o = aged(o, OVERUSE_UP);
-        let up = (0..200).find_map(|_| o.note(Duration::from_millis(5), frame, (960, 540)));
-        assert_eq!(up, Some(0));
+        assert_eq!(
+            run(&mut o, &mut t, 1, Duration::from_millis(30), (960, 540)),
+            None
+        );
+        // Light work for OVERUSE_UP: back to the full size.
+        let start = t;
+        assert_eq!(
+            run(&mut o, &mut t, 1000, Duration::from_millis(5), (960, 540)),
+            Some(0)
+        );
+        assert!(t - start >= OVERUSE_UP);
         assert_eq!(o.max_fs(), 0);
+    }
+
+    /// One long stall (half a second) after normal work lifts `busy` over
+    /// OVERUSE_HIGH for a few frames only: no step down.
+    #[test]
+    fn a_brief_stall_doesnt_step_down() {
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        assert_eq!(
+            run(&mut o, &mut t, 300, Duration::from_millis(10), (1280, 720)),
+            None
+        );
+        assert_eq!(
+            run(&mut o, &mut t, 1, Duration::from_millis(500), (1280, 720)),
+            None
+        );
+        assert!(o.busy > OVERUSE_HIGH, "the stall shows: {}", o.busy);
+        assert_eq!(
+            run(&mut o, &mut t, 600, Duration::from_millis(10), (1280, 720)),
+            None
+        );
+        assert_eq!(o.level, 0);
     }
 
     #[test]
     fn a_large_camera_isnt_stepped_back_up_while_its_step_is_busy() {
         // A 720p camera sent at 960x540, which takes 20 ms of 33: at 720p
         // it would take about 36 ms, so it stays a step down.
-        let frame = Duration::from_millis(33);
-        let mut o = Overuse::new();
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
         o.camera_size(1280, 720);
         o.level = 1;
         // Settled at that step (as after stepping down).
         o.busy = 20.0 / 33.0;
-        let mut o = aged(o, OVERUSE_UP);
-        for _ in 0..500 {
-            assert_eq!(o.note(Duration::from_millis(20), frame, (960, 540)), None);
-        }
+        assert_eq!(
+            run(&mut o, &mut t, 1000, Duration::from_millis(20), (960, 540)),
+            None
+        );
         // With little to do it goes back up.
-        let up = (0..500).find_map(|_| o.note(Duration::from_millis(5), frame, (960, 540)));
-        assert_eq!(up, Some(0));
+        assert_eq!(
+            run(&mut o, &mut t, 1000, Duration::from_millis(5), (960, 540)),
+            Some(0)
+        );
     }
 
     #[test]
     fn a_moderate_load_stays_put() {
-        let frame = Duration::from_millis(33);
-        let mut o = aged(Overuse::new(), OVERUSE_UP);
-        for _ in 0..500 {
-            assert_eq!(o.note(Duration::from_millis(16), frame, (1280, 720)), None);
-        }
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        assert_eq!(
+            run(&mut o, &mut t, 1000, Duration::from_millis(16), (1280, 720)),
+            None
+        );
     }
 }

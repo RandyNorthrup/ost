@@ -274,7 +274,9 @@ mod live {
             }
             let t = Instant::now();
             let pixfmt_frame::Frame(w, h, data) = f;
-            // Overloaded: a step smaller, as the app's sending thread does.
+            // Overloaded: a step smaller, as the app's sending thread does
+            // (which tells it the camera's own size first).
+            overuse.camera_size(w, h);
             let (w, h, mut data) = match overuse.max_fs() {
                 0 => (w, h, data),
                 fs => {
