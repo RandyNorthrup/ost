@@ -138,6 +138,9 @@ pub(in crate::calling) fn tls_roots() -> Vec<native_tls::Certificate> {
     vec![native_tls::Certificate::from_der(&der).unwrap()]
 }
 
+/// Reads a connection's next bytes.
+type Reader = Box<dyn FnMut(&mut [u8]) -> std::io::Result<usize> + Send>;
+
 /// Accepts TCP (or, with `tls`, TLS) connections on `listener` until
 /// `stop`, each served on a thread of its own: whole TURN messages in,
 /// as RFC 5766 2.1 frames them.
@@ -160,10 +163,7 @@ fn serve_streams(
                 stream.set_nonblocking(false).unwrap();
                 // Plain TCP reads from a clone of its own; TLS shares one
                 // stream with the writers, so it reads in short turns.
-                let (client, mut read): (
-                    Client,
-                    Box<dyn FnMut(&mut [u8]) -> std::io::Result<usize> + Send>,
-                ) = match tls {
+                let (client, mut read): (Client, Reader) = match tls {
                     None => {
                         stream
                             .set_read_timeout(Some(Duration::from_millis(100)))
