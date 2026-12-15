@@ -3451,7 +3451,7 @@ Item {
         if (!kept) openPage(e, "")
         if (form) {
             // (That day's events, for the RSVP popover's day view.)
-            if (!kept) form.dayEvents = sameDayEvents(list || root.events, e)
+            if (!kept) root.form.dayEvents = root.sameDayEvents(list || root.events, e)
             form.parent = host
             formLayer.visible = false; layerOpen = false
             formHost = host
