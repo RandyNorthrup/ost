@@ -781,8 +781,8 @@ where
                                     .collect();
                                 if !new.is_empty() {
                                     tracing::info!(tags = ?new, "pushes may have been lost while away");
-                                    publish(
-                                        EventKind::MessageLoss,
+                                    crate::event_hub::publish(
+                                        crate::event_hub::EventKind::MessageLoss,
                                         serde_json::json!({ "tags": new }).to_string(),
                                     );
                                 }
