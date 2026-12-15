@@ -3,9 +3,10 @@ id: TASK-0757
 title: >-
   Calendar card placed as Teams 26334: right of the tile, 16 apart, its top 56
   over the tile's
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T08:17:00Z'
+updated_date: '2026-12-15T04:19:00Z'
 labels:
   - calendar
   - card
@@ -21,7 +22,13 @@ Teams 26334 opens an event's card to the right of its tile, 16 px from the tile'
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The card opens right of its tile, 16 apart, or left when it doesn't fit, as Teams
+- [x] #1 The card opens right of its tile, 16 apart, or left when it doesn't fit, as Teams
 - [ ] #2 Its top is 56 over the tile's, kept 28 clear of the calendar's foot (check the top too)
 - [ ] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built (26c4df618, 1edb08a74): the card opens right of its tile, 16 apart, or left when it doesn't fit; its top 56 over the tile's, kept 28 clear of the calendar's foot; --cal-peek-tile opens it as a tap on the tile and logs both places. Live, Light (2026-12-14 04:43 UTC / 2026-12-13 20:43 PT, cal16 as OST Test 2, 1600 x 852): tile [286,459,235,35], card [537,403,389,104]: 16 right of the tile (521 + 16 = 537) and 56 over its top (459 - 56 = 403). Left: AC #2's clamps (a tile near the calendar's foot and its top), AC #3 (Dark and High contrast by a tile; the card's own colours are TASK-0777). Screenshots are kept by the calendar agent.
+<!-- SECTION:NOTES:END -->
