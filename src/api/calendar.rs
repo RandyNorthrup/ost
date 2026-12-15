@@ -6,6 +6,7 @@
 use anyhow::{Context, Result, bail};
 
 use super::client::TeamsClient;
+use super::harness_guard::GuardedSend;
 
 /// One calendar event, times in UTC (ISO 8601).
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -194,7 +195,7 @@ async fn personal_event(client: &TeamsClient, id: &str) -> Result<serde_json::Va
         .http()
         .get(url)
         .headers(mt_headers(client, &token))
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Event")?
@@ -221,7 +222,7 @@ async fn personal_event_delete(client: &TeamsClient, id: &str) -> Result<()> {
         .http()
         .delete(url)
         .headers(mt_headers(client, &token))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -245,7 +246,7 @@ pub async fn personal_remove_from_calendar(client: &TeamsClient, id: &str) -> Re
         .http()
         .delete(url)
         .headers(mt_headers(client, &token))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -376,7 +377,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -408,7 +409,7 @@ async fn personal_event_patch(
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -694,7 +695,7 @@ async fn personal_calendar_view(
     let req = client.http().get(url);
     let v: serde_json::Value = client
         .middle_tier_auth(req, &token)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Calendar")?
@@ -1536,7 +1537,7 @@ async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde
             "exchange.behavior=\"ReorderCalendars\", IdType=\"ImmutableId\"",
         )
         .json(body)
-        .send()
+        .send_guarded()
         .await
         .context("Outlook didn't answer")?;
     let status = resp.status();
@@ -2400,6 +2401,52 @@ pub async fn team_member_addresses(
     Ok(team_members_of(&v))
 }
 
+/// An event's people by its iCalUId (what Teams' middle tier names an
+/// event by): every copy in your calendar with that iCalUId, their
+/// organizers and attendees, as [`event_people`] reads one.
+pub async fn event_people_by_ical(
+    client: &TeamsClient,
+    ical_uid: &str,
+) -> Result<serde_json::Value> {
+    if ical_uid.is_empty() || !ical_uid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("Not an iCalUId");
+    }
+    let v: serde_json::Value = client
+        .graph_get(&format!(
+            "/me/events?$filter=iCalUId eq '{ical_uid}'&$select=organizer,attendees&$top=50"
+        ))
+        .await?
+        .json()
+        .await
+        .context("The event's people")?;
+    Ok(serde_json::Value::Array(
+        v["value"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(event_people_of)
+            .collect(),
+    ))
+}
+
+/// A team's group id from its group mailbox (the middle tier's
+/// groups/smtp:…).
+pub async fn group_id_of_mail(client: &TeamsClient, mail: &str) -> Result<String> {
+    if !mail.contains('@') || mail.contains('\'') || mail.chars().any(char::is_whitespace) {
+        bail!("Not a group mailbox");
+    }
+    let v: serde_json::Value = client
+        .graph_get(&format!("/groups?$filter=mail eq '{mail}'&$select=id"))
+        .await?
+        .json()
+        .await
+        .context("The team's group")?;
+    v.pointer("/value/0/id")
+        .and_then(|i| i.as_str())
+        .map(str::to_string)
+        .context("No team has that mailbox")
+}
+
 /// [`team_member_addresses`] from Graph's answer.
 fn team_members_of(v: &serde_json::Value) -> serde_json::Value {
     let list: Vec<serde_json::Value> = v["value"]
@@ -2564,7 +2611,7 @@ async fn personal_respond(
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -2676,7 +2723,7 @@ async fn respond_mt(
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&serde_json::json!({ "responseType": kind, "sendResponse": send_response, "comment": note.trim(), "attendance": attendance }))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -2985,7 +3032,7 @@ impl OutlookBoot {
         } else {
             req.header("cookie", cookie_header(&self.jar))
         };
-        match req.send().await {
+        match req.send_guarded().await {
             Ok(r) => {
                 keep_cookies(&mut self.jar, &set_cookies(r.headers()));
                 let status = r.status().as_u16();
@@ -3028,7 +3075,10 @@ impl OutlookBoot {
         } else {
             post.header("cookie", cookie_header(&self.jar))
         };
-        let r = post.send().await.context("Outlook's language post")?;
+        let r = post
+            .send_guarded()
+            .await
+            .context("Outlook's language post")?;
         let status = r.status().as_u16();
         let err = r
             .headers()
@@ -3441,7 +3491,7 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
     };
     let resp = req
         .body(payload)
-        .send()
+        .send_guarded()
         .await
         .with_context(|| format!("{action} failed"))?;
     let status = resp.status();
@@ -3531,7 +3581,7 @@ pub async fn ows(
         req = req.json(b);
     }
     let resp = req
-        .send()
+        .send_guarded()
         .await
         .with_context(|| format!("{method} {path} failed"))?;
     let status = resp.status();
@@ -4014,7 +4064,7 @@ pub async fn availability(
         .put(format!("{base}/v2.0/me/calendars/schedules"))
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Availability")?
@@ -4544,7 +4594,7 @@ pub async fn schedule(
                 .post(&url)
                 .headers(mt_headers(client, &token))
                 .json(&body)
-                .send()
+                .send_guarded()
                 .await?;
             let status = r.status();
             let text = r.text().await.unwrap_or_default();
@@ -4610,7 +4660,7 @@ pub async fn personal_meeting_create(client: &TeamsClient) -> Result<serde_json:
         ))
         .headers(mt_headers(client, &token))
         .json(&serde_json::json!({"isStreamEnabled": false, "meetingType": "Scheduled"}))
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("New meeting")?
@@ -4664,7 +4714,7 @@ pub async fn meet_now(client: &TeamsClient, subject: &str) -> Result<String> {
     let v: serde_json::Value = client
         .middle_tier_auth(req, &token)
         .json(&serde_json::json!({"meetingType": "MeetNow", "isStreamEnabled": false, "subject": subject, "unhideChatThread": true}))
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Meet now")?
@@ -4982,7 +5032,7 @@ pub async fn update_meeting(
         ))
         .headers(mt_headers(client, &token))
         .json(&serde_json::json!({ "updatedCalendarEvent": ev }))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -5503,7 +5553,7 @@ pub async fn cancel_meeting(
             .put(url)
             .headers(mt_headers(client, &token))
             .json(&body)
-            .send()
+            .send_guarded()
             .await?
             .error_for_status()
             .context("Cancel the channel meeting")?;
@@ -5594,7 +5644,7 @@ pub async fn forward_meeting(
         .post(url)
         .bearer_auth(&token)
         .json(&serde_json::json!({ "forwardAttendees": attendees, "messageBodyPrefix": note }))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -5666,7 +5716,7 @@ pub async fn update_team_meeting(
         .http()
         .get(get)
         .bearer_auth(&token)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Read the channel meeting")?
@@ -5712,7 +5762,7 @@ pub async fn update_team_meeting(
         .put(url)
         .bearer_auth(&token)
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {

@@ -624,30 +624,7 @@ impl qobject::CalendarBackend {
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let result: anyhow::Result<serde_json::Value> = async {
-                // A harness run sends to OST test accounts only (TASK-0841).
-                if let Some(why) = calendar_logic::harness_refusal(calendar_logic::harness_run(), &op, &args) {
-                    tracing::warn!(op = %op, "{why}");
-                    anyhow::bail!(why);
-                }
                 let client = TeamsClient::new().await?;
-                // (A channel meeting goes to its team; an update, a
-                // forward, a cancellation, an answer or an email reminder
-                // reaches the event's own people too, whom the arguments
-                // don't all name: read them first.)
-                if calendar_logic::harness_run() && calendar_logic::sends(&op, &args) {
-                    let team = calendar_logic::team_of(&args);
-                    let people = if !team.is_empty() {
-                        api::calendar::team_member_addresses(&client, &team).await.ok()
-                    } else if calendar_logic::acts_on_event(&op, &args) {
-                        api::calendar::event_people(&client, &calendar_logic::event_id_of(&args)).await.ok()
-                    } else {
-                        Some(json!([]))
-                    };
-                    if let Some(why) = calendar_logic::harness_refuses_people(true, people.as_ref()) {
-                        tracing::warn!(op = %op, "{why}");
-                        anyhow::bail!(why);
-                    }
-                }
                 match op.as_str() {
                     "detail" => api::calendar::event_detail(&client, &s("calendar"), &s("id")).await,
                     // A channel meeting: is it in your calendar? {ical, start, end}.

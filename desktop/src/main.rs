@@ -963,6 +963,12 @@ fn main() {
         return;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // A harness run's calendar changes reach OST test accounts only
+    // (TASK-0841); never in a normal build.
+    teams_cli::api::harness_guard::set_harness_run(teams_cli::api::harness_guard::harness_flags(
+        cfg!(feature = "test-harness"),
+        &args,
+    ));
     let check_web = args.iter().any(|a| a == CHECK_WEB_FLAG);
     // Release builds: the test harness's flags aren't there to take.
     #[cfg(not(feature = "test-harness"))]

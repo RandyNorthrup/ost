@@ -1,0 +1,450 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! The test harness's one choke point for calendar changes (TASK-0841).
+//!
+//! In a harness run (a test-harness build started with a harness flag: the
+//! desktop sets it with [`set_harness_run`]), every request that changes
+//! something in a calendar passes [`check`] before it is sent: Outlook on
+//! the web's service.svc actions, OWS, Teams' middle tier's calendar
+//! requests (through [`GuardedSend`]) and Graph's calendar writes (through
+//! [`crate::api::client::TeamsClient`]'s write methods). It gathers
+//! everyone the request reaches: the people its body names, and the
+//! people already on the event it acts on (organizer and attendees) or the
+//! members of the team whose calendar it writes. It refuses unless every
+//! one is an OST test account, and refuses when any of them can't be read.
+//! The per-action code only builds requests; this decides. Off in a normal
+//! run: real users invite anyone.
+
+use anyhow::{Result, bail};
+use reqwest::Method;
+use reqwest::header::HeaderMap;
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static HARNESS_RUN: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+thread_local! {
+    static TEST_RUN: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Turns the check on for this process (the desktop, at start, for a
+/// harness run: [`harness_flags`]).
+pub fn set_harness_run(on: bool) {
+    HARNESS_RUN.store(on, Ordering::Relaxed);
+}
+
+/// Whether this is a harness run.
+pub fn harness_run() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_RUN.with(std::cell::Cell::get) {
+        return on;
+    }
+    HARNESS_RUN.load(Ordering::Relaxed)
+}
+
+/// A test's own harness run (this thread only).
+#[cfg(test)]
+pub(crate) fn harness_run_in_tests(on: bool) {
+    TEST_RUN.with(|c| c.set(Some(on)));
+}
+
+/// OST's ordinary options (a release build takes them too: the desktop's
+/// release_argument_error): no harness run.
+const ORDINARY_OPTIONS: &[&str] = &[
+    "--help",
+    "--version",
+    "--room",
+    "--print-policy",
+    "--autostart",
+    "--check-web",
+];
+
+/// Whether a launch is a harness run: a test-harness build started with a
+/// harness flag (an argument "--…" other than OST's ordinary options).
+/// Never in a normal build.
+pub fn harness_flags(harness_build: bool, args: &[String]) -> bool {
+    harness_build
+        && args
+            .iter()
+            .any(|a| a.starts_with("--") && !ORDINARY_OPTIONS.contains(&a.as_str()))
+}
+
+/// The keys whose string is a person's address in a request's JSON.
+const ADDRESS_KEYS: &[&str] = &[
+    "address",
+    "email",
+    "emailaddress",
+    "mail",
+    "upn",
+    "userprincipalname",
+    "organizeraddress",
+    "emailaddressstring",
+];
+
+/// An OST test account: the test tenant's (ost-…@scnetsolutions.com), or
+/// one of the addresses in OST_HARNESS_ACCOUNTS (comma separated: the
+/// personal test accounts, kept out of the source).
+pub fn is_test_account(address: &str) -> bool {
+    static EXTRA: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let extra = EXTRA.get_or_init(|| {
+        std::env::var("OST_HARNESS_ACCOUNTS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|a| a.trim().to_ascii_lowercase())
+            .filter(|a| a.contains('@'))
+            .collect()
+    });
+    is_test_account_in(address, extra)
+}
+
+/// [`is_test_account`] with its extra addresses given.
+fn is_test_account_in(address: &str, extra: &[String]) -> bool {
+    let a = address
+        .trim()
+        .trim_start_matches("mailto:")
+        .trim_start_matches("SMTP:")
+        .trim_start_matches("smtp:")
+        .to_ascii_lowercase();
+    extra.contains(&a)
+        || a.split_once('@').is_some_and(|(local, domain)| {
+            domain == "scnetsolutions.com"
+                && local.strip_prefix("ost-").is_some_and(|rest| {
+                    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+        })
+}
+
+/// Whether a bare string reads as a mail address (not a thread id such as
+/// 19:…@thread.v2, nor text).
+fn mail_like(s: &str) -> bool {
+    let s = s.trim().trim_start_matches("mailto:");
+    s.split_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty()
+            && !local.contains(':')
+            && domain.contains('.')
+            && !domain.starts_with("thread.")
+            && !domain.starts_with("unq.")
+            && !s.chars().any(char::is_whitespace)
+    })
+}
+
+/// Whether an object is a person known only by their Teams id (an MRI, no
+/// mail address): it can't be checked.
+fn mri_only(m: &serde_json::Map<String, Value>) -> bool {
+    m.get("mri")
+        .and_then(Value::as_str)
+        .is_some_and(|r| r.starts_with("8:"))
+        && !m.iter().any(|(k, x)| {
+            ADDRESS_KEYS.contains(&k.to_ascii_lowercase().as_str())
+                && x.as_str().is_some_and(|s| s.contains('@'))
+        })
+}
+
+/// The people a JSON value names who aren't OST test accounts (addresses;
+/// a person known only by an MRI counts as one).
+pub fn non_test_addresses(v: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                if mri_only(m) {
+                    out.push(m["mri"].as_str().unwrap_or_default().to_string());
+                }
+                for (k, x) in m {
+                    match x.as_str() {
+                        Some(s) if ADDRESS_KEYS.contains(&k.to_ascii_lowercase().as_str()) => {
+                            if s.contains('@') && !is_test_account(s) {
+                                out.push(s.trim().to_string());
+                            }
+                        }
+                        Some(_) => {}
+                        None => walk(x, out),
+                    }
+                }
+            }
+            Value::Array(a) => {
+                for x in a {
+                    match x.as_str() {
+                        Some(s) if mail_like(s) && !is_test_account(s) => {
+                            out.push(s.trim().to_string())
+                        }
+                        Some(_) => {}
+                        None => walk(x, out),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(v, &mut out);
+    out
+}
+
+/// What a calendar change reaches besides the people its body names.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Target {
+    /// No existing event or team (a new event, a setting).
+    Nothing,
+    /// An event by its Graph or Outlook id (Outlook's EWS ids taken to
+    /// Graph's form), or a personal account's middle-tier objectId.
+    Event(String),
+    /// An event by its iCalUId (Teams' middle tier's calendar requests).
+    ICalUid(String),
+    /// A team's calendar, by its group id.
+    Group(String),
+    /// A team's calendar, by its group mailbox (the middle tier's
+    /// groups/smtp:…).
+    GroupMail(String),
+}
+
+/// Outlook's service.svc actions that change nothing.
+fn owa_reads(action: &str) -> bool {
+    action.starts_with("Get") || action.starts_with("Find") || action.starts_with("Subscribe")
+}
+
+/// An EWS id in Graph's form (URL-safe base64 without padding).
+fn rest_id(ews: &str) -> String {
+    ews.replace('/', "-")
+        .replace('+', "_")
+        .trim_end_matches('=')
+        .to_string()
+}
+
+/// The event an Outlook action's body names: its ItemId (EventId, ItemId,
+/// an ItemChange's): the first id of type ItemId:#Exchange.
+fn owa_event(body: &Value) -> Option<String> {
+    fn walk(v: &Value) -> Option<String> {
+        match v {
+            Value::Object(m) => {
+                if m.get("__type").and_then(Value::as_str) == Some("ItemId:#Exchange")
+                    && let Some(id) = m
+                        .get("Id")
+                        .and_then(Value::as_str)
+                        .filter(|i| !i.is_empty())
+                {
+                    return Some(rest_id(id));
+                }
+                m.values().find_map(walk)
+            }
+            Value::Array(a) => a.iter().find_map(walk),
+            _ => None,
+        }
+    }
+    walk(body)
+}
+
+/// Whether a request is a calendar change, and what it reaches beyond its
+/// body; None for a read or for something that isn't a calendar's.
+pub(crate) fn classify(
+    method: &Method,
+    url: &reqwest::Url,
+    headers: &HeaderMap,
+    body: &Value,
+) -> Option<Target> {
+    if *method == Method::GET || *method == Method::HEAD || *method == Method::OPTIONS {
+        return None;
+    }
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    let segs: Vec<String> = url
+        .path_segments()
+        .map(|s| s.map(|x| x.to_string()).collect())
+        .unwrap_or_default();
+    let lower: Vec<String> = segs.iter().map(|s| s.to_ascii_lowercase()).collect();
+    let last = lower.last().cloned().unwrap_or_default();
+    let has = |k: &str| lower.iter().any(|s| s == k);
+    match host.as_str() {
+        "graph.microsoft.com" => {
+            // (Free/busy and time suggestions are reads, sent as POSTs.)
+            if ["getschedule", "findmeetingtimes"].contains(&last.as_str()) {
+                return None;
+            }
+            let calendar = lower.iter().any(|s| {
+                s == "events"
+                    || s == "calendar"
+                    || s == "calendars"
+                    || s == "calendarview"
+                    || s == "calendargroups"
+            });
+            if !calendar {
+                return None;
+            }
+            if lower.get(1).map(String::as_str) == Some("groups") {
+                return Some(Target::Group(segs.get(2).cloned().unwrap_or_default()));
+            }
+            match lower.iter().position(|s| s == "events") {
+                Some(i) if i + 1 < segs.len() => Some(Target::Event(segs[i + 1].clone())),
+                _ => Some(Target::Nothing),
+            }
+        }
+        "outlook.office.com" | "outlook.office365.com" => {
+            if has("startupdata.ashx") || has("lang.owa") || last == "findmeetingtimes" {
+                return None;
+            }
+            if has("service.svc") {
+                let action = url
+                    .query_pairs()
+                    .find(|(k, _)| k == "action")
+                    .map(|(_, v)| v.to_string())
+                    .or_else(|| {
+                        headers
+                            .get("action")
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_default();
+                if owa_reads(&action) {
+                    return None;
+                }
+            }
+            Some(owa_event(body).map_or(Target::Nothing, Target::Event))
+        }
+        _ if (host.ends_with("teams.microsoft.com") || host.ends_with("teams.cloud.microsoft"))
+            && has("mt") =>
+        {
+            if !has("calendars") && !has("groups") {
+                return None;
+            }
+            if last == "schedules" || last == "findmeetingtimes" {
+                return None;
+            }
+            if let Some(g) = segs.iter().find_map(|s| s.strip_prefix("smtp:")) {
+                return Some(Target::GroupMail(g.to_string()));
+            }
+            match lower.iter().position(|s| s == "events") {
+                Some(i) if i + 1 < segs.len() => {
+                    let x = &segs[i + 1];
+                    if x.len() >= 32 && x.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        Some(Target::ICalUid(x.clone()))
+                    } else {
+                        Some(Target::Event(x.clone()))
+                    }
+                }
+                _ => Some(Target::Nothing),
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The people a target reaches, as read now.
+async fn people(target: &Target) -> Result<Value> {
+    use crate::api::client::TeamsClient;
+    if *target == Target::Nothing {
+        return Ok(json!([]));
+    }
+    let client = TeamsClient::new().await?;
+    match target {
+        Target::Nothing => Ok(json!([])),
+        Target::Event(id) => crate::api::calendar::event_people(&client, id).await,
+        Target::ICalUid(uid) => crate::api::calendar::event_people_by_ical(&client, uid).await,
+        Target::Group(gid) => crate::api::calendar::team_member_addresses(&client, gid).await,
+        Target::GroupMail(mail) => {
+            let gid = crate::api::calendar::group_id_of_mail(&client, mail).await?;
+            crate::api::calendar::team_member_addresses(&client, &gid).await
+        }
+    }
+}
+
+/// The body a request sends as JSON: its body, or Outlook's
+/// x-owa-urlpostdata header (URL-encoded JSON); Null when neither is JSON.
+fn request_json(headers: &HeaderMap, body: Option<&[u8]>) -> Value {
+    if let Some(v) = body.and_then(|b| serde_json::from_slice::<Value>(b).ok()) {
+        return v;
+    }
+    headers
+        .get("x-owa-urlpostdata")
+        .and_then(|v| v.to_str().ok())
+        .and_then(crate::text::percent_decode_strict)
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(Value::Null)
+}
+
+/// The decision ([`check`]) with the target's people given: refused unless
+/// everyone the body names and everyone the target reaches is an OST test
+/// account; people who couldn't be read (Err) refuse too.
+pub(crate) fn decide(what: &str, body: &Value, people: Result<&Value, String>) -> Result<()> {
+    let mut bad = non_test_addresses(body);
+    match people {
+        Ok(p) => bad.extend(non_test_addresses(p)),
+        Err(e) => bail!("Refused in a test run: {what} reaches people who couldn't be read ({e})"),
+    }
+    if !bad.is_empty() {
+        bail!(
+            "Refused in a test run: {what} reaches {} people who aren't OST test accounts",
+            bad.len()
+        );
+    }
+    Ok(())
+}
+
+/// The choke point: in a harness run, a calendar change goes ahead only if
+/// everyone it reaches is an OST test account. A read, a request that
+/// isn't a calendar's, or a normal run passes untouched.
+pub async fn check(
+    method: &Method,
+    url: &reqwest::Url,
+    headers: &HeaderMap,
+    body: Option<&[u8]>,
+) -> Result<()> {
+    if !harness_run() {
+        return Ok(());
+    }
+    let json = request_json(headers, body);
+    let Some(target) = classify(method, url, headers, &json) else {
+        return Ok(());
+    };
+    let what = format!(
+        "{method} {}{}",
+        url.host_str().unwrap_or_default(),
+        url.path()
+    );
+    let read = people(&target).await.map_err(|e| e.to_string());
+    let r = decide(&what, &json, read.as_ref().map_err(String::clone));
+    if let Err(e) = &r {
+        tracing::warn!("{e}");
+    }
+    r
+}
+
+/// A request sent through the choke point ([`check`] first in a harness
+/// run): the calendar code's Outlook, OWS and middle-tier requests.
+pub trait GuardedSend {
+    fn send_guarded(self) -> impl std::future::Future<Output = Result<reqwest::Response>> + Send;
+    /// [`GuardedSend::send_guarded`] for Graph's writes, timed as the
+    /// client's other Graph requests ([`crate::net::TimedSend`]).
+    fn send_timed_guarded(
+        self,
+    ) -> impl std::future::Future<Output = Result<reqwest::Response>> + Send;
+}
+
+impl GuardedSend for reqwest::RequestBuilder {
+    async fn send_guarded(self) -> Result<reqwest::Response> {
+        if !harness_run() {
+            return Ok(self.send().await?);
+        }
+        let (client, request) = self.build_split();
+        let request = request?;
+        check(
+            request.method(),
+            request.url(),
+            request.headers(),
+            request.body().and_then(|b| b.as_bytes()),
+        )
+        .await?;
+        Ok(client.execute(request).await?)
+    }
+
+    async fn send_timed_guarded(self) -> Result<reqwest::Response> {
+        if !harness_run() {
+            return Ok(crate::net::TimedSend::send_timed(self).await?);
+        }
+        self.send_guarded().await
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "harness_guard_tests.rs"]
+mod tests;
