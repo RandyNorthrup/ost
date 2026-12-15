@@ -98,6 +98,11 @@ const MAX_REDIRECTS: usize = 2;
 /// A permission lasts 300 s (RFC 5766 8) and a channel binding 600 s
 /// (section 11): both are renewed a minute before the permission ends.
 pub const PERMISSION_REFRESH: Duration = Duration::from_secs(240);
+/// The peer addresses one call asks permissions for, at most (a peer has
+/// a handful of candidates), and the permission requests in flight at
+/// once.
+pub const MAX_PERMISSIONS: usize = 16;
+const PERMISSION_CONCURRENCY: usize = 4;
 /// The lowest and highest channel numbers (RFC 5766 11).
 const FIRST_CHANNEL: u16 = 0x4000;
 const LAST_CHANNEL: u16 = 0x7FFE;
@@ -588,27 +593,39 @@ impl TurnClient {
         }
     }
 
-    /// Permissions for each of `peers`' addresses, asked for at once and
-    /// one request each, as each of WebRTC's TURN entries asks for its own
-    /// (a relay refuses an address it won't relay to, 403, without
-    /// refusing the others); how many addresses have one now.
+    /// Permissions for `peers`' addresses, one request each, as each of
+    /// WebRTC's TURN entries asks for its own (a relay refuses an address
+    /// it won't relay to, 403, without refusing the others): the first
+    /// [`MAX_PERMISSIONS`] distinct addresses, [`PERMISSION_CONCURRENCY`]
+    /// requests at a time (a peer's SDP naming thousands of addresses
+    /// gets no more); how many were granted.
     pub async fn create_permissions(&self, peers: &[SocketAddr]) -> usize {
-        let mut ips: Vec<SocketAddr> = Vec::new();
-        for p in peers {
-            if !ips.iter().any(|q| q.ip() == p.ip()) {
-                ips.push(*p);
-            }
-        }
-        let results =
-            futures::future::join_all(ips.iter().map(|p| self.create_permission(*p))).await;
+        use futures::StreamExt;
+        let mut seen = HashSet::new();
+        let ips: Vec<SocketAddr> = peers
+            .iter()
+            .filter(|p| seen.insert(p.ip()))
+            .take(MAX_PERMISSIONS)
+            .copied()
+            .collect();
+        let results: Vec<(SocketAddr, Result<()>)> = futures::stream::iter(ips)
+            .map(|p| async move { (p, self.create_permission(p).await) })
+            .buffer_unordered(PERMISSION_CONCURRENCY)
+            .collect()
+            .await;
         let mut granted = 0;
-        for (p, r) in ips.iter().zip(results) {
+        for (p, r) in results {
             match r {
                 Ok(()) => granted += 1,
                 Err(e) => tracing::debug!(peer = %p.ip(), "{:#}", e),
             }
         }
         granted
+    }
+
+    /// Whether `ip` has a permission (relayed checks go only there).
+    pub fn permits(&self, ip: IpAddr) -> bool {
+        lock(&self.permitted).contains(&ip)
     }
 
     /// Bind `channel` to `peer_addr` (RFC 5766 section 11): relayed data
