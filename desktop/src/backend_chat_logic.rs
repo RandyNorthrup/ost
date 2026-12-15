@@ -138,11 +138,13 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
     row["sender"] = json!(msg["imdisplayname"].as_str());
     row["preview"] = json!(preview);
     row["previewSystem"] = json!(system);
-    // Above the first row with no later activity (the list is newest
-    // first), so several chats updated by one push keep their messages'
-    // order.
+    // Above the first row with no later activity than the row's own now
+    // (the list is newest first), so several chats updated by one push
+    // keep their messages' order, and a chat you joined after the message
+    // keeps its place.
     let top = usize::from(chats.first().is_some_and(|c| c["id"] == "48:notes"));
-    let newer = |c: &Value| new.is_some_and(|n| activity(c).is_some_and(|t| t > n));
+    let key = activity(&row);
+    let newer = |c: &Value| key.is_some_and(|k| activity(c).is_some_and(|t| t > k));
     let at = top + chats.iter().skip(top).take_while(|c| newer(c)).count();
     chats.insert(at.min(chats.len()), row);
     true
@@ -291,6 +293,17 @@ mod tests {
         let ids: Vec<_> = chats.iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["48:notes", "19:joined", "19:a", "19:b"]);
         assert_eq!(chats[3]["activity"], at("2026-12-13T17:00:00Z"));
+        // A message older than your joining: the chat keeps its activity
+        // and its place.
+        assert!(apply_pushed_message(
+            &mut chats,
+            "19:joined",
+            &message("2026-12-13T16:59:00Z", "joined")
+        ));
+        let ids: Vec<_> = chats.iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["48:notes", "19:joined", "19:a", "19:b"]);
+        assert_eq!(chats[1]["activity"], at("2026-12-13T17:02:00Z"));
+        assert_eq!(chats[1]["preview"], "joined");
         assert!(apply_pushed_message(
             &mut chats,
             "19:b",
