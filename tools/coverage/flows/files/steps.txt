@@ -1,0 +1,79 @@
+# OneDrive and Files (backend_files.rs; backend.rs's drive_place, which every
+# OneDrive view goes through): each view, then the actions on a file, then a
+# channel's Files tab. The answers are OneDrive's and SharePoint's shapes as
+# teams-cli's unit tests have them (src/api/{drive,recent_files,shared_files,
+# list_rows,sharing}_net_tests.rs), filled with synthetic ids and names.
+timeout 180
+# The actions' answers come back in signals: logged for the waits below.
+rc watch filesBackend driveActionDone,shareDone
+
+# My files: Graph's children with SharePoint's list rows; then a folder.
+rc js filesBackend.driveLoad("folder", "", "")
+expect 20 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["folder","",["Flow check docs","Flow check pictures","Flow check notes.txt","Flow check plan.docx"]]
+rc js filesBackend.driveLoad("folder", "b!flowdrive", "01FLOWDOCS")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["folder","01FLOWDOCS",["Flow check inside.txt"]]
+# Home, Shared (with you, by you), Favorites, Photos and videos, Meetings,
+# Recycle bin, People and Libraries.
+rc js filesBackend.driveLoad("recent", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["recent","",["Flow check notes.txt","Flow check plan.docx"]]
+rc js filesBackend.driveLoad("shared", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["shared","",["Flow check shared report.docx"]]
+rc js filesBackend.driveLoad("shared_by_you", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["shared_by_you","",["Flow check plan.docx"]]
+rc js filesBackend.driveLoad("favorites", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["favorites","",["Flow check plan.docx"]]
+rc js filesBackend.driveLoad("media", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["media","",["Flow check photo.png"]]
+rc js filesBackend.driveLoad("meetings", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["meetings","",["Flow check recording.mp4"]]
+rc js filesBackend.driveLoad("people", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["people","",["Flow Colleague"]]
+rc js filesBackend.driveLoad("libraries", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["libraries","",["Documents"]]
+rc js filesBackend.driveLoad("recycle", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["recycle","",["Flow check old.txt"]]
+
+# The recycle bin's Restore and Delete.
+rc js filesBackend.driveRestore("66666666-0000-4000-8000-000000000001")
+expect 10 filesBackend.driveBusy == false
+request POST https://graph.microsoft.com/beta/sites/11111111-aaaa-bbbb-cccc-000000000001/recycleBin/items/restore 66666666-0000-4000-8000-000000000001
+rc js filesBackend.drivePurge("66666666-0000-4000-8000-000000000001")
+expect 10 filesBackend.driveBusy == false
+request POST https://graph.microsoft.com/beta/sites/11111111-aaaa-bbbb-cccc-000000000001/recycleBin/items/delete 66666666-0000-4000-8000-000000000001
+
+# In My files: New folder, Rename, Delete, Add to favorites.
+rc js filesBackend.driveLoad("folder", "", "")
+expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["folder","",["Flow check docs","Flow check pictures","Flow check notes.txt","Flow check plan.docx"]]
+rc js filesBackend.driveNewFolder("", "", "Flow check new folder")
+expect 10 filesBackend.driveBusy == false
+request POST https://graph.microsoft.com/v1.0/me/drive/root/children "name":"Flow check new folder"
+rc js filesBackend.driveAction("rename", JSON.stringify({"id":"01FLOWNOTE","drive_id":"b!flowdrive","name":"Flow check notes.txt","is_folder":false,"child_count":0,"size":27,"modified":"2026-12-01T10:00:00Z","modified_by":"Test User","sharing":"Private","web_url":"https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes.txt","kind":"txt","sp_site":"https://flowtest-my.sharepoint.com/personal/test_user_example_test","sp_list":"11111111-aaaa-bbbb-cccc-000000000003","sp_item":"22222222-0000-4000-8000-000000000003"}), JSON.stringify({ name: "Flow check renamed.txt" }))
+wait 10 RC signal filesBackend.driveActionDone \["rename","[^"]*",""\]
+request PATCH https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWNOTE "name":"Flow check renamed.txt"
+rc js filesBackend.driveDelete("b!flowdrive", "01FLOWPLAN")
+expect 10 filesBackend.driveBusy == false
+request DELETE https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWPLAN
+rc js filesBackend.driveFavorite("b!flowdrive", "01FLOWNOTE", true)
+expect 10 filesBackend.driveBusy == false
+request POST https://flowtest-my.sharepoint.com/_api/v2.1/favorites/followedListItems/oneDrive.add 22222222-0000-4000-8000-000000000003
+
+# Download into the flow's Downloads folder (its bytes checked), then upload
+# that file back; the Downloads list has it.
+rc js filesBackend.driveDownload(JSON.stringify({"id":"01FLOWNOTE","drive_id":"b!flowdrive","name":"Flow check notes.txt","is_folder":false,"child_count":0,"size":27,"modified":"2026-12-01T10:00:00Z","modified_by":"Test User","sharing":"Private","web_url":"https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes.txt","kind":"txt","sp_site":"https://flowtest-my.sharepoint.com/personal/test_user_example_test","sp_list":"11111111-aaaa-bbbb-cccc-000000000003","sp_item":"22222222-0000-4000-8000-000000000003"}))
+expect 15 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/downloads/Flow check notes.txt", false); x.send(); return x.responseText })() == "Flow check: downloaded text\n"
+rc js filesBackend.driveUpload("", "", "{work}/downloads/Flow check notes.txt")
+expect 10 filesBackend.driveBusy == false
+request PUT https://graph.microsoft.com/v1.0/me/drive/root:/Flow%20check%20notes.txt:/content Flow check: downloaded text
+rc js filesBackend.downloadsAction("load", "")
+expect 10 JSON.parse(filesBackend.downloadsJson || "[]").map(d => [d.name, d.exists]) == [["Flow check notes.txt",true]]
+
+# Share: who has access, then a new link (the log masks the link's address,
+# src/redact.rs: its share id is checked).
+rc js filesBackend.shareAction("info", JSON.stringify({ site: "https://flowtest-my.sharepoint.com/personal/test_user_example_test", list: "11111111-aaaa-bbbb-cccc-000000000003", item: "22222222-0000-4000-8000-000000000003" }), "{}")
+wait 10 RC signal filesBackend.shareDone \["info",.*Flow Colleague.*,""\]
+rc js filesBackend.shareAction("link", JSON.stringify({ site: "https://flowtest-my.sharepoint.com/personal/test_user_example_test", list: "11111111-aaaa-bbbb-cccc-000000000003", item: "22222222-0000-4000-8000-000000000003" }), JSON.stringify({ scope: "organization", edit: false }))
+wait 10 RC signal filesBackend.shareDone \["link",.*flow-share-2.*,""\]
+
+# A channel's Files tab: its folder and what's in it.
+rc js filesBackend.channelFilesLoad("44444444-0000-4000-8000-000000000001", "19:flowchannel@thread.tacv2", "", "")
+expect 15 (JSON.parse(filesBackend.channelFilesJson || "{}").items || []).map(i => i.name) == ["Flow check agenda.docx"]

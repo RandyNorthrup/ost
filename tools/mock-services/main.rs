@@ -18,7 +18,10 @@
 //!
 //! routes.json: `[{"method": "GET", "prefix": "https://…", "status": 200,
 //! "json": …}]`, or `"text"` for a text body, or `"file"` (relative to
-//! routes.json) for a JSON body kept in a file of its own. The first route
+//! routes.json) for a JSON body kept in a file of its own, or `"batch"` for
+//! Graph's JSON batching (`$batch`): `[{"url": "<text in a request's url>",
+//! "status": 200, "json": …}]`, each request in the batch answered by the
+//! first entry whose text its `url` has (404 when none has). The first route
 //! whose method and URL prefix match answers (the latest added wins, as in
 //! the unit tests' MockServer, so routes.json lists general routes first).
 
@@ -55,7 +58,13 @@ fn serve(routes: &Path, dir: &Path) -> Result<()> {
         let method = r["method"].as_str().context("a route's method")?;
         let prefix = r["prefix"].as_str().context("a route's prefix")?;
         let status = r["status"].as_u64().unwrap_or(200) as u16;
-        if let Some(file) = r["file"].as_str() {
+        if let Some(entries) = r["batch"].as_array() {
+            let entries = entries.clone();
+            server.on(method, prefix, move |req| {
+                let batch = serde_json::from_slice(&req.body).unwrap_or_default();
+                teams_cli::test_support::Reply::json(status, batch_reply(&entries, &batch))
+            });
+        } else if let Some(file) = r["file"].as_str() {
             let body =
                 std::fs::read_to_string(base.join(file)).with_context(|| file.to_string())?;
             server.json(method, prefix, status, serde_json::from_str(&body)?);
@@ -91,6 +100,34 @@ fn serve(routes: &Path, dir: &Path) -> Result<()> {
         serde_json::to_string_pretty(&requests)?,
     )?;
     Ok(())
+}
+
+/// Graph's answer to a JSON batch (`{"requests": [{"id", "url", …}]}`):
+/// each request's response from the first of `entries` whose `url` text
+/// its address has, in the requests' order.
+fn batch_reply(entries: &[Value], batch: &Value) -> Value {
+    let responses: Vec<Value> = batch["requests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let url = r["url"].as_str().unwrap_or_default();
+            match entries
+                .iter()
+                .find(|e| e["url"].as_str().is_some_and(|u| url.contains(u)))
+            {
+                Some(e) => serde_json::json!({
+                    "id": r["id"], "status": e["status"].as_u64().unwrap_or(200),
+                    "body": e["json"],
+                }),
+                None => serde_json::json!({
+                    "id": r["id"], "status": 404,
+                    "body": {"error": {"code": "itemNotFound", "message": format!("no mock for {url}")}},
+                }),
+            }
+        })
+        .collect();
+    serde_json::json!({ "responses": responses })
 }
 
 fn seed() -> Result<()> {

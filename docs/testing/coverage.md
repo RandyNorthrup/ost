@@ -229,15 +229,31 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   works through the steps, and quits the app through its harness. Steps
   drive the app with harness commands (`rc js …`), wait for log lines,
   check values the app shows (`expect … == <JSON>`) and check the requests
-  the services got (`request`). Any miss fails the flow, and any failed
-  flow fails the job.
+  the services got (`request`). `rc watch <backend> <signal>,…` logs a
+  backend's signals (an action's answer) for a wait. Any miss fails the
+  flow, and any failed flow fails the job.
+- **Time.** Each flow names its own limit (`timeout <secs>`, its first
+  step; 120 s when it names none) and fails past it. The workflow gives
+  all the flows 10 minutes together (`run.py --budget 600`): a flow that
+  would start after that fails instead. The job's summary reports the time
+  spent building and running them.
+- **Files.** The app's downloads go to the flow's own folder
+  (`XDG_DOWNLOAD_DIR`), and `{work}` in a step names that folder, so a
+  flow can check a downloaded file's bytes or upload one. Graph's JSON
+  batching (`$batch`) is answered request by request from a `batch`
+  route.
 - **One build.** The unit tests are built with the same features as the
   flows' app (`COVERAGE_FEATURES` adds `teams-cli/test-support` and
   `ost-desktop/test-harness`, test code by the rule above), so the app and
   `ost-mock-services` compile only their own binaries on top of the tests'
   build instead of a second build of everything.
-- **Flows so far:** Settings' read receipts (read, then changed and saved)
-  and the calendar's week (Graph's calendarView, its events shown).
+- **Flows so far:** Settings' read receipts (read, then changed and saved);
+  the calendar's week (Graph's calendarView, its events shown); and
+  OneDrive and Files: every OneDrive view (My files and a folder in it,
+  Home, Shared with you and by you, Favorites, Photos and videos,
+  Meetings, People, Libraries, the recycle bin), the actions on a file
+  (new folder, rename, delete, favorite, restore and delete for good,
+  download, upload, who has access, a new link) and a channel's Files tab.
 
 ## Left out of the measurement
 
