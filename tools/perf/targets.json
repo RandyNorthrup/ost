@@ -1,6 +1,7 @@
 {
   "chat_1to1": "OST Test 2",
   "group_chat": "OST group test",
+  "receive_chat": "OST perf chat 1",
   "channel": "OST Test Team/OST test channel",
   "meeting": "<join link of a meeting ost-test1 organizes, titled OST perf meeting>",
   "search_people": "ost te",
@@ -30,7 +31,8 @@
   ],
   "_notes": {
     "meeting": "Schedule 'OST perf meeting' as ost-test1 (no invitees) for the day of the run, put its join link here (not in git), and delete it afterwards (--perf-suite=unmeeting).",
-    "group_chat": "members ost-test1 and OST Test 2 (plus the Workflows bot's posts); the busiest group chat with only test accounts. receive_latency pings go here.",
+    "group_chat": "open_chat_group's chat (opened only, nothing sent). It was ost-test1 and OST Test 2 (plus the Workflows bot's posts); since 2026-12-15 it has a real person in it, so no perf message or ping goes here.",
+    "receive_chat": "receive_latency's chat: both receivers watch it and ping.sh sends into it. 'OST perf chat 1', a group chat of ost-test1, OST Test 2 and OST Test 3 made by --suite seedchats; PerfTest's send and receive refuse a chat with any member who isn't an OST test account.",
     "channel": "team 'OST Test Team', classic post layout; the post with 'Open 11 replies from OST Test 3 and you' is the thread used for open_thread",
     "switch_team": "switch_teams: the team chosen in Teams and channels (collapsed first) until its channels are shown",
     "chats20": "ram_20chats_mb: the 20 chats both clients open, by id: the 1:1 with OST Test 2, OST group test and 'OST perf chat 1'..'18' (group chats with OST Test 2 and OST Test 3 made by --suite seedchats, one message each). Not the 1:1 with OST Test 3: it's Teams' neutral chat (teams_cdp.mjs), open before the first."

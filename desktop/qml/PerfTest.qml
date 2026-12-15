@@ -31,10 +31,14 @@ import QtQuick
 //   send      --perf-send-runs (5) messages "OST perf <nonce>" to the first
 //             --perf-chats chat: send_delivered (sent to the server's id);
 //             each is deleted again
-//   receive   for --perf-receive-secs (120), in --perf-receive-chat=<name>:
-//             receive_latency for each "OST perf ping <epoch ms>" that
-//             arrives (tools/perf/ping.sh sends them), to the frame that
-//             shows it ("model": to the timeline that has it)
+//   receive   for --perf-receive-secs (120), in --perf-receive-chat=<name>
+//             (default "OST perf chat 1", tools/perf/targets.json
+//             receive_chat): receive_latency for each "OST perf ping
+//             <epoch ms>" that arrives (tools/perf/ping.sh sends them), to
+//             the frame that shows it ("model": to the timeline that has it)
+//             send and receive only use a chat whose members are all OST
+//             test accounts (testOnlyChat); any other is refused:
+//             send_delivered / receive_latency refused "<name>"
 //   teams     switch_teams: in the unified Chat and Teams view, a team
 //             (--perf-switch-team, default --perf-channel's team) chosen
 //             to its channels shown, --perf-switch-runs (5) times; in the
@@ -178,6 +182,20 @@ Item {
     function findChat(n) {
         const cs = chats()
         return cs.find(c => c.name === n) || cs.find(c => (c.name || "").indexOf(n) >= 0) || null
+    }
+    // A chat whose members are all OST test accounts, the only kind send and
+    // receive use: "OST group test", their old default, has a real person in
+    // it since, and each perf message and ping there reached him
+    // (2026-12-15). Your own notes; a group chat of two or more members,
+    // every name, yours included, "OST ..."; a 1:1 with an "OST ..." account;
+    // never a meeting's chat. (Members whose profile isn't known yet aren't
+    // named, so the list read is the one checked; the harness's test group
+    // chat is chosen the same way.)
+    function testOnlyChat(c) {
+        if (!c || c.meeting) return false
+        if (c.isSelf) return true
+        if (c.isGroup) return (c.memberNames || []).length >= 2 && c.memberNames.every(n => /^OST /.test(n))
+        return /^OST /.test(c.name || "")
     }
     function wantedChats() {
         return arg("--perf-chats").split("|").filter(s => s.length > 0)
@@ -431,6 +449,7 @@ Item {
     function step_send(done) {
         const c = pickChats()[0]
         if (!c) { log("send_delivered none"); done(); return }
+        if (!testOnlyChat(c)) { log("send_delivered refused", JSON.stringify(c.name), "not only OST test accounts", JSON.stringify(c.memberNames || [])); done(); return }
         const runs = Number(arg("--perf-send-runs", "5"))
         var i = 0
         // Every test message is deleted, a late one (the outbox retries a
@@ -476,12 +495,13 @@ Item {
     }
 
     function step_receive(done) {
-        const c = findChat(arg("--perf-receive-chat", "OST group test"))
+        const c = findChat(arg("--perf-receive-chat", "OST perf chat 1"))
         if (!c) { log("receive_latency nochat"); done(); return }
+        if (!testOnlyChat(c)) { log("receive_latency refused", JSON.stringify(c.name), "not only OST test accounts", JSON.stringify(c.memberNames || [])); done(); return }
         const seen = {}, pings = []
         const secs = Number(arg("--perf-receive-secs", "120"))
         openTimed(c.id, c.name, () => {
-            log("receive_chat", JSON.stringify(c.id))
+            log("receive_chat", JSON.stringify(c.id), "members", JSON.stringify(c.memberNames || []))
             var end = Date.now() + secs * 1000
             // Each new "OST perf ping <epoch ms>" from someone else, timed
             // when the timeline that has it is set (one parse a change,
