@@ -2221,6 +2221,9 @@ Item {
         /// a 1 px border), 6 between icon and label and 4 before the 12 px
         /// chevron; a primary one at least 96 wide, its content centred.
         property bool v9: false
+        // (A v9 button's fill: the New split's ▾ has it too, purple in High
+        // contrast as Teams 26334's, not the theme's white brand fill.)
+        property bool v9Fill: v9
         property real padL: 13
         property real padR: 13
         readonly property real v9Content: (icon ? 20 : 0) + (icon && label ? 6 : 0) + (label ? bbMetrics.advanceWidth + (suffix ? bbSuffix.advanceWidth : 0) : 0)
@@ -2243,7 +2246,7 @@ Item {
         TextMetrics { id: bbMetrics; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong || bb.v9 ? Font.DemiBold : Font.Normal; text: bb.label }
         TextMetrics { id: bbSuffix; font.family: theme.font; font.pixelSize: theme.base; text: bb.suffix }
         // (The calendar's New keeps #4F52B2 in high contrast: Teams 26334.)
-        color: primary ? (bbh.hovered ? theme.brandHover : v9 ? theme.pick("#5B5FC7", "#4F52B2", "#4F52B2") : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
+        color: primary ? (bbh.hovered ? theme.brandHover : v9Fill ? theme.pick("#5B5FC7", "#4F52B2", "#4F52B2") : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
         Row {
             id: bbRow
             x: bb.v9 && bb.width <= bb.v9Content + bb.padL + bb.padR ? bb.padL : (bb.width - (bb.v9 ? bb.v9Content : implicitWidth)) / 2
@@ -2455,7 +2458,7 @@ Item {
                 readonly property real naturalWidth: newMain.naturalWidth + 1 + 24
                 BarButton2 { id: newMain; v9: true; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openForm(null, [], null); Accessible.name: qsTr("Create a new event.") }
                 BarButton2 {
-                    primary: true; chevron: true; width: 24
+                    primary: true; chevron: true; width: 24; v9Fill: true
                     onClicked: newMenu.open()
                     Accessible.name: qsTr("More new options")
                     MenuPopup {
