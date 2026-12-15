@@ -16,7 +16,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ActivityView.qml", id: "047bb446b2", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(plain) : plain
   { file: "ActivityView.qml", id: "771bcc5c20", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(it.modelData.channel || "") : (it.modelData.channe
   // AdaptiveCard.qml
-  { file: "AdaptiveCard.qml", id: "0acef1c691", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref (styled text where it may be cut)" }, // (cut ? "" : card.th.linkCss(linkColor)) + card.markdown(e.text)
+  { file: "AdaptiveCard.qml", id: "4575d7b058", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref; a one-line block cut by truncateHtml on whole tags and entities (styled text when maxLines clamps it)" }, // (clamp ? "" : card.th.linkCss(linkColor)) + (cutShort ? CardMd.truncateHtml(html, fitCount) : html)
   { file: "AdaptiveCard.qml", id: "0e7fbfb2d1", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // card.th.linkCss(linkColor) + (e.inlines || []).map(r => { if (typeof r =
   { file: "AdaptiveCard.qml", id: "6c5ab5a68d", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // card.markdown(factRow.modelData.title)
   { file: "AdaptiveCard.qml", id: "190532d8d9", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // card.th.linkCss(linkColor) + card.markdown(factRow.modelData.value)

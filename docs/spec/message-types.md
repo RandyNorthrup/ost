@@ -500,8 +500,17 @@ Read from Teams desktop 26334's bundles (2026-12-15):
   - auto `0 0 auto` and stretch `1 0 auto` only in a ColumnSet whose `minWidth` is `auto`.
 
   So when an auto column's content doesn't fit, it and the stretch columns shrink by their size, and nothing runs past the card. OST (`columnWidths`) shrinks auto columns by their content and stretch and weighted ones from 50. When everything fits, it shares the rest by weight as before.
-- A sized image keeps a fixed width: `small` is `width: 36px`, without a max-width. This is `applySize` in Teams desktop 26304's 927719, now testpc2's version. With `min-width: 0` on its column, Teams' CSS would let it spill over the next column. OST keeps a column at least as wide as its widest fixed-size image or icon (`fixedWidth`), and the other columns shrink instead.
-- Still to compare side by side with Teams desktop: a synthetic GitHub-style review card sent as `properties.cards` (§10) in a test chat.
+- A sized image keeps a fixed width: `small` is `width: 36px`, without a max-width. This is `applySize` in Teams desktop 26304's 927719, now testpc2's version.
+- Compared side by side with Teams desktop 26304.1215.5447.8183 on testpc2 (2026-12-15 13:34 UTC). test3 sent a synthetic GitHub-style Adaptive Card and connector card as `properties.cards` in the 1:1 with test2, and Teams desktop showed them as test2:
+  - Links: "sample[bot]" is one link, and escapes show the character, as OST. Card links are 400, `#4F52B2`, underlined in an Adaptive Card and not in a connector card. They stay 400 inside `**…**` and in a bolder TextBlock (the title at 600 kept its link at 400).
+  - The title TextBlock without wrap is one line ending in an ellipsis (`nowrap`, `text-overflow: ellipsis`) at 416 wide.
+  - Columns: the avatar's auto column shrank to 23.27 beside the author line's auto column. The 36 px image kept its size and hung over the 12 px gap, and the author line started at +51.27 (16 + 23.27 + 12), wrapping in 380.73.
+  - Connector card: the subtitle wrapped to two lines and pushed the text after it down.
+- OST does this:
+  - Link styles carry `font-weight:400`.
+  - A TextBlock without wrap stays rich text, cut to what fits with the ellipsis inside its open elements (`truncateHtml`, `fit`), since Qt elides no rich text. One with `maxLines` is styled text, elided.
+  - `columnWidths` is Teams' flex alone. A shrunk column's content draws over the gap after it but no further (`columnClip`), so an image never covers the next column, however far its column shrinks.
+  - ConnectorCard sizes a paragraph or list item from its text's height, 20 a line, as rich text counts a wrapped paragraph as one line.
 
 ## 10. Cards inside `RichText/Html` messages (`properties.cards`)
 - Used by message extensions, app link unfurls, bots that send HTML, SSO cards, code snippets, voice messages.
