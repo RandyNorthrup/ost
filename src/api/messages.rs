@@ -6525,6 +6525,17 @@ pub fn remember_read_position(chat_id: &str, position: u64) {
     *entry = (*entry).max(position);
 }
 
+/// Note your own Mark as unread (its bookmark): the read position known
+/// for `chat_id` becomes `position`, even if an earlier one was later, so
+/// the chat opens with the line where you put it.
+pub fn bookmark_read_position(chat_id: &str, position: u64) {
+    KNOWN_READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(chat_id.to_string(), position);
+}
+
 /// The read position this run knew for `chat_id`, if any.
 pub fn known_read_position(chat_id: &str) -> Option<u64> {
     KNOWN_READ
@@ -9201,6 +9212,12 @@ mod tests {
         assert_eq!(
             super::known_read_position("19:never-listed@thread.v2"),
             None
+        );
+        // Your own Mark as unread moves it back (its bookmark).
+        super::bookmark_read_position("19:known-read-test@thread.v2", 450);
+        assert_eq!(
+            super::known_read_position("19:known-read-test@thread.v2"),
+            Some(450)
         );
     }
 
