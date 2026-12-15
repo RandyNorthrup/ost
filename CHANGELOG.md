@@ -9,6 +9,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Fixed
 
+- Video effects: the background mask no longer lags behind you when the
+  computer is busy: the segmentation model always gets the newest camera
+  frame instead of one that waited while it was busy.
+
 - Video effects: with denoising on, moving no longer leaves a ghost: a
   face moving over a dark backdrop was blended into the frames before it
   and trailed behind.

@@ -16,7 +16,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex};
 
 use tract_onnx::prelude::*;
 
@@ -579,9 +579,55 @@ pub struct Stats {
 /// took, the mask.
 type Segmented = (std::time::Instant, std::time::Duration, Vec<f32>);
 
+/// A frame for the model: when it was taken, and the model's input.
+type ModelInput = (std::time::Instant, Vec<u8>);
+
+/// The model's next picture: only the newest waits (each frame replaces
+/// the one before), so a mask is never made from a frame that waited
+/// while the model was busy.
+#[derive(Default)]
+pub(crate) struct Inbox {
+    /// The waiting frame; `closed` ends the worker.
+    slot: Mutex<(Option<ModelInput>, bool)>,
+    ready: Condvar,
+}
+
+impl Inbox {
+    fn put(&self, frame: ModelInput) {
+        self.slot.lock().unwrap().0 = Some(frame);
+        self.ready.notify_one();
+    }
+
+    /// The waiting picture, if any (without waiting).
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(crate) fn take(&self) -> Option<ModelInput> {
+        self.slot.lock().unwrap().0.take()
+    }
+
+    /// The next picture; `None` once closed.
+    fn wait(&self) -> Option<ModelInput> {
+        let mut g = self.slot.lock().unwrap();
+        loop {
+            if g.1 {
+                return None;
+            }
+            if let Some(f) = g.0.take() {
+                return Some(f);
+            }
+            g = self.ready.wait(g).unwrap();
+        }
+    }
+
+    fn close(&self) {
+        self.slot.lock().unwrap().1 = true;
+        self.ready.notify_all();
+    }
+}
+
 /// Applies the chosen effects to camera frames.
 pub struct Processor {
-    to_worker: Option<mpsc::SyncSender<(std::time::Instant, Vec<u8>)>>,
+    to_worker: Option<Arc<Inbox>>,
     newest: Arc<Mutex<Option<Segmented>>>,
     /// When the frame behind the newest mask was taken.
     mask_from: Option<std::time::Instant>,
@@ -596,6 +642,14 @@ pub struct Processor {
     /// Soft focus's running sums, kept from frame to frame.
     soften_sum: Vec<u32>,
     denoiser: Denoiser,
+}
+
+impl Drop for Processor {
+    fn drop(&mut self) {
+        if let Some(inbox) = &self.to_worker {
+            inbox.close();
+        }
+    }
 }
 
 impl Default for Processor {
@@ -625,9 +679,10 @@ impl Processor {
         self.stats
     }
 
-    fn worker(&mut self) -> Option<&mpsc::SyncSender<(std::time::Instant, Vec<u8>)>> {
+    fn worker(&mut self) -> Option<&Arc<Inbox>> {
         if self.to_worker.is_none() {
-            let (tx, rx) = mpsc::sync_channel::<(std::time::Instant, Vec<u8>)>(1);
+            let inbox = Arc::new(Inbox::default());
+            let rx = inbox.clone();
             let newest = self.newest.clone();
             let spawned = std::thread::Builder::new()
                 .name("ost-vfx-segment".into())
@@ -639,7 +694,7 @@ impl Processor {
                             return;
                         }
                     };
-                    while let Ok((taken, rgb)) = rx.recv() {
+                    while let Some((taken, rgb)) = rx.wait() {
                         let started = std::time::Instant::now();
                         if let Ok(mask) = seg.segment(&rgb) {
                             *newest.lock().unwrap() = Some((taken, started.elapsed(), mask));
@@ -647,7 +702,7 @@ impl Processor {
                     }
                 });
             if spawned.is_ok() {
-                self.to_worker = Some(tx);
+                self.to_worker = Some(inbox);
             }
         }
         self.to_worker.as_ref()
@@ -710,8 +765,8 @@ impl Processor {
         // A new picture for the model when it is free (the newest frame).
         let taken = std::time::Instant::now();
         let input = model_input(data, width, height);
-        if let Some(tx) = self.worker() {
-            let _ = tx.try_send((taken, input));
+        if let Some(inbox) = self.worker() {
+            inbox.put((taken, input));
         }
         if let Some((from, took, m)) = self.newest.lock().unwrap().take() {
             self.mask_from = Some(from);

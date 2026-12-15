@@ -176,10 +176,10 @@ fn fresh(mask: Vec<f32>) -> (std::time::Instant, std::time::Duration, Vec<f32>) 
 
 /// A processor whose segmentation "worker" is a channel the test holds
 /// (no model thread), with `mask` as the newest mask.
-fn with_mask(mask: Vec<f32>) -> (Processor, mpsc::Receiver<(std::time::Instant, Vec<u8>)>) {
+fn with_mask(mask: Vec<f32>) -> (Processor, Arc<Inbox>) {
     let mut p = Processor::new();
-    let (tx, rx) = mpsc::sync_channel(1);
-    p.to_worker = Some(tx);
+    let rx = Arc::new(Inbox::default());
+    p.to_worker = Some(rx.clone());
     *p.newest.lock().unwrap() = Some(fresh(mask));
     (p, rx)
 }
@@ -671,7 +671,7 @@ fn blur_backgrounds_go_behind_you() {
         assert_eq!(f, want, "{kind:?}");
         // The model was handed the frame.
         assert_eq!(
-            rx.try_recv().unwrap().1,
+            rx.take().unwrap().1,
             model_input(&frame, w as u32, h as u32)
         );
         // Everyone: the camera as it is.
@@ -705,7 +705,7 @@ fn masks_are_eased_and_kept_until_a_new_one() {
     *p.newest.lock().unwrap() = Some(fresh(all(0.0)));
     p.process(w, h, &mut f);
     assert!((p.mask[0] - 0.4).abs() < 1e-6);
-    // The model is busy (its queue full): frames go on without waiting.
+    // The model is busy: frames go on without waiting.
     p.process(w, h, &mut f);
     assert!((p.mask[0] - 0.4).abs() < 1e-6);
     drop(rx);
@@ -941,4 +941,18 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     let started = Instant::now();
     assert!(filter::next_frame(u64::MAX, Duration::from_secs(5)).is_none());
     assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn the_model_gets_the_newest_frame() {
+    let inbox = Inbox::default();
+    let t = Instant::now();
+    inbox.put((t, vec![1]));
+    inbox.put((t, vec![2]));
+    // Only the newest waits.
+    assert_eq!(inbox.wait().map(|f| f.1), Some(vec![2]));
+    assert!(inbox.take().is_none());
+    inbox.close();
+    inbox.put((t, vec![3]));
+    assert!(inbox.wait().is_none(), "closed: the worker ends");
 }
