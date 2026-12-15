@@ -27,11 +27,13 @@
 //!   Edge's (broker 3.0.2 lists the account to Edge's client only). Broker 3.x wants ssoUrl inside authParameters
 //!   and answers `cookieItems[]`; 2.0.1 took ssoUrl beside them and
 //!   answered `cookieName`/`cookieContent`: both are sent and both read.
-//!   The cookie is fetched again every 25 minutes while OST runs (Chrome's
-//!   linux-entra-sso: every 30).
-//! - The header is added by a request interceptor, which needs Qt
-//!   WebEngine's C++ API. OST doesn't link Qt WebEngine (TASK-0492), so the
-//!   interceptor is a plugin of its own, libost-websso.so
+//!   The cookie is fetched again every ten minutes while OST runs (Chrome's
+//!   linux-entra-sso: every 30), and stays in the web profile's cookie
+//!   store only until its sign-in request (a few seconds after) or its
+//!   lifetime (`cookie_lifetime`, at most ten minutes).
+//! - The cookie is set by code that needs Qt WebEngine's C++ API. OST
+//!   doesn't link Qt WebEngine (TASK-0492), so that is a plugin of its
+//!   own, libost-websso.so
 //!   (src/websso_plugin.cpp, built by build.rs), which each package
 //!   installs in its private library folder (lib/ost-desktop beside bin).
 //!   src/webengine.cpp loads it by that path only once the broker has
@@ -84,6 +86,7 @@ pub mod qobject {
             self: Pin<&mut WebSso>,
             profile: *mut QObject,
             value: &QString,
+            lifetime_ms: i32,
         ) -> bool;
         /// (The same) what the test's servers saw, as JSON; "[]" in other
         /// builds.
@@ -130,7 +133,13 @@ pub(crate) const HEADER: &str = "x-ms-RefreshTokenCredential";
 /// A cookie this long or longer isn't one (they are about 2.5 KB).
 const MAX_COOKIE: usize = 16 * 1024;
 /// How often the cookie is fetched again, and how soon after a failure.
-const REFRESH: Duration = Duration::from_secs(25 * 60);
+/// (As often as it may stay in the store: a fresh one is there for the
+/// next sign-in; the plugin takes each out after its sign-in request or
+/// at its lifetime.)
+const REFRESH: Duration = COOKIE_LIFETIME;
+/// The longest the cookie stays in the store, its own expiry if sooner
+/// (`cookie_lifetime`): what a crash-recovery copy on disk can hold.
+pub(crate) const COOKIE_LIFETIME: Duration = Duration::from_secs(10 * 60);
 const RETRY: Duration = Duration::from_secs(60);
 /// The longest any one D-Bus call may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
@@ -172,7 +181,12 @@ unsafe extern "C" {
     fn ost_websso_hold(profile: *mut c_void);
     /// src/webengine.cpp, on the UI thread: load the plugin (first call),
     /// attach the held profiles and set the header; false if it couldn't.
-    fn ost_websso_enable(path: *const c_char, name: *const c_char, value: *const c_char) -> bool;
+    fn ost_websso_enable(
+        path: *const c_char,
+        name: *const c_char,
+        value: *const c_char,
+        lifetime_ms: i32,
+    ) -> bool;
     /// src/webengine.cpp, on the UI thread: no header from now on.
     fn ost_websso_disable();
 }
@@ -334,6 +348,32 @@ pub(crate) fn parse_cookie(answer: &str) -> Result<SsoHeader, BrokerFailure> {
         name: HEADER.to_owned(),
         value: value.to_owned(),
     })
+}
+
+/// How long the cookie `value` (a JWT) may stay in the store from `now`
+/// (seconds since the epoch): until its `exp`, or `iat` + COOKIE_LIFETIME
+/// when it has only that, and never past COOKIE_LIFETIME from now. None
+/// when it has already expired. Its claims are read only for these times.
+pub(crate) fn cookie_lifetime(value: &str, now: i64) -> Option<Duration> {
+    use base64::Engine;
+    let claims: Option<Value> = value
+        .split('.')
+        .nth(1)
+        .and_then(|p| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(p.trim_end_matches('='))
+                .ok()
+        })
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    let number = |k: &str| claims.as_ref()?.get(k)?.as_i64();
+    let cap = COOKIE_LIFETIME.as_secs() as i64;
+    let until = match (number("exp"), number("iat")) {
+        (Some(exp), _) => exp,
+        (None, Some(iat)) => iat + cap,
+        (None, None) => now + cap,
+    }
+    .min(now + cap);
+    (until > now).then(|| Duration::from_secs((until - now) as u64))
 }
 
 /// The broker's calls as OST makes them: a trait, so tests answer them
@@ -534,6 +574,7 @@ impl qobject::WebSso {
         self: Pin<&mut Self>,
         profile: *mut cxx_qt::QObject,
         value: &QString,
+        lifetime_ms: i32,
     ) -> bool {
         #[cfg(feature = "test-harness")]
         {
@@ -548,12 +589,12 @@ impl qobject::WebSso {
             // outlive the calls, and the plugin copies them.
             unsafe {
                 ost_websso_hold(profile.cast());
-                ost_websso_enable(path.as_ptr(), name.as_ptr(), value.as_ptr())
+                ost_websso_enable(path.as_ptr(), name.as_ptr(), value.as_ptr(), lifetime_ms)
             }
         }
         #[cfg(not(feature = "test-harness"))]
         {
-            let _ = (profile, value);
+            let _ = (profile, value, lifetime_ms);
             false
         }
     }
@@ -709,9 +750,20 @@ fn enable(header: &SsoHeader) {
     ) else {
         return;
     };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let Some(lifetime) = cookie_lifetime(&header.value, now) else {
+        tracing::info!("identity broker: its cookie had already expired");
+        // SAFETY: on the UI thread (queued there).
+        unsafe { ost_websso_disable() };
+        return;
+    };
+    let lifetime_ms = i32::try_from(lifetime.as_millis()).unwrap_or(i32::MAX);
     // SAFETY: on the UI thread (queued there); the strings outlive the
-    // call, and the plugin copies the header's before they go.
-    let ok = unsafe { ost_websso_enable(path.as_ptr(), name.as_ptr(), value.as_ptr()) };
+    // call, and the plugin copies them before they go.
+    let ok =
+        unsafe { ost_websso_enable(path.as_ptr(), name.as_ptr(), value.as_ptr(), lifetime_ms) };
     if ok {
         tracing::info!("identity broker: web sign-in with the device's account");
     } else {

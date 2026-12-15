@@ -366,3 +366,42 @@ fn signing_out_takes_the_credential_out() {
     let body = &body[..body.find("\n    }\n").unwrap()];
     assert!(body.contains("t.abort()") && body.contains("ost_websso_disable()"));
 }
+
+/// The cookie stays in the store until its own expiry, never past
+/// COOKIE_LIFETIME, and not at all once expired (its claims read only for
+/// the times).
+#[test]
+fn the_cookie_stays_only_as_long_as_it_is_good() {
+    use base64::Engine;
+    let jwt = |claims: serde_json::Value| {
+        let e = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        format!(
+            "{}.{}.sig",
+            e.encode("{\"alg\":\"HS256\"}"),
+            e.encode(claims.to_string())
+        )
+    };
+    let now = 1_800_000_000;
+    let cap = COOKIE_LIFETIME;
+    assert_eq!(
+        cookie_lifetime(&jwt(serde_json::json!({ "exp": now + 120 })), now),
+        Some(Duration::from_secs(120))
+    );
+    assert_eq!(
+        cookie_lifetime(&jwt(serde_json::json!({ "exp": now + 99_999 })), now),
+        Some(cap)
+    );
+    assert_eq!(
+        cookie_lifetime(&jwt(serde_json::json!({ "iat": now - 60 })), now),
+        Some(cap - Duration::from_secs(60))
+    );
+    assert_eq!(
+        cookie_lifetime(&jwt(serde_json::json!({ "request_nonce": "n" })), now),
+        Some(cap)
+    );
+    assert_eq!(
+        cookie_lifetime(&jwt(serde_json::json!({ "exp": now - 1 })), now),
+        None
+    );
+    assert_eq!(cookie_lifetime("not-a-jwt", now), Some(cap));
+}

@@ -317,7 +317,7 @@ requests to `login.microsoftonline.com`, so they sign in as the device's account
 without a prompt, and Conditional Access that requires a compliant
 device sees this one (TASK-0773). OST uses the broker's account with
 your address, or at the first sign-in the device's only account; it asks
-for a fresh one every 25 minutes. It is a credential, so it goes only to
+for a fresh one every ten minutes. It is a credential, so it goes only to
 `https://login.microsoftonline.com` exactly: OST sets it in the web
 profile's cookie store as a host-only cookie of that origin (Secure,
 HttpOnly, for the session only: never written to disk with Qt 6.11 or later, which can keep session cookies out of crash recovery; an older Qt writes session cookies for crash recovery), and Chromium's own cookie
@@ -326,7 +326,7 @@ not along a redirect off the host. (A request header, as Edge adds it,
 would follow a redirect to its next hop in Qt WebEngine.) Signing out
 takes it out, another account's replaces it, and Qt's default profile,
 which other web views fall back to, never gets it (`--websso-redirect-test`
-proves each). The code that sets it is a small plugin, `libost-websso.so`, in each package's private
+proves each). It also stays in the store only until the sign-in request it was set for (a few seconds after it) or its own lifetime (at most ten minutes), so a crash-recovery copy on disk holds at most one such short-lived value. The code that sets it is a small plugin, `libost-websso.so`, in each package's private
 library folder (`lib/ost-desktop` beside `bin`; lib64 on Fedora and
 openSUSE), loaded only once the broker has given a cookie. The Flatpak
 may talk to the broker for this (`--talk-name=com.microsoft.identity.broker1`;
