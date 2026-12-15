@@ -150,14 +150,14 @@
    "unqualified": 1
   },
   "desktop/qml/BreakoutSettingsDialog.qml": {
-   "unqualified": 40
+   "unqualified": 1
   },
   "desktop/qml/BreakoutTab.qml": {
    "missing-property": 1,
    "unqualified": 5
   },
   "desktop/qml/BreakoutTextDialog.qml": {
-   "unqualified": 29
+   "unqualified": 1
   },
   "desktop/qml/CalendarView.qml": {
    "missing-property": 30,
@@ -627,7 +627,7 @@
    "unqualified": 2
   },
   "desktop/qml/MeetingChatOptions.qml": {
-   "unqualified": 26
+   "unqualified": 1
   },
   "desktop/qml/MeetingChatPicker.qml": {
    "unqualified": 21
@@ -641,8 +641,7 @@
    "use-proper-function": 2
   },
   "desktop/qml/MeetingInfoPane.qml": {
-   "missing-property": 1,
-   "unqualified": 38
+   "unqualified": 4
   },
   "desktop/qml/MeetingNotesPane.qml": {
    "missing-property": 1,
@@ -662,7 +661,7 @@
    "unqualified": 7
   },
   "desktop/qml/MeetingTabDialog.qml": {
-   "unqualified": 39
+   "unqualified": 4
   },
   "desktop/qml/MeetingTile.qml": {
    "unqualified": 30
@@ -961,7 +960,7 @@
    "unqualified": 18
   },
   "desktop/qml/ScheduledMeetingCard.qml": {
-   "unqualified": 28
+   "unqualified": 1
   },
   "desktop/qml/SearchCombobox.qml": {
    "unqualified": 32
@@ -1013,7 +1012,7 @@
    "unqualified": 22
   },
   "desktop/qml/ShareMeetingInviteDialog.qml": {
-   "unqualified": 37
+   "unqualified": 2
   },
   "desktop/qml/ShareToOutlookDialog.qml": {
    "unqualified": 4
