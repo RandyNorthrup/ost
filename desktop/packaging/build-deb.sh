@@ -32,10 +32,14 @@ DV="$UV-1~$DIST"
 if [ "$deps" != 0 ]; then
   export DEBIAN_FRONTEND=noninteractive
   # A mirror in the middle of an update can list a package it no longer
-  # has (404); retry with a fresh index before giving up.
+  # has (404); retry with a fresh index before giving up. On GitHub Actions
+  # the packages are fetched in parallel first (tools/ci/apt-prefetch.sh: a
+  # file the mirror serves slowly no longer holds up the rest).
   apt_retry() {
     for try in 1 2 3; do
-      apt-get -o Acquire::Retries=3 update -q && apt-get -o Acquire::Retries=3 "$@" && return 0
+      apt-get -o Acquire::Retries=3 update -q &&
+        { [ ! -f "$SRC/tools/ci/apt-prefetch.sh" ] || sh "$SRC/tools/ci/apt-prefetch.sh" "$@"; } &&
+        apt-get -o Acquire::Retries=3 "$@" && return 0
       echo "apt-get $1 failed (try $try of 3); retrying with a fresh index" >&2
       sleep $((try * 20))
     done
