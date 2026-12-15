@@ -490,3 +490,23 @@ async fn send_read_is_for_reads_only() {
         .to_string();
     assert!(e.contains("Not a read"), "{e}");
 }
+
+#[test]
+fn a_calendar_groups_id_is_no_event_and_gateway_queries_are_reads() {
+    let svc =
+        url("https://outlook.office.com/owa/service.svc?action=RenameCalendarGroup&app=Calendar");
+    let rename = json!({ "groupId": { "__type": "ItemId:#Exchange", "Id": "AAMkGroup", "ChangeKey": "k" }, "newGroupName": "n" });
+    assert_eq!(
+        classify(&Method::POST, &svc, &none(), &rename),
+        Some(Target::Nothing)
+    );
+    let gw = url("https://outlook.office.com/outlookgatewayb2/graphql");
+    let reads = json!([{ "operationName": "GetScheduleWithLocationFWH", "query": "query GetScheduleWithLocationFWH($x: X) { a }",
+        "variables": { "schedules": ["someone@example.com"] } }]);
+    assert_eq!(classify(&Method::POST, &gw, &none(), &reads), None);
+    let change = json!([{ "operationName": "UpdateFlexibleWorkingHours", "query": "mutation UpdateFlexibleWorkingHours { a }" }]);
+    assert_eq!(
+        classify(&Method::POST, &gw, &none(), &change),
+        Some(Target::Nothing)
+    );
+}
