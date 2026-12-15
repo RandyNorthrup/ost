@@ -23,11 +23,11 @@ function page() {
         send() { sent.push(["xhr", this.m, this.u]); }
     }
     const window = {
-        fetch: (input, init) => { sent.push(["fetch", (init && init.method) || "GET", String(input)]); return Promise.resolve("ok"); },
+        fetch: (input, init) => { sent.push(["fetch", (init && init.method) || (input && input.method) || "GET", String(input && input.url || input)]); return Promise.resolve("ok"); },
         XMLHttpRequest,
         navigator: { sendBeacon: (url) => { sent.push(["beacon", "POST", url]); return true; } },
     };
-    const sandbox = { window, URL, location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+    const sandbox = { window, URL, URLSearchParams, TextDecoder, Request, Blob, location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
     sandbox.XMLHttpRequest = XMLHttpRequest;
     vm.createContext(sandbox);
     vm.runInContext(SOURCE, sandbox);
@@ -115,4 +115,23 @@ test("the extra test accounts OST fills in count as test accounts", async () => 
     const w = sandbox.window;
     assert.equal(await w.fetch(SVC("CreateCalendarEvent"), post(newEvent({ EmailAddress: "OST.Personal.X@outlook.example" }))), "ok");
     await assert.rejects(w.fetch(SVC("CreateCalendarEvent"), post(newEvent({ EmailAddress: "x@outlook.example" }))), /refused/);
+});
+
+test("a body the guard can read later or not at all: Request and Blob bodies are read, unreadable ones refused", async () => {
+    const { window, sent } = page();
+    const real = JSON.stringify(newEvent(REAL)), tests = JSON.stringify(newEvent(TEST));
+    // fetch reads a Request's own body and a Blob, as they'll be sent.
+    await assert.rejects(window.fetch(new Request(SVC("CreateCalendarEvent"), { method: "POST", body: real })), /refused/);
+    assert.equal(await window.fetch(new Request(SVC("CreateCalendarEvent"), { method: "POST", body: tests })), "ok");
+    await assert.rejects(window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: new Blob([real]) }), /refused/);
+    assert.equal(await window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: new Blob([tests]) }), "ok");
+    assert.equal(await window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: new TextEncoder().encode(tests) }), "ok");
+    // XMLHttpRequest and sendBeacon can't wait for a Blob: refused.
+    const x = new window.XMLHttpRequest();
+    x.open("POST", SVC("CreateCalendarEvent"));
+    assert.throws(() => x.send(new Blob([tests])), /refused/);
+    assert.equal(window.navigator.sendBeacon(SVC("CreateCalendarEvent"), new Blob([tests])), false);
+    // (Anything else with a Blob goes through.)
+    assert.equal(window.navigator.sendBeacon("https://example.com/b", new Blob(["x"])), true);
+    assert.equal(sent.filter(s => s[0] === "fetch").length, 3);
 });

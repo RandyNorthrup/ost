@@ -134,10 +134,41 @@
         return null;
     }
 
+    // A body that can't be read as text where it's checked (a Blob or
+    // FormData given to XMLHttpRequest or sendBeacon): a calendar change
+    // with one is refused, since its people can't be checked.
+    const UNREADABLE = {};
+
+    // A body as text, at once: a string, URL parameters, bytes; else
+    // UNREADABLE ("" for none).
+    function bodyText(body) {
+        if (body === undefined || body === null) return "";
+        if (typeof body === "string") return body;
+        if (typeof URLSearchParams === "function" && body instanceof URLSearchParams) return String(body);
+        try {
+            if (typeof ArrayBuffer === "function" && (body instanceof ArrayBuffer || ArrayBuffer.isView(body)))
+                return new TextDecoder().decode(body);
+        } catch (e) { /* not bytes */ }
+        return UNREADABLE;
+    }
+
+    // A fetch's body as text, read as the request will send it: its init's
+    // body, else the Request's own (a clone's), Blobs included.
+    function fetchBodyText(init, req) {
+        const body = init && "body" in init ? init.body : undefined;
+        if (body !== undefined && body !== null) {
+            if (typeof body.text === "function" && typeof body.arrayBuffer === "function") return body.text();
+            return Promise.resolve(bodyText(body));
+        }
+        if (req && typeof req.clone === "function") return req.clone().text().catch(() => UNREADABLE);
+        return Promise.resolve("");
+    }
+
     // Whether a page's request is refused (see the top).
     function refuses(method, url, action, body, postData) {
-        const change = calendarChange(method, url, action, body);
+        const change = calendarChange(method, url, action, body === UNREADABLE ? "" : body);
         if (!change) return false;
+        if (body === UNREADABLE) return true;
         const json = bodyJson(body, postData);
         if (json && nonTest(json) > 0) return true;
         return change.event || (json !== null && namesEvent(json));
@@ -155,11 +186,16 @@
             const url = req ? req.url : input;
             const action = header(init && init.headers, "action") || header(req && req.headers, "action");
             const postData = header(init && init.headers, "x-owa-urlpostdata") || header(req && req.headers, "x-owa-urlpostdata");
-            if (refuses(method, url, action, init && init.body, postData)) {
-                refused(method, url);
-                return Promise.reject(new TypeError("OST harness: a calendar change from a page is refused"));
-            }
-            return fetch0.apply(this, arguments);
+            // (Only what could be a calendar change waits for its body.)
+            if (!calendarChange(method, url, action, "") && String(url).indexOf("graphql") < 0) return fetch0.apply(this, arguments);
+            const self = this, args = arguments;
+            return fetchBodyText(init, req).then(text => {
+                if (refuses(method, url, action, text, postData)) {
+                    refused(method, url);
+                    throw new TypeError("OST harness: a calendar change from a page is refused");
+                }
+                return fetch0.apply(self, args);
+            });
         };
     }
 
@@ -178,7 +214,7 @@
         };
         XHR.prototype.send = function (body) {
             const h = this.__ostHarness;
-            if (h && refuses(h.method, h.url, h.action, body, h.postData)) {
+            if (h && refuses(h.method, h.url, h.action, bodyText(body), h.postData)) {
                 refused(h.method, h.url);
                 throw new TypeError("OST harness: a calendar change from a page is refused");
             }
@@ -190,7 +226,7 @@
     if (nav && typeof nav.sendBeacon === "function") {
         const beacon0 = nav.sendBeacon;
         nav.sendBeacon = function (url, data) {
-            if (refuses("POST", url, "", data, "")) {
+            if (refuses("POST", url, "", bodyText(data), "")) {
                 refused("POST", url);
                 return false;
             }
