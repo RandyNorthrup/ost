@@ -3440,7 +3440,8 @@ Item {
     function hostEvent(host, e, list) {
         if (pendingHosted) { lookupDone(pendingHosted.key); pendingHosted = null }
         hostedMissing = false
-        if (!backend.personalAccount) needForm().teamsPage = true
+        // (Activity hosts a work account's meetings only: Main asks for none on a personal one.)
+        root.needForm().teamsPage = true
         // (The same meeting with changes not saved, back from another
         // view: as it was, not read again; not after it was closed or its
         // changes discarded.)
@@ -6042,9 +6043,8 @@ Item {
             color: root.calOff
             onClosing: {
                 form.parent = formLoader
-                form.poppedOut = false
+                form.backFromPopOut()
                 if (root.formPopout === fw) root.formPopout = null
-                form.teamsPage = false
                 Qt.callLater(() => fw.destroy())
             }
             Connections { target: form; function onClosed() { if (form.poppedOut) fw.close() } }
