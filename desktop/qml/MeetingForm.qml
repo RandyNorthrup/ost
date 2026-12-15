@@ -5385,8 +5385,13 @@ Item {
         visible: shown && !folded
         property string icon
         // (Its plain glyph colour, the chevron's too.)
-        readonly property color plainColor: enabledState ? theme.textStrong : theme.disabled
-        property color iconColor: primary ? "white" : plainColor
+        // (High contrast as Dark: Teams 26334's hosted page keeps Dark's
+        // #D6D6D6 labels, #666666 outlines and #ADADAD pressed outline.)
+        readonly property color plainColor: enabledState ? theme.pick("#424242", "#D6D6D6", "#D6D6D6") : theme.disabled
+        // (A pressed Event / Series toggle's icon is NeutralForeground1, as
+        // its label: #FFFFFF in Teams 26334's Dark and High contrast.)
+        property color iconColor: radio && checked ? labelColor : primary ? "white" : plainColor
+        readonly property color labelColor: primary ? "white" : !enabledState ? theme.disabled : strong || (radio && checked) ? theme.text : plainColor
         property string label
         property string accessible: ""
         property bool chevron: false
@@ -5412,7 +5417,7 @@ Item {
             : outlined ? (obbh.hovered ? theme.rowHover : theme.pick(theme.surface, "#292929", "#292929"))
             : obbh.hovered && enabledState ? theme.rowHover : "transparent"
         border.width: outlined || (radio && checked) ? 0.67 : 0
-        border.color: radio ? theme.textSecondary : theme.stroke
+        border.color: radio ? theme.pick("#616161", "#ADADAD", "#ADADAD") : theme.pick("#D1D1D1", "#666666", "#666666")
         FluentIcon {
             x: obb.big ? 12.67 : !obb.label && !obb.chevron ? 6 : 6.67; anchors.verticalCenter: parent.verticalCenter
             name: obb.icon; size: 20; color: theme.onFill(obb, obb.iconColor)
@@ -5423,7 +5428,7 @@ Item {
             x: obb.big ? 12.67 + 20 + 6 : 6.67 + 20 + 4; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: obb.label; font.family: theme.font; font.pixelSize: 14; font.weight: obb.strong ? Font.DemiBold : Font.Normal
-            color: theme.onFill(obb, obb.primary ? "white" : !obb.enabledState ? theme.disabled : obb.strong || (obb.radio && obb.checked) ? theme.text : theme.textStrong)
+            color: theme.onFill(obb, obb.labelColor)
         }
         FluentIcon {
             visible: obb.chevron
@@ -5444,7 +5449,9 @@ Item {
         property bool folded: false
         visible: shown && !folded
         width: 4.67; height: 31.33
-        Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 0.67; height: 16; color: theme.stroke }
+        // 1 px, as Teams 26334's (#666666 in Dark) and the formatting bar's
+        // FmtSep: 0.67 fell between pixel centres and drew nothing.
+        Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 16; color: theme.stroke }
     }
     // The info bar's buttons (Outlook: 23 tall, 0.67 #D1D1D1 edge, radius
     // 4, 12 px #242424, padding 0 8).
