@@ -5449,9 +5449,9 @@ Item {
         property bool folded: false
         visible: shown && !folded
         width: 4.67; height: 31.33
-        // 1 px, as Teams 26334's (#666666 in Dark) and the formatting bar's
+        // 1 px, as Teams 26334's (#666666 in Dark and High contrast) and the formatting bar's
         // FmtSep: 0.67 fell between pixel centres and drew nothing.
-        Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 16; color: theme.stroke }
+        Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 16; color: theme.pick("#D1D1D1", "#666666", "#666666") }
     }
     // The info bar's buttons (Outlook: 23 tall, 0.67 #D1D1D1 edge, radius
     // 4, 12 px #242424, padding 0 8).
