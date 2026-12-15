@@ -2390,15 +2390,91 @@ pub async fn team_member_addresses(
     if team_id.is_empty() || !team_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         bail!("Not a team id");
     }
+    // (Every page: a later one may hold the member who isn't a test
+    // account. A team too big to read whole is refused by the caller.)
+    let mut path = format!("/groups/{team_id}/members?$select=mail,userPrincipalName&$top=999");
+    let mut all = Vec::new();
+    for _ in 0..MEMBER_PAGES {
+        let v: serde_json::Value = client
+            .graph_get(&path)
+            .await?
+            .json()
+            .await
+            .context("The team's members")?;
+        if let Some(list) = team_members_of(&v).as_array() {
+            all.extend(list.iter().cloned());
+        }
+        match v["@odata.nextLink"].as_str() {
+            Some(next) => path = graph_relative(next)?,
+            None => return Ok(serde_json::Value::Array(all)),
+        }
+    }
+    bail!("The team has more than {} pages of members", MEMBER_PAGES)
+}
+
+/// How many pages of a team's members [`team_member_addresses`] reads.
+const MEMBER_PAGES: usize = 20;
+
+/// A Graph nextLink as a path for [`TeamsClient::graph_get`].
+fn graph_relative(link: &str) -> Result<String> {
+    [
+        "https://graph.microsoft.com/v1.0",
+        "https://graph.microsoft.com/beta",
+    ]
+    .iter()
+    .find_map(|b| link.strip_prefix(b))
+    .filter(|p| p.starts_with('/'))
+    .map(str::to_string)
+    .context("Not a Graph link")
+}
+
+/// A team calendar's event's people (organizer and attendees), by its id
+/// or its iCalUId (hex): the harness check's (TASK-0841). An iCalUId that
+/// finds no event is an error, never "no one".
+pub async fn group_event_people(
+    client: &TeamsClient,
+    group_id: &str,
+    event: &str,
+) -> Result<serde_json::Value> {
+    if group_id.is_empty() || !group_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        bail!("Not a team id");
+    }
+    if event.len() >= 32 && event.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let v: serde_json::Value = client
+            .graph_get(&format!(
+                "/groups/{group_id}/events?$filter=iCalUId eq '{event}'&$select=organizer,attendees&$top=50"
+            ))
+            .await?
+            .json()
+            .await
+            .context("The event's people")?;
+        return people_found(&v);
+    }
     let v: serde_json::Value = client
         .graph_get(&format!(
-            "/groups/{team_id}/members?$select=mail,userPrincipalName&$top=999"
+            "/groups/{group_id}/events/{}?$select=organizer,attendees",
+            event_path_id(event)?
         ))
         .await?
         .json()
         .await
-        .context("The team's members")?;
-    Ok(team_members_of(&v))
+        .context("The event's people")?;
+    Ok(event_people_of(&v))
+}
+
+/// The people of the events a Graph list found; an error when it found
+/// none.
+fn people_found(v: &serde_json::Value) -> Result<serde_json::Value> {
+    let found: Vec<serde_json::Value> = v["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(event_people_of)
+        .collect();
+    if found.is_empty() {
+        bail!("No event with that iCalUId");
+    }
+    Ok(serde_json::Value::Array(found))
 }
 
 /// An event's people by its iCalUId (what Teams' middle tier names an
@@ -2419,14 +2495,7 @@ pub async fn event_people_by_ical(
         .json()
         .await
         .context("The event's people")?;
-    Ok(serde_json::Value::Array(
-        v["value"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(event_people_of)
-            .collect(),
-    ))
+    people_found(&v)
 }
 
 /// A team's group id from its group mailbox (the middle tier's
@@ -6158,6 +6227,24 @@ mod tests {
             super::event_people_of(&personal)["organizer"],
             json!({ "address": "someone@outlook.example" })
         );
+    }
+
+    #[test]
+    fn an_ical_lookup_that_finds_no_event_is_an_error() {
+        use serde_json::json;
+        assert!(super::people_found(&json!({ "value": [] })).is_err());
+        assert!(super::people_found(&json!({})).is_err());
+        let one = json!({ "value": [{ "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } } }] });
+        assert_eq!(
+            super::people_found(&one).unwrap().as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(
+            super::graph_relative("https://graph.microsoft.com/v1.0/groups/g/members?$skiptoken=x")
+                .unwrap(),
+            "/groups/g/members?$skiptoken=x"
+        );
+        assert!(super::graph_relative("https://evil.example/v1.0/x").is_err());
     }
 
     #[test]
