@@ -1016,6 +1016,8 @@ Item {
         const key = theme.fmtDate(d, "yyyy-MM-dd")
         return workPlan.find(p => String(p.start || "").slice(0, 10) === key) || null
     }
+    /// A day's work plan glyph's name ("December 14, My work plan: Office").
+    function planLabel(day, seg) { return qsTr("%1, My work plan: %2").arg(theme.fmtDate(day, "MMMM d")).arg(planName(seg)) }
     function planName(seg) { return !seg ? "" : seg.type === "Office" ? qsTr("Office") : seg.type === "Remote" ? qsTr("Remote") : qsTr("Add work location") }
     /// The card's top line (12 #616161 by your picture): Planned in office,
     /// Working remotely or No location (Teams on the web, 2026-12-10).
@@ -2490,8 +2492,8 @@ Item {
                     x: root.colX(index); width: root.colW(index); y: root.splitHead; height: heads.height - y
                     color: root.dayFill(root.busyDay(dayIndex), root.pastDay(dayIndex) ? root.calOff : root.calDay)
                     Rectangle { visible: parent.today; width: parent.width; height: 3; color: root.calPrimary }
-                    Text { x: 13; y: 8; textFormat: Text.PlainText; text: parent.day.getDate(); font.family: theme.font; font.pixelSize: 20; color: root.calPrimary }
-                    Text { x: 13; y: 33; textFormat: Text.PlainText; text: theme.fmtDate(parent.day, root.wideLayout || root.view === "day" ? "dddd" : "ddd"); font.family: theme.font; font.pixelSize: theme.small; color: parent.today ? root.calPrimary : theme.textSecondary }
+                    Text { id: dayNum; x: 13; y: 8; textFormat: Text.PlainText; text: parent.day.getDate(); font.family: theme.font; font.pixelSize: 20; color: root.calPrimary }
+                    Text { x: 13; y: 33; textFormat: Text.PlainText; text: theme.fmtDate(parent.day, root.wideLayout || root.view === "day" ? "dddd" : "ddd"); font.family: dayNum.font.family; font.pixelSize: theme.small; color: parent.today ? root.calPrimary : theme.textSecondary }
                     // The day's work plan and weather (20 px buttons, 2
                     // apart, 5 from the right; Teams on the web 2026-12-09).
                     Row {
@@ -2505,7 +2507,7 @@ Item {
                             icon: look.icon
                             iconColor: look.color
                             onClicked: root.planPressed(dayHead.day, seg, planBtn)
-                            Accessible.name: qsTr("%1, My work plan: %2").arg(theme.fmtDate(dayHead.day, "MMMM d")).arg(root.planName(seg))
+                            Accessible.name: root.planLabel(dayHead.day, seg)
                         }
                         HeadButton {
                             id: weatherBtn
@@ -2958,13 +2960,14 @@ Item {
                 x: root.colX(modelData.col) + root.colW(modelData.col) - width - grid.contentX
                 y: modelData.top ? grid.y : grid.y + grid.height - height
                 width: 55; height: 24; radius: 4
-                color: theme.pick("#F0F0F0", "#141414", "#000000")
-                border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
+                // (The card's line colour: Teams' #F0F0F0, #141414 in Dark; its
+                // text Teams' #424242, the pane's.)
+                color: root.cardLine
                 Text {
                     anchors.centerIn: parent
                     textFormat: Text.PlainText
                     text: "+" + moreChip.modelData.n
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
+                    font.family: theme.font; font.pixelSize: 12; color: root.paneText
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, moreChip.modelData.near / 60 * root.hourHeight - 8)) }
@@ -3133,7 +3136,7 @@ Item {
                     icon: look.icon; iconSize: 16
                     iconColor: look.color
                     onClicked: root.planPressed(cell.day, seg, cellPlan)
-                    Accessible.name: qsTr("%1, My work plan: %2").arg(theme.fmtDate(cell.day, "MMMM d")).arg(root.planName(seg))
+                    Accessible.name: root.planLabel(cell.day, seg)
                 }
                 // (A double click opens a new event on the day, as the
                 // week's slots.)
@@ -3149,7 +3152,7 @@ Item {
                     width: parent.width - 8; height: 24; radius: 4
                     // (High contrast: Teams 26334's #5C5C5C under white text, measured
                     // 2026-12-12; OST's was black.)
-                    color: moreH.hovered ? theme.pick("#EBEBEB", "#5C5C5C", "#1AEBFF") : theme.pick("#F0F0F0", "#141414", "#5C5C5C")
+                    color: moreH.hovered ? theme.pick("#EBEBEB", "#5C5C5C", "#1AEBFF") : root.cardLine
                     Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + parent.n; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     HoverHandler { id: moreH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.view = "day"; root.start = root.startFor(cell.day) } }
@@ -3195,7 +3198,7 @@ Item {
                     width: Math.max(0, Math.min(implicitWidth, room)); clip: true
                     textFormat: Text.PlainText
                     text: root.evTitle(mb.ev)
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.textOf(mb.ev, true)
+                    font.family: mbTime.font.family; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.textOf(mb.ev, true)
                 }
                 FluentIcon {
                     id: mbSeries
