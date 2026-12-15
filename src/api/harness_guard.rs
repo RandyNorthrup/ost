@@ -15,6 +15,12 @@
 //! one is an OST test account, and refuses when any of them can't be read.
 //! The per-action code only builds requests; this decides. Off in a normal
 //! run: real users invite anyone.
+//!
+//! Its scope is the calendar only: its classification passes every other request
+//! untouched, harness run or not (Graph's chat posts, reactions, presence
+//! and files, the middle tier's chats). Chats' and calls' safety in a
+//! harness run comes from the harness's choice of test-only chats (#662),
+//! not from here.
 
 use anyhow::{Result, bail};
 use reqwest::Method;

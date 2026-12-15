@@ -342,3 +342,44 @@ fn every_calendar_request_goes_through_the_choke_point() {
     let client = include_str!("client.rs");
     assert_eq!(client.matches(".send_timed_guarded()").count(), 8);
 }
+
+#[test]
+fn only_calendar_requests_are_checked() {
+    // Graph's chat posts, reactions, presence, files and Teams meetings, and
+    // the middle tier's chats: never a calendar change, harness run or not.
+    let g = "https://graph.microsoft.com/v1.0";
+    let mt = "https://teams.microsoft.com/api/mt/amer/v2.0";
+    for (m, u) in [
+        (Method::POST, format!("{g}/chats/19:a@thread.v2/messages")),
+        (Method::POST, format!("{g}/chats/19:a@thread.v2/messages/1/setReaction")),
+        (Method::POST, format!("{g}/me/presence/setPresence")),
+        (Method::PUT, format!("{g}/me/drive/root:/a.txt:/content")),
+        (Method::POST, format!("{g}/me/onlineMeetings")),
+        (Method::POST, format!("{g}/teams/t-1/channels/19:c@thread.tacv2/messages")),
+        (Method::POST, format!("{mt}/users/me/chats")),
+        (Method::POST, "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:a@thread.v2/messages".to_string()),
+    ] {
+        assert_eq!(classify(&m, &url(&u), &none(), &Value::Null), None, "{m} {u}");
+    }
+}
+
+#[tokio::test]
+async fn a_harness_runs_chat_writes_pass_whoever_they_name() {
+    // (A test group chat's post, as the coverage agent's flows and #662's
+    // test chat send it: the chat's safety is its own choice of chat.)
+    harness_run_in_tests(true);
+    let post = serde_json::to_vec(&json!({ "body": { "content": "hi" },
+        "mentions": [{ "mentioned": { "user": { "userPrincipalName": "someone@example.com" } } }] })).unwrap();
+    let u = url("https://graph.microsoft.com/v1.0/chats/19:test@thread.v2/messages");
+    assert!(check(&Method::POST, &u, &none(), Some(&post)).await.is_ok());
+    let members =
+        serde_json::to_vec(&json!({ "members": [{ "email": "ost-test2@scnetsolutions.com" }] }))
+            .unwrap();
+    let mt = url("https://teams.microsoft.com/api/mt/amer/v2.0/users/me/chats");
+    assert!(
+        check(&Method::POST, &mt, &none(), Some(&members))
+            .await
+            .is_ok()
+    );
+    harness_run_in_tests(false);
+}
