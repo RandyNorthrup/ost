@@ -285,9 +285,32 @@ fn luma(r: i32, g: i32, b: i32) -> u8 {
     clamp(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16)
 }
 
+/// Full range to studio range, Y 16..235 and Cb/Cr 16..240, as tables
+/// (the arithmetic worked out once per value).
+pub(crate) fn studio_tables() -> &'static ([u8; 256], [u8; 256]) {
+    static T: std::sync::OnceLock<([u8; 256], [u8; 256])> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let y = std::array::from_fn(|y| (16 + (y as u32 * 219 + 127) / 255) as u8);
+        let c = std::array::from_fn(|c| {
+            let d = c as i32 - 128;
+            (128 + (d * 224 + 127 * d.signum()) / 255) as u8
+        });
+        (y, c)
+    })
+}
+
 /// Decode a Motion JPEG frame (full-range YCbCr, as JFIF has it) to
-/// studio-range I420.
+/// studio-range I420: on the GPU where it can (vaapi_jpeg), else here.
 fn mjpg_to_i420(jpeg: &[u8]) -> Option<YuvFrame> {
+    #[cfg(target_os = "linux")]
+    if let Some(f) = super::vaapi_jpeg::decode(jpeg) {
+        return Some(f);
+    }
+    mjpg_to_i420_cpu(jpeg)
+}
+
+/// [`mjpg_to_i420`] on the CPU (zune-jpeg).
+pub fn mjpg_to_i420_cpu(jpeg: &[u8]) -> Option<YuvFrame> {
     use zune_jpeg::JpegDecoder;
     use zune_jpeg::zune_core::bytestream::ZCursor;
     use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -320,13 +343,7 @@ fn mjpg_to_i420(jpeg: &[u8]) -> Option<YuvFrame> {
     let mut out = vec![128u8; w * h + 2 * cw * ch];
     let (y_out, c_out) = out.split_at_mut(w * h);
     let (u_out, v_out) = c_out.split_at_mut(cw * ch);
-    // Full range to studio range: Y 16..235, Cb/Cr 16..240 (as tables:
-    // the same arithmetic, worked out once per value).
-    let y_lim: [u8; 256] = std::array::from_fn(|y| (16 + (y as u32 * 219 + 127) / 255) as u8);
-    let c_lim: [u8; 256] = std::array::from_fn(|c| {
-        let d = c as i32 - 128;
-        (128 + (d * 224 + 127 * d.signum()) / 255) as u8
-    });
+    let (y_lim, c_lim) = studio_tables();
     for (row, dst) in y_out.chunks_exact_mut(w).enumerate() {
         let src = &px[row * sw * bpp..][..w * bpp];
         for (o, p) in dst.iter_mut().zip(src.chunks_exact(bpp)) {
@@ -338,7 +355,13 @@ fn mjpg_to_i420(jpeg: &[u8]) -> Option<YuvFrame> {
             let top = &px[row * 2 * sw * 3..][..w * 3];
             let bottom = &px[(row * 2 + 1) * sw * 3..][..w * 3];
             let (u, v) = (&mut u_out[row * cw..][..cw], &mut v_out[row * cw..][..cw]);
-            for (col, (t, b)) in top.chunks_exact(6).zip(bottom.chunks_exact(6)).enumerate() {
+            for (col, (t, b)) in top
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .zip(bottom.as_chunks::<6>().0)
+                .enumerate()
+            {
                 let cb = t[1] as u32 + t[4] as u32 + b[1] as u32 + b[4] as u32;
                 let cr = t[2] as u32 + t[5] as u32 + b[2] as u32 + b[5] as u32;
                 u[col] = c_lim[((cb + 2) / 4) as usize];
@@ -524,7 +547,8 @@ mod tests {
         use zune_jpeg::zune_core::colorspace::ColorSpace;
         use zune_jpeg::zune_core::options::DecoderOptions;
         let jpeg = include_bytes!("testdata/colour17x9.jpg");
-        let f = mjpg_to_i420(jpeg).unwrap();
+        // The CPU path: the GPU's chroma differs a little (its own IDCT).
+        let f = mjpg_to_i420_cpu(jpeg).unwrap();
         assert_eq!((f.width, f.height), (16, 8));
         let mut d = JpegDecoder::new_with_options(
             ZCursor::new(&jpeg[..]),

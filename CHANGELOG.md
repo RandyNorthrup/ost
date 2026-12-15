@@ -9,6 +9,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Changed
 
+- Calls: a USB camera's MJPEG pictures are decoded by the graphics chip
+  (VA-API) where its driver can, as browsers do, which halves that step's
+  time and leaves the processor more room; without VA-API, or with
+  `OST_VAAPI=0`, the processor decodes them as before.
+
 - Calls: your camera is sent at 1280x720 and 30 fps (was 640x360 at
   15 fps), at up to 2.5 Mbit/s when the connection allows it; on a slower
   connection the picture gets smaller rather than blocky, as in Teams.

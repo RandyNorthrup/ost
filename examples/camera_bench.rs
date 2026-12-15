@@ -122,6 +122,13 @@ fn main() {
                 .fold(hash, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
         }
         summary("MJPEG to I420", times);
+        let mut cpu = Vec::new();
+        for j in &jpegs {
+            let t = Instant::now();
+            std::hint::black_box(pixfmt::mjpg_to_i420_cpu(j));
+            cpu.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        summary("  on the CPU", cpu);
         println!("  output fingerprint {hash:016x}");
     }
 

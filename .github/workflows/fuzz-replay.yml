@@ -184,6 +184,8 @@ on:
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/vaapi.rs
+      - src/calling/vaapi_jpeg.rs
       - src/calling/video.rs
       - src/calling/voice_isolation.rs
       - src/calling/webrtc_audio.rs
@@ -387,6 +389,8 @@ on:
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/vaapi.rs
+      - src/calling/vaapi_jpeg.rs
       - src/calling/video.rs
       - src/calling/voice_isolation.rs
       - src/calling/webrtc_audio.rs
