@@ -236,27 +236,57 @@ fn rest_id(ews: &str) -> String {
         .to_string()
 }
 
-/// The event an Outlook action's body names: its ItemId (EventId, ItemId,
-/// an ItemChange's): the first id of type ItemId:#Exchange.
+/// The fields of an Outlook action's body that name an event (not a
+/// calendar group's or a folder's ItemId, which share its type).
+const EVENT_ID_KEYS: &[&str] = &[
+    "EventId",
+    "ItemId",
+    "ParentItemId",
+    "CalendarItemId",
+    "AssociatedCalendarItemId",
+];
+
+/// The event an Outlook action's body names: the first ItemId:#Exchange
+/// under one of [`EVENT_ID_KEYS`] (EventId, an ItemChange's ItemId…).
 fn owa_event(body: &Value) -> Option<String> {
+    fn id_of(v: &Value) -> Option<String> {
+        (v.get("__type").and_then(Value::as_str) == Some("ItemId:#Exchange"))
+            .then(|| v.get("Id").and_then(Value::as_str))
+            .flatten()
+            .filter(|i| !i.is_empty())
+            .map(rest_id)
+    }
     fn walk(v: &Value) -> Option<String> {
         match v {
-            Value::Object(m) => {
-                if m.get("__type").and_then(Value::as_str) == Some("ItemId:#Exchange")
-                    && let Some(id) = m
-                        .get("Id")
-                        .and_then(Value::as_str)
-                        .filter(|i| !i.is_empty())
-                {
-                    return Some(rest_id(id));
+            Value::Object(m) => m.iter().find_map(|(k, x)| {
+                if EVENT_ID_KEYS.contains(&k.as_str()) {
+                    id_of(x).or_else(|| walk(x))
+                } else {
+                    walk(x)
                 }
-                m.values().find_map(walk)
-            }
+            }),
             Value::Array(a) => a.iter().find_map(walk),
             _ => None,
         }
     }
     walk(body)
+}
+
+/// Whether an Outlook gateway GraphQL body only reads (every operation a
+/// query, as the work plan's and colleagues' schedules are; a mutation
+/// changes something).
+fn graphql_reads(body: &Value) -> bool {
+    let ops: Vec<&Value> = match body {
+        Value::Array(a) => a.iter().collect(),
+        v => vec![v],
+    };
+    !ops.is_empty()
+        && ops.iter().all(|o| {
+            o["query"].as_str().is_some_and(|q| {
+                let q = q.trim_start();
+                q.starts_with("query") || q.starts_with('{')
+            })
+        })
 }
 
 /// Whether a request is a calendar change, and what it reaches beyond its
@@ -316,6 +346,9 @@ pub(crate) fn classify(
         }
         "outlook.office.com" | "outlook.office365.com" => {
             if has("startupdata.ashx") || has("lang.owa") || last == "findmeetingtimes" {
+                return None;
+            }
+            if has("graphql") && graphql_reads(body) {
                 return None;
             }
             if has("service.svc") {
