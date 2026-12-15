@@ -7,6 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-15T04:13:00Z'
+updated_date: '2026-12-15T04:20:00Z'
 labels:
   - parity
   - desktop
@@ -25,8 +26,23 @@ On main, both card renderers (AdaptiveCard.qml's markdown(), ConnectorCard.qml's
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 In Adaptive and connector cards a Markdown link whose text has balanced brackets ([sample[bot]](url)) is one link with that text, as Teams
-- [ ] #2 Backslash escapes of ASCII punctuation show the character alone (\_ as _, \[ as [), as Teams
-- [ ] #3 An Adaptive Card ColumnSet never runs past the card: auto and stretch columns shrink as Teams flex layout does; a wrapping TextBlock wraps in it and one without wrap ends in an ellipsis
+- [x] #1 In Adaptive and connector cards a Markdown link whose text has balanced brackets ([sample[bot]](url)) is one link with that text, as Teams
+- [x] #2 Backslash escapes of ASCII punctuation show the character alone (\_ as _, \[ as [), as Teams
+- [x] #3 An Adaptive Card ColumnSet never runs past the card: auto and stretch columns shrink as Teams flex layout does; a wrapping TextBlock wraps in it and one without wrap ends in an ellipsis
 - [ ] #4 A synthetic GitHub-style review card renders inside its border in a harness test, and is compared side by side with Teams desktop on testpc2
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. One module for card Markdown links (balanced brackets), backslash escapes and ColumnSet widths (flex shrink), with node tests.
+2. AdaptiveCard.qml and ConnectorCard.qml use it; a TextBlock that may be cut is styled text so it ends in an ellipsis.
+3. A QML unit test with a synthetic GitHub-style review card in both renderers (red on main, green after).
+4. Live: the same cards sent as properties.cards in the test2/test3 1:1, Teams desktop 26334 and OST side by side on testpc2.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (2026-12-15): desktop/qml/card_markdown.mjs (protectEscapes/restoreEscapes, replaceLinks, plainText, columnWidths) used by AdaptiveCard.qml (markdown(), naturalWidth, ColumnSet widths; TextBlocks without wrap or with maxLines as StyledText with ElideRight) and ConnectorCard.qml (inline()). Tests: desktop/tests/card_markdown.test.mjs (8) and desktop/tests/tst_card_markdown.qml. On main the QML test fails all three ways the issue reports: raw [sample[bot]](...), visible backslashes, the author line ending at 679 in a 448 card; with the change it passes. Left: AC #4, the side-by-side with Teams desktop (booked 2026-12-15 13:30 UTC slot).
+<!-- SECTION:NOTES:END -->
