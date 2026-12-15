@@ -223,14 +223,14 @@ export const RICH_TEXT_ALLOW = [
   // ReportUserDialog.qml
   { file: "ReportUserDialog.qml", id: "0e23f637b3", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Thank you for reporting a concern to Microsoft. We take your saf
   // SearchSuggest.qml
-  { file: "SearchSuggest.qml", id: "00cc6b6671", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "pcs" ? qsTr("%1 in all results").arg("<b>" + theme.esc(pr
-  { file: "SearchSuggest.qml", id: "76f3adf293", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "person" || (pr.kind === "chat" && root.mode === "goto") ?
+  { file: "SearchSuggest.qml", id: "6afa324eef", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "pcs" ? qsTr("%1 in all results").arg("<b>" + root.th.esc(pr
+  { file: "SearchSuggest.qml", id: "1c79e2e587", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "person" || (pr.kind === "chat" && root.mode === "goto") ?
   { file: "SearchSuggest.qml", id: "b7f32de664", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(er.it.title)
   { file: "SearchSuggest.qml", id: "bb9982ef35", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.eventTime(er.it)
-  { file: "SearchSuggest.qml", id: "cc69ad3af4", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // theme.esc(mr.it.prefix) + root.bold(String(mr.it.title || "").replace(
+  { file: "SearchSuggest.qml", id: "1677e1b433", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.th.esc(mr.it.prefix) + root.bold(String(mr.it.title || "").replace(
   { file: "SearchSuggest.qml", id: "8586d5c39d", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(mr.it.topic || "")
   { file: "SearchSuggest.qml", id: "42f62f1931", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.place)
-  { file: "SearchSuggest.qml", id: "c106efa2f3", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // qsTr("Ask Copilot about") + " <b>" + theme.esc(cr.it.title) + "</b>"
+  { file: "SearchSuggest.qml", id: "cd75be8662", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // qsTr("Ask Copilot about") + " <b>" + root.th.esc(cr.it.title) + "</b>"
   // SearchView.qml
   { file: "SearchView.qml", id: "05c9d71eca", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bo
   { file: "SearchView.qml", id: "2fd8cc6152", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // (root.isMe(mc.h.sender_mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m8
