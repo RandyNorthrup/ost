@@ -13,6 +13,7 @@ fn pkt(seq: u16, ts: u32, marker: bool, payload: &[u8]) -> VideoPacket {
         marker,
         seq,
         timestamp: ts,
+        ssrc: 7,
     }
 }
 
@@ -65,4 +66,142 @@ fn stap_a_fu_a_and_svc_layers() {
     assert_eq!(d.push(&pkt(18, 8, true, &[])), Output::Pending);
     // A gap in sequence numbers: lost, then a non-IDR stays lost.
     assert_eq!(d.push(&pkt(20, 9, false, &[0x41, 1])), Output::Lost);
+}
+
+/// A keyframe request may be answered with an I picture that isn't IDR:
+/// after a loss it is shown, as an IDR picture would be.
+#[test]
+fn an_i_picture_ends_the_wait_after_a_loss() {
+    let mut d = Depacketizer::default();
+    assert!(matches!(
+        d.push(&pkt(1, 100, true, &[0x65, 0x88])),
+        Output::AccessUnit(_, true)
+    ));
+    // seq 2 lost; a P picture (slice_type 5) waits.
+    assert_eq!(d.push(&pkt(3, 300, true, &[0x41, 0x98])), Output::Lost);
+    // first_mb 0, slice_type 7 (I): a keyframe.
+    assert!(matches!(
+        d.push(&pkt(4, 400, true, &[0x41, 0x88])),
+        Output::AccessUnit(_, true)
+    ));
+    assert!(matches!(
+        d.push(&pkt(5, 500, true, &[0x41, 0x98])),
+        Output::AccessUnit(_, false)
+    ));
+}
+
+#[test]
+fn i_pictures_are_told_from_their_first_slice() {
+    // first_mb 0 + slice_type 7 / 2: I; 5 / 0: P; first_mb 1: not the start.
+    assert!(starts_i_picture(&[0x41, 0x88]));
+    assert!(starts_i_picture(&[0x01, 0xB0]));
+    assert!(!starts_i_picture(&[0x41, 0x98]));
+    assert!(!starts_i_picture(&[0x41, 0xC0]));
+    assert!(!starts_i_picture(&[0x41, 0x48, 0x80]));
+    // IDR, other NAL types, too short, no terminating 1 bit.
+    assert!(!starts_i_picture(&[0x65, 0x88]));
+    assert!(!starts_i_picture(&[0x67, 0x88]));
+    assert!(!starts_i_picture(&[0x41]));
+    assert!(!starts_i_picture(&[0x41, 0, 0, 0]));
+}
+
+fn order(r: &mut Reorder, seqs: &[u16]) -> Vec<u16> {
+    let mut out = Vec::new();
+    for &s in seqs {
+        r.push(pkt(s, 90 * s as u32, false, &[0x41]), &mut out);
+    }
+    out.iter().map(|p| p.seq).collect()
+}
+
+/// Packets that come out of order go on in order; a late or repeated one
+/// is dropped; a missing one is waited for only so long.
+#[test]
+fn packets_out_of_order_are_put_back_in_order() {
+    let mut r = Reorder::default();
+    assert_eq!(order(&mut r, &[10, 12, 11, 13]), [10, 11, 12, 13]);
+    assert_eq!(r.counts.early, 1);
+    // Late (11 again) and older ones are dropped.
+    assert_eq!(order(&mut r, &[11, 9, 14]), [14]);
+    assert_eq!(r.counts.late, 2);
+    // Across the wrap of the sequence number.
+    let mut r = Reorder::default();
+    assert_eq!(order(&mut r, &[65534, 0, 65535, 1]), [65534, 65535, 0, 1]);
+    // 20 is lost: the packets after it wait, then go on with the gap.
+    let mut r = Reorder::default();
+    let after: Vec<u16> = (21..21 + REORDER_PACKETS as u16 + 1).collect();
+    let mut seqs = vec![19];
+    seqs.extend(&after);
+    assert_eq!(order(&mut r, &seqs), [&[19u16][..], &after].concat());
+    assert_eq!(r.counts.gaps, 1);
+}
+
+/// A stale packet far behind is dropped as late, not taken for a restart;
+/// two in a row that carry on from each other are a restart.
+#[test]
+fn a_packet_far_behind_is_late_unless_the_next_carries_on() {
+    let mut r = Reorder::default();
+    assert_eq!(order(&mut r, &[3000, 3001, 1500, 3002]), [3000, 3001, 3002]);
+    assert_eq!((r.counts.late, r.counts.gaps), (1, 0));
+    // The sender started over at 10: 10 is dropped, 11 carries on from it.
+    assert_eq!(order(&mut r, &[10, 11, 12]), [11, 12]);
+    assert_eq!(r.counts.gaps, 1);
+    // Far ahead is a jump at once.
+    assert_eq!(order(&mut r, &[5000, 5001]), [5000, 5001]);
+    assert_eq!(r.counts.gaps, 2);
+}
+
+/// Two lone stale packets that happen to be consecutive, with packets in
+/// order between them, aren't a restart.
+#[test]
+fn stale_packets_apart_are_each_late() {
+    let mut r = Reorder::default();
+    assert_eq!(
+        order(&mut r, &[3000, 1500, 3001, 1501, 3002]),
+        [3000, 3001, 3002]
+    );
+    assert_eq!((r.counts.late, r.counts.gaps), (2, 0));
+}
+
+/// A stream that goes quiet after a hole: what's held goes on when the
+/// receive loop gives up on it, not when later packets come.
+#[test]
+fn held_packets_go_on_when_the_stream_goes_quiet() {
+    let mut r = Reorder::default();
+    assert_eq!(order(&mut r, &[40, 42, 43]), [40]);
+    let mut out = Vec::new();
+    assert!(r.give_up(&mut out));
+    assert_eq!(out.iter().map(|p| p.seq).collect::<Vec<_>>(), [42, 43]);
+    assert_eq!(r.counts.gaps, 1);
+    // Nothing held: nothing to give up.
+    assert!(!r.give_up(&mut out));
+    assert!(!Reorder::default().give_up(&mut out));
+    // And it carries on in order.
+    assert_eq!(order(&mut r, &[44]), [44]);
+}
+
+#[test]
+fn idr_pictures_are_told_from_i_pictures() {
+    assert!(has_idr_nal(&[0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x65, 0x88]));
+    assert!(has_idr_nal(&[0, 0, 1, 0x25, 0x88]));
+    // A non-IDR slice (type 1), and no start code at all.
+    assert!(!has_idr_nal(&[0, 0, 0, 1, 0x41, 0x88]));
+    assert!(!has_idr_nal(&[0x65, 0x88]));
+}
+
+/// A meeting slot that shows another sender: its numbers start afresh.
+#[test]
+fn another_sender_starts_its_own_sequence() {
+    let mut r = Reorder::default();
+    let mut out = Vec::new();
+    r.push(pkt(100, 0, false, &[0x41]), &mut out);
+    let mut other = pkt(5000, 0, false, &[0x41]);
+    other.ssrc = 8;
+    r.push(other, &mut out);
+    r.push(pkt(5001, 0, false, &[0x41]), &mut out);
+    // (5001 is the first sender again, ssrc 7: a second change.)
+    assert_eq!(
+        out.iter().map(|p| p.seq).collect::<Vec<_>>(),
+        [100, 5000, 5001]
+    );
+    assert_eq!(r.counts.ssrc_changes, 2);
 }
