@@ -1965,9 +1965,11 @@ fn send_loop(
         bwe,
     } = out;
     let ssrc = line.ssrc();
-    // Call health: OpenH264 encodes in software.
+    // Call health: "H264 hw" while the GPU encodes, "H264 sw" (OpenH264)
+    // otherwise.
     let media = super::call_health::current();
     media.set_codec(cfg.health, "H264 sw");
+    let mut shown_hw = false;
     let health = media.stream(cfg.health, ssrc);
     let mut sent = 0u64;
     let mut last_frame: Option<std::time::Instant> = None;
@@ -2134,7 +2136,14 @@ fn send_loop(
                 fps * 2,
             ) {
                 Ok(e) => {
-                    tracing::info!(w = f.width, h = f.height, kbps, fps, "video encoder");
+                    tracing::info!(
+                        w = f.width,
+                        h = f.height,
+                        kbps,
+                        fps,
+                        gpu = e.is_hardware(),
+                        "video encoder"
+                    );
                     encoder = Some((made_for, e));
                     // A new encoder starts with a keyframe anyway.
                 }
@@ -2163,6 +2172,10 @@ fn send_loop(
             }
         };
         let done = std::time::Instant::now();
+        if enc.is_hardware() != shown_hw {
+            shown_hw = enc.is_hardware();
+            media.set_codec(cfg.health, if shown_hw { "H264 hw" } else { "H264 sw" });
+        }
         stats.encode += done - encoding;
         stats.frames += 1;
         // (Every camera, effects or not; not a shared screen.)

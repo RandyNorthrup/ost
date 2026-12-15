@@ -1,0 +1,265 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+use super::*;
+use crate::calling::codec::H264Decoder;
+
+#[test]
+fn the_structs_are_libvas_size() {
+    // Sizes from gcc on libva 2.24's va.h and va_enc_h264.h (x86_64).
+    assert_eq!(std::mem::size_of::<Picture>(), 36);
+    assert_eq!(std::mem::size_of::<SequenceParameter>(), 1132);
+    assert_eq!(std::mem::size_of::<PictureParameter>(), 648);
+    assert_eq!(std::mem::size_of::<SliceParameter>(), 3140);
+    assert_eq!(std::mem::size_of::<RateControl>(), 60);
+    assert_eq!(std::mem::size_of::<FrameRate>(), 24);
+    assert_eq!(std::mem::size_of::<Hrd>(), 24);
+    assert_eq!(std::mem::size_of::<MaxFrameSize>(), 24);
+    assert_eq!(std::mem::size_of::<Misc<RateControl>>(), 64);
+    assert_eq!(std::mem::size_of::<CodedSegment>(), 48);
+}
+
+#[test]
+fn exp_golomb_codes_are_the_standards() {
+    let mut b = Bits::default();
+    // 1, 010, 011, 00100, 00101 (ue 0..=4), then se(-1) = ue(2) = 011.
+    for v in 0..5 {
+        b.ue(v);
+    }
+    b.se(-1);
+    // 1010 0110 0100 0010 1011, then the stop bit and zeros.
+    assert_eq!(b.finish(), vec![0b1010_0110, 0b0100_0010, 0b1011_1000]);
+}
+
+#[test]
+fn emulation_prevention_breaks_up_start_codes() {
+    assert_eq!(
+        nal(0x67, &[0, 0, 1, 0, 0, 0, 5]),
+        vec![0x67, 0, 0, 3, 1, 0, 0, 3, 0, 5]
+    );
+}
+
+#[test]
+fn an_annex_b_stream_splits_into_its_nal_units() {
+    let stream = [
+        0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 1, 0x65, 4,
+    ];
+    assert_eq!(
+        nal_units(&stream),
+        vec![vec![0x67, 1, 2], vec![0x68, 3], vec![0x65, 4]]
+    );
+    assert!(nal_units(&[1, 2, 3]).is_empty());
+}
+
+#[test]
+fn the_level_takes_the_size_and_rate() {
+    assert_eq!(level(40 * 23, 30), 30); // 640x360
+    assert_eq!(level(80 * 45, 30), 31); // 1280x720
+    assert_eq!(level(120 * 68, 30), 40); // 1920x1080
+    assert_eq!(level(80 * 45, 60), 32);
+}
+
+/// A frame with detail that moves: a diagonal pattern shifted by `t`.
+fn moving(w: usize, h: usize, t: usize) -> Vec<u8> {
+    let mut f = vec![128u8; w * h * 3 / 2];
+    for y in 0..h {
+        for x in 0..w {
+            f[y * w + x] = (((x + t * 3) ^ y) & 0xff) as u8 / 2 + 40;
+        }
+    }
+    let (cw, ch) = (w / 2, h / 2);
+    for y in 0..ch {
+        for x in 0..cw {
+            f[w * h + y * cw + x] = (100 + (x + t) % 50) as u8;
+            f[w * h + cw * ch + y * cw + x] = (120 + y % 40) as u8;
+        }
+    }
+    f
+}
+
+fn psnr(a: &[u8], b: &[u8]) -> f64 {
+    let mse = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
+        .sum::<f64>()
+        / a.len() as f64;
+    10.0 * (255.0 * 255.0 / mse.max(1e-9)).log10()
+}
+
+fn types(nals: &[Vec<u8>]) -> Vec<u8> {
+    nals.iter().map(|n| n[0] & 0x1f).collect()
+}
+
+/// Encodes on the GPU, decodes with OpenH264: the frames come back, at
+/// their size (640x360 is cropped from 23 rows of macroblocks), with a
+/// keyframe first, when asked, and every `keyframe_every` frames.
+#[test]
+fn the_gpu_encodes_what_openh264_decodes() {
+    let (w, h) = (640usize, 360usize);
+    let Some(mut enc) = Encoder::new(w as u32, h as u32, 30, 1500, 20) else {
+        eprintln!("no VA-API H.264 encoder here: skipped");
+        return;
+    };
+    let mut dec = H264Decoder::new().unwrap();
+    let mut worst = f64::MAX;
+    for t in 0..45 {
+        if t == 30 {
+            enc.force_keyframe();
+        }
+        if t == 10 {
+            enc.set_bitrate(800);
+        }
+        let src = moving(w, h, t);
+        let nals = enc.encode(&src).expect("encoded");
+        let ty = types(&nals);
+        let key = t == 0 || t == 20 || t == 30;
+        if key {
+            assert_eq!(ty, vec![7, 8, 5], "frame {t}");
+        } else {
+            assert_eq!(ty, vec![1], "frame {t}");
+        }
+        let mut out = None;
+        for n in &nals {
+            if let Some(f) = dec.decode(n).unwrap() {
+                out = Some(f);
+            }
+        }
+        let f = out.unwrap_or_else(|| panic!("frame {t} decoded"));
+        assert_eq!((f.width as usize, f.height as usize), (w, h));
+        worst = worst.min(psnr(&f.data[..w * h], &src[..w * h]));
+    }
+    assert!(worst > 28.0, "luma PSNR {worst:.1} dB");
+}
+
+#[test]
+fn odd_or_empty_sizes_are_left_to_openh264() {
+    assert!(Encoder::new(641, 360, 30, 1000, 60).is_none());
+    assert!(Encoder::new(0, 360, 30, 1000, 60).is_none());
+    // Beyond H.264's largest level (8K and up).
+    assert!(Encoder::new(8192, 4352, 30, 1000, 60).is_none());
+}
+
+/// Reads back bits as the parameter sets were written (no emulation
+/// prevention: `sps` and `pps` are the bare RBSP).
+struct Reader<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn u(&mut self, n: usize) -> u32 {
+        (0..n).fold(0, |v, _| {
+            let bit = self.data[self.at / 8] >> (7 - self.at % 8) & 1;
+            self.at += 1;
+            v << 1 | u32::from(bit)
+        })
+    }
+
+    fn ue(&mut self) -> u32 {
+        let mut zeros = 0;
+        while self.u(1) == 0 {
+            zeros += 1;
+        }
+        (1 << zeros) - 1 + self.u(zeros)
+    }
+
+    fn se(&mut self) -> i32 {
+        let k = self.ue() as i32;
+        if k % 2 == 1 { (k + 1) / 2 } else { -k / 2 }
+    }
+
+    /// rbsp_trailing_bits: a 1, zeros to the byte, and nothing after.
+    fn ends(&mut self) -> bool {
+        self.u(1) == 1 && (self.at..self.data.len() * 8).all(|_| self.u(1) == 0)
+    }
+}
+
+/// The SPS read back: 640x360 is 40x23 macroblocks, cropped by 8 rows
+/// (4 in 4:2:0's units), constrained baseline at its level, and the VUI
+/// says a decoder may show each frame as soon as it is decoded.
+#[test]
+fn the_sps_says_what_the_slices_are() {
+    let small = sps(640, 360, 30);
+    let mut r = Reader {
+        data: &small,
+        at: 0,
+    };
+    assert_eq!((r.u(8), r.u(8), r.u(8)), (66, 0b1100_0000, 30));
+    assert_eq!(r.ue(), 0); // seq_parameter_set_id
+    assert_eq!(r.ue(), LOG2_MAX_FRAME_NUM - 4);
+    assert_eq!(r.ue(), 2); // pic_order_cnt_type
+    assert_eq!(r.ue(), 1); // max_num_ref_frames
+    assert_eq!(r.u(1), 0); // gaps
+    assert_eq!((r.ue() + 1, r.ue() + 1), (40, 23));
+    assert_eq!((r.u(1), r.u(1)), (1, 1)); // frame_mbs_only, direct_8x8
+    assert_eq!(r.u(1), 1, "cropped");
+    assert_eq!((r.ue(), r.ue(), r.ue(), r.ue()), (0, 0, 0, 4));
+    assert_eq!(r.u(1), 1, "VUI");
+    assert_eq!(
+        r.u(8),
+        0,
+        "no aspect, overscan, signal, chroma, timing, HRD, pic_struct"
+    );
+    assert_eq!((r.u(1), r.u(1)), (1, 1)); // bitstream_restriction, mv over bounds
+    assert_eq!((r.ue(), r.ue(), r.ue(), r.ue()), (0, 0, 15, 15));
+    assert_eq!((r.ue(), r.ue()), (0, 1)); // no reordering, one frame buffered
+    assert!(r.ends());
+
+    // 1280x720 is whole macroblocks: no cropping.
+    let hd = sps(1280, 720, 30);
+    let mut r = Reader { data: &hd, at: 0 };
+    r.u(24);
+    for _ in 0..4 {
+        r.ue();
+    }
+    r.u(1);
+    assert_eq!((r.ue() + 1, r.ue() + 1), (80, 45));
+    r.u(2);
+    assert_eq!(r.u(1), 0, "not cropped");
+}
+
+#[test]
+fn the_pps_is_cavlc_with_one_reference() {
+    let set = pps();
+    let mut r = Reader { data: &set, at: 0 };
+    assert_eq!((r.ue(), r.ue()), (0, 0)); // pps id, sps id
+    assert_eq!((r.u(1), r.u(1)), (0, 0)); // CAVLC, no field order
+    assert_eq!((r.ue(), r.ue(), r.ue()), (0, 0, 0));
+    assert_eq!((r.u(1), r.u(2)), (0, 0)); // no weighted prediction
+    assert_eq!(r.se(), i32::from(INITIAL_QP) - 26);
+    assert_eq!((r.se(), r.se()), (0, 0));
+}
+
+/// An image of NV12 planes at `offsets` with `pitches`.
+fn nv12_image(pitches: [u32; 2], offsets: [u32; 2]) -> Image {
+    Image {
+        pitches: [pitches[0], pitches[1], 0],
+        offsets: [offsets[0], offsets[1], 0],
+        ..Image::default()
+    }
+}
+
+#[test]
+fn i420_goes_into_nv12_rows_with_the_drivers_pitch() {
+    // 4x2: luma 1..=8, then U 20, 21 and V 30, 31 (one chroma row).
+    let i420 = [1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 30, 31];
+    // Pitch 6 (2 bytes padding a row), chroma after two luma rows.
+    let mut data = vec![0xEEu8; 18];
+    write_nv12(&nv12_image([6, 6], [0, 12]), &mut data, &i420, 4, 2).unwrap();
+    assert_eq!(
+        data,
+        [
+            1, 2, 3, 4, 0xEE, 0xEE, 5, 6, 7, 8, 0xEE, 0xEE, 20, 30, 21, 31, 0xEE, 0xEE
+        ]
+    );
+    // What doesn't add up is refused, not written past: a pitch shorter
+    // than a row, planes past the buffer, too little I420, no size.
+    let mut data = vec![0u8; 18];
+    assert!(write_nv12(&nv12_image([3, 6], [0, 12]), &mut data, &i420, 4, 2).is_none());
+    assert!(write_nv12(&nv12_image([6, 3], [0, 12]), &mut data, &i420, 4, 2).is_none());
+    assert!(write_nv12(&nv12_image([6, 6], [0, 16]), &mut data, &i420, 4, 2).is_none());
+    assert!(write_nv12(&nv12_image([6, 6], [16, 0]), &mut data, &i420, 4, 2).is_none());
+    assert!(write_nv12(&nv12_image([6, 6], [0, 12]), &mut data, &i420[..11], 4, 2).is_none());
+    assert!(write_nv12(&nv12_image([6, 6], [0, 12]), &mut data, &i420, 0, 2).is_none());
+}

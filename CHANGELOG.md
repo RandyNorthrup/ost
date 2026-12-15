@@ -9,6 +9,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Changed
 
+- Calls: your camera and screen share are encoded to H.264 by the graphics
+  chip (VA-API) where its driver has an H.264 encoder: a 720p frame takes
+  2.1 ms instead of 5.8 ms, and a busy computer keeps sending 720p at
+  30 fps. Without one, or with `OST_VAAPI=0`, OpenH264 encodes as before,
+  and it takes over if the graphics chip fails.
+
 - Calls: a USB camera's MJPEG pictures are decoded by the graphics chip
   (VA-API) where its driver can, as browsers do, which halves that step's
   time and leaves the processor more room; without VA-API, or with

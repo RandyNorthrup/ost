@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! ffmpeg -i clip.y4m -c:v mjpeg -q:v 4 -f mjpeg clip.mjpeg
-//! cargo run --release --features video --example camera_bench -- clip.y4m [clip.mjpeg] [kbps]
+//! cargo run --release --features video --example camera_bench -- clip.y4m [clip.mjpeg] [kbps] [--dump out.h264]
 //! cargo run --release --features video --example camera_bench -- clip.y4m clip.mjpeg --live blur|pic.ppm [--secs 20] [--load N] [--kbps N]
 //! ```
 //!
@@ -34,7 +34,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let clip = args
         .first()
-        .expect("usage: camera_bench clip.y4m [clip.mjpeg] [kbps]");
+        .expect("usage: camera_bench clip.y4m [clip.mjpeg [kbps]] [--dump out.h264]");
     let kbps: u32 = args.get(2).and_then(|k| k.parse().ok()).unwrap_or(1500);
     let opt = |name: &str| {
         args.iter()
@@ -135,14 +135,24 @@ fn main() {
     // H.264 as a call sends it.
     let mut enc = H264Encoder::new_realtime(w, h, 30.0, kbps, 60).expect("encoder");
     let (mut times, mut bytes) = (Vec::new(), 0usize);
+    // --dump: the stream (Annex B), to check with ffprobe or a player.
+    let mut dump = Vec::new();
     for f in &frames {
         let t = Instant::now();
         let nals = enc.encode(f).expect("encode");
         times.push(t.elapsed().as_secs_f64() * 1000.0);
         bytes += nals.iter().map(|n| n.len()).sum::<usize>();
+        for n in &nals {
+            dump.extend_from_slice(&[0, 0, 0, 1]);
+            dump.extend_from_slice(n);
+        }
+    }
+    if let Some(path) = opt("--dump") {
+        std::fs::write(path, dump).expect("write the stream");
     }
     let secs = frames.len() as f64 / 30.0;
-    summary("H.264 encode", times);
+    let on = if enc.is_hardware() { "GPU" } else { "OpenH264" };
+    summary(&format!("H.264 encode ({on})"), times);
     println!(
         "  at {kbps} kbit/s asked: {:.0} kbit/s made",
         bytes as f64 * 8.0 / secs / 1000.0
