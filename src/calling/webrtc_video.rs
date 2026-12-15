@@ -1749,6 +1749,96 @@ impl Overuse {
     }
 }
 
+/// WebRTC's quality scaler, for the camera: at a low bitrate a smaller
+/// picture is sharper than a 720p one starved of bits, so the size follows
+/// the bitrate. Steps are rare (each one is a new encoder and a keyframe):
+/// down after the rate stays too low for BITRATE_DOWN, up only after it
+/// stays clearly above the larger size's need for BITRATE_UP.
+pub struct BitrateScaler {
+    /// Index into BITRATE_FS.
+    level: usize,
+    /// Since when the rate has been under this size's minimum.
+    below: Option<std::time::Instant>,
+    /// Since when the rate has been over the next larger size's threshold.
+    above: Option<std::time::Instant>,
+}
+
+/// The steps (16x16 macroblocks a frame): as it is (any), 960x540,
+/// 640x360, 480x270, 320x180.
+const BITRATE_FS: [u32; 5] = [0, 2040, 920, 510, 240];
+/// The least kbit/s a size is worth at 30 fps, below which the next smaller
+/// one looks better. They follow WebRTC's default bitrate limits per
+/// resolution (about 1 Mbit/s for 720p, 500 for 540p, 250 for 360p) and
+/// 150 for 270p; the smallest has no minimum.
+const BITRATE_MIN_KBPS: [u32; 5] = [1000, 500, 250, 150, 0];
+/// A larger size is only returned to at this much over its minimum, so a
+/// rate hovering around a limit doesn't flip back and forth.
+const BITRATE_UP_MARGIN: f64 = 1.3;
+const BITRATE_DOWN: std::time::Duration = std::time::Duration::from_secs(2);
+const BITRATE_UP: std::time::Duration = std::time::Duration::from_secs(10);
+
+impl Default for BitrateScaler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BitrateScaler {
+    pub fn new() -> Self {
+        Self {
+            level: 0,
+            below: None,
+            above: None,
+        }
+    }
+
+    /// The largest frame size now (0: any).
+    pub fn max_fs(&self) -> u32 {
+        BITRATE_FS[self.level]
+    }
+
+    /// The step now (0: as it is).
+    pub fn level(&self) -> usize {
+        self.level
+    }
+
+    /// What a step needs, in kbit/s at `fps` (bits a pixel stay the same).
+    fn min_kbps(level: usize, fps: u32) -> f64 {
+        BITRATE_MIN_KBPS[level] as f64 * fps.clamp(1, 60) as f64 / 30.0
+    }
+
+    /// The video rate is `kbps` at `fps` frames a second: the new step, if
+    /// it changes.
+    pub fn note(&mut self, kbps: u32, fps: u32) -> Option<usize> {
+        self.note_at(kbps, fps, std::time::Instant::now())
+    }
+
+    fn note_at(&mut self, kbps: u32, fps: u32, now: std::time::Instant) -> Option<usize> {
+        let kbps = kbps as f64;
+        let low = kbps < Self::min_kbps(self.level, fps);
+        let high =
+            self.level > 0 && kbps >= Self::min_kbps(self.level - 1, fps) * BITRATE_UP_MARGIN;
+        self.below = low.then(|| self.below.unwrap_or(now));
+        self.above = high.then(|| self.above.unwrap_or(now));
+        let next = if self.below.is_some_and(|t| now - t >= BITRATE_DOWN) {
+            self.level + 1
+        } else if self.above.is_some_and(|t| now - t >= BITRATE_UP) {
+            self.level - 1
+        } else {
+            return None;
+        };
+        self.level = next;
+        self.below = None;
+        self.above = None;
+        Some(next)
+    }
+}
+
+/// The smallest of several frame size limits, ignoring the unlimited (0).
+pub fn smallest_fs<const N: usize>(limits: [u32; N]) -> u32 {
+    limits.into_iter().filter(|&l| l > 0).min().unwrap_or(0)
+}
+
 /// What a camera's sending took, logged every LOG_EVERY.
 #[derive(Default)]
 struct SendStats {
@@ -1785,6 +1875,7 @@ fn send_loop(
     let mut last_frame: Option<std::time::Instant> = None;
     let mut effects = cfg.effects.then(ost_vfx::Processor::new);
     let mut overuse = Overuse::new();
+    let mut scaler = BitrateScaler::new();
     let mut stats = SendStats::default();
     let mut logged = std::time::Instant::now();
     // TASK-0342 research: the camera in X-H264UC once negotiated.
@@ -1849,22 +1940,21 @@ fn send_loop(
         last_frame = Some(now);
         last_sent = now;
         let started = std::time::Instant::now();
-        // Overloaded: the camera a step smaller, before the effects.
+        // Overloaded: the camera a step smaller, before the effects, and
+        // at a low bitrate a sharper smaller picture (camera only).
         // (`cfg.effects` is true for every camera, with effects on or off,
         // so a machine where the encoder alone is too slow steps too; a
         // shared screen keeps its size, for text to stay readable.)
         overuse.camera_size(f.width, f.height);
-        overuse.cap(
-            [
-                limits.map_or(0, |l| l.max_fs),
-                if efficient { EFFICIENT_FS } else { 0 },
-            ]
-            .into_iter()
-            .filter(|&fs| fs > 0)
-            .min()
-            .unwrap_or(0),
-        );
-        let mut f = match overuse.max_fs() {
+        // What is sent after the step: the meeting's cap, efficiency
+        // mode's, the bitrate's (a step up costs at most that).
+        overuse.cap(smallest_fs([
+            limits.map_or(0, |l| l.max_fs),
+            if efficient { EFFICIENT_FS } else { 0 },
+            scaler.max_fs(),
+        ]));
+        let fit = smallest_fs([overuse.max_fs(), scaler.max_fs()]);
+        let mut f = match fit {
             0 => f,
             fs if cfg.effects => {
                 let (ow, oh) = fit_to_fs(f.width, f.height, fs);
@@ -1909,6 +1999,10 @@ fn send_loop(
             fit_to_fs(tw, th, EFFICIENT_FS)
         } else {
             (tw, th)
+        };
+        let (tw, th) = match cfg.effects {
+            true => fit_to_fs(tw, th, scaler.max_fs()),
+            false => (tw, th),
         };
         let f = if (tw, th) != (f.width, f.height) {
             super::camera::YuvFrame {
@@ -1974,6 +2068,14 @@ fn send_loop(
         if cfg.effects {
             let interval = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
             let spent = (effects_done - started) + (done - encoding);
+            if let Some(level) = scaler.note(kbps, fps) {
+                tracing::info!(
+                    level,
+                    kbps,
+                    max_fs = BITRATE_FS[level],
+                    "camera: bitrate, sent at another size"
+                );
+            }
             if let Some(level) = overuse.note(spent, interval, (f.width, f.height)) {
                 tracing::info!(
                     level,
@@ -2001,6 +2103,7 @@ fn send_loop(
                 model_ms = ms(stats.model, stats.masks),
                 busy = format!("{:.2}", overuse.busy),
                 level = overuse.level,
+                bitrate_level = scaler.level(),
                 "camera send"
             );
             stats = SendStats::default();
@@ -2618,5 +2721,86 @@ mod overuse_tests {
             run(&mut o, &mut t, 1000, Duration::from_millis(16), (1280, 720)),
             None
         );
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod bitrate_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// Feeds `kbps` once a second for `secs`; the last step made.
+    fn feed(
+        s: &mut BitrateScaler,
+        t0: Instant,
+        from: u64,
+        secs: u64,
+        kbps: u32,
+        fps: u32,
+    ) -> Option<usize> {
+        (from..=from + secs)
+            .filter_map(|t| s.note_at(kbps, fps, t0 + Duration::from_secs(t)))
+            .last()
+    }
+
+    #[test]
+    fn a_brief_dip_changes_nothing() {
+        let (mut s, t0) = (BitrateScaler::new(), Instant::now());
+        assert_eq!(feed(&mut s, t0, 0, 1, 200, 30), None);
+        // Back up before BITRATE_DOWN: the clock starts over.
+        assert_eq!(feed(&mut s, t0, 2, 5, 1500, 30), None);
+        assert_eq!(feed(&mut s, t0, 8, 1, 200, 30), None);
+        assert_eq!(s.max_fs(), 0);
+    }
+
+    #[test]
+    fn a_sustained_low_rate_steps_down_one_size_at_a_time() {
+        let (mut s, t0) = (BitrateScaler::new(), Instant::now());
+        // 600 kbit/s: enough for 540p, not for 720p.
+        assert_eq!(feed(&mut s, t0, 0, 3, 600, 30), Some(1));
+        assert_eq!(s.max_fs(), 2040);
+        assert_eq!(feed(&mut s, t0, 4, 30, 600, 30), None);
+        // 100 kbit/s: down again, every BITRATE_DOWN, to the smallest.
+        assert_eq!(feed(&mut s, t0, 40, 30, 100, 30), Some(4));
+        assert_eq!(s.max_fs(), 240);
+        assert_eq!(feed(&mut s, t0, 80, 30, 100, 30), None);
+    }
+
+    #[test]
+    fn stepping_up_waits_longer_and_wants_a_margin() {
+        let (mut s, t0) = (BitrateScaler::new(), Instant::now());
+        assert_eq!(feed(&mut s, t0, 0, 3, 300, 30), Some(1));
+        // Just over 720p's minimum is not enough to go back.
+        assert_eq!(feed(&mut s, t0, 4, 30, 1100, 30), None);
+        // Clearly over it, but not for long enough yet.
+        assert_eq!(feed(&mut s, t0, 40, 9, 1500, 30), None);
+        // A dip restarts the wait.
+        assert_eq!(feed(&mut s, t0, 50, 1, 1100, 30), None);
+        assert_eq!(feed(&mut s, t0, 52, 9, 1500, 30), None);
+        assert_eq!(feed(&mut s, t0, 61, 2, 1500, 30), Some(0));
+        assert_eq!(s.max_fs(), 0);
+    }
+
+    #[test]
+    fn the_limits_follow_the_frame_rate() {
+        let t0 = Instant::now();
+        // 600 kbit/s at 30 fps keeps 540p; at 15 fps the same bits a frame
+        // need only half: 720p is kept.
+        let mut s = BitrateScaler::new();
+        assert_eq!(feed(&mut s, t0, 0, 10, 600, 15), None);
+        let mut s = BitrateScaler::new();
+        assert_eq!(feed(&mut s, t0, 0, 10, 600, 30), Some(1));
+        // And 500 kbit/s at 15 fps is plenty for 720p.
+        let mut s = BitrateScaler::new();
+        assert_eq!(feed(&mut s, t0, 0, 10, 520, 15), None);
+        assert_eq!(s.max_fs(), 0);
+    }
+
+    #[test]
+    fn the_smallest_limit_wins() {
+        assert_eq!(smallest_fs([0, 0]), 0);
+        assert_eq!(smallest_fs([0, 920]), 920);
+        assert_eq!(smallest_fs([2040, 920]), 920);
     }
 }
