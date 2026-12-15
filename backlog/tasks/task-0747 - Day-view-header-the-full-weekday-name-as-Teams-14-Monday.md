@@ -1,9 +1,10 @@
 ---
 id: TASK-0747
 title: 'Day view header: the full weekday name as Teams (14 / Monday)'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T07:12:00Z'
+updated_date: '2026-12-15T04:17:00Z'
 labels:
   - calendar
   - day-view
@@ -22,3 +23,9 @@ Teams 26334's Day view header shows the date (20 px) over the full weekday name 
 - [ ] #1 The Day view header shows the full weekday name as Teams
 - [ ] #2 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built (fdb397554): the Day view's header names the whole weekday ('14' over 'Monday'); the week keeps the short name below its wide layout. Left: a Day view capture of this build in Light, Dark and High contrast beside Teams' (the checks so far showed Work week, Week and Month). Screenshots are kept by the calendar agent.
+<!-- SECTION:NOTES:END -->
