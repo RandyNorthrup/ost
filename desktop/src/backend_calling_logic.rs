@@ -98,10 +98,33 @@ pub(crate) fn transferred_peer(target_name: &str, answered_by: Option<&str>) -> 
         .to_string()
 }
 
+/// Whether a name looked up for `looked_up` (an MRI) names the call: it's
+/// still the call with that person (`peer_id`) and it still has no name
+/// (`peer`). A call placed by id alone (a link, a notification, the test
+/// harness) starts without one, and the stage then draws "?" (TASK-0821).
+pub(crate) fn names_unnamed_peer(peer: &str, peer_id: &str, looked_up: &str) -> bool {
+    peer.trim().is_empty() && !looked_up.is_empty() && peer_id.eq_ignore_ascii_case(looked_up)
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_looked_up_name_fills_in_only_the_same_unnamed_call() {
+        let them = "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5";
+        // Placed by id alone: the name comes in once looked up (MRIs
+        // compare without case).
+        assert!(names_unnamed_peer("", them, them));
+        assert!(names_unnamed_peer(" ", &them.to_uppercase(), them));
+        // Named meanwhile (the chat's title, the person who answered): kept.
+        assert!(!names_unnamed_peer("OST Test 2", them, them));
+        // Another call by now, or none: not this name.
+        assert!(!names_unnamed_peer("", "8:orgid:someone-else", them));
+        assert!(!names_unnamed_peer("", "", them));
+        assert!(!names_unnamed_peer("", "", ""));
+    }
 
     #[test]
     fn a_reoffers_answer_starts_what_the_call_took_and_shows_the_rest() {
