@@ -6,6 +6,9 @@
 # messages_net_tests.rs), with synthetic ids and names.
 timeout 150
 expect 30 chatList.chats.map(c => c.name) == ["Test User (You)","Flow Colleague","Flow check group"]
+# A chat action that fails shows its error in the status line (reactions,
+# Pin, Rename, Mute) or logs it (Delete): it starts empty here, and must stay so.
+expect 10 backend.statusText == ""
 rc js chatBackend.selectChat("19:flowgroup@thread.v2", "Flow check group")
 expect 15 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text) == ["Flow check: group hello","Flow check: a reply"]
 rc js chatBackend.sendMessage("Flow check: sent from the flow")
@@ -24,6 +27,8 @@ rc js chatBackend.renameChat("Flow check renamed group")
 rc js chatBackend.setChatMuted("19:flowgroup@thread.v2", true)
 rc js chatBackend.deleteMessage("1797200000000")
 sleep 3
+expect 10 backend.statusText == ""
+nolog delete failed|pin failed
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages/1797210000000/properties?name=emotions "emotions"
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowgroup%40thread.v2/properties?name=pinnedItems 1797210000000
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowgroup%40thread.v2/properties?name=topic "topic":"Flow check renamed group"
