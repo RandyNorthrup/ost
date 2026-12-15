@@ -1102,6 +1102,12 @@ fn main() {
     // first or not), for diagnostics and audits (TASK-0520).
     tracing::info!(target: "ost_tls", "TLS: {}", teams_cli::tls::summary());
     backend::apply_policy_at_start();
+    // Unsandboxed, OST names itself to xdg-desktop-portal before any portal
+    // request (once, as the registry allows; each portal path waits for it):
+    // KDE's camera portal cancels an app it can't name (TASK-0819).
+    if !check_web {
+        backend::runtime().spawn(teams_cli::calling::global_shortcuts::register_host_app());
+    }
 
     // Qt's and QML's messages lose credentials as OST's logs do.
     // SAFETY: no arguments; installs ost_qt_message (thread-safe, as Qt's

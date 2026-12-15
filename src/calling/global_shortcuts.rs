@@ -76,22 +76,39 @@ pub const CALL_KEYS: &[CallKey] = &[
 /// The app id the portal knows OST by (its .desktop file).
 pub const APP_ID: &str = "io.github.RandyNorthrup.ost";
 
-/// Name OST to xdg-desktop-portal as [`APP_ID`] (the host app registry),
-/// before its first portal request. Unsandboxed (the .deb, the tarball)
-/// the portal otherwise guesses the app from the process's systemd scope,
-/// and a desktop that keys permissions by app (KDE's camera portal) finds
-/// none and cancels (TASK-0819). The registry takes one name per D-Bus
-/// connection, from its first call, so every portal path calls this first;
-/// later calls, an older portal without the registry, and a Flatpak (the
-/// sandbox names it) fail harmlessly.
+/// How long start-up waits for the portal's host registry to answer.
+const REGISTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Name OST to xdg-desktop-portal as [`APP_ID`] (the host app registry).
+/// Unsandboxed (the .deb, the tarball) the portal otherwise guesses the app
+/// from the process's systemd scope, and a desktop that keys permissions by
+/// app (KDE's camera portal) finds none and cancels (TASK-0819).
+///
+/// The registry names a D-Bus connection once, and only before that
+/// connection's first portal call; ashpd makes every request on one shared
+/// connection. So this runs once per process: start-up starts it before any
+/// portal use, and each portal path awaits it before its first request (the
+/// camera, screen sharing, remote input, the call keys), so none can go
+/// first. A refusal (already named, an older portal without the registry)
+/// is logged and otherwise ignored; a Flatpak or Snap is named by its
+/// sandbox, so there is nothing to do.
 pub async fn register_host_app() {
-    if let Ok(id) = ashpd::AppID::try_from(APP_ID) {
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            ashpd::register_host_app(id),
-        )
+    static NAMED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+    NAMED
+        .get_or_init(|| async {
+            if ashpd::is_sandboxed() {
+                return;
+            }
+            let Ok(id) = ashpd::AppID::try_from(APP_ID) else {
+                return;
+            };
+            match tokio::time::timeout(REGISTER_TIMEOUT, ashpd::register_host_app(id)).await {
+                Ok(Ok(())) => tracing::info!("named to the desktop portal as {APP_ID}"),
+                Ok(Err(e)) => tracing::info!("the desktop portal's host registry: {e}"),
+                Err(_) => tracing::info!("the desktop portal's host registry didn't answer"),
+            }
+        })
         .await;
-    }
 }
 
 /// Bind [`CALL_KEYS`] with the portal and call `activated` with a key's id
@@ -103,8 +120,8 @@ pub async fn listen(
     bound: impl FnOnce(Vec<String>) + Send,
     activated: impl Fn(String) + Send,
 ) -> Result<()> {
-    // A host (not sandboxed) app names itself first; an older portal
-    // without the registry still knows it from its .desktop file.
+    // OST named to the portal first (TASK-0819); an older portal without
+    // the registry still knows it from its .desktop file.
     register_host_app().await;
     let portal = GlobalShortcuts::new()
         .await
