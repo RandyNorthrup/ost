@@ -13,6 +13,7 @@ session, the restore token, OpenPipeWireRemote, the PipeWire stream.
 
 Enabled and disabled with ostcast.sh (which installs the .portal file and portals.conf entry)."""
 
+import itertools
 import json
 import os
 import signal
@@ -69,6 +70,7 @@ class Backend(dbus.service.Object):
     def __init__(self, bus, args):
         super().__init__(bus, PATH)
         self.bus, self.sessions = bus, {}
+        self.started = itertools.count(1)  # (each producer's node gets its own number)
         self.pattern = opt(args, "--pattern", "smpte")
         self.size = tuple(int(x) for x in opt(args, "--size", "1920x1080").split("x"))
         self.log = opt(
@@ -117,7 +119,8 @@ class Backend(dbus.service.Object):
         s = self.sessions.get(str(session_handle))
         if not s:
             return dbus.UInt32(2), dbus.Dictionary({}, signature="sv")
-        node = f"ostcast-{os.getpid()}-{len(self.sessions)}-{int(time.time())}"
+        # (unique per producer: two sessions started in the same second must not share a node)
+        node = f"ostcast-{os.getpid()}-{next(self.started)}"
         s.proc = subprocess.Popen(
             self.pipeline(node),
             stdout=subprocess.DEVNULL,

@@ -539,6 +539,7 @@ class Authenticator:
         self.wait_touch()
         self.s.update(pin_hash=None, retries=8, creds=[])
         self.consecutive = 0  # (a fresh key: no soft PIN block left from before the reset)
+        self.next_assertions = None  # (nor the rest of a multi-account answer, with deleted keys)
         self.save()
         self.event(what="reset")
         return None
@@ -1011,6 +1012,7 @@ def serve(args):
                     with auth.lock:
                         auth.s.update(pin_hash=None, retries=8, creds=[])
                         auth.consecutive = 0
+                        auth.next_assertions = None
                         auth.save()
                 elif c == "stop":
                     running = False
