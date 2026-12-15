@@ -5367,7 +5367,7 @@ Window {
             // A Calendar item: its meeting's page beside the feed (the
             // newest Activity opens by itself too, as Teams does).
             const meeting = backend.personalAccount ? null : window.activityMeetingOf(item)
-            if (meeting && needCalendar().showEventIn(activityMeetingPane, meeting)) { window.activityMeeting = meeting; return }
+            if (meeting && window.needCalendar().showEventIn(activityMeetingPane, meeting)) { window.activityMeeting = meeting; return }
             // An app's activity goes where its customTapAction leads (a
             // recap, a Planner task, an app's page), as Teams follows it;
             // a link that isn't Teams' opens in the browser.

@@ -355,6 +355,9 @@ Item {
     /// Remove from calendar on a canceled one, Copy link, Forward, Show
     /// as; the Tracking pane), the calendar's own View event Outlook's.
     property bool teamsPage: false
+    /// Back in the calendar from its own window: not popped out, and not
+    /// Teams' page any more (that's Activity's).
+    function backFromPopOut() { root.poppedOut = false; root.teamsPage = false }
     /// A channel meeting read from its team's calendar (not in yours: the
     /// Meetings pane's): Teams' channel event page, Add to calendar and
     /// Copy link in place of the answers.
@@ -2247,6 +2250,9 @@ Item {
                 // line of text: Teams on testpc2, 2026-11-29.)
                 FieldBox {
                     id: locArea
+                    // (A room's chip can be removed only where its removal is sent: a
+                    // channel meeting's page; elsewhere the update keeps the booking.)
+                    function chipRemovable(room) { return removable && (root.placesListed || !room) }
                     width: scroller.fieldW; height: root.readOnly ? 32 : Math.max(50, layout.rows * 45 + 2)
                     color: root.readOnly ? "transparent" : theme.inputFilled
                     focused: locationInput.activeFocus
@@ -2294,7 +2300,7 @@ Item {
                                 // (A room goes only where its removal is sent: a
                                 // channel meeting's page; elsewhere the update keeps
                                 // the booking, so the chip stays.)
-                                visible: locArea.removable && (root.placesListed || !locChip.modelData.room)
+                                visible: locArea.chipRemovable(locChip.modelData.room)
                                 anchors.right: parent.right; width: 30; height: parent.height
                                 FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.text }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -4474,6 +4480,24 @@ Item {
             for (const b of evs) b.cols = Math.max(1, ends.length)
             return evs
         }
+        /// The hour lines' places and labels, and the blocks' boxes and colours
+        /// (the day view is 323 wide: 52 for the hours, then the events).
+        readonly property var hourRows: {
+            const first = Math.ceil(rsvpPop.from / 3600000) * 3600000, rows = []
+            for (let i = 0; i < 4; i++) {
+                const at = first + i * 3600000
+                rows.push({ y: (at - rsvpPop.from) / 3600000 * rsvpPop.hourPx, label: Qt.locale().toString(new Date(at), "h AP"),
+                            font: root.th.font, color: root.th.textSecondary, line: root.th.dividerSoft })
+            }
+            return rows
+        }
+        readonly property var blockRows: rsvpPop.blocks.map(b => {
+            var colW = (323 - 52 - 4) / b.cols, top = Math.max(b.s, rsvpPop.from), bottom = Math.min(b.e, rsvpPop.until)
+            return { x: 52 + b.col * colW, y: (top - rsvpPop.from) / 3600000 * rsvpPop.hourPx, w: colW - 2,
+                     h: Math.max(20, (bottom - top) / 3600000 * rsvpPop.hourPx - 1), subject: b.subject, place: b.place,
+                     fill: root.th.pick("#E8EBFA", "#2F2F4A", "#000000"), bar: root.th.brand, edge: root.th.highContrast,
+                     text: root.th.text, sub: root.th.textSecondary, font: root.th.font }
+        })
         function openFor(btn) {
             const p = btn.mapToItem(null, 0, btn.height + 4)
             x = Math.max(8, Math.min(p.x, rsvpPop.parent.width - width - 8)); y = p.y
@@ -4511,39 +4535,32 @@ Item {
             Rectangle {
                 width: parent.width; height: 220; radius: 4; clip: true
                 color: root.th.surface; border.width: 1; border.color: root.th.stroke
-                // the hours: their lines and labels
+                // the hours and the events, laid out here (a delegate reads only
+                // its own model)
                 Repeater {
-                    model: 4
+                    model: rsvpPop.hourRows
                     Item {
-                        required property int index
-                        readonly property real at: Math.ceil(rsvpPop.from / 3600000) * 3600000 + index * 3600000
-                        y: (at - rsvpPop.from) / 3600000 * rsvpPop.hourPx
-                        width: parent.width; height: 1
-                        Text {
-                            x: 8; y: -8; width: 40
-                            textFormat: Text.PlainText
-                            text: Qt.locale().toString(new Date(parent.at), "h AP")
-                            font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
-                        }
-                        Rectangle { x: 52; width: parent.width - 52; height: 1; color: root.th.dividerSoft }
+                        id: hourRow
+                        required property var modelData
+                        y: hourRow.modelData.y; width: 323; height: 1
+                        Text { x: 8; y: -8; width: 40; textFormat: Text.PlainText; text: hourRow.modelData.label; font.family: hourRow.modelData.font; font.pixelSize: 12; color: hourRow.modelData.color }
+                        Rectangle { x: 52; width: 271; height: 1; color: hourRow.modelData.line }
                     }
                 }
                 Repeater {
-                    model: rsvpPop.blocks
+                    model: rsvpPop.blockRows
                     Rectangle {
                         id: rsvpBlock
                         required property var modelData
-                        readonly property real colW: (parent.width - 52 - 4) / modelData.cols
-                        x: 52 + modelData.col * colW; y: Math.max(0, (modelData.s - rsvpPop.from) / 3600000 * rsvpPop.hourPx)
-                        width: colW - 2; height: Math.max(20, (Math.min(modelData.e, rsvpPop.until) - Math.max(modelData.s, rsvpPop.from)) / 3600000 * rsvpPop.hourPx - 1)
+                        x: rsvpBlock.modelData.x; y: rsvpBlock.modelData.y; width: rsvpBlock.modelData.w; height: rsvpBlock.modelData.h
                         radius: 2
-                        color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
-                        border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
-                        Rectangle { width: 3; height: parent.height; color: root.th.brand }
+                        color: rsvpBlock.modelData.fill
+                        border.width: rsvpBlock.modelData.edge ? 1 : 0; border.color: rsvpBlock.modelData.text
+                        Rectangle { width: 3; height: rsvpBlock.height; color: rsvpBlock.modelData.bar }
                         Column {
-                            x: 8; y: 2; width: parent.width - 10
-                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
-                            Text { visible: !!rsvpBlock.modelData.place; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.place; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                            x: 8; y: 2; width: rsvpBlock.width - 10
+                            Text { width: rsvpBlock.width - 10; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: rsvpBlock.modelData.text }
+                            Text { visible: !!rsvpBlock.modelData.place; width: rsvpBlock.width - 10; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.place; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; color: rsvpBlock.modelData.sub }
                         }
                     }
                 }
