@@ -428,6 +428,7 @@ fn main() {
         "qml/OpenPerfTest.qml",
         "qml/VideoItemTest.qml",
         "qml/OverlapScan.qml",
+        "qml/WebSsoRedirectTest.qml",
     ];
     let singletons = ["qml/IconCache.qml", "qml/Mri.qml", "qml/Presence.qml"];
     // A .qml or .js file is built in only when it is listed here: say so

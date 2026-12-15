@@ -71,6 +71,15 @@ pub mod qobject {
         /// the broker has given one; nothing happens without the broker.
         #[qinvokable]
         unsafe fn attach(self: Pin<&mut WebSso>, profile: *mut QObject, upn: &QString);
+        /// (Test-harness builds, --websso-redirect-test) `profile` gets the
+        /// sign-in plugin with a stand-in credential, no broker asked;
+        /// false without the plugin, and always in other builds.
+        #[qinvokable]
+        unsafe fn harness_redirect_attach(self: Pin<&mut WebSso>, profile: *mut QObject) -> bool;
+        /// (The same) what the test's servers saw, as JSON; "[]" in other
+        /// builds.
+        #[qinvokable]
+        fn harness_redirect_hits(self: &WebSso) -> QString;
     }
 
     impl cxx_qt::Threading for WebSso {}
@@ -108,6 +117,11 @@ const REDIRECT_URI: &str = "https://login.microsoftonline.com/common/oauth2/nati
 const SSO_URL: &str = "https://login.microsoftonline.com/";
 /// The header that carries the cookie.
 pub(crate) const HEADER: &str = "x-ms-RefreshTokenCredential";
+
+/// --websso-redirect-test's stand-in credential (visible ASCII, as the
+/// plugin requires): no account's.
+#[cfg(feature = "test-harness")]
+const HARNESS_CREDENTIAL: &str = "ost-harness-stand-in-credential";
 /// A cookie this long or longer isn't one (they are about 2.5 KB).
 const MAX_COOKIE: usize = 16 * 1024;
 /// How often the cookie is fetched again, and how soon after a failure.
@@ -494,6 +508,40 @@ impl qobject::WebSso {
         if !start(self.qt_thread(), upn.to_string()) {
             self.as_mut().set_looked_up(true);
         }
+    }
+
+    /// # Safety
+    /// `profile` is null or a live QObject, on the UI thread (QML's call).
+    unsafe fn harness_redirect_attach(self: Pin<&mut Self>, profile: *mut cxx_qt::QObject) -> bool {
+        #[cfg(feature = "test-harness")]
+        {
+            let (Some(path), false) = (plugin(), profile.is_null()) else {
+                return false;
+            };
+            let (Ok(name), Ok(value)) = (CString::new(HEADER), CString::new(HARNESS_CREDENTIAL))
+            else {
+                return false;
+            };
+            // SAFETY: a live QObject on the UI thread (above); the strings
+            // outlive the calls, and the plugin copies them.
+            unsafe {
+                ost_websso_hold(profile.cast());
+                ost_websso_enable(path.as_ptr(), name.as_ptr(), value.as_ptr())
+            }
+        }
+        #[cfg(not(feature = "test-harness"))]
+        {
+            let _ = profile;
+            false
+        }
+    }
+
+    fn harness_redirect_hits(&self) -> QString {
+        #[cfg(feature = "test-harness")]
+        let hits = crate::websso_redirect_test::hits_json();
+        #[cfg(not(feature = "test-harness"))]
+        let hits = String::from("[]");
+        QString::from(hits.as_str())
     }
 
     /// # Safety

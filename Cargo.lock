@@ -3093,6 +3093,7 @@ dependencies = [
  "jiff",
  "ksni",
  "libc",
+ "openssl",
  "ost-vfx",
  "png",
  "qrcode",
