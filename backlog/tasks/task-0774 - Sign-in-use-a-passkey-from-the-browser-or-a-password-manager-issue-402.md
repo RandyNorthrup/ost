@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-13T17:16:00Z'
-updated_date: '2026-12-14T07:51:00Z'
+updated_date: '2026-12-15T13:04:00Z'
 labels:
   - sign-in
   - desktop
@@ -53,4 +53,6 @@ Built so far: TASK-0723 (#447), OST's WebAuthn dialog for the embedded sign-in, 
 
 - 2026-12-14 07:48 UTC, live evidence from a real affected account: the #402 reporter confirmed on #559 that the device-code sign-in worked for the same Entra work account that got stuck at Microsoft's passkey prompt. They tested an unmodified build of 96efb087c in a fresh, isolated Wayland profile with no fallback; OST logged `device sign-in complete`, and their 20 JS and 11 Rust checks passed.
 - The branch was rebased onto main afterwards. Only main's changes come in; the one conflict was HarnessTimers.qml's imports, both kept.
+
+- 2026-12-15 12:40-13:03 UTC, live with a real password manager (passkey agent): KeePassXC 2.7.10 with KeePassXC-Browser in Chrome 159 (testpc1 WSL, a throwaway database). ost-testpk added a passkey kept in KeePassXC at Security info (KeePassXC's register dialog for login.microsoft.com, then Microsoft's Passkey created). OST (the #559 build) with --device-signin-live showed a code; in that Chrome, signed out first, the code at microsoft.com/devicelogin, then Microsoft asked for a passkey and KeePassXC's Authenticate passkey credentials offered the account's; after Approve, OST logged DEVICESIGNIN-LIVE signed-in true and opened as OST Test Passkey. An ordinary sign-in at Security info with that passkey worked too. Afterwards the KeePassXC passkey was deleted from the account (its earlier methods stay: password, TOTP, the OST virtual security key) and the database shredded. Pictures kept by the passkey agent.
 <!-- SECTION:NOTES:END -->
