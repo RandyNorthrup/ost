@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-12T08:48:00Z'
-updated_date: '2026-12-15T04:56:00Z'
+updated_date: '2026-12-15T08:10:00Z'
 labels:
   - parity
   - desktop
@@ -39,4 +39,6 @@ OST: theme.brand (#5B5FC7 / #7F85F5 / #1AEBFF); 12 from the row's right edge (x 
 Built so far: the unread dot is BrandBackground (#5B5FC7 Light, #4F52B2 Dark, white High contrast) with its right edge 15 from the row's, as Teams 26334; Light and Dark checked live. Missing: the High contrast dot seen live.
 
 - Real pixels, 2026-12-15 (testpc2 WSL, OST Test 2, OST's client area copied off the screen): the dot is #4F52B2 in Dark and #FFFFFF in High contrast, as Teams 26334 draws it. With Light (#5B5FC7, checked before), every criterion holds.
+
+- Version note (2026-12-15 08:10 UTC): Teams' dot colours were measured on 26334. Teams' updater has since rolled testpc2 back to 26304, now the reference build, and 26304's dot wasn't measured on its own. Both builds use the same Fluent brand tokens (BrandBackground), so no change is expected; a 26304 look is still due at the next window.
 <!-- SECTION:NOTES:END -->
