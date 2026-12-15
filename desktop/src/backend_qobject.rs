@@ -1156,7 +1156,7 @@ impl qobject::Backend {
                     }
                     // "": presence (TrouterPresenceListener).
                     if tags.iter().any(String::is_empty) {
-                        crate::backend_chat::poll_presence_now();
+                        super::chat::poll_presence_now();
                     }
                     // "tps": the tpsUpdate pushes, of which OST takes the
                     // calendar's: the calendar reloads as on its push.
