@@ -3,11 +3,11 @@ id: TASK-0648
 title: >-
   Copyright and SPDX licence header in every source file, checked in CI (OpenSSF
   gold copyright_per_file, license_per_file)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09T03:07:00Z'
-updated_date: '2026-12-14T07:59:00Z'
+updated_date: '2026-12-15T04:05:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -47,15 +47,22 @@ Gold requires a copyright statement and a licence statement in each source file.
 - Landing (coordinator picks a quiet window): drop the generated commit, rebase the other two on that main, run python3 tools/ci/spdx_headers.py --fix, commit, push; then add the landed commit to .git-blame-ignore-revs in a follow-up (its SHA is only known once it is on main).
 
 - Regenerated in the quiet window (2026-12-14 08:0x UTC) on main 231a79f49: the two kept commits rebased (lint.sh and ci.yml took main's new cov part and steps beside spdx), --fix put the header on 1374 files and moved the same five documents' citations; 902 citations, 1,122 cited lines, none now cites other text. shellcheck, ruff, cargo fmt and the tool's tests pass.
+
+- Merged as #529 on 2026-12-15 04:03 UTC (head a52e3bc1, generated on main 231a79f4 in the 2026-12-14 quiet window; CI green including CodeQL, Codex clean). #325 closed as replaced.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-Every source file of OST's own (1,146 files: Rust, QML, JavaScript, C++, Python, shell, shaders, workflows, packaging scripts) starts with SPDX-FileCopyrightText: Copyright the OST contributors / SPDX-License-Identifier: MIT, after any shebang (OpenSSF gold copyright_per_file and license_per_file). vendor/ and desktop/vendor/ keep their own notices.
+Every source file of OST's own now starts with its copyright and licence (OpenSSF gold copyright_per_file, license_per_file):
 
-- tools/ci/spdx_headers.py checks it in CI's Lint job (and tools/lint/lint.sh spdx, just lint), names the two lines to add, and --fix adds them; it sees untracked files and works without git.
-- Line citations of the shifted files in the threat model, data flows, hardening guide, presence spec and untranslated.txt moved with them; snapshot docs and pinned links unchanged.
+    SPDX-FileCopyrightText: Copyright the OST contributors
+    SPDX-License-Identifier: MIT
 
-Checks: CI green on 92bc2892; agy clean after two rounds of fixes; cargo fmt, ruff and shellcheck clean.
+in the file's comment syntax, after any #! line. 1,374 files: Rust, QML, JavaScript, C++, Python, shell, shaders, workflows and packaging scripts. vendor/ and desktop/vendor/ keep their upstream notices.
+
+- tools/ci/spdx_headers.py checks it as the last step of CI's Lint job (tools/lint/lint.sh spdx, just lint), names the two lines to add, and --fix adds them. --fix also moves the line citations of the files it changes in the living documents (threat model, data flows, hardening, specs, untranslated.txt), so the change regenerates on any main in one run; snapshot documents keep their lines.
+- tools/ci/test_spdx_headers.py (14 tests) covers where the header goes and how citations move.
+- Verified on the landing main: 902 citations (1,122 cited lines) cite the same text after the move; shellcheck, ruff, cargo fmt pass.
+- Landed as #529 (replacing #325) in a merge pause on 2026-12-15. agent-rules.md and the brief say every new source file needs the header; open PRs adding source files were told.
 <!-- SECTION:FINAL_SUMMARY:END -->
