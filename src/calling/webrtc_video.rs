@@ -1593,7 +1593,7 @@ struct RtpOut {
 /// the encoder take most of each frame's time, the camera is sent a step
 /// smaller (before the effects, so they cost less too), and a step larger
 /// again once that would leave room.
-struct Overuse {
+pub struct Overuse {
     /// Index into OVERUSE_FS.
     level: usize,
     /// The share of a frame's time spent, eased over about a second.
@@ -1612,8 +1612,14 @@ const OVERUSE_DOWN: std::time::Duration = std::time::Duration::from_secs(2);
 const OVERUSE_LOW: f64 = 0.5;
 const OVERUSE_UP: std::time::Duration = std::time::Duration::from_secs(10);
 
+impl Default for Overuse {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Overuse {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             level: 0,
             busy: 0.0,
@@ -1629,13 +1635,13 @@ impl Overuse {
     }
 
     /// The largest frame size now (0: any).
-    fn max_fs(&self) -> u32 {
+    pub fn max_fs(&self) -> u32 {
         OVERUSE_FS[self.level]
     }
 
-    /// A frame of `pixels` took `spent` of its `interval`: the new step,
+    /// A frame of `w` x `h` took `spent` of its `interval`: the new step,
     /// if it changes.
-    fn note(
+    pub fn note(
         &mut self,
         spent: std::time::Duration,
         interval: std::time::Duration,
