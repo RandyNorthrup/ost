@@ -1621,8 +1621,8 @@ struct RtpOut {
     line: Arc<RtpLine>,
 }
 
-/// WebRTC's CPU overuse detection, for the camera: when the effects and
-/// the encoder take most of each frame's time, the camera is sent a step
+/// WebRTC's CPU overuse detection, for the camera: when the effects (if
+/// any are on) and the encoder take most of each frame's time, the camera is sent a step
 /// smaller (before the effects, so they cost less too), and a step larger
 /// again once that would leave room.
 pub struct Overuse {
@@ -1811,6 +1811,9 @@ fn send_loop(
         last_sent = now;
         let started = std::time::Instant::now();
         // Overloaded: the camera a step smaller, before the effects.
+        // (`cfg.effects` is true for every camera, with effects on or off,
+        // so a machine where the encoder alone is too slow steps too; a
+        // shared screen keeps its size, for text to stay readable.)
         overuse.camera_size(f.width, f.height);
         let mut f = match overuse.max_fs() {
             0 => f,
@@ -1918,6 +1921,7 @@ fn send_loop(
         let done = std::time::Instant::now();
         stats.encode += done - encoding;
         stats.frames += 1;
+        // (Every camera, effects or not; not a shared screen.)
         if cfg.effects {
             let interval = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
             let spent = (effects_done - started) + (done - encoding);
