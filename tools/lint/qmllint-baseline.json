@@ -44,7 +44,7 @@
    "unqualified": 34
   },
   "desktop/qml/AnalyticsView.qml": {
-   "unqualified": 46
+   "unqualified": 5
   },
   "desktop/qml/AnnotationOverlay.qml": {
    "missing-property": 1,
@@ -305,7 +305,7 @@
    "unqualified": 11
   },
   "desktop/qml/CommunitiesView.qml": {
-   "unqualified": 54
+   "unqualified": 3
   },
   "desktop/qml/CompactCallWindow.qml": {
    "missing-property": 6,
@@ -377,7 +377,7 @@
    "unqualified": 9
   },
   "desktop/qml/CreateTeamDialog.qml": {
-   "unqualified": 145
+   "unqualified": 7
   },
   "desktop/qml/CreateTeamPage.qml": {
    "unqualified": 18
@@ -423,7 +423,7 @@
    "unqualified": 14
   },
   "desktop/qml/EditTeamDialog.qml": {
-   "unqualified": 60
+   "unqualified": 6
   },
   "desktop/qml/EditorCard.qml": {
    "unqualified": 22
@@ -696,7 +696,7 @@
    "unqualified": 11
   },
   "desktop/qml/ModeratorsDialog.qml": {
-   "unqualified": 51
+   "unqualified": 5
   },
   "desktop/qml/MtmaHub.qml": {
    "missing-property": 8,
@@ -782,8 +782,7 @@
    "unqualified": 23
   },
   "desktop/qml/PendingRequestsView.qml": {
-   "missing-property": 1,
-   "unqualified": 42
+   "unqualified": 7
   },
   "desktop/qml/PeoplePane.qml": {
    "unqualified": 164
@@ -946,7 +945,7 @@
    "unqualified": 13
   },
   "desktop/qml/RoomHome.qml": {
-   "unqualified": 52
+   "unqualified": 1
   },
   "desktop/qml/RoomNotice.qml": {
    "unqualified": 8
