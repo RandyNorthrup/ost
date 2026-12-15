@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T04:12:00Z'
-updated_date: '2026-12-15T12:25:00Z'
+updated_date: '2026-12-15T23:46:00Z'
 labels:
   - calendar
   - theme
@@ -34,4 +34,6 @@ An opened event's page (Outlook's event page in its window, OST's outlookPage fo
 
 <!-- SECTION:NOTES:BEGIN -->
 Live (2026-12-15 12:13-12:17 UTC / 04:13-04:17 PT, cal28 = this branch, testpc2 WSL, OST Test 2, an invitation from OST Test 6, its page in Light, Dark and High contrast; f20l/f20d/f20h_812_page): Dark: the command bar strip, the form card, Tracking and the body card #292929 (the page itself #141414 here, as this branch's page fills the calendar; #527's window page is #1F1F1F); High contrast: the strip and the form card #292929, Tracking and the body card #000000, no white outlines; Join #292929 in both. Light unchanged (#FFFFFF cards on #FAFAFA). Left: AC #3's pressed Event toggle and Cancel's icon (an organizer's page: the 2026-12-15 14:35 UTC window) and AC #4's side by side with them. Found in this check, filed apart in #642: a body's own dark text (Teams' meeting template) unreadable in Dark and High contrast, and High contrast's disabled controls green where Teams' are grey. Organizer's page live (2026-12-15 14:53-14:56 UTC / 06:53-06:56 PT, cal28, testpc2 WSL, OST Test 2, its "OST audit meeting"; f23_p812d_page / f23_p812h_page) against Teams 26334's t3d_page / t3h_page (2026-12-12): Cancel's icon #DC5F63 and the pressed Event toggle's #333333 fill as Teams' in both; three differences, fixed in 7caaeaacc: the pressed toggle's icon #D6D6D6 where Teams' is #FFFFFF, no separator between Series and Cancel (Teams: 1 px #666666; OST's 0.67 px fell between pixel centres and drew nothing), and High contrast's labels and outlines white where Teams' hosted page keeps Dark's (#D6D6D6 labels, #666666 outlines, #ADADAD pressed outline). Left for AC #3: the body's links (#8D61BE in OST, #BA7CFF in Teams' Dark and High contrast) and a live check of 7caaeaacc; AC #4 after it. Also seen: the attendee box's placeholder cut to "Invite required atter" (the 120 px input clips it), and the body's text smaller than Teams' 11 pt.
+
+Live (2026-12-15 23:16-23:19 UTC / 15:16-15:19 PT, cal36 = 56748fd85, testpc2 WSL, OST Test 2, the organizer's "OST audit meeting"; f26_p616d_page / f26_p616h_page): the pressed Event toggle's icon #FFFFFF in Dark and High contrast, its outline #ADADAD; the Series | Cancel separator drawn (#666666 in Dark; white in High contrast, made #666666 as Teams' in c19ca14f7); High contrast's labels #D6D6D6 and Join's outline #666666 as Dark's, as Teams 26334's hosted page. Left for AC #3: the body's links (#8D61BE; Teams #BA7CFF).
 <!-- SECTION:NOTES:END -->
