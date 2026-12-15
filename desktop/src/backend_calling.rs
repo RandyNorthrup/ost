@@ -4170,6 +4170,7 @@ impl qobject::CallBackend {
         calling::set_call_continues(matches!(placement, Placement::Unpark(_)));
         calling::set_call_voicemail(matches!(placement, Placement::Voicemail));
         calling::set_call_attendant_test(matches!(placement, Placement::Attendant));
+        let unnamed = peer.to_string().trim().is_empty();
         calling::set_call_peer(peer);
         calling::set_call_peer_id(QString::from(callee.as_str()));
         calling::set_call_video_offered(false);
@@ -4214,6 +4215,9 @@ impl qobject::CallBackend {
                     };
                     match callee {
                         Ok(callee) => {
+                            if unnamed {
+                                name_unnamed_peer(qt.clone(), callee.clone());
+                            }
                             outgoing::place_call(&chat_id, &callee, video, cancel_rx).await
                         }
                         Err(e) => Err(e),
@@ -11115,6 +11119,30 @@ impl qobject::CallBackend {
     pub fn better_together_unpair(&self, endpoint_id: &QString) {
         crate::better_together::unpair(endpoint_id.to_string());
     }
+}
+
+/// Name a 1:1 call placed by id alone (a link, a notification, the test
+/// harness: no chat title yet) from its person's profile, as a chat names
+/// them; until then the stage draws "?" and asks for no picture
+/// (TASK-0821).
+fn name_unnamed_peer(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>, mri: String) {
+    runtime().spawn(async move {
+        let Ok(client) = TeamsClient::new().await else {
+            return;
+        };
+        let Some(name) = api::messages::person_name(&client, &mri).await else {
+            return;
+        };
+        let _ = qt.queue(move |_| {
+            let (peer, peer_id) = (
+                calling::call_peer().to_string(),
+                calling::call_peer_id().to_string(),
+            );
+            if calling_logic::names_unnamed_peer(&peer, &peer_id, &mri) {
+                calling::set_call_peer(QString::from(name.as_str()));
+            }
+        });
+    });
 }
 
 /// A transfer to us (Teams' transfer request): the call to the target is
