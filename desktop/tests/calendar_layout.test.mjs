@@ -13,7 +13,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, layLanes, OVERFLOW_PADDING });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, layLanes, frameRows, OVERFLOW_PADDING });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -282,4 +282,11 @@ test("Events that start together are laid out longer first, as Teams 26334", () 
 test("Events apart get a lane of their own", () => {
     const laid = L.layLanes([{ id: "x", s: 540, e: 600 }, { id: "y", s: 660, e: 690 }]);
     assert.deepEqual(laid.map(p => [p.id, p.lane, p.lanes]), [["x", 0, 1], ["y", 0, 1]]);
+});
+
+test("The date picker frames each row a range of days covers", () => {
+    // A week: one row. Three days from a Saturday (cell 6): Saturday, then Sunday and Monday on the next row.
+    assert.deepEqual(L.frameRows(7, 7), [{ col: 0, cell: 7, days: 7 }]);
+    assert.deepEqual(L.frameRows(6, 3), [{ col: 6, cell: 6, days: 1 }, { col: 0, cell: 7, days: 2 }]);
+    assert.deepEqual(L.frameRows(10, 1), [{ col: 3, cell: 10, days: 1 }]);
 });

@@ -1992,15 +1992,23 @@ Item {
             }
         }
         // The selected day or week framed 1 px in the calendar colour over
-        // its fill (Teams 26334, TASK-0752).
-        Rectangle {
+        // its fill (Teams 26334, TASK-0752); days over a week's end framed
+        // on each row they cover (Codex).
+        Item {
+            id: selFrame
             readonly property int at: LocalDate.dayIndex(mg.first, root.monthView ? root.monthPicked : root.view === "day" ? root.start : root.weekOf(root.start))
             readonly property int n: root.monthView ? 1 : root.view === "day" ? Math.max(1, root.dayList.length) : 7
-            visible: at >= 0 && at < mg.weeks * 7
-            x: mg.gx + (root.weekNumbers ? 28 : 0) + (at % 7) * 28; y: 20 + Math.floor(at / 7) * 28
-            width: Math.min(n, 7 - at % 7) * 28; height: 28
-            // (#7F85F5 in dark and high contrast too: Teams 26334.)
-            color: "transparent"; border.width: 1; border.color: theme.pick("#5B5FC7", "#7F85F5", "#7F85F5")
+            Repeater {
+                model: selFrame.at >= 0 ? CalLayout.frameRows(selFrame.at, selFrame.n) : []
+                Rectangle {
+                    required property var modelData
+                    visible: modelData.cell < mg.weeks * 7
+                    x: mg.gx + (root.weekNumbers ? 28 : 0) + modelData.col * 28; y: 20 + Math.floor(modelData.cell / 7) * 28
+                    width: modelData.days * 28; height: 28
+                    // (#7F85F5 in dark and high contrast too: Teams 26334.)
+                    color: "transparent"; border.width: 1; border.color: theme.pick("#5B5FC7", "#7F85F5", "#7F85F5")
+                }
+            }
         }
     }
     // A pane button: an icon on the hover fill (neutralLight, radius 2).

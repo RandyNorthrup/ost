@@ -267,6 +267,20 @@ function pickerMonth(view, focusMonth, start) {
     return new Date(d.getFullYear(), d.getMonth(), 1);
 }
 
+/// The date picker's frames for `n` days from its cell `at` (a 7-day
+/// grid): one per row they cover, {col, cell, days} (TASK-0752; a Day
+/// view of several days over a week's end, Codex).
+function frameRows(at, n) {
+    const rows = [];
+    let cell = at, left = n;
+    while (left > 0) {
+        const col = cell % 7, days = Math.min(7 - col, left);
+        rows.push({ col: col, cell: cell, days: days });
+        cell += days; left -= days;
+    }
+    return rows;
+}
+
 /// A day's timed pieces ({s, e} in minutes) side by side, as Teams lays
 /// them: by start, the longer first when they start together (TASK-0746:
 /// 10:00-11:00 before 10:00-10:30), each in the first lane free by its
