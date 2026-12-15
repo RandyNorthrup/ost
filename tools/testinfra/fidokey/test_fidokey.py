@@ -151,6 +151,26 @@ class Authenticator(unittest.TestCase):
                                  8: fidokey.mac16(old, cdh), 9: 1})
         self.assertEqual(e.exception.code, fidokey.PIN_AUTH_INVALID)
 
+    def pin_client(self):
+        # the platform side of PIN protocol 1, enough for setPIN / getPINToken / changePIN
+        cose = fidokey.cose_pub(ec.generate_private_key(ec.SECP256R1()).public_key(), -25)
+        return cose, self.auth.shared_secret(cose)
+
+    def test_change_pin_invalidates_a_held_pin_token(self):
+        # (Codex review) a pinToken from before a PIN change must not authorise anything after it
+        cose, secret = self.pin_client()
+        enc = fidokey.aes(secret, b"1234".ljust(64, b"\0"), False)
+        self.auth.handle(6, {1: 1, 2: 3, 3: cose, 4: fidokey.mac16(secret, enc), 5: enc})
+        hash_enc = fidokey.aes(secret, hashlib.sha256(b"1234").digest()[:16], False)
+        token = fidokey.aes(secret, self.auth.handle(6, {1: 1, 2: 5, 3: cose, 6: hash_enc})[2], True)
+        enc2 = fidokey.aes(secret, b"5678".ljust(64, b"\0"), False)
+        self.auth.handle(6, {1: 1, 2: 4, 3: cose, 4: fidokey.mac16(secret, enc2 + hash_enc), 5: enc2, 6: hash_enc})
+        cdh = os.urandom(32)
+        with self.assertRaises(fidokey.CtapError) as e:
+            self.auth.handle(1, {1: cdh, 2: RP, 3: {"id": b"u1", "name": "x"}, 4: ES256,
+                                 8: fidokey.mac16(token, cdh), 9: 1})
+        self.assertEqual(e.exception.code, fidokey.PIN_AUTH_INVALID)
+
     def test_state_file_is_private_and_persists(self):
         self.make(b"u1", "ost-test1")
         path = os.path.join(self.dir.name, "state.json")
