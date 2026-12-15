@@ -5,7 +5,7 @@
 # list_rows,sharing}_net_tests.rs), filled with synthetic ids and names.
 timeout 180
 # The actions' answers come back in signals: logged for the waits below.
-rc watch filesBackend driveActionDone,shareDone
+rc watch filesBackend driveActionDone,shareDone,driveUploadProgress
 
 # My files: Graph's children with SharePoint's list rows; then a folder.
 rc js filesBackend.driveLoad("folder", "", "")
@@ -62,7 +62,8 @@ request POST https://flowtest-my.sharepoint.com/_api/v2.1/favorites/followedList
 rc js filesBackend.driveDownload(JSON.stringify({"id":"01FLOWNOTE","drive_id":"b!flowdrive","name":"Flow check notes.txt","is_folder":false,"child_count":0,"size":27,"modified":"2026-12-01T10:00:00Z","modified_by":"Test User","sharing":"Private","web_url":"https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes.txt","kind":"txt","sp_site":"https://flowtest-my.sharepoint.com/personal/test_user_example_test","sp_list":"11111111-aaaa-bbbb-cccc-000000000003","sp_item":"22222222-0000-4000-8000-000000000003"}))
 expect 15 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/downloads/Flow check notes.txt", false); x.send(); return x.responseText })() == "Flow check: downloaded text\n"
 rc js filesBackend.driveUpload("", "", "{work}/downloads/Flow check notes.txt")
-expect 10 filesBackend.driveBusy == false
+# (Its answer is its progress signal's "done", with no error.)
+wait 15 RC signal filesBackend\.driveUploadProgress .*\\"error\\":\\"\\".*\\"state\\":\\"done\\"
 request PUT https://graph.microsoft.com/v1.0/me/drive/root:/Flow%20check%20notes.txt:/content Flow check: downloaded text
 rc js filesBackend.downloadsAction("load", "")
 expect 10 JSON.parse(filesBackend.downloadsJson || "[]").map(d => [d.name, d.exists]) == [["Flow check notes.txt",true]]
