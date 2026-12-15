@@ -9,7 +9,7 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [0.6.0] - 2026-12-15
 
-The first release after 0.5.0: 242 pull requests. The ones users notice first:
+The first release after 0.5.0: 274 pull requests. The ones users notice first:
 
 - **Sign in with a passkey from your browser or password manager.** OST's
   security-key dialog on Microsoft's sign-in page now offers "Use a passkey
@@ -34,8 +34,9 @@ The first release after 0.5.0: 242 pull requests. The ones users notice first:
   helper process and stopped at their first web page (#546).
 
 Thanks to **pbjorklund** (the plan sandbox seeds Rust's hash keys before it
-locks down, #492), **th3noname** (#403, #395) and **Serph91P** (the
-minimized meeting window in the dark theme, #289).
+locks down, #492, and the card link report, issue #611), **th3noname**
+(#403, #395) and **Serph91P** (the minimized meeting window in the dark
+theme, #289).
 
 ### Added
 
@@ -117,7 +118,8 @@ minimized meeting window in the dark theme, #289).
   hidden chat history where Teams shows it (#468).
 - Activity and notifications: banners per activity type, desktop Do not
   disturb and the jump list (#351); your own presence as Teams pushes it,
-  with priority contacts (#340, #378).
+  with priority contacts (#340, #378). An unread urgent message notifies
+  again every 2 minutes for 20 minutes, as Teams does (#610).
 - Files and apps: Create or upload, drag-and-drop uploads with progress and
   a channel's ··· commands (#335); Store requests for blocked apps,
   private channels' apps and tags (#348); channel tags on private and shared
@@ -151,7 +153,8 @@ minimized meeting window in the dark theme, #289).
   Copy to picker, and the rows of closed menus, dropdown lists and hidden
   lists. Icons are drawn at the screen's own pixel size for the zoom
   instead of always twice it. The objects OST keeps at idle went from
-  about 55,000 to 18,000 (TASK-0492).
+  about 55,000 to 18,000 (TASK-0492), and the memory a message arriving
+  while nobody uses OST leaves behind is given back (#627).
 
 - Start-up and views: the app's JavaScript modules are compiled ahead of
   time (#507), QML is compiled only when it changed and in parallel (#311),
@@ -167,7 +170,8 @@ minimized meeting window in the dark theme, #289).
   #467); the chat list's rows, unread names and dots (#481–#485, #531);
   Settings' texts, values and left pane (#426, #429); the live captions
   pane (#453); the in-call No Microphone notice (#463); primary buttons'
-  pressed fill (#548, #567); Copy link's sheet (#319, #328).
+  pressed fill (#548, #567); Copy link's sheet (#319, #328); shared and
+  archived channels' icons (#532); the chat list's tree spacing (#515).
 
 ### Fixed
 
@@ -190,7 +194,16 @@ minimized meeting window in the dark theme, #289).
   latest hundred (#448); read receipts load again after signing in (#430);
   meeting chats stay in the chat list after opening them from search
   (#292); a /meet/ short link joins its own meeting, not a new one (#332);
-  joining a team with a code opens the team (#547).
+  joining a team with a code opens the team (#547); a chat keeps its "Last
+  read" line when another device reads it meanwhile, as Teams does (#609);
+  card links with brackets in their text, backslash escapes and Adaptive
+  Card columns show as Teams shows them (#617, issue #611); a legacy
+  team's Hide all channels, Leave and Hide reach the service (#619, issue
+  #614).
+- Calendar and calls: a meeting you schedule shows in the calendar at once
+  (#490); a 1:1 call placed by id alone shows the person's name, not "?"
+  (#631); installed from the .deb, OST's camera works with KDE's camera
+  portal, as OST now names itself to xdg-desktop-portal at start-up (#629).
 - A refused rich-text picture no longer crashes OST (#346); the background
   catalog loads when Teams' CDN sends it gzip-encoded (#383); notification
   banners show folded replies and reactions again and open on the primary
