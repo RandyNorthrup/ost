@@ -2986,6 +2986,7 @@ async fn outlook_boot() -> Result<()> {
 /// builds only: the product only needs the start-up, as Teams' page.
 /// {status, zone, locale}.
 #[cfg(any(test, feature = "dev-hooks"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub async fn save_outlook_language_and_time_zone() -> Result<serde_json::Value> {
     let mut boot = OutlookBoot::new().await?;
     let (startup, startup_err, _) = boot.startup("").await;
@@ -3196,6 +3197,7 @@ mod boot_tests {
 /// `mailboxSettings`: timeZone, language, date and time formats), for the
 /// test harness's checks of it (TASK-0809). Test builds only.
 #[cfg(any(test, feature = "dev-hooks"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub async fn mailbox_settings_for_test(client: &TeamsClient) -> Result<serde_json::Value> {
     let text = client
         .graph_get("/me/mailboxSettings?$select=timeZone,language,dateFormat,timeFormat")
