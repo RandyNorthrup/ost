@@ -347,3 +347,23 @@ test("a Column or Rectangle a QML file gave extra properties (QQuickColumn_QML_3
     assert.deepEqual(f.map(x => x.kind).sort(), ["layout items overlap", "text covered"]);
     assert.equal(f.find(x => x.kind === "layout items overlap").layout, "QQuickColumn");
 });
+
+test("Teams' Chat counter badge (16x16 at the 24 px icon's x+14, y-4, over 10x12 of it) is allowed; deeper in it isn't", () => {
+    const icon = item("FluentIcon_QMLTYPE_7", { x: 22, y: 56, width: 24, height: 24 });
+    const badge = item("FluentIcon_QMLTYPE_7", { x: 36, y: 52, width: 16, height: 16 });
+    const opts = scanOpts();
+    assert.deepEqual(findOverlaps(item("AppRail_QMLTYPE_3", { width: 68, height: 700 }, [icon, badge]), 1000, T, 80, opts), []);
+    assert.match(opts.allowed[0].reason, /badge/);
+    badge.x = 32; badge.y = 56; // 14x16 of the icon: past the 50 % corner square
+    assert.deepEqual(findOverlaps(item("AppRail_QMLTYPE_3", { width: 68, height: 700 }, [icon, badge]), 1000, T, 80, scanOpts()).map(x => x.kind), ["picture over picture"]);
+});
+
+test("a counter's pill (a fill 24.6x16) over 12x4 of a 24 px icon's corner is allowed; a wide bar over it isn't", () => {
+    const icon = item("FluentIcon_QMLTYPE_7", { x: 22, y: 600, width: 24, height: 24 });
+    const pill = item("QQuickRectangle", { x: 34, y: 588, width: 24.6, height: 16, color: { a: 1 } });
+    const opts = scanOpts();
+    assert.deepEqual(findOverlaps(item("MtmaHub_QMLTYPE_9", { width: 68, height: 700 }, [icon, pill]), 1000, T, 80, opts), []);
+    assert.equal(opts.allowed[0].kind, "picture covered");
+    pill.width = 40; // wider than a counter: a bar over the icon is still reported
+    assert.deepEqual(findOverlaps(item("MtmaHub_QMLTYPE_9", { width: 68, height: 700 }, [icon, pill]), 1000, T, 80, scanOpts()).map(x => x.kind), ["picture covered"]);
+});
