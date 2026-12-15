@@ -796,7 +796,9 @@ Item {
             formLayer.visible = false
             // (New ▸ Channel meeting's window closes once it's saved, as
             // Teams 26334's; a failed save keeps it open.)
-            if (op === "schedule" && form && form.poppedOut && popoutForTest) popoutForTest.close()
+            // (Its own window, not the last pop-out: a New event opened in a
+            // window meanwhile keeps its draft.)
+            if (op === "schedule" && form && form.poppedOut && formPopout) formPopout.close()
             loadExtraEvents()
         }
         // A change made elsewhere (Teams' push): the other calendars shown
@@ -4537,7 +4539,7 @@ Item {
         if (hidden("personal")) out.push({ label: qsTr("Join with an ID"), icon: "number-symbol-20", act: "joinId" },
                                          { label: qsTr("Meet now"), icon: "video-20", act: "meetNow" },
                                          { label: qsTr("New meeting"), icon: "add-20", act: "new" })
-        if (hidden("new")) out.push({ label: qsTr("New"), icon: "calendar-add-20", split: true, act: "new", submenu: [{ label: qsTr("Event"), icon: "calendar-ltr-20", act: "newEvent" }, { label: qsTr("Channel meeting"), icon: "channel-20", act: "new" }] })
+        if (hidden("new")) out.push({ label: qsTr("New"), icon: "calendar-add-20", split: true, act: "newEvent", submenu: [{ label: qsTr("Event"), icon: "calendar-ltr-20", act: "newEvent" }, { label: qsTr("Channel meeting"), icon: "channel-20", act: "channelMeeting" }] })
         out.push(shareable.length > 1
             ? { label: qsTr("Share"), icon: "share-20", submenu: shareable.map(c => ({ label: c.name, icon: "calendar-ltr-20", act: "share:" + c.name })), act: "share" }
             : { label: qsTr("Share"), icon: "share-20", act: "share" },
@@ -4558,7 +4560,10 @@ Item {
         else if (a === "range") { month.shown = viewMonth(); showPane() }
         else if (a === "meetNow") meetNowDialog.openFresh()
         else if (a === "joinId") joinId.openFresh()
+        // (A work account's New and its ▾, as the toolbar's: New event and
+        // Channel meeting's window; Teams for personal use's New meeting.)
         else if (a === "newEvent") openEventForm()
+        else if (a === "channelMeeting") openChannelMeetingForm()
         else if (a === "new") openForm(null, [], null)
     }
     function tileMenuForTest(e) { tileMenu.openFor(e, root, 400, 200); return tileMenu }
@@ -5724,7 +5729,7 @@ Item {
         // 28 % (Teams' pane is darker there: #FFFFFF to #6E6E6E, the rest
         // to #999999); its shadow is a dialog's. Teams' older pages (the
         // scheduling form, a channel meeting's) still fill the calendar.
-        readonly property bool windowed: formLoader.status === Loader.Ready && formLoader.item.outlookPage && !formLoader.item.poppedOut
+        readonly property bool windowed: formLoader.status === Loader.Ready && root.form.outlookPage && !root.form.poppedOut
         readonly property var win: CalLayout.pageWindow(width, height)
         color: windowed ? "transparent" : theme.surface
         z: 10
@@ -5868,7 +5873,10 @@ Item {
         formLayer.visible = false
         w.show()
         popoutForTest = w
+        formPopout = w
     }
+    /// The window the form is popped out into (null when it isn't).
+    property var formPopout: null
     Component {
         id: formWindow
         Window {
@@ -5879,6 +5887,7 @@ Item {
             onClosing: {
                 form.parent = formLoader
                 form.poppedOut = false
+                if (root.formPopout === fw) root.formPopout = null
                 Qt.callLater(() => fw.destroy())
             }
             Connections { target: form; function onClosed() { if (form.poppedOut) fw.close() } }
