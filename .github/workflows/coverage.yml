@@ -85,7 +85,7 @@ env:
   # or the Qt thread with a signed-in account, each listed with its size
   # and reason in docs/testing/coverage.md. The run reports the app-code
   # figure with none of these left out too.
-  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|hfp_calls|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|camera_pw|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
+  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|hfp_calls|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
   # Branch coverage's nightly, dated so a run is reproducible and a new
   # nightly can't break it unnoticed; move it forward by hand with
   # sanitizers.yml's and fuzz.yml's.
@@ -125,7 +125,7 @@ jobs:
         run: |
           mkdir -p fixture-debs/partial
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage
@@ -143,6 +143,10 @@ jobs:
           # bus, which no other test sees; their coverage adds to the rest.
           eval "$(sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
           cargo llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --no-report -- fixture_tests
+          # Again, the cameras reached through the desktop portal (as in the
+          # Flatpak): the fixtures' mock Camera portal.
+          OST_CAMERA_PORTAL=1 cargo llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --no-report -- fixture_tests
           sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
       # The integration flows (tools/coverage/flows; docs/testing/coverage.md,
@@ -255,7 +259,7 @@ jobs:
         run: |
           mkdir -p fixture-debs/partial
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage-branch
@@ -275,6 +279,8 @@ jobs:
           # The device tests on their own against the fixtures (as the line job).
           eval "$(sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- fixture_tests
+          OST_CAMERA_PORTAL=1 cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- fixture_tests
           sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE|$COVERAGE_TEST_CODE" --lcov --output-path branch-lcov.info

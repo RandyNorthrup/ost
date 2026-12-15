@@ -47,6 +47,11 @@ fn a_pipewire_video_source_in_the_camera_role_is_a_virtual_camera() {
     assert!(cam.virtual_camera);
     assert!(cam.v4l2_path.is_none() && cam.devids.is_empty());
     assert!(!cam.serial.is_empty(), "a stream targets its object.serial");
+    // Reached through the desktop portal (OST_CAMERA_PORTAL=1, the
+    // fixtures' mock Camera portal): access was asked for and granted;
+    // straight from PipeWire: never asked.
+    assert_eq!(access_granted(), use_portal());
+    assert!(!denied());
     // PipeWire's V4L2 nodes come from the same list: only device nodes,
     // never the fixture camera.
     assert!(v4l2_nodes().iter().all(|n| n.path.starts_with("/dev/")));
