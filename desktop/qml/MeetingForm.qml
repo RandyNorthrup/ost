@@ -1687,8 +1687,14 @@ Item {
     MenuPopup {
         id: seriesMenu
         property string response: ""
+        // (What the RSVP popover chose: Notify organizer and its email.
+        // Back to sending, with no note, once it closes.)
+        property bool send: true
+        property string note: ""
         items: [{ label: qsTr("This event") }, { label: qsTr("All events in the series") }]
-        onPicked: i => root.respond(response, true, "", i === 1)
+        onPicked: i => root.respond(seriesMenu.response, seriesMenu.send, seriesMenu.note, i === 1)
+        // (After the pick: the menu closes, then reports it.)
+        onClosed: Qt.callLater(function () { seriesMenu.send = true; seriesMenu.note = "" })
     }
 
     // ── the fields ──────────────────────────────────────────────────
@@ -4507,7 +4513,7 @@ Item {
         function answer(r, btn) {
             const send = rsvpPop.notify, note = rsvpPop.notify ? rsvpMail.text.trim() : ""
             close()
-            if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = btn; seriesMenu.y = btn.height + 4; seriesMenu.open() }
+            if (root.isSeries) { seriesMenu.response = r; seriesMenu.send = send; seriesMenu.note = note; seriesMenu.parent = btn; seriesMenu.y = btn.height + 4; seriesMenu.open() }
             else root.respond(r, send, note, false)
         }
         contentItem: Column {
