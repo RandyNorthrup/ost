@@ -7,6 +7,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Changed
+
+- Calls: your camera keeps up when the computer is busy. The picture sent
+  is always the newest one (a slow moment no longer leaves it behind and
+  catching up), and when effects and encoding use most of the time between
+  frames, the camera is sent a step smaller until there is room again.
+
 ### Fixed
 
 - Video effects: the background mask no longer lags behind you when the

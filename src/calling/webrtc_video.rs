@@ -1589,6 +1589,103 @@ struct RtpOut {
     line: Arc<RtpLine>,
 }
 
+/// WebRTC's CPU overuse detection, for the camera: when the effects and
+/// the encoder take most of each frame's time, the camera is sent a step
+/// smaller (before the effects, so they cost less too), and a step larger
+/// again once that would leave room.
+struct Overuse {
+    /// Index into OVERUSE_FS.
+    level: usize,
+    /// The share of a frame's time spent, eased over about a second.
+    busy: f64,
+    changed: std::time::Instant,
+    /// The camera's own frame size (pixels), what step 0 sends.
+    camera_px: u32,
+}
+
+/// The steps (16x16 macroblocks a frame): as it is, 960x540, 640x360.
+const OVERUSE_FS: [u32; 3] = [0, 2040, 920];
+/// Over this share of the frame time for OVERUSE_DOWN: a step down.
+const OVERUSE_HIGH: f64 = 0.8;
+const OVERUSE_DOWN: std::time::Duration = std::time::Duration::from_secs(2);
+/// Under this share (at the larger size) for OVERUSE_UP: a step up.
+const OVERUSE_LOW: f64 = 0.5;
+const OVERUSE_UP: std::time::Duration = std::time::Duration::from_secs(10);
+
+impl Overuse {
+    fn new() -> Self {
+        Self {
+            level: 0,
+            busy: 0.0,
+            changed: std::time::Instant::now(),
+            camera_px: SEND_W * SEND_H,
+        }
+    }
+
+    /// The camera's frame as it comes, before any step down: what a step
+    /// back up to "as it is" would cost.
+    pub fn camera_size(&mut self, w: u32, h: u32) {
+        self.camera_px = (w * h).max(1);
+    }
+
+    /// The largest frame size now (0: any).
+    fn max_fs(&self) -> u32 {
+        OVERUSE_FS[self.level]
+    }
+
+    /// A frame of `pixels` took `spent` of its `interval`: the new step,
+    /// if it changes.
+    fn note(
+        &mut self,
+        spent: std::time::Duration,
+        interval: std::time::Duration,
+        (w, h): (u32, u32),
+    ) -> Option<usize> {
+        let share = spent.as_secs_f64() / interval.as_secs_f64().max(1e-3);
+        self.busy = self.busy * 0.95 + share * 0.05;
+        let since = self.changed.elapsed();
+        let next = if self.busy > OVERUSE_HIGH
+            && since >= OVERUSE_DOWN
+            && self.level + 1 < OVERUSE_FS.len()
+        {
+            self.level + 1
+        } else if self.level > 0 && since >= OVERUSE_UP {
+            // What a frame would cost a step larger.
+            let up = match OVERUSE_FS[self.level - 1] {
+                0 => self.camera_px as f64,
+                fs => (fs * 256) as f64,
+            };
+            let ratio = up / (w * h).max(1) as f64;
+            if self.busy * ratio < OVERUSE_LOW {
+                self.level - 1
+            } else {
+                return None;
+            }
+        } else {
+            return None;
+        };
+        self.level = next;
+        self.changed = std::time::Instant::now();
+        // Measured afresh at the new size.
+        self.busy = OVERUSE_HIGH * 0.75;
+        Some(next)
+    }
+}
+
+/// What a camera's sending took, logged every LOG_EVERY.
+#[derive(Default)]
+struct SendStats {
+    frames: u32,
+    skipped: u32,
+    effects: std::time::Duration,
+    encode: std::time::Duration,
+    mask_age: std::time::Duration,
+    model: std::time::Duration,
+    masks: u32,
+}
+
+const LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
 fn send_loop(
     frames: mpsc::Receiver<super::camera::YuvFrame>,
     out: RtpOut,
@@ -1610,6 +1707,9 @@ fn send_loop(
     let mut sent = 0u64;
     let mut last_frame: Option<std::time::Instant> = None;
     let mut effects = cfg.effects.then(ost_vfx::Processor::new);
+    let mut overuse = Overuse::new();
+    let mut stats = SendStats::default();
+    let mut logged = std::time::Instant::now();
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
@@ -1641,7 +1741,15 @@ fn send_loop(
         // A little under the frame interval, so 15 fps cameras aren't halved.
         let min_gap = std::time::Duration::from_millis(1000 / fps as u64 * 8 / 10);
         let f = match frames.recv_timeout(std::time::Duration::from_millis(250)) {
-            Ok(f) => f,
+            // The newest frame: any that waited while we were busy are
+            // skipped, so a slow moment never leaves the picture behind.
+            Ok(mut f) => {
+                while let Ok(newer) = frames.try_recv() {
+                    f = newer;
+                    stats.skipped += 1;
+                }
+                f
+            }
             // Nothing new: resend the last picture now and then, if asked.
             Err(mpsc::RecvTimeoutError::Timeout) => match (&last, cfg.repeat) {
                 (Some(l), Some(every)) if last_sent.elapsed() >= every => super::camera::YuvFrame {
@@ -1663,11 +1771,37 @@ fn send_loop(
         }
         last_frame = Some(now);
         last_sent = now;
+        let started = std::time::Instant::now();
+        // Overloaded: the camera a step smaller, before the effects.
+        overuse.camera_size(f.width, f.height);
+        let mut f = match overuse.max_fs() {
+            0 => f,
+            fs if cfg.effects => {
+                let (ow, oh) = fit_to_fs(f.width, f.height, fs);
+                if (ow, oh) == (f.width, f.height) {
+                    f
+                } else {
+                    super::camera::YuvFrame {
+                        width: ow,
+                        height: oh,
+                        data: scale_i420(&f.data, f.width, f.height, ow, oh),
+                    }
+                }
+            }
+            _ => f,
+        };
         // Your background and brightness, as chosen in Video effects.
-        let mut f = f;
         if let Some(fx) = effects.as_mut() {
             fx.process(f.width, f.height, &mut f.data);
+            let st = fx.stats();
+            if let Some(age) = st.mask_age {
+                stats.mask_age += age;
+                stats.model += st.segment;
+                stats.masks += 1;
+            }
         }
+        let effects_done = std::time::Instant::now();
+        stats.effects += effects_done - started;
         if let Some(key) = cfg.preview {
             publish_preview(key, &f.data, f.width, f.height);
         }
@@ -1735,6 +1869,7 @@ fn send_loop(
             enc.force_keyframe();
         }
         was_native = native;
+        let encoding = std::time::Instant::now();
         let mut nals = match enc.encode(&f.data) {
             Ok(n) => n,
             Err(e) => {
@@ -1742,6 +1877,44 @@ fn send_loop(
                 continue;
             }
         };
+        let done = std::time::Instant::now();
+        stats.encode += done - encoding;
+        stats.frames += 1;
+        if cfg.effects {
+            let interval = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
+            let spent = (effects_done - started) + (done - encoding);
+            if let Some(level) = overuse.note(spent, interval, (f.width, f.height)) {
+                tracing::info!(
+                    level,
+                    max_fs = OVERUSE_FS[level],
+                    busy = format!("{:.2}", overuse.busy),
+                    "camera: CPU overuse, sent at another size"
+                );
+            }
+        }
+        if logged.elapsed() >= LOG_EVERY && stats.frames > 0 {
+            let ms = |d: std::time::Duration, n: u32| {
+                format!("{:.1}", d.as_secs_f64() * 1000.0 / n.max(1) as f64)
+            };
+            tracing::info!(
+                fps = format!(
+                    "{:.1}",
+                    stats.frames as f64 / logged.elapsed().as_secs_f64()
+                ),
+                skipped = stats.skipped,
+                w = f.width,
+                h = f.height,
+                effects_ms = ms(stats.effects, stats.frames),
+                encode_ms = ms(stats.encode, stats.frames),
+                mask_age_ms = ms(stats.mask_age, stats.masks),
+                model_ms = ms(stats.model, stats.masks),
+                busy = format!("{:.2}", overuse.busy),
+                level = overuse.level,
+                "camera send"
+            );
+            stats = SendStats::default();
+            logged = std::time::Instant::now();
+        }
         // Standout and Reporter: where the person is (Teams' cropping info).
         let crop = (cfg.effects && ost_vfx::presenter_mask() && (native || crop_sei_enabled()))
             .then(|| person_window(&f.data, f.width, f.height))
@@ -2213,3 +2386,60 @@ mod sender_tests;
 #[cfg(test)]
 #[path = "webrtc_video_depacketizer_tests.rs"]
 mod depacketizer_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod overuse_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn aged(mut o: Overuse, by: Duration) -> Overuse {
+        o.changed -= by;
+        o
+    }
+
+    #[test]
+    fn overload_steps_down_and_room_steps_back_up() {
+        let frame = Duration::from_millis(33);
+        let mut o = aged(Overuse::new(), OVERUSE_DOWN);
+        // 30 ms of every 33: over OVERUSE_HIGH once eased in.
+        let stepped = (0..200).find_map(|_| o.note(Duration::from_millis(30), frame, (1280, 720)));
+        assert_eq!(stepped, Some(1));
+        assert_eq!(o.max_fs(), 2040);
+        // Not again at once: measured afresh first.
+        assert_eq!(o.note(Duration::from_millis(30), frame, (960, 540)), None);
+        // Light work for long enough: back to the full size.
+        let mut o = aged(o, OVERUSE_UP);
+        let up = (0..200).find_map(|_| o.note(Duration::from_millis(5), frame, (960, 540)));
+        assert_eq!(up, Some(0));
+        assert_eq!(o.max_fs(), 0);
+    }
+
+    #[test]
+    fn a_large_camera_isnt_stepped_back_up_while_its_step_is_busy() {
+        // A 720p camera sent at 960x540, which takes 20 ms of 33: at 720p
+        // it would take about 36 ms, so it stays a step down.
+        let frame = Duration::from_millis(33);
+        let mut o = Overuse::new();
+        o.camera_size(1280, 720);
+        o.level = 1;
+        // Settled at that step (as after stepping down).
+        o.busy = 20.0 / 33.0;
+        let mut o = aged(o, OVERUSE_UP);
+        for _ in 0..500 {
+            assert_eq!(o.note(Duration::from_millis(20), frame, (960, 540)), None);
+        }
+        // With little to do it goes back up.
+        let up = (0..500).find_map(|_| o.note(Duration::from_millis(5), frame, (960, 540)));
+        assert_eq!(up, Some(0));
+    }
+
+    #[test]
+    fn a_moderate_load_stays_put() {
+        let frame = Duration::from_millis(33);
+        let mut o = aged(Overuse::new(), OVERUSE_UP);
+        for _ in 0..500 {
+            assert_eq!(o.note(Duration::from_millis(16), frame, (1280, 720)), None);
+        }
+    }
+}
