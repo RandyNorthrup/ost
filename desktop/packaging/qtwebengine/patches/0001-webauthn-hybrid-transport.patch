@@ -1,0 +1,494 @@
+From 258bb4d4f99a3e8b4aa1993faa3049c732c4b82f Mon Sep 17 00:00:00 2001
+From: Randy Northrup <randy.northrup@gmail.com>
+Date: Sun, 13 Dec 2026 16:05:24 -0800
+Subject: [PATCH] WebAuthn: offer the hybrid transport (a passkey on a phone)
+
+Draft (not submitted). Qt WebEngine's WebAuthn UX never offers the
+hybrid (caBLE v2) transport, so a passkey on a phone or in a mobile
+password manager can't be used in an embedded view:
+
+- AuthenticatorRequestClientDelegateQt doesn't override
+  ConfigureDiscoveries(), so caBLE is never set up and no QR code made;
+- OnTransportAvailabilityEnumerated() drops the TransportAvailabilityInfo;
+- Linux builds set use_bluez=false, so there is no Bluetooth LE adapter
+  for the phone's proximity advert even if caBLE were set up.
+
+This change:
+- adds the webengine-webauthn-hybrid feature (Linux, on by default when
+  D-Bus is found), which sets use_bluez and starts/stops
+  BluezDBusManager with the browser as Chrome does on Linux;
+- overrides ConfigureDiscoveries() for page requests as Chrome does: a
+  random QR key per request, the caBLE event callback, the system
+  network context for the tunnel service, no stored pairings;
+- when TransportAvailabilityInfo reports kHybrid, gives the request the
+  QR code's contents, a FIDO:/ URL (new property
+  QWebEngineWebAuthUxRequest::hybridQrCode, since 6.13), shown with the
+  Discovery state;
+- adds WebAuthUxState::HybridConnecting, entered when the phone reaches
+  the tunnel service or its advert is seen.
+
+The embedder renders hybridQrCode as a QR code. Without an adapter (or
+with the feature off) nothing changes for embedders.
+
+Not built yet: written against the 6.12 branch (Chromium 140.0.7339.225).
+Task-number: QTBUG-XXXXX
+---
+ src/core/CMakeLists.txt                       |  7 +-
+ src/core/api/configure.cmake                  | 10 +++
+ src/core/api/qwebenginewebauthuxrequest.cpp   | 34 +++++++++-
+ src/core/api/qwebenginewebauthuxrequest.h     |  3 +
+ ...thenticator_request_client_delegate_qt.cpp | 68 +++++++++++++++++++
+ ...authenticator_request_client_delegate_qt.h | 21 ++++++
+ ...uthenticator_request_dialog_controller.cpp | 34 ++++++++++
+ .../authenticator_request_dialog_controller.h |  3 +
+ ...uthenticator_request_dialog_controller_p.h |  4 ++
+ src/core/browser_main_parts_qt.cpp            | 21 ++++++
+ src/core/browser_main_parts_qt.h              |  1 +
+ src/core/configure/BUILD.root.gn.in           |  3 +
+ 12 files changed, 207 insertions(+), 2 deletions(-)
+
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 37e1cd4..4c3a938 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -459,7 +459,6 @@ foreach(arch ${archs})
+                 use_gio=false
+                 use_bundled_fontconfig=false
+                 use_glib=false
+-                use_bluez=false
+                 is_cfi=false
+                 use_ozone=true
+                 ozone_auto_platforms=false
+@@ -468,6 +467,12 @@ foreach(arch ${archs})
+                 ozone_platform="qt"
+                 ozone_extra_path="${CMAKE_CURRENT_LIST_DIR}/ozone/ozone_extra.gni"
+             )
++            # The hybrid WebAuthn transport needs Bluetooth LE for the
++            # phone's proximity advert.
++            extend_gn_list(gnArgArg
++                ARGS use_bluez
++                CONDITION QT_FEATURE_webengine_webauthn_hybrid
++            )
+             set(systemLibs libjpeg libpng freetype harfbuzz libwebp libxml
+                 opus snappy icu ffmpeg re2 lcms2 libopenjpeg2 libvpx openh264
+             )
+diff --git a/src/core/api/configure.cmake b/src/core/api/configure.cmake
+index 751864b..e67e94d 100644
+--- a/src/core/api/configure.cmake
++++ b/src/core/api/configure.cmake
+@@ -147,6 +147,12 @@ qt_feature("webengine-webrtc-pipewire" PRIVATE
+     AUTODETECT false
+     CONDITION QT_FEATURE_webengine_webrtc AND GIO_FOUND
+ )
++qt_feature("webengine-webauthn-hybrid" PRIVATE
++    LABEL "WebAuthn hybrid (phone) transport"
++    PURPOSE "Lets a page's WebAuthn request use a passkey on a phone: the phone scans a QR code and proves it is nearby over Bluetooth LE (BlueZ)."
++    AUTODETECT LINUX
++    CONDITION LINUX AND DBUS_FOUND
++)
+ qt_feature("webengine-full-debug-info" PRIVATE
+     SECTION "WebEngine"
+     LABEL "Full debug information"
+@@ -205,6 +211,10 @@ qt_configure_add_summary_entry(
+ )
+ qt_configure_add_summary_entry(ARGS "webengine-webrtc")
+ qt_configure_add_summary_entry(ARGS "webengine-webrtc-pipewire")
++qt_configure_add_summary_entry(
++    ARGS "webengine-webauthn-hybrid"
++    CONDITION LINUX
++)
+ qt_configure_add_summary_entry(ARGS "webengine-geolocation")
+ qt_configure_add_summary_entry(ARGS "webengine-webchannel")
+ qt_configure_add_summary_entry(ARGS "webengine-kerberos")
+diff --git a/src/core/api/qwebenginewebauthuxrequest.cpp b/src/core/api/qwebenginewebauthuxrequest.cpp
+index e0cbe0a..24df845 100644
+--- a/src/core/api/qwebenginewebauthuxrequest.cpp
++++ b/src/core/api/qwebenginewebauthuxrequest.cpp
+@@ -168,7 +168,10 @@
+     \value Completed WebAuth request is completed. Close the WebAuth dialog.
+     \value [since 6.12] Discovery Authentication is requested. No devices are available, but once one is
+            visible, for example by inserting a physical passkey device, authentication will
+-           continue.
++           continue. When \l hybridQrCode is not empty, a phone can be used too: display the
++           code for the phone to scan.
++    \value [since 6.13] HybridConnecting A phone scanned the QR code and is connecting. The
++           request continues on the phone; the dialog can say so until the request completes.
+ */
+ 
+ /*!
+@@ -291,6 +294,35 @@ QStringList QWebEngineWebAuthUxRequest::userNames() const
+     return d->webAuthDialogController->userNames();
+ }
+ 
++/*!
++    \qmlproperty string WebEngineWebAuthUxRequest::hybridQrCode
++    \since 6.13
++    \brief The contents of a QR code for using a passkey on a phone, or an empty string.
++
++    Not empty when a phone can be used for this request (the hybrid
++    transport, which needs a Bluetooth LE adapter). Display it as a QR code
++    in the \c Discovery state; the user scans it with the phone, and the
++    state then becomes \c HybridConnecting. The string is a \c{FIDO:/} URL
++    made from a random key for this request only.
++*/
++/*!
++    \property QWebEngineWebAuthUxRequest::hybridQrCode
++    \since 6.13
++    \brief The contents of a QR code for using a passkey on a phone, or an empty string.
++
++    Not empty when a phone can be used for this request (the hybrid
++    transport, which needs a Bluetooth LE adapter). Display it as a QR code
++    in the \l{WebAuthUxState}{Discovery} state; the user scans it with the
++    phone, and the state then becomes \c HybridConnecting. The string is a
++    \c{FIDO:/} URL made from a random key for this request only.
++*/
++QString QWebEngineWebAuthUxRequest::hybridQrCode() const
++{
++    const Q_D(QWebEngineWebAuthUxRequest);
++
++    return d->webAuthDialogController->hybridQrCode();
++}
++
+ /*!
+     \qmlproperty string WebEngineWebAuthUxRequest::relyingPartyId
+     \brief The WebAuth request's relying party id.
+diff --git a/src/core/api/qwebenginewebauthuxrequest.h b/src/core/api/qwebenginewebauthuxrequest.h
+index 62190f7..9efb831 100644
+--- a/src/core/api/qwebenginewebauthuxrequest.h
++++ b/src/core/api/qwebenginewebauthuxrequest.h
+@@ -26,6 +26,7 @@ class Q_WEBENGINECORE_EXPORT QWebEngineWebAuthUxRequest : public QObject
+     Q_PROPERTY(QString relyingPartyId READ relyingPartyId CONSTANT FINAL)
+     Q_PROPERTY(QWebEngineWebAuthPinRequest pinRequest READ pinRequest CONSTANT FINAL)
+     Q_PROPERTY(RequestFailureReason requestFailureReason READ requestFailureReason CONSTANT FINAL)
++    Q_PROPERTY(QString hybridQrCode READ hybridQrCode CONSTANT FINAL REVISION(6, 13))
+     Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
+ public:
+     enum class WebAuthUxState {
+@@ -37,6 +38,7 @@ public:
+         Cancelled,
+         Completed,
+         Discovery,
++        HybridConnecting,
+     };
+     Q_ENUM(WebAuthUxState)
+ 
+@@ -81,6 +83,7 @@ public:
+     QWebEngineWebAuthPinRequest pinRequest() const;
+     WebAuthUxState state() const;
+     RequestFailureReason requestFailureReason() const;
++    QString hybridQrCode() const;
+ 
+ Q_SIGNALS:
+     void stateChanged(QWebEngineWebAuthUxRequest::WebAuthUxState state);
+diff --git a/src/core/authenticator_request_client_delegate_qt.cpp b/src/core/authenticator_request_client_delegate_qt.cpp
+index 0c09849..20fdc24 100644
+--- a/src/core/authenticator_request_client_delegate_qt.cpp
++++ b/src/core/authenticator_request_client_delegate_qt.cpp
+@@ -6,6 +6,12 @@
+ #include "authenticator_request_dialog_controller.h"
+ #include "authenticator_request_dialog_controller_p.h"
+ #include "base/base64.h"
++#include "crypto/random.h"
++#include "device/fido/cable/v2_constants.h"
++#include "device/fido/cable/v2_handshake.h"
++#include "device/fido/fido_discovery_factory.h"
++#include "device/fido/fido_transport_protocol.h"
++#include "net/system_network_context_manager.h"
+ #include "profile_adapter_client.h"
+ #include "profile_qt.h"
+ #include "content/public/browser/web_contents.h"
+@@ -165,6 +171,62 @@ void AuthenticatorRequestClientDelegateQt::SetUIPresentation(UIPresentation ui_p
+ }
+ 
+ // This method will not be invoked until the observer is set.
++// Sets up the hybrid transport (caBLE v2), as Chrome does: a passkey on a
++// phone, which scans a QR code made from a fresh random key and then proves
++// it is nearby with a Bluetooth LE advert, while the request itself goes
++// through the tunnel service over the network. Without a Bluetooth LE
++// adapter (or a build without BlueZ) the transport never becomes available
++// and nothing changes for the embedder.
++void AuthenticatorRequestClientDelegateQt::ConfigureDiscoveries(
++        const url::Origin &origin, const std::string &rp_id, RequestSource request_source,
++        device::FidoRequestType request_type,
++        std::optional<device::ResidentKeyRequirement> resident_key_requirement,
++        device::UserVerificationRequirement user_verification_requirement,
++        std::optional<std::string_view> user_name,
++        base::span<const device::CableDiscoveryData> pairings_from_extension,
++        bool is_enclave_authenticator_available,
++        device::FidoDiscoveryFactory *fido_discovery_factory)
++{
++    m_hybridQrCode.reset();
++    // Only a page's own request: secure payment confirmation and internal
++    // requests don't offer a phone.
++    if (request_source != RequestSource::kWebAuthentication || !fido_discovery_factory)
++        return;
++    auto *networkContextManager = SystemNetworkContextManager::GetInstance();
++    if (!networkContextManager)
++        return; // the tunnel service is out of reach without a network context
++
++    std::array<uint8_t, device::cablev2::kQRKeySize> qrGeneratorKey;
++    crypto::RandBytes(qrGeneratorKey);
++    m_hybridQrCode = device::cablev2::qr::Encode(qrGeneratorKey, request_type);
++
++    fido_discovery_factory->set_cable_event_callback(base::BindRepeating(
++            &AuthenticatorRequestClientDelegateQt::onCableEvent, m_weakFactory.GetWeakPtr()));
++    // As Chrome: the manager outlives every request (a request ends with its
++    // WebContents, before the browser's main loop and the manager go), and
++    // the tunnel code uses the context unchecked, so a null here would only
++    // move the crash. Its context takes Qt's proxy settings
++    // (ProxyConfigServiceQt), as the profiles' do.
++    fido_discovery_factory->set_network_context_factory(base::BindRepeating(
++            []() { return SystemNetworkContextManager::GetInstance()->GetContext(); }));
++    // No linked phones: Qt WebEngine keeps no caBLE pairings, so each use
++    // starts from the QR code.
++    fido_discovery_factory->set_cable_data(request_type, {}, qrGeneratorKey);
++}
++
++void AuthenticatorRequestClientDelegateQt::onCableEvent(device::cablev2::Event event)
++{
++    // The phone scanned the code and reached the tunnel service, its advert
++    // was seen, or it's ready: from here the phone finishes the request.
++    switch (event) {
++    case device::cablev2::Event::kPhoneConnected:
++    case device::cablev2::Event::kBLEAdvertReceived:
++    case device::cablev2::Event::kReady:
++        m_dialogController->hybridConnecting();
++        break;
++    }
++}
++
+ void AuthenticatorRequestClientDelegateQt::OnTransportAvailabilityEnumerated(
+         device::FidoRequestHandlerBase::TransportAvailabilityInfo data)
+ {
+@@ -174,6 +236,12 @@ void AuthenticatorRequestClientDelegateQt::OnTransportAvailabilityEnumerated(
+         || m_dialogController->state() != QWebEngineWebAuthUxRequest::WebAuthUxState::NotStarted)
+         return;
+ 
++    // A phone can be used (a Bluetooth LE adapter is there and the transport
++    // was set up): the dialog shows the QR code next to "insert your key".
++    if (m_hybridQrCode
++        && data.available_transports.contains(device::FidoTransportProtocol::kHybrid))
++        m_dialogController->setHybridQrCode(QString::fromStdString(*m_hybridQrCode));
++
+     // Start WebAuth UX
+     // we may need to pass data as well. for SelectAccount and SupportPin it is not required,
+     // skipping that for the time being.
+diff --git a/src/core/authenticator_request_client_delegate_qt.h b/src/core/authenticator_request_client_delegate_qt.h
+index 8a4a73d..0e0dbc9 100644
+--- a/src/core/authenticator_request_client_delegate_qt.h
++++ b/src/core/authenticator_request_client_delegate_qt.h
+@@ -8,9 +8,15 @@
+ #include "qtwebenginecoreglobal_p.h"
+ #include "content/public/browser/authenticator_request_client_delegate.h"
+ #include "content/public/browser/web_authentication_delegate.h"
++#include <optional>
++#include <string>
+ #include <unordered_map>
+ #include <QSharedPointer>
+ 
++namespace device::cablev2 {
++enum class Event;
++}
++
+ namespace QtWebEngineCore {
+ 
+ class AuthenticatorRequestDialogController;
+@@ -35,6 +41,15 @@ public:
+ 
+     // content::AuthenticatorRequestClientDelegate overrides
+     void SetRelyingPartyId(const std::string &rp_id) override;
++    void ConfigureDiscoveries(
++            const url::Origin &origin, const std::string &rp_id, RequestSource request_source,
++            device::FidoRequestType request_type,
++            std::optional<device::ResidentKeyRequirement> resident_key_requirement,
++            device::UserVerificationRequirement user_verification_requirement,
++            std::optional<std::string_view> user_name,
++            base::span<const device::CableDiscoveryData> pairings_from_extension,
++            bool is_enclave_authenticator_available,
++            device::FidoDiscoveryFactory *fido_discovery_factory) override;
+     bool DoesBlockRequestOnFailure(InterestingFailureReason reason) override;
+     void RegisterActionCallbacks(
+             base::OnceClosure cancel_callback,
+@@ -70,6 +85,8 @@ public:
+     void onRetryRequest();
+ 
+ private:
++    void onCableEvent(device::cablev2::Event event);
++
+     content::RenderFrameHost *m_renderFrameHost;
+     bool m_isUiDisabled = false;
+ 
+@@ -87,6 +104,10 @@ private:
+     // collect pin
+     base::OnceCallback<void(std::u16string)> m_providePinCallback;
+ 
++    // The hybrid (phone) transport's QR code contents, a "FIDO:/" URL, when
++    // ConfigureDiscoveries set the transport up.
++    std::optional<std::string> m_hybridQrCode;
++
+     // This member is used to keep authenticator request dialog controller alive until
+     // authenticator request is completed or cancelled.
+     QSharedPointer<AuthenticatorRequestDialogController> m_dialogController;
+diff --git a/src/core/authenticator_request_dialog_controller.cpp b/src/core/authenticator_request_dialog_controller.cpp
+index 668a248..1166d99 100644
+--- a/src/core/authenticator_request_dialog_controller.cpp
++++ b/src/core/authenticator_request_dialog_controller.cpp
+@@ -198,6 +198,25 @@ void AuthenticatorRequestDialogControllerPrivate::setRelyingPartyId(const QStrin
+     m_relyingPartyId = rpId;
+ }
+ 
++QString AuthenticatorRequestDialogControllerPrivate::hybridQrCode() const
++{
++    return m_hybridQrCode;
++}
++
++void AuthenticatorRequestDialogControllerPrivate::setHybridQrCode(const QString &qrCode)
++{
++    // Set before the request starts, so the dialog has it when it first shows.
++    m_hybridQrCode = qrCode;
++}
++
++void AuthenticatorRequestDialogControllerPrivate::hybridConnecting()
++{
++    // Once: the phone's later events don't move the dialog back here.
++    if (m_currentState == WebAuthUxState::Discovery
++        || (m_pendingState && *m_pendingState == WebAuthUxState::Discovery))
++        setCurrentState(WebAuthUxState::HybridConnecting);
++}
++
+ QString AuthenticatorRequestDialogControllerPrivate::relyingPartyId() const
+ {
+     return m_relyingPartyId;
+@@ -299,6 +318,21 @@ QString AuthenticatorRequestDialogController::relyingPartyId() const
+     return d_ptr->relyingPartyId();
+ }
+ 
++QString AuthenticatorRequestDialogController::hybridQrCode() const
++{
++    return d_ptr->hybridQrCode();
++}
++
++void AuthenticatorRequestDialogController::setHybridQrCode(const QString &qrCode)
++{
++    d_ptr->setHybridQrCode(qrCode);
++}
++
++void AuthenticatorRequestDialogController::hybridConnecting()
++{
++    d_ptr->hybridConnecting();
++}
++
+ void AuthenticatorRequestDialogController::handleRequestFailure(
+         QWebEngineWebAuthUxRequest::RequestFailureReason reason)
+ {
+diff --git a/src/core/authenticator_request_dialog_controller.h b/src/core/authenticator_request_dialog_controller.h
+index 4a867a0..80f7652 100644
+--- a/src/core/authenticator_request_dialog_controller.h
++++ b/src/core/authenticator_request_dialog_controller.h
+@@ -32,6 +32,7 @@ public:
+ 
+     QWebEngineWebAuthUxRequest::WebAuthUxState state() const;
+     QString relyingPartyId() const;
++    QString hybridQrCode() const;
+     void retryRequest();
+     QWebEngineWebAuthUxRequest::RequestFailureReason requestFailureReason() const;
+ 
+@@ -48,6 +49,8 @@ private:
+     void startRequest();
+     void finishRequest();
+     void setRelyingPartyId(const std::string &rpId);
++    void setHybridQrCode(const QString &qrCode);
++    void hybridConnecting();
+     void handleRequestFailure(QWebEngineWebAuthUxRequest::RequestFailureReason reason);
+ 
+     QScopedPointer<AuthenticatorRequestDialogControllerPrivate> d_ptr;
+diff --git a/src/core/authenticator_request_dialog_controller_p.h b/src/core/authenticator_request_dialog_controller_p.h
+index 035f2a9..55ed139 100644
+--- a/src/core/authenticator_request_dialog_controller_p.h
++++ b/src/core/authenticator_request_dialog_controller_p.h
+@@ -34,6 +34,9 @@ public:
+     void sendSelectAccountResponse(const QString &selectedAccount);
+     void setCurrentState(QWebEngineWebAuthUxRequest::WebAuthUxState uxState);
+     void setRelyingPartyId(const QString &rpId);
++    QString hybridQrCode() const;
++    void setHybridQrCode(const QString &qrCode);
++    void hybridConnecting();
+ 
+     content::AuthenticatorRequestClientDelegate::UIPresentation uiPresentation() const;
+     void setUiPresentation(content::AuthenticatorRequestClientDelegate::UIPresentation modality);
+@@ -59,6 +62,7 @@ private:
+     QStringList m_userList;
+     QString m_pin;
+     QString m_relyingPartyId;
++    QString m_hybridQrCode;
+ 
+     bool m_isStarted = false;
+     content::AuthenticatorRequestClientDelegate::UIPresentation m_uiPresentation =
+diff --git a/src/core/browser_main_parts_qt.cpp b/src/core/browser_main_parts_qt.cpp
+index bff9e27..e6cf8f3 100644
+--- a/src/core/browser_main_parts_qt.cpp
++++ b/src/core/browser_main_parts_qt.cpp
+@@ -80,6 +80,11 @@
+ #include "components/os_crypt/sync/os_crypt.h"
+ #endif
+ 
++#if QT_CONFIG(webengine_webauthn_hybrid)
++#include "device/bluetooth/dbus/bluez_dbus_manager.h"
++#include "device/bluetooth/dbus/bluez_dbus_thread_manager.h"
++#endif
++
+ namespace QtWebEngineCore {
+ 
+ namespace {
+@@ -235,6 +240,22 @@ void BrowserMainPartsQt::PostCreateMainMessageLoop()
+     config->user_data_path = toFilePath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+     OSCrypt::SetConfig(std::move(config));
+ #endif
++
++#if QT_CONFIG(webengine_webauthn_hybrid)
++    // Bluetooth LE through BlueZ on the system bus, as Chrome sets it up on
++    // Linux: the WebAuthn hybrid transport sees the phone's proximity advert
++    // with it. Without BlueZ running there is simply no adapter, and the
++    // hybrid transport stays unavailable.
++    bluez::BluezDBusManager::Initialize(nullptr /* system_bus */);
++#endif
++}
++
++void BrowserMainPartsQt::PostDestroyThreads()
++{
++#if QT_CONFIG(webengine_webauthn_hybrid)
++    bluez::BluezDBusManager::Shutdown();
++    bluez::BluezDBusThreadManager::Shutdown();
++#endif
+ }
+ 
+ int BrowserMainPartsQt::PreMainMessageLoopRun()
+diff --git a/src/core/browser_main_parts_qt.h b/src/core/browser_main_parts_qt.h
+index a5f17d5..9ab7dfa 100644
+--- a/src/core/browser_main_parts_qt.h
++++ b/src/core/browser_main_parts_qt.h
+@@ -50,6 +50,7 @@ public:
+     void PostMainMessageLoopRun() override;
+     int PreCreateThreads() override;
+     void PostCreateThreads() override;
++    void PostDestroyThreads() override;
+ 
+ #if BUILDFLAG(IS_MAC)
+     device::GeolocationSystemPermissionManager *GetGeolocationSystemPermissionManager();
+diff --git a/src/core/configure/BUILD.root.gn.in b/src/core/configure/BUILD.root.gn.in
+index 84101d4..c393fe0 100644
+--- a/src/core/configure/BUILD.root.gn.in
++++ b/src/core/configure/BUILD.root.gn.in
+@@ -157,6 +157,9 @@ shared_library("QtWebEngineCore") {
+     "//content/public/app",
+     "//content/public/browser",
+     "//content",
++    "//crypto",
++    "//device/bluetooth",
++    "//device/fido",
+     "//gpu/ipc:gl_in_process_context",
+     "//media:media_buildflags",
+     "//net",
+-- 
+2.55.0
+

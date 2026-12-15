@@ -1,0 +1,114 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+# OST's Qt WebEngine (TASK-0795): Qt's qtwebengine-everywhere-src release
+# with proprietary codecs (H.264 and AAC through Chromium's own FFmpeg, as
+# Flathub's QtWebEngine BaseApp builds it) and OST's patches, against The
+# Qt Company's Qt (desktop/packaging/fetch-qt.sh), in the freedesktop SDK
+# the Flatpak uses, so the result loads in the Flatpak's runtime and,
+# bundled, in the AppImage. Built once per Qt WebEngine release by
+# build-qtwebengine.sh, which runs this with flatpak-builder; never in CI.
+app-id: io.github.RandyNorthrup.ost.QtWebEngineBuild
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.node22
+command: qml
+build-options:
+  no-debuginfo: true
+  strip: false
+  append-path: /usr/lib/sdk/node22/bin
+  env:
+    # Set by build-qtwebengine.sh from the source tarball's date.
+    SOURCE_DATE_EPOCH: '@SOURCE_DATE_EPOCH@'
+modules:
+  # 7-Zip for Qt's archives (fetch-qt.sh), build time only.
+  - name: 7zip
+    buildsystem: simple
+    subdir: CPP/7zip/Bundles/Alone2
+    build-commands:
+      - make -j"$FLATPAK_BUILDER_N_JOBS" -f ../../cmpl_gcc.mak
+      - install -Dm755 b/g/7zz /app/bin/7z
+    sources:
+      - type: archive
+        url: https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz
+        sha256: a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4
+        strip-components: 0
+  # Kerberos's GSSAPI, which Qt's network library and Qt WebEngine link
+  # (the freedesktop runtime has none).
+  - name: krb5
+    subdir: src
+    config-opts:
+      - --localstatedir=/var/lib
+      - --sbindir=${FLATPAK_DEST}/bin
+      - --disable-rpath
+      - --disable-static
+    sources:
+      - type: archive
+        url: https://kerberos.org/dist/krb5/1.22/krb5-1.22.3.tar.gz
+        sha256: fe90af8441ad9fa9b064b8e53077cefb782a96f8a68276b031dc54af1789ff0b
+  # html5lib for Qt WebEngine's configure (Chromium's build scripts), from
+  # pinned wheels, build time only.
+  - name: pydeps
+    buildsystem: simple
+    build-commands:
+      - for w in *.whl; do python3 -m zipfile -e "$w" /app/lib/qtwe-pydeps/; done
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/6c/dd/a834df6482147d48e225a49515aabc28974ad5a4ca3215c18a882565b028/html5lib-1.1-py2.py3-none-any.whl
+        sha256: 0d78f8fde1c230e99fe37986a60526d7049ed4bf8a9fadbad5f00e22e58e041d
+      - type: file
+        url: https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl
+        sha256: 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
+      - type: file
+        url: https://files.pythonhosted.org/packages/f4/24/2a3e3df732393fed8b3ebf2ec078f05546de641fe1b667ee316ec1dcf3b7/webencodings-0.5.1-py2.py3-none-any.whl
+        sha256: a0af1213f3c2226497a97e2b3aa01a7e4bee4f403f95be16fc9acd2947514a78
+  # Qt itself: fetch-qt.sh downloads The Qt Company's archives and checks
+  # each against its pinned SHA-256 (the one list of them), then Qt's own
+  # prebuilt Qt WebEngine and Qt PDF are taken out, so the build below
+  # finds only its own.
+  - name: qt
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+    build-commands:
+      - sh desktop/packaging/fetch-qt.sh "$PWD/prefix" "$PWD/archives"
+      - cp -a prefix/. /app/
+      - find /app/lib \( -name '*.pc' -o -name '*.la' -o -name '*.prl' \) -exec sed -i "s|$PWD/prefix|/app|g" {} +
+      - printf '[Paths]\nPrefix=..\n' > /app/bin/qt.conf
+      - test "$(/app/bin/qmake -query QT_INSTALL_PREFIX)" = /app
+      - cd /app && sed -n 's/^files: //p' share/doc/qtwebengine/BUILD-INFO | tr ' ' '\n' | while read -r f; do [ -n "$f" ] && rm -f "$f"; done; test ! -e lib/libQt6WebEngineCore.so.6
+    sources:
+      - type: file
+        path: ../fetch-qt.sh
+        dest: desktop/packaging
+      - type: dir
+        path: ../licenses
+        dest: desktop/packaging/licenses
+  - name: qtwebengine
+    buildsystem: simple
+    build-options:
+      cflags: -ffile-prefix-map=/run/build/qtwebengine=.
+      cxxflags: -ffile-prefix-map=/run/build/qtwebengine=.
+      env:
+        PYTHONPATH: /app/lib/qtwe-pydeps
+    build-commands:
+      - mkdir -p build
+      - cd build && /app/bin/qt-configure-module .. -- -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app
+        -DQT_FEATURE_webengine_proprietary_codecs=ON -DQT_FEATURE_webengine_system_ffmpeg=OFF
+        -DQT_FEATURE_webengine_webauthn_hybrid=ON -DQT_FEATURE_webengine_full_debug_info=OFF
+        > ../configure.log 2>&1; rc=$?; grep -iE 'proprietary|ffmpeg|webauthn|sandbox|kerberos|icu|error' ../configure.log; exit $rc
+      - cd build && cmake --build . --parallel "$FLATPAK_BUILDER_N_JOBS"
+      - cd build && DESTDIR=$PWD/../stage cmake --install . > ../install-stage.log
+      - mkdir -p /app/share/ost-qtwebengine
+      - cd stage/app && tar --sort=name --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -cf - . | xz -T1 -9 > /app/share/ost-qtwebengine/ost-qtwebengine.tar.xz
+      - cp configure.log /app/share/ost-qtwebengine/
+    sources:
+      - type: archive
+        url: https://download.qt.io/official_releases/qtwebengine/6.140/6.140.0/src/qtwebengine-everywhere-src-6.140.0.tar.xz
+        sha256: 82352854a1d01dfe6abeefaf023554e4722c1d7df48ba3ce0078f6c0a9c7e1a3
+      - type: patch
+        path: patches/0001-webauthn-hybrid-transport.patch
+      - type: patch
+        path: patches/0002-bluetooth-linux-no-chromeos-features-header.patch
