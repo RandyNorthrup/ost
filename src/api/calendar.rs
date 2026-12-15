@@ -195,7 +195,7 @@ async fn personal_event(client: &TeamsClient, id: &str) -> Result<serde_json::Va
         .http()
         .get(url)
         .headers(mt_headers(client, &token))
-        .send_guarded()
+        .send_read()
         .await?
         .error_for_status()
         .context("Event")?
