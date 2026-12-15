@@ -8,7 +8,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-13T20:41:00Z'
-updated_date: '2026-12-14T08:19:00Z'
+updated_date: '2026-12-15T08:06:00Z'
 labels:
   - parity
   - desktop
@@ -57,6 +57,8 @@ Causes found in the code: (1) and (3) the conversation treats an open chat whose
 
 - AC #1 live, 2026-12-14 05:00-05:03 UTC (testpc1's WSL, test1, #534's own build): opening the 1:1 with OST Test Room without its name fills in "OST Test Room" from the chat list, with its header and compose box and no empty view text; opening OST Test Team / General without its name fills in "General" from the teams list, with the channel header, Posts and "Post in channel".
 - #544 re-measured live, 2026-12-14 08:07 UTC (testpc2, Teams desktop 26334, the newest message from OST Test 3 at 1600 x 852): OST's bar is 246 x 32 with every button 32 x 32 at 7, 39, 71, 103, 135, the divider 167, 175 and 207, as Teams'; its right edge on the bubble's. Teams' bar sits on a whole pixel (x 593 for a bubble ending at 838.52); OST's at 592.27, its bubble 0.25 px narrower (Selawik; OST Sans in #446).
+
+- Follow-up (#608): the hover bar's x is rounded to a whole pixel (hover_bar.js barX: Math.round(anchorX + anchorWidth - barWidth)), as Teams' popover lands on one; the 0.48 px it was off on a 558 + 280.52 anchor is gone (desktop/tests/hover_bar.test.mjs: barX(558, 280.52, 246, 1172) === 593).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -68,4 +70,6 @@ Randy's overlap report (2026-12-13) is fixed: the empty view's "Select a chat to
 - Call and recording rows wrap in what's left beside their time; a call row grows with its text.
 - The hover bar matches Teams desktop 26334: its place, and 246 x 32 with 32 x 32 buttons (#544).
 - overlap_check.mjs and --chat-overlap-test check what the chat view draws over itself; checked live across four sizes, two heights and three themes in a one-on-one, a group, a meeting chat and a channel.
+
+- The hover bar sits on a whole pixel, as Teams' popover (#608).
 <!-- SECTION:FINAL_SUMMARY:END -->
