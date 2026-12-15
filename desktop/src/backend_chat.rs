@@ -11299,9 +11299,36 @@ pub(super) fn claim_urgent_repeats(key: &str) -> bool {
         .insert(key.to_string())
 }
 
+/// Whether an urgent message has been read, on any device: your read
+/// position (`my_read_horizon`) has reached it (message ids are their
+/// arrival times). A later message doesn't make it unread again.
+pub(super) fn urgent_message_read(read_position: Option<u64>, message_id: &str) -> bool {
+    matches!((read_position, message_id.parse::<u64>()), (Some(p), Ok(id)) if p >= id)
+}
+
+/// Whether a reminder of an urgent message goes out: not once it's read
+/// (`read`, the service's answer, None when it couldn't be asked) or while
+/// its chat is open in front of you. Without the service's answer: while
+/// its chat is unread here, or open in a window you aren't looking at
+/// (the open chat isn't in the unread set, nor marked read unfocused).
+pub(super) fn urgent_reminder_due(
+    read: Option<bool>,
+    unread_here: bool,
+    open: bool,
+    window_active: bool,
+) -> bool {
+    if open && window_active {
+        return false;
+    }
+    match read {
+        Some(read) => !read,
+        None => unread_here || open,
+    }
+}
+
 /// Notify an urgent message again every URGENT_REPEAT_EVERY, at most
-/// URGENT_REPEATS times, while its chat is still unread here (read on any
-/// device clears it); each time through maybe_notify.
+/// URGENT_REPEATS times, until it's read (on any device) or seen;
+/// each time through maybe_notify.
 fn schedule_urgent_repeats(
     m: &teams_cli::event_hub::PushedMessage,
     qt: cxx_qt::CxxQtThread<qobject::ChatBackend>,
@@ -11313,16 +11340,27 @@ fn schedule_urgent_repeats(
     runtime().spawn(async move {
         for _ in 0..URGENT_REPEATS {
             tokio::time::sleep(URGENT_REPEAT_EVERY).await;
+            // (This message's own read state, not the chat's unread flag:
+            // a newer message sets that again after a read.)
+            let read = match TeamsClient::new().await {
+                Ok(client) => api::messages::my_read_horizon(&client, &m.conversation_id)
+                    .await
+                    .ok()
+                    .map(|position| urgent_message_read(position, &m.message_id)),
+                Err(_) => None,
+            };
             let (tx, rx) = tokio::sync::oneshot::channel();
             let again = m.clone();
             let qt2 = qt.clone();
             let queued = qt.queue(move |mut this| {
-                let unread = this.rust().unread.contains(&again.conversation_id);
-                if unread {
+                let open = this.rust().current_chat_id.to_string() == again.conversation_id;
+                let unread_here = this.rust().unread.contains(&again.conversation_id);
+                let due = urgent_reminder_due(read, unread_here, open, core_window_active());
+                if due {
                     tracing::info!("urgent message notified again (unread)");
                     this.as_mut().maybe_notify(again, qt2);
                 }
-                let _ = tx.send(unread);
+                let _ = tx.send(due);
             });
             if queued.is_err() || !rx.await.unwrap_or(false) {
                 break;
