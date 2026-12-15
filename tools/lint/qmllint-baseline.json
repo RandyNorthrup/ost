@@ -35,7 +35,7 @@
    "unqualified": 1
   },
   "desktop/qml/AiInterpreterModeDialog.qml": {
-   "unqualified": 58
+   "unqualified": 2
   },
   "desktop/qml/AiPopover.qml": {
    "unqualified": 13
@@ -173,7 +173,7 @@
    "unqualified": 39
   },
   "desktop/qml/CallQualitySurvey.qml": {
-   "unqualified": 56
+   "unqualified": 7
   },
   "desktop/qml/CallWindow.qml": {
    "comma": 1,
@@ -210,7 +210,7 @@
   "desktop/qml/CastWindow.qml": {
    "import": 2,
    "missing-property": 1,
-   "unqualified": 53
+   "unqualified": 8
   },
   "desktop/qml/ChannelAgentToast.qml": {
    "unqualified": 21
@@ -578,7 +578,7 @@
    "use-proper-function": 4
   },
   "desktop/qml/LiveMeetingsDialog.qml": {
-   "unqualified": 56
+   "unqualified": 6
   },
   "desktop/qml/LiveStreamPlayer.qml": {
    "unqualified": 1
@@ -645,15 +645,14 @@
    "unqualified": 38
   },
   "desktop/qml/MeetingNotesPane.qml": {
-   "missing-property": 1,
-   "unqualified": 45
+   "unqualified": 14
   },
   "desktop/qml/MeetingOptionsDialog.qml": {
    "missing-property": 2,
    "unqualified": 3
   },
   "desktop/qml/MeetingPeoplePicker.qml": {
-   "unqualified": 43
+   "unqualified": 1
   },
   "desktop/qml/MeetingRecapsView.qml": {
    "unqualified": 13
@@ -668,7 +667,7 @@
    "unqualified": 30
   },
   "desktop/qml/MeetingTimerStrip.qml": {
-   "unqualified": 51
+   "unqualified": 1
   },
   "desktop/qml/MembersView.qml": {
    "unqualified": 8
@@ -902,7 +901,7 @@
    "unqualified": 36
   },
   "desktop/qml/RecapShareDialog.qml": {
-   "unqualified": 50
+   "unqualified": 7
   },
   "desktop/qml/RecapTab.qml": {
    "unqualified": 34
@@ -922,7 +921,7 @@
    "unqualified": 29
   },
   "desktop/qml/RecordingConsent.qml": {
-   "unqualified": 45
+   "unqualified": 12
   },
   "desktop/qml/ReminderPresets.qml": {
    "unqualified": 2
