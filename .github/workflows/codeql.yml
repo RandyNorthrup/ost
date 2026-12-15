@@ -31,9 +31,13 @@ on:
 permissions: {}
 
 concurrency:
-  # A pull request's newer push cancels its older analysis; main's runs (one
-  # group per commit) never cancel each other.
-  group: codeql-${{ github.event.pull_request.number || github.sha }}
+  # A pull request's newer push cancels its older analysis. On main, one
+  # group for every push: the analysis in progress finishes and GitHub keeps
+  # only the newest waiting run (one pending run per group), so a burst of
+  # merges queues one analysis, not one per merge (2026-12-14: 17 queued),
+  # and main is still analysed however often it moves. The weekly and
+  # by-hand runs have groups of their own.
+  group: codeql-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

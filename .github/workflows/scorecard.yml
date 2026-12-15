@@ -24,8 +24,12 @@ on:
 permissions: {}
 
 concurrency:
-  group: scorecard
-  cancel-in-progress: true
+  # One group per event kind: main's pushes don't cancel the weekly run.
+  # The run in progress finishes and only the newest waiting run is kept
+  # (one pending run per group), so a burst of merges scores once and
+  # frequent merges can't cancel every run before it reports.
+  group: scorecard-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
 
 jobs:
   analysis:
