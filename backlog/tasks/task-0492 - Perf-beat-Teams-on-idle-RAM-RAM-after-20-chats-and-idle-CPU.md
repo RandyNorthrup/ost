@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-private-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-15T04:07:00Z'
+updated_date: '2026-12-15T20:30:00Z'
 labels:
   - perf
 dependencies: []
@@ -140,6 +140,10 @@ Built so far (#478, 2026-12-13): the profile flyout's warm-up also builds its st
 Built so far (ring-only call window, 2026-12-14): a call that only rang here (answered elsewhere, declined, or given up by the caller) makes no call window. Three paths built it at the call's end: callWindowHolder.shown on "ended", the end reason's handler (needCallWindow().retryReason) and the call-state handler's room-device reset; all three now touch only a window the call made. linuxlt 2026-12-14 05:22-05:41 UTC, OST Test 1 rung by OST Test Room (hung up after 20 s), memprobe 185 s after the ring: main+steps (base16) built the window, 11,797 objects (26,266 in all, PSS 410.8 MB at 272 s with memprobe preloaded); with the change (b51) none, 14,469 in all, PSS 360.9 and 362.8 MB.
 
 Built so far (#627, 2026-12-15): the away trim runs again after a burst of work while nobody uses OST (a message: +12 MB kept instead of +53-59), and a pushed whole new message updates its chat's row without a full chat-list read; idle CPU unchanged. Details in the subtask on the message memory.
+
+Built so far (lazy call-window parts, 2026-12-15): the call window's side panes but People (video effects, audio, transcript, accessibility, breakout rooms, call health, room remote, caption styles, notes, meeting info), the share tray, its OneDrive picker and the camera's options are made in the background 1.5 s after the window shows for a call (or at once when first shown) instead of with the window; the held meeting's window only while a meeting is held. When the call is over the panes, the share tray and the picker are let go (the camera's options stay once made: remade for a second call, their first open took 5-9 ms against main's 3). linuxlt 2026-12-15 19:35-20:12 UTC, b56 against main+steps (base19), two runs each of two Echo calls: the window's first frame 366 and 738 ms against 834 and 805; PSS after the away trim 326.3 and 325.6 MB against 338.5 and 338.3; the panes' first opens (clicked 300 ms after a frame) within 1-2 ms of main's (People 21/19 against 19/19 in the first call, 16/17 against 15/17 in the second; Video effects 55/37 against 37/55, 18/20 against 16/18; the camera's options 20/6 against 20/20, 3/3 against 3/3), reopened at a random 0-1000 ms after a frame the same at the median (People 16 against 16, Video effects 16 against 16, the camera's options 3 against 3, 8 each).
+
+The pane opens' two values (answered 2026-12-15): the People pane's first open read 2-3 ms or 19-24 ms in every build, the slow value 5 of 6 times in the lazy builds against 2 of 6 in main's, and not from People's own laziness (made with the window as on main, b54 still read 22 and 19). The step clicked a fixed 6 s after the connect, and the call's timer draws once a second from the connect, so each click came within 10 ms of that frame: just before it, drawn with it (2-3 ms), or just after, waiting a refresh for the next (19-29 ms), whichever a few ms of the build's own work decided (b55 and base18: since_frame 0-1 ms on the slow clicks, 995 on base18's; no part still being made at any click). The step now clicks each first open 300 ms after a frame. People could go lazy too (~2 MB) if its first open stays within main's at that phase.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
