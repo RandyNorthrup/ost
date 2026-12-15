@@ -326,7 +326,8 @@ async fn an_unknown_change_naming_anyone_is_refused_in_a_harness_run() {
 #[test]
 fn every_calendar_request_goes_through_the_choke_point() {
     // (A new request in the calendar code that used reqwest's own send
-    // would skip the check: none may.)
+    // would skip the check: none may. send_read is the check's own GET,
+    // refused for anything else.)
     for (name, src) in [
         ("calendar.rs", include_str!("calendar.rs")),
         ("event_form.rs", include_str!("event_form.rs")),
@@ -476,4 +477,16 @@ fn a_team_calendars_event_and_the_personal_middle_tier_are_found() {
         ),
         Some(Target::Nothing)
     );
+}
+
+#[tokio::test]
+async fn send_read_is_for_reads_only() {
+    let c = reqwest::Client::new();
+    let e = c
+        .post("http://127.0.0.1:9/x")
+        .send_read()
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("Not a read"), "{e}");
 }

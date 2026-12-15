@@ -474,6 +474,11 @@ pub trait GuardedSend {
     fn send_timed_guarded(
         self,
     ) -> impl std::future::Future<Output = Result<reqwest::Response>> + Send;
+    /// A read the check itself makes to learn who an event reaches (a
+    /// personal event's middle-tier GET): sent as it is, never checked (a
+    /// read changes nothing, and checking it would loop), refused unless it
+    /// is a GET.
+    fn send_read(self) -> impl std::future::Future<Output = Result<reqwest::Response>> + Send;
 }
 
 impl GuardedSend for reqwest::RequestBuilder {
@@ -490,6 +495,15 @@ impl GuardedSend for reqwest::RequestBuilder {
             request.body().and_then(|b| b.as_bytes()),
         )
         .await?;
+        Ok(client.execute(request).await?)
+    }
+
+    async fn send_read(self) -> Result<reqwest::Response> {
+        let (client, request) = self.build_split();
+        let request = request?;
+        if request.method() != Method::GET {
+            bail!("Not a read: {}", request.method());
+        }
         Ok(client.execute(request).await?)
     }
 
