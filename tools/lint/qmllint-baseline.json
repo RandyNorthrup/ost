@@ -19,8 +19,7 @@
    "unqualified": 9
   },
   "desktop/qml/AddPeopleDialog.qml": {
-   "missing-property": 1,
-   "unqualified": 24
+   "unqualified": 1
   },
   "desktop/qml/AdmitSuspectedDialog.qml": {
    "unqualified": 26
@@ -41,7 +40,7 @@
    "unqualified": 13
   },
   "desktop/qml/AnalyticsChart.qml": {
-   "unqualified": 34
+   "unqualified": 2
   },
   "desktop/qml/AnalyticsView.qml": {
    "unqualified": 46
@@ -132,7 +131,7 @@
    "unqualified": 36
   },
   "desktop/qml/BannerImageDialog.qml": {
-   "unqualified": 32
+   "unqualified": 1
   },
   "desktop/qml/BarButton.qml": {
    "unqualified": 6
@@ -216,7 +215,7 @@
    "unqualified": 21
   },
   "desktop/qml/ChannelAudiencePopover.qml": {
-   "unqualified": 30
+   "unqualified": 9
   },
   "desktop/qml/ChannelCalendarTab.qml": {
    "unqualified": 4
@@ -934,7 +933,7 @@
    "unqualified": 51
   },
   "desktop/qml/RequestsView.qml": {
-   "unqualified": 26
+   "unqualified": 1
   },
   "desktop/qml/RetryScreen.qml": {
    "unqualified": 14
@@ -1089,7 +1088,7 @@
    "unqualified": 14
   },
   "desktop/qml/TeamsAnalyticsTable.qml": {
-   "unqualified": 29
+   "unqualified": 4
   },
   "desktop/qml/TestCallDevices.qml": {
    "unqualified": 32
