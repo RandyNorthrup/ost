@@ -900,6 +900,11 @@ Item {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()
     }
+    /// The harness's view of the close (--cal-window-close): the window's
+    /// Close as a tap on it, Discard event shown, and its OK.
+    function stripCloseForTest() { obCloseTap.tapped(null, Qt.LeftButton) }
+    function discardShownForTest() { return discardDialog.visible }
+    function discardOkForTest() { discardOk.clicked() }
     // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
     // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
     // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
@@ -1020,7 +1025,8 @@ Item {
                 color: obCloseHover.hovered ? theme.rowHover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(obClose, theme.textStrong) }
                 HoverHandler { id: obCloseHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.closed() }
+                // (As Esc: Discard event first when something changed, TASK-0739.)
+                TapHandler { id: obCloseTap; onTapped: root.requestClose() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
             }

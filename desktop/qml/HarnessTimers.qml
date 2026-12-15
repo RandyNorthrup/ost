@@ -5168,6 +5168,15 @@ QtObject {
             else if ((arg("cal-outlook-language") || arg("cal-mailbox-settings")) && step === 3) calendarBackend.calendarAction(arg("cal-outlook-language") ? "outlookLanguage" : "mailboxSettings", "{}")
             else if (arg("cal-outlook-language") && arg("cal-mailbox-settings") && step === 6) calendarBackend.calendarAction("mailboxSettings", "{}")
             else if ((arg("cal-outlook-language") || arg("cal-mailbox-settings")) && step === 9) Qt.quit()
+            // --cal-window-close=<subject>: the event's window shut by Esc's
+            // action and by its Close, untouched (shuts at once) and after a
+            // change (Discard event first; its OK shuts it), TASK-0739.
+            else if (arg("cal-window-close") && [2, 8, 14].indexOf(step) >= 0) console.warn("CALTEST window-close open", step, needCalendar().pageForTest(arg("cal-window-close")), needCalendar().formShownForTest())
+            else if (arg("cal-window-close") && step === 5) { needCalendar().pageFormForTest().requestClose(); Qt.callLater(() => console.warn("CALTEST window-close esc untouched shown", needCalendar().formShownForTest())) }
+            else if (arg("cal-window-close") && step === 11) { needCalendar().pageFormForTest().stripCloseForTest(); Qt.callLater(() => console.warn("CALTEST window-close close untouched shown", needCalendar().formShownForTest())) }
+            else if (arg("cal-window-close") && step === 17) { const f = needCalendar().pageFormForTest(); f.dirty = true; f.stripCloseForTest(); Qt.callLater(() => console.warn("CALTEST window-close close changed discard", f.discardShownForTest(), "shown", needCalendar().formShownForTest())) }
+            else if (arg("cal-window-close") && step === 19) { cap("window-discard"); needCalendar().pageFormForTest().discardOkForTest(); Qt.callLater(() => console.warn("CALTEST window-close discard ok shown", needCalendar().formShownForTest())) }
+            else if (arg("cal-window-close") && step === 21) Qt.quit()
             else if (arg("cal-cancel") && step === 2) {
                 // --cal-cancel=<subject> [--cal-cancel-note=<text>]: the event page's Cancel meeting.
                 console.warn("CALTEST cancel page", needCalendar().pageForTest(arg("cal-cancel")))
@@ -5478,7 +5487,7 @@ QtObject {
                 ]
                 if (step >= 1 && step - 1 < seq.length) seq[step - 1]()
             }
-            else if (!arg("cal-respond") && !arg("cal-delete") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && !arg("cal-outlook-language") && !arg("cal-mailbox-settings") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
+            else if (!arg("cal-respond") && !arg("cal-window-close") && !arg("cal-delete") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && !arg("cal-outlook-language") && !arg("cal-mailbox-settings") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
                 // Pictures: the views, the card and page of --cal-peek, the form and dialogs.
                 const peek = arg("cal-peek")
                 const seq = [
