@@ -618,9 +618,10 @@ fn a_camera_frame_reaches_the_model_unchanged() {
         .flat_map(|y| (0..MODEL_W).flat_map(move |x| [(x ^ y) as u8, y as u8, x as u8]))
         .collect();
     let red: Vec<f32> = rgb.iter().step_by(3).map(|&r| r as f32 / 255.0).collect();
-    assert_eq!(seg.segment(&rgb).unwrap(), to_mask(&red));
+    // (Feathered, as every mask the Segmenter gives.)
+    assert_eq!(seg.segment(&rgb).unwrap(), feathered(to_mask(&red)));
     // The square picture is resampled first: a different mask.
-    assert_ne!(seg.segment_square(&rgb).unwrap(), to_mask(&red));
+    assert_ne!(seg.segment_square(&rgb).unwrap(), feathered(to_mask(&red)));
 }
 
 #[test]
@@ -779,6 +780,36 @@ fn a_masks_edge_is_feathered_by_a_point() {
     let mut one = all(1.0);
     feather(&mut one, &mut Vec::new());
     assert_eq!(one, all(1.0));
+}
+
+/// The clip backdrop's square picture reaches the model resampled
+/// bilinearly: a flat picture stays flat, and a hard edge gets a step in
+/// between instead of a stretched column (nearest doubled every third).
+#[test]
+fn a_square_picture_reaches_the_model_bilinear() {
+    let flat = vec![77u8; MASK * MASK * 3];
+    assert!(square_to_model(&flat).iter().all(|&v| v == 77));
+    // Left half black, right half white.
+    let edge: Vec<u8> = (0..MASK * MASK * 3)
+        .map(|i| if (i / 3) % MASK < MASK / 2 { 0 } else { 255 })
+        .collect();
+    let out = square_to_model(&edge);
+    let row: Vec<u8> = (0..MODEL_W).map(|x| out[(10 * MODEL_W + x) * 3]).collect();
+    assert_eq!((row[0], row[MODEL_W - 1]), (0, 255));
+    assert!(row.windows(2).all(|w| w[0] <= w[1]), "{row:?}");
+    assert!(row.iter().any(|&v| v > 0 && v < 255), "no step at the edge");
+    // A ramp across the square keeps rising (nearest would repeat every
+    // third column).
+    let ramp: Vec<u8> = (0..MASK * MASK * 3)
+        .map(|i| ((i / 3) % MASK) as u8)
+        .collect();
+    let out = square_to_model(&ramp);
+    let row: Vec<u8> = (0..MODEL_W).map(|x| out[(10 * MODEL_W + x) * 3]).collect();
+    let flat_runs = row
+        .windows(3)
+        .filter(|w| w[0] == w[1] && w[1] == w[2])
+        .count();
+    assert_eq!(flat_runs, 0, "{row:?}");
 }
 
 #[test]

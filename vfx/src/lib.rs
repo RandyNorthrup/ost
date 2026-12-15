@@ -530,17 +530,18 @@ impl Segmenter {
     }
 
     /// `rgb`: MODEL_W x MODEL_H x 3 bytes ([`model_input`]). The mask,
-    /// MASK x MASK.
+    /// MASK x MASK, feathered ([`feather`]).
     pub fn segment(&self, rgb: &[u8]) -> anyhow::Result<Vec<f32>> {
         if rgb.len() != MODEL_W * MODEL_H * 3 {
             anyhow::bail!("the segmentation model's input has the wrong size");
         }
         let p = self.run(rgb)?;
-        Ok(to_mask(&p))
+        Ok(feathered(to_mask(&p)))
     }
 
     /// `rgb`: a frame shrunk to MASK x MASK x 3 bytes (the desktop
-    /// client's clip backdrop hands those over). The mask, MASK x MASK.
+    /// client's clip backdrop hands those over). The mask, MASK x MASK,
+    /// feathered as [`Segmenter::segment`]'s.
     ///
     /// A method of its own: a MASK x MASK picture has as many bytes as the
     /// model's input (192 x 192 = 256 x 144), so the size can't tell them
@@ -550,7 +551,7 @@ impl Segmenter {
             anyhow::bail!("the segmentation model's input has the wrong size");
         }
         let p = self.run(&square_to_model(rgb))?;
-        Ok(to_mask(&p))
+        Ok(feathered(to_mask(&p)))
     }
 
     /// The model on its MODEL_W x MODEL_H RGB input: the chance that each
@@ -577,14 +578,26 @@ impl Segmenter {
     }
 }
 
-/// A MASK x MASK picture as the model's MODEL_W x MODEL_H input (nearest).
+/// A MASK x MASK picture as the model's MODEL_W x MODEL_H input
+/// (bilinear: the 192 columns stretched to 256 without doubling every
+/// third, which the model would see as steps).
 fn square_to_model(rgb: &[u8]) -> Vec<u8> {
+    let at = |n: usize, of: usize, i: usize| {
+        let f = ((i as f32 + 0.5) * n as f32 / of as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+        let i0 = f.floor() as usize;
+        (i0, (i0 + 1).min(n - 1), f - i0 as f32)
+    };
+    let cols: Vec<_> = (0..MODEL_W).map(|x| at(MASK, MODEL_W, x)).collect();
     let mut out = vec![0u8; MODEL_W * MODEL_H * 3];
     for y in 0..MODEL_H {
-        let sy = (y * MASK + MASK / 2) / MODEL_H;
-        for x in 0..MODEL_W {
-            let sx = (x * MASK + MASK / 2) / MODEL_W;
-            out[(y * MODEL_W + x) * 3..][..3].copy_from_slice(&rgb[(sy * MASK + sx) * 3..][..3]);
+        let (y0, y1, ty) = at(MASK, MODEL_H, y);
+        for (x, &(x0, x1, tx)) in cols.iter().enumerate() {
+            for c in 0..3 {
+                let px = |sy: usize, sx: usize| rgb[(sy * MASK + sx) * 3 + c] as f32;
+                let a = px(y0, x0) * (1.0 - tx) + px(y0, x1) * tx;
+                let b = px(y1, x0) * (1.0 - tx) + px(y1, x1) * tx;
+                out[(y * MODEL_W + x) * 3 + c] = (a * (1.0 - ty) + b * ty).round() as u8;
+            }
         }
     }
     out
@@ -735,7 +748,6 @@ pub struct Processor {
     /// The mask used, eased towards each new one.
     mask: Vec<f32>,
     /// Scratch for feathering a new mask.
-    feather_tmp: Vec<f32>,
     have_mask: bool,
     /// The background picture fitted to the frame size (cached): frame
     /// width and height, the picture's id, the fitted I420.
@@ -774,7 +786,6 @@ impl Processor {
             mask_from: None,
             stats: Stats::default(),
             mask: vec![0.0; MASK * MASK],
-            feather_tmp: Vec::new(),
             have_mask: false,
             fitted: None,
             blur: Vec::new(),
@@ -922,14 +933,12 @@ impl Processor {
         let got = newest.take();
         drop(newest);
         self.stats.wait = waited.elapsed();
-        if let Some((from, took, mut m)) = got {
+        if let Some((from, took, m)) = got {
             self.mask_from = Some(from);
             self.stats.segment = took;
             // Half the new time: one fast mask is enough to wait again.
             self.model_time = Some(self.model_time.map_or(took, |t| (t + took) / 2));
-            // The model's 256x144 cut is coarse at 720p: feathered a
-            // little, so its edge isn't stepped.
-            feather(&mut m, &mut self.feather_tmp);
+            // (Feathered by the Segmenter already.)
             if self.have_mask {
                 for (a, b) in self.mask.iter_mut().zip(m.iter()) {
                     *a = *a * 0.4 + *b * 0.6;
@@ -1176,6 +1185,14 @@ pub mod filter {
             out[ys + cs + i] = nv12[ys + 2 * i + 1];
         }
     }
+}
+
+/// The model's mask feathered: its 256x144 cut is coarse at 720p, and
+/// would show as steps along the edge, in a call and in a clip's backdrop
+/// alike.
+fn feathered(mut mask: Vec<f32>) -> Vec<f32> {
+    feather(&mut mask, &mut Vec::new());
+    mask
 }
 
 /// A MASK x MASK grid smoothed by a 3x3 binomial (1 2 1 each way; edges
