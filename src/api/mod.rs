@@ -58,6 +58,7 @@ pub mod files;
 pub mod find;
 pub mod folders;
 pub mod funstuff;
+pub mod harness_guard;
 pub mod hubble;
 pub mod immersive;
 pub mod item_details;
