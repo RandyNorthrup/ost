@@ -3,9 +3,10 @@ id: TASK-0805
 title: >-
   New meeting form: the time row and formatting buttons run past the form on an
   800 px window
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-14T04:30:00Z'
+updated_date: '2026-12-15T12:25:00Z'
 labels:
   - calendar
   - layout
@@ -22,7 +23,13 @@ At OST's narrowest window, 800x600 (current main, with #543's merged detector), 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 At 800x600 and wider, nothing in the New meeting form runs past the form or a box (the --cal-overlaps check: 0 on form and assistant)
-- [ ] #2 The time row and the formatting buttons wrap onto a second line when they don't fit, and their boxes grow with them
+- [x] #1 At 800x600 and wider, nothing in the New meeting form runs past the form or a box (the --cal-overlaps check: 0 on form and assistant)
+- [x] #2 The time row and the formatting buttons wrap onto a second line when they don't fit, and their boxes grow with them
 - [ ] #3 Checked in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Live (2026-12-14 11:29-11:32 UTC / 03:29-03:32 PT, cal21 = this branch, testpc2 WSL, OST Test 2, 800x600, Light): --cal-overlaps over the 13 surfaces: 0 findings, form 0 and assistant 0 (main had form 1 here); the form's capture (f16_form_l) shows the time row wrapped, All day on its own line under the dates, nothing past the form's edge. Left: AC #3, the form at 800x600 in Dark and High contrast (the 2026-12-15 12:11 run opened Outlook's New event, not this form).
+<!-- SECTION:NOTES:END -->
