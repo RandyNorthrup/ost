@@ -10462,6 +10462,13 @@ async fn ensure_recorder(meeting: &teams_cli::calling::recorder::Meeting) -> any
     anyhow::bail!("The meeting's recorder didn't join")
 }
 
+/// Whether a call event's callback tag (`tag`) is one this run never gave
+/// a call: an earlier run's call, whose late events the kept chat endpoint
+/// can bring (TASK-0707). Untagged events aren't.
+fn event_of_another_run(tag: Option<&str>) -> bool {
+    tag.is_some_and(|t| !teams_cli::calling::outgoing::call_tag_issued(t))
+}
+
 /// A call event's callback tag (`callTag`), if it has one.
 fn event_call_tag(json: &str) -> Option<String> {
     if !json.contains("\"callTag\"") {
@@ -10538,10 +10545,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // A tag this process never gave a call belongs to a call of an earlier
     // run (the chat socket's endpoint is kept across runs, so Trouter can
     // bring its late events here): never this run's.
-    if let Some(tag) = call_tag.as_deref()
-        && !teams_cli::calling::outgoing::call_tag_issued(tag)
-    {
-        tracing::debug!(tag, "event for a call tag this run never gave out");
+    if event_of_another_run(call_tag.as_deref()) {
+        tracing::debug!(tag = ?call_tag, "event for a call tag this run never gave out");
         return;
     }
     // The consult call's events (its own callback tag): its end takes us
