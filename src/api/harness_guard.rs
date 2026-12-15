@@ -544,7 +544,19 @@ impl GuardedSend for reqwest::RequestBuilder {
         if !harness_run() {
             return Ok(crate::net::TimedSend::send_timed(self).await?);
         }
-        self.send_guarded().await
+        let (client, request) = self.build_split();
+        let request = request?;
+        check(
+            request.method(),
+            request.url(),
+            request.headers(),
+            request.body().and_then(|b| b.as_bytes()),
+        )
+        .await?;
+        // (Timed as the client's other Graph requests: the perf tools
+        // count a harness run's requests too.)
+        let builder = reqwest::RequestBuilder::from_parts(client, request);
+        Ok(crate::net::TimedSend::send_timed(builder).await?)
     }
 }
 

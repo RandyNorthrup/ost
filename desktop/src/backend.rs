@@ -4994,6 +4994,17 @@ fn media_gate_key() -> &'static str {
 }
 
 /// The media gate with `key` baked in.
+/// The script every embedded page gets in a harness run only: no page
+/// can change a calendar there (src/harness_web_guard.js, TASK-0841); ""
+/// in a normal run.
+fn harness_guard_source(harness_run: bool) -> String {
+    if harness_run {
+        include_str!("harness_web_guard.js").to_string()
+    } else {
+        String::new()
+    }
+}
+
 fn media_gate_source(key: &str) -> String {
     include_str!("media_gate.js").replacen(
         "\"__OST_MEDIA_KEY__\"",
