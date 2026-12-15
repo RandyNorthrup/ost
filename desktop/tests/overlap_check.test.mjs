@@ -378,3 +378,19 @@ test("a roster row's stack under an app zoom (200 %) is still allowed: its spaci
     row.children[1].x = 12; // 20 local px over the first: past the spacing at any zoom
     assert.deepEqual([...new Set(findOverlaps(root, 1000, T, 80, scanOpts()).map(x => x.kind))].sort(), ["layout items overlap", "picture over picture"]);
 });
+
+test("under an app zoom (200 %) the badge and Calendar allowances keep their sizes in the app's pixels (Codex review)", () => {
+    const icon = item("FluentIcon_QMLTYPE_7", { x: 22, y: 56, width: 24, height: 24 });
+    const badge = item("FluentIcon_QMLTYPE_7", { x: 36, y: 52, width: 16, height: 16 });
+    const rail = item("QQuickItem", { width: 340, height: 340, scale: 2 }, [item("AppRail_QMLTYPE_3", { width: 68, height: 300 }, [icon, badge])]);
+    const opts = scanOpts();
+    assert.deepEqual(findOverlaps(item("Main_QMLTYPE_1", { width: 1000, height: 700 }, [rail]), 1000, T, 80, opts), []);
+    assert.equal(opts.allowed[0].zoom, 2);
+    const line = text("Microsoft Teams Meeting", { x: 5, y: 1, width: 135, height: 14 });
+    const tile = item("QQuickItem", { x: 140, y: 200, width: 60, height: 16, clip: true }, [line]);
+    const grid = list({ x: 0, y: 0, width: 480, height: 320 }, [tile]);
+    const cal = item("QQuickItem", { width: 500, height: 340, scale: 2 }, [item("CalendarView_QMLTYPE_9", { width: 480, height: 320 }, [grid])]);
+    const copts = scanOpts();
+    assert.deepEqual(findOverlaps(item("Main_QMLTYPE_1", { width: 1000, height: 700 }, [cal]), 1000, T, 80, copts), []);
+    assert.match(copts.allowed[0].reason, /calendar tile/);
+});

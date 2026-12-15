@@ -201,8 +201,11 @@ function allows(r, f) {
  * v0.6.0). So an allowed "Activity 25" here doesn't mean OST matches Teams. */
 export function badgeOnCorner(f) {
     if (!f.b) return false;
-    const small = f.a.w <= 20 && f.a.h <= 20 ? f.a : f.b.w <= 20 && f.b.h <= 20 ? f.b : null;
-    const pill = !small && f.kind === "picture covered" && f.b.h <= 20 && f.b.w <= 32 ? f.b : null;
+    // (sizes in the app's own pixels: the finding's rectangles are in window pixels, which an app
+    // zoom scales by f.zoom)
+    const z = f.zoom || 1;
+    const small = f.a.w <= 20 * z && f.a.h <= 20 * z ? f.a : f.b.w <= 20 * z && f.b.h <= 20 * z ? f.b : null;
+    const pill = !small && f.kind === "picture covered" && f.b.h <= 20 * z && f.b.w <= 32 * z ? f.b : null;
     const badge = small || pill;
     if (!badge) return false;
     const big = badge === f.a ? f.b : f.a;
@@ -210,7 +213,7 @@ export function badgeOnCorner(f) {
     const over = clipTo(badge, big);
     if (over.w <= 0 || over.h <= 0) return false;
     const s = Math.min(big.w, big.h);
-    const side = (s >= 24 ? 0.5 : 0.4) * s;
+    const side = (s >= 24 * z ? 0.5 : 0.4) * s;
     return [[big.x, big.y], [big.x + big.w - side, big.y], [big.x, big.y + big.h - side], [big.x + big.w - side, big.y + big.h - side]]
         .some(([x, y]) => over.x >= x - 1 && over.y >= y - 1 && over.x + over.w <= x + side + 1 && over.y + over.h <= y + side + 1);
 }
@@ -224,7 +227,7 @@ export const ALLOW = Object.freeze([
     // Only event content: one line (at most 17 px tall, the tiles' and month
     // items' 16 px lines) inside the grid's list; a toolbar label, a day
     // header or a dialog's text cut at its side is still a defect.
-    { kind: "text cut off", a: /in CalendarView/, cut: "x", test: f => f.inList && f.a.h <= 17,
+    { kind: "text cut off", a: /in CalendarView/, cut: "x", test: f => f.inList && f.a.h <= 17 * (f.zoom || 1),
       reason: "a short calendar tile (or a month item, TASK-0753) cuts its one line at its right edge, as Teams does" },
     // (Codex review, #533: the live-meeting avatar rosters overlap each
     // avatar with the next by 10 px, as Teams draws them.) Only between two
@@ -287,7 +290,11 @@ export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
     const name = (it, r) => ({ type: typeOf(it), text: String(it.text || "").replace(/[<>]/g, "").slice(0, 60), in: placeOf(it), x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h) });
     const add = (kind, a, ar, b, br, more) => {
         const st = b && opts.allow ? stackOf(a, b) : null;
-        const f = Object.assign({ kind, a: name(a, ar) }, b ? { b: name(b, br) } : {}, more || {}, st ? { stack: st } : {});
+        // (with the allowances: how many window pixels one of the item's own makes, as an app
+        // zoom scales them, so size limits stay in the app's pixels)
+        const zm = opts.allow ? mapRect(a, 0, 0, 100, 100).w / 100 : 1;
+        const f = Object.assign({ kind, a: name(a, ar) }, b ? { b: name(b, br) } : {}, more || {}, st ? { stack: st } : {},
+            opts.allow && Math.abs(zm - 1) > 0.01 ? { zoom: round(zm) } : {});
         const why = allow.find(r => allows(r, f));
         if (why) { if (opts.allowed) opts.allowed.push(Object.assign(f, { reason: why.reason })); return }
         if (out.length < limit) out.push(f);
