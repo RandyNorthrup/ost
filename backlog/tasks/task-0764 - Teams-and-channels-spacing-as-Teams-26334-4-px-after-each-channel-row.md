@@ -1,10 +1,10 @@
 ---
 id: TASK-0764
 title: 'Teams and channels spacing as Teams 26334: 4 px after each channel row'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T08:48:00Z'
-updated_date: '2026-12-15T04:55:00Z'
+updated_date: '2026-12-15T06:58:00Z'
 labels:
   - parity
   - desktop
@@ -33,3 +33,9 @@ OST: TeamRows puts its header (32), channel rows (28 each) and See all channels 
 <!-- SECTION:NOTES:BEGIN -->
 - Live, 2026-12-15 04:47 UTC, testpc2, Light, OST Test 2: Teams desktop 26334 (CDP geometry) against OST (int7 build with this branch's QML). OST Test Team's header sits at y 1271 in both. After it, General, then each channel row, then See all channels, each come 32 apart in both (28 rows with Teams' 4 px after each; Teams' See all channels box is 24 tall in a slot that also ends 32 later). OST's extra row is the archived fixture channel, which Teams doesn't list (a separate task).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Under an open team, each channel row is wrapped with Teams 26334's 4 px after it, and See all channels gets the same 4 px, so rows come one every 32 px as in Teams. Checked live on 2026-12-15 against Teams desktop 26334 on testpc2 as OST Test 2: OST Test Team's header sits at y 1271 in both apps, and General, each channel and See all channels then follow 32 apart in both. The Copilot spacer half of this PR is TASK-0775, still to read live.
+<!-- SECTION:FINAL_SUMMARY:END -->
