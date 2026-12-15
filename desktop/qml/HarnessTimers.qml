@@ -14653,6 +14653,10 @@ QtObject {
             else if (t === 8) { rec = conversation.clipRecorderForTest(); rec.testSilent = true; rec.openFor(chatBackend.currentChatId); log("recorder open") }
             else if (t === 13) log("recorder", rec.stateForTest())
             else if (t === 14) { rec.reset(); rec.close(); log("recorder closed") }
+            // --camera-portal-only (TASK-0819): just the recorder's camera
+            // (through the Camera portal with OST_CAMERA_PORTAL=1): no face
+            // capture, no photo, no picture taken.
+            else if (t === 16 && Qt.application.arguments.indexOf("--camera-portal-only") >= 0) { log("done"); Qt.quit() }
             else if (t === 20) { rail.current = "settings"; needSettings().pageForTest("recognition") }
             else if (t === 22) { face = needSettings().faceDialogForTest(); face.show(); log("face open") }
             else if (t === 27) log("face", face.cameraForTest(backend.capturePath("camera-privacy-test.jpg")))
