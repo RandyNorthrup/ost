@@ -2850,3 +2850,25 @@ async fn an_ical_lookup_that_finds_nothing_is_an_error() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn a_personal_events_people_by_ical_come_from_the_middle_tier() {
+    // (TASK-0841: Teams for personal use names its event page's event by
+    // iCalUId; its Graph token reaches only OneDrive.)
+    let server = MockServer::start();
+    let client = server.sign_in_with(personal_config());
+    let ical = "040000008200e00074c5b7101a82e00800000000";
+    server.json(
+        "GET",
+        &format!("{MT}/v2.0/me/calendars/events/{ical}"),
+        200,
+        json!({ "value": { "organizerAddress": "someone@outlook.test",
+            "attendees": [{ "type": "Required", "name": "Pat", "address": "pat@outlook.test" }] } }),
+    );
+    let people = event_people_by_ical(&client, ical).await.unwrap();
+    assert_eq!(
+        people[0]["organizer"],
+        json!({ "address": "someone@outlook.test" })
+    );
+    assert!(server.requests_to(GRAPH).is_empty());
+}

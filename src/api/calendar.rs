@@ -2487,6 +2487,13 @@ pub async fn event_people_by_ical(
     if ical_uid.is_empty() || !ical_uid.bytes().all(|b| b.is_ascii_hexdigit()) {
         bail!("Not an iCalUId");
     }
+    // (A personal account's calendar is the middle tier's, which takes
+    // the iCalUId as the event's id; its Graph token reaches only
+    // OneDrive.)
+    if client.is_personal() {
+        let v = personal_event(client, ical_uid).await?;
+        return Ok(serde_json::Value::Array(vec![event_people_of(&v)]));
+    }
     let v: serde_json::Value = client
         .graph_get(&format!(
             "/me/events?$filter=iCalUId eq '{ical_uid}'&$select=organizer,attendees&$top=50"

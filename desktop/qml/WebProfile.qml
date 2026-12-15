@@ -41,9 +41,21 @@ QtObject {
         gate.injectionPoint = WebEngineScript.DocumentCreation
         gate.worldId = WebEngineScript.MainWorld
         gate.runsOnSubFrames = true
+        // In a harness run only: no page can change a calendar
+        // (src/harness_web_guard.js, TASK-0841; "" otherwise).
+        const harness = wp.appHost.harnessGuardScript()
         // (Qt WebEngine doesn't describe the scripts' collection to qmllint.)
         // qmllint disable unresolved-type
         p.userScripts.insert(gate)
+        if (harness) {
+            const guard = WebEngine.script()
+            guard.name = "ost-harness-guard"
+            guard.sourceCode = harness
+            guard.injectionPoint = WebEngineScript.DocumentCreation
+            guard.worldId = WebEngineScript.MainWorld
+            guard.runsOnSubFrames = true
+            p.userScripts.insert(guard)
+        }
         // qmllint enable unresolved-type
         return p
     }
