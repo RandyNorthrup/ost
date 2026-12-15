@@ -355,11 +355,15 @@ impl TurnClient {
                 let _ = tcp.set_nodelay(true);
                 let local = tcp.local_addr()?;
                 let (tx, tasks) = if transport == TurnTransport::Tls {
+                    let mut builder = native_tls::TlsConnector::builder();
+                    builder.min_protocol_version(Some(native_tls::Protocol::Tlsv12));
+                    // Tests: the loopback relay's own certificate.
+                    #[cfg(test)]
+                    for root in loopback::tls_roots() {
+                        builder.add_root_certificate(root);
+                    }
                     let connector = tokio_native_tls::TlsConnector::from(
-                        native_tls::TlsConnector::builder()
-                            .min_protocol_version(Some(native_tls::Protocol::Tlsv12))
-                            .build()
-                            .context("TLS for the relay")?,
+                        builder.build().context("TLS for the relay")?,
                     );
                     let tls = tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, tcp))
                         .await

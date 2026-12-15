@@ -643,13 +643,13 @@ async fn read_from(s: &UdpSocket, what: &str, relay: &LoopbackTurn) -> (Vec<u8>,
     (buf[..n].to_vec(), from)
 }
 
-/// Data goes both ways through the relay over UDP and over TCP: in Send
-/// and Data indications, then on a channel; refused to and from a peer
-/// without a permission.
+/// Data goes both ways through the relay over UDP, TCP and TLS (Teams'
+/// three relay transports): in Send and Data indications, then on a
+/// channel; refused to and from a peer without a permission.
 #[tokio::test]
-async fn data_is_relayed_both_ways_over_udp_and_tcp() {
+async fn data_is_relayed_both_ways_over_udp_tcp_and_tls() {
     let relay = LoopbackTurn::start();
-    for server in [relay.udp(), relay.tcp()] {
+    for server in [relay.udp(), relay.tcp(), relay.tls()] {
         let client = allocate_at(&server, loopback::USER, loopback::pass())
             .await
             .unwrap();
@@ -695,10 +695,10 @@ async fn data_is_relayed_both_ways_over_udp_and_tcp() {
         assert_eq!(got, Some((peer_addr, b"back-odd!".to_vec())));
     }
     let counts = relay.counts();
-    assert_eq!(counts.allocations, 2);
+    assert_eq!(counts.allocations, 3);
     assert_eq!(counts.bad_signatures, 0);
-    assert_eq!(counts.to_peers, 6);
-    assert_eq!(counts.to_client, 4);
+    assert_eq!(counts.to_peers, 9);
+    assert_eq!(counts.to_client, 6);
 }
 
 /// Teams' default relay answers a UDP Allocate with 300 Try Alternate:
@@ -723,6 +723,31 @@ async fn an_allocation_follows_try_alternate() {
     // Signed at once with the realm and nonce the redirect gave.
     assert_eq!(target.counts().bad_signatures, 0);
     drop(client);
+
+    // Over TCP and TLS too: the alternate is reached on the same
+    // transport (TLS checked against the relay's name, as first asked).
+    for transport in [TurnTransport::Tcp, TurnTransport::Tls] {
+        let to = match transport {
+            TurnTransport::Tls => target.tls_addr,
+            _ => target.tcp_addr,
+        };
+        let front = LoopbackTurn::with(loopback::Options {
+            redirect: Some(to),
+            ..Default::default()
+        });
+        let s = match transport {
+            TurnTransport::Tls => front.tls(),
+            _ => front.tcp(),
+        };
+        let client = allocate_at(&s, loopback::USER, loopback::pass())
+            .await
+            .unwrap();
+        assert_eq!(client.server_addr(), to);
+        assert_eq!(client.transport(), s.transport);
+        assert!(client.relay_addr().is_some());
+        assert_eq!(front.counts().allocations, 0);
+    }
+    assert_eq!(target.counts().allocations, 3);
 
     // Two redirections are followed; a third isn't.
     let chain = |to: SocketAddr| {

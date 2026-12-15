@@ -105,3 +105,37 @@ async fn relayed_routes_go_through_the_relay() {
     assert!(!s.answer_check(&data, from, &other).await);
     assert_eq!(relay.counts().to_peers, 3);
 }
+
+/// Under Teams' relay policy nothing goes straight from the socket, and
+/// what comes straight to it is dropped: only the relay counts.
+#[tokio::test]
+async fn under_the_relay_policy_only_the_relay_counts() {
+    let relay = LoopbackTurn::start();
+    let client = crate::calling::turn::allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+        .await
+        .unwrap();
+    let relayed = client.relay_addr().unwrap();
+    let udp = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let ours = udp.local_addr().unwrap();
+    let s = MediaSocket::new(udp.clone(), Some(Arc::new(client))).relay_only(true);
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let them = peer.local_addr().unwrap();
+    assert_eq!(s.relay().unwrap().create_permissions(&[them]).await, 1);
+    for e in [
+        s.send_to(b"x", Route::direct(them)).await.unwrap_err(),
+        s.try_send_to(b"x", Route::direct(them)).unwrap_err(),
+    ] {
+        assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+    }
+    // Straight to the socket: dropped; through the relay: taken.
+    peer.send_to(b"straight", ours).await.unwrap();
+    peer.send_to(b"relayed", relayed).await.unwrap();
+    assert_eq!(recv(&s).await, (b"relayed".to_vec(), Route::relayed(them)));
+    s.send_to(b"back", Route::relayed(them)).await.unwrap();
+    let mut buf = [0u8; 64];
+    let (n, from) = peer.recv_from(&mut buf).await.unwrap();
+    assert_eq!((&buf[..n], from), (&b"back"[..], relayed));
+    // Without a relay the policy can't apply: the socket works as ever.
+    let plain = MediaSocket::new(udp, None).relay_only(true);
+    plain.send_to(b"y", Route::direct(them)).await.unwrap();
+}
