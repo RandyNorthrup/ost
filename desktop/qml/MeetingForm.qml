@@ -43,6 +43,9 @@ Item {
     /// That day's events around this one, for the RSVP popover's day view
     /// (the calendar sets them when it shows the page beside Activity).
     property var dayEvents: []
+    /// The window's theme, typed (one context lookup for what reads it
+    /// through root: the RSVP popover).
+    readonly property Theme th: theme
     property var detail: ({})
     property var teams: []
     property var people: []
@@ -1560,7 +1563,7 @@ Item {
                 icon: "arrow-reply-20"; label: qsTr("RSVP"); strong: true; chevron: true
                 onClicked: rsvpPop.openFor(rsvpBarBtn)
             }
-            Rectangle { visible: rsvpBarBtn.visible; width: 1; height: 20; y: 10; color: theme.divider }
+            Rectangle { visible: rsvpBarBtn.visible; width: 1; height: 20; y: 10; color: root.th.divider }
             // A canceled meeting you were invited to, on Teams' page: Remove
             // from calendar (its trash icon, brand), then a line.
             BarButton2 {
@@ -4449,7 +4452,7 @@ Item {
         width: 355; padding: 16
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 8; color: root.th.surface }
         property bool notify: true
         readonly property real hourPx: 80
         readonly property real meetingStart: Date.parse(root.event.start_utc || "")
@@ -4495,11 +4498,11 @@ Item {
                         const day = isNaN(d) ? "" : Qt.locale().toString(d, "dddd, MMMM d")
                         return qsTr("RSVP") + " • " + (!isNaN(d) && d.toDateString() === t.toDateString() ? qsTr("Today, %1").arg(day) : day)
                     }
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
                 }
                 FluentIcon {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    name: "dismiss-20"; size: 20; color: theme.textSecondary
+                    name: "dismiss-20"; size: 20; color: root.th.textSecondary
                     TapHandler { onTapped: rsvpPop.close() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Close")
@@ -4507,7 +4510,7 @@ Item {
             }
             Rectangle {
                 width: parent.width; height: 220; radius: 4; clip: true
-                color: theme.surface; border.width: 1; border.color: theme.stroke
+                color: root.th.surface; border.width: 1; border.color: root.th.stroke
                 // the hours: their lines and labels
                 Repeater {
                     model: 4
@@ -4520,9 +4523,9 @@ Item {
                             x: 8; y: -8; width: 40
                             textFormat: Text.PlainText
                             text: Qt.locale().toString(new Date(parent.at), "h AP")
-                            font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                            font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                         }
-                        Rectangle { x: 52; width: parent.width - 52; height: 1; color: theme.dividerSoft }
+                        Rectangle { x: 52; width: parent.width - 52; height: 1; color: root.th.dividerSoft }
                     }
                 }
                 Repeater {
@@ -4534,13 +4537,13 @@ Item {
                         x: 52 + modelData.col * colW; y: Math.max(0, (modelData.s - rsvpPop.from) / 3600000 * rsvpPop.hourPx)
                         width: colW - 2; height: Math.max(20, (Math.min(modelData.e, rsvpPop.until) - Math.max(modelData.s, rsvpPop.from)) / 3600000 * rsvpPop.hourPx - 1)
                         radius: 2
-                        color: theme.pick("#E8EBFA", "#2F2F4A", "#000000")
-                        border.width: theme.highContrast ? 1 : 0; border.color: theme.text
-                        Rectangle { width: 3; height: parent.height; color: theme.brand }
+                        color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
+                        border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
+                        Rectangle { width: 3; height: parent.height; color: root.th.brand }
                         Column {
                             x: 8; y: 2; width: parent.width - 10
-                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                            Text { visible: !!rsvpBlock.modelData.place; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.place; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+                            Text { visible: !!rsvpBlock.modelData.place; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.place; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                         }
                     }
                 }
@@ -4549,12 +4552,12 @@ Item {
                     readonly property real now: Date.now()
                     visible: now >= rsvpPop.from && now < rsvpPop.until
                     x: 52; y: (now - rsvpPop.from) / 3600000 * rsvpPop.hourPx
-                    width: parent.width - 52; height: 2; color: theme.hc("#C4314B", "#FFFF00")
+                    width: parent.width - 52; height: 2; color: root.th.hc("#C4314B", "#FFFF00")
                 }
             }
             Item {
                 width: parent.width; height: 24
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Notify organizer"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Notify organizer"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 OutlookSwitch {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     on: rsvpPop.notify; accessible: qsTr("Notify organizer")
@@ -4564,14 +4567,14 @@ Item {
             Rectangle {
                 visible: rsvpPop.notify
                 width: parent.width; height: 32; radius: 4
-                color: theme.inputFilled
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: rsvpMail.activeFocus ? 2 : 1; color: rsvpMail.activeFocus ? theme.brand : theme.textSecondary }
+                color: root.th.inputFilled
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: rsvpMail.activeFocus ? 2 : 1; color: rsvpMail.activeFocus ? root.th.brand : root.th.textSecondary }
                 TextInput {
                     id: rsvpMail
                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                     clip: true; selectByMouse: true
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
-                    Text { visible: !rsvpMail.text; textFormat: Text.PlainText; text: qsTr("Write an email (optional)"); font: rsvpMail.font; color: theme.textSecondary }
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                    Text { visible: !rsvpMail.text; textFormat: Text.PlainText; text: qsTr("Write an email (optional)"); font: rsvpMail.font; color: root.th.textSecondary }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Write an email (optional)")
                 }
