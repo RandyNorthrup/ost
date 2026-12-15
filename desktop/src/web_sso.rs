@@ -189,6 +189,8 @@ unsafe extern "C" {
     ) -> bool;
     /// src/webengine.cpp, on the UI thread: no header from now on.
     fn ost_websso_disable();
+    /// Sign-in requests that used the cookie since the last call.
+    fn ost_websso_take_used() -> i32;
 }
 
 /// The broker's cookie, as the request header that carries it.
@@ -685,6 +687,29 @@ pub(crate) fn start_decision(running: bool, current: Option<&str>, upn: &str) ->
     }
 }
 
+/// How often the refresher asks whether a sign-in used the cookie.
+const USED_POLL: Duration = Duration::from_secs(2);
+
+/// Wait `wait`, or less: until `used` says the cookie was used (asked
+/// every `poll`). True when it was.
+pub(crate) async fn wait_or_used(
+    wait: Duration,
+    poll: Duration,
+    mut used: impl FnMut() -> bool,
+) -> bool {
+    let end = tokio::time::Instant::now() + wait;
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= end {
+            return false;
+        }
+        tokio::time::sleep(poll.min(end - now)).await;
+        if used() {
+            return true;
+        }
+    }
+}
+
 /// The refresher: look, set or clear the header, wait, again.
 async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
     let upn = Some(upn.as_str()).filter(|u| !u.is_empty());
@@ -736,7 +761,11 @@ async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
         };
         // (The WebSso is gone: OST is quitting.)
         let Ok(wait) = queued else { return };
-        tokio::time::sleep(wait).await;
+        // Until the next fetch, or sooner: a sign-in used the cookie (it
+        // leaves the store then), so the next sign-in gets a fresh one
+        // (Codex).
+        // SAFETY: a plain C call; the plugin's counter is atomic.
+        wait_or_used(wait, USED_POLL, || unsafe { ost_websso_take_used() } > 0).await;
     }
 }
 

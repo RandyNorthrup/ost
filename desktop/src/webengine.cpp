@@ -301,8 +301,11 @@ extern "C" void ost_mouse_move(void *item, double x, double y, int press) noexce
 namespace {
 using WebSsoAttach = bool (*)(QObject *);
 using WebSsoSet = void (*)(const char *, const char *, int);
+using WebSsoTakeUsed = int (*)();
 WebSsoAttach webSsoAttach = nullptr;
 WebSsoSet webSsoSet = nullptr;
+// (Read from the refresher's thread: set once, as the plugin loads.)
+std::atomic<WebSsoTakeUsed> webSsoTakeUsed {nullptr};
 // The web profiles that want the header: attached once the plugin is in.
 QList<QPointer<QObject>> webSsoProfiles;
 
@@ -321,6 +324,7 @@ bool loadWebSsoPlugin(const char *path)
     }
     webSsoAttach = attach;
     webSsoSet = set;
+    webSsoTakeUsed.store(reinterpret_cast<WebSsoTakeUsed>(dlsym(handle, "ost_websso_plugin_take_used")));
     return true;
 }
 } // namespace
@@ -354,6 +358,14 @@ extern "C" bool ost_websso_enable(const char *path, const char *name, const char
     for (const QPointer<QObject> &p : std::as_const(webSsoProfiles))
         webSsoAttach(p.data());
     return true;
+}
+
+// How many sign-in requests used the cookie since the last call (0
+// without the plugin). Any thread.
+extern "C" int ost_websso_take_used() noexcept
+{
+    const WebSsoTakeUsed take = webSsoTakeUsed.load();
+    return take ? take() : 0;
 }
 
 // No header from now on (the broker stopped answering, or OST's account

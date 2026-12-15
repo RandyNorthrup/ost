@@ -37,6 +37,8 @@
 // the profile writes for crash recovery (Qt before 6.11 writes session
 // cookies there) holds at most one such short-lived value. A request
 // interceptor watches for that sign-in request; it adds nothing.
+#include <atomic>
+
 #include <QtCore/QByteArray>
 #include <QtCore/QList>
 #include <QtCore/QObject>
@@ -61,6 +63,10 @@ QByteArray cookieValue;
 // How long after its sign-in request the cookie goes (that request is on
 // its way by then; Microsoft's own session takes over from it).
 constexpr int afterUseMs = 3000;
+// Sign-in requests that used a cookie since the refresher last asked
+// (ost_websso_plugin_take_used): it fetches the next one at once, so the
+// next sign-in has one too (Codex). Read from the refresher's thread.
+std::atomic<int> used {0};
 
 // The credential's one destination, exactly.
 bool signInHost(const QUrl &url)
@@ -153,8 +159,10 @@ public:
             return;
         // (The UI thread in Qt 6.) Sooner than its lifetime only.
         QTimer &t = dropTimer();
-        if (!t.isActive() || t.remainingTime() > afterUseMs)
+        if (!t.isActive() || t.remainingTime() > afterUseMs) {
             t.start(afterUseMs);
+            used.fetch_add(1);
+        }
     }
 };
 } // namespace
@@ -211,4 +219,12 @@ OST_WEBSSO_EXPORT void ost_websso_plugin_set(const char *name, const char *value
     profiles.removeAll(QPointer<QQuickWebEngineProfile>());
     for (const QPointer<QQuickWebEngineProfile> &p : std::as_const(profiles))
         apply(p.data(), previous);
+}
+
+// How many sign-in requests used a cookie since the last call (and the
+// count back to 0): the refresher fetches a fresh one when there were any.
+// Any thread.
+OST_WEBSSO_EXPORT int ost_websso_plugin_take_used() noexcept
+{
+    return used.exchange(0);
 }
