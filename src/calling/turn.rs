@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! TURN relay client (RFC 5766) for Teams' media relays: allocations over
 //! UDP, TCP or TLS, permissions, channels, and the relayed data both ways.
 //!

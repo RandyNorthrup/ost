@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A TURN server on 127.0.0.1 that really relays (RFC 5766 over UDP and
 //! TCP), for tests of the relay media path: allocations with long-term
 //! credentials (401 first), 300 Try Alternate when told to, refreshes and
