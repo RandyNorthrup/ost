@@ -5,18 +5,21 @@
 //! the identity broker's credential header goes to
 //! https://login.microsoftonline.com and nowhere else, redirects included.
 //!
-//! Two local servers stand in for the web: one HTTPS (a self-signed
-//! certificate) for every https host, one plain HTTP. Chromium is pointed
-//! at them by its own host mapping (`--host-resolver-rules`, added to
-//! QTWEBENGINE_CHROMIUM_FLAGS before Qt WebEngine starts, with
-//! `--ignore-certificate-errors` for the certificate), so the real sign-in
-//! plugin (libost-websso.so) and Qt WebEngine's real redirect handling run
-//! against requests the servers record. qml/WebSsoRedirectTest.qml loads
-//! the pages and judges what the servers saw (`hits_json`).
+//! Local servers stand in for the web: a proxy that Chromium sends every
+//! request through (`--proxy-server`, added to QTWEBENGINE_CHROMIUM_FLAGS
+//! before Qt WebEngine starts; Qt splits those flags on spaces, so a host
+//! mapping can't be given there), which answers plain http itself and
+//! tunnels every https host to one HTTPS server (a self-signed certificate:
+//! `--ignore-certificate-errors`). So the real sign-in plugin
+//! (libost-websso.so) and Qt WebEngine's real redirect handling run against
+//! requests the servers record by their Host. qml/WebSsoRedirectTest.qml
+//! loads the pages and judges what the servers saw (`hits_json`).
 //!
 //! The sign-in host answers /start/<case> with a redirect: off-origin
-//! (https://capture.test), an http:// downgrade, the same host (allowed),
-//! and a lookalike host; lookalike hosts are also loaded directly.
+//! (https://capture.test), an http:// downgrade on the same host (which
+//! Chromium's HSTS preload upgrades to https), an http:// downgrade off the
+//! host, the same host (allowed), and a lookalike host; lookalike hosts
+//! and plain http are also loaded directly.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -35,14 +38,14 @@ use openssl::x509::{X509, X509NameBuilder};
 /// The argument that runs it.
 pub(crate) const FLAG: &str = "--websso-redirect-test";
 
-/// The hosts mapped to the HTTPS server, and the one plain-HTTP host.
+/// The hosts the HTTPS server's certificate names (any host is tunnelled
+/// to it; the certificate's errors are ignored for the test).
 const HTTPS_HOSTS: [&str; 4] = [
     "login.microsoftonline.com",
     "capture.test",
     "login.microsoftonline.com.attacker.test",
     "xlogin.microsoftonline.com",
 ];
-const HTTP_HOST: &str = "login.microsoftonline.com";
 
 /// One request a server saw: how it came, where to, and the credential
 /// header's value if it had one.
@@ -59,24 +62,19 @@ static HITS: Mutex<Vec<Hit>> = Mutex::new(Vec::new());
 /// The servers' sockets, bound before Qt WebEngine starts.
 pub(crate) struct Servers {
     https: TcpListener,
-    http: TcpListener,
+    proxy: TcpListener,
 }
 
-/// The sockets, and the Chromium switches that send the hosts to them.
+/// The sockets, and the Chromium switches that send every request to them
+/// (no spaces inside a switch: Qt splits the flags on them).
 pub(crate) fn bind() -> std::io::Result<(Servers, String)> {
     let https = TcpListener::bind("127.0.0.1:0")?;
-    let http = TcpListener::bind("127.0.0.1:0")?;
-    let (tls_port, http_port) = (https.local_addr()?.port(), http.local_addr()?.port());
-    let mut rules: Vec<String> = HTTPS_HOSTS
-        .iter()
-        .map(|h| format!("MAP {h}:443 127.0.0.1:{tls_port}"))
-        .collect();
-    rules.push(format!("MAP {HTTP_HOST}:80 127.0.0.1:{http_port}"));
+    let proxy = TcpListener::bind("127.0.0.1:0")?;
     let flags = format!(
-        "--host-resolver-rules={} --ignore-certificate-errors",
-        rules.join(",")
+        "--proxy-server=http://127.0.0.1:{} --ignore-certificate-errors",
+        proxy.local_addr()?.port()
     );
-    Ok((Servers { https, http }, flags))
+    Ok((Servers { https, proxy }, flags))
 }
 
 /// Serve both, each connection on a thread of its own, for the run.
@@ -88,25 +86,72 @@ pub(crate) fn serve(servers: Servers) {
             return;
         }
     };
-    let Servers { https, http } = servers;
+    let Servers { https, proxy } = servers;
+    let Ok(tls_addr) = https.local_addr() else {
+        return;
+    };
     std::thread::spawn(move || {
         for stream in https.incoming().flatten() {
             let acceptor = Arc::clone(&acceptor);
             std::thread::spawn(move || {
-                if let Ok(mut tls) = acceptor.accept(stream) {
-                    answer(&mut tls, "https");
+                if let Ok(mut tls) = acceptor.accept(stream)
+                    && let Some(head) = read_head(&mut tls)
+                {
+                    answer(&mut tls, &head, "https");
                 }
             });
         }
     });
     std::thread::spawn(move || {
-        for stream in http.incoming().flatten() {
-            std::thread::spawn(move || {
-                let mut stream: TcpStream = stream;
-                answer(&mut stream, "http");
-            });
+        for stream in proxy.incoming().flatten() {
+            std::thread::spawn(move || through_proxy(stream, tls_addr));
         }
     });
+}
+
+/// One proxy connection: an https host's CONNECT is tunnelled to the
+/// HTTPS server (whatever the host); a plain http request is answered here.
+fn through_proxy(mut client: TcpStream, tls: std::net::SocketAddr) {
+    let Some(head) = read_head(&mut client) else {
+        return;
+    };
+    if !head.starts_with("CONNECT ") {
+        answer(&mut client, &head, "http");
+        return;
+    }
+    let Ok(upstream) = TcpStream::connect(tls) else {
+        return;
+    };
+    if client
+        .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        .is_err()
+    {
+        return;
+    }
+    let (Ok(mut from_client), Ok(mut to_upstream)) = (client.try_clone(), upstream.try_clone())
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut from_client, &mut to_upstream);
+        let _ = to_upstream.shutdown(std::net::Shutdown::Write);
+    });
+    let (mut from_upstream, mut to_client) = (upstream, client);
+    let _ = std::io::copy(&mut from_upstream, &mut to_client);
+    let _ = to_client.shutdown(std::net::Shutdown::Write);
+}
+
+/// A request's head (up to the blank line), or None.
+fn read_head(stream: &mut impl Read) -> Option<String> {
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") && head.len() < 64 * 1024 {
+        match stream.read(&mut byte) {
+            Ok(1) => head.push(byte[0]),
+            _ => return None,
+        }
+    }
+    Some(String::from_utf8_lossy(&head).into_owned())
 }
 
 /// What the servers saw, in order (JSON).
@@ -147,23 +192,19 @@ fn acceptor() -> Result<SslAcceptor, openssl::error::ErrorStack> {
     Ok(acceptor.build())
 }
 
-/// Read one request, record it, answer it (then close).
-fn answer(stream: &mut (impl Read + Write), scheme: &'static str) {
-    let mut head = Vec::new();
-    let mut buf = [0u8; 4096];
-    while !head.windows(4).any(|w| w == b"\r\n\r\n") && head.len() < 64 * 1024 {
-        match stream.read(&mut buf) {
-            Ok(0) | Err(_) => return,
-            Ok(n) => head.extend_from_slice(&buf[..n]),
-        }
-    }
-    let text = String::from_utf8_lossy(&head);
-    let mut lines = text.split("\r\n");
-    let path = lines
+/// Record one request (its head) and answer it (then close).
+fn answer(stream: &mut impl Write, head: &str, scheme: &'static str) {
+    let mut lines = head.split("\r\n");
+    // (Through the proxy a plain request names its whole address.)
+    let target = lines
         .next()
         .and_then(|l| l.split(' ').nth(1))
-        .unwrap_or_default()
-        .to_string();
+        .unwrap_or_default();
+    let path = match target.strip_prefix("http://") {
+        Some(rest) => rest.find('/').map(|i| &rest[i..]).unwrap_or("/"),
+        None => target,
+    }
+    .to_string();
     let (mut host, mut credential) = (String::new(), None);
     for line in lines {
         let Some((k, v)) = line.split_once(':') else {
@@ -185,6 +226,7 @@ fn answer(stream: &mut (impl Read + Write), scheme: &'static str) {
     let location = match path.as_str() {
         "/start/offorigin" => Some("https://capture.test/landing/offorigin"),
         "/start/downgrade" => Some("http://login.microsoftonline.com/landing/downgrade"),
+        "/start/downgrade-off" => Some("http://capture.test/landing/downgrade-off"),
         "/start/same" => Some("https://login.microsoftonline.com/landing/same"),
         "/start/lookalike" => {
             Some("https://login.microsoftonline.com.attacker.test/landing/redirect-lookalike")

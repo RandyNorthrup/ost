@@ -25,6 +25,7 @@ Item {
         // lookalike, each a redirect from the sign-in host.
         "https://login.microsoftonline.com/start/offorigin",
         "https://login.microsoftonline.com/start/downgrade",
+        "https://login.microsoftonline.com/start/downgrade-off",
         "https://login.microsoftonline.com/start/same",
         "https://login.microsoftonline.com/start/lookalike",
         // Lookalike hosts and plain http loaded directly.
@@ -39,7 +40,6 @@ Item {
     WebEngineView {
         id: view
         anchors.fill: parent
-        profile: t.prototype.instance()
         onLoadingChanged: request => {
             if (request.status === WebEngineView.LoadSucceededStatus || request.status === WebEngineView.LoadFailedStatus) {
                 console.warn("WEBSSOREDIRECT loaded", t.step, request.status === WebEngineView.LoadSucceededStatus ? "ok" : "failed", request.url)
@@ -69,6 +69,7 @@ Item {
         const wanted = [
             ["capture.test", "/landing/offorigin"],
             ["login.microsoftonline.com", "/landing/downgrade"],
+            ["capture.test", "/landing/downgrade-off"],
             ["login.microsoftonline.com", "/landing/same"],
             ["login.microsoftonline.com.attacker.test", "/landing/redirect-lookalike"],
             ["login.microsoftonline.com.attacker.test", "/landing/lookalike"],
@@ -87,6 +88,9 @@ Item {
         Qt.quit()
     }
     Component.onCompleted: {
+        // (Its own profile, made now: a binding would read the prototype
+        // before it is set.)
+        view.profile = t.prototype.instance()
         if (!sso.harnessRedirectAttach(view.profile)) {
             console.warn("WEBSSOREDIRECT FAIL the sign-in plugin isn't there (libost-websso.so beside ost-desktop)")
             Qt.quit()
