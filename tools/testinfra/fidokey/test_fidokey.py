@@ -129,6 +129,17 @@ class Authenticator(unittest.TestCase):
         self.assertIsNone(self.auth.s["pin_hash"])
         self.assertEqual(self.auth.s["retries"], 8)
 
+    def test_reset_drops_a_pending_next_assertion(self):
+        # (Codex review) a reset mid account choice must not let getNextAssertion sign with a deleted key
+        self.make(b"u1", "ost-test1")
+        time.sleep(0.01)
+        self.make(b"u2", "ost-test2")
+        self.assertEqual(self.auth.handle(2, {1: RP["id"], 2: os.urandom(32)})[5], 2)
+        self.auth.handle(7, {})
+        with self.assertRaises(fidokey.CtapError) as e:
+            self.auth.handle(8, {})
+        self.assertEqual(e.exception.code, fidokey.NOT_ALLOWED)
+
     def test_state_file_is_private_and_persists(self):
         self.make(b"u1", "ost-test1")
         path = os.path.join(self.dir.name, "state.json")
