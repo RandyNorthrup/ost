@@ -441,11 +441,12 @@ pub(crate) mod test_route {
     /// once. Compiled into `test-support` builds only, which no release
     /// has (CI checks the release package for these names); like a test's
     /// own server, every host resolves to it and only its authority is
-    /// trusted.
+    /// trusted. The HTTP clients ([`process_route`]) and the WebSockets
+    /// (`trouter::websocket`'s mock services route) both go there.
     #[cfg(feature = "test-support")]
     #[cfg_attr(ost_coverage, coverage(off))]
-    fn process_route() -> Option<(SocketAddr, reqwest::Certificate)> {
-        static PROCESS: std::sync::OnceLock<Option<(SocketAddr, reqwest::Certificate)>> =
+    pub(crate) fn process_services() -> Option<&'static (SocketAddr, Vec<u8>)> {
+        static PROCESS: std::sync::OnceLock<Option<(SocketAddr, Vec<u8>)>> =
             std::sync::OnceLock::new();
         PROCESS
             .get_or_init(|| {
@@ -454,9 +455,16 @@ pub(crate) mod test_route {
                     return None;
                 }
                 let pem = std::fs::read(std::env::var("OST_MOCK_SERVICES_CA").ok()?).ok()?;
-                Some((addr, reqwest::Certificate::from_pem(&pem).ok()?))
+                Some((addr, pem))
             })
-            .clone()
+            .as_ref()
+    }
+
+    #[cfg(feature = "test-support")]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    fn process_route() -> Option<(SocketAddr, reqwest::Certificate)> {
+        let (addr, pem) = process_services()?;
+        Some((*addr, reqwest::Certificate::from_pem(pem).ok()?))
     }
 
     #[cfg(not(feature = "test-support"))]
