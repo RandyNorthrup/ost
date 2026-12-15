@@ -3140,6 +3140,18 @@ mod boot_tests {
     }
 
     #[test]
+    fn the_start_ups_settings_check_keeps_the_settings_it_saves() {
+        let v = mailbox_settings_summary(
+            r#"{"archiveFolder":"x","timeZone":"Pacific Standard Time","language":{"locale":"en-US","displayName":"English (United States)"},"dateFormat":"M/d/yyyy","timeFormat":"h:mm tt","workingHours":{}}"#,
+        );
+        assert_eq!(v["timeZone"], "Pacific Standard Time");
+        assert_eq!(v["language"]["locale"], "en-US");
+        assert_eq!(v["dateFormat"], "M/d/yyyy");
+        assert!(v.get("archiveFolder").is_none());
+        assert_eq!(mailbox_settings_summary("")["empty"], true);
+    }
+
+    #[test]
     fn the_start_up_is_made_once_and_a_failed_one_rests_before_it_is_tried_again() {
         let now = std::time::Instant::now();
         assert!(boot_due(&NOT_BOOTED, now));
@@ -3212,13 +3224,29 @@ mod boot_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 pub async fn mailbox_settings_for_test(client: &TeamsClient) -> Result<serde_json::Value> {
     let text = client
-        .graph_get("/me/mailboxSettings?$select=timeZone,language,dateFormat,timeFormat")
+        .graph_get("/me/mailboxSettings")
         .await?
         .text()
         .await?;
-    // (A mailbox never opened in Outlook on the web: an empty answer.)
-    Ok(serde_json::from_str(&text)
-        .unwrap_or_else(|_| serde_json::json!({ "empty": text.trim().is_empty(), "raw": text.chars().take(200).collect::<String>() })))
+    Ok(mailbox_settings_summary(&text))
+}
+
+/// The settings the start-up saves, out of Graph's `mailboxSettings`
+/// answer (it has much else, and the harness logs a line): timeZone,
+/// language, the date and time formats; a mailbox never opened in Outlook
+/// on the web answers empty.
+#[cfg(any(test, feature = "dev-hooks"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn mailbox_settings_summary(text: &str) -> serde_json::Value {
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(v) => serde_json::json!({
+            "timeZone": v["timeZone"],
+            "language": v["language"],
+            "dateFormat": v["dateFormat"],
+            "timeFormat": v["timeFormat"],
+        }),
+        Err(_) => serde_json::json!({ "empty": text.trim().is_empty() }),
+    }
 }
 
 /// One Outlook on the web service action as Teams' hosted calendar sends
