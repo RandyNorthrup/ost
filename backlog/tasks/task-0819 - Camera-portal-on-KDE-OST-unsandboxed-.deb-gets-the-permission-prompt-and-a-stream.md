@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-15T05:20:00Z'
-updated_date: '2026-12-15T06:41:00Z'
+updated_date: '2026-12-15T07:15:00Z'
 labels:
   - calls
   - camera
@@ -36,4 +36,6 @@ On linuxlt's real KDE, OST signed in with OST_CAMERA_PORTAL=1 got "Portal reques
 Cause (2026-12-15): an unsandboxed OST made its portal requests without naming itself, so xdg-desktop-portal had no app ID for it (the permission store's devices/camera entry for "" is "no" on linuxlt) and KDE's camera portal cancelled. Fix: OST registers io.github.RandyNorthrup.ost with the host app registry (org.freedesktop.host.portal.Registry.Register, ashpd::register_host_app) once per process: the registry names a D-Bus connection once and only before its first portal call, and ashpd shares one connection, so start-up (main.rs) starts the registration on the app runtime and each portal path (camera, screen sharing, remote input, call keys) awaits the same OnceCell before its first request. A refusal (already named, an older portal without the registry, no answer in 10 s) is logged and ignored; a Flatpak or Snap is named by its sandbox.
 
 Tests: Coverage starts the device fixtures with OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 (#625's mock Camera portal refuses an unnamed connection). On testpc2 with #625 merged in: fixture_tests 3/3 plain and 3/3 with OST_CAMERA_PORTAL=1; red drill (the camera path's registration removed) 0/3, the camera list refused. The live linuxlt check (ACs #1, #2, #4) is in the 2026-12-15 11:15 UTC slot.
+
+Built so far: OST names itself to xdg-desktop-portal (io.github.RandyNorthrup.ost, the host app registry) once per process, at start-up and awaited by every portal path; Coverage's device fixtures require the registration (OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1). Left: the live check on linuxlt's KDE with the installed .deb (ACs #1-#4), 2026-12-15 11:15 UTC.
 <!-- SECTION:NOTES:END -->
