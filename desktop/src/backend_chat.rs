@@ -1310,13 +1310,37 @@ struct AttachUpload {
     /// Which upload this entry is (a file removed and attached again is a
     /// new one; the first one's task, still running, mustn't touch it).
     id: u64,
+    /// The card's bar, in whole percent steps.
     progress: f64,
+    /// Bytes the uploader has finished, exactly, of `total` (Remove's
+    /// check whether the last request can have started).
+    done: u64,
+    total: u64,
     record: Option<serde_json::Value>,
     error: String,
     task: Option<tokio::task::AbortHandle>,
 }
 
 type AttachKey = (String, String);
+
+/// Note an upload's progress (`done` of `total` bytes): the exact count
+/// always, the card's bar only in whole percent steps. Whether the bar
+/// moved (the card is published again).
+fn note_attach_progress(u: &mut AttachUpload, done: u64, total: u64) -> bool {
+    u.done = done;
+    u.total = total;
+    let p = if total == 0 {
+        1.0
+    } else {
+        done as f64 / total as f64
+    };
+    if (p - u.progress).abs() >= 0.01 || p >= 1.0 {
+        u.progress = p;
+        true
+    } else {
+        false
+    }
+}
 
 fn next_attach_upload_id() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -11067,20 +11091,8 @@ impl qobject::ChatBackend {
             let watch_key = task_key.clone();
             let progress: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync> =
                 std::sync::Arc::new(move |done: u64, total: u64| {
-                    let p = if total == 0 {
-                        1.0
-                    } else {
-                        done as f64 / total as f64
-                    };
                     let changed = match attach_uploads().lock().unwrap().get_mut(&watch_key) {
-                        // (Whole percent steps: the card's bar.)
-                        Some(u)
-                            if u.id == upload_id
-                                && ((p - u.progress).abs() >= 0.01 || p >= 1.0) =>
-                        {
-                            u.progress = p;
-                            true
-                        }
+                        Some(u) if u.id == upload_id => note_attach_progress(u, done, total),
                         _ => false,
                     };
                     if changed {
@@ -11148,10 +11160,16 @@ impl qobject::ChatBackend {
         // entry gone and recycles it (an abort then would leave it there).
         // A channel's upload makes its file first (channel_upload's stub),
         // so it always finishes and is recycled.
-        let size = std::fs::metadata(&key.1).map(|m| m.len()).unwrap_or(0);
+        // (The uploader's exact byte count: the bar's whole percent steps
+        // can lag a finished chunk, Codex on #354.)
+        let size = if u.total > 0 {
+            u.total
+        } else {
+            std::fs::metadata(&key.1).map(|m| m.len()).unwrap_or(0)
+        };
         if let Some(t) = u.task
             && api::channel_upload::channel_of(&key.0).is_none()
-            && api::files::upload_can_stop(size, (u.progress * size as f64) as u64)
+            && api::files::upload_can_stop(size, u.done)
         {
             t.abort();
         }
@@ -11782,3 +11800,7 @@ fn schedule_urgent_repeats(
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
 mod reach_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_upload_tests.rs"]
+mod upload_tests;
