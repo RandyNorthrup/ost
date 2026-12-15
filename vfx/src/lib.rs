@@ -645,10 +645,10 @@ pub fn model_input(data: &[u8], w: u32, h: u32) -> Vec<u8> {
 /// How long a frame waits for its own mask: a little under a frame at
 /// 30 fps, less what the effects take.
 pub const MASK_WAIT: std::time::Duration = std::time::Duration::from_millis(15);
-/// A mask that didn't come in time: the frames after this many don't wait
-/// (a model slower than `MASK_WAIT` on this machine would only add the
-/// wait to every frame), then one tries again.
-const MASK_WAIT_PAUSE: u32 = 30;
+/// A frame waits only while the model's recent time per mask, with this
+/// to spare, fits in the wait: on a machine whose model is slower, waiting
+/// would only stall the camera, so the newest mask is taken at once.
+const MASK_WAIT_MARGIN: std::time::Duration = std::time::Duration::from_millis(3);
 
 /// How the background mask keeps up (for measuring; `Processor::stats`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -726,13 +726,16 @@ pub struct Processor {
     model_up: Arc<std::sync::atomic::AtomicBool>,
     /// How long a frame waits for its own mask (else it takes the newest).
     wait: std::time::Duration,
-    /// Frames left that don't wait, after a mask didn't come in time.
-    wait_paused: u32,
+    /// The model's recent time per mask (eased; a wait that timed out
+    /// counts as the wait), which decides whether a frame waits.
+    model_time: Option<std::time::Duration>,
     /// When the frame behind the newest mask was taken.
     mask_from: Option<std::time::Instant>,
     stats: Stats,
     /// The mask used, eased towards each new one.
     mask: Vec<f32>,
+    /// Scratch for feathering a new mask.
+    feather_tmp: Vec<f32>,
     have_mask: bool,
     /// The background picture fitted to the frame size (cached): frame
     /// width and height, the picture's id, the fitted I420.
@@ -767,10 +770,11 @@ impl Processor {
             mask_ready: Arc::new(Condvar::new()),
             model_up: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             wait: MASK_WAIT,
-            wait_paused: 0,
+            model_time: None,
             mask_from: None,
             stats: Stats::default(),
             mask: vec![0.0; MASK * MASK],
+            feather_tmp: Vec::new(),
             have_mask: false,
             fitted: None,
             blur: Vec::new(),
@@ -893,9 +897,13 @@ impl Processor {
         }
         let waited = std::time::Instant::now();
         let mut newest = self.newest.lock().unwrap();
-        if self.wait_paused > 0 {
-            self.wait_paused -= 1;
-        } else if !self.wait.is_zero() && self.model_up.load(std::sync::atomic::Ordering::Relaxed) {
+        let model_keeps_up = self
+            .model_time
+            .is_none_or(|t| t + MASK_WAIT_MARGIN <= self.wait);
+        if model_keeps_up
+            && !self.wait.is_zero()
+            && self.model_up.load(std::sync::atomic::Ordering::Relaxed)
+        {
             let (n, timeout) = self
                 .mask_ready
                 .wait_timeout_while(
@@ -906,15 +914,22 @@ impl Processor {
                 .unwrap();
             newest = n;
             if timeout.timed_out() {
-                self.wait_paused = MASK_WAIT_PAUSE;
+                // At least this slow: the frames after don't wait until a
+                // mask comes back faster.
+                self.model_time = Some(self.model_time.unwrap_or_default().max(self.wait));
             }
         }
         let got = newest.take();
         drop(newest);
         self.stats.wait = waited.elapsed();
-        if let Some((from, took, m)) = got {
+        if let Some((from, took, mut m)) = got {
             self.mask_from = Some(from);
             self.stats.segment = took;
+            // Half the new time: one fast mask is enough to wait again.
+            self.model_time = Some(self.model_time.map_or(took, |t| (t + took) / 2));
+            // The model's 256x144 cut is coarse at 720p: feathered a
+            // little, so its edge isn't stepped.
+            feather(&mut m, &mut self.feather_tmp);
             if self.have_mask {
                 for (a, b) in self.mask.iter_mut().zip(m.iter()) {
                     *a = *a * 0.4 + *b * 0.6;
@@ -1159,6 +1174,30 @@ pub mod filter {
         for i in 0..cs {
             out[ys + i] = nv12[ys + 2 * i];
             out[ys + cs + i] = nv12[ys + 2 * i + 1];
+        }
+    }
+}
+
+/// A MASK x MASK grid smoothed by a 3x3 binomial (1 2 1 each way; edges
+/// repeated), which softens a stepped cut by about a point of the grid.
+fn feather(mask: &mut [f32], tmp: &mut Vec<f32>) {
+    if mask.len() != MASK * MASK {
+        return;
+    }
+    tmp.clear();
+    tmp.resize(MASK * MASK, 0.0);
+    for y in 0..MASK {
+        let row = &mask[y * MASK..][..MASK];
+        for x in 0..MASK {
+            let (l, r) = (row[x.saturating_sub(1)], row[(x + 1).min(MASK - 1)]);
+            tmp[y * MASK + x] = (l + 2.0 * row[x] + r) * 0.25;
+        }
+    }
+    for y in 0..MASK {
+        let (up, down) = (y.saturating_sub(1), (y + 1).min(MASK - 1));
+        for x in 0..MASK {
+            mask[y * MASK + x] =
+                (tmp[up * MASK + x] + 2.0 * tmp[y * MASK + x] + tmp[down * MASK + x]) * 0.25;
         }
     }
 }

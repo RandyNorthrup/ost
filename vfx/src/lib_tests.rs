@@ -717,7 +717,7 @@ fn blur_backgrounds_go_behind_you() {
 }
 
 #[test]
-fn a_mask_that_doesnt_come_in_time_pauses_the_wait() {
+fn frames_wait_only_while_the_model_keeps_up() {
     let _g = globals();
     let _r = Reset;
     set(Settings {
@@ -725,23 +725,60 @@ fn a_mask_that_doesnt_come_in_time_pauses_the_wait() {
         ..Settings::default()
     });
     let (w, h) = (32usize, 18usize);
-    // A model that has loaded but never answers (a slow machine).
+    let wait = Duration::from_millis(20);
+    // A model that has loaded but doesn't answer in time (a slow machine;
+    // its last mask took 30 ms).
     let (mut p, _rx) = with_mask(all(1.0));
-    p.wait = Duration::from_millis(20);
+    *p.newest.lock().unwrap() = Some((
+        std::time::Instant::now(),
+        Duration::from_millis(30),
+        all(1.0),
+    ));
+    p.wait = wait;
     p.model_up.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut f = flat(w, h, 100, 128, 128);
     p.process(w as u32, h as u32, &mut f);
-    assert!(p.stats().wait >= Duration::from_millis(20));
-    assert_eq!(p.wait_paused, MASK_WAIT_PAUSE);
-    // The frames after don't wait...
-    for _ in 0..MASK_WAIT_PAUSE {
+    assert!(p.stats().wait >= wait);
+    // The frames after don't wait: no stall on the camera's thread.
+    for _ in 0..5 {
         p.process(w as u32, h as u32, &mut f);
-        assert!(p.stats().wait < Duration::from_millis(20));
+        assert!(p.stats().wait < wait);
     }
-    // ...then one tries again.
-    assert_eq!(p.wait_paused, 0);
+    // A mask that took longer than the wait changes nothing...
+    let slow = |p: &mut Processor, took: u64| {
+        *p.newest.lock().unwrap() = Some((
+            std::time::Instant::now(),
+            Duration::from_millis(took),
+            all(1.0),
+        ));
+    };
+    slow(&mut p, 30);
     p.process(w as u32, h as u32, &mut f);
-    assert!(p.stats().wait >= Duration::from_millis(20));
+    p.process(w as u32, h as u32, &mut f);
+    assert!(p.stats().wait < wait);
+    // ...one that comes back fast makes the next frame wait again.
+    slow(&mut p, 2);
+    p.process(w as u32, h as u32, &mut f);
+    p.process(w as u32, h as u32, &mut f);
+    assert!(p.stats().wait >= wait, "{:?}", p.model_time);
+}
+
+#[test]
+fn a_masks_edge_is_feathered_by_a_point() {
+    // A vertical cut: person on the left half.
+    let mut m: Vec<f32> = (0..MASK * MASK)
+        .map(|i| if i % MASK < MASK / 2 { 1.0 } else { 0.0 })
+        .collect();
+    feather(&mut m, &mut Vec::new());
+    let row = &m[MASK * 7..][..MASK];
+    let c = MASK / 2;
+    assert_eq!(row[c - 2], 1.0);
+    assert_eq!((row[c - 1], row[c]), (0.75, 0.25));
+    assert_eq!(row[c + 1], 0.0);
+    // Flat masks, and the grid's edges, stay as they are.
+    let mut one = all(1.0);
+    feather(&mut one, &mut Vec::new());
+    assert_eq!(one, all(1.0));
 }
 
 #[test]
