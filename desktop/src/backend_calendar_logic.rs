@@ -304,7 +304,14 @@ const SENDS: &[&str] = &["schedule", "update", "forward", "cancel", "propose"];
 
 /// The keys whose string is a person's address in a calendar action's
 /// arguments (the form's attendees, Forward's people, an event's).
-const ADDRESS_KEYS: &[&str] = &["address", "email", "mail", "upn", "userprincipalname"];
+const ADDRESS_KEYS: &[&str] = &[
+    "address",
+    "email",
+    "emailaddress",
+    "mail",
+    "upn",
+    "userprincipalname",
+];
 
 /// An OST test account (ost-…@scnetsolutions.com, the test tenant's).
 pub(crate) fn is_test_account(address: &str) -> bool {
@@ -371,11 +378,25 @@ pub(crate) fn non_test_addresses(args: &Value) -> Vec<String> {
     out
 }
 
+/// OST's ordinary options (a release build takes them too: main.rs's
+/// release_argument_error): no harness run.
+const ORDINARY_OPTIONS: &[&str] = &[
+    "--help",
+    "--version",
+    "--room",
+    "--print-policy",
+    "--autostart",
+    "--check-web",
+];
+
 /// Whether the refusal is on: a test-harness build started with a harness
-/// flag (an argument "--…"). Never in a normal build, so real users invite
-/// anyone (TASK-0841).
+/// flag (an argument "--…" other than OST's ordinary options). Never in a
+/// normal build, so real users invite anyone (TASK-0841).
 pub(crate) fn guard_active(harness_build: bool, args: &[String]) -> bool {
-    harness_build && args.iter().any(|a| a.starts_with("--"))
+    harness_build
+        && args
+            .iter()
+            .any(|a| a.starts_with("--") && !ORDINARY_OPTIONS.contains(&a.as_str()))
 }
 
 /// This run's [`guard_active`].
@@ -396,6 +417,24 @@ pub(crate) fn harness_refusal(active: bool, op: &str, args: &Value) -> Option<St
             "Refused in a test run: {op} names {} address(es) that aren't OST test accounts",
             bad.len()
         )
+    })
+}
+
+/// Whether an action answers an event's organizer (a response sent, a
+/// new time proposed): its organizer is checked in a harness run.
+pub(crate) fn answers_organizer(op: &str, args: &Value) -> bool {
+    op == "propose" || (op == "respond" && args["send"].as_bool() != Some(false))
+}
+
+/// Why a harness run refuses to answer an event whose organizer isn't an
+/// OST test account (or couldn't be read: "").
+pub(crate) fn harness_refuses_organizer(active: bool, organizer: &str) -> Option<String> {
+    (active && !is_test_account(organizer)).then(|| {
+        if organizer.is_empty() {
+            "Refused in a test run: the event's organizer couldn't be read".to_string()
+        } else {
+            "Refused in a test run: the event's organizer isn't an OST test account".to_string()
+        }
     })
 }
 
@@ -463,6 +502,74 @@ mod tests {
                 "availability",
                 &json!({ "people": [{ "address": "a@b.example" }] })
             ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_virtual_appointments_guests_are_checked() {
+        // MeetingForm's guests: { displayName, emailAddress }.
+        let va = json!({ "form": { "virtualAppointment": { "guests": [
+            { "displayName": "Guest", "emailAddress": "guest@example.com" },
+            { "displayName": "OST Test 5", "emailAddress": "ost-test5@scnetsolutions.com" } ] } } });
+        assert_eq!(
+            non_test_addresses(&va),
+            vec!["guest@example.com".to_string()]
+        );
+        assert!(harness_refusal(true, "schedule", &va).is_some());
+        // (Graph's attendee shape: emailAddress an object.)
+        let graph = json!({ "attendees": [{ "emailAddress": { "address": "x@example.com", "name": "X" } }] });
+        assert_eq!(non_test_addresses(&graph).len(), 1);
+    }
+
+    #[test]
+    fn ordinary_options_make_no_harness_run() {
+        for ordinary in [
+            "--autostart",
+            "--room",
+            "--check-web",
+            "--print-policy",
+            "--version",
+            "--help",
+        ] {
+            assert!(!guard_active(true, &[ordinary.to_string()]), "{ordinary}");
+        }
+        assert!(guard_active(
+            true,
+            &["--room".to_string(), "--cal-test".to_string()]
+        ));
+        assert!(!guard_active(
+            false,
+            &["--room".to_string(), "--cal-test".to_string()]
+        ));
+    }
+
+    #[test]
+    fn answers_and_proposals_check_the_organizer() {
+        // The QML's shapes: CalendarView's propose and respond send no
+        // organizer, so the backend reads it.
+        let propose = json!({ "event": { "id": "AAMk", "ical_uid": "040", "event_type": "singleInstance", "start_utc": "2026-12-17T21:00:00Z" },
+            "response": "tentativelyAccepted", "start": "2026-12-17T22:00:00", "end": "2026-12-17T22:30:00", "send": true, "note": "n" });
+        assert!(answers_organizer("propose", &propose));
+        assert!(answers_organizer(
+            "respond",
+            &json!({ "id": "AAMk", "response": "accepted" })
+        ));
+        assert!(!answers_organizer(
+            "respond",
+            &json!({ "id": "AAMk", "send": false })
+        ));
+        assert!(!answers_organizer("schedule", &json!({})));
+        assert!(harness_refuses_organizer(true, "someone@example.com").is_some());
+        assert!(
+            harness_refuses_organizer(true, "").is_some_and(|w| w.contains("couldn't be read"))
+        );
+        assert_eq!(
+            harness_refuses_organizer(true, "ost-test6@scnetsolutions.com"),
+            None
+        );
+        assert_eq!(
+            harness_refuses_organizer(false, "someone@example.com"),
             None
         );
     }

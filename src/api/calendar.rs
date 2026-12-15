@@ -2345,6 +2345,39 @@ pub async fn respond(
     respond_with_time(client, ev, response, send_response, note, None).await
 }
 
+/// The address of an event's organizer: what the test harness checks
+/// before an answer or a new time goes to them (TASK-0841). Graph's
+/// organizer; a personal account's event from Teams' middle tier.
+pub async fn event_organizer(client: &TeamsClient, id: &str) -> Result<String> {
+    let v = if client.is_personal() {
+        personal_event(client, id).await?
+    } else {
+        client
+            .graph_get_with(
+                &format!("/me/events/{}?$select=organizer", event_path_id(id)?),
+                &[("Prefer", "IdType=\"ImmutableId\"")],
+            )
+            .await?
+            .json()
+            .await
+            .context("The event's organizer")?
+    };
+    Ok(organizer_address(&v))
+}
+
+/// An event's organizer's address in Graph's shape or the middle tier's.
+fn organizer_address(v: &serde_json::Value) -> String {
+    [
+        "/organizer/emailAddress/address",
+        "/organizer/address",
+        "/organizer/email",
+    ]
+    .iter()
+    .find_map(|p| v.pointer(p).and_then(|a| a.as_str()))
+    .unwrap_or_default()
+    .to_string()
+}
+
 /// Propose a new time, as Teams' calendar does from an invitation
 /// ("Tentative and propose new time", "Decline and propose new time"):
 /// Outlook's `RespondToCalendarEvent` with `ProposedStartTime` and
@@ -6016,6 +6049,25 @@ pub mod fuzzing {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    #[test]
+    fn an_organizers_address_is_read_in_either_shape() {
+        use serde_json::json;
+        let graph = json!({ "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } } });
+        assert_eq!(
+            super::organizer_address(&graph),
+            "ost-test6@scnetsolutions.com"
+        );
+        assert_eq!(
+            super::organizer_address(&json!({ "organizer": { "address": "a@b.example" } })),
+            "a@b.example"
+        );
+        assert_eq!(
+            super::organizer_address(&json!({ "organizer": { "email": "c@d.example" } })),
+            "c@d.example"
+        );
+        assert_eq!(super::organizer_address(&json!({})), "");
+    }
+
     #[test]
     fn the_week_comes_from_outlooks_user_options() {
         // OST Test 2 with "Show the first day of the week as" Monday, work
