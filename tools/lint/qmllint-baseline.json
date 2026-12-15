@@ -84,7 +84,7 @@
    "unqualified": 1
   },
   "desktop/qml/AttachMenu.qml": {
-   "unqualified": 52
+   "unqualified": 4
   },
   "desktop/qml/AttendanceCard.qml": {
    "unqualified": 5
@@ -125,8 +125,7 @@
    "unqualified": 11
   },
   "desktop/qml/AvatarPanel.qml": {
-   "missing-property": 1,
-   "unqualified": 40
+   "unqualified": 25
   },
   "desktop/qml/AvatarPicker.qml": {
    "unqualified": 36
@@ -278,8 +277,8 @@
    "unqualified": 17
   },
   "desktop/qml/ClipCanvasItems.qml": {
-   "missing-property": 3,
-   "unqualified": 55
+   "missing-property": 1,
+   "unqualified": 3
   },
   "desktop/qml/ClipDrawer.qml": {
    "unqualified": 6
@@ -392,7 +391,7 @@
    "unqualified": 19
   },
   "desktop/qml/CustomizeReactions.qml": {
-   "unqualified": 56
+   "unqualified": 11
   },
   "desktop/qml/DatePickerField.qml": {
    "unqualified": 1
@@ -411,7 +410,7 @@
    "unqualified": 187
   },
   "desktop/qml/DownloadsFlyout.qml": {
-   "unqualified": 43
+   "unqualified": 9
   },
   "desktop/qml/DraftsView.qml": {
    "unqualified": 42
@@ -463,7 +462,7 @@
    "unqualified": 4
   },
   "desktop/qml/FaceCaptureDialog.qml": {
-   "unqualified": 24
+   "unqualified": 7
   },
   "desktop/qml/FeedbackWindow.qml": {
    "unqualified": 15
@@ -545,8 +544,8 @@
   },
   "desktop/qml/HoverCard.qml": {
    "import": 2,
-   "missing-property": 4,
-   "unqualified": 50
+   "missing-property": 3,
+   "unqualified": 6
   },
   "desktop/qml/ImageLightbox.qml": {
    "unqualified": 8
@@ -928,10 +927,10 @@
    "unqualified": 2
   },
   "desktop/qml/ReportDialog.qml": {
-   "unqualified": 46
+   "unqualified": 7
   },
   "desktop/qml/ReportUserDialog.qml": {
-   "unqualified": 51
+   "unqualified": 5
   },
   "desktop/qml/RequestsView.qml": {
    "unqualified": 26
@@ -967,7 +966,7 @@
    "unqualified": 32
   },
   "desktop/qml/SearchPreview.qml": {
-   "unqualified": 49
+   "unqualified": 37
   },
   "desktop/qml/SearchSuggest.qml": {
    "unqualified": 161
@@ -1161,7 +1160,7 @@
   "desktop/qml/VoicemailTransferPicker.qml": {
    "import": 2,
    "missing-property": 2,
-   "unqualified": 39
+   "unqualified": 1
   },
   "desktop/qml/WebApp.qml": {
    "unqualified": 27
