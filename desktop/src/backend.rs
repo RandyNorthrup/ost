@@ -7273,6 +7273,10 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "name": c.name,
                 "isGroup": c.is_group,
                 "time": c.last_message_time,
+                // What the list is ordered by (the last message or your
+                // joining, whichever is later): a pushed message's row
+                // goes in by it (TASK-0492.01).
+                "activity": c.activity_ms,
                 "sender": c.last_message_sender,
                 "preview": c.last_message_preview,
                 "previewSystem": c.last_message_system,
