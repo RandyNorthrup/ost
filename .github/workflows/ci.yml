@@ -490,6 +490,19 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --sso-wait-test 2>&1) || true
           echo "$out" | grep -a SSOWAIT || true
           echo "$out" | grep -aq "SSOWAIT PASS" || { echo "::error::the sign-in page didn't show while the broker was looked for; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
+      # The identity broker's credential header reaches
+      # https://login.microsoftonline.com and nothing else, redirects
+      # included (TASK-0773): the real sign-in plugin, local servers behind
+      # the real host names (qml/WebSsoRedirectTest.qml). As above, the
+      # window runs without Chromium's sandbox on the runner.
+      - name: The broker's credential stays on Microsoft's sign-in host, redirects included (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 180 target/debug/ost-desktop --websso-redirect-test 2>&1) || true
+          echo "$out" | grep -a WEBSSOREDIRECT || true
+          echo "$out" | grep -aq "WEBSSOREDIRECT PASS" || { echo "::error::the broker's credential test didn't pass; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)

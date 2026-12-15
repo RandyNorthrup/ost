@@ -481,6 +481,24 @@ QtObject {
         }
     },
 
+    // --websso-redirect-test (TASK-0773; no sign-in): the identity broker's
+    // credential header goes to https://login.microsoftonline.com and
+    // nowhere else, redirects included (WebSsoRedirectTest.qml, with the
+    // local servers of src/websso_redirect_test.rs). CI runs it.
+    Timer {
+        running: Qt.application.arguments.indexOf("--websso-redirect-test") >= 0
+        interval: 500
+        onTriggered: {
+            const c = Qt.createComponent("WebSsoRedirectTest.qml")
+            if (c.status !== Component.Ready) {
+                console.warn("WEBSSOREDIRECT FAIL", c.errorString())
+                Qt.quit()
+                return
+            }
+            c.createObject(window.contentItem, { sso: webAppsProfile.ssoMaker.createObject(harness) })
+        }
+    },
+
     // --calls-history-test with --shots=<dir> (TASK-0355): the Calls app's history
     // as Teams desktop shows it: logs CALLS <row> for every row, then
     // captures calls-*.png: the list, a row hovered, a group call's and a

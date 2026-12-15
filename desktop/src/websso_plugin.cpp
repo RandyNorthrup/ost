@@ -21,7 +21,17 @@
 // credential. The header's name and value come from src/web_sso.rs, which
 // checks them; they are checked again here (visible ASCII only), so no
 // value can add a line to the request.
+//
+// Qt WebEngine follows a redirect with the headers its request had, the
+// interceptor's among them, and asks the interceptor again for each hop.
+// So every request is checked: one that isn't exactly
+// https://login.microsoftonline.com (scheme, host, port 443, no user
+// info; no suffix or lookalike) loses the credential, under every name it
+// was ever added with (Codex P1). --websso-redirect-test proves it against
+// an off-origin redirect, an http:// downgrade and lookalike hosts.
 #include <QtCore/QByteArray>
+#include <QtCore/QHash>
+#include <QtCore/QList>
 #include <QtCore/QMutex>
 #include <QtCore/QMutexLocker>
 #include <QtCore/QObject>
@@ -39,6 +49,16 @@ namespace {
 QMutex headerLock;
 QByteArray headerName;
 QByteArray headerValue;
+// Every name the header was added under (lower case): a hop off the
+// sign-in host loses any of them, even after the header changed.
+QList<QByteArray> namesUsed;
+
+// The credential's one destination.
+bool signInHost(const QUrl &url)
+{
+    return url.scheme() == QLatin1String("https") && url.host() == QLatin1String("login.microsoftonline.com")
+        && url.port(443) == 443 && url.userInfo().isEmpty();
+}
 
 // Visible ASCII only (no space, no control character, no line break).
 bool headerSafe(const QByteArray &bytes)
@@ -60,15 +80,22 @@ public:
 
     void interceptRequest(QWebEngineUrlRequestInfo &info) override
     {
+        const QMutexLocker locker(&headerLock);
+        if (!signInHost(info.requestUrl())) {
+            // A redirect hop off the sign-in host carries the headers its
+            // request had: the credential goes (an empty value, which is
+            // what Qt's interceptor can set; a request that never had it
+            // is left alone).
+            const auto headers = info.httpHeaders();
+            for (auto it = headers.cbegin(); it != headers.cend(); ++it)
+                if (namesUsed.contains(it.key().toLower()))
+                    info.setHttpHeader(it.key(), QByteArray());
+            return;
+        }
         const auto type = info.resourceType();
         if (type != QWebEngineUrlRequestInfo::ResourceTypeMainFrame
             && type != QWebEngineUrlRequestInfo::ResourceTypeSubFrame)
             return;
-        const QUrl url = info.requestUrl();
-        if (url.scheme() != QLatin1String("https") || url.host() != QLatin1String("login.microsoftonline.com")
-            || url.port(443) != 443 || !url.userInfo().isEmpty())
-            return;
-        const QMutexLocker locker(&headerLock);
         if (headerName.isEmpty() || headerValue.isEmpty())
             return;
         info.setHttpHeader(headerName, headerValue);
@@ -107,4 +134,6 @@ OST_WEBSSO_EXPORT void ost_websso_plugin_set(const char *name, const char *value
     const QMutexLocker locker(&headerLock);
     headerName = n;
     headerValue = v;
+    if (!n.isEmpty() && !namesUsed.contains(n.toLower()))
+        namesUsed.append(n.toLower());
 }
