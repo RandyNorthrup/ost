@@ -593,6 +593,9 @@ Item {
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
         allDay = false; recurrence = null; location = ""; online = true
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
+        // (New ▸ Channel meeting's own window mustn't carry into the next
+        // form, a Virtual appointment's, Codex.)
+        channelForm = false
         showAs = "Busy"; tab = "Details"; dirty = false
         reminder = 15; sensitivity = "normal"; eventCategories = []
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false

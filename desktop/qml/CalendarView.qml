@@ -4987,13 +4987,17 @@ Item {
     // (Teams 26334 dims with 40 % white in dark and high contrast: #242424
     // to #7C7C7C, #000000 to #666666.)
     component PageWindowBack: Item {
+        id: pwb
         property var win: ({ x: 0, y: 0, w: 0, h: 0 })
         property real paneWidth: 0
         property color fill: "transparent"
-        Rectangle { anchors.fill: parent; color: theme.pick("#66000000", "#66FFFFFF", "#66FFFFFF") }
-        Rectangle { visible: parent.paneWidth > 0 && !theme.dark && !theme.highContrast; width: parent.paneWidth; height: parent.height; color: "#47000000" }
+        // The calendar under 40 % black (Light), the side pane a further
+        // 28 %; 40 % white over all of it in Dark and High contrast.
+        readonly property color dim: theme.pick("#66000000", "#66FFFFFF", "#66FFFFFF")
+        Rectangle { anchors.fill: parent; color: pwb.dim }
+        Rectangle { visible: pwb.paneWidth > 0 && pwb.dim.r === 0; width: pwb.paneWidth; height: pwb.height; color: "#47000000" }
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
-        FluentSurface { x: parent.win.x; y: parent.win.y; width: parent.win.w; height: parent.win.h; depth: 64; radius: 4; color: parent.fill }
+        FluentSurface { x: pwb.win.x; y: pwb.win.y; width: pwb.win.w; height: pwb.win.h; depth: 64; radius: 4; color: pwb.fill }
     }
     component Field600: Rectangle {
         id: f6
@@ -5342,23 +5346,26 @@ Item {
         Rectangle {
             id: composeBar
             x: composeLayer.win.x; y: composeLayer.win.y; width: composeLayer.win.w; height: 48
-            color: theme.pick("#EBEBEB", theme.surface, theme.surface)
+            color: theme.pick("#EBEBEB", "#1F1F1F", "#000000")
+            // (Its two buttons' hover fill and glyph colour, read once.)
+            readonly property color hoverFill: theme.rowHover
+            readonly property color glyph: theme.text
             Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("New event"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             // Open in new window (Teams' stage view pop-out of the same page).
             Rectangle {
                 id: composePop
                 anchors.right: composeClose.left; width: 48; height: 48
-                color: cpHover.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: theme.onFill(composePop, theme.text) }
+                color: cpHover.hovered ? composeBar.hoverFill : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: theme.onFill(composePop, composeBar.glyph) }
                 HoverHandler { id: cpHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.popOutCompose({}) }
+                TapHandler { onTapped: root.popOutCompose({ contentUrl: root.composeUrl }) }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Open in new window")
             }
             Rectangle {
                 id: composeClose
                 anchors.right: parent.right; width: 48; height: 48
-                color: ccHover.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(composeClose, theme.text) }
+                color: ccHover.hovered ? composeBar.hoverFill : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(composeClose, composeBar.glyph) }
                 HoverHandler { id: ccHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: composeLayer.visible = false }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
