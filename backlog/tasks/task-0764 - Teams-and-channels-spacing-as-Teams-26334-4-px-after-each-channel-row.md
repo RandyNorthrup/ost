@@ -4,6 +4,7 @@ title: 'Teams and channels spacing as Teams 26334: 4 px after each channel row'
 status: To Do
 assignee: []
 created_date: '2026-12-12T08:48:00Z'
+updated_date: '2026-12-15T04:55:00Z'
 labels:
   - parity
   - desktop
@@ -23,6 +24,12 @@ OST: TeamRows puts its header (32), channel rows (28 each) and See all channels 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Under an open team, each channel row and See all channels is followed by Teams' 4 px (checked on a team with at least two channels)
-- [ ] #2 Compared side by side with Teams desktop 26334 on testpc2
+- [x] #1 Under an open team, each channel row and See all channels is followed by Teams' 4 px (checked on a team with at least two channels)
+- [x] #2 Compared side by side with Teams desktop 26334 on testpc2
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Live, 2026-12-15 04:47 UTC, testpc2, Light, OST Test 2: Teams desktop 26334 (CDP geometry) against OST (int7 build with this branch's QML). OST Test Team's header sits at y 1271 in both. After it, General, then each channel row, then See all channels, each come 32 apart in both (28 rows with Teams' 4 px after each; Teams' See all channels box is 24 tall in a slot that also ends 32 later). OST's extra row is the archived fixture channel, which Teams doesn't list (a separate task).
+<!-- SECTION:NOTES:END -->
