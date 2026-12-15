@@ -105,7 +105,8 @@ fn record(dir: &Path, entry: Value) {
         .append(true)
         .open(dir.join("trouter.jsonl"))
     {
-        let _ = writeln!(f, "{entry}");
+        // (One write, the newline last: run.py reads only whole lines.)
+        let _ = f.write_all(format!("{entry}\n").as_bytes());
     }
 }
 

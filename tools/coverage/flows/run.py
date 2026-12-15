@@ -226,10 +226,13 @@ class Flow:
         raise FlowFailed(f"{expression} was {got}, not {want}, after {secs}s")
 
     def trouter_log(self):
+        """The mock Trouter's records so far: only whole lines (a record the
+        mock is still writing is read at the next poll)."""
         try:
-            return [json.loads(x) for x in open(os.path.join(self.state, "trouter.jsonl"))]
+            text = open(os.path.join(self.state, "trouter.jsonl")).read()
         except FileNotFoundError:
             return []
+        return [json.loads(x) for x in text.split("\n")[:-1] if x.strip()]
 
     def push(self, secs, file):
         """Hand the mock Trouter `file` to push, and wait until the app
