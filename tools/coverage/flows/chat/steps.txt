@@ -14,7 +14,7 @@ expect 15 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text) == ["Flo
 rc js chatBackend.sendMessage("Flow check: sent from the flow")
 expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).slice(-1) == ["Flow check: sent from the flow"]
 push 20 push-new-message.json
-expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).slice(-1) == ["Flow check: a push that never came"]
+expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).slice(-1) == ["Flow check: pushed hello"]
 push 20 push-other-chat.json
 expect 10 chatList.chats.map(c => [c.name, c.unread]) == [["Test User (You)",false],["Flow Colleague",true],["Flow check group",false]]
 push 20 push-typing.json
