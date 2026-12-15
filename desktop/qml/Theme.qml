@@ -340,11 +340,13 @@ QtObject {
     readonly property color rowHover: pick("#EBEBEB", "#2E2E2E", "#1AEBFF")
     /// Teams 26334's tree row fills (fui-TreeItemLayout, the chat list's
     /// rows; testpc2 2026-12-12): hover and pressed lighten the pane in
-    /// Light (white at 0.7 and 0.5: #FCFCFC and #FAFAFA on #F5F5F5) and
-    /// tint it in Dark (#242424 at 0.8 and 0.5); High contrast fills them
-    /// in Highlight. The open row is `selected`.
-    readonly property color listRowHover: pick("#B3FFFFFF", "#CC242424", hcHighlight)
-    readonly property color listRowPressed: pick("#80FFFFFF", "#80242424", hcHighlight)
+    /// Light (white at 0.7 and 0.5: #FCFCFC and #FAFAFA on #F5F5F5). In
+    /// Dark they are #232323 and #202020 on the #1A1A1A pane, as Teams'
+    /// screen shows them (real pixels, 2026-12-15; the 0.8 / 0.5 #242424
+    /// read from the styles came out 1 darker). High contrast fills them in
+    /// Highlight. The open row is `selected`.
+    readonly property color listRowHover: pick("#B3FFFFFF", "#232323", hcHighlight)
+    readonly property color listRowPressed: pick("#80FFFFFF", "#202020", hcHighlight)
     function listRowFill(isSelected, hovered, pressed) { return isSelected ? selected : pressed ? listRowPressed : hovered ? listRowHover : "transparent" }
     // Teams' New meeting controls (measured on winpc in light, dark and
     // High contrast, 2026-11-16): a hovered bar button or More grid item,
