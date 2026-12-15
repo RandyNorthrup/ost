@@ -97,7 +97,9 @@ lint_py() {
   "${RUFF:-ruff}" check . || return 1
   # OST Sans (tools/fonts/build_ost_sans.py): the shipped files are the
   # built ones, and their widths match Segoe UI's (TASK-0727).
-  python3 -m unittest tools/fonts/test_ost_sans.py
+  python3 -m unittest tools/fonts/test_ost_sans.py || return 1
+  # The virtual FIDO2 key's authenticator and CTAPHID framing (no device or root needed).
+  python3 -m unittest tools/testinfra/fidokey/test_fidokey.py
 }
 
 lint_cov() {
