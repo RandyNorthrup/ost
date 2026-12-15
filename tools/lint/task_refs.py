@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Task files name no later task (TASK-0810).
 
 AGENTS.md, "Task Requirements": "**Never** reference future tasks (only tasks
