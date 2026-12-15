@@ -57,7 +57,7 @@ QList<QByteArray> namesUsed;
 bool signInHost(const QUrl &url)
 {
     return url.scheme() == QLatin1String("https") && url.host() == QLatin1String("login.microsoftonline.com")
-        && url.port(443) == 443 && url.userInfo().isEmpty();
+            && url.port(443) == 443 && url.userInfo().isEmpty();
 }
 
 // Visible ASCII only (no space, no control character, no line break).
