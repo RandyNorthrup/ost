@@ -543,6 +543,10 @@ pub async fn mark_unread(
             &serde_json::json!({ "consumptionHorizonBookmark": value }),
         )
         .await?;
+    // (The chat opens with its line here, not at a position known before.)
+    if let Ok(position) = u64::try_from(arrival_ms - 1) {
+        super::messages::bookmark_read_position(conv, position);
+    }
     Ok(())
 }
 

@@ -383,6 +383,36 @@ async fn following_stops_when_the_metadata_write_fails() {
 }
 
 #[tokio::test]
+async fn mark_unread_moves_the_known_read_position_back_to_its_bookmark() {
+    // (TASK-0770: a chat this run knew read to 3000, marked unread from
+    // its message 2000, opens with the line before 2000.)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    crate::api::messages::remember_read_position("19:bookmarked@thread.v2", 3000);
+    mark_unread(&client, "19:bookmarked@thread.v2", 2000, "1")
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::api::messages::known_read_position("19:bookmarked@thread.v2"),
+        Some(1999)
+    );
+    // A failed write leaves it as it was.
+    let failing = MockServer::start();
+    let client = failing.sign_in();
+    failing.json("PUT", CHAT, 400, json!({}));
+    assert!(
+        mark_unread(&client, "19:bookmarked@thread.v2", 1000, "1")
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        crate::api::messages::known_read_position("19:bookmarked@thread.v2"),
+        Some(1999)
+    );
+}
+
+#[tokio::test]
 async fn mark_unread_writes_the_horizon_bookmark() {
     let server = MockServer::start();
     let client = server.sign_in();
