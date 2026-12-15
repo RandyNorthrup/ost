@@ -3145,7 +3145,14 @@ fn local_participant_for(
     let participant_id = participant_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let call_tag = call_id.and_then(call_tag_of);
     let trouter_surl = match &call_tag {
-        Some(tag) => tagged_surl(&trouter_surl, tag),
+        Some(tag) => {
+            // Going into the callbacks of a request we send (the attach,
+            // the video probe, the answer): this run's call from now on.
+            // (call_tag_of itself only computes: comparing an invitation's
+            // tag must not make it ours.)
+            super::outgoing::note_call_tag(tag);
+            tagged_surl(&trouter_surl, tag)
+        }
         None => trouter_surl,
     };
     Ok(LocalParticipant {
@@ -3173,9 +3180,7 @@ fn call_tag_of(id: &str) -> Option<String> {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    let tag = format!("{:012x}", h & 0xffff_ffff_ffff);
-    super::outgoing::note_call_tag(&tag);
-    Some(tag)
+    Some(format!("{:012x}", h & 0xffff_ffff_ffff))
 }
 
 /// The Trouter callback base with a call's tag in it (`…/x<tag>/`), as a
