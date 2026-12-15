@@ -1,6 +1,13 @@
 [
  {
   "method": "GET",
+  "prefix": "https://teams.microsoft.com/api/csa/api/v1/teams/users/ME/conversations?view=mychats",
+  "json": {
+   "conversations": []
+  }
+ },
+ {
+  "method": "GET",
   "prefix": "https://graph.microsoft.com/v1.0/me/drive?$select=webUrl",
   "json": {
    "webUrl": "https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents"

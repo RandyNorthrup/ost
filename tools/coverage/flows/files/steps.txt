@@ -7,6 +7,11 @@ timeout 180
 # The actions' answers come back in signals: logged for the waits below.
 rc watch filesBackend driveActionDone,shareDone,driveUploadProgress
 
+# A change that fails shows its error in the status line (drive_change,
+# backend_files.rs) and isn't busy any more: each one below must end with
+# the status line empty, so it starts empty here.
+expect 30 backend.statusText == ""
+
 # My files: Graph's children with SharePoint's list rows; then a folder.
 rc js filesBackend.driveLoad("folder", "", "")
 expect 20 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["folder","",["Flow check docs","Flow check pictures","Flow check notes.txt","Flow check plan.docx"]]
@@ -35,26 +40,26 @@ expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.librari
 
 # The recycle bin's Restore and Delete.
 rc js filesBackend.driveRestore("66666666-0000-4000-8000-000000000001")
-expect 10 filesBackend.driveBusy == false
+expect 10 [filesBackend.driveBusy, backend.statusText] == [false,""]
 request POST https://graph.microsoft.com/beta/sites/11111111-aaaa-bbbb-cccc-000000000001/recycleBin/items/restore 66666666-0000-4000-8000-000000000001
 rc js filesBackend.drivePurge("66666666-0000-4000-8000-000000000001")
-expect 10 filesBackend.driveBusy == false
+expect 10 [filesBackend.driveBusy, backend.statusText] == [false,""]
 request POST https://graph.microsoft.com/beta/sites/11111111-aaaa-bbbb-cccc-000000000001/recycleBin/items/delete 66666666-0000-4000-8000-000000000001
 
 # In My files: New folder, Rename, Delete, Add to favorites.
 rc js filesBackend.driveLoad("folder", "", "")
 expect 15 (v => [v.view, v.item_id, (v.items || v.rows || v.deleted || v.libraries || v.people || []).map(i => i.name || i.title)])(JSON.parse(filesBackend.driveJson || "{}")) == ["folder","",["Flow check docs","Flow check pictures","Flow check notes.txt","Flow check plan.docx"]]
 rc js filesBackend.driveNewFolder("", "", "Flow check new folder")
-expect 10 filesBackend.driveBusy == false
+expect 10 [filesBackend.driveBusy, backend.statusText] == [false,""]
 request POST https://graph.microsoft.com/v1.0/me/drive/root/children "name":"Flow check new folder"
 rc js filesBackend.driveAction("rename", JSON.stringify({"id":"01FLOWNOTE","drive_id":"b!flowdrive","name":"Flow check notes.txt","is_folder":false,"child_count":0,"size":27,"modified":"2026-12-01T10:00:00Z","modified_by":"Test User","sharing":"Private","web_url":"https://flowtest-my.sharepoint.com/personal/test_user_example_test/Documents/Flow%20check%20notes.txt","kind":"txt","sp_site":"https://flowtest-my.sharepoint.com/personal/test_user_example_test","sp_list":"11111111-aaaa-bbbb-cccc-000000000003","sp_item":"22222222-0000-4000-8000-000000000003"}), JSON.stringify({ name: "Flow check renamed.txt" }))
 wait 10 RC signal filesBackend.driveActionDone \["rename","[^"]*",""\]
 request PATCH https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWNOTE "name":"Flow check renamed.txt"
 rc js filesBackend.driveDelete("b!flowdrive", "01FLOWPLAN")
-expect 10 filesBackend.driveBusy == false
+expect 10 [filesBackend.driveBusy, backend.statusText] == [false,""]
 request DELETE https://graph.microsoft.com/v1.0/drives/b!flowdrive/items/01FLOWPLAN
 rc js filesBackend.driveFavorite("b!flowdrive", "01FLOWNOTE", true)
-expect 10 filesBackend.driveBusy == false
+expect 10 [filesBackend.driveBusy, backend.statusText] == [false,""]
 request POST https://flowtest-my.sharepoint.com/_api/v2.1/favorites/followedListItems/oneDrive.add 22222222-0000-4000-8000-000000000003
 
 # Download into the flow's Downloads folder (its bytes checked), then upload
