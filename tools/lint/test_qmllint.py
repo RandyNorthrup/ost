@@ -189,6 +189,38 @@ class BackendTypes(unittest.TestCase):
             names,
         )
 
+    def test_mocks_have_exactly_the_description_members(self):
+        # The QML unit tests' stand-ins (TASK-0818) against the description the
+        # lint reads (and CI's Build and test checks against the build's).
+        import re
+
+        objs = backend_qmltypes.all_objects()
+        described = backend_qmltypes.members_of_qmltypes(backend_qmltypes.qmltypes(objs))
+        own = {"mockCalls", "mockReturns", "mockCall"}
+        for o in objs:
+            text = backend_qmltypes.mock_qml(o)
+            props = re.findall(r"^    property \S+ (\w+)$", text, re.M)
+            found = set(props) | set(re.findall(r"^    (?:signal|function) (\w+)\(", text, re.M))
+            # (QML makes each property's xChanged signal itself.)
+            expected = described[o["name"]] - {p + "Changed" for p in props}
+            self.assertEqual(found - own, expected, o["name"])
+            for name, ret, params in o["methods"]:
+                sig = re.search(r"^    function " + name + r"\(([^)]*)\)(?:: (\w+))? \{", text, re.M)
+                self.assertIsNotNone(sig, name)
+                types = [a.split(": ")[1] for a in sig.group(1).split(", ") if a]
+                self.assertEqual(types, [backend_qmltypes.MOCK_TYPES.get(t, ("var",))[0] for _, t in params], name)
+                self.assertEqual(sig.group(2), backend_qmltypes.MOCK_TYPES.get(ret, ("var",))[0] if ret else None, name)
+
+    def test_mocks_module_lists_every_object(self):
+        with tempfile.TemporaryDirectory() as d:
+            backend_qmltypes.write_mocks(d)
+            folder = os.path.join(d, "com", "ost", "desktop")
+            with open(os.path.join(folder, "qmldir"), encoding="utf-8") as f:
+                listed = [line.split()[0] for line in f.read().splitlines()[1:]]
+            names = [o["name"] for o in backend_qmltypes.all_objects()]
+            self.assertEqual(listed, names)
+            self.assertEqual(sorted(n[:-4] for n in os.listdir(folder) if n.endswith(".qml")), sorted(names))
+
     @unittest.skipUnless(HAVE_QMLLINT, "no qmllint")
     def test_qmllint_checks_backend_members(self):
         with tempfile.TemporaryDirectory() as d:

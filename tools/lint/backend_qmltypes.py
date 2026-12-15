@@ -16,6 +16,8 @@ from the code on every run and can't fall behind it.
 Usage: tools/lint/backend_qmltypes.py <out dir>   (writes <out>/com/ost/desktop)
        tools/lint/backend_qmltypes.py --check <a build's plugin.qmltypes>
            (CI's Build and test: fails when the two disagree on any member)
+       tools/lint/backend_qmltypes.py --mocks <out dir>
+           (QML stand-ins for the QML unit tests: tools/ci/qml-tests.sh)
 """
 
 import os
@@ -271,6 +273,85 @@ def write(out_dir, src=SRC):
     return out_dir
 
 
+# QML's own types for the description's (a mock's property, parameter and
+# return types), with the value a mock gives back when a test sets none.
+MOCK_TYPES = {
+    "QString": ("string", '""'),
+    "bool": ("bool", "false"),
+    "int": ("int", "0"),
+    "uint": ("real", "0"),
+    "qlonglong": ("real", "0"),
+    "qulonglong": ("real", "0"),
+    "float": ("real", "0"),
+    "double": ("real", "0"),
+    "QUrl": ("url", '""'),
+    "QObject*": ("QtObject", "null"),
+}
+
+
+def mock_qml(o):
+    """A QML stand-in for one bridge object, for the QML unit tests
+    (TASK-0818): the same properties, signals and methods with the same names
+    and types, made from the same Rust as the lint's description, so it can't
+    name a member the real type doesn't have. Each method records its call in
+    mockCalls ([name, args...]) and gives back mockReturns[name] (a value, or a
+    function of the arguments), else its type's empty value."""
+
+    def t(rust):
+        return MOCK_TYPES.get(rust, ("var", "undefined"))
+
+    base = "QtObject" if o["base"] == "QObject" else "Item"
+    lines = [
+        "// SPDX-FileCopyrightText: Copyright the OST contributors",
+        "// SPDX-License-Identifier: MIT",
+        "",
+        "// Made by tools/lint/backend_qmltypes.py --mocks from desktop/src's",
+        f"// bridge for {o['name']}: a stand-in for the QML unit tests (TASK-0818).",
+        "import QtQuick",
+        "",
+        f"{base} {{",
+        "    property var mockCalls: []",
+        "    property var mockReturns: ({})",
+        "    function mockCall(name, args, empty) {",
+        "        mockCalls = mockCalls.concat([[name].concat(args)])",
+        "        const r = mockReturns[name]",
+        '        return typeof r === "function" ? r.apply(null, args) : r === undefined ? empty : r',
+        "    }",
+    ]
+    for name, typ in o["properties"]:
+        lines.append(f"    property {t(typ)[0]} {name}")
+    for name, params in o["signals"]:
+        lines.append(f"    signal {name}(" + ", ".join(f"{pn}: {t(pt)[0]}" for pn, pt in params) + ")")
+    for name, typ in o["properties"]:
+        setter = "set" + name[0].upper() + name[1:]
+        lines.append(f"    function {setter}(value: {t(typ)[0]}) {{ {name} = value }}")
+    for name, ret, params in o["methods"]:
+        args = ", ".join(f"{pn}: {t(pt)[0]}" for pn, pt in params)
+        names = ", ".join(pn for pn, _ in params)
+        if ret:
+            qt, empty = t(ret)
+            lines.append(f'    function {name}({args}): {qt} {{ return mockCall("{name}", [{names}], {empty}) }}')
+        else:
+            lines.append(f'    function {name}({args}) {{ mockCall("{name}", [{names}]) }}')
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def write_mocks(out_dir, src=SRC):
+    """Write <out_dir>/com/ost/desktop/: a QML-only com.ost.desktop module with
+    a mock_qml stand-in for each bridge object, for qmltestrunner's -import
+    (tools/ci/qml-tests.sh). Returns out_dir."""
+    folder = os.path.join(out_dir, *MODULE.split("."))
+    os.makedirs(folder, exist_ok=True)
+    objs = all_objects(src)
+    for o in objs:
+        with open(os.path.join(folder, o["name"] + ".qml"), "w", encoding="utf-8") as f:
+            f.write(mock_qml(o))
+    with open(os.path.join(folder, "qmldir"), "w", encoding="utf-8") as f:
+        f.write(f"module {MODULE}\n" + "".join(f"{o['name']} 1.0 {o['name']}.qml\n" for o in objs))
+    return out_dir
+
+
 def members_of_qmltypes(text):
     """{component name: set of its Property, Method and Signal names} from a
     plugin.qmltypes (the build's or ours)."""
@@ -326,6 +407,8 @@ if __name__ == "__main__":
             print(diff)
             sys.exit("backend_qmltypes: the generated com.ost.desktop description and the build's disagree (TASK-0664)")
         print("backend_qmltypes: the generated description matches the build's")
+    elif len(sys.argv) == 3 and sys.argv[1] == "--mocks":
+        write_mocks(sys.argv[2])
     elif len(sys.argv) == 2:
         write(sys.argv[1])
     else:
