@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-private-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-14T05:47:00Z'
+updated_date: '2026-12-15T04:07:00Z'
 labels:
   - perf
 dependencies: []
@@ -138,6 +138,8 @@ Built so far (#479, 2026-12-13): SectionDialog's icon-picker EmojiPanel is made 
 Built so far (#478, 2026-12-13): the profile flyout's warm-up also builds its status menu's rows, so the menu's first open after the warm-up is 18-21 ms against main's 32-35; the flyout's Duration and status message pages are made 150 ms after an open without a warm-up, so the no-lead open is 39 ms against #339's 53 (main 26.5 at the median: that gap is still open, as is Settings and more's +4 ms with no lead).
 
 Built so far (ring-only call window, 2026-12-14): a call that only rang here (answered elsewhere, declined, or given up by the caller) makes no call window. Three paths built it at the call's end: callWindowHolder.shown on "ended", the end reason's handler (needCallWindow().retryReason) and the call-state handler's room-device reset; all three now touch only a window the call made. linuxlt 2026-12-14 05:22-05:41 UTC, OST Test 1 rung by OST Test Room (hung up after 20 s), memprobe 185 s after the ring: main+steps (base16) built the window, 11,797 objects (26,266 in all, PSS 410.8 MB at 272 s with memprobe preloaded); with the change (b51) none, 14,469 in all, PSS 360.9 and 362.8 MB.
+
+Built so far (TASK-0492.01, 2026-12-15): the away trim runs again after a burst of work while nobody uses OST (a message: +12 MB kept instead of +53-59), and a pushed whole new message updates its chat's row without a full chat-list read; idle CPU unchanged. Details in TASK-0492.01.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
