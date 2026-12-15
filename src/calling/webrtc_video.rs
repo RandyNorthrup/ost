@@ -21,6 +21,150 @@ pub struct VideoPacket {
     pub marker: bool,
     pub seq: u16,
     pub timestamp: u32,
+    /// The sender's stream (a meeting slot carries one after another).
+    pub ssrc: u32,
+}
+
+/// Packets held back for a missing one before it counts as lost: UDP and
+/// relays deliver out of order at times, and a 720p keyframe is a burst
+/// of a hundred packets or more.
+const REORDER_PACKETS: usize = 64;
+/// ...or for at most this much of the stream (90 kHz: 120 ms).
+const REORDER_TICKS: u32 = 10_800;
+/// ...or, when the stream goes quiet after a hole (a camera turned off, a
+/// shared screen that hasn't changed), this long in real time.
+pub const REORDER_WAIT: std::time::Duration = std::time::Duration::from_millis(120);
+/// Further apart than this, sequence numbers aren't out of order: the
+/// sender jumped or started over (or the packet is stale).
+const REORDER_FAR: i16 = 1000;
+
+/// Puts a stream's packets back in sequence order. A packet that comes
+/// early waits for those before it; one older than what was handed on
+/// (late, or twice) is dropped. When the missing one doesn't come, the
+/// wait ends and the gap reaches the depacketizer as a loss.
+#[derive(Default)]
+pub struct Reorder {
+    next: Option<u16>,
+    ssrc: Option<u32>,
+    held: Vec<VideoPacket>,
+    /// A packet far behind, dropped: if the next one carries on from it,
+    /// the sender started over.
+    far_behind: Option<u16>,
+    pub counts: ReorderCounts,
+}
+
+/// What the reorder buffer saw (for the log).
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReorderCounts {
+    /// Packets that came before one sent earlier.
+    pub early: u64,
+    /// Packets older than what was already handed on (dropped).
+    pub late: u64,
+    /// Gaps given up on (packets lost).
+    pub gaps: u64,
+    /// The stream's sender changed (a meeting slot shows someone else).
+    pub ssrc_changes: u64,
+}
+
+impl Reorder {
+    /// Takes `p`; hands on, in order, whatever can go on now.
+    pub fn push(&mut self, p: VideoPacket, out: &mut Vec<VideoPacket>) {
+        if self.ssrc.is_some_and(|s| s != p.ssrc) {
+            // Another sender's sequence numbers: start over with them
+            // (what was held belongs to the old one and goes on first).
+            self.counts.ssrc_changes += 1;
+            self.release_all(out);
+            self.next = None;
+        }
+        self.ssrc = Some(p.ssrc);
+        let Some(next) = self.next else {
+            self.next = Some(p.seq.wrapping_add(1));
+            out.push(p);
+            return self.drain(out);
+        };
+        let ahead = p.seq.wrapping_sub(next) as i16;
+        let restarted = ahead < -REORDER_FAR
+            && self
+                .far_behind
+                .replace(p.seq)
+                .is_some_and(|f| f.wrapping_add(1) == p.seq);
+        if ahead >= -REORDER_FAR {
+            // In the window: a lone stale packet before it is forgotten.
+            self.far_behind = None;
+        }
+        if ahead > REORDER_FAR || restarted {
+            // Not reordering: the sender jumped ahead, or started over (a
+            // second packet far behind carries on from the first).
+            self.counts.gaps += 1;
+            self.far_behind = None;
+            self.release_all(out);
+            self.next = Some(p.seq.wrapping_add(1));
+            out.push(p);
+            return;
+        }
+        if ahead < 0 {
+            // Late, twice, or stale (far behind, on its own).
+            self.counts.late += 1;
+            return;
+        }
+        if ahead == 0 {
+            self.next = Some(next.wrapping_add(1));
+            out.push(p);
+            return self.drain(out);
+        }
+        if self.held.iter().any(|h| h.seq == p.seq) {
+            return;
+        }
+        self.counts.early += 1;
+        self.held.push(p);
+        let base = self.held[0].timestamp;
+        let (lo, hi) = self.held.iter().fold((0i32, 0i32), |(lo, hi), h| {
+            let d = h.timestamp.wrapping_sub(base) as i32;
+            (lo.min(d), hi.max(d))
+        });
+        if self.held.len() > REORDER_PACKETS || hi.abs_diff(lo) > REORDER_TICKS {
+            // The missing packet isn't coming.
+            self.give_up(out);
+        }
+    }
+
+    /// Goes on after the gap: the held packets from the oldest on (the
+    /// missing ones count as lost). False when nothing was held. Called
+    /// also when the stream has been quiet for `REORDER_WAIT`.
+    pub fn give_up(&mut self, out: &mut Vec<VideoPacket>) -> bool {
+        let Some(next) = self.next else {
+            return false;
+        };
+        if self.held.is_empty() {
+            return false;
+        }
+        self.counts.gaps += 1;
+        self.next = self
+            .held
+            .iter()
+            .map(|h| h.seq)
+            .min_by_key(|&s| s.wrapping_sub(next));
+        self.drain(out);
+        true
+    }
+
+    /// Hands on the held packets that are next in line.
+    fn drain(&mut self, out: &mut Vec<VideoPacket>) {
+        while let Some(next) = self.next
+            && let Some(i) = self.held.iter().position(|h| h.seq == next)
+        {
+            out.push(self.held.swap_remove(i));
+            self.next = Some(next.wrapping_add(1));
+        }
+    }
+
+    /// Hands on everything held, in order (gaps and all).
+    fn release_all(&mut self, out: &mut Vec<VideoPacket>) {
+        if let Some(next) = self.next {
+            self.held.sort_by_key(|h| h.seq.wrapping_sub(next));
+        }
+        out.append(&mut self.held);
+    }
 }
 
 /// Largest access unit we assemble (a 1080p keyframe is well under this).
@@ -45,13 +189,51 @@ pub struct Depacketizer {
 pub enum Output {
     /// More packets needed.
     Pending,
-    /// A whole access unit (Annex B), and whether it holds an IDR slice.
+    /// A whole access unit (Annex B), and whether it is a keyframe: an
+    /// IDR picture, or an I picture (a keyframe request may be answered
+    /// with a non-IDR picture of I slices).
     AccessUnit(Vec<u8>, bool),
     /// Packets were lost; ask the sender for a keyframe.
     Lost,
 }
 
 const START: [u8; 4] = [0, 0, 0, 1];
+
+/// Whether `nal` is the first slice (first_mb_in_slice 0) of a non-IDR
+/// picture coded as I (slice_type 2 or 7): a picture to start decoding at
+/// without what came before.
+pub fn starts_i_picture(nal: &[u8]) -> bool {
+    if nal.len() < 2 || nal[0] & 0x1f != 1 {
+        return false;
+    }
+    // The slice header starts with two Exp-Golomb numbers.
+    let bit_at = |i: usize| nal.get(1 + i / 8).map(|b| (b >> (7 - i % 8)) & 1);
+    let mut i = 0usize;
+    let mut ue = || -> Option<u32> {
+        let mut zeros = 0;
+        while bit_at(i)? == 0 {
+            i += 1;
+            zeros += 1;
+            if zeros > 16 {
+                return None;
+            }
+        }
+        i += 1;
+        let mut v = 0u32;
+        for _ in 0..zeros {
+            v = v << 1 | bit_at(i)? as u32;
+            i += 1;
+        }
+        Some((1 << zeros) - 1 + v)
+    };
+    matches!((ue(), ue()), (Some(0), Some(kind)) if kind % 5 == 2)
+}
+
+/// Whether an Annex B access unit holds an IDR slice (NAL type 5).
+pub fn has_idr_nal(au: &[u8]) -> bool {
+    au.windows(4)
+        .any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5)
+}
 
 impl Depacketizer {
     fn push_nal(&mut self, nal: &[u8]) {
@@ -64,7 +246,7 @@ impl Depacketizer {
         if matches!(nal[0] & 0x1f, 14 | 20) {
             return;
         }
-        if nal[0] & 0x1f == 5 {
+        if nal[0] & 0x1f == 5 || starts_i_picture(nal) {
             self.has_idr = true;
         }
         self.au.extend_from_slice(&START);
@@ -218,82 +400,165 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                 return;
             }
         };
+    let mut reorder = Reorder::default();
     let mut depack = Depacketizer::default();
     let mut decoded = 0u64;
-    while let Ok(p) = rx.recv() {
-        match depack.push(&p) {
-            Output::Pending => {}
-            Output::Lost => want.store(true, Ordering::Relaxed),
-            Output::AccessUnit(au, idr) => {
-                if idr {
-                    want.store(false, Ordering::Relaxed);
+    let mut received = ReceiveStats::default();
+    let mut ordered = Vec::new();
+    loop {
+        match rx.recv_timeout(REORDER_WAIT) {
+            Ok(p) => {
+                received.packets += 1;
+                reorder.push(p, &mut ordered);
+            }
+            // Quiet after a hole: what's held goes on, not waiting for
+            // packets that may be seconds away.
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if !reorder.give_up(&mut ordered) {
+                    continue;
                 }
-                match decoder.decode(&au) {
-                    Ok(Some(yuv)) => {
-                        let (w, h) = yuv.dimensions();
-                        // Kept as YUV planes: the video tiles convert the
-                        // colours on the GPU (and RGBA readers on demand).
-                        let masked = super::frames::implicit_mask(key);
-                        let mut planes = super::frames::YuvBuilder::new(w as u32, h as u32, masked);
-                        if !planes.copy_planes(yuv.y(), yuv.u(), yuv.v(), yuv.strides()) {
-                            continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        for p in ordered.drain(..) {
+            match depack.push(&p) {
+                Output::Pending => {}
+                Output::Lost => {
+                    received.lost += 1;
+                    want.store(true, Ordering::Relaxed);
+                }
+                Output::AccessUnit(au, idr) => {
+                    received.units += 1;
+                    if idr {
+                        if has_idr_nal(&au) {
+                            received.idr += 1;
+                        } else {
+                            received.i_pictures += 1;
                         }
-                        if masked {
-                            // A presenter in Standout or Reporter: their
-                            // background, cut out into the luma, clears.
-                            let (luma, alpha, stride) = planes.luma_alpha_mut();
-                            ost_vfx::implicit_mask_planes(
-                                yuv.y(),
-                                yuv.strides().0,
-                                w,
-                                h,
-                                luma,
-                                stride,
-                                alpha,
-                                stride,
-                            );
-                            if decoded.is_multiple_of(150) {
-                                let clear = (0..h)
-                                    .map(|r| {
-                                        alpha[r * stride..r * stride + w]
-                                            .iter()
-                                            .filter(|&&a| a == 0)
-                                            .count()
-                                    })
-                                    .sum::<usize>();
-                                tracing::info!(
-                                    key,
+                        want.store(false, Ordering::Relaxed);
+                    }
+                    match decoder.decode(&au) {
+                        Ok(Some(yuv)) => {
+                            let (w, h) = yuv.dimensions();
+                            // Kept as YUV planes: the video tiles convert the
+                            // colours on the GPU (and RGBA readers on demand).
+                            let masked = super::frames::implicit_mask(key);
+                            let mut planes =
+                                super::frames::YuvBuilder::new(w as u32, h as u32, masked);
+                            if !planes.copy_planes(yuv.y(), yuv.u(), yuv.v(), yuv.strides()) {
+                                continue;
+                            }
+                            if masked {
+                                // A presenter in Standout or Reporter: their
+                                // background, cut out into the luma, clears.
+                                let (luma, alpha, stride) = planes.luma_alpha_mut();
+                                ost_vfx::implicit_mask_planes(
+                                    yuv.y(),
+                                    yuv.strides().0,
                                     w,
                                     h,
-                                    clear_percent = clear * 100 / (w * h).max(1),
-                                    "presenter camera with implicit mask"
+                                    luma,
+                                    stride,
+                                    alpha,
+                                    stride,
                                 );
+                                if decoded.is_multiple_of(150) {
+                                    let clear = (0..h)
+                                        .map(|r| {
+                                            alpha[r * stride..r * stride + w]
+                                                .iter()
+                                                .filter(|&&a| a == 0)
+                                                .count()
+                                        })
+                                        .sum::<usize>();
+                                    tracing::info!(
+                                        key,
+                                        w,
+                                        h,
+                                        clear_percent = clear * 100 / (w * h).max(1),
+                                        "presenter camera with implicit mask"
+                                    );
+                                }
+                            }
+                            // OST_VIDEO_STATS=1: statistics of a received camera
+                            // picture, never the picture (protocol research).
+                            if key != "share"
+                                && decoded.is_multiple_of(150)
+                                && std::env::var_os("OST_VIDEO_STATS").is_some()
+                            {
+                                let stats =
+                                    frame_stats(yuv.y(), yuv.u(), yuv.v(), yuv.strides(), w, h);
+                                tracing::info!(key, %stats, "camera frame stats");
+                            }
+                            super::frames::publish_yuv(key, w as u32, h as u32, planes.finish());
+                            health.frame(w as u32, h as u32);
+                            decoded += 1;
+                            received.pictures += 1;
+                            if decoded == 1 || decoded.is_multiple_of(300) {
+                                tracing::info!(decoded, w, h, "video frames decoded");
                             }
                         }
-                        // OST_VIDEO_STATS=1: statistics of a received camera
-                        // picture, never the picture (protocol research).
-                        if key != "share"
-                            && decoded.is_multiple_of(150)
-                            && std::env::var_os("OST_VIDEO_STATS").is_some()
-                        {
-                            let stats = frame_stats(yuv.y(), yuv.u(), yuv.v(), yuv.strides(), w, h);
-                            tracing::info!(key, %stats, "camera frame stats");
+                        Ok(None) => {}
+                        Err(e) => {
+                            received.errors += 1;
+                            tracing::debug!("H.264 decode error: {e:?}");
+                            want.store(true, Ordering::Relaxed);
                         }
-                        super::frames::publish_yuv(key, w as u32, h as u32, planes.finish());
-                        health.frame(w as u32, h as u32);
-                        decoded += 1;
-                        if decoded == 1 || decoded.is_multiple_of(300) {
-                            tracing::info!(decoded, w, h, "video frames decoded");
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(e) => {
-                        tracing::debug!("H.264 decode error: {e:?}");
-                        want.store(true, Ordering::Relaxed);
                     }
                 }
             }
         }
+        received.maybe_log(key, &reorder.counts);
+    }
+}
+
+/// What a received stream went through, logged every few seconds
+/// (packets, keyframes, units lost, pictures shown, decoder errors, and
+/// the reorder buffer's counts).
+#[derive(Default)]
+struct ReceiveStats {
+    packets: u64,
+    units: u64,
+    /// Keyframes: IDR pictures, and I pictures without IDR (which Teams
+    /// may send for a keyframe request).
+    idr: u64,
+    i_pictures: u64,
+    lost: u64,
+    pictures: u64,
+    errors: u64,
+    last: Option<std::time::Instant>,
+    pictures_logged: u64,
+}
+
+impl ReceiveStats {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+    fn maybe_log(&mut self, key: &str, r: &ReorderCounts) {
+        let now = std::time::Instant::now();
+        let last = *self.last.get_or_insert(now);
+        let secs = now.duration_since(last).as_secs_f64();
+        if secs < Self::EVERY.as_secs_f64() {
+            return;
+        }
+        self.last = Some(now);
+        let fps = (self.pictures - self.pictures_logged) as f64 / secs;
+        self.pictures_logged = self.pictures;
+        tracing::info!(
+            key,
+            packets = self.packets,
+            units = self.units,
+            idr = self.idr,
+            i_pictures = self.i_pictures,
+            lost_units = self.lost,
+            pictures = self.pictures,
+            fps = format!("{fps:.1}"),
+            errors = self.errors,
+            early = r.early,
+            late = r.late,
+            gaps = r.gaps,
+            ssrc_changes = r.ssrc_changes,
+            "video receive stats"
+        );
     }
 }
 
@@ -1732,6 +1997,7 @@ mod tests {
             marker,
             seq,
             timestamp: ts,
+            ssrc: 1,
         }
     }
 

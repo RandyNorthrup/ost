@@ -120,6 +120,7 @@ fn video_packet(rtp: &[u8]) -> VideoPacket {
         marker: rtp[1] & 0x80 != 0,
         seq: u16::from_be_bytes([rtp[2], rtp[3]]),
         timestamp: u32::from_be_bytes([rtp[4], rtp[5], rtp[6], rtp[7]]),
+        ssrc: 0,
     }
 }
 
@@ -286,12 +287,14 @@ fn the_receiver_decodes_what_the_sender_sends_and_publishes_it() {
     assert!(f.yuv().is_some_and(|y| !y.alpha));
     assert!(!rx.keyframe_wanted.load(Ordering::Relaxed));
 
-    // A packet lost from the next frame: it asks for a keyframe again.
-    let next = tx.frame(frame(4, W, H));
-    let mut next: Vec<_> = next.iter().map(|p| video_packet(p)).collect();
-    next.last_mut().unwrap().seq = next.last().unwrap().seq.wrapping_add(5);
-    for p in next {
-        rx.push(p);
+    // A packet lost from the next frame: once the frames after it are
+    // past the reorder wait, it asks for a keyframe again.
+    for t in 4..14 {
+        for p in tx.frame(frame(t, W, H)).iter().map(|p| video_packet(p)) {
+            let mut p = p;
+            p.seq = p.seq.wrapping_add(5);
+            rx.push(p);
+        }
     }
     let until = Instant::now() + Duration::from_secs(5);
     while !rx.keyframe_wanted.load(Ordering::Relaxed) && Instant::now() < until {

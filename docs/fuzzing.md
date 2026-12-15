@@ -27,7 +27,7 @@ crate turns on.
 | `rtcp` | RTCP compound packets and TWCC feedback, read by the send-side estimator | `calling/rtcp.rs`, `send_bwe.rs` |
 | `twcc_recorder` | Transport-wide sequence numbers recorded and reported | `calling/twcc.rs` |
 | `h264_fua` | H.264 RTP payloads (single NAL, FU-A) reassembled | `calling/video.rs` |
-| `h264_depacketizer` | H.264 RTP payloads (single NAL, STAP-A, FU-A) into access units (needs `--features video`) | `calling/webrtc_video.rs` |
+| `h264_depacketizer` | H.264 RTP payloads (single NAL, STAP-A, FU-A) put back in order, then into access units (needs `--features video`) | `calling/webrtc_video.rs` |
 | `call_signaling` | Call invitations and callbacks (re-offers, transfers, parks) | `calling/incoming.rs`, `calling/mod.rs` |
 | `trouter_frame` | Trouter socket frames: the data frame decoded once (`DataFrame::parse`), the gzip and base64 layers, `chat_event_json`, call payloads and sync replies | `trouter/mod.rs`, `trouter/websocket.rs` |
 | `html_sanitizer` | Message HTML: `sanitize_core` through every entry point, `strip_html`, `body_for_display`, link previews, reader text | `api/messages.rs`, `api/chat.rs`, `calling/meeting_info.rs`, `api/url_preview.rs`, `api/reader_text.rs` |

@@ -17,6 +17,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   face moving over a dark backdrop was blended into the frames before it
   and trailed behind.
 
+- Calls: others' cameras no longer freeze at a picture or two a second
+  when packets arrive out of order, as they do through Teams' relays and
+  at 720p, where a keyframe is a burst of a hundred packets or more. OST
+  took any packet out of sequence as a loss and dropped everything until
+  the next keyframe; it now puts packets back in order.
+
 ## [0.6.0] - 2026-12-15
 
 The first release after 0.5.0: 274 pull requests. The ones users notice first:
