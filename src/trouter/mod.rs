@@ -602,7 +602,15 @@ where
     } else {
         session::WORK_HOST
     };
-    let (session, epid) = session::negotiate_at(&http, skype_token_str, host).await?;
+    // (As the kept endpoint, so what Trouter stored while OST was away is
+    // delivered now; registrar::messaging_endpoint_id.)
+    let (session, epid) = session::negotiate_with(
+        &http,
+        skype_token_str,
+        host,
+        registrar::messaging_endpoint_id(),
+    )
+    .await?;
 
     // 2. Get socket.io session ID (authenticated via X-Skypetoken header)
     let session_id = session::get_session_id(&session, skype_token_str, &epid).await?;

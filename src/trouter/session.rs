@@ -129,13 +129,25 @@ pub async fn negotiate(
     negotiate_at(http, skype_token, WORK_HOST).await
 }
 
-/// [`negotiate`] at a Trouter host ([`WORK_HOST`] or [`PERSONAL_HOST`]).
+/// [`negotiate`] at a Trouter host ([`WORK_HOST`] or [`PERSONAL_HOST`]),
+/// as a new endpoint (a random `epid`).
 pub async fn negotiate_at(
     http: &reqwest::Client,
     skype_token: &str,
     host: &str,
 ) -> Result<(SessionResponse, String)> {
-    let epid = uuid::Uuid::new_v4().to_string();
+    negotiate_with(http, skype_token, host, &uuid::Uuid::new_v4().to_string()).await
+}
+
+/// [`negotiate_at`] as the endpoint `epid` (the chat socket's kept one,
+/// [`super::registrar::messaging_endpoint_id`]).
+pub async fn negotiate_with(
+    http: &reqwest::Client,
+    skype_token: &str,
+    host: &str,
+    epid: &str,
+) -> Result<(SessionResponse, String)> {
+    let epid = epid.to_string();
     let url = format!("https://{host}/v4/a?epid={}", epid);
 
     tracing::info!("Negotiating trouter session (epid={})", epid);

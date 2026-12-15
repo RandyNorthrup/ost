@@ -3173,7 +3173,9 @@ fn call_tag_of(id: &str) -> Option<String> {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    Some(format!("{:012x}", h & 0xffff_ffff_ffff))
+    let tag = format!("{:012x}", h & 0xffff_ffff_ffff);
+    super::outgoing::note_call_tag(&tag);
+    Some(tag)
 }
 
 /// The Trouter callback base with a call's tag in it (`…/x<tag>/`), as a
