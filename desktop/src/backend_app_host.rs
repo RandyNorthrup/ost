@@ -939,7 +939,11 @@ impl qobject::AppHostBackend {
 
     pub fn harness_guard_script(&self) -> QString {
         QString::from(
-            harness_guard_source(teams_cli::api::harness_guard::harness_run()).as_str(),
+            harness_guard_source(
+                teams_cli::api::harness_guard::harness_run(),
+                teams_cli::api::harness_guard::extra_test_accounts(),
+            )
+            .as_str(),
         )
     }
 
