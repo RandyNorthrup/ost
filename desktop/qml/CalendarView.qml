@@ -2216,6 +2216,9 @@ Item {
         property bool strong: false
         /// After the label in 400 (the range's " (Week 50)").
         property string suffix
+        /// Its label's colour: NeutralForeground2, #424242 in Light and
+        /// #D6D6D6 in Dark and High contrast, as Teams' toolbar (TASK-0837).
+        readonly property color labelColor: theme.pick("#424242", "#D6D6D6", "#D6D6D6")
         /// Teams' "Filter applied": a 0.67 #BDBDBD edge.
         property bool outlined: false
         /// Teams 26334's calendar toolbar (Fluent v9 buttons, TASK-0748): a
@@ -2259,8 +2262,8 @@ Item {
             Item { visible: bb.v9 && !!bb.icon && !!bb.label; width: 6; height: 1 }
             Row {
                 visible: !!bb.label
-                Text { textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong || bb.v9 ? Font.DemiBold : Font.Normal; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
-                Text { visible: !!bb.suffix; textFormat: Text.PlainText; text: bb.suffix; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
+                Text { textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong || bb.v9 ? Font.DemiBold : Font.Normal; color: theme.onFill(bb, bb.primary ? "white" : bb.labelColor) }
+                Text { visible: !!bb.suffix; textFormat: Text.PlainText; text: bb.suffix; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(bb, bb.primary ? "white" : bb.labelColor) }
             }
             Item { visible: bb.v9 && bb.chevron && (!!bb.icon || !!bb.label); width: 4; height: 1 }
             FluentIcon { visible: bb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
