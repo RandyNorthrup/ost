@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 # OST's linters for everything but Rust (CONTRIBUTING.md "Code style"); CI
 # runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
-# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|all]...
+# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|all]...
 #
 #   qml  qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
@@ -16,6 +16,9 @@
 #        (tools/lint/coverage_off.py; --fix there adds what's missing)
 #   spdx every source file starts with its copyright and licence lines
 #        (tools/ci/spdx_headers.py; --fix adds them)
+#   tasks  no added task-file line names a later task (AGENTS.md: "Never
+#        reference future tasks (only tasks with id < current task id)";
+#        tools/lint/task_refs.py, against the PR's base or origin/main)
 #
 # Every part fails on any finding. Tools are found on PATH, or set
 # QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
@@ -112,14 +115,21 @@ lint_spdx() {
   python3 tools/ci/spdx_headers.py
 }
 
+lint_tasks() {
+  echo "== Task files name no later task"
+  # The checker's own tests first (tools/lint/test_task_refs.py).
+  python3 -m unittest tools/lint/test_task_refs.py || return 1
+  python3 tools/lint/task_refs.py
+}
+
 [ $# -gt 0 ] || set -- all
 mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py cov spdx; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py|cov|spdx) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py cov spdx tasks; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|cov|spdx|tasks) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks or all)" >&2; exit 2 ;;
   esac
 done
 exit $status
