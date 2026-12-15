@@ -151,7 +151,7 @@ fn graph_calendar_writes_are_found_with_what_they_reach() {
     );
     assert_eq!(
         c(Method::POST, &format!("{g}/groups/g-1/calendar/events")),
-        Some(Target::Group("g-1".into()))
+        Some(Target::Group("g-1".into(), None))
     );
     // Reads (free/busy, suggestions; any GET) and what isn't a calendar's.
     assert_eq!(
@@ -246,7 +246,7 @@ fn middle_tier_calendar_writes_are_found_with_what_they_reach() {
             Method::POST,
             &format!("{mt}/groups/smtp:team@example.com/calendars/default/events")
         ),
-        Some(Target::GroupMail("team@example.com".into()))
+        Some(Target::GroupMail("team@example.com".into(), None))
     );
     assert_eq!(
         c(Method::POST, &format!("{mt}/me/calendars/events")),
@@ -433,4 +433,47 @@ async fn a_teams_meetings_participants_are_checked() {
     harness_run_in_tests(false);
     let b = serde_json::to_vec(&real).unwrap();
     assert!(check(&Method::POST, &post, &none(), Some(&b)).await.is_ok());
+}
+
+#[test]
+fn a_team_calendars_event_and_the_personal_middle_tier_are_found() {
+    let g = "https://graph.microsoft.com/v1.0";
+    let c = |m: Method, u: &str| classify(&m, &url(u), &none(), &Value::Null);
+    // A channel meeting's event: the team's members and the event's own
+    // people (an attendee who isn't a member).
+    assert_eq!(
+        c(
+            Method::POST,
+            &format!("{g}/groups/g-1/events/AAMkG/forward")
+        ),
+        Some(Target::Group("g-1".into(), Some("AAMkG".into())))
+    );
+    let ical = "040000008200e00074c5b7101a82e00800000000";
+    assert_eq!(
+        c(
+            Method::PUT,
+            &format!(
+                "https://teams.microsoft.com/api/mt/amer/v2.0/groups/smtp:team@example.com/calendars/events/{ical}/cancel"
+            )
+        ),
+        Some(Target::GroupMail(
+            "team@example.com".into(),
+            Some(ical.into())
+        ))
+    );
+    // A personal account's middle tier (teams.live.com).
+    assert_eq!(
+        c(
+            Method::PUT,
+            "https://teams.live.com/api/mt/v2.0/me/calendars/events/AAMkPersonal"
+        ),
+        Some(Target::Event("AAMkPersonal".into()))
+    );
+    assert_eq!(
+        c(
+            Method::POST,
+            "https://teams.live.com/api/mt/v2.0/me/calendars/events"
+        ),
+        Some(Target::Nothing)
+    );
 }

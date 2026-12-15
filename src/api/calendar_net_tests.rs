@@ -2812,3 +2812,41 @@ async fn an_events_people_are_read_for_the_harness_check() {
     assert!(r.url.contains("$select=organizer,attendees"), "{}", r.url);
     assert_eq!(r.header("prefer"), Some("IdType=\"ImmutableId\""));
 }
+
+#[tokio::test]
+async fn a_teams_members_are_read_from_every_page() {
+    // (TASK-0841: a later page may hold the one who isn't a test account.)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let team = "11111111-2222-3333-4444-555555555555";
+    let next = format!("{GRAPH}/groups/{team}/members?$skiptoken=p2");
+    let first =
+        json!({ "value": [{ "mail": "ost-test2@scnetsolutions.com" }], "@odata.nextLink": next });
+    server.on("GET", &format!("{GRAPH}/groups/{team}/members"), move |r| {
+        if r.url.contains("skiptoken=p2") {
+            Reply::json(200, json!({ "value": [{ "mail": "someone@example.com" }] }))
+        } else {
+            Reply::json(200, first.clone())
+        }
+    });
+    let members = team_member_addresses(&client, team).await.unwrap();
+    assert_eq!(
+        members,
+        json!([{ "address": "ost-test2@scnetsolutions.com" }, { "address": "someone@example.com" }])
+    );
+}
+
+#[tokio::test]
+async fn an_ical_lookup_that_finds_nothing_is_an_error() {
+    // (TASK-0841: "no event" must never read as "no one to check".)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.on("GET", &format!("{GRAPH}/me/events"), |_| {
+        Reply::json(200, json!({ "value": [] }))
+    });
+    assert!(
+        event_people_by_ical(&client, "040000008200e00074c5b7101a82e00800000000")
+            .await
+            .is_err()
+    );
+}

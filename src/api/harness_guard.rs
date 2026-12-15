@@ -215,11 +215,12 @@ pub(crate) enum Target {
     Event(String),
     /// An event by its iCalUId (Teams' middle tier's calendar requests).
     ICalUid(String),
-    /// A team's calendar, by its group id.
-    Group(String),
+    /// A team's calendar, by its group id: its members, and the people
+    /// of the event the request names in it (by id or iCalUId), if any.
+    Group(String, Option<String>),
     /// A team's calendar, by its group mailbox (the middle tier's
-    /// groups/smtp:…).
-    GroupMail(String),
+    /// groups/smtp:…), and the event the request names in it.
+    GroupMail(String, Option<String>),
 }
 
 /// Outlook's service.svc actions that change nothing.
@@ -299,7 +300,14 @@ pub(crate) fn classify(
                 return None;
             }
             if lower.get(1).map(String::as_str) == Some("groups") {
-                return Some(Target::Group(segs.get(2).cloned().unwrap_or_default()));
+                let event = lower
+                    .iter()
+                    .position(|s| s == "events")
+                    .and_then(|i| segs.get(i + 1).cloned());
+                return Some(Target::Group(
+                    segs.get(2).cloned().unwrap_or_default(),
+                    event,
+                ));
             }
             match lower.iter().position(|s| s == "events") {
                 Some(i) if i + 1 < segs.len() => Some(Target::Event(segs[i + 1].clone())),
@@ -328,7 +336,9 @@ pub(crate) fn classify(
             }
             Some(owa_event(body).map_or(Target::Nothing, Target::Event))
         }
-        _ if (host.ends_with("teams.microsoft.com") || host.ends_with("teams.cloud.microsoft"))
+        _ if (host.ends_with("teams.microsoft.com")
+            || host.ends_with("teams.cloud.microsoft")
+            || host.ends_with("teams.live.com"))
             && has("mt") =>
         {
             if !has("calendars") && !has("groups") {
@@ -338,7 +348,11 @@ pub(crate) fn classify(
                 return None;
             }
             if let Some(g) = segs.iter().find_map(|s| s.strip_prefix("smtp:")) {
-                return Some(Target::GroupMail(g.to_string()));
+                let event = lower
+                    .iter()
+                    .position(|s| s == "events")
+                    .and_then(|i| segs.get(i + 1).cloned());
+                return Some(Target::GroupMail(g.to_string(), event));
             }
             match lower.iter().position(|s| s == "events") {
                 Some(i) if i + 1 < segs.len() => {
@@ -367,12 +381,27 @@ async fn people(target: &Target) -> Result<Value> {
         Target::Nothing => Ok(json!([])),
         Target::Event(id) => crate::api::calendar::event_people(&client, id).await,
         Target::ICalUid(uid) => crate::api::calendar::event_people_by_ical(&client, uid).await,
-        Target::Group(gid) => crate::api::calendar::team_member_addresses(&client, gid).await,
-        Target::GroupMail(mail) => {
+        Target::Group(gid, event) => team_and_event(&client, gid, event.as_deref()).await,
+        Target::GroupMail(mail, event) => {
             let gid = crate::api::calendar::group_id_of_mail(&client, mail).await?;
-            crate::api::calendar::team_member_addresses(&client, &gid).await
+            team_and_event(&client, &gid, event.as_deref()).await
         }
     }
+}
+
+/// A team's members and, when the request names one, its event's people
+/// (a channel meeting's attendees need not be members).
+async fn team_and_event(
+    client: &crate::api::client::TeamsClient,
+    gid: &str,
+    event: Option<&str>,
+) -> Result<Value> {
+    let members = crate::api::calendar::team_member_addresses(client, gid).await?;
+    let event = match event {
+        Some(e) => crate::api::calendar::group_event_people(client, gid, e).await?,
+        None => json!([]),
+    };
+    Ok(json!([members, event]))
 }
 
 /// The body a request sends as JSON: its body, or Outlook's
