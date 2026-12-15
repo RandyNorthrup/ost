@@ -336,7 +336,7 @@ fn the_messaging_endpoint_id_is_kept_for_this_machine() {
     let path = dir.join("profile").join("chat-endpoint-id");
 
     // First run: a new id, written with the machine it's for.
-    let first = messaging_id_from(None, Some(path.clone()), "machine-a");
+    let first = messaging_id_from(None, None, Some(path.clone()), "machine-a");
     assert!(uuid::Uuid::parse_str(&first).is_ok());
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
@@ -344,31 +344,68 @@ fn the_messaging_endpoint_id_is_kept_for_this_machine() {
     );
     // Next run on the same machine: the same one.
     assert_eq!(
-        messaging_id_from(None, Some(path.clone()), "machine-a"),
+        messaging_id_from(None, None, Some(path.clone()), "machine-a"),
         first
     );
     // The same profile copied to another machine: a new one, kept there.
-    let other = messaging_id_from(None, Some(path.clone()), "machine-b");
+    let other = messaging_id_from(None, None, Some(path.clone()), "machine-b");
     assert_ne!(other, first);
     assert_eq!(
-        messaging_id_from(None, Some(path.clone()), "machine-b"),
+        messaging_id_from(None, None, Some(path.clone()), "machine-b"),
         other
     );
     // A second client of the profile names its own…
     assert_eq!(
-        messaging_id_from(Some(env_id.into()), Some(path.clone()), "machine-b"),
+        messaging_id_from(Some(env_id.into()), None, Some(path.clone()), "machine-b"),
         env_id
     );
     // …unless it isn't a UUID.
     assert_eq!(
-        messaging_id_from(Some("not-a-uuid".into()), Some(path.clone()), "machine-b"),
+        messaging_id_from(
+            Some("not-a-uuid".into()),
+            None,
+            Some(path.clone()),
+            "machine-b"
+        ),
         other
     );
     // A damaged file is replaced; nowhere to keep it, still an id.
     std::fs::write(&path, "garbage").unwrap();
-    let replaced = messaging_id_from(None, Some(path.clone()), "machine-b");
+    let replaced = messaging_id_from(None, None, Some(path.clone()), "machine-b");
     assert!(uuid::Uuid::parse_str(&replaced).is_ok() && replaced != other);
-    assert!(uuid::Uuid::parse_str(&messaging_id_from(None, None, "m")).is_ok());
+    assert!(uuid::Uuid::parse_str(&messaging_id_from(None, None, None, "m")).is_ok());
+
+    // A second instance given only a calling id (set by hand) gets a chat
+    // id made from it: stable, its own, never the kept one or the calling
+    // one, and the chat id named outright still wins.
+    let calling = "2d0a9e6c-3f4b-4c5d-9e8f-7a6b5c4d3e2f";
+    std::fs::write(&path, format!("{first}\nmachine-a\n")).unwrap();
+    let second = messaging_id_from(None, Some(calling.into()), Some(path.clone()), "machine-a");
+    assert!(uuid::Uuid::parse_str(&second).is_ok());
+    assert_ne!(second, first);
+    assert_ne!(second, calling);
+    assert_eq!(
+        messaging_id_from(None, Some(calling.into()), Some(path.clone()), "machine-a"),
+        second
+    );
+    assert_ne!(
+        messaging_id_from(None, Some(env_id.into()), Some(path.clone()), "machine-a"),
+        second
+    );
+    assert_eq!(
+        messaging_id_from(
+            Some(env_id.into()),
+            Some(calling.into()),
+            Some(path.clone()),
+            "machine-a"
+        ),
+        env_id
+    );
+    // …and leaves the first instance's kept id alone.
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        format!("{first}\nmachine-a\n")
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     // The process's id is one id, every time, and not the calling one.
