@@ -230,6 +230,13 @@ class Authenticator:
         except OSError as x:  # the log must never stop the key
             print(f"fidokey: event log: {x}", file=sys.stderr, flush=True)
 
+    def forget_pin_state(self):
+        """What a reset or a new PIN must not carry over: the soft PIN block, the pinToken a client
+        may still hold, and the rest of a multi-account answer."""
+        self.consecutive = 0
+        self.pin_token = secrets.token_bytes(32)
+        self.next_assertions = None
+
     def power_cycle(self):
         _, _, ec, *_ = crypto()
         self.ka = ec.generate_private_key(ec.SECP256R1())
@@ -538,8 +545,7 @@ class Authenticator:
     def reset(self, p):
         self.wait_touch()
         self.s.update(pin_hash=None, retries=8, creds=[])
-        self.consecutive = 0  # (a fresh key: no soft PIN block left from before the reset)
-        self.next_assertions = None  # (nor the rest of a multi-account answer, with deleted keys)
+        self.forget_pin_state()  # (a fresh key: no soft block, pinToken or pending answer from before)
         self.save()
         self.event(what="reset")
         return None
@@ -1001,18 +1007,17 @@ def serve(args):
                             hashlib.sha256(words[1].encode()).digest()[:16].hex(),
                             8,
                         )
-                        auth.consecutive = 0
+                        auth.forget_pin_state()
                         auth.save()
                 elif c == "clear-pin":
                     with auth.lock:
                         auth.s["pin_hash"], auth.s["retries"] = None, 8
-                        auth.consecutive = 0
+                        auth.forget_pin_state()
                         auth.save()
                 elif c == "wipe":
                     with auth.lock:
                         auth.s.update(pin_hash=None, retries=8, creds=[])
-                        auth.consecutive = 0
-                        auth.next_assertions = None
+                        auth.forget_pin_state()
                         auth.save()
                 elif c == "stop":
                     running = False
