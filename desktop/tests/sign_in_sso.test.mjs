@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The sign-in page's wait for the identity broker (qml/sign_in_sso.mjs,
 // TASK-0773). The harness's --sso-wait-test runs the same function with
 // the real WebSso object.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Single sign-on through Microsoft's identity broker on Linux (TASK-0773).
 //!
 //! On an Intune-enrolled Linux device, Microsoft's identity broker
