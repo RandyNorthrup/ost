@@ -68,6 +68,11 @@ import QtQuick
 //             connected: join_meeting; leaves after 5 s
 //   call      Teams' echo-bot test call: call_connect; call_cpu_start /
 //             call_cpu_end mark 15 s of the call for CPU sampling
+//   callwin   two echo-bot test calls 70 s apart: call_window_frame and
+//             call_connect for each, and pane_open (People, Video effects,
+//             the camera's options: each first open, clicked 300 ms after a
+//             frame) 6 s into each, then pane_open_random (each reopened
+//             twice, 0-1000 ms after a frame at random)
 //   chats20   open 20 chats 1.5 s apart (--perf-chats20=<id>|…, else the
 //             first 20), then chats20_done (RAM sampling)
 //   gifs      in the first --perf-chats chat, each GIF and sticker played
@@ -1090,6 +1095,103 @@ Item {
                 later(15000, () => { log("call_cpu_end"); later(3000, () => endCall(done)) })
             })
         })
+    }
+
+    // callwin: the call window's first frame for a call placed (Teams' Echo
+    // test call), twice: the first call, then a second one 70 s after the
+    // first has ended and its window closed (a build that frees the call
+    // window after a call makes it again for the second; TASK-0492).
+    // call_window_frame <ms> call <1|2>: from the Call to the first frame
+    // the call window presents after it shows.
+    function step_callwin(done) {
+        var n = 0
+        var one = () => {
+            n++
+            var start = Date.now()
+            callBe.makeTestCall()
+            waitFor(() => !!refs.kCallWindow && refs.kCallWindow.visible, 30000, ok => {
+                if (!ok) { log("call_window_frame", "timeout", "call", n); endCall(done); return }
+                var w = refs.kCallWindow
+                var shown = Date.now()
+                // (When the window drew lately, for pane_open's frames_1s and
+                // since_frame.)
+                var swaps = []
+                var count = () => { swaps.push(Date.now()); if (swaps.length > 300) swaps.shift() }
+                w.frameSwapped.connect(count)
+                var f = () => {
+                    w.frameSwapped.disconnect(f)
+                    log("call_window_frame", Date.now() - start, "call", n, "shown_at", shown - start)
+                }
+                w.frameSwapped.connect(f)
+                w.requestUpdate()
+                waitFor(() => callBe.callState === "connected", 60000, ok2 => {
+                    log("call_connect", ok2 ? Date.now() - start : "timeout", "call", n)
+                    var next = () => endCall(() => {
+                        w.frameSwapped.disconnect(count)
+                        if (n < 2) later(70000, one)
+                        else done()
+                    })
+                    // pane_open <what> <ms> call <n>: 6 s into the call, the
+                    // People and Video effects panes' and the camera options'
+                    // first opens, each from the click to the next frame,
+                    // clicked 300 ms after a frame the window drew: the
+                    // call's timer draws once a second from the connect, and
+                    // a click 6 s after it came within 10 ms of that frame,
+                    // just before it (drawn with it, 2-3 ms) or just after
+                    // (the next frame waits a refresh, ~20 ms), whichever a
+                    // few ms of the build's own work decided.
+                    // pane_open_random ... offset <ms>: then each again twice,
+                    // 0-1000 ms after a frame at random, as a user's click
+                    // falls. Each also logs the frames the window drew in the
+                    // second before the click, the ms since its last frame
+                    // and how many of its parts were still being made
+                    // (measurement only).
+                    var click = (label, what, act, undo, k, extra) => {
+                        var t0 = Date.now()
+                        var recent = swaps.filter(t => t0 - t <= 1000).length
+                        var since = swaps.length ? t0 - swaps[swaps.length - 1] : -1
+                        var loading = w.lazyLoadingForTest ? w.lazyLoadingForTest() : 0
+                        var f = () => {
+                            w.frameSwapped.disconnect(f)
+                            log(label, what, Date.now() - t0, "call", n, ...extra, "frames_1s", recent, "since_frame", since, "loading", loading)
+                            undo()
+                            later(700, k)
+                        }
+                        w.frameSwapped.connect(f)
+                        act()
+                        w.requestUpdate()
+                    }
+                    var afterNextFrame = (offset, cb) => {
+                        var fired = false
+                        var g = () => {
+                            if (fired) return
+                            fired = true
+                            w.frameSwapped.disconnect(g)
+                            later(offset, cb)
+                        }
+                        w.frameSwapped.connect(g)
+                        later(1500, g)
+                    }
+                    var panes = [
+                        ["people", () => { w.side = "people" }, () => { w.side = "" }],
+                        ["video", () => { w.side = "video" }, () => { w.side = "" }],
+                        ["camera_options", () => w.videoOptionsForTest(), () => w.videoFlyoutForTest().close()]
+                    ]
+                    var opens = panes.map(p => ["pane_open", 300, p])
+                    for (var r = 0; r < 2; r++)
+                        opens = opens.concat(panes.map(p => ["pane_open_random", Math.floor(Math.random() * 1000), p]))
+                    var go = j => {
+                        if (j >= opens.length) { later(1000, next); return }
+                        var o = opens[j]
+                        afterNextFrame(o[1], () => click(o[0], o[2][0], o[2][1], o[2][2], () => go(j + 1),
+                                                         o[0] === "pane_open" ? [] : ["offset", o[1]]))
+                    }
+                    if (!ok2) { later(3000, next); return }
+                    later(6000, () => go(0))
+                })
+            })
+        }
+        one()
     }
 
     function step_chats20(done) {
