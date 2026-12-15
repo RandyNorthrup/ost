@@ -64,7 +64,7 @@
    "unqualified": 3
   },
   "desktop/qml/AppLinkCard.qml": {
-   "unqualified": 34
+   "unqualified": 10
   },
   "desktop/qml/AppPermissionsDialog.qml": {
    "unqualified": 30
@@ -457,7 +457,7 @@
    "unqualified": 78
   },
   "desktop/qml/ExistingPageDialog.qml": {
-   "unqualified": 42
+   "unqualified": 7
   },
   "desktop/qml/ExternalBadge.qml": {
    "unqualified": 4
@@ -1049,18 +1049,18 @@
    "unqualified": 69
   },
   "desktop/qml/TabAboutDialog.qml": {
-   "unqualified": 36
+   "unqualified": 12
   },
   "desktop/qml/TabConfigDialog.qml": {
    "missing-property": 1,
    "unqualified": 108
   },
   "desktop/qml/TabConversationPane.qml": {
-   "unqualified": 40
+   "unqualified": 22
   },
   "desktop/qml/TabWindow.qml": {
-   "missing-property": 4,
-   "unqualified": 33
+   "missing-property": 2,
+   "unqualified": 8
   },
   "desktop/qml/TagDialog.qml": {
    "missing-property": 2,
@@ -1070,8 +1070,7 @@
    "unqualified": 8
   },
   "desktop/qml/TaskModuleDialog.qml": {
-   "missing-property": 3,
-   "unqualified": 29
+   "unqualified": 3
   },
   "desktop/qml/TeamActionDialog.qml": {
    "unqualified": 26
