@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-15T05:30:00Z'
+updated_date: '2026-12-15T07:59:00Z'
 labels:
   - testing
   - openssf
@@ -86,4 +86,6 @@ Built so far (#589): the integration flows share the unit tests' build (one feat
 Built so far (#625): device fixtures, batch 2. A mock Camera portal (tools/coverage/mock_portal.py) on the fixtures' bus; the camera tests also run through it (OST_CAMERA_PORTAL=1, as the Flatpak), and camera_pw.rs comes back into the measurement, over the bar.
 
 Built so far (#625, also): the mock portal's host app registry (org.freedesktop.host.portal.Registry.Register, as xdg-desktop-portal: once per connection, before any portal call, OST's app ID only). With OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 a Camera call without registration is refused, for TASK-0819 to switch on; tools/coverage/test_mock_portal.py checks the rules in the Coverage job.
+
+Built so far (#517): call-handler extraction 3, own_server_mute. Keeping a rosterUpdate that comes before the join (CallSlot::keep_early_roster), the ones the joined call replays (early_rosters_for) and when the meeting's mute counts toward Teams' alert (alerts_muted_remotely) are tested functions; own_server_mute and replay_early_rosters move verbatim to backend_calling.rs as Qt glue. Live check: a Teams meeting's organizer muted OST and OST unmuted itself.
 <!-- SECTION:NOTES:END -->
