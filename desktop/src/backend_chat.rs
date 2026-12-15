@@ -11306,6 +11306,12 @@ pub(super) fn urgent_message_read(read_position: Option<u64>, message_id: &str) 
     matches!((read_position, message_id.parse::<u64>()), (Some(p), Ok(id)) if p >= id)
 }
 
+/// Whether an urgent message was withdrawn (deleted, or edited so it's no
+/// longer urgent): its reminders stop, as the message they repeat is gone.
+pub(super) fn urgent_withdrawn(deleted: bool, importance: &str) -> bool {
+    deleted || importance != "urgent"
+}
+
 /// Whether a reminder of an urgent message goes out: not once it's read
 /// (`read`, the service's answer, None when it couldn't be asked) or while
 /// its chat is open in front of you. Without the service's answer: while
@@ -11341,14 +11347,23 @@ fn schedule_urgent_repeats(
         for _ in 0..URGENT_REPEATS {
             tokio::time::sleep(URGENT_REPEAT_EVERY).await;
             // (This message's own read state, not the chat's unread flag:
-            // a newer message sets that again after a read.)
-            let read = match TeamsClient::new().await {
-                Ok(client) => api::messages::my_read_horizon(&client, &m.conversation_id)
-                    .await
-                    .ok()
-                    .map(|position| urgent_message_read(position, &m.message_id)),
-                Err(_) => None,
+            // a newer message sets that again after a read; and the message
+            // itself, which its sender may have deleted since.)
+            let (read, withdrawn) = match TeamsClient::new().await {
+                Ok(client) => (
+                    api::messages::my_read_horizon(&client, &m.conversation_id)
+                        .await
+                        .ok()
+                        .map(|position| urgent_message_read(position, &m.message_id)),
+                    api::messages::read_message(&client, &m.conversation_id, &m.message_id)
+                        .await
+                        .is_ok_and(|v| urgent_withdrawn(v.deleted, &v.importance)),
+                ),
+                Err(_) => (None, false),
             };
+            if withdrawn {
+                break;
+            }
             let (tx, rx) = tokio::sync::oneshot::channel();
             let again = m.clone();
             let qt2 = qt.clone();
