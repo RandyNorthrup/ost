@@ -225,7 +225,7 @@
    "unqualified": 5
   },
   "desktop/qml/ChannelEmailDialog.qml": {
-   "unqualified": 49
+   "unqualified": 7
   },
   "desktop/qml/ChannelFiles.qml": {
    "unqualified": 5
@@ -234,24 +234,23 @@
    "unqualified": 12
   },
   "desktop/qml/ChannelMenu.qml": {
-   "unqualified": 57
+   "unqualified": 4
   },
   "desktop/qml/ChannelModeration.qml": {
    "unqualified": 8
   },
   "desktop/qml/ChannelNotifyDialog.qml": {
-   "unqualified": 54
+   "unqualified": 6
   },
   "desktop/qml/ChannelPageTab.qml": {
-   "missing-property": 4,
-   "unqualified": 41
+   "unqualified": 6
   },
   "desktop/qml/ChannelPosts.qml": {
    "missing-property": 22,
    "unqualified": 316
   },
   "desktop/qml/ChannelWindow.qml": {
-   "unqualified": 45
+   "unqualified": 27
   },
   "desktop/qml/ChatBubble.qml": {
    "unqualified": 9
@@ -383,7 +382,7 @@
    "unqualified": 18
   },
   "desktop/qml/CrossPostDialog.qml": {
-   "unqualified": 39
+   "unqualified": 3
   },
   "desktop/qml/CustomEmojiAdd.qml": {
    "unqualified": 16
@@ -998,7 +997,7 @@
    "unqualified": 1283
   },
   "desktop/qml/ShareChannelDialog.qml": {
-   "unqualified": 42
+   "unqualified": 9
   },
   "desktop/qml/ShareContactDialog.qml": {
    "unqualified": 17
