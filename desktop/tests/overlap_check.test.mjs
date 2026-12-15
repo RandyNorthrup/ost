@@ -336,3 +336,14 @@ test("the same avatars in a row without negative spacing, or across two rows, ar
     const root2 = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [r1, r2]);
     assert.deepEqual(findOverlaps(root2, 1000, T, 80, scanOpts()).map(x => x.kind), ["picture over picture"]);
 });
+
+test("a Column or Rectangle a QML file gave extra properties (QQuickColumn_QML_361) is still checked as one (Codex review)", () => {
+    const a = item("Button_QMLTYPE_8", { x: 0, y: 0, width: 80, height: 32 }), b = item("Button_QMLTYPE_8", { x: 0, y: 20, width: 80, height: 32 });
+    const col = item("QQuickColumn_QML_361", { x: 10, y: 10, width: 80, height: 64 }, [a, b]);
+    const t = text("Covered label", { x: 300, y: 300, width: 120, height: 20 });
+    const fill = item("QQuickRectangle_QML_7", { x: 290, y: 295, width: 200, height: 40, color: { a: 1 } });
+    const root = item("Toolbar_QMLTYPE_10", { width: 1000, height: 700 }, [col, t, fill]);
+    const f = findOverlaps(root, 1000, T, 80, scanOpts());
+    assert.deepEqual(f.map(x => x.kind).sort(), ["layout items overlap", "text covered"]);
+    assert.equal(f.find(x => x.kind === "layout items overlap").layout, "QQuickColumn");
+});

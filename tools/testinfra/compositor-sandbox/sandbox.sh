@@ -70,9 +70,17 @@ start() {
     esac
   done
   [ ${#outs[@]} -gt 0 ] || outs=("1920 1080 0 0 1" "1920 1080 -1920 0 1")
+  [[ $id =~ ^[A-Za-z0-9._-]+$ ]] || die "bad --id '$id' (letters, digits, . _ - only)"
   local d; d=$(sdir "$id")
   [ -f "$d/env" ] && die "sandbox '$id' exists; stop it first"
+  # (what a start killed outright left running, by its records, before they're deleted)
+  if [ -d "$d" ]; then cmd_stop "$id" >/dev/null 2>&1 || true; fi
   rm -rf "$d"; mkdir -p "$d/run"; chmod 700 "$d/run"
+  # a start that fails part-way stops what it has launched so far (the bus, a host KWin, ...) and
+  # drops its runtime link, so nothing outlives its records; disarmed once the env is written
+  local prev_exit; prev_exit=$(trap -p EXIT)
+  # shellcheck disable=SC2064
+  trap "cmd_stop '$id' >/dev/null 2>&1 || true" EXIT
   # the sandbox's runtime directory goes by a short name (a link to $d/run): a Unix socket path
   # has 107 bytes at most, and Hyprland's lives under hypr/<61-character instance id>/
   local rbase=${XDG_RUNTIME_DIR:-/tmp}; [ -d "$rbase" ] && [ -w "$rbase" ] || rbase=/tmp
@@ -181,6 +189,7 @@ start() {
   { echo "SANDBOX_ID=$id"; echo "SANDBOX_COMPOSITOR=$comp"; echo "XDG_RUNTIME_DIR=$run"
     echo "DBUS_SESSION_BUS_ADDRESS=$bus"; echo "XDG_SESSION_TYPE=wayland"; echo "QT_QPA_PLATFORM=wayland"
     cat "$d/env.comp"; } > "$d/env"
+  if [ -n "$prev_exit" ]; then eval "$prev_exit"; else trap - EXIT; fi
   echo "$id"
 }
 
@@ -314,6 +323,16 @@ selftest() {
   local comp=${1:-sway}; SELFTEST_ID="selftest-$comp-$$"; local id=$SELFTEST_ID
   command -v wev >/dev/null || die "selftest needs wev (apt install wev)"
   trap 'cmd_stop "$SELFTEST_ID" >/dev/null 2>&1 || true' EXIT
+  # a start whose compositor fails leaves no bus, process or runtime link behind
+  local shim; shim=$(mktemp -d)
+  local bin; case $comp in hyprland|kwin) bin=kwin_wayland;; *) bin=$comp;; esac
+  printf '#!/bin/sh\nexit 1\n' > "$shim/$bin"; chmod +x "$shim/$bin"
+  if PATH="$shim:$PATH" "$0" start "$comp" --id "$id-fail" >/dev/null 2>&1; then echo "  FAIL a failing compositor still started"; rm -rf "$shim"; exit 1; fi
+  local fd; fd=$(sdir "$id-fail")
+  if kill -0 "$(head -1 "$fd/dbus.pid" 2>/dev/null || echo 0)" 2>/dev/null || [ -L "$(cat "$fd/runlink" 2>/dev/null || echo /nonexistent)" ]; then
+    echo "  FAIL a failed start left its bus or runtime link"; kill "$(head -1 "$fd/dbus.pid")" 2>/dev/null; rm -rf "$shim"; exit 1
+  fi
+  echo "  ok   a failed start cleans up after itself"; rm -rf "$shim" "$fd"
   start "$comp" --id "$id" --out 1280x720@0,0 --out 1024x768@-1024,0 >/dev/null
   local d; d=$(sdir "$id")
   echo "outputs:"; cmd_outputs "$id" | sed 's/^/  /'
