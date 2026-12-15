@@ -7,6 +7,36 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+The first release after 0.5.0: 242 pull requests. The ones users notice first:
+
+- **Sign in with a passkey from your browser or password manager.** OST's
+  security-key dialog on Microsoft's sign-in page now offers "Use a passkey
+  from your browser or password manager": it switches to Teams desktop's
+  device-code sign-in, so you finish in your own browser, where that passkey
+  works, and OST carries on (#559, issue #402). Security keys work in the
+  embedded sign-in itself too (#447).
+- **Calls through Teams' relays.** STUN and TURN go to Teams' own relays,
+  every call offers a relay candidate, and media goes through the relay when
+  that's the path that works, so calls connect behind carrier-grade and other
+  restrictive NATs. OST no longer contacts Google's STUN server (#581). Calls
+  behind a port-mapping NAT name the right port in their offer (#403, by
+  th3noname, who also first got calls through Teams' UDP relay in #395).
+- **Cancelling a meeting works on every account.** Some mailboxes, never
+  opened in Outlook on the web, answered every calendar action with an empty
+  reply; OST now starts Outlook's session first, as Teams' hosted calendar
+  does, so Cancel meeting and the event page work there too (#597).
+- **Every package proves it can show a web page before it ships.**
+  `ost-desktop --check-web` loads a page in Qt WebEngine, and every package
+  build runs it. It caught a development-build regression (never released)
+  in which the AppImage, the tarball and AUR `ost-bin` lacked Qt WebEngine's
+  helper process and stopped at their first web page (#546).
+
+Thanks to **pbjorklund** (the plan sandbox seeds Rust's hash keys before it
+locks down, #492), **th3noname** (#403, #395) and **Serph91P** (the
+minimized meeting window in the dark theme, #289).
+
 ### Added
 
 - `ost-desktop --check-web` shows a local page in Qt WebEngine, runs script
@@ -52,6 +82,45 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   `SPDX-License-Identifier: MIT`), checked in CI; `vendor/` keeps its
   upstream notices (TASK-0648).
 
+- Sign-in: security keys (WebAuthn) in the embedded sign-in (#447), and a
+  passkey from your browser or password manager through device-code
+  sign-in, with the code, Open browser and the reason it stopped when it
+  does (#559).
+- Calls: Teams' relays for STUN and TURN (UDP, TCP and TLS 443), relay
+  candidates in every offer and answer, and media through the relay (#581).
+- Calls: group chat audio drop-in with its live roster and Ring others to
+  join (#399); call keys that work from anywhere on the desktop, Ctrl+Shift+P
+  and the shared screen's zoom keys (#334); zoom and pan of a shared screen
+  with the presenter's name tag (#344); the sharer's border around a shared
+  screen or window (#379, #390); presenting minimizes into the compact
+  gallery (#372); the Calls app's Teams Phone line and delegator tabs (#465);
+  History's Copilot area and a recorded call's recording card (#487).
+- Meetings: the stage as Teams lays it out (speaker swap, bars, gallery
+  limit, reactions, raise hand, View menu; #341); the People pane and
+  pre-join as Teams builds them, with its join checks (CAPTCHA, pre-meeting
+  consent; #352, #387, #471, #513); the Apps pane, meeting app side panels
+  and app tabs (#345); organization backgrounds and the video effects policy
+  (#410); the spoken-language prompt and others' network strength (#377);
+  Notes and a floating window choice as Teams (#336); Meet now's landing
+  (#460).
+- Calendar: live sync, your week, category colours, the new peek card and
+  the grid's mouse and keyboard (#349); the work plan, People in office and
+  your work location from the after-hours line (#370, #442).
+- Chat: the keyboard as Teams in the chat list and messages (#331); chat
+  list filters, menus, sections, dragging and section icons (#333, #369,
+  #421, #422); a chat's Shared tab from Teams' service (#342); message
+  action details (#362); the conversation header's details (#359); Show
+  hidden chat history where Teams shows it (#468).
+- Activity and notifications: banners per activity type, desktop Do not
+  disturb and the jump list (#351); your own presence as Teams pushes it,
+  with priority contacts (#340, #378).
+- Files and apps: Create or upload, drag-and-drop uploads with progress and
+  a channel's ··· commands (#335); Store requests for blocked apps,
+  private channels' apps and tags (#348); channel tags on private and shared
+  channels (#398); Teams' app caching for hosted apps (#297).
+- OST Sans, a renamed Selawik whose Semibold advances match Segoe UI (OFL;
+  #446).
+
 ### Changed
 
 - Calls: ending a call closes its window at once, as Teams does, instead of
@@ -80,6 +149,22 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   instead of always twice it. The objects OST keeps at idle went from
   about 55,000 to 18,000 (TASK-0492).
 
+- Start-up and views: the app's JavaScript modules are compiled ahead of
+  time (#507), QML is compiled only when it changed and in parallel (#311),
+  QML loads without Qt's file selector (#393), and the theme's helpers are
+  typed so compiled bindings call them directly (#570). The QML disk cache
+  is keyed by the build's own QML, so a new version never runs an older
+  one's cached code (#488).
+- Look and feel, matched to Teams desktop 26304/26334: the call bar's states,
+  Mic and Camera and its timer (#330, #385, #462, #535); the meeting tiles,
+  hand badge and stage in dark meetings (#312, #315); the compose box,
+  formatting bar, fun picker, hover bar and message spacing (#428, #436,
+  #440, #443, #544); chat header tabs and the quoted reply card (#439,
+  #467); the chat list's rows, unread names and dots (#481–#485, #531);
+  Settings' texts, values and left pane (#426, #429); the live captions
+  pane (#453); the in-call No Microphone notice (#463); primary buttons'
+  pressed fill (#548, #567); Copy link's sheet (#319, #328).
+
 ### Fixed
 
 - Calls: incoming call and meeting audio no longer crackles, stalls and
@@ -91,6 +176,43 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   instead of dropping 20 ms pieces of speech. Lost packets are concealed
   with Opus' in-band FEC and loss concealment instead of being left out
   (TASK-0587).
+
+- Calls: CSA calls use the profile's CSA region (#454, issue #400); a call
+  placed before the push channel connects waits for it instead of failing
+  (#576); two calls with the same person stay apart (#382, #511); the
+  original call ends after a transfer or park completes (#464); a call that
+  only rang here makes no call window (#580).
+- Chat: unread chats from every slice of conversations, not only the
+  latest hundred (#448); read receipts load again after signing in (#430);
+  meeting chats stay in the chat list after opening them from search
+  (#292); a /meet/ short link joins its own meeting, not a new one (#332);
+  joining a team with a code opens the team (#547).
+- A refused rich-text picture no longer crashes OST (#346); the background
+  catalog loads when Teams' CDN sends it gzip-encoded (#383); notification
+  banners show folded replies and reactions again and open on the primary
+  monitor (#456); High contrast fixes across search, read receipts, tiles,
+  the call bar, the chat list and every dialog's overlay (#424, #438, #452,
+  #458, #484, #582).
+- The minimized meeting window follows the dark theme (#289, by Serph91P).
+- install-user.sh's menu entry starts the installed binary by its full path
+  outside /usr (#293).
+
+### Security
+
+- The plan sandbox seeds Rust's hash keys before it locks down, so plans
+  that build hash maps no longer fail under it (#492, by pbjorklund).
+- QML can only fetch from an allowlist, and rich text shows only OST's
+  cached pictures (#291); the Q25 hardening and correctness passes over the
+  engine, calling, QML and C++ (#295, #296, #298, #299, #302).
+- Release tags must be signed by a key in `.github/release-tag-signers`, and
+  every fuzz target runs on the release commit before anything is published
+  (#326). CodeQL runs as a workflow of the repository's own (#434). Each
+  release carries an OpenVEX document for the bundled libraries (#360).
+- The AppImage bundles a minimal, current FFmpeg (8.1.4) (#375).
+- The OST Sans build uses fontTools 4.60.2 (GHSA-768j-98cg-p3fv; build tool
+  only, #561).
+- Every source file carries its copyright and SPDX licence lines, checked
+  in CI (#529).
 
 ## [0.5.0] - 2026-12-07
 
