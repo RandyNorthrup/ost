@@ -157,7 +157,12 @@ directory of their own (their sockets in its `run/`, never a desktop
 session's), and adds what the tests use:
 
 - a camera: SPA's `videotestsrc` as a PipeWire Video/Source node in the
-  Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`).
+  Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`);
+- the desktop portal's Camera interface on that bus
+  ([`tools/coverage/mock_portal.py`](../../tools/coverage/mock_portal.py)):
+  access granted, and a PipeWire remote to the server above. The Coverage
+  job runs the camera tests twice, straight from PipeWire and with
+  `OST_CAMERA_PORTAL=1` through the portal (as the Flatpak does).
 
 The tests that need them are in `*_fixture_tests.rs` modules
 (`fixture_tests` in the test names) and are `#[ignore]`d, with the reason
@@ -264,7 +269,6 @@ summary, and the branch job does the same for branches. Quote both.
 | `desktop/src/window_tool.rs` | 27 | The `WindowTool` QML item: asks the compositor (through Qt's native window) whether its window is shown and places it in a layer-shell layer. |
 | `desktop/src/key_typer.rs` | 20 | The `KeyTyper` QML item: sends real key events into its own window. |
 | `src/calling/call_test.rs` | 1,169 | The Test call: a real call to Microsoft's echo service (live Trouter session and media relays). Its parsing is tested. |
-| `src/calling/camera_pw.rs` | 1,325 | Cameras through PipeWire and the Camera portal. |
 | `src/calling/camera.rs` | 852 | V4L2 camera capture and the camera list. |
 | `src/calling/camera_controls.rs` | 361 | V4L2 camera controls (zoom, pan, exposure ioctls). |
 | `src/calling/content_camera.rs` | 136 | Frames from a real camera for the content camera. |
