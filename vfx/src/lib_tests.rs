@@ -717,6 +717,34 @@ fn blur_backgrounds_go_behind_you() {
 }
 
 #[test]
+fn a_mask_that_doesnt_come_in_time_pauses_the_wait() {
+    let _g = globals();
+    let _r = Reset;
+    set(Settings {
+        background: Background::Blur(Blur::Standard),
+        ..Settings::default()
+    });
+    let (w, h) = (32usize, 18usize);
+    // A model that has loaded but never answers (a slow machine).
+    let (mut p, _rx) = with_mask(all(1.0));
+    p.wait = Duration::from_millis(20);
+    p.model_up.store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut f = flat(w, h, 100, 128, 128);
+    p.process(w as u32, h as u32, &mut f);
+    assert!(p.stats().wait >= Duration::from_millis(20));
+    assert_eq!(p.wait_paused, MASK_WAIT_PAUSE);
+    // The frames after don't wait...
+    for _ in 0..MASK_WAIT_PAUSE {
+        p.process(w as u32, h as u32, &mut f);
+        assert!(p.stats().wait < Duration::from_millis(20));
+    }
+    // ...then one tries again.
+    assert_eq!(p.wait_paused, 0);
+    p.process(w as u32, h as u32, &mut f);
+    assert!(p.stats().wait >= Duration::from_millis(20));
+}
+
+#[test]
 fn masks_are_eased_and_kept_until_a_new_one() {
     let _g = globals();
     let _r = Reset;
@@ -989,4 +1017,49 @@ fn the_model_gets_the_newest_frame() {
     inbox.close();
     inbox.put((t, vec![3]));
     assert!(inbox.wait().is_none(), "closed: the worker ends");
+}
+
+#[test]
+fn compositing_by_runs_is_compositing_every_point() {
+    // A mask with values all over, many near smoothstep's ends.
+    let mut seed = 7u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 8) as f32 / (1u32 << 24) as f32
+    };
+    let mask: Vec<f32> = (0..MASK * MASK)
+        .map(|i| match i % 5 {
+            0 => 0.0,
+            1 => 1.0,
+            2 => 0.29 + next() * 0.02,
+            3 => 0.69 + next() * 0.02,
+            _ => next(),
+        })
+        .collect();
+    for (w, h) in [(64usize, 36usize), (1280, 720), (130, 98)] {
+        let len = w * h + 2 * (w / 2) * (h / 2);
+        let data: Vec<u8> = (0..len).map(|i| (i * 7 % 251) as u8).collect();
+        let back: Vec<u8> = (0..len).map(|i| (i * 13 % 239) as u8).collect();
+        let mut fast = data.clone();
+        composite(&mut fast, &back, &mask, w, h);
+        let mut every = data.clone();
+        for y in 0..h {
+            for x in 0..w {
+                let a = alpha_at(&mask, w, h, x, y);
+                let i = y * w + x;
+                every[i] = (every[i] as f32 * a + back[i] as f32 * (1.0 - a)) as u8;
+            }
+        }
+        let (cw, ch) = (w / 2, h / 2);
+        for y in 0..ch {
+            for x in 0..cw {
+                let a = alpha_at(&mask, w, h, x * 2 + 1, y * 2 + 1);
+                for plane in [w * h, w * h + cw * ch] {
+                    let i = plane + y * cw + x;
+                    every[i] = (every[i] as f32 * a + back[i] as f32 * (1.0 - a)) as u8;
+                }
+            }
+        }
+        assert!(fast == every, "{w}x{h}");
+    }
 }

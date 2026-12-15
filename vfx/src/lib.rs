@@ -53,7 +53,7 @@ pub fn yuv420_len(w: u32, h: u32) -> Option<usize> {
 }
 
 /// MediaPipe Selfie Segmentation (landscape), made for video calls: about
-/// 6 ms a frame on one core, so a mask can be made for every frame.
+/// 6 to 7 ms a frame on one core, so a mask can be made for every frame.
 static MODEL: &[u8] = include_bytes!("../selfie_segmentation_landscape.onnx");
 
 /// What is behind you.
@@ -645,6 +645,10 @@ pub fn model_input(data: &[u8], w: u32, h: u32) -> Vec<u8> {
 /// How long a frame waits for its own mask: a little under a frame at
 /// 30 fps, less what the effects take.
 pub const MASK_WAIT: std::time::Duration = std::time::Duration::from_millis(15);
+/// A mask that didn't come in time: the frames after this many don't wait
+/// (a model slower than `MASK_WAIT` on this machine would only add the
+/// wait to every frame), then one tries again.
+const MASK_WAIT_PAUSE: u32 = 30;
 
 /// How the background mask keeps up (for measuring; `Processor::stats`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -653,6 +657,12 @@ pub struct Stats {
     pub mask_age: Option<std::time::Duration>,
     /// How long the model took for the newest mask.
     pub segment: std::time::Duration,
+    /// The last frame's steps: denoising, shrinking it for the model,
+    /// waiting for its mask, and the effects (background, soft focus).
+    pub denoise: std::time::Duration,
+    pub input: std::time::Duration,
+    pub wait: std::time::Duration,
+    pub effects: std::time::Duration,
 }
 
 /// A mask from the worker: when its frame was taken, how long the model
@@ -716,6 +726,8 @@ pub struct Processor {
     model_up: Arc<std::sync::atomic::AtomicBool>,
     /// How long a frame waits for its own mask (else it takes the newest).
     wait: std::time::Duration,
+    /// Frames left that don't wait, after a mask didn't come in time.
+    wait_paused: u32,
     /// When the frame behind the newest mask was taken.
     mask_from: Option<std::time::Instant>,
     stats: Stats,
@@ -726,6 +738,8 @@ pub struct Processor {
     /// width and height, the picture's id, the fitted I420.
     fitted: Option<(usize, usize, u64, Vec<u8>)>,
     blur: Vec<u8>,
+    /// The frame blurred for a Blur background, made while the model works.
+    blurred: Vec<u8>,
     /// Soft focus's running sums, kept from frame to frame.
     soften_sum: Vec<u32>,
     denoiser: Denoiser,
@@ -753,12 +767,14 @@ impl Processor {
             mask_ready: Arc::new(Condvar::new()),
             model_up: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             wait: MASK_WAIT,
+            wait_paused: 0,
             mask_from: None,
             stats: Stats::default(),
             mask: vec![0.0; MASK * MASK],
             have_mask: false,
             fitted: None,
             blur: Vec::new(),
+            blurred: Vec::new(),
             soften_sum: Vec::new(),
             denoiser: Denoiser::default(),
         }
@@ -828,11 +844,13 @@ impl Processor {
         }
         // Denoising is the camera's own filter: first, and also while you
         // pick Green Screen's colour.
+        let t = std::time::Instant::now();
         if current().denoise {
             self.denoiser.apply(width as usize, height as usize, data);
         } else {
             self.denoiser.reset();
         }
+        self.stats.denoise = t.elapsed();
         // While you pick Green Screen's colour you see your real backdrop.
         if PICKING.load(std::sync::atomic::Ordering::Relaxed) {
             return;
@@ -842,6 +860,10 @@ impl Processor {
     }
 
     fn own_effects(&mut self, width: u32, height: u32, data: &mut [u8]) {
+        // Steps this frame skips show as none.
+        self.stats.input = std::time::Duration::ZERO;
+        self.stats.wait = std::time::Duration::ZERO;
+        self.stats.effects = std::time::Duration::ZERO;
         let s = current();
         let (w, h) = (width as usize, height as usize);
         if data.len() < w * h * 3 / 2 || w < 2 || h < 2 {
@@ -860,23 +882,36 @@ impl Processor {
         // isn't waited for longer: the newest mask is used.
         let taken = std::time::Instant::now();
         let input = model_input(data, width, height);
+        self.stats.input = taken.elapsed();
         if let Some(inbox) = self.worker() {
             inbox.put((taken, input));
         }
+        // A blur needs no mask: made while the model works on this frame.
+        if let Background::Blur(kind) = &s.background {
+            let f = if *kind == Blur::Portrait { 4 } else { 8 };
+            blur_i420(data, w, h, f, &mut self.blurred);
+        }
+        let waited = std::time::Instant::now();
         let mut newest = self.newest.lock().unwrap();
-        if !self.wait.is_zero() && self.model_up.load(std::sync::atomic::Ordering::Relaxed) {
-            newest = self
+        if self.wait_paused > 0 {
+            self.wait_paused -= 1;
+        } else if !self.wait.is_zero() && self.model_up.load(std::sync::atomic::Ordering::Relaxed) {
+            let (n, timeout) = self
                 .mask_ready
                 .wait_timeout_while(
                     newest,
                     self.wait,
                     |n| !matches!(n, Some((from, ..)) if *from >= taken),
                 )
-                .unwrap()
-                .0;
+                .unwrap();
+            newest = n;
+            if timeout.timed_out() {
+                self.wait_paused = MASK_WAIT_PAUSE;
+            }
         }
         let got = newest.take();
         drop(newest);
+        self.stats.wait = waited.elapsed();
         if let Some((from, took, m)) = got {
             self.mask_from = Some(from);
             self.stats.segment = took;
@@ -893,6 +928,14 @@ impl Processor {
             return;
         }
         self.stats.mask_age = self.mask_from.map(|t| taken.saturating_duration_since(t));
+        let started = std::time::Instant::now();
+        self.effects(&s, w, h, data);
+        self.stats.effects = started.elapsed();
+    }
+
+    /// Soft focus and the background, with the mask in hand.
+    fn effects(&mut self, s: &Settings, w: usize, h: usize, data: &mut [u8]) {
+        let presenter = presenter_mask();
         if s.soft_focus {
             soften(
                 &mut data[..w * h],
@@ -913,16 +956,7 @@ impl Processor {
             _ => None,
         };
         let back: &[u8] = match (&s.background, picture) {
-            (Background::Blur(kind), _) => {
-                blur_i420(
-                    data,
-                    w,
-                    h,
-                    if *kind == Blur::Portrait { 4 } else { 8 },
-                    &mut self.blur,
-                );
-                &self.blur
-            }
+            (Background::Blur(_), _) => &self.blurred,
             (_, Some(p)) => {
                 self.fit_background(&p, w, h);
                 &self.fitted.as_ref().unwrap().3
@@ -1160,54 +1194,80 @@ fn mask_tap(x: usize, n: usize) -> (usize, usize, f32) {
     )
 }
 
-/// [`alpha_at`] for a whole row (`yt` the row's tap, `xs` its columns'):
-/// the same arithmetic, without working out the taps for every point.
-fn alpha_row(
+/// The runs of columns that fall between the same two mask points:
+/// (first mask point, second, first column, end).
+fn tap_runs(xs: &[(usize, usize, f32)]) -> Vec<(usize, usize, usize, usize)> {
+    let mut runs: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for (x, &(x0, x1, _)) in xs.iter().enumerate() {
+        match runs.last_mut() {
+            Some(r) if r.0 == x0 && r.1 == x1 => r.3 = x + 1,
+            _ => runs.push((x0, x1, x, x + 1)),
+        }
+    }
+    runs
+}
+
+/// One row of [`composite`]: where the four mask points around a run are
+/// all clearly background (or all clearly you), the run is copied (or
+/// left): their alpha is exactly 0 (or 1) — the margin to smoothstep's
+/// 0.3 and 0.7 covers rounding — so only the edges are worked out, with
+/// [`alpha_at`]'s arithmetic. The result is the same as blending every
+/// point.
+fn composite_row(
+    data: &mut [u8],
+    back: &[u8],
     mask: &[f32],
     yt: (usize, usize, f32),
     xs: &[(usize, usize, f32)],
-    out: &mut Vec<f32>,
+    runs: &[(usize, usize, usize, usize)],
 ) {
     let (y0, y1, ty) = yt;
     let (r0, r1) = (&mask[y0 * MASK..][..MASK], &mask[y1 * MASK..][..MASK]);
-    out.clear();
-    out.extend(xs.iter().map(|&(x0, x1, tx)| {
-        let a = r0[x0] * (1.0 - tx) + r0[x1] * tx;
-        let b = r1[x0] * (1.0 - tx) + r1[x1] * tx;
-        let p = a * (1.0 - ty) + b * ty;
-        // Smoothstep from 0.3 to 0.7.
-        let t = ((p - 0.3) / 0.4).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    }));
-}
-
-/// `back` where `a` is 0, `data` where it is 1, else the two blended.
-fn blend_row(data: &mut [u8], back: &[u8], alpha: &[f32]) {
-    for ((d, b), &a) in data.iter_mut().zip(back).zip(alpha) {
-        if a <= 0.0 {
-            *d = *b;
-        } else if a < 1.0 {
-            *d = (*d as f32 * a + *b as f32 * (1.0 - a)) as u8;
+    for &(x0, x1, start, end) in runs {
+        let m = [r0[x0], r0[x1], r1[x0], r1[x1]];
+        if m.iter().all(|&v| v <= 0.29) {
+            data[start..end].copy_from_slice(&back[start..end]);
+            continue;
+        }
+        if m.iter().all(|&v| v >= 0.71) {
+            continue;
+        }
+        for x in start..end {
+            let tx = xs[x].2;
+            let a = r0[x0] * (1.0 - tx) + r0[x1] * tx;
+            let b = r1[x0] * (1.0 - tx) + r1[x1] * tx;
+            let p = a * (1.0 - ty) + b * ty;
+            // Smoothstep from 0.3 to 0.7.
+            let t = ((p - 0.3) / 0.4).clamp(0.0, 1.0);
+            let a = t * t * (3.0 - 2.0 * t);
+            data[x] = (data[x] as f32 * a + back[x] as f32 * (1.0 - a)) as u8;
         }
     }
 }
 
 /// You over `back` (both I420, the same size), by the mask.
 pub fn composite(data: &mut [u8], back: &[u8], mask: &[f32], w: usize, h: usize) {
-    let mut alpha = Vec::with_capacity(w);
     let xs: Vec<_> = (0..w).map(|x| mask_tap(x, w)).collect();
+    let runs = tap_runs(&xs);
     for y in 0..h {
-        alpha_row(mask, mask_tap(y, h), &xs, &mut alpha);
         let i = y * w;
-        blend_row(&mut data[i..i + w], &back[i..i + w], &alpha);
+        composite_row(
+            &mut data[i..i + w],
+            &back[i..i + w],
+            mask,
+            mask_tap(y, h),
+            &xs,
+            &runs,
+        );
     }
     let (cw, ch) = (w / 2, h / 2);
     let xs: Vec<_> = (0..cw).map(|x| mask_tap(x * 2 + 1, w)).collect();
+    let runs = tap_runs(&xs);
     for y in 0..ch {
-        alpha_row(mask, mask_tap(y * 2 + 1, h), &xs, &mut alpha);
+        let yt = mask_tap(y * 2 + 1, h);
         for plane in [w * h, w * h + cw * ch] {
             let i = plane + y * cw;
-            blend_row(&mut data[i..i + cw], &back[i..i + cw], &alpha);
+            composite_row(&mut data[i..i + cw], &back[i..i + cw], mask, yt, &xs, &runs);
         }
     }
 }
@@ -1225,17 +1285,26 @@ pub fn blur_i420(data: &[u8], w: usize, h: usize, f: usize, out: &mut Vec<u8>) {
     for (off, pw, ph) in planes {
         let f = f.max(1);
         let (sw, sh) = (pw.div_ceil(f).max(1), ph.div_ceil(f).max(1));
+        // Each block's mean (sums of whole numbers: exact in any order).
         let mut small = vec![0f32; sw * sh];
+        let mut sums = vec![0u32; sw];
         for sy in 0..sh {
-            for sx in 0..sw {
-                let (mut sum, mut n) = (0f32, 0f32);
-                for y in sy * f..((sy + 1) * f).min(ph) {
-                    for x in sx * f..((sx + 1) * f).min(pw) {
-                        sum += data[off + y * pw + x] as f32;
-                        n += 1.0;
-                    }
+            sums.iter_mut().for_each(|v| *v = 0);
+            let rows = sy * f..((sy + 1) * f).min(ph);
+            let nrows = rows.len() as u32;
+            for y in rows {
+                let row = &data[off + y * pw..][..pw];
+                for (sx, chunk) in row.chunks(f).enumerate() {
+                    sums[sx] += chunk.iter().map(|&v| v as u32).sum::<u32>();
                 }
-                small[sy * sw + sx] = if n > 0.0 { sum / n } else { 0.0 };
+            }
+            for sx in 0..sw {
+                let n = (((sx + 1) * f).min(pw) - sx * f) as u32 * nrows;
+                small[sy * sw + sx] = if n > 0 {
+                    sums[sx] as f32 / n as f32
+                } else {
+                    0.0
+                };
             }
         }
         for _ in 0..2 {
@@ -1256,16 +1325,22 @@ pub fn blur_i420(data: &[u8], w: usize, h: usize, f: usize, out: &mut Vec<u8>) {
                 }
             }
         }
+        // Stretched back (bilinear): each column's and row's taps worked
+        // out once.
+        let tap = |i: usize, n: usize| {
+            let fi = ((i as f32 + 0.5) / f as f32 - 0.5).max(0.0);
+            let i0 = (fi as usize).min(n - 1);
+            (i0, (i0 + 1).min(n - 1), fi - i0 as f32)
+        };
+        let xs: Vec<_> = (0..pw).map(|x| tap(x, sw)).collect();
         for y in 0..ph {
-            for x in 0..pw {
-                let fx = ((x as f32 + 0.5) / f as f32 - 0.5).max(0.0);
-                let fy = ((y as f32 + 0.5) / f as f32 - 0.5).max(0.0);
-                let (x0, y0) = ((fx as usize).min(sw - 1), (fy as usize).min(sh - 1));
-                let (x1, y1) = ((x0 + 1).min(sw - 1), (y0 + 1).min(sh - 1));
-                let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
-                let a = small[y0 * sw + x0] * (1.0 - tx) + small[y0 * sw + x1] * tx;
-                let b = small[y1 * sw + x0] * (1.0 - tx) + small[y1 * sw + x1] * tx;
-                out[off + y * pw + x] = (a * (1.0 - ty) + b * ty) as u8;
+            let (y0, y1, ty) = tap(y, sh);
+            let (r0, r1) = (&small[y0 * sw..][..sw], &small[y1 * sw..][..sw]);
+            let row = &mut out[off + y * pw..][..pw];
+            for (o, &(x0, x1, tx)) in row.iter_mut().zip(&xs) {
+                let a = r0[x0] * (1.0 - tx) + r0[x1] * tx;
+                let b = r1[x0] * (1.0 - tx) + r1[x1] * tx;
+                *o = (a * (1.0 - ty) + b * ty) as u8;
             }
         }
     }
