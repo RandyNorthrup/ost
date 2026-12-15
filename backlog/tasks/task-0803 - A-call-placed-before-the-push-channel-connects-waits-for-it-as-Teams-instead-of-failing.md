@@ -3,11 +3,11 @@ id: TASK-0803
 title: >-
   A call placed before the push channel connects waits for it, as Teams, instead
   of failing
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-14T03:43:00Z'
-updated_date: '2026-12-14T05:27:00Z'
+updated_date: '2026-12-15T07:52:00Z'
 labels:
   - calls
 dependencies: []
@@ -25,7 +25,7 @@ A call placed in the first seconds after OST starts, before the Trouter push cha
 - [x] #1 A call (1:1 or group) placed before Trouter has connected waits for the push channel and is then placed, with the call window showing its calling state meanwhile
 - [x] #2 If the push channel cannot connect within a bounded wait, the call fails with a clear message, not at once
 - [x] #3 A test places a call before Trouter connects and shows it goes through once the endpoint appears; answering an incoming call and the live roster use the same wait
-- [ ] #4 Live check: OST starts and places a call at once, as Teams does
+- [x] #4 Live check: OST starts and places a call at once, as Teams does
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -52,4 +52,18 @@ A call placed in the first seconds after OST starts, before the Trouter push cha
 - Fixed a desktop test race: a_call_ringing_while_busy_ends_without_ending_ours read the process-wide placing cancel before taking CANCEL_PLACING_TESTS.
 - Tests on build boxes: lib calling:: trouter:: 995 passed; desktop cancelled_call_tests / cancel_placing_is_apart_from_the_slot / unanswered_while_busy_tests 5 passed. CI all green on 83ce303e (Build and test, Clippy, Lint, Format); Codex: no findings.
 - ACs 1-3 checked. AC 4 (live: start OST and call at once) is left for Randy.
+
+- AC4 live (2026-12-15 07:51 UTC, testpc1 mirrored WSL, ost-test1, build main + #576 and later fixes, QML disk cache off): the Echo test call was queued in the rc file right after start and placed at 07:51:21, before the push channel negotiated its session (07:51:22). OST logged "waiting for the push channel to connect", then "push channel connected; the call goes on waited=2.94s"; ICE connected and DTLS-SRTP established, and the call reached Echo (connected). An earlier run where the channel was up first placed the call at once, as before.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A call placed before the Trouter push channel has connected now waits for it, as Teams' calling stack does ([waitForTrouter]), instead of failing at once with "Push channel is not connected".
+
+- trouter::wait_for_endpoint(ENDPOINT_WAIT = 30 s): woken when the endpoint is published, no polling.
+- Placing, joining (also by ID and into a kept conversation), answering and the live roster all wait; the window shows its calling/connecting state; Leave cancels the wait.
+- After the bound the call fails with "Push channel didn't connect in time".
+
+Tests: trouter endpoint_wait_tests, outgoing/join/incoming/live_roster net tests for a call before the push channel connects. Live: a call placed 1 s before the channel negotiated waited 2.9 s and connected.
+<!-- SECTION:FINAL_SUMMARY:END -->
