@@ -8,8 +8,9 @@
 //! ChannelData. It counts what it relays each way.
 
 use super::*;
+use openssl::ssl::{SslAcceptor, SslMethod, SslStream};
 use std::io::{Read, Write};
-use std::net::{TcpListener, UdpSocket as StdUdpSocket};
+use std::net::{TcpListener, TcpStream as StdTcpStream, UdpSocket as StdUdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(in crate::calling) const REALM: &str = "rtcmedia";
@@ -58,7 +59,17 @@ pub(in crate::calling) struct Counts {
 #[derive(Clone)]
 enum Client {
     Udp(Arc<StdUdpSocket>, SocketAddr),
-    Tcp(Arc<Mutex<std::net::TcpStream>>),
+    Tcp(Arc<Mutex<StdTcpStream>>),
+    Tls(Arc<Mutex<SslStream<StdTcpStream>>>),
+}
+
+/// `msg` on a stream: ChannelData padded to four bytes (RFC 5766 2.1).
+fn write_framed(w: &mut impl Write, msg: &[u8]) {
+    let mut m = msg.to_vec();
+    if (0x40..=0x7F).contains(&m[0]) {
+        m.resize(m.len().next_multiple_of(4), 0);
+    }
+    let _ = w.write_all(&m).and_then(|()| w.flush());
 }
 
 impl Client {
@@ -67,16 +78,159 @@ impl Client {
             Client::Udp(s, to) => {
                 let _ = s.send_to(msg, to);
             }
-            Client::Tcp(s) => {
-                let mut m = msg.to_vec();
-                // ChannelData is padded to four bytes over TCP.
-                if (0x40..=0x7F).contains(&m[0]) {
-                    m.resize(m.len().next_multiple_of(4), 0);
-                }
-                let _ = lock(s).write_all(&m);
-            }
+            Client::Tcp(s) => write_framed(&mut *lock(s), msg),
+            Client::Tls(s) => write_framed(&mut *lock(s), msg),
         }
     }
+}
+
+/// The loopback relays' TLS certificate (self-signed, for 127.0.0.1) and
+/// key, made once at run time.
+fn tls_identity() -> &'static (
+    openssl::x509::X509,
+    openssl::pkey::PKey<openssl::pkey::Private>,
+) {
+    use openssl::x509::extension::{BasicConstraints, SubjectAlternativeName};
+    static ID: std::sync::OnceLock<(
+        openssl::x509::X509,
+        openssl::pkey::PKey<openssl::pkey::Private>,
+    )> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let group =
+            openssl::ec::EcGroup::from_curve_name(openssl::nid::Nid::X9_62_PRIME256V1).unwrap();
+        let key = openssl::pkey::PKey::from_ec_key(openssl::ec::EcKey::generate(&group).unwrap())
+            .unwrap();
+        let mut name = openssl::x509::X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", "loopback relay").unwrap();
+        let name = name.build();
+        let mut serial = openssl::bn::BigNum::new().unwrap();
+        serial
+            .rand(64, openssl::bn::MsbOption::MAYBE_ZERO, false)
+            .unwrap();
+        let mut b = openssl::x509::X509::builder().unwrap();
+        b.set_version(2).unwrap();
+        b.set_serial_number(&serial.to_asn1_integer().unwrap())
+            .unwrap();
+        b.set_subject_name(&name).unwrap();
+        b.set_issuer_name(&name).unwrap();
+        b.set_pubkey(&key).unwrap();
+        b.set_not_before(&openssl::asn1::Asn1Time::days_from_now(0).unwrap())
+            .unwrap();
+        b.set_not_after(&openssl::asn1::Asn1Time::days_from_now(2).unwrap())
+            .unwrap();
+        b.append_extension(BasicConstraints::new().critical().ca().build().unwrap())
+            .unwrap();
+        let san = SubjectAlternativeName::new()
+            .ip("127.0.0.1")
+            .build(&b.x509v3_context(None, None))
+            .unwrap();
+        b.append_extension(san).unwrap();
+        b.sign(&key, openssl::hash::MessageDigest::sha256())
+            .unwrap();
+        (b.build(), key)
+    })
+}
+
+/// The certificates a TURN client in a test trusts besides the system's:
+/// the loopback relays' own.
+pub(in crate::calling) fn tls_roots() -> Vec<native_tls::Certificate> {
+    let der = tls_identity().0.to_der().unwrap();
+    vec![native_tls::Certificate::from_der(&der).unwrap()]
+}
+
+/// Accepts TCP (or, with `tls`, TLS) connections on `listener` until
+/// `stop`, each served on a thread of its own: whole TURN messages in,
+/// as RFC 5766 2.1 frames them.
+fn serve_streams(
+    listener: TcpListener,
+    tls: Option<Arc<SslAcceptor>>,
+    state: Arc<Mutex<State>>,
+    stop: Arc<AtomicBool>,
+    options: Options,
+) {
+    std::thread::spawn(move || {
+        while !stop.load(Ordering::Relaxed) {
+            let Ok((stream, from)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            };
+            let (state, stop, options, tls) =
+                (state.clone(), stop.clone(), options.clone(), tls.clone());
+            std::thread::spawn(move || {
+                stream.set_nonblocking(false).unwrap();
+                // Plain TCP reads from a clone of its own; TLS shares one
+                // stream with the writers, so it reads in short turns.
+                let (client, mut read): (
+                    Client,
+                    Box<dyn FnMut(&mut [u8]) -> std::io::Result<usize> + Send>,
+                ) = match tls {
+                    None => {
+                        stream
+                            .set_read_timeout(Some(Duration::from_millis(100)))
+                            .unwrap();
+                        let mut r = stream.try_clone().unwrap();
+                        (
+                            Client::Tcp(Arc::new(Mutex::new(stream))),
+                            Box::new(move |buf: &mut [u8]| r.read(buf)),
+                        )
+                    }
+                    Some(acceptor) => {
+                        let Ok(tls) = acceptor.accept(stream) else {
+                            return;
+                        };
+                        tls.get_ref()
+                            .set_read_timeout(Some(Duration::from_millis(20)))
+                            .unwrap();
+                        let shared = Arc::new(Mutex::new(tls));
+                        let r = shared.clone();
+                        (
+                            Client::Tls(shared),
+                            Box::new(move |buf: &mut [u8]| {
+                                let got = lock(&r).read(buf);
+                                if got.is_err() {
+                                    // (Writers' turn.)
+                                    std::thread::sleep(Duration::from_millis(1));
+                                }
+                                got
+                            }),
+                        )
+                    }
+                };
+                let mut pending: Vec<u8> = Vec::new();
+                let mut buf = vec![0u8; 65536];
+                while !stop.load(Ordering::Relaxed) {
+                    match read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => pending.extend_from_slice(&buf[..n]),
+                        Err(e)
+                            if matches!(
+                                e.kind(),
+                                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                            ) =>
+                        {
+                            continue;
+                        }
+                        Err(_) => break,
+                    }
+                    while pending.len() >= 4 {
+                        let len = usize::from(u16::from_be_bytes([pending[2], pending[3]]));
+                        let (whole, padded) = if pending[0] & 0xC0 == 0 {
+                            (STUN_HEADER_SIZE + len, STUN_HEADER_SIZE + len)
+                        } else {
+                            (4 + len, (4 + len).next_multiple_of(4))
+                        };
+                        if pending.len() < padded {
+                            break;
+                        }
+                        let msg: Vec<u8> = pending.drain(..padded).take(whole).collect();
+                        handle(&msg, from, &client, &state, &stop, &options);
+                    }
+                }
+                // The connection closed: its allocation goes too.
+                lock(&state).allocations.remove(&from);
+            });
+        }
+    });
 }
 
 struct Alloc {
@@ -95,8 +249,9 @@ struct State {
 /// The server. It stops when dropped.
 pub(in crate::calling) struct LoopbackTurn {
     pub addr: SocketAddr,
-    /// The TCP listener's address (same port number not guaranteed).
+    /// The TCP and TLS listeners' addresses.
     pub tcp_addr: SocketAddr,
+    pub tls_addr: SocketAddr,
     state: Arc<Mutex<State>>,
     stop: Arc<AtomicBool>,
 }
@@ -175,63 +330,28 @@ impl LoopbackTurn {
                 }
             });
         }
-        {
-            let (state, stop) = (state.clone(), stop.clone());
-            std::thread::spawn(move || {
-                while !stop.load(Ordering::Relaxed) {
-                    let Ok((stream, from)) = listener.accept() else {
-                        std::thread::sleep(Duration::from_millis(20));
-                        continue;
-                    };
-                    let (state, stop, options) = (state.clone(), stop.clone(), options.clone());
-                    std::thread::spawn(move || {
-                        stream.set_nonblocking(false).unwrap();
-                        stream
-                            .set_read_timeout(Some(Duration::from_millis(100)))
-                            .unwrap();
-                        let mut read = stream.try_clone().unwrap();
-                        let client = Client::Tcp(Arc::new(Mutex::new(stream)));
-                        let mut pending: Vec<u8> = Vec::new();
-                        let mut buf = vec![0u8; 65536];
-                        while !stop.load(Ordering::Relaxed) {
-                            match read.read(&mut buf) {
-                                Ok(0) => break,
-                                Ok(n) => pending.extend_from_slice(&buf[..n]),
-                                Err(e)
-                                    if matches!(
-                                        e.kind(),
-                                        std::io::ErrorKind::WouldBlock
-                                            | std::io::ErrorKind::TimedOut
-                                    ) =>
-                                {
-                                    continue;
-                                }
-                                Err(_) => break,
-                            }
-                            // Whole messages, as RFC 5766 2.1 frames them.
-                            while pending.len() >= 4 {
-                                let len = usize::from(u16::from_be_bytes([pending[2], pending[3]]));
-                                let (whole, padded) = if pending[0] & 0xC0 == 0 {
-                                    (STUN_HEADER_SIZE + len, STUN_HEADER_SIZE + len)
-                                } else {
-                                    (4 + len, (4 + len).next_multiple_of(4))
-                                };
-                                if pending.len() < padded {
-                                    break;
-                                }
-                                let msg: Vec<u8> = pending.drain(..padded).take(whole).collect();
-                                handle(&msg, from, &client, &state, &stop, &options);
-                            }
-                        }
-                        // The connection closed: its allocation goes too.
-                        lock(&state).allocations.remove(&from);
-                    });
-                }
-            });
-        }
+        let tls_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        tls_listener.set_nonblocking(true).unwrap();
+        let tls_addr = tls_listener.local_addr().unwrap();
+        let acceptor = {
+            let (cert, key) = tls_identity();
+            let mut b = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
+            b.set_certificate(cert).unwrap();
+            b.set_private_key(key).unwrap();
+            Arc::new(b.build())
+        };
+        serve_streams(listener, None, state.clone(), stop.clone(), options.clone());
+        serve_streams(
+            tls_listener,
+            Some(acceptor),
+            state.clone(),
+            stop.clone(),
+            options,
+        );
         Self {
             addr,
             tcp_addr,
+            tls_addr,
             state,
             stop,
         }
@@ -243,6 +363,16 @@ impl LoopbackTurn {
             host: "127.0.0.1".into(),
             port: self.addr.port(),
             transport: TurnTransport::Udp,
+        }
+    }
+
+    /// The server as a TLS TurnServer (its certificate is for 127.0.0.1;
+    /// test builds trust it, [`tls_roots`]).
+    pub(in crate::calling) fn tls(&self) -> TurnServer {
+        TurnServer {
+            host: "127.0.0.1".into(),
+            port: self.tls_addr.port(),
+            transport: TurnTransport::Tls,
         }
     }
 

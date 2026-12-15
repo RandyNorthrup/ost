@@ -1238,6 +1238,10 @@ pub struct LocalAudio {
     /// got one (released when the call ends, or when this is dropped
     /// unused).
     pub relay: Option<super::turn::TurnClient>,
+    /// Teams' `relay` ICE transport policy (a test-harness switch,
+    /// super::relays::ice_policy): only the relay candidate is offered,
+    /// and checks and media go only through the relay.
+    pub relay_only: bool,
     pub ufrag: String,
     pub pwd: String,
     pub ssrc: u32,
@@ -1295,21 +1299,32 @@ impl LocalAudio {
             raddr: None,
             rport: None,
         };
-        let gathered = super::relays::gather(&socket, &host).await;
-        let mut candidates = vec![host];
+        let policy = super::relays::ice_policy();
+        let gathered = super::relays::gather(&socket, &host, policy).await;
+        let (relay_candidate, relay) = match gathered.relay {
+            Some((c, client)) => (Some(c), Some(client)),
+            None => (None, None),
+        };
         // (The server-reflexive one's base is the host candidate: raddr
         // and rport name it.)
-        candidates.extend(gathered.srflx);
-        let relay = gathered.relay.map(|(candidate, client)| {
-            candidates.push(candidate);
-            client
-        });
+        let candidates = super::relays::offered(host, gathered.srflx, relay_candidate, policy);
+        let relay_only = policy == super::relays::IcePolicy::Relay;
+        if relay_only {
+            tracing::info!(
+                relay = relay.is_some(),
+                "ICE transport policy relay (test harness): relay candidates only"
+            );
+            if relay.is_none() {
+                bail!("ICE transport policy relay: no relay candidate was gathered");
+            }
+        }
         for c in &candidates {
             tracing::debug!(candidate = %c.to_sdp_line(), "ICE candidate gathered");
         }
         Ok(Self {
             socket: Arc::new(socket),
             relay,
+            relay_only,
             ufrag: super::sdp::generate_ice_ufrag(),
             pwd: super::sdp::generate_ice_pwd(),
             ssrc: super::video::generate_ssrc(),
@@ -1906,6 +1921,8 @@ pub struct WebRtcStats {
 /// A running WebRTC audio session; dropping it stops the media.
 pub struct WebRtcAudioSession {
     tasks: super::task_guard::TaskSet,
+    /// The peer ICE chose, and whether through our relay.
+    route: Arc<Mutex<Option<Route>>>,
     /// Teams' network strength for this call (0 Good, 1 Poor, 2 Bad),
     /// rated every second.
     strength: Arc<std::sync::atomic::AtomicU8>,
@@ -2078,6 +2095,11 @@ impl Drop for WebRtcAudioSession {
 }
 
 impl WebRtcAudioSession {
+    /// The peer ICE chose, and whether through our relay.
+    pub async fn route(&self) -> Option<Route> {
+        *self.route.lock().await
+    }
+
     /// Its call health counts (see the field).
     pub fn health(&self) -> Arc<super::call_health::Media> {
         self.health.clone()
@@ -3050,10 +3072,11 @@ impl WebRtcAudioSession {
         dtls_client: bool,
     ) -> Result<Self> {
         // The call's socket, and its relay when gathering got one.
-        let socket = Arc::new(MediaSocket::new(
-            local.socket.clone(),
-            local.relay.map(Arc::new),
-        ));
+        let relay_only = local.relay_only && local.relay.is_some();
+        let socket = Arc::new(
+            MediaSocket::new(local.socket.clone(), local.relay.map(Arc::new))
+                .relay_only(relay_only),
+        );
         // Bounded: a flood of DTLS-looking datagrams is dropped, not queued.
         let (dtls_tx, dtls_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(DTLS_QUEUE);
         let (peer_tx, mut peer_rx) = mpsc::channel::<Route>(8);
@@ -3353,12 +3376,15 @@ impl WebRtcAudioSession {
                 }
             }
         };
-        // Stopped when ICE ends, and when this start fails first.
-        let checks = super::task_guard::AbortOnDrop::spawn(check_round.clone()(
-            socket.clone(),
-            targets.iter().copied().map(Route::direct).collect(),
-            CHECK_PRIORITY,
-        ));
+        // Stopped when ICE ends, and when this start fails first. (None
+        // straight from the socket under the relay policy.)
+        let checks = (!relay_only).then(|| {
+            super::task_guard::AbortOnDrop::spawn(check_round.clone()(
+                socket.clone(),
+                targets.iter().copied().map(Route::direct).collect(),
+                CHECK_PRIORITY,
+            ))
+        });
         // Through the relay: the peer's best addresses (of the relay's
         // family, at most MAX_ICE_PATHS) need permissions first, and then
         // its checks reach us there too; ours go to those permitted.
@@ -3427,11 +3453,12 @@ impl WebRtcAudioSession {
             pair_priority(ours, remote_priority(r.addr))
         };
         let mut peer = first;
-        if offer
+        if (offer
             .candidates
             .iter()
             .any(|c| c.candidate_type == ice::CandidateType::Relay)
-            || first.relayed
+            || first.relayed)
+            && !relay_only
         {
             // The best a path can rank: once one that good answered, no
             // other can beat it, and the wait ends there (TASK-0497: the
@@ -3453,10 +3480,19 @@ impl WebRtcAudioSession {
                 tracing::info!(%first, %peer, "ICE: a better path answered");
             }
         }
-        checks.abort();
+        drop(checks);
         drop(relay_checks);
         *remote.lock().await = Some(peer);
-        tracing::info!(%peer, "ICE connected");
+        match socket.relay().filter(|_| peer.relayed) {
+            Some(relay) => tracing::info!(
+                %peer,
+                transport = ?relay.transport(),
+                server = %relay.server_addr(),
+                relay_only,
+                "ICE connected through our relay"
+            ),
+            None => tracing::info!(%peer, "ICE connected"),
+        }
         // Through our relay: a channel for the peer, so media goes with a
         // 4-byte header (WebRTC binds one once it sends data).
         if peer.relayed
@@ -3689,6 +3725,7 @@ impl WebRtcAudioSession {
         });
         Ok(Self {
             tasks,
+            route: remote,
             strength,
             health,
             #[cfg(feature = "video")]
@@ -5748,6 +5785,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
             LocalAudio {
                 socket: Arc::new(socket),
                 relay: None,
+                relay_only: false,
                 ufrag: "abcd".into(),
                 pwd: "p".repeat(24),
                 ssrc: 42,
@@ -5788,6 +5826,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
             LocalAudio {
                 socket: Arc::new(socket),
                 relay: None,
+                relay_only: false,
                 ufrag: "abcd".into(),
                 pwd: "p".repeat(24),
                 ssrc: 42,

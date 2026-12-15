@@ -325,7 +325,7 @@ async fn gathering_degrades_to_host_and_reflexive() {
     };
     // The token refused.
     server.on("GET", TOKEN_URL, |_| Reply::status(403));
-    let got = gather(&socket, &host).await;
+    let got = gather(&socket, &host, IcePolicy::All).await;
     assert!(got.relay.is_none());
     assert_eq!(got.srflx.unwrap().port, host.port);
 
@@ -336,7 +336,7 @@ async fn gathering_degrades_to_host_and_reflexive() {
         ..Default::default()
     });
     route(vec![refusing.udp()]);
-    let got = gather(&socket, &host).await;
+    let got = gather(&socket, &host, IcePolicy::All).await;
     assert!(got.relay.is_none() && got.srflx.is_some());
 
     // A relay that answers nothing: neither, once STUN's wait is over.
@@ -346,7 +346,7 @@ async fn gathering_degrades_to_host_and_reflexive() {
     });
     route(vec![silent.udp()]);
     let started = std::time::Instant::now();
-    let got = gather(&socket, &host).await;
+    let got = gather(&socket, &host, IcePolicy::All).await;
     assert!(got.relay.is_none() && got.srflx.is_none());
     assert!(
         started.elapsed() < GATHERING_TIMEOUT,
@@ -356,7 +356,131 @@ async fn gathering_degrades_to_host_and_reflexive() {
 
     // No relays at all: nothing asked of anyone.
     test_route::set(None);
-    let got = gather(&socket, &host).await;
+    let got = gather(&socket, &host, IcePolicy::All).await;
     assert!(got.relay.is_none() && got.srflx.is_none());
     assert!(reflexive(&socket, &host).await.is_none());
+}
+
+/// Under Teams' relay policy a call offers its relay candidate alone and
+/// asks no STUN server (Teams' `useStun` is off); under `all`, host,
+/// server-reflexive and relay in that order.
+#[tokio::test]
+async fn the_relay_policy_gathers_and_offers_the_relay_candidate_only() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("GET", TOKEN_URL, 200, trap_answer());
+    let relay = LoopbackTurn::start();
+    route(vec![relay.udp()]);
+    let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let host = IceCandidate {
+        foundation: "1".into(),
+        component: 1,
+        transport: Transport::Udp,
+        priority: 2_130_706_431,
+        address: "127.0.0.1".into(),
+        port: socket.local_addr().unwrap().port(),
+        candidate_type: CandidateType::Host,
+        raddr: None,
+        rport: None,
+    };
+    let got = gather(&socket, &host, IcePolicy::Relay).await;
+    assert!(got.srflx.is_none());
+    let (rel, _client) = got.relay.unwrap();
+    assert_eq!(relay.counts().bindings_answered, 0);
+    let kinds = |v: Vec<IceCandidate>| -> Vec<CandidateType> {
+        v.into_iter().map(|c| c.candidate_type).collect()
+    };
+    let srflx = IceCandidate {
+        candidate_type: CandidateType::ServerReflexive,
+        ..host.clone()
+    };
+    assert_eq!(
+        kinds(offered(
+            host.clone(),
+            Some(srflx.clone()),
+            Some(rel.clone()),
+            IcePolicy::Relay
+        )),
+        [CandidateType::Relay]
+    );
+    assert_eq!(
+        kinds(offered(
+            host.clone(),
+            Some(srflx),
+            Some(rel),
+            IcePolicy::All
+        )),
+        [
+            CandidateType::Host,
+            CandidateType::ServerReflexive,
+            CandidateType::Relay
+        ]
+    );
+    assert!(offered(host, None, None, IcePolicy::Relay).is_empty());
+
+    // A call prepared under the relay policy offers only that candidate,
+    // and fails at once when no relay could be had.
+    test_route::set_policy(Some(IcePolicy::Relay));
+    let local = crate::calling::webrtc_audio::LocalAudio::prepare()
+        .await
+        .unwrap();
+    assert!(local.relay_only);
+    assert_eq!(kinds(local.candidates.clone()), [CandidateType::Relay]);
+    let offer = local.offer_sdp();
+    let lines: Vec<&str> = offer
+        .lines()
+        .filter(|l| l.starts_with("a=candidate:"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{offer}");
+    assert!(lines[0].contains(" typ relay "), "{offer}");
+    // c= and m= name the relay candidate.
+    assert!(
+        offer.contains(&format!("m=audio {} ", local.candidates[0].port)),
+        "{offer}"
+    );
+    route(Vec::new());
+    let err = crate::calling::webrtc_audio::LocalAudio::prepare()
+        .await
+        .err()
+        .unwrap();
+    assert!(format!("{err:#}").contains("no relay candidate"), "{err:#}");
+    test_route::set_policy(None);
+    assert_eq!(ice_policy(), IcePolicy::All);
+    test_route::set(None);
+}
+
+/// A test-harness build can limit the relay transports (to prove TURN
+/// over TCP or TLS 443 with UDP still open).
+#[test]
+fn relay_transports_can_be_limited() {
+    assert_eq!(
+        parse_transports("tcp, TLS,bogus"),
+        Some(vec![TurnTransport::Tcp, TurnTransport::Tls])
+    );
+    assert_eq!(parse_transports("bogus"), None);
+    assert_eq!(parse_transports(""), None);
+    let only_tls = Relays::teams().limited_to(parse_transports("tls"));
+    assert_eq!(only_tls.servers.len(), 1);
+    assert_eq!(only_tls.servers[0].transport, TurnTransport::Tls);
+    assert_eq!(only_tls.servers[0].port, 443);
+    // No STUN server without UDP.
+    assert!(only_tls.stun().is_none());
+    assert_eq!(Relays::teams().limited_to(None), Relays::teams());
+}
+
+/// With UDP and TCP refused, TLS 443 is the relay (its own priority).
+#[tokio::test]
+async fn tls_relays_when_udp_and_tcp_are_refused() {
+    let refusing = LoopbackTurn::with(loopback::Options {
+        refuse: true,
+        ..Default::default()
+    });
+    let relay = LoopbackTurn::start();
+    let creds = parse_credentials(&trap_answer(), REALM).unwrap();
+    let (c, client) = allocate(&[refusing.udp(), refusing.tcp(), relay.tls()], &creds)
+        .await
+        .unwrap();
+    assert_eq!(client.transport(), TurnTransport::Tls);
+    assert_eq!(c.priority, relay_priority(TurnTransport::Tls));
+    assert_eq!(c.candidate_type, CandidateType::Relay);
 }

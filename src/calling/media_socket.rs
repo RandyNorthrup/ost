@@ -67,6 +67,9 @@ impl fmt::Display for Route {
 pub struct MediaSocket {
     udp: Arc<UdpSocket>,
     relay: Option<Arc<TurnClient>>,
+    /// Teams' `relay` ICE transport policy: nothing goes or counts
+    /// straight from the socket, only through the relay.
+    relay_only: bool,
 }
 
 impl From<Arc<UdpSocket>> for MediaSocket {
@@ -77,7 +80,18 @@ impl From<Arc<UdpSocket>> for MediaSocket {
 
 impl MediaSocket {
     pub fn new(udp: Arc<UdpSocket>, relay: Option<Arc<TurnClient>>) -> Self {
-        Self { udp, relay }
+        Self {
+            udp,
+            relay,
+            relay_only: false,
+        }
+    }
+
+    /// Under Teams' `relay` policy (with a relay): datagrams straight to
+    /// or from the socket are refused and dropped.
+    pub fn relay_only(mut self, on: bool) -> Self {
+        self.relay_only = on && self.relay.is_some();
+        self
     }
 
     /// The relay, when this call has one.
@@ -92,30 +106,40 @@ impl MediaSocket {
             let (n, from) = self.udp.recv_from(buf).await?;
             return Ok((n, Route::direct(from)));
         };
-        let relayed = tokio::select! {
-            r = self.udp.recv_from(buf) => {
-                let (n, from) = r?;
-                return Ok((n, Route::direct(from)));
-            }
-            got = relay.recv() => got,
-        };
-        match relayed {
-            Some((peer, data)) => {
-                let n = data.len().min(buf.len());
-                buf[..n].copy_from_slice(&data[..n]);
-                Ok((n, Route::relayed(peer)))
-            }
-            // The relay is gone: the socket still works.
-            None => {
-                let (n, from) = self.udp.recv_from(buf).await?;
-                Ok((n, Route::direct(from)))
-            }
+        loop {
+            let relayed = tokio::select! {
+                r = self.udp.recv_from(buf) => {
+                    let (n, from) = r?;
+                    // (Under the relay policy the socket is drained, its
+                    // datagrams dropped.)
+                    if self.relay_only {
+                        continue;
+                    }
+                    return Ok((n, Route::direct(from)));
+                }
+                got = relay.recv() => got,
+            };
+            return match relayed {
+                Some((peer, data)) => {
+                    let n = data.len().min(buf.len());
+                    buf[..n].copy_from_slice(&data[..n]);
+                    Ok((n, Route::relayed(peer)))
+                }
+                // The relay is gone: the socket still works (not under
+                // the relay policy: nothing more comes).
+                None if self.relay_only => std::future::pending().await,
+                None => {
+                    let (n, from) = self.udp.recv_from(buf).await?;
+                    Ok((n, Route::direct(from)))
+                }
+            };
         }
     }
 
     /// Send `buf` along `to`.
     pub async fn send_to(&self, buf: &[u8], to: Route) -> std::io::Result<usize> {
         match (to.relayed, &self.relay) {
+            (false, _) if self.relay_only => Err(std::io::ErrorKind::PermissionDenied.into()),
             (false, _) => self.udp.send_to(buf, to.addr).await,
             (true, Some(relay)) => relay.send_to(buf, to.addr).await,
             (true, None) => Err(std::io::ErrorKind::NotConnected.into()),
@@ -126,6 +150,7 @@ impl MediaSocket {
     /// buffer gives `WouldBlock` (the socket) or drops it (the relay).
     pub fn try_send_to(&self, buf: &[u8], to: Route) -> std::io::Result<usize> {
         match (to.relayed, &self.relay) {
+            (false, _) if self.relay_only => Err(std::io::ErrorKind::PermissionDenied.into()),
             (false, _) => self.udp.try_send_to(buf, to.addr),
             (true, Some(relay)) => relay.try_send_to(buf, to.addr),
             (true, None) => Err(std::io::ErrorKind::NotConnected.into()),

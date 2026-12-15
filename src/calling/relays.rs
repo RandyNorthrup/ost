@@ -34,6 +34,14 @@
 //!   failed TRAP fetch leaves the call without relays ("failed to retrieve
 //!   relays"), never failing it.
 //!
+//! - **Policy:** Teams' `iceTransportPolicy` is `all` unless a call is
+//!   `NoDirectConnection` (or its config forces one); under `relay` it
+//!   gathers, offers and checks relay candidates only and asks no STUN
+//!   server. OST uses `all`; a test-harness build takes
+//!   `OST_ICE_TRANSPORT_POLICY=relay` ([`ice_policy`]) and
+//!   `OST_TURN_TRANSPORTS=udp,tcp,tls` (a subset) to prove each relayed
+//!   path.
+//!
 //! No Google (or other third-party) STUN server is asked: Teams asks none.
 
 use std::time::Duration;
@@ -87,6 +95,56 @@ pub fn relay_priority(transport: TurnTransport) -> u32 {
     }
 }
 
+/// Teams' ICE transport policy (`iceTransportPolicy` on its
+/// RTCPeerConnection): `all` gathers and uses host, server-reflexive and
+/// relay candidates; `relay` only relay ones. Teams sets `relay` when a
+/// call's media configuration says `NoDirectConnection`
+/// (`setSessionIceTransportPolicy`), or when its config forces it
+/// (`iceTransportPolicyForced`); its STUN use is then off (`useStun` is
+/// false under `relay`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IcePolicy {
+    All,
+    Relay,
+}
+
+/// The ICE transport policy calls use: `all`, as Teams' default. A
+/// test-harness build (the `dev-hooks` feature) takes
+/// `OST_ICE_TRANSPORT_POLICY=relay`, as Teams' `iceTransportPolicyForced`,
+/// to prove the relayed path; a normal build never reads it.
+pub fn ice_policy() -> IcePolicy {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(p) = test_route::policy() {
+        return p;
+    }
+    match crate::dev_env_string("OST_ICE_TRANSPORT_POLICY").as_deref() {
+        Some("relay") => IcePolicy::Relay,
+        _ => IcePolicy::All,
+    }
+}
+
+/// The relay transports tried, from a list like "tcp,tls" (unknown names
+/// ignored); None when it names none.
+pub fn parse_transports(list: &str) -> Option<Vec<TurnTransport>> {
+    let t: Vec<TurnTransport> = list
+        .split(',')
+        .filter_map(|n| match n.trim().to_ascii_lowercase().as_str() {
+            "udp" => Some(TurnTransport::Udp),
+            "tcp" => Some(TurnTransport::Tcp),
+            "tls" => Some(TurnTransport::Tls),
+            _ => None,
+        })
+        .collect();
+    (!t.is_empty()).then_some(t)
+}
+
+/// The relay transports a test-harness build is limited to
+/// (`OST_TURN_TRANSPORTS=tcp,tls`, say, to prove TURN over TCP or TLS 443
+/// without blocking UDP); all of Teams' otherwise.
+fn allowed_transports() -> Option<Vec<TurnTransport>> {
+    parse_transports(&crate::dev_env_string("OST_TURN_TRANSPORTS")?)
+}
+
 /// Where Teams' relays are, and where their credentials come from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Relays {
@@ -118,15 +176,26 @@ impl Relays {
     pub fn current() -> Self {
         #[cfg(any(test, feature = "test-support"))]
         {
-            test_route::get().unwrap_or(Relays {
-                servers: Vec::new(),
-                token_url: TOKEN_URL.into(),
-            })
+            test_route::get()
+                .unwrap_or(Relays {
+                    servers: Vec::new(),
+                    token_url: TOKEN_URL.into(),
+                })
+                .limited_to(allowed_transports())
         }
         #[cfg(not(any(test, feature = "test-support")))]
         {
-            Self::teams()
+            Self::teams().limited_to(allowed_transports())
         }
+    }
+
+    /// These relays on `transports` only (all with None).
+    pub fn limited_to(mut self, transports: Option<Vec<TurnTransport>>) -> Self {
+        if let Some(t) = transports {
+            self.servers.retain(|s| t.contains(&s.transport));
+            tracing::info!(?t, "TURN: relay transports limited (test harness)");
+        }
+        self
     }
 
     /// The STUN server: the relay's UDP address.
@@ -389,13 +458,19 @@ pub async fn reflexive(socket: &UdpSocket, host: &IceCandidate) -> Option<IceCan
 /// there, else once the STUN answer came (or didn't) and the relays
 /// failed, and within [`GATHERING_TIMEOUT`]. Nothing here fails a call: it
 /// goes with what was gathered.
-pub async fn gather(socket: &UdpSocket, host: &IceCandidate) -> Gathered {
+pub async fn gather(socket: &UdpSocket, host: &IceCandidate, policy: IcePolicy) -> Gathered {
     let relays = Relays::current();
     if relays.servers.is_empty() {
         return Gathered::default();
     }
     let started = std::time::Instant::now();
-    let srflx = reflexive(socket, host);
+    // Under the relay policy Teams asks no STUN server (`useStun` is off).
+    let srflx = async {
+        match policy {
+            IcePolicy::All => reflexive(socket, host).await,
+            IcePolicy::Relay => None,
+        }
+    };
     let relay = async {
         let credentials = credentials(&relays).await?;
         allocate(&relays.servers, &credentials).await
@@ -495,6 +570,21 @@ pub async fn allocate(
     Some((relay_candidate(&client)?, client))
 }
 
+/// The candidates a call offers under `policy`, in Teams' order: host,
+/// server-reflexive and relay under `all`; the relay one alone under
+/// `relay` (none without one: such a call can't be made).
+pub fn offered(
+    host: IceCandidate,
+    srflx: Option<IceCandidate>,
+    relay: Option<IceCandidate>,
+    policy: IcePolicy,
+) -> Vec<IceCandidate> {
+    match policy {
+        IcePolicy::All => std::iter::once(host).chain(srflx).chain(relay).collect(),
+        IcePolicy::Relay => relay.into_iter().collect(),
+    }
+}
+
 /// The relay candidate for `client`'s allocation: the relayed address,
 /// related to our address as the relay saw it.
 pub(crate) fn relay_candidate(client: &TurnClient) -> Option<IceCandidate> {
@@ -524,6 +614,16 @@ pub mod test_route {
     thread_local! {
         static RELAYS: RefCell<Option<super::Relays>> = const { RefCell::new(None) };
         static CACHE: RefCell<Option<super::Cached>> = const { RefCell::new(None) };
+        static POLICY: RefCell<Option<super::IcePolicy>> = const { RefCell::new(None) };
+    }
+
+    /// Sets (or with `None` clears) this thread's ICE transport policy.
+    pub fn set_policy(policy: Option<super::IcePolicy>) {
+        POLICY.with(|p| *p.borrow_mut() = policy);
+    }
+
+    pub(super) fn policy() -> Option<super::IcePolicy> {
+        POLICY.with(|p| *p.borrow())
     }
 
     /// Sets (or with `None` clears) this thread's relays.

@@ -61,6 +61,7 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
     LocalAudio {
         socket: Arc::new(socket),
         relay: None,
+        relay_only: false,
         ufrag: format!("uf{n}"),
         pwd: format!("{n}").repeat(24),
         ssrc: 1000 * n,
@@ -218,6 +219,49 @@ async fn a_call_runs_through_our_relay_when_only_it_reaches_the_peer() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(relay.counts().refreshes.last(), Some(&0));
+}
+
+/// Under Teams' relay ICE transport policy (the test-harness switch), a
+/// call offers only its relay candidate, checks only through the relay and
+/// carries its media through it, though a direct path would work: the
+/// peer's real address is in its answer.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn under_the_relay_policy_a_call_goes_through_the_relay_though_a_direct_path_works() {
+    use super::super::turn::loopback::{self, LoopbackTurn};
+    let relay = LoopbackTurn::start();
+    let client = super::super::turn::allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+        .await
+        .unwrap();
+    let relayed = client.relay_addr().unwrap();
+    let (da, db) = (give_devices(), give_devices());
+    let (mut la, lb) = (local(41, false).await, local(42, false).await);
+    la.candidates = super::super::relays::offered(
+        la.candidates[0].clone(),
+        None,
+        super::super::relays::relay_candidate(&client),
+        super::super::relays::IcePolicy::Relay,
+    );
+    la.relay = Some(client);
+    la.relay_only = true;
+    let offer_sdp = la.offer_sdp();
+    assert_eq!(offer_sdp.matches("a=candidate:").count(), 1, "{offer_sdp}");
+    assert!(offer_sdp.contains(" typ relay "), "{offer_sdp}");
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    // B's own (reachable) address is in its answer.
+    let b_addr = lb.socket.local_addr().unwrap();
+    assert!(answer_sdp.contains(&format!(" {} typ host", b_addr.port())));
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+    // A's path is through its relay; B's is to A's relayed address.
+    let ra = a.route().await.unwrap();
+    assert!(ra.relayed, "{ra}");
+    assert_eq!(b.route().await, Some(Route::direct(relayed)));
+    let counts = relay.counts();
+    assert!(counts.to_peers > 5 && counts.to_client > 5, "{counts:?}");
+    drop((a, b));
 }
 
 // Opus and the substituted devices exist only with the audio feature.
