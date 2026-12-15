@@ -4685,6 +4685,17 @@ impl qobject::Backend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // A harness run deletes (cancels for everyone) only events
+                // whose people are all OST test accounts (TASK-0841).
+                if super::calendar_logic::harness_run() {
+                    let people = api::calendar::event_people(&client, &id).await.ok();
+                    if let Some(why) =
+                        super::calendar_logic::harness_refuses_people(true, people.as_ref())
+                    {
+                        tracing::warn!("deleteEvent: {why}");
+                        anyhow::bail!(why);
+                    }
+                }
                 api::calendar::delete_event(&client, &id).await
             }
             .await;

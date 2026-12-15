@@ -469,6 +469,26 @@ pub(crate) fn acts_on_event(op: &str, args: &Value) -> bool {
     }
 }
 
+/// Whether a calendar action sends to people at all (to those its
+/// arguments name, or to an event's or a team's own).
+pub(crate) fn sends(op: &str, args: &Value) -> bool {
+    SENDS.contains(&op) || acts_on_event(op, args)
+}
+
+/// The team a channel meeting's action names (its `teamId`, its event's
+/// `team_id`, its form's channel's `teamId`); "" for none.
+pub(crate) fn team_of(args: &Value) -> String {
+    ["/teamId", "/event/team_id", "/form/channel/teamId"]
+        .iter()
+        .find_map(|p| {
+            args.pointer(p)
+                .and_then(Value::as_str)
+                .filter(|i| !i.is_empty())
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// The event such an action names (its `event`'s id, else its `id`).
 pub(crate) fn event_id_of(args: &Value) -> String {
     ["/event/id", "/id"]
@@ -657,6 +677,37 @@ mod tests {
         assert!(is_test_account_in("OST.Personal.X@Outlook.example", &extra));
         assert!(!is_test_account_in("someone@outlook.example", &extra));
         assert!(is_test_account_in("ost-test2@scnetsolutions.com", &[]));
+    }
+
+    #[test]
+    fn a_channel_meetings_team_is_found_in_each_shape() {
+        assert_eq!(
+            team_of(&json!({ "event": { "id": "x", "team_id": "t1" }, "teamId": "" })),
+            "t1"
+        );
+        assert_eq!(team_of(&json!({ "teamId": "t2" })), "t2");
+        assert_eq!(
+            team_of(
+                &json!({ "form": { "channel": { "teamId": "t3", "channelId": "19:c@thread.tacv2" } } })
+            ),
+            "t3"
+        );
+        assert_eq!(team_of(&json!({ "form": {} })), "");
+        assert!(
+            sends("schedule", &json!({}))
+                && sends("respond", &json!({}))
+                && !sends("availability", &json!({}))
+        );
+        // A team's members as read (mail, else their sign-in name).
+        let members = json!([{ "address": "ost-test2@scnetsolutions.com" }, { "address": "someone@example.com" }]);
+        assert!(harness_refuses_people(true, Some(&members)).is_some());
+        assert_eq!(
+            harness_refuses_people(
+                true,
+                Some(&json!([{ "address": "ost-test2@scnetsolutions.com" }]))
+            ),
+            None
+        );
     }
 
     #[test]

@@ -2368,9 +2368,53 @@ pub async fn event_people(client: &TeamsClient, id: &str) -> Result<serde_json::
     Ok(event_people_of(&v))
 }
 
-/// Just an event's organizer and attendees.
+/// Just an event's organizer and attendees (a personal event's organizer
+/// is its `organizerAddress`).
 fn event_people_of(v: &serde_json::Value) -> serde_json::Value {
-    serde_json::json!({ "organizer": v["organizer"], "attendees": v["attendees"] })
+    let organizer = match v.get("organizerAddress").and_then(|a| a.as_str()) {
+        Some(a) if v["organizer"].is_null() => serde_json::json!({ "address": a }),
+        _ => v["organizer"].clone(),
+    };
+    serde_json::json!({ "organizer": organizer, "attendees": v["attendees"] })
+}
+
+/// A team's members' addresses ([{address}]: their mail, else their sign-in
+/// name), for the test harness's check before a channel meeting goes to the
+/// team (TASK-0841). A member with neither reads as unknown@invalid, which
+/// the check refuses.
+pub async fn team_member_addresses(
+    client: &TeamsClient,
+    team_id: &str,
+) -> Result<serde_json::Value> {
+    if team_id.is_empty() || !team_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        bail!("Not a team id");
+    }
+    let v: serde_json::Value = client
+        .graph_get(&format!(
+            "/groups/{team_id}/members?$select=mail,userPrincipalName&$top=999"
+        ))
+        .await?
+        .json()
+        .await
+        .context("The team's members")?;
+    Ok(team_members_of(&v))
+}
+
+/// [`team_member_addresses`] from Graph's answer.
+fn team_members_of(v: &serde_json::Value) -> serde_json::Value {
+    let list: Vec<serde_json::Value> = v["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            let a = ["mail", "userPrincipalName"]
+                .iter()
+                .find_map(|k| m[*k].as_str().filter(|a| a.contains('@')))
+                .unwrap_or("unknown@invalid");
+            serde_json::json!({ "address": a })
+        })
+        .collect();
+    serde_json::Value::Array(list)
 }
 
 /// Propose a new time, as Teams' calendar does from an invitation
@@ -6057,6 +6101,24 @@ mod tests {
         assert_eq!(
             super::event_people_of(&json!({})),
             json!({ "organizer": null, "attendees": null })
+        );
+        // A personal event: its organizer is organizerAddress.
+        let personal = json!({ "organizerAddress": "someone@outlook.example", "attendees": [{ "address": "ost-test2@scnetsolutions.com" }] });
+        assert_eq!(
+            super::event_people_of(&personal)["organizer"],
+            json!({ "address": "someone@outlook.example" })
+        );
+    }
+
+    #[test]
+    fn a_teams_members_are_their_mail_or_sign_in_name() {
+        use serde_json::json;
+        let v = json!({ "value": [{ "mail": "ost-test2@scnetsolutions.com" },
+            { "mail": null, "userPrincipalName": "guest_x#EXT#@scnet.example" }, { "mail": null }] });
+        assert_eq!(
+            super::team_members_of(&v),
+            json!([{ "address": "ost-test2@scnetsolutions.com" },
+            { "address": "guest_x#EXT#@scnet.example" }, { "address": "unknown@invalid" }])
         );
     }
 
