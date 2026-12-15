@@ -225,6 +225,7 @@ jobs:
           persist-credentials: false
       - name: Build dependencies
         run: |
+          sh tools/ci/apt-mirror.sh
           sh desktop/packaging/build-deb.sh --deps-only
           # LayerShellQt for the AppImage; the rest builds the pinned
           # linuxdeploy-plugin-qt (desktop/packaging/build-appimage.sh); the
@@ -311,6 +312,7 @@ jobs:
         run: |
           # apt's deb-src entries, so apt-get source fetches from the
           # archive's signed indexes.
+          sh tools/ci/apt-mirror.sh
           sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
           apt-get -o Acquire::Retries=3 update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates curl jq
@@ -467,7 +469,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sh desktop/packaging/build-deb.sh --deps-only
+      - run: |
+          sh tools/ci/apt-mirror.sh
+          sh desktop/packaging/build-deb.sh --deps-only
       # Dry runs only (see the ubuntu job).
       - if: needs.version.outputs.dry_run == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -744,8 +748,10 @@ jobs:
           cp docs/security/keys/ost-release-mldsa87.pub.pem dist/
           # Pinned by digest (see the top of this file): the image that sees
           # the key.
-          docker run --name ost-signer ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd sh -c \
-            'apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openssl >/dev/null && openssl version'
+          # (Azure's Ubuntu mirror for its one package: tools/ci/apt-mirror.sh.)
+          docker run --name ost-signer -e GITHUB_ACTIONS=true -v "$PWD/tools:/t:ro" \
+            ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd sh -c \
+            'sh /t/ci/apt-mirror.sh && apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openssl >/dev/null && openssl version'
           docker commit ost-signer ost-signer >/dev/null
           docker rm ost-signer >/dev/null
           docker run --rm --network none --user "$(id -u):$(id -g)" -v "$k:/k:ro" -v "$PWD/dist:/d" -v "$PWD/tools:/t:ro" \
@@ -1032,6 +1038,7 @@ jobs:
         name: Its list of bundled libraries
         run: |
           cp rel/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md BUNDLED-LIBRARIES.md
+          sh ost/tools/ci/apt-mirror.sh
           apt-get -o Acquire::Retries=3 update -q
           apt-get install -y -q --no-install-recommends ca-certificates curl jq
       - if: needs.backfill-plan.outputs.rebuild == 'true'

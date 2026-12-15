@@ -69,6 +69,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
+          sh tools/ci/apt-mirror.sh
           sh desktop/packaging/build-deb.sh --deps-only
           if [ "$KIND" = clippy ]; then
             DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy

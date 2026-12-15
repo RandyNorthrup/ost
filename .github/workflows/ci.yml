@@ -195,6 +195,7 @@ jobs:
           persist-credentials: false
       - name: Install cargo and rustfmt
         run: |
+          sh tools/ci/apt-mirror.sh
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends cargo rustfmt
       - run: cargo fmt --all --check
@@ -266,6 +267,7 @@ jobs:
       # linters.
       - name: Install the build dependencies and the linters
         run: |
+          sh tools/ci/apt-mirror.sh
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
             clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest
@@ -326,6 +328,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
+          sh tools/ci/apt-mirror.sh
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -386,6 +389,7 @@ jobs:
       # modules), so the start-up guard below starts it as users run it.
       - name: Install build dependencies
         run: |
+          sh tools/ci/apt-mirror.sh
           sh desktop/packaging/build-deb.sh --deps-only
           run=$(sed -n '/^Package: ost-desktop$/,/^Description:/p' desktop/packaging/debian/control \
             | sed -n '/^Depends:/,/^[A-Z][A-Za-z-]*:/p' | sed '1s/^Depends://; $d' \
@@ -478,6 +482,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
+          sh tools/ci/apt-mirror.sh
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -562,6 +567,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
+          sh tools/ci/apt-mirror.sh
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
