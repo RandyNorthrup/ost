@@ -62,6 +62,13 @@ QByteArray cookieValue;
 // its way by then; Microsoft's own session takes over from it).
 constexpr int afterUseMs = 3000;
 
+// The credential's one destination, exactly.
+bool signInHost(const QUrl &url)
+{
+    return url.scheme() == QLatin1String("https") && url.host() == QLatin1String("login.microsoftonline.com")
+            && url.port(443) == 443 && url.userInfo().isEmpty();
+}
+
 // The credential's one origin.
 const QUrl &signInOrigin()
 {
@@ -169,6 +176,13 @@ OST_WEBSSO_EXPORT bool ost_websso_plugin_attach(QObject *profile) noexcept
         // no other interceptor on it.)
         auto *watch = new SignInWatch(p);
         p->setUrlRequestInterceptor(watch);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+        // Session cookies (the credential is one) out of crash recovery:
+        // only persistent ones on disk (Qt 6.11; Codex). Before 6.11 there
+        // is no such policy, and the cookie's short stay is the guard.
+        if (p->persistentCookiesPolicy() == QQuickWebEngineProfile::AllowPersistentCookies)
+            p->setPersistentCookiesPolicy(QQuickWebEngineProfile::OnlyPersistentCookies);
+#endif
     }
     apply(p, QByteArray());
     return true;
