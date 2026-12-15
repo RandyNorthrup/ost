@@ -13,4 +13,3 @@ This plugin does not support createPlatformVulkanInstance
 Unable to detect GPU vendor.
 qrc:/qt/qml/com/ost/desktop/qml/Main.qml:N:N
 qrc:/qt/qml/com/ost/desktop/qml/Main.qml:N:N: QML Binding: Binding loop detected for property "value":
-qrc:/qt/qml/com/ost/desktop/qml/PerfTest.qml:N:N: QML Connections: Detected function "onFrameSwapped" in Connections element. This is probably intended to be a signal handler but no signal of the target matches the name.
