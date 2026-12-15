@@ -313,18 +313,35 @@ const ADDRESS_KEYS: &[&str] = &[
     "userprincipalname",
 ];
 
-/// An OST test account (ost-…@scnetsolutions.com, the test tenant's).
+/// An OST test account: the test tenant's (ost-…@scnetsolutions.com), or
+/// one of the addresses in OST_HARNESS_ACCOUNTS (comma separated: the
+/// personal test accounts, kept out of the source).
 pub(crate) fn is_test_account(address: &str) -> bool {
+    static EXTRA: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let extra = EXTRA.get_or_init(|| {
+        std::env::var("OST_HARNESS_ACCOUNTS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|a| a.trim().to_ascii_lowercase())
+            .filter(|a| a.contains('@'))
+            .collect()
+    });
+    is_test_account_in(address, extra)
+}
+
+/// [`is_test_account`] with its extra addresses given.
+fn is_test_account_in(address: &str, extra: &[String]) -> bool {
     let a = address
         .trim()
         .trim_start_matches("mailto:")
         .to_ascii_lowercase();
-    a.split_once('@').is_some_and(|(local, domain)| {
-        domain == "scnetsolutions.com"
-            && local.strip_prefix("ost-").is_some_and(|rest| {
-                !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            })
-    })
+    extra.contains(&a)
+        || a.split_once('@').is_some_and(|(local, domain)| {
+            domain == "scnetsolutions.com"
+                && local.strip_prefix("ost-").is_some_and(|rest| {
+                    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+        })
 }
 
 /// Whether a bare string reads as a mail address (not a thread id such as
@@ -341,12 +358,28 @@ fn mail_like(s: &str) -> bool {
     })
 }
 
+/// Whether an object is a person known only by their Teams id (an MRI, no
+/// mail address): a personal account's contact added from Teams.
+fn mri_only(m: &serde_json::Map<String, Value>) -> bool {
+    m.get("mri")
+        .and_then(Value::as_str)
+        .is_some_and(|r| r.starts_with("8:"))
+        && !m.iter().any(|(k, x)| {
+            ADDRESS_KEYS.contains(&k.to_ascii_lowercase().as_str())
+                && x.as_str().is_some_and(|s| s.contains('@'))
+        })
+}
+
 /// The addresses a calendar action's arguments name that aren't OST test
-/// accounts.
+/// accounts; a person known only by an MRI counts as one (it can't be
+/// checked).
 pub(crate) fn non_test_addresses(args: &Value) -> Vec<String> {
     fn walk(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::Object(m) => {
+                if mri_only(m) {
+                    out.push(m["mri"].as_str().unwrap_or_default().to_string());
+                }
                 for (k, x) in m {
                     match x.as_str() {
                         Some(s) if ADDRESS_KEYS.contains(&k.to_ascii_lowercase().as_str()) => {
@@ -420,22 +453,53 @@ pub(crate) fn harness_refusal(active: bool, op: &str, args: &Value) -> Option<St
     })
 }
 
-/// Whether an action answers an event's organizer (a response sent, a
-/// new time proposed): its organizer is checked in a harness run.
-pub(crate) fn answers_organizer(op: &str, args: &Value) -> bool {
-    op == "propose" || (op == "respond" && args["send"].as_bool() != Some(false))
+/// Whether a calendar action sends something to the people already on
+/// an event (its organizer, its attendees): an update (and whoever it
+/// removes), a forward, a cancellation, a response or a new time, an email
+/// reminder to all attendees. A harness run checks the event's own people
+/// too, since the arguments don't name them all.
+pub(crate) fn acts_on_event(op: &str, args: &Value) -> bool {
+    match op {
+        "update" | "forward" | "cancel" | "propose" => true,
+        "respond" => args["send"].as_bool() != Some(false),
+        "emailReminders" => args["reminders"]
+            .as_array()
+            .is_some_and(|r| r.iter().any(|x| x["sendOption"] == "AllAttendees")),
+        _ => false,
+    }
 }
 
-/// Why a harness run refuses to answer an event whose organizer isn't an
-/// OST test account (or couldn't be read: "").
-pub(crate) fn harness_refuses_organizer(active: bool, organizer: &str) -> Option<String> {
-    (active && !is_test_account(organizer)).then(|| {
-        if organizer.is_empty() {
-            "Refused in a test run: the event's organizer couldn't be read".to_string()
-        } else {
-            "Refused in a test run: the event's organizer isn't an OST test account".to_string()
+/// The event such an action names (its `event`'s id, else its `id`).
+pub(crate) fn event_id_of(args: &Value) -> String {
+    ["/event/id", "/id"]
+        .iter()
+        .find_map(|p| {
+            args.pointer(p)
+                .and_then(Value::as_str)
+                .filter(|i| !i.is_empty())
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Why a harness run refuses to act on an event whose people (as read:
+/// its organizer and attendees, None when they couldn't be read) include
+/// anyone who isn't an OST test account.
+pub(crate) fn harness_refuses_people(active: bool, people: Option<&Value>) -> Option<String> {
+    if !active {
+        return None;
+    }
+    match people {
+        None => Some("Refused in a test run: the event's people couldn't be read".to_string()),
+        Some(p) => {
+            let bad = non_test_addresses(p).len();
+            (bad > 0).then(|| {
+                format!(
+                    "Refused in a test run: the event has {bad} people who aren't OST test accounts"
+                )
+            })
         }
-    })
+    }
 }
 
 /// [`harness_refusal`] for createEvent's attendee list.
@@ -545,33 +609,66 @@ mod tests {
     }
 
     #[test]
-    fn answers_and_proposals_check_the_organizer() {
-        // The QML's shapes: CalendarView's propose and respond send no
-        // organizer, so the backend reads it.
-        let propose = json!({ "event": { "id": "AAMk", "ical_uid": "040", "event_type": "singleInstance", "start_utc": "2026-12-17T21:00:00Z" },
+    fn actions_on_an_event_check_its_own_people() {
+        // The QML's shapes: CalendarView's propose and respond, MeetingForm's
+        // update (the remaining attendees only), an email reminder to all
+        // attendees; none names everyone the event's people are.
+        let propose = json!({ "event": { "id": "AAMkP", "ical_uid": "040", "event_type": "singleInstance", "start_utc": "2026-12-17T21:00:00Z" },
             "response": "tentativelyAccepted", "start": "2026-12-17T22:00:00", "end": "2026-12-17T22:30:00", "send": true, "note": "n" });
-        assert!(answers_organizer("propose", &propose));
-        assert!(answers_organizer(
+        assert!(acts_on_event("propose", &propose));
+        assert_eq!(event_id_of(&propose), "AAMkP");
+        assert!(acts_on_event(
             "respond",
             &json!({ "id": "AAMk", "response": "accepted" })
         ));
-        assert!(!answers_organizer(
+        assert!(!acts_on_event(
             "respond",
             &json!({ "id": "AAMk", "send": false })
         ));
-        assert!(!answers_organizer("schedule", &json!({})));
-        assert!(harness_refuses_organizer(true, "someone@example.com").is_some());
+        let update = json!({ "id": "AAMkU", "form": { "required": [{ "address": "ost-test5@scnetsolutions.com" }] } });
+        assert!(acts_on_event("update", &update));
+        assert_eq!(event_id_of(&update), "AAMkU");
+        assert!(acts_on_event(
+            "emailReminders",
+            &json!({ "id": "AAMkR", "reminders": [{ "sendOption": "AllAttendees", "message": "m" }] })
+        ));
+        assert!(!acts_on_event(
+            "emailReminders",
+            &json!({ "id": "AAMkR", "reminders": [{ "sendOption": "User" }] })
+        ));
+        assert!(!acts_on_event("schedule", &json!({})));
+        // The event as read: removing its last non-test attendee is still refused.
+        let people = json!({ "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } },
+            "attendees": [{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" } }, { "emailAddress": { "address": "someone@example.com" } }] });
         assert!(
-            harness_refuses_organizer(true, "").is_some_and(|w| w.contains("couldn't be read"))
+            harness_refuses_people(true, Some(&people)).is_some_and(|w| w.contains("1 people"))
         );
+        let tests_only = json!({ "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } },
+            "attendees": [{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" } }] });
+        assert_eq!(harness_refuses_people(true, Some(&tests_only)), None);
+        assert!(harness_refuses_people(true, None).is_some_and(|w| w.contains("couldn't be read")));
+        assert_eq!(harness_refuses_people(false, Some(&people)), None);
+        assert_eq!(harness_refuses_people(false, None), None);
+    }
+
+    #[test]
+    fn extra_test_accounts_come_from_the_environment_list() {
+        let extra = vec!["ost.personal.x@outlook.example".to_string()];
+        assert!(is_test_account_in("OST.Personal.X@Outlook.example", &extra));
+        assert!(!is_test_account_in("someone@outlook.example", &extra));
+        assert!(is_test_account_in("ost-test2@scnetsolutions.com", &[]));
+    }
+
+    #[test]
+    fn a_person_known_only_by_an_mri_is_refused() {
+        // PersonalEventPage's attendees: { address: "", mri, name }.
+        let page = json!({ "attendees": [{ "address": "", "mri": "8:live:someone", "name": "Someone" },
+            { "address": "ost-test2@scnetsolutions.com", "mri": "8:orgid:abc", "name": "OST Test 2" }] });
         assert_eq!(
-            harness_refuses_organizer(true, "ost-test6@scnetsolutions.com"),
-            None
+            non_test_addresses(&page),
+            vec!["8:live:someone".to_string()]
         );
-        assert_eq!(
-            harness_refuses_organizer(false, "someone@example.com"),
-            None
-        );
+        assert!(harness_refusal(true, "update", &page).is_some());
     }
 
     #[test]

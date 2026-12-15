@@ -630,12 +630,12 @@ impl qobject::CalendarBackend {
                     anyhow::bail!(why);
                 }
                 let client = TeamsClient::new().await?;
-                // (An answer or a new time goes to the event's organizer,
-                // whom the arguments don't name: read it first.)
-                if calendar_logic::harness_run() && calendar_logic::answers_organizer(&op, &args) {
-                    let id = args["event"]["id"].as_str().filter(|i| !i.is_empty()).map(str::to_string).unwrap_or_else(|| s("id"));
-                    let organizer = api::calendar::event_organizer(&client, &id).await.unwrap_or_default();
-                    if let Some(why) = calendar_logic::harness_refuses_organizer(true, &organizer) {
+                // (An update, a forward, a cancellation, an answer or an
+                // email reminder reaches the event's own people too, whom
+                // the arguments don't all name: read them first.)
+                if calendar_logic::harness_run() && calendar_logic::acts_on_event(&op, &args) {
+                    let people = api::calendar::event_people(&client, &calendar_logic::event_id_of(&args)).await.ok();
+                    if let Some(why) = calendar_logic::harness_refuses_people(true, people.as_ref()) {
                         tracing::warn!(op = %op, "{why}");
                         anyhow::bail!(why);
                     }

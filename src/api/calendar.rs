@@ -2345,37 +2345,32 @@ pub async fn respond(
     respond_with_time(client, ev, response, send_response, note, None).await
 }
 
-/// The address of an event's organizer: what the test harness checks
-/// before an answer or a new time goes to them (TASK-0841). Graph's
-/// organizer; a personal account's event from Teams' middle tier.
-pub async fn event_organizer(client: &TeamsClient, id: &str) -> Result<String> {
-    let v = if client.is_personal() {
+/// An event's people, its organizer and attendees ({organizer, attendees}
+/// as Graph or Teams' middle tier names them): what the test harness checks
+/// before it sends anything to them (TASK-0841).
+pub async fn event_people(client: &TeamsClient, id: &str) -> Result<serde_json::Value> {
+    let v: serde_json::Value = if client.is_personal() {
         personal_event(client, id).await?
     } else {
         client
             .graph_get_with(
-                &format!("/me/events/{}?$select=organizer", event_path_id(id)?),
+                &format!(
+                    "/me/events/{}?$select=organizer,attendees",
+                    event_path_id(id)?
+                ),
                 &[("Prefer", "IdType=\"ImmutableId\"")],
             )
             .await?
             .json()
             .await
-            .context("The event's organizer")?
+            .context("The event's people")?
     };
-    Ok(organizer_address(&v))
+    Ok(event_people_of(&v))
 }
 
-/// An event's organizer's address in Graph's shape or the middle tier's.
-fn organizer_address(v: &serde_json::Value) -> String {
-    [
-        "/organizer/emailAddress/address",
-        "/organizer/address",
-        "/organizer/email",
-    ]
-    .iter()
-    .find_map(|p| v.pointer(p).and_then(|a| a.as_str()))
-    .unwrap_or_default()
-    .to_string()
+/// Just an event's organizer and attendees.
+fn event_people_of(v: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({ "organizer": v["organizer"], "attendees": v["attendees"] })
 }
 
 /// Propose a new time, as Teams' calendar does from an invitation
@@ -6050,22 +6045,19 @@ pub mod fuzzing {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
-    fn an_organizers_address_is_read_in_either_shape() {
+    fn an_events_people_are_its_organizer_and_attendees() {
         use serde_json::json;
-        let graph = json!({ "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } } });
+        let v = json!({ "subject": "s", "body": { "content": "x@y.example" },
+            "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } },
+            "attendees": [{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" } }] });
         assert_eq!(
-            super::organizer_address(&graph),
-            "ost-test6@scnetsolutions.com"
+            super::event_people_of(&v),
+            json!({ "organizer": v["organizer"], "attendees": v["attendees"] })
         );
         assert_eq!(
-            super::organizer_address(&json!({ "organizer": { "address": "a@b.example" } })),
-            "a@b.example"
+            super::event_people_of(&json!({})),
+            json!({ "organizer": null, "attendees": null })
         );
-        assert_eq!(
-            super::organizer_address(&json!({ "organizer": { "email": "c@d.example" } })),
-            "c@d.example"
-        );
-        assert_eq!(super::organizer_address(&json!({})), "");
     }
 
     #[test]
