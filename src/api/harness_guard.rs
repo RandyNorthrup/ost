@@ -54,6 +54,7 @@ pub fn harness_run() -> bool {
 
 /// A test's own harness run (this thread only).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn harness_run_in_tests(on: bool) {
     TEST_RUN.with(|c| c.set(Some(on)));
 }
