@@ -81,6 +81,10 @@ minimized meeting window in the dark theme, #289).
   licence (`SPDX-FileCopyrightText: Copyright the OST contributors`,
   `SPDX-License-Identifier: MIT`), checked in CI; `vendor/` keeps its
   upstream notices (TASK-0648).
+- Quality: CI starts the app as users run it (its runtime Qt plugins and
+  QML modules installed) and fails on any Qt or QML warning at start-up
+  that main doesn't have, so a component that won't load or an import cycle
+  that stops Main.qml can't merge (#590).
 
 - Sign-in: security keys (WebAuthn) in the embedded sign-in (#447), and a
   passkey from your browser or password manager through device-code
@@ -196,6 +200,10 @@ minimized meeting window in the dark theme, #289).
 - The minimized meeting window follows the dark theme (#289, by Serph91P).
 - install-user.sh's menu entry starts the installed binary by its full path
   outside /usr (#293).
+
+- Start-up prints no QML warnings of OST's own any more: the Calls app's
+  speed dial no longer re-runs its binding in a loop, and the sign-in page
+  no longer binds to a property Qt can't notify about (#636).
 
 ### Security
 
