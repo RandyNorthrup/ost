@@ -40,6 +40,9 @@ Item {
     id: root
     property string mode: "new"
     property var event: ({})
+    /// That day's events around this one, for the RSVP popover's day view
+    /// (the calendar sets them when it shows the page beside Activity).
+    property var dayEvents: []
     property var detail: ({})
     property var teams: []
     property var people: []
@@ -1548,6 +1551,16 @@ Item {
             // ost-test1, 2026-11-27: Cancel meeting, a line, Copy link,
             // Show as greyed, ···.)
             Rectangle { visible: root.mode === "edit"; width: 1; height: 20; y: 10; color: theme.divider }
+            // An invitation on Teams' page (an Activity item's meeting): RSVP ▾
+            // first, brand, then a line (Teams 26304.1215.5447.8183 on testpc2
+            // as OST Test 2, 2026-12-15: RSVP ▾ | Copy link, Forward, Show as).
+            BarButton2 {
+                id: rsvpBarBtn
+                visible: root.teamsPage && root.readOnly && !!root.event.id && !root.event.is_organizer && !root.event.is_cancelled && !root.teamCalendarEvent
+                icon: "arrow-reply-20"; label: qsTr("RSVP"); strong: true; chevron: true
+                onClicked: rsvpPop.openFor(rsvpBarBtn)
+            }
+            Rectangle { visible: rsvpBarBtn.visible; width: 1; height: 20; y: 10; color: theme.divider }
             // A canceled meeting you were invited to, on Teams' page: Remove
             // from calendar (its trash icon, brand), then a line.
             BarButton2 {
@@ -4419,6 +4432,155 @@ Item {
                 spacing: 8
                 FormButton { primary: true; label: qsTr("Confirm"); enabledState: rsvpDialog.response.length > 0; onClicked: { root.respond(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
                 FormButton { label: qsTr("Cancel"); onClicked: rsvpDialog.close() }
+            }
+        }
+    }
+
+    // Teams' RSVP popover on an invitation's page (Teams 26304.1215.5447.8183
+    // on testpc2, 2026-12-15): "RSVP • <day>" (14/600) and a close button;
+    // the day around the meeting with that day's other events beside it
+    // (hours 80 apart, now's red line); Notify organizer (on); Write an
+    // email (optional); then Accept, Tentative and Decline (32 tall, a
+    // #BDBDBD edge). The answer goes as the others do (respond): with the
+    // email to the organizer when Notify organizer is on.
+    Popup {
+        id: rsvpPop
+        parent: Overlay.overlay
+        width: 355; padding: 16
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
+        property bool notify: true
+        readonly property real hourPx: 80
+        readonly property real meetingStart: Date.parse(root.event.start_utc || "")
+        // (The view starts half an hour before the meeting, on the quarter hour.)
+        readonly property real from: isNaN(meetingStart) ? Date.now() : Math.floor((meetingStart - 30 * 60000) / (15 * 60000)) * 15 * 60000
+        readonly property real until: from + 220 / hourPx * 3600000
+        /// The events the view shows, side by side where they overlap.
+        readonly property var blocks: {
+            const evs = (root.dayEvents.length ? root.dayEvents : [root.event]).filter(e => !e.is_all_day && !e.is_cancelled)
+                .map(e => ({ subject: e.subject || qsTr("(No title)"), place: e.location || "", s: Date.parse(e.start_utc || ""), e: Date.parse(e.end_utc || ""), own: e.id === root.event.id }))
+                .filter(b => !isNaN(b.s) && !isNaN(b.e) && b.e > rsvpPop.from && b.s < rsvpPop.until)
+                .sort((a, b) => a.s - b.s || b.e - a.e)
+            const ends = []
+            for (const b of evs) {
+                let c = ends.findIndex(t => t <= b.s)
+                if (c < 0) { c = ends.length; ends.push(0) }
+                ends[c] = b.e; b.col = c
+            }
+            for (const b of evs) b.cols = Math.max(1, ends.length)
+            return evs
+        }
+        function openFor(btn) {
+            const p = btn.mapToItem(null, 0, btn.height + 4)
+            x = Math.max(8, Math.min(p.x, rsvpPop.parent.width - width - 8)); y = p.y
+            notify = true; rsvpMail.text = ""
+            open()
+        }
+        function answer(r, btn) {
+            const send = rsvpPop.notify, note = rsvpPop.notify ? rsvpMail.text.trim() : ""
+            close()
+            if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = btn; seriesMenu.y = btn.height + 4; seriesMenu.open() }
+            else root.respond(r, send, note, false)
+        }
+        contentItem: Column {
+            spacing: 12
+            Item {
+                width: parent.width; height: 24
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter; width: parent.width - 32; elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    text: {
+                        const d = new Date(rsvpPop.meetingStart), t = new Date()
+                        const day = isNaN(d) ? "" : Qt.locale().toString(d, "dddd, MMMM d")
+                        return qsTr("RSVP") + " • " + (!isNaN(d) && d.toDateString() === t.toDateString() ? qsTr("Today, %1").arg(day) : day)
+                    }
+                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                }
+                FluentIcon {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    name: "dismiss-20"; size: 20; color: theme.textSecondary
+                    TapHandler { onTapped: rsvpPop.close() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Close")
+                }
+            }
+            Rectangle {
+                width: parent.width; height: 220; radius: 4; clip: true
+                color: theme.surface; border.width: 1; border.color: theme.stroke
+                // the hours: their lines and labels
+                Repeater {
+                    model: 4
+                    Item {
+                        required property int index
+                        readonly property real at: Math.ceil(rsvpPop.from / 3600000) * 3600000 + index * 3600000
+                        y: (at - rsvpPop.from) / 3600000 * rsvpPop.hourPx
+                        width: parent.width; height: 1
+                        Text {
+                            x: 8; y: -8; width: 40
+                            textFormat: Text.PlainText
+                            text: Qt.locale().toString(new Date(parent.at), "h AP")
+                            font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                        }
+                        Rectangle { x: 52; width: parent.width - 52; height: 1; color: theme.dividerSoft }
+                    }
+                }
+                Repeater {
+                    model: rsvpPop.blocks
+                    Rectangle {
+                        id: rsvpBlock
+                        required property var modelData
+                        readonly property real colW: (parent.width - 52 - 4) / modelData.cols
+                        x: 52 + modelData.col * colW; y: Math.max(0, (modelData.s - rsvpPop.from) / 3600000 * rsvpPop.hourPx)
+                        width: colW - 2; height: Math.max(20, (Math.min(modelData.e, rsvpPop.until) - Math.max(modelData.s, rsvpPop.from)) / 3600000 * rsvpPop.hourPx - 1)
+                        radius: 2
+                        color: theme.pick("#E8EBFA", "#2F2F4A", "#000000")
+                        border.width: theme.highContrast ? 1 : 0; border.color: theme.text
+                        Rectangle { width: 3; height: parent.height; color: theme.brand }
+                        Column {
+                            x: 8; y: 2; width: parent.width - 10
+                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                            Text { visible: !!rsvpBlock.modelData.place; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.place; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        }
+                    }
+                }
+                // now
+                Rectangle {
+                    readonly property real now: Date.now()
+                    visible: now >= rsvpPop.from && now < rsvpPop.until
+                    x: 52; y: (now - rsvpPop.from) / 3600000 * rsvpPop.hourPx
+                    width: parent.width - 52; height: 2; color: theme.hc("#C4314B", "#FFFF00")
+                }
+            }
+            Item {
+                width: parent.width; height: 24
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Notify organizer"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                OutlookSwitch {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    on: rsvpPop.notify; accessible: qsTr("Notify organizer")
+                    onToggled: rsvpPop.notify = !rsvpPop.notify
+                }
+            }
+            Rectangle {
+                visible: rsvpPop.notify
+                width: parent.width; height: 32; radius: 4
+                color: theme.inputFilled
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: rsvpMail.activeFocus ? 2 : 1; color: rsvpMail.activeFocus ? theme.brand : theme.textSecondary }
+                TextInput {
+                    id: rsvpMail
+                    x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
+                    clip: true; selectByMouse: true
+                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    Text { visible: !rsvpMail.text; textFormat: Text.PlainText; text: qsTr("Write an email (optional)"); font: rsvpMail.font; color: theme.textSecondary }
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Write an email (optional)")
+                }
+            }
+            Row {
+                spacing: 8
+                OutlookButton { id: rsvpAccept; icon: "checkmark-20"; label: qsTr("Accept"); onClicked: rsvpPop.answer("Accept", rsvpAccept) }
+                OutlookButton { id: rsvpTentative; icon: "question-20"; label: qsTr("Tentative"); onClicked: rsvpPop.answer("Tentative", rsvpTentative) }
+                OutlookButton { id: rsvpDecline; icon: "dismiss-20"; label: qsTr("Decline"); onClicked: rsvpPop.answer("Decline", rsvpDecline) }
             }
         }
     }
