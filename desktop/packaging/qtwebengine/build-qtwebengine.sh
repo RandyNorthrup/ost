@@ -1,0 +1,70 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+# Build OST's Qt WebEngine (TASK-0795): Qt's qtwebengine-everywhere-src
+# release with proprietary codecs (H.264, AAC) and OST's patches
+# (patches/), against fetch-qt.sh's Qt, in the freedesktop SDK the Flatpak
+# uses (qtwebengine-build.yml). The AppImage and the Flatpak bundle the
+# result in place of Qt's prebuilt Qt WebEngine and Qt PDF, which have no
+# proprietary codecs.
+#
+#   sh desktop/packaging/qtwebengine/build-qtwebengine.sh <work dir> [jobs]
+#
+# Once per Qt WebEngine release, on a build box, never in CI: about 2.5 h at
+# -j6 on linuxlt (8 threads), and about 14.5 GB of RAM at its peak (allow
+# 2.5 GB per job). It needs flatpak and flatpak-builder, and installs
+# Flathub's freedesktop SDK 25.08 and its node22 extension for the user if
+# they're missing.
+#
+# Writes into <work dir>/out:
+#   ost-qtwebengine-<version>-<build>-x86_64.tar.xz  the module's files,
+#     relocatable as fetch-qt.sh's Qt (staged with DESTDIR, sorted, dated
+#     SOURCE_DATE_EPOCH, owner 0), unpacked over fetch-qt.sh's prefix
+#   its .sha256, and inputs.txt: the SDK's commit, the source's and every
+#     patch's SHA-256, the configure summary's codec, hybrid, sandbox and
+#     ICU lines. fetch-qt.sh pins the tarball's SHA-256; it's published as a
+#     release asset of RandyNorthrup/ost-deps (the README there says how).
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+W=${1:?usage: build-qtwebengine.sh <work dir> [jobs]}
+JOBS=${2:-6}
+BUILD=1   # this recipe's build number for the same Qt WebEngine version
+VERSION=$(sed -n 's/^QT_WEBENGINE_VERSION=//p' "$HERE/../fetch-qt.sh")
+SRC_URL=$(sed -n 's/^ *url: \(https:.*qtwebengine-everywhere-src-.*\.tar\.xz\)$/\1/p' "$HERE/qtwebengine-build.yml")
+[ -n "$VERSION" ] && [ -n "$SRC_URL" ] || { echo "error: no Qt WebEngine version or source URL" >&2; exit 1; }
+case "$SRC_URL" in *"-$VERSION.tar.xz") ;; *) echo "error: the manifest builds $SRC_URL, fetch-qt.sh pins $VERSION" >&2; exit 1 ;; esac
+
+command -v flatpak-builder >/dev/null || { echo "error: flatpak-builder isn't installed" >&2; exit 1; }
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user --noninteractive flathub org.freedesktop.Sdk//25.08 org.freedesktop.Platform//25.08 \
+  org.freedesktop.Sdk.Extension.node22//25.08 >/dev/null
+
+mkdir -p "$W/recipe/qtwebengine" "$W/out"
+# The recipe beside fetch-qt.sh and the licences, as the manifest's paths expect.
+cp "$HERE/../fetch-qt.sh" "$W/recipe/"
+cp -r "$HERE/../licenses" "$W/recipe/"
+cp -r "$HERE/patches" "$W/recipe/qtwebengine/"
+# SOURCE_DATE_EPOCH: the source tarball's own date (its Last-Modified).
+lm=$(curl -fsSI "$SRC_URL" | sed -n 's/^[Ll]ast-[Mm]odified: //p' | tr -d '\r')
+epoch=$(date -u -d "$lm" +%s)
+sed "s/@SOURCE_DATE_EPOCH@/$epoch/" "$HERE/qtwebengine-build.yml" > "$W/recipe/qtwebengine/qtwebengine-build.yml"
+
+cd "$W"
+nice -n 19 ionice -c3 flatpak-builder --user --jobs="$JOBS" --ccache --disable-rofiles-fuse --force-clean \
+  --state-dir="$W/state" build "$W/recipe/qtwebengine/qtwebengine-build.yml"
+
+name=ost-qtwebengine-$VERSION-$BUILD-x86_64.tar.xz
+cp build/files/share/ost-qtwebengine/ost-qtwebengine.tar.xz "out/$name"
+(cd out && sha256sum "$name" > "$name.sha256")
+{
+  echo "ost-qtwebengine $VERSION, build $BUILD: $(cat "out/$name.sha256")"
+  echo "SOURCE_DATE_EPOCH=$epoch ($lm)"
+  echo "source: $SRC_URL"
+  echo "        $(sed -n '/qtwebengine-everywhere-src/{n;s/^ *sha256: //p;}' "$HERE/qtwebengine-build.yml")"
+  for p in "$HERE"/patches/*.patch; do echo "patch: $(sha256sum "$p" | sed "s|$HERE/||")"; done
+  flatpak info --user org.freedesktop.Sdk//25.08 | sed -n 's/^ *\(Commit\|Version\): */sdk \1: /p'
+  flatpak info --user org.freedesktop.Sdk.Extension.node22//25.08 | sed -n 's/^ *Commit: */node22 commit: /p'
+  echo "configure:"
+  grep -aiE 'proprietary|ffmpeg|webauthn|sandbox|icu|kerberos' build/files/share/ost-qtwebengine/configure.log
+} > out/inputs.txt
+cat out/inputs.txt
