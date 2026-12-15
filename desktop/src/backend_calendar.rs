@@ -630,6 +630,16 @@ impl qobject::CalendarBackend {
                     anyhow::bail!(why);
                 }
                 let client = TeamsClient::new().await?;
+                // (An answer or a new time goes to the event's organizer,
+                // whom the arguments don't name: read it first.)
+                if calendar_logic::harness_run() && calendar_logic::answers_organizer(&op, &args) {
+                    let id = args["event"]["id"].as_str().filter(|i| !i.is_empty()).map(str::to_string).unwrap_or_else(|| s("id"));
+                    let organizer = api::calendar::event_organizer(&client, &id).await.unwrap_or_default();
+                    if let Some(why) = calendar_logic::harness_refuses_organizer(true, &organizer) {
+                        tracing::warn!(op = %op, "{why}");
+                        anyhow::bail!(why);
+                    }
+                }
                 match op.as_str() {
                     "detail" => api::calendar::event_detail(&client, &s("calendar"), &s("id")).await,
                     // A channel meeting: is it in your calendar? {ical, start, end}.
