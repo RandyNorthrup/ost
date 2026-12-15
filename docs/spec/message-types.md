@@ -482,6 +482,11 @@ Sent from Teams web into "OST group test" and read back raw. Both are plain `Ric
   - Urgent was not sent live: it re-notifies the recipient every 2 minutes for 20.
 - Teams web showed such cards as a loading skeleton, then hid them; the desktop client rendered a card with display elements only. Inputs could not be compared live.
 
+### Card Markdown and column widths (TASK-0813, issue #611)
+- Card Markdown (Adaptive Card TextBlocks and FactSets, connector card text) is read as CommonMark reads it. A link's text may hold balanced brackets, so a GitHub app's `[sample[bot]](https://github.com/apps/sample)` is one link reading "sample[bot]". Brackets around a whole link aren't a link themselves. A backslash before ASCII punctuation (`\_`, `\[`, `\*`) shows that character alone and starts no formatting. OST: `desktop/qml/card_markdown.mjs`, used by AdaptiveCard.qml and ConnectorCard.qml.
+- A ColumnSet's columns are flex items in the Adaptive Cards renderer: a px column `0 0 auto` at its width, an auto column `0 1 auto`, and a stretch or weighted column `1 1 50px`, each with `min-width: 0`. When the auto columns' content doesn't fit, they and the stretch columns shrink by their size, so nothing runs past the card. A wrapping TextBlock then wraps in its column, and one without wrap (or past its maxLines) ends in an ellipsis.
+- Still to compare side by side with Teams desktop: a synthetic GitHub-style review card sent as `properties.cards` (§10) in a test chat.
+
 ## 10. Cards inside `RichText/Html` messages (`properties.cards`)
 - Used by message extensions, app link unfurls, bots that send HTML, SSO cards, code snippets, voice messages.
 - `content` holds a placeholder per card:

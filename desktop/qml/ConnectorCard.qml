@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import "card_markdown.mjs" as CardMd
 
 // Teams' Office 365 connector card
 // (application/vnd.microsoft.teams.card.o365connector), measured on winpc
@@ -38,16 +39,23 @@ Item {
     readonly property real inner: embedded ? cardWidth : cardWidth - 33.4
 
     // Markdown as Teams renders it in these cards: paragraphs and "- " / "* "
-    // lists, inline bold, italic and links.
+    // lists, inline bold, italic and links (their text may hold brackets:
+    // "[sample[bot]](url)"), and backslash escapes (TASK-0813).
     function inline(t, md) {
-        let s = card.th.esc(t)
-        if (!md) return s
-        const link = card.th.brandLink
-        s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, label, url) => "<a href=\"" + url.replace(/"/g, "%22") + "\" style=\"color:" + link + ";text-decoration:none\">" + label + "</a>")
+        const th = card.th
+        if (!md) return th.esc(t)
+        // Escaped characters wait as stand-ins no rule reads; http(s)
+        // links become markers, so no other rule reaches into an href.
+        const links = []
+        let s = CardMd.replaceLinks(CardMd.protectEscapes(String(t === undefined || t === null ? "" : t).replace(/[\u0001-\u0003]/g, "")),
+            (label, url, raw) => { if (!/^https?:\/\/\S+$/.test(url)) return raw; links.push(url); return "\u0001" + (links.length - 1) + "\u0002" + label + "\u0003" })
+        s = th.esc(s)
         s = s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/__(.+?)__/g, "<b>$1</b>")
         s = s.replace(/(^|[^*\w])\*(?!\s)(.+?)\*(?!\w)/g, "$1<i>$2</i>").replace(/(^|[^_\w])_(?!\s)(.+?)_(?!\w)/g, "$1<i>$2</i>")
-        return s
+        s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => "<a href=\"" + th.esc(links[Number(i)]) + "\" style=\"color:" + th.brandLink + ";text-decoration:none\">").replace(/\u0003/g, "</a>")
+        return CardMd.restoreEscapes(s, c => th.esc(c))
     }
+
     /// Text that already comes as HTML (the chat service stores a connector
     /// card's markdown converted: <p>, <strong>, <em>, <a>, <ul><li>).
     function isHtml(t) { return /<\/?(p|ul|ol|li|strong|em|b|i|a|br)\b[^>]*>/i.test(String(t || "")) }

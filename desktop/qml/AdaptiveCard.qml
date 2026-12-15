@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "card_markdown.mjs" as CardMd
 
 // A native Adaptive Cards renderer with Teams' host config (824631) and the
 // frame Teams draws for cards in messages (944311), measured against cards
@@ -111,14 +112,16 @@ Item {
     /// leaves them).
     function href(url) { return url ? backend.linkHref(String(url)) : "" }
     // Markdown as Teams' cards support it: **bold**, _italic_ / *italic*,
-    // [links](url), "- " and "1. " lists, line breaks.
+    // [links](url) (their text may hold brackets: "[sample[bot]](url)"),
+    // backslash escapes, "- " and "1. " lists, line breaks.
     function markdown(t) {
         if (t === undefined || t === null) return ""
+        // Escaped characters wait as stand-ins no rule reads (TASK-0813).
         // Links become markers first, so the other rules never reach into
         // an href; refused links keep only their text.
         const links = []
-        let s = String(t).replace(/[\u0001-\u0003]/g, "")
-            .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, url) => { var h = card.href(url); if (!h) return label; links.push(h); return "\u0001" + (links.length - 1) + "\u0002" + label + "\u0003" })
+        let s = CardMd.replaceLinks(CardMd.protectEscapes(String(t).replace(/[\u0001-\u0003]/g, "")),
+            (label, url) => { var h = card.href(url); if (!h) return label; links.push(h); return "\u0001" + (links.length - 1) + "\u0002" + label + "\u0003" })
         s = card.th.esc(s)
         s = s.replace(/\*\*([^*]+)\*\*/g, '<b style="font-weight:700">$1</b>')
         s = s.replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1<i>$2</i>')
@@ -138,7 +141,7 @@ Item {
             }
         }
         if (list) out += "</" + list + ">"
-        return out
+        return CardMd.restoreEscapes(out, card.th.esc)
     }
 
     FluentSurface {
@@ -238,7 +241,7 @@ Item {
                 // Metrics at 14 px, scaled to the block's size.
                 const fm = lc(i.weight, "default") === "bolder" ? fmBold : lc(i.weight, "default") === "lighter" ? fmLight : fmNormal
                 const k = (sizePx[lc(i.size, "default")] || 14) / 14
-                for (const line of String(i.text || "").replace(/\*\*|_|\[|\]\([^)]*\)/g, "").split("\n")) w = Math.max(w, fm.advanceWidth(line) * k)
+                for (const line of CardMd.plainText(i.text).split("\n")) w = Math.max(w, fm.advanceWidth(line) * k)
             } else if (t === "image") {
                 w = Math.max(w, i.width && /px$/.test(String(i.width)) ? parseFloat(i.width) : (imagePx[lc(i.size, "")] || 54))
             } else if (t === "icon") {
@@ -278,10 +281,13 @@ Item {
             property string parentStyle
             readonly property string sz: card.lc(e.size, "default")
             width: parent ? parent.width : 0
-            text: card.th.linkCss(linkColor) + card.markdown(e.text)
-            textFormat: Text.RichText
+            // One that may be cut (no wrap, or maxLines) ends in an ellipsis
+            // as Teams': styled text, as Qt elides no rich text (TASK-0813).
+            readonly property bool cut: e.wrap !== true || e.maxLines > 0
+            text: (cut ? "" : card.th.linkCss(linkColor)) + card.markdown(e.text)
+            textFormat: cut ? Text.StyledText : Text.RichText
             wrapMode: e.wrap === true ? Text.Wrap : Text.NoWrap
-            elide: e.wrap === true ? Text.ElideNone : Text.ElideRight
+            elide: cut ? Text.ElideRight : Text.ElideNone
             maximumLineCount: e.maxLines > 0 ? e.maxLines : (e.wrap === true ? 100000 : 1)
             lineHeight: card.lineH[sz] || 20; lineHeightMode: Text.FixedHeight
             font.family: card.lc(e.fontType, "") === "monospace" ? "monospace" : card.th.font
@@ -569,21 +575,13 @@ Item {
             readonly property bool styled: !!e.style && myStyle !== parentStyle
             readonly property real pad: styled ? 16 : 0
             readonly property var cols: (e.columns || []).filter(c => card.shown(c))
-            // Widths: px, auto (its content), weighted / stretch share the rest.
+            // Widths: px, auto (its content), weighted / stretch share the
+            // rest; columns that don't fit shrink as Teams' flex layout does,
+            // never past the set (card_markdown.mjs columnWidths, TASK-0813).
             readonly property real inner: width - 2 * pad
             readonly property real gaps: { let g = 0; for (let i = 1; i < cols.length; i++) g += card.spacingOf(cols[i]); return g }
             property var autoWidths: ({})
-            readonly property var widths: {
-                let fixed = 0, weights = 0
-                const out = cols.map((c, i) => {
-                    var w = c.width === undefined ? "stretch" : String(c.width).toLowerCase()
-                    if (/px$/.test(w)) { var v = parseFloat(w); fixed += v; return { px: v } }
-                    if (w === "auto") { var v = autoWidths[i] || 0; fixed += v; return { px: v } }
-                    var wt = w === "stretch" ? 1 : (parseFloat(w) || 1); weights += wt; return { wt: wt }
-                })
-                const rest = Math.max(0, inner - gaps - fixed)
-                return out.map(o => o.px !== undefined ? o.px : rest * o.wt / Math.max(weights, 1))
-            }
+            readonly property var widths: CardMd.columnWidths(cols.map(c => c.width), cols.map((c, i) => autoWidths[i] || 0), inner, gaps)
             width: parent ? parent.width : 0
             height: row.height + 2 * pad
             color: styled ? card.styleBg(myStyle) : "transparent"
