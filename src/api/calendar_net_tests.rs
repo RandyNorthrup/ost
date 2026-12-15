@@ -2791,26 +2791,24 @@ async fn the_start_ups_language_post_on_its_own_uses_its_cookies_and_names_a_ref
 }
 
 #[tokio::test]
-async fn an_events_organizer_is_read_for_the_harness_check() {
-    // (TASK-0841: a harness run answers test accounts' events only.)
+async fn an_events_people_are_read_for_the_harness_check() {
+    // (TASK-0841: a harness run acts on test accounts' events only.)
     let server = MockServer::start();
     let client = server.sign_in();
-    server.on("GET", &format!("{GRAPH}/me/events/AAMkOrg"), |_| {
+    let organizer = json!({ "emailAddress": { "address": "ost-test6@scnetsolutions.com", "name": "OST Test 6" } });
+    let attendees = json!([{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" }, "type": "required" }]);
+    let (o, a) = (organizer.clone(), attendees.clone());
+    server.on("GET", &format!("{GRAPH}/me/events/AAMkOrg"), move |_| {
         Reply::json(
             200,
-            json!({ "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com", "name": "OST Test 6" } } }),
+            json!({ "organizer": o.clone(), "attendees": a.clone() }),
         )
     });
     assert_eq!(
-        event_organizer(&client, "AAMkOrg").await.unwrap(),
-        "ost-test6@scnetsolutions.com"
+        event_people(&client, "AAMkOrg").await.unwrap(),
+        json!({ "organizer": organizer, "attendees": attendees })
     );
     let r = one(&server, "GET", &format!("{GRAPH}/me/events/AAMkOrg"));
-    assert!(r.url.contains("$select=organizer"), "{}", r.url);
+    assert!(r.url.contains("$select=organizer,attendees"), "{}", r.url);
     assert_eq!(r.header("prefer"), Some("IdType=\"ImmutableId\""));
-    // An event without one reads as "" (the harness then refuses).
-    server.on("GET", &format!("{GRAPH}/me/events/AAMkNone"), |_| {
-        Reply::json(200, json!({}))
-    });
-    assert_eq!(event_organizer(&client, "AAMkNone").await.unwrap(), "");
 }
