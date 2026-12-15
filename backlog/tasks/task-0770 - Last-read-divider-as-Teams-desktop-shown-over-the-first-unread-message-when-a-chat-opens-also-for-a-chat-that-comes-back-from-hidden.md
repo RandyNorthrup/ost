@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-13T16:12:00Z'
-updated_date: '2026-12-14T08:19:00Z'
+updated_date: '2026-12-15T08:06:00Z'
 labels:
   - parity
   - desktop
@@ -45,4 +45,6 @@ TASK-0614 built OST's Last read rule, so this case escapes it: either OST marks 
   - A: OST Test 3, Teams having opened it earlier in its session: Teams showed the line.
 - So the look and placement match. The difference left is whose horizon: Teams keeps its own until it opens the chat again, so another device reading the chat doesn't take its line; OST asks the server at open (read_at_open). To do: open with the read position this run last knew for the chat when another device has advanced the server's since.
 - The 2026-12-12 hidden-chat case and the 2026-12-13 tries without a line were the same effect: OST or a stale Teams had read the chat first (Teams' push had stalled until a restart).
+
+Built so far (#609): a chat opens with the earlier of the server's read position and the one this run knew (messages::remember_read_position from the chat list's loads and our own reads, keeping the later; bookmark_read_position for your own Mark as unread; opening_read_position in load_messages' read_at_open), as Teams keeps its horizon until it opens a chat (278429 y -> 982756 _). Tests: a_chat_opens_with_the_read_position_this_run_knew_if_earlier, mark_unread_moves_the_known_read_position_back_to_its_bookmark. Still to do: the live re-check on testpc2 (Teams opens the chat first, then OST; both show the line), booked 2026-12-15 13:30 UTC, and AC #2/#3's hidden-chat case and themes.
 <!-- SECTION:NOTES:END -->
