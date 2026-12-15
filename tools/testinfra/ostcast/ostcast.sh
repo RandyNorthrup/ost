@@ -60,7 +60,11 @@ enable() {
 
 disable() {
   local p; p=$(backend_pid)
-  if [ -n "$p" ] && [ "$(ps -o args= -p "$p" 2>/dev/null | grep -c ostcast.py)" = 1 ]; then kill "$p"; fi
+  if [ -n "$p" ] && [ "$(ps -o args= -p "$p" 2>/dev/null | grep -c ostcast.py)" = 1 ]; then
+    # (SIGTERM: the backend ends its sessions and their test-pattern producers, then exits)
+    kill "$p"
+    local _; for _ in $(seq 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
+  fi
   enabled && rm -f "$conf"
   rmdir "$(dirname "$conf")" 2>/dev/null || true
   rm -f "$svc"

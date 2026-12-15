@@ -28,8 +28,11 @@ case ${1:-status} in
   ctl) shift; python3 -I "$here/fidokey.py" ctl "$@";;
   status) [ -S "$ctl" ] && python3 -I "$here/fidokey.py" ctl status || echo '{"ok": false, "error": "not running"}';;
   selftest)
+    # (refuse before arming the trap, so a refused self-test never unplugs someone else's key)
+    if [ -S "$ctl" ] && python3 -I "$here/fidokey.py" ctl status >/dev/null 2>&1; then
+      echo "fidokey: a key is plugged in; stop it first" >&2; exit 3
+    fi
     st=$(mktemp -d); trap 'python3 -I "$here/fidokey.py" ctl stop >/dev/null 2>&1 || true; rm -rf "$st"' EXIT
-    [ -S "$ctl" ] && { echo "fidokey: a key is plugged in; stop it first" >&2; exit 3; }
     start --state "$st/state.json" "${@:2}" >/dev/null
     python3 -I "$here/fidokey-selftest.py" "$here/fidokey.py";;
   *) sed -n '4,7p' "$0"; exit 2;;
