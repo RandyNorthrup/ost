@@ -2731,11 +2731,18 @@ fn startup_answer(status: u16, owa_error: &str, body: &str) -> StartupAnswer {
 /// navigator.language, and the system's zone (IANA), as the page posts
 /// Intl's.
 fn lang_post_body(locale: &str, zone: &str) -> String {
-    // (Written as the page writes it, the values as they are: the page's
-    // template, not a form encoder; "America/Los_Angeles" with its slash.)
+    // (As the page writes it, "tzid=America/Los_Angeles" with its slash;
+    // but form-encoded otherwise, where the page's template isn't safe: a
+    // zone's "+" would arrive as a space, "Etc/GMT+5" as "Etc/GMT 5".)
+    let form = |v: &str| {
+        url::form_urlencoded::byte_serialize(v.as_bytes())
+            .collect::<String>()
+            .replace("%2F", "/")
+    };
     format!(
-        "localeName={}&tzid={zone}&saveLanguageAndTimezone=1",
-        browser_language(locale)
+        "localeName={}&tzid={}&saveLanguageAndTimezone=1",
+        form(&browser_language(locale)),
+        form(zone)
     )
 }
 
@@ -3211,6 +3218,11 @@ mod boot_tests {
         assert_eq!(
             lang_post_body("de-de", "Europe/Berlin"),
             "localeName=de-DE&tzid=Europe/Berlin&saveLanguageAndTimezone=1"
+        );
+        // A zone's "+" (and anything else a form would change) encoded.
+        assert_eq!(
+            lang_post_body("", "Etc/GMT+5"),
+            "localeName=en-US&tzid=Etc/GMT%2B5&saveLanguageAndTimezone=1"
         );
         assert_eq!(browser_language("sr-latn-rs"), "sr-latn-RS");
         assert_eq!(browser_accept_language(""), "en-US,en;q=0.9");
