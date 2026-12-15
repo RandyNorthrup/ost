@@ -1465,3 +1465,35 @@ fn urgent_repeats_are_claimed_once_for_twenty_minutes() {
         20 * 60
     );
 }
+
+#[test]
+fn urgent_reminders_stop_when_that_message_is_read_or_seen() {
+    // Read on any device: the read position reached the message.
+    assert!(chat::urgent_message_read(
+        Some(1_700_000_000_500),
+        "1700000000500"
+    ));
+    assert!(chat::urgent_message_read(
+        Some(1_700_000_000_900),
+        "1700000000500"
+    ));
+    assert!(!chat::urgent_message_read(
+        Some(1_700_000_000_499),
+        "1700000000500"
+    ));
+    assert!(!chat::urgent_message_read(None, "1700000000500"));
+    assert!(!chat::urgent_message_read(Some(1), "not-a-time"));
+    // The service's answer decides, whatever the chat's unread flag says
+    // (a newer message sets it again after a read).
+    assert!(!chat::urgent_reminder_due(Some(true), true, false, false));
+    assert!(chat::urgent_reminder_due(Some(false), false, false, true));
+    // The open chat in a window you aren't looking at still gets them...
+    assert!(chat::urgent_reminder_due(Some(false), false, true, false));
+    assert!(chat::urgent_reminder_due(None, false, true, false));
+    // ...but not while you're looking at it.
+    assert!(!chat::urgent_reminder_due(Some(false), true, true, true));
+    assert!(!chat::urgent_reminder_due(None, true, true, true));
+    // Without the service's answer: the chat's unread flag here.
+    assert!(chat::urgent_reminder_due(None, true, false, true));
+    assert!(!chat::urgent_reminder_due(None, false, false, false));
+}
