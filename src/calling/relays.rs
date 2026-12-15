@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' media relays: where they are, the credentials for them, and the
 //! candidates a call gathers from them, as Teams' calling stack does
 //! (calling-pluginless 26304: the RelayManager `t$` with its TRAP token

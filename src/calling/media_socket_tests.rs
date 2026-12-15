@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The media socket straight and through the loopback relay (super::
 //! super::turn::loopback): datagrams both ways on each route, checks
 //! answered along the route they came, and a relayed route without a

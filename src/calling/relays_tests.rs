@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' relay configuration, the TRAP token request and its answers
 //! (through the local HTTPS server), and gathering against the loopback
 //! relay (super::turn::loopback): the candidates, their order and numbers,

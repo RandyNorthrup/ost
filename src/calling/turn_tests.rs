@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The TURN client against a fake TURN server on a local UDP socket (each
 //! answer as a test needs it), and against the loopback relay (super::
 //! loopback) over UDP and TCP: redirections, refreshes, releases and data

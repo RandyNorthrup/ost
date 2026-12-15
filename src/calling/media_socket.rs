@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A call's media transport: its UDP socket, and the TURN allocation its
 //! relay candidate stands for. Everything a WebRTC call sends and receives
 //! (ICE checks and their answers, DTLS, RTP and RTCP for audio, video and

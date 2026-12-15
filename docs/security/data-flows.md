@@ -147,9 +147,9 @@ model (TB1).
 | `teams.microsoft.com`, `teams.cloud.microsoft`, `teams.live.com`, `*.teams.office.com`, `*.skype.com` (`src/auth/token_hosts.rs:33-43`) | Chats, messages, presence, calendar, calls, settings, read receipts; the user's own messages and reactions | While OST runs |
 | `*.trouter.teams.microsoft.com`, `*.trouter.io` | Push channel registration (device endpoint id) | While OST runs |
 | `graph.microsoft.com`, `substrate.office.com`, `outlook.office.com`, `*.sharepoint.com`, `*.officeapps.live.com` | Files, search, people, calendar, Office viewers | On use |
-| `urlp.sfbassets.com` | Link-preview pictures through Teams' preview service (`src/auth/token_hosts.rs:44`) | When a preview shows |
+| `urlp.sfbassets.com` | Link-preview pictures through Teams' preview service (`src/auth/token_hosts.rs:47`) | When a preview shows |
 | `teams.microsoft.com/trap/tokens` and Teams' media relays (`default.relay.teams.microsoft.com`, UDP 3478, TCP and TLS 443, and the relay it redirects to) | The relays' TURN credentials (TRAP token, with the calling token: `src/calling/relays.rs`); a STUN Binding and a TURN allocation for each WebRTC call; call audio, video and screen share when the call's path runs through the relay | The token once the push channel is up and every few hours after; the rest during calls. No third-party STUN server is asked |
-| `augloop.office.com` | Draft text for **Write with Copilot** (`src/api/compose_copilot.rs:1-20`) | Only when the user asks |
+| `augloop.office.com` | Draft text for **Write with Copilot** (`src/api/compose_copilot.rs:4-23`) | Only when the user asks |
 | Copilot, Loop, Whiteboard and other Microsoft 365 web apps | Whatever the user does in them; Microsoft's web code can send its usual web telemetry | On use |
 | Microsoft content networks (`statics.teams.cdn.office.net`, `*.onecdn.static.microsoft`, `res.cdn.office.net`) | Requests for Teams' own pictures, strings and emoji | On use |
 
