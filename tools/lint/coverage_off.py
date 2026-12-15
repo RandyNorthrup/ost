@@ -18,16 +18,26 @@ An item that misses both would quietly count as app code. This script
 lists every such item and fails; with --fix it adds the attribute line
 (the out-of-line modules it can't fix: rename the file or add it to
 COVERAGE_TEST_CODE). `tools/lint/lint.sh cov` runs it, and CI's Lint job.
+
+A program built only with a test-only feature (a Cargo `[[bin]]` whose
+`required-features` are all TEST_ONLY_FEATURES, such as
+tools/mock-services) is test code as a whole: COVERAGE_TEST_CODE leaves
+its folder out by name. The other way round is checked too: a Rust file
+outside the measured crates' sources that the pattern leaves out must be
+such a program's.
 """
 
 import argparse
 import os
 import re
 import sys
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # The crates the Coverage workflow measures.
 SOURCE_DIRS = ("src", "desktop/src", "vfx/src")
+# Their manifests, whose [[bin]] targets may live elsewhere (tools/).
+MANIFESTS = ("Cargo.toml", "desktop/Cargo.toml", "vfx/Cargo.toml")
 WORKFLOW = ".github/workflows/coverage.yml"
 ATTR = "#[cfg_attr(ost_coverage, coverage(off))]"
 
@@ -182,6 +192,47 @@ def fix_text(text):
     return "\n".join(out)
 
 
+def test_only_bins(root):
+    """Each [[bin]] target's folder (relative to `root`) with whether the
+    program is test code: built only with features no release enables."""
+    bins = []
+    for manifest in MANIFESTS:
+        path = os.path.join(root, manifest)
+        if not os.path.exists(path):
+            continue
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+        for b in data.get("bin", []):
+            if "path" not in b:
+                continue
+            folder = os.path.normpath(os.path.join(os.path.dirname(manifest), os.path.dirname(b["path"])))
+            needs = b.get("required-features", [])
+            test_only = bool(needs) and all(n.split("/")[-1] in TEST_ONLY_FEATURES for n in needs)
+            bins.append((folder, test_only))
+    return bins
+
+
+def check_left_out_programs(root, test_code):
+    """Findings for the Rust files outside SOURCE_DIRS that COVERAGE_TEST_CODE
+    leaves out: each must belong to a test-only program (test_only_bins), or
+    the pattern hides app code."""
+    test_folders = {f for f, test_only in test_only_bins(root) if test_only}
+    findings = []
+    for top in ("tools",):
+        for dirpath, _, files in os.walk(os.path.join(root, top)):
+            for name in sorted(files):
+                rel = os.path.relpath(os.path.join(dirpath, name), root)
+                if not name.endswith(".rs") or not test_code.search("/" + rel.replace(os.sep, "/")):
+                    continue
+                folder = os.path.dirname(rel)
+                if not any(folder == f or folder.startswith(f + os.sep) for f in test_folders):
+                    findings.append(
+                        f"{rel}: COVERAGE_TEST_CODE leaves it out, but no [[bin]] built only with "
+                        f"test-only features ({', '.join(TEST_ONLY_FEATURES)}) lives there"
+                    )
+    return findings
+
+
 def rust_files(root):
     for d in SOURCE_DIRS:
         for dirpath, _, files in os.walk(os.path.join(root, d)):
@@ -212,6 +263,9 @@ def main(argv=None):
         for line_no, message in check_text(rel, text, test_code):
             print(f"{rel}:{line_no}: {message}")
             total += 1
+    for message in check_left_out_programs(args.root, test_code):
+        print(message)
+        total += 1
     if total:
         print(
             f"::error::{total} test-only item(s) would be measured as app code "

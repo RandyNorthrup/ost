@@ -48,6 +48,13 @@ coverage of OST, so both are left out:
   and tarball (built from the .deb build), the Flatpak manifest and the
   AUR PKGBUILD. A feature that ever reaches a release build is app code and
   stays measured.
+- A program built only with such a feature is test code as a whole:
+  [`tools/mock-services`](../../tools/mock-services/main.rs), the
+  integration flows' mock services (`ost-mock-services`, a `[[bin]]` with
+  `required-features = ["test-support"]`). `COVERAGE_TEST_CODE` leaves its
+  folder out by name, and `coverage_off.py` checks both ways: every Rust
+  file outside the measured sources that the pattern leaves out must belong
+  to a `[[bin]]` whose `required-features` are all test-only features.
 - Files that hold only tests are left out by name (`COVERAGE_TEST_CODE`):
   the `*_tests.rs` files, the engine's test server (`src/test_support.rs`),
   the desktop's call-slot lint (`desktop/src/call_slot_scopes.rs`, a
