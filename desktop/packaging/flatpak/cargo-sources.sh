@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Write desktop/packaging/flatpak/cargo-sources.json, the Flatpak's crate
 # sources (every crate Cargo.lock takes from crates.io, with its checksum),
 # from Cargo.lock:
