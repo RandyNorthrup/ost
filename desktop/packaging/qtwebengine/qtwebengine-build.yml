@@ -19,8 +19,10 @@ build-options:
   strip: false
   append-path: /usr/lib/sdk/node22/bin
   env:
-    # Set by build-qtwebengine.sh from the source tarball's date.
-    SOURCE_DATE_EPOCH: '@SOURCE_DATE_EPOCH@'
+    # Fixed per Qt WebEngine release, so a rebuild gives the same bytes
+    # (6.140.0: build 1's, 2026-12-15 00:00 UTC). Set a new one with a new
+    # version, never with a new build of the same one.
+    SOURCE_DATE_EPOCH: '1797292800'
 modules:
   # 7-Zip for Qt's archives (fetch-qt.sh), build time only.
   - name: 7zip
@@ -97,7 +99,7 @@ modules:
       - mkdir -p build
       - cd build && /app/bin/qt-configure-module .. -- -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app
         -DQT_FEATURE_webengine_proprietary_codecs=ON -DQT_FEATURE_webengine_system_ffmpeg=OFF
-        -DQT_FEATURE_webengine_webauthn_hybrid=ON -DQT_FEATURE_webengine_full_debug_info=OFF
+        -DQT_FEATURE_webengine_webauthn_hybrid=ON -DQT_FEATURE_webengine_full_debug_info=OFF -DQT_USE_CCACHE=ON
         > ../configure.log 2>&1; rc=$?; grep -iE 'proprietary|ffmpeg|webauthn|sandbox|kerberos|icu|error' ../configure.log; exit $rc
       - cd build && cmake --build . --parallel "$FLATPAK_BUILDER_N_JOBS"
       - cd build && DESTDIR=$PWD/../stage cmake --install . > ../install-stage.log
