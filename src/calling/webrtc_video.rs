@@ -1638,6 +1638,9 @@ pub struct Overuse {
     room: Option<std::time::Instant>,
     /// The camera's own frame size (pixels), what step 0 sends.
     camera_px: u32,
+    /// What the sent picture is capped at after the step (a meeting's
+    /// layer request, efficiency mode; macroblocks, 0: none).
+    cap_fs: u32,
 }
 
 /// The steps (16x16 macroblocks a frame): as it is, 960x540, 640x360.
@@ -1663,6 +1666,7 @@ impl Overuse {
             over: None,
             room: None,
             camera_px: SEND_W * SEND_H,
+            cap_fs: 0,
         }
     }
 
@@ -1670,6 +1674,12 @@ impl Overuse {
     /// back up to "as it is" would cost.
     pub fn camera_size(&mut self, w: u32, h: u32) {
         self.camera_px = (w * h).max(1);
+    }
+
+    /// What the picture is capped at after this step (macroblocks, 0:
+    /// none): a step up costs at most that, whatever its own size.
+    pub fn cap(&mut self, max_fs: u32) {
+        self.cap_fs = max_fs;
     }
 
     /// The largest frame size now (0: any).
@@ -1713,6 +1723,11 @@ impl Overuse {
             let up = match OVERUSE_FS[self.level - 1] {
                 0 => self.camera_px as f64,
                 fs => (fs * 256) as f64,
+            };
+            // As sent: no larger than the cap after the step.
+            let up = match self.cap_fs {
+                0 => up,
+                cap => up.min((cap * 256) as f64),
             };
             self.busy * up / ((w * h).max(1) as f64) < OVERUSE_LOW
         };
@@ -1836,6 +1851,16 @@ fn send_loop(
         // so a machine where the encoder alone is too slow steps too; a
         // shared screen keeps its size, for text to stay readable.)
         overuse.camera_size(f.width, f.height);
+        overuse.cap(
+            [
+                limits.map_or(0, |l| l.max_fs),
+                if efficient { EFFICIENT_FS } else { 0 },
+            ]
+            .into_iter()
+            .filter(|&fs| fs > 0)
+            .min()
+            .unwrap_or(0),
+        );
         let mut f = match overuse.max_fs() {
             0 => f,
             fs if cfg.effects => {
@@ -2560,6 +2585,27 @@ mod overuse_tests {
             run(&mut o, &mut t, 1000, Duration::from_millis(5), (960, 540)),
             Some(0)
         );
+    }
+
+    /// A meeting caps the picture between the 360p and 540p steps (1600
+    /// macroblocks): a step up costs what is sent then, so with room for
+    /// that the camera comes back up from 360p.
+    #[test]
+    fn a_step_up_is_judged_at_the_capped_size() {
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        o.camera_size(1280, 720);
+        o.cap(1600);
+        o.level = 2;
+        o.busy = 0.25;
+        // 25 % at 640x360: 57 % at 960x540, 44 % at the cap's 848x476.
+        let spent = Duration::from_secs_f64(0.25 * FRAME.as_secs_f64());
+        assert_eq!(run(&mut o, &mut t, 1000, spent, (640, 360)), Some(1));
+        // Without the cap it would stay.
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        o.camera_size(1280, 720);
+        o.level = 2;
+        o.busy = 0.25;
+        assert_eq!(run(&mut o, &mut t, 1000, spent, (640, 360)), None);
     }
 
     #[test]
