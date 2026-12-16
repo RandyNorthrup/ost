@@ -135,3 +135,14 @@ test("a body the guard can read later or not at all: Request and Blob bodies are
     assert.equal(window.navigator.sendBeacon("https://example.com/b", new Blob(["x"])), true);
     assert.equal(sent.filter(s => s[0] === "fetch").length, 3);
 });
+
+test("headers in any form fetch takes are read: pairs, a Headers, an object", async () => {
+    const { window } = page();
+    const real = encodeURIComponent(JSON.stringify(newEvent(REAL)));
+    const svc = "https://outlook.office.com/owa/service.svc";
+    await assert.rejects(window.fetch(svc, { method: "POST", headers: [["Action", "CreateCalendarEvent"], ["X-OWA-UrlPostData", real]] }), /refused/);
+    await assert.rejects(window.fetch(svc, { method: "POST", headers: new Headers({ action: "CreateCalendarEvent", "x-owa-urlpostdata": real }) }), /refused/);
+    await assert.rejects(window.fetch(svc, { method: "POST", headers: { Action: "CreateCalendarEvent", "X-OWA-UrlPostData": real } }), /refused/);
+    const tests = encodeURIComponent(JSON.stringify(newEvent(TEST)));
+    assert.equal(await window.fetch(svc, { method: "POST", headers: [["action", "CreateCalendarEvent"], ["x-owa-urlpostdata", tests]] }), "ok");
+});

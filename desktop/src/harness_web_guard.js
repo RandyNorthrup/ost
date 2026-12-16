@@ -23,9 +23,16 @@
     "use strict";
     const READ_ACTIONS = /^(Get|Find|Subscribe|Unsubscribe|Log|Ping|KeepAlive)/;
 
+    // A header's value in any form fetch takes: a Headers, [name, value]
+    // pairs, or a plain object.
     function header(headers, name) {
         if (!headers) return "";
         if (typeof headers.get === "function") return headers.get(name) || "";
+        if (Array.isArray(headers)) {
+            for (const h of headers)
+                if (Array.isArray(h) && String(h[0]).toLowerCase() === name) return String(h[1]);
+            return "";
+        }
         for (const k of Object.keys(headers))
             if (k.toLowerCase() === name) return String(headers[k]);
         return "";
