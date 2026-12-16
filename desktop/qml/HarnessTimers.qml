@@ -11286,13 +11286,22 @@ QtObject {
     // its ongoing call instead), stay 50 s (capturing the header before and
     // in the call, and the call window), log the call state, hang up.
     Timer {
-        // (--meet-now-chat=<name>, "~" for spaces: that chat instead of OST group test)
+        // (--meet-now-chat=<name>, "~" for spaces: that chat instead of OST
+        // group test.) Only a chat of OST test accounts, the rule of #662's
+        // testOnlyChat(): a group chat (not a meeting's) whose members are
+        // all "OST ..." accounts, or a 1:1 chat with one. Any other chat is
+        // refused with a HARNESS line and nothing is started.
+        readonly property bool wanted: Qt.application.arguments.indexOf("--meet-now-test") >= 0
         readonly property string chatName: (Qt.application.arguments.find(a => a.startsWith("--meet-now-chat=")) || "--meet-now-chat=OST~group~test").slice(16).replace(/~/g, " ")
-        running: Qt.application.arguments.indexOf("--meet-now-test") >= 0 && backend.signedIn && chatList.chats.some(c => c.name === chatName)
+        readonly property var named: wanted && backend.signedIn ? chatList.chats.find(c => c.name === chatName) || null : null
+        readonly property bool testOnly: !!named && (named.isGroup ? !named.meeting && (named.memberNames || []).length >= 2 && named.memberNames.every(n => /^OST /.test(n)) : /^OST /.test(named.name || ""))
+        property bool refused: false
+        onNamedChanged: if (named && !testOnly && !refused) { refused = true; console.warn("HARNESS refused:", "--meet-now-chat " + chatName + ": not all its members are OST test accounts") }
+        running: wanted && testOnly
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { const c = chatList.chats.find(c => c.name === chatName); chatBackend.selectChat(c.id, c.name) }
+            if (step === 0) chatBackend.selectChat(named.id, named.name)
             else if (step === 1) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-header.png")))
             else if (step === 2) { if (Qt.application.arguments.indexOf("--meet-join") >= 0) callBackend.joinGroupCall(); else callBackend.meetNow() }
             else if (step === 6) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-incall.png")))
@@ -22232,7 +22241,8 @@ QtObject {
     // a notification server that records it (tools/testinfra notifycap).
     // DESKNOTIFY lines: ready (banner support, platform), sent, and the main
     // window's state for 20 s after, then done.
-    // --notify-watch=<seconds>: nothing done here; a NOTIFYWATCH line on every
+    // --notify-watch=<seconds>: nothing done here (no chat opened, nothing
+    // sent, no call: it only watches); a NOTIFYWATCH line on every
     // change of where OST is (window active and shown, app bar view, chat,
     // call state, the pre-join window) for that long, for notifications
     // clicked from outside.
