@@ -3470,6 +3470,10 @@ fn dispose_preheat(mut p: Preheat) {
     });
 }
 
+#[path = "prejoin_request.rs"]
+mod prejoin_request;
+use prejoin_request::PrejoinRequest;
+
 /// The pre-join window opened for a meeting: join it hidden as Teams'
 /// preheat does, and tell the window whether it offers Phone audio as
 /// Teams' pre-join decides it (teams_cli::calling::phone_audio::
@@ -3481,6 +3485,7 @@ async fn preheat_for_prejoin(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     url: String,
     link: outgoing::MeetingLink,
+    request: PrejoinRequest,
 ) {
     use teams_cli::calling::phone_audio::{
         PSTN_CAPABILITIES_TIMEOUT, has_meeting_details, prejoin_fallback, prejoin_pstn,
@@ -3491,11 +3496,7 @@ async fn preheat_for_prejoin(
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     {
         let mut slot = call_slot().lock().await;
-        if let Some(old) = slot.preheat.take() {
-            old.stop.notify_one();
-            dispose_preheat(old);
-        }
-        slot.preheat = Some(Preheat {
+        let preheat = Preheat {
             url,
             tag: tag.clone(),
             call: None,
@@ -3503,27 +3504,23 @@ async fn preheat_for_prejoin(
             stop: stop.clone(),
             breakout: None,
             joining: false,
-        });
-    }
-    let ours = |slot: &CallSlot| slot.preheat.as_ref().is_some_and(|p| p.tag == tag);
-    let publish = |available: bool, how: &'static str| {
-        let tag = tag.clone();
-        let qt = qt.clone();
-        async move {
-            if call_slot()
-                .lock()
-                .await
-                .preheat
-                .as_ref()
-                .is_none_or(|p| p.tag != tag)
-            {
-                return;
-            }
-            tracing::info!(available, how, "pre-join phone audio");
-            let json = serde_json::json!({ "checked": true, "available": available }).to_string();
-            let _ =
-                qt.queue(move |_| calling::set_prejoin_phone_json(QString::from(json.as_str())));
+        };
+        if !request.replace_preheat(&mut slot, Some(preheat)) {
+            return;
         }
+    }
+    let ours = |slot: &CallSlot| {
+        request.is_current() && slot.preheat.as_ref().is_some_and(|p| p.tag == tag)
+    };
+    let publish = async |available: bool, how: &'static str| {
+        if !ours(&*call_slot().lock().await) {
+            return;
+        }
+        tracing::info!(available, how, "pre-join phone audio");
+        let json = serde_json::json!({ "checked": true, "available": available }).to_string();
+        request.queue(&qt, move || {
+            calling::set_prejoin_phone_json(QString::from(json.as_str()));
+        });
     };
     let mut events = teams_cli::event_hub::subscribe();
     // The meeting's checks as they come, from the call's answer and its
@@ -3536,6 +3533,9 @@ async fn preheat_for_prejoin(
         .ok()
         .and_then(|c| c.self_mri())
         .unwrap_or_default();
+    if !request.is_current() {
+        return;
+    }
     tracing::info!("pre-join: preheating the meeting's call");
     let start = outgoing::preheat_meeting(&link, &tag, cancel_rx);
     tokio::pin!(start);
@@ -3557,11 +3557,8 @@ async fn preheat_for_prejoin(
                             // Its title and times, for a pre-join opened
                             // from a link (Teams' pre-join shows them).
                             if let Some(i) = teams_cli::calling::meeting_info::from_join_response(d) {
-                                // (And how many are in it already: Teams'
-                                // auto-mute, TASK-0605.)
-                                // (And who is in it already: Teams' auto-mute
-                                // and the header's participant summary,
-                                // TASK-0605, TASK-0625.)
+                                // People already in the meeting: auto-mute
+                                // and the header's participant summary.
                                 let people = teams_cli::calling::roster::prejoin_people(
                                     &call.joined_roster(),
                                     call.endpoint_id(),
@@ -3589,7 +3586,7 @@ async fn preheat_for_prejoin(
                                         .unwrap_or_default(),
                                 })
                                 .to_string();
-                                let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                                request.queue(&qt, move || calling::set_prejoin_info_json(QString::from(info.as_str())));
                             }
                         }
                         // No meeting details to go with them: the checks go
@@ -3598,7 +3595,7 @@ async fn preheat_for_prejoin(
                             checks.merge(&call.join_checks());
                             info_out = true;
                             let info = serde_json::json!({ "checks": checks.to_json() }).to_string();
-                            let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                            request.queue(&qt, move || calling::set_prejoin_info_json(QString::from(info.as_str())));
                         }
                         // A town hall we present in: Teams' split Join now.
                         let e = call.event();
@@ -3609,7 +3606,7 @@ async fn preheat_for_prejoin(
                         } else {
                             String::new()
                         };
-                        let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
+                        request.queue(&qt, move || calling::set_prejoin_event_json(QString::from(ev.as_str())));
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             p.call = Some(call);
@@ -3624,6 +3621,7 @@ async fn preheat_for_prejoin(
                         }
                         return;
                     }
+                    Err(_) if !ours(&slot) => return,
                     Err(e) => {
                         tracing::info!("pre-join: preheat failed: {}", short_error(&e));
                         if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
@@ -3674,7 +3672,7 @@ async fn preheat_for_prejoin(
                 if checks.merge(&update) && info_out {
                     tracing::info!(captcha = checks.captcha, consent = checks.consent, "pre-join: the meeting's checks changed");
                     let now = checks.to_json();
-                    let _ = qt.queue(move |_| {
+                    request.queue(&qt, move || {
                         let info = calling::prejoin_info_json().to_string();
                         let Ok(mut i) = serde_json::from_str::<serde_json::Value>(&info) else { return };
                         i["checks"] = now;
