@@ -198,6 +198,13 @@ struct SyncState {
     communities_at: Option<Instant>,
     /// The account whose kept syncs were read in.
     loaded_for: Option<String>,
+    /// Empty chats a delta named that no sync had named before (made for
+    /// you while OST was away), not yet handed to a message loss's reading
+    /// ([`new_chats_after_loss`]). The start-up's delta (for the
+    /// communities, or meeting chats' kinds) can come before Trouter's loss
+    /// report: the chats it learns that way would otherwise be known by the
+    /// time the loss asks, and never read (a CI run, 2026-12-17).
+    pending_new: HashSet<String>,
 }
 
 /// A Viva Engage community you belong to, as Teams' chat list lists it
@@ -556,6 +563,10 @@ pub(crate) async fn meeting_kinds(
         match answer {
             Ok(v) => {
                 let (kinds, next) = kinds_from(&v);
+                if delta {
+                    let known: HashSet<String> = s.kinds.keys().cloned().collect();
+                    s.pending_new.extend(new_empty_chats(&v, &known));
+                }
                 absorb_communities(s, &v, delta, now);
                 s.members.extend(members_from(&v));
                 // (A changed roster the delta left out keeps its old
@@ -651,6 +662,10 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
         match answer {
             Ok(v) => {
                 let (kinds, next) = kinds_from(&v);
+                if delta {
+                    let known: HashSet<String> = s.kinds.keys().cloned().collect();
+                    s.pending_new.extend(new_empty_chats(&v, &known));
+                }
                 absorb_communities(s, &v, delta, now);
                 s.members.extend(members_from(&v));
                 s.kinds.extend(kinds);
@@ -1049,7 +1064,7 @@ pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
         s.requests += 1;
         Some((token, s.kinds.keys().cloned().collect::<HashSet<String>>()))
     }) else {
-        return Vec::new();
+        return with_state(take_pending);
     };
     let answer = sync(client, Some(&token)).await;
     let mut snap = None;
@@ -1068,7 +1083,8 @@ pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
                 s.retry_at = None;
                 s.failures = 0;
                 snap = kept_snapshot(s);
-                let new = new_empty_chats(&v, &known);
+                s.pending_new.extend(new_empty_chats(&v, &known));
+                let new = take_pending(s);
                 tracing::info!(
                     new = new.len(),
                     requests = s.requests,
@@ -1088,12 +1104,21 @@ pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
                     .and_then(|h| h.retry_after);
                 s.retry_at = Some(now + backoff(s.failures, retry_after));
                 tracing::warn!("chat sync after a message loss failed: {e:#}");
-                Vec::new()
+                // (What an earlier delta found is still read.)
+                take_pending(s)
             }
         }
     });
     write_kept(snap, session);
     new
+}
+
+/// The new empty chats waiting to be read ([`SyncState::pending_new`]), in
+/// order, handed over once.
+fn take_pending(s: &mut SyncState) -> Vec<String> {
+    let mut out: Vec<String> = std::mem::take(&mut s.pending_new).into_iter().collect();
+    out.sort();
+    out
 }
 
 /// The chats a delta names that weren't `known` before and whose last
