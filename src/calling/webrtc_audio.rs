@@ -4481,6 +4481,9 @@ async fn forward_video(
     let health = super::call_health::current().stream(kind, ssrc);
     let (mut packets, mut octets, mut last_ts) = (0u32, 0u32, 0u32);
     let mut last_pt: Option<u8> = None;
+    // Whether the last packet sent ended a frame (the marker bit): probes
+    // go between frames, never inside one.
+    let mut frame_done = false;
     let mut last_report = std::time::Instant::now();
     let mut idle = tokio::time::interval(Duration::from_millis(100));
     idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -4511,10 +4514,12 @@ async fn forward_video(
                     last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
                 }
                 last_pt = p.get(1).map(|b| b & 0x7f);
+                frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
             }
         }
         // A probe, between frames: nothing waits behind it.
         if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, last_pt)
+            && frame_done
             && rx.is_empty()
         {
             let due = b
