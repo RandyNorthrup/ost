@@ -94,6 +94,49 @@ Item {
             card.close()
         }
 
+        // The name an opener hands the card is someone else's text: where
+        // the card puts it in rich text (a personal account's "<name> is
+        // using Teams with an account managed by an organization." line,
+        // StyledText for its Learn more link) it's escaped, so markup in a
+        // name shows as the characters it is, and no image is asked for
+        // (qml_rich_text_allow.mjs lists that binding as reviewed).
+        function test_markup_in_an_opener_s_name_shows_as_text() {
+            const hostile = "<b>x</b><img src=x>"
+            backend.personalAccount = true
+            card.request(root.who, hostile, "")
+            compare(card.displayName, hostile)
+            const found = []
+            const walk = it => { if (it.textFormat === Text.StyledText && String(it.text).indexOf("is using Teams") >= 0) found.push(it); for (let i = 0; i < it.children.length; i++) walk(it.children[i]) }
+            walk(card.contentItem)
+            compare(found.length, 1)
+            const line = found[0]
+            // (It shows for a work user seen from a personal account. Its
+            // text is bound whatever it shows: here the Mri singleton the
+            // card's tfl reads isn't registered, so the line stays hidden,
+            // but its markup is what the app would render.)
+            verify(line.text.indexOf("&lt;b&gt;x&lt;/b&gt;&lt;img src=x&gt;") >= 0, line.text)
+            verify(line.text.indexOf("<img") < 0 && line.text.indexOf("<b>") < 0, line.text)
+            // (the line's only markup is OST's own Learn more link: no
+            // image element, so nothing to fetch)
+            compare(line.text.split("<").length - 1, 2)
+            verify(line.text.indexOf("<a href=\"https://support.microsoft.com/") >= 0)
+            // rendered, the name is the characters it is: as wide as the same
+            // sentence drawn as plain text
+            line.visible = true
+            const plain = createTemporaryQmlObject('import QtQuick; Text { textFormat: Text.PlainText; font.family: "' + line.font.family + '"; font.pixelSize: 12 }', root)
+            plain.text = hostile + " is using Teams with an account managed by an organization. Learn more"
+            waitForRendering(line)
+            fuzzyCompare(line.contentWidth, plain.contentWidth, 2)
+            // the header shows the name as plain text, exactly as given
+            const header = []
+            const walkH = it => { if (it.textFormat === Text.PlainText && it.text === hostile) header.push(it); for (let i = 0; i < it.children.length; i++) walkH(it.children[i]) }
+            walkH(card.contentItem)
+            verify(header.length >= 1, "the header names them literally")
+            verify(!backend.mockCalls.some(c => c[0] === "openExternal"), JSON.stringify(backend.mockCalls))
+            backend.personalAccount = false
+            card.close()
+        }
+
         function test_a_seed_for_someone_else_is_not_used() {
             card.show(root.who, { who: "8:orgid:00000000-0000-0000-0000-000000000001", name: "Cy Ode" })
             verify(card.displayName !== "Cy Ode")
