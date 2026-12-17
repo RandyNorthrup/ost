@@ -2654,6 +2654,10 @@ pub struct ChatInfo {
     /// from the chat sync's members; go-to matches a chat's members on it).
     pub member_title: String,
     pub member_names: Vec<String>,
+    /// How many members `member_names` was read from (a group chat's or a
+    /// meeting chat's roster; 0 for other chats). Fewer names than this:
+    /// some members' profiles aren't known (their names are left out).
+    pub member_count: usize,
     /// A group chat with nobody in it but you.
     pub alone: bool,
     /// You left it (Teams' go-to leaves those out but lists the meeting
@@ -3347,12 +3351,12 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .unwrap_or(0)
         };
         let group_chat = is_group && !id.starts_with("19:meeting_") && id.ends_with("@thread.v2");
-        let member_names = if group_chat {
-            title_member_names(&members)
+        let (member_names, member_count) = if group_chat {
+            (title_member_names(&members), members.len())
         } else if let Some(m) = meeting_members.get(&id) {
-            title_member_names(m)
+            (title_member_names(m), m.len())
         } else {
-            Vec::new()
+            (Vec::new(), 0)
         };
         let alone = group_chat && members.len() == 1 && members[0].eq_ignore_ascii_case(&me);
         chats.push(ChatInfo {
@@ -3370,6 +3374,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 String::new()
             },
             member_names,
+            member_count,
             alone,
             left: conv
                 .thread_properties
