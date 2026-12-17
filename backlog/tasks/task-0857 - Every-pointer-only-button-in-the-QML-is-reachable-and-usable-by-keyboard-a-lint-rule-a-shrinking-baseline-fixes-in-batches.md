@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-17T02:53:00Z'
+updated_date: '2026-12-17T02:56:00Z'
 labels:
   - qml
   - lint
@@ -33,3 +33,9 @@ OST's chat header call button (Conversation.qml's HeaderAction, a Rectangle plus
 - [ ] #6 A shared RovingGroup gives a group one Tab stop with Teams' arrow-key behaviour; the check accepts items inside it (or inside an enclosing object with roving focus) without a Tab stop of their own, still requiring their role and name
 - [ ] #7 The count by file is reported, and the findings are fixed in batches, shared components first, each with a QML test asserting Teams' model for its region (the number of Tab stops through it, arrows within its groups, Enter and Space activating); the look and the mouse behaviour don't change
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Teams' keyboard model: the walk (UI Automation, focus keys only: Tab, Shift+Tab, F6, arrows, Home, End, Esc; no Enter, Space or typing) is booked on testpc1 (teams-testpc1 + acct-ost-test1) 2026-12-17 06:55-07:25 UTC (22:55 Pacific). testpc1's Teams auto-updated to 26334.1703 tonight, so this walk measures 26334, not the 26304 reference; the log records the version it read.
+<!-- SECTION:NOTES:END -->

@@ -216,6 +216,9 @@ Popup {
     /// Take the keyboard while open (see above); false leaves the keys
     /// (and the focus) where they are.
     property bool keyboardNavigation: true
+    // keyboard-group: the menu keeps the keyboard for its rows and its header's
+    // keyItems: the arrows, Home and End move the current row (keyPressed), and
+    // Enter or Space activate it (activate); no row is a Tab stop of its own.
     focus: keyboardNavigation
     /// The keyboard's row (the pointer's too), and on a split row its part
     /// ("chevron": the submenu part).
