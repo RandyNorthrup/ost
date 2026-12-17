@@ -63,7 +63,9 @@ the overlays listed there, and that nothing asks for an alpha buffer for every w
   the two rows and columns of device pixels just inside each edge, which a fractional scale can
   leave at partial alpha. Prints SHOWS-THROUGH, SEAM and ALPHA lines; exit 1 when there are any.
 - `overlap/seethrough.py <dir>`: the compositor's half, over KDE spectacle shots of OST's active
-  window and of the monitor with a striped window kept behind OST.
+  window and of the monitor with a striped window kept behind OST (the window's own alpha, and the
+  stripes' pure green in OST's window: the shots are ~0.5 s apart, so motion alone differs too), or
+  a sandbox's grim shots with OST's window rectangle.
 - `overlap/translucency-sweep.sh --bin <harness> --out <dir> --profile <p> [--themes ...]
   [--scale 1|1.25|1.5|2] [--mode full|scroll] [--compositor] [--chat <name>]`: one OST per theme,
   driven through `--rc-commands`: the pipe's own check (a test popup at alpha 0.85 and opaque, and
@@ -71,6 +73,11 @@ the overlays listed there, and that nothing asks for an alpha buffer for every w
   last), then every list on show (messages, chat list, Settings' nav and pages) at 0.25/0.5/0.75 of
   its range and 5-14 px further, mid-flick both ways and pulled past both ends; popups, panes and
   dialogs over the messages, each also 40, 120 and 450 ms after it opens and after it closes.
+  With `--sandbox <id>` OST runs inside a headless sway sandbox (`compositor-sandbox/sandbox.sh
+  start sway --id <id> --out 2600x1600@0,0*2`) with the sandbox's own runtime dir and D-Bus and
+  `OST_NO_KEYRING=1` (the profile signed in that way), away from the real screen and its pointer
+  (a resting pointer opens hover bars and profile cards over what's scanned); the stripes are the
+  outputs' background and each compositor shot is grim's with OST's window rectangle.
   The harness commands it uses: `overlap-scroll <name> <json>`, `overlap-lists`,
   `overlap-open <what>|close`, `overlap-transition <what> <name>`, `overlap-fixture
   translucent|opaque|alpha|none`.
