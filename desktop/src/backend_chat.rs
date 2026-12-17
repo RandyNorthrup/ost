@@ -2618,6 +2618,14 @@ impl qobject::ChatBackend {
     }
 
     pub fn load_activity(self: Pin<&mut Self>) {
+        // (One read of the feed at a time: the notifications that come
+        // while one waits or runs are read once more after it. Codex on
+        // #694: during a long throttle every feed push queued a read of its
+        // own, and the gate opening let them all go at once.)
+        static ACTIVITY_READ: OneAtATime = OneAtATime::new();
+        if !ACTIVITY_READ.start() {
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -2641,6 +2649,7 @@ impl qobject::ChatBackend {
                 anyhow::Ok((items, seen, older))
             }
             .await;
+            let again = ACTIVITY_READ.finish();
             match result {
                 Ok((items, seen, older)) => {
                     let unread = items
@@ -2693,6 +2702,9 @@ impl qobject::ChatBackend {
                     });
                 }
                 Err(e) => tracing::warn!("activity failed: {}", short_error(&e)),
+            }
+            if again {
+                let _ = qt.queue(|this| this.load_activity());
             }
         });
     }
@@ -5820,14 +5832,7 @@ impl qobject::ChatBackend {
         }
         // A read receipt or your own read's echo leaves the unread state
         // as it is: no read-back for those (TASK-0849).
-        let quiet: HashSet<String> = changes
-            .iter()
-            .filter(|(id, c)| {
-                *c == teams_cli::event_hub::ListChange::Horizon
-                    || (*c == teams_cli::event_hub::ListChange::Conversation && echoes.contains(id))
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
+        let quiet = quiet_pushes(&changes, &echoes);
         let mut shown_whole = false;
         if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
             shown_whole = w.complete;
@@ -5874,7 +5879,8 @@ impl qobject::ChatBackend {
         {
             // It changed: a read-back of its unread state taken before
             // this push no longer holds (UnreadChats::apply_read_back).
-            self.as_mut().rust_mut().unread.touch(&id);
+            // Not a quiet one's, which leaves that state as it was.
+            self.as_mut().rust_mut().unread.pushed(&id, &quiet);
             // A thread's push names "<channel>;messageid=<post>": the open
             // channel shows its replies (and, in the Threads layout, their
             // counts and replies also sent to the channel).
@@ -11999,6 +12005,59 @@ pub(super) enum ListRead {
     /// the push didn't carry whole from anyone, you included, a call
     /// starting or ending), and a channel's or a thread's change as before.
     Soon,
+}
+
+/// One refresh at a time (issue #671): a call while one waits for the
+/// chat service or runs asks for one more after it, however many come.
+pub(super) struct OneAtATime {
+    running: AtomicBool,
+    again: AtomicBool,
+}
+
+impl OneAtATime {
+    pub(super) const fn new() -> Self {
+        Self {
+            running: AtomicBool::new(false),
+            again: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether this call runs now; else the one running is followed by one
+    /// more.
+    pub(super) fn start(&self) -> bool {
+        if self.running.swap(true, Ordering::SeqCst) {
+            self.again.store(true, Ordering::SeqCst);
+            return false;
+        }
+        true
+    }
+
+    /// The run ended: whether one more is due (asked for while it ran).
+    pub(super) fn finish(&self) -> bool {
+        self.running.store(false, Ordering::SeqCst);
+        self.again.swap(false, Ordering::SeqCst)
+    }
+}
+
+/// The conversations whose push leaves your unread state as it was
+/// (TASK-0849): a read receipt (someone else's read), or your own read's
+/// echo (`echoes`; the read itself already counted, as a local mark).
+/// Neither is read back, nor makes a read-back under way for another change
+/// stale (Codex on #694: a receipt arriving while another client's Mark as
+/// unread was being read back dropped that read-back, and nothing read it
+/// again).
+pub(super) fn quiet_pushes(
+    changes: &[(String, teams_cli::event_hub::ListChange)],
+    echoes: &HashSet<String>,
+) -> HashSet<String> {
+    use teams_cli::event_hub::ListChange;
+    changes
+        .iter()
+        .filter(|(id, c)| {
+            *c == ListChange::Horizon || (*c == ListChange::Conversation && echoes.contains(id))
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 /// [`ListRead`] for a push's changes (`changes`, by conversation),

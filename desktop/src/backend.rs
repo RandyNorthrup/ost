@@ -7315,6 +7315,15 @@ impl UnreadChats {
         *self.changes.entry(id.to_string()).or_default() += 1;
     }
 
+    /// A push named the chat: it changed, unless the push was a quiet one
+    /// for it (`quiet`: a read receipt or your own read's echo, which leave
+    /// its unread state as it was; chat::quiet_pushes).
+    fn pushed(&mut self, id: &str, quiet: &HashSet<String>) {
+        if !quiet.contains(id) {
+            self.touch(id);
+        }
+    }
+
     fn insert(&mut self, id: String) -> bool {
         self.touch(&id);
         self.set.insert(id)
