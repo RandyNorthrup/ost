@@ -56,7 +56,16 @@ Rectangle {
     // without a photo).
     readonly property bool canAsk: !phone && photoId.length > 0
     property string photo: ""
-    function ask() { photo = canAsk ? backend.photoFor(photoId, knownName) : "" }
+    // (Whose the picture shown is: the same person asked for again by
+    // another name, as a profile card's loaded name refines the one it
+    // opened with, keeps their picture until the new one comes: no
+    // initials between.)
+    property string photoOwner: ""
+    function ask() {
+        const u = canAsk ? backend.photoFor(photoId, knownName) : ""
+        if (!u && canAsk && photoOwner === photoId && photo.length > 0 && !backend.photoAbsent(photoId, knownName)) return
+        photo = u; photoOwner = photoId
+    }
     Component.onCompleted: { lookUpName(); ask() }
     onPhotoIdChanged: { lookUpName(); ask() }
     onNameChanged: lookUpName()
@@ -92,7 +101,12 @@ Rectangle {
     }
     TapHandler {
         enabled: root.opensProfile && root.photoId.indexOf("8:orgid:") === 0
-        onTapped: { if (theme.hoverCard) theme.hoverCard.close(); backend.rememberPersonName(root.photoId, root.knownName); backend.requestProfile(root.photoId) }
+        onTapped: {
+            if (theme.hoverCard) theme.hoverCard.close()
+            backend.rememberPersonName(root.photoId, root.knownName)
+            theme.profileSeed = { who: root.photoId, name: root.knownName, presence: root.presence }
+            backend.requestProfile(root.photoId)
+        }
     }
     width: size
     height: size
