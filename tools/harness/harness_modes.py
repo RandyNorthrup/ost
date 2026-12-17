@@ -64,6 +64,17 @@ FLAG = re.compile(r'"(--[a-z0-9][a-z0-9-]*)')
 # Flags that pick a variant of many modes, not a mode of their own.
 MODIFIERS = {"--shots", "--open-chat"}
 FLAGS_LINE = re.compile(r"^// harness-flags: (.*)$")
+# The JavaScript modules HarnessTimers.qml imported before the split, by the
+# name blocks use them by: a block from a change made before the split can
+# still need one that no harness file imports any more (the split dropped the
+# ones HarnessTimers.qml itself stopped using).
+KNOWN_JS_MODULES = {
+    "CalPlace": 'import "calendar_place.mjs" as CalPlace',
+    "SignInNav": 'import "sign_in_nav.mjs" as SignInNav',
+    "SignInSso": 'import "sign_in_sso.mjs" as SignInSso',
+    "OverlapCheck": 'import "overlap_check.mjs" as OverlapCheck',
+    "WebAuth": 'import "web_auth.mjs" as WebAuth',
+}
 # The C++ types com.ost.desktop registers (tools/lint/backend_qmltypes.py).
 OST_TYPES = {
     "AppHostBackend", "Backend", "Backends", "CalendarBackend", "CallBackend", "CameraFeed", "ChatBackend",
@@ -320,8 +331,9 @@ def manifest(qml):
 
 
 def all_js_modules(qml):
-    """{alias: import line} of every JavaScript module any harness file imports."""
-    out = {}
+    """{alias: import line} of every JavaScript module any harness file
+    imports, or HarnessTimers.qml imported before the split."""
+    out = dict(KNOWN_JS_MODULES)
     for n in [TIMERS] + sorted(f for f in os.listdir(qml) if f.startswith(PREFIX) and f.endswith(".qml")):
         out.update(js_modules_of(read(os.path.join(qml, n)).split("\n")))
     return out
@@ -390,10 +402,11 @@ def promote(qml):
         n += 1
 
 
-def split(qml):
+def split(qml, more_js=None):
+    """`more_js`: {alias: import line} a change's own HarnessTimers.qml had."""
     promote(qml)
     lines, start, end, spans, tb, header, modes = analyse(qml)
-    js = all_js_modules(qml)
+    js = all_js_modules(qml) | (more_js or {})
     keep = shared(tb, header, modes)
     moved = [k for k in range(len(tb)) if k not in keep]
     groups = {}
@@ -540,7 +553,9 @@ def port(qml, base_text, mine_text):
     # HarnessTimers.qml: the merged header, its blocks plus the change's new
     # ones (split then moves those to their mode files), the merged end.
     write_if_changed(os.path.join(qml, TIMERS), rebuild(merged[0], cb + added, merged[1]))
-    split(qml)
+    # (The change's own imports too: one the split dropped may be what its
+    # new blocks need.)
+    split(qml, js_modules_of(base_text.split("\n")) | js_modules_of(mine_text.split("\n")))
     return notes
 
 
