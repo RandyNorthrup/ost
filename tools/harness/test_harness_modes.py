@@ -277,6 +277,28 @@ class Incremental(unittest.TestCase):
         self.assertNotIn("HarnessMode_who.qml", self.read(hm.MODES))
         self.assertEqual(hm.check(self.qml), [])
 
+    def test_port_keeps_an_import_the_split_dropped(self):
+        imp = 'import "calendar_place.mjs" as CalPlace'
+        base = TIMERS.replace('import "web_auth.mjs" as WebAuth', imp + '\nimport "web_auth.mjs" as WebAuth')
+        mine = base.replace(
+            "    }\n    ]\n}",
+            "    },\n\n    // --new-test: uses a module only the old file imported.\n    Timer {\n"
+            '        running: Qt.application.arguments.indexOf("--new-test") >= 0\n'
+            "        onTriggered: CalPlace.newToken()\n    }\n    ]\n}",
+        )
+        self.assertNotIn(imp, self.read(hm.TIMERS))
+        self.assertEqual(hm.port(self.qml, base, mine), [])
+        self.assertIn(imp, self.read("HarnessMode_new_test.qml"))
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_the_check_finds_a_known_module_used_without_its_import(self):
+        path = os.path.join(self.qml, "HarnessMode_edit_test.qml")
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write(text.replace("interval: 500", "interval: 500\n        onTriggered: CalPlace.newToken()"))
+        self.assertTrue(any("calendar_place.mjs" in p for p in hm.check(self.qml)))
+
     def test_the_check_wants_every_flag_a_block_runs_for(self):
         path = os.path.join(self.qml, "HarnessMode_edit_test.qml")
         with open(path) as f:
