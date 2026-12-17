@@ -1281,6 +1281,17 @@ pub fn status() -> Status {
         })
 }
 
+/// Settings no longer names an unreadable headset, and the log will say it
+/// again if it comes back.
+#[cfg(target_os = "linux")]
+fn clear_unreadable(said: &mut Option<String>) {
+    *said = None;
+    set_status(|st| {
+        st.unreadable = None;
+        st.unreadable_why = None;
+    });
+}
+
 fn set_status(f: impl FnOnce(&mut Status)) {
     if let Some(s) = SERVICE.get() {
         f(&mut s.status.lock().unwrap_or_else(|e| e.into_inner()));
@@ -1502,6 +1513,13 @@ fn run_linux(rx: mpsc::Receiver<Cmd>, on_action: Box<dyn Fn(Action) + Send>) {
             {
                 last_pw = Some(Instant::now());
                 want = mic_ids(mic.as_deref());
+            }
+            // A headset said to be unreadable that this scan doesn't try
+            // (unplugged, another microphone chosen, the buttons given to
+            // another app) is no longer named in Settings (Codex on #730).
+            let tries = mine && devices.iter().any(|d| Some((d.vendor, d.product)) == want);
+            if !tries {
+                clear_unreadable(&mut said_unreadable);
             }
             if !mine {
                 if !devices.is_empty() && !prompted {

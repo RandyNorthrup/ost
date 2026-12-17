@@ -208,6 +208,9 @@ Rectangle {
     // (settingsBackend through one property: qmllint sees `root.sb.x` as
     // qualified.)
     readonly property var sb: settingsBackend
+    /// The theme, read once (an unqualified `theme` is a qmllint finding
+    /// each time).
+    readonly property Theme th: theme
     readonly property var synced: root.sb.settingsJson ? JSON.parse(root.sb.settingsJson) : ({ props: {}, mt: {} })
     readonly property var props: synced.props || {}
     readonly property var mt: synced.mt || {}
@@ -3623,12 +3626,12 @@ Rectangle {
                     // (As tall as its text when it wraps, so the next row
                     // never draws over it, TASK-0669.)
                     width: parent.width; height: Math.max(36, hidText.implicitHeight)
-                    FluentIcon { x: -38; y: 8; name: "headset-20"; size: 20; color: theme.text }
+                    FluentIcon { x: -38; y: 8; name: "headset-20"; size: 20; color: root.th.text }
                     Column {
                         id: hidText
                         width: parent.width - transferBtn.width - 28 - 24
-                        Text { width: parent.width; text: qsTr("Audio device button controls"); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        Text { width: parent.width; text: qsTr("Choose whether this OST app responds to buttons on connected audio devices."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                        Text { width: parent.width; text: qsTr("Audio device button controls"); wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                        Text { width: parent.width; text: qsTr("Choose whether this OST app responds to buttons on connected audio devices."); wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
                         // A headset OST can't read (TASK-0851): why, and the
                         // fix (the log says it too).
                         Text {
@@ -3639,8 +3642,8 @@ Rectangle {
                                 : hidRow.status.unreadable_why === "flatpak"
                                 ? qsTr("OST can't reach the buttons of %1: the Flatpak needs the device permission (flatpak override --user --device=all io.github.RandyNorthrup.ost) and OST's headset rule on this computer (packaging/install-hid-uaccess.sh in the release download). Then plug the headset in again.").arg(hidRow.status.unreadable)
                                 : qsTr("OST can't read the buttons of %1: it needs access to the headset's device. The .deb, .rpm and AUR packages give it; with the AppImage, run packaging/install-hid-uaccess.sh from the release download. Then plug the headset in again.").arg(hidRow.status.unreadable)
-                            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                            color: root.th.text
                             Accessible.role: Accessible.StaticText
                             Accessible.name: text
                         }
