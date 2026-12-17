@@ -12664,6 +12664,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 }
             });
         }
+        tracing::info!(
+            bots = reduced.len(),
+            tagged = call_tag.is_some(),
+            "compliance: recorders named only in reduced form"
+        );
         let (qt, tag) = (qt.clone(), call_tag.clone());
         runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, tag).await });
     }
@@ -13777,8 +13782,10 @@ async fn fetch_compliance_of_call(
                 (None, None, _) => false,
             }
         };
-        if stored {
-            fetch_compliance_of(qt, bots).await;
+        // (A call can be out of the slot for a moment while a request of
+        // its own is under way: asked about again then, not dropped;
+        // measured live 2026-12-17.)
+        if stored && fetch_compliance_of(qt, bots.clone()).await {
             return;
         }
         if std::time::Instant::now() >= until {
@@ -13794,11 +13801,12 @@ async fn fetch_compliance_of_call(
 
 /// Ask the call's participant list about `bots` (named only in reduced
 /// form) and publish the recording state it gives (AC #6). Once per bot
-/// per call; the list's own answer is logged as keys only.
+/// per call; the list's own answer is logged as keys only. False when no
+/// call is in the slot to ask now (fetch_compliance_of_call tries again).
 async fn fetch_compliance_of(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     bots: Vec<String>,
-) {
+) -> bool {
     // (An answered call's operations need the account's call auth.)
     let auth = if call_slot().lock().await.outgoing.is_none() {
         CallAuth::load().await.ok()
@@ -13808,7 +13816,7 @@ async fn fetch_compliance_of(
     let request = {
         let slot = call_slot().lock().await;
         let Some(call) = compliance_call_key(&slot) else {
-            return;
+            return false;
         };
         let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
         if asked.0 != call {
@@ -13816,7 +13824,8 @@ async fn fetch_compliance_of(
         }
         let new: Vec<String> = bots.into_iter().filter(|b| !asked.1.contains(b)).collect();
         if new.is_empty() {
-            return;
+            tracing::info!("compliance: the reduced recorders were asked about already");
+            return true;
         }
         asked.1.extend(new.iter().cloned());
         // A placed call's, or an answered one's (Codex).
@@ -13835,10 +13844,14 @@ async fn fetch_compliance_of(
             Ok(r) => (r, new, call_generation(), call),
             Err(e) => {
                 tracing::info!("compliance: no participant list: {}", short_error(&e));
-                return;
+                return true;
             }
         }
     };
+    tracing::info!(
+        bots = request.1.len(),
+        "compliance: asking the participant list"
+    );
     let qt = qt.clone();
     // (How often each has left by now: an answer for one that leaves
     // while it's out is dropped; Codex.)
@@ -13875,6 +13888,7 @@ async fn fetch_compliance_of(
             Err(e) => tracing::info!("compliance: participant list: {}", short_error(&e)),
         }
     });
+    true
 }
 
 /// Compliance recorders' newest states for the call window (its notice and
@@ -13947,22 +13961,8 @@ fn seed_roster(
     // about once the call is the one shown (Codex).
     let reduced = call.reduced_bots();
     if !reduced.is_empty() {
-        let (qt, id) = (qt.clone(), call.call_id().to_string());
-        runtime().spawn(async move {
-            for _ in 0..40 {
-                if call_slot()
-                    .lock()
-                    .await
-                    .outgoing
-                    .as_ref()
-                    .is_some_and(|c| c.call_id() == id)
-                {
-                    fetch_compliance_of(&qt, reduced).await;
-                    return;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            }
-        });
+        let (qt, tag) = (qt.clone(), call.call_tag().to_string());
+        runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, Some(tag)).await });
     }
     // Everyone else in the conversation: asked for without waiting, so the
     // call is stored and shown connected first (TASK-0497, TASK-0498), and

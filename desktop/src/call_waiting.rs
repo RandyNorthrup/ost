@@ -1127,7 +1127,7 @@ fn bring_back(
         let qt = this.qt_thread();
         this.restore_held_call(ui);
         if !reduced.is_empty() {
-            runtime().spawn(async move { fetch_compliance_of(&qt, reduced).await });
+            runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, None).await });
         }
     });
 }

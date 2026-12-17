@@ -1880,7 +1880,25 @@ fn a_reduced_recorder_seen_while_joining_is_asked_about_once_the_call_is_stored(
     assert!(wait.contains("(Some(c), _, Some(t)) => c.call_tag() == t,"));
     assert!(wait.contains("(None, Some(a), Some(t)) => a.call_tag() == Some(t),"));
     assert!(wait.contains("COMPLIANCE_CALL_WAIT"));
-    assert!(wait.contains("fetch_compliance_of(qt, bots).await;"));
+    // Asked again while the call is out of the slot for a request of its
+    // own (measured live 2026-12-17: the lookup went silent), never dropped.
+    assert!(wait.contains("if stored && fetch_compliance_of(qt, bots.clone()).await {"));
+    let at = src.find("async fn fetch_compliance_of(").unwrap();
+    let fetch = &src[at..];
+    let fetch = &fetch[..fetch.find("\n}\n").unwrap()];
+    assert!(fetch.contains(") -> bool {"));
+    assert!(
+        fetch.contains(
+            "let Some(call) = compliance_call_key(&slot) else {\n            return false;"
+        )
+    );
+    // Every lookup goes through the waiting one (seed_roster's, a held
+    // call's and a held main meeting's included).
+    assert_eq!(
+        src.matches("fetch_compliance_of(").count(),
+        2,
+        "only its definition and fetch_compliance_of_call"
+    );
 }
 
 /// A recorder that leaves is asked about anew when it comes back in reduced
@@ -1972,14 +1990,14 @@ fn a_held_call_asks_about_its_reduced_recorders_when_back() {
         .unwrap();
     let back = &waiting[at..at + 500];
     let restore = back.find("this.restore_held_call(ui)").unwrap();
-    assert!(back[restore..].contains("fetch_compliance_of(&qt, reduced)"));
+    assert!(back[restore..].contains("fetch_compliance_of_call(&qt, reduced, None)"));
     let backend = include_str!("backend.rs");
     assert!(backend.contains("c.note_reduced_bots(event);"));
     let calling = include_str!("backend_calling.rs");
     let at = calling.find("let reduced = main.reduced_bots();").unwrap();
     let back = &calling[at..at + 1400];
     let shown = back.find("show_joined(view, false)").unwrap();
-    assert!(back[shown..].contains("fetch_compliance_of(&qt, reduced)"));
+    assert!(back[shown..].contains("fetch_compliance_of_call(&qt, reduced, None)"));
 }
 
 /// A recap's mentions name their speakers by MRI (from the object id the
