@@ -1,0 +1,32 @@
+---
+id: TASK-0851
+title: >-
+  Headset call controls: a narrow uaccess udev rule for Telephony HID devices,
+  and a hint when the headset can't be read
+status: To Do
+assignee:
+  - '@claude'
+created_date: '2026-12-17T00:49:00Z'
+labels:
+  - calls
+  - linux
+  - packaging
+  - security
+dependencies: []
+priority: medium
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Field report (Randy's own device, Arch, OST 0.6.0): teams_cli::calling::hid_telephony logs Permission denied (os error 13) on /dev/usb/hiddev6, /dev/bus/usb/001/014 and /dev/hidraw7 for a GN Netcom A/S Jabra EVOLVE 20, so the headset's call controls (mute, answer, hang up; Settings > Devices > Sync device buttons) can't work: hidraw nodes are root-only unless a udev rule grants the logged-in user access. Browsers (WebHID) and FIDO keys solve this with narrow TAG+="uaccess" rules (systemd's 70-uaccess, libfido2's 70-u2f.rules). Ship such a rule, scoped to USB HID devices that expose the Telephony usage page (0x0B), in our packages, with a security note; and say in the app when a headset is there but can't be read. Note: our security docs currently say the packages ship no udev rules (docs/security/assurance-case.md CWE-269 row, docs/security/hardening.md, docs/security/threat-model.md); they change with this.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A udev rule (e.g. 70-ost-hid-telephony.rules) grants TAG+="uaccess" only to hidraw nodes of USB HID devices whose report descriptor has the Telephony usage page (0x0B), not to every HID device; how it detects the page (a helper or hwdb match) is written down
+- [ ] #2 The .deb and .rpm install it (udev reloaded or a reboot note), the AUR PKGBUILD installs it, and docs cover AppImage and the Flatpak (what to install by hand, and the Flatpak's device permission)
+- [ ] #3 A security note: what uaccess exposes (the active local session's user reads and writes the headset's HID reports, as browsers' WebHID and FIDO rules allow), why the scope is safe, and the assurance case, hardening and threat-model docs updated
+- [ ] #4 When a Telephony HID device is present but can't be opened (EACCES), Settings > Devices and the log say so in plain words, naming the rule or the fix, instead of a silent failure
+- [ ] #5 Checked on a real headset (a Jabra or similar) on a test machine: without the rule the hint shows; with it, mute, answer and hang up work
+<!-- AC:END -->
