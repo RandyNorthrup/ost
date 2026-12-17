@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T02:40:00Z'
+updated_date: '2026-12-17T02:41:00Z'
 labels:
   - calls
   - parity
@@ -23,6 +24,6 @@ Teams 26304/26334 1:1 chat header (seen live on testpc2, 2026-12-17): a sticky A
 <!-- AC:BEGIN -->
 - [ ] #1 Hover tooltips on Audio/Video call and More call options match Teams (text, delay, placement), checked live against Teams
 - [ ] #2 The call button and its chevron are reachable with Tab and act on Enter/Space; the chevron menu opens from the keyboard and its items work with arrows and Enter, as in Teams
-- [ ] #3 The participants button\x27s name, icon and tooltip match Teams ("View and add participants, N participant")
+- [ ] #3 The participants button's name, icon and tooltip match Teams ("View and add participants, N participant")
 - [ ] #4 Side-by-side shots of OST and Teams headers (light, dark) and tests for focus order and the menu
 <!-- AC:END -->
