@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import com.ost.desktop
 
 // Teams' recording notice and its explicit recording consent prompts
 // (TASK-0513; measured in Teams desktop on testpc1/testpc2, Windows 11,
@@ -33,7 +34,7 @@ Item {
     height: card.visible ? card.height : 0
 
     readonly property var info: {
-        const j = callBackend.callRecordingNotice
+        const j = Backends.call.callRecordingNotice
         if (!j) return null
         try { return JSON.parse(j) } catch (e) { return null }
     }
@@ -49,13 +50,13 @@ Item {
     property var afterContinue: null
 
     /// The tenant's privacy statement, else Teams' default for recording.
-    readonly property string privacyUrl: !callBackend.callPrivacyUrl || callBackend.callPrivacyUrl === "https://go.microsoft.com/fwlink/p/?linkid=857875"
-                                         ? "https://aka.ms/teamsprivacy" : callBackend.callPrivacyUrl
+    readonly property string privacyUrl: !Backends.call.callPrivacyUrl || Backends.call.callPrivacyUrl === "https://go.microsoft.com/fwlink/p/?linkid=857875"
+                                         ? "https://aka.ms/teamsprivacy" : Backends.call.callPrivacyUrl
 
     /// Ask the starter first when the meeting needs everyone's agreement
     /// (Teams' initiator mode of its consent dialog), then `start()`.
     function beforeStart(start) {
-        if (!callBackend.callRecordingConsentEnabled) { start(); return }
+        if (!Backends.call.callRecordingConsentEnabled) { start(); return }
         root.afterContinue = start
         starterDialog.open()
     }
@@ -94,7 +95,7 @@ Item {
             // The notice's HTML comes from Rust (recording_consent::notice),
             // which escapes the names and the link.
             text: root.failure ? root.failure.text : root.th.linkCss(root.th.brandLink) + (root.info ? root.info.text : "")
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
             HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             font.family: root.th.font; font.pixelSize: 14
             color: root.th.textSecondary
@@ -151,7 +152,7 @@ Item {
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             textFormat: Text.RichText
             text: root.th.linkCss(root.th.brandLink, true) + dlg.text
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
             HoverHandler { cursorShape: dlgBody.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             font.family: root.th.font; font.pixelSize: 14
             color: root.th.text
@@ -211,8 +212,8 @@ Item {
         confirmText: qsTr("Yes")
         cancelText: qsTr("No")
         cancelName: qsTr("No. Reject to be recorded and transcribed.")
-        onConfirmed: callBackend.recordingConsent(true, root.pendingAction)
-        onCancelled: callBackend.recordingConsent(false, "")
+        onConfirmed: Backends.call.recordingConsent(true, root.pendingAction)
+        onCancelled: Backends.call.recordingConsent(false, "")
     }
 
     ConsentDialog {
@@ -227,7 +228,7 @@ Item {
     }
 
     Connections {
-        target: callBackend
+        target: Backends.call
         function onRecordingConsentAsked(action) {
             root.pendingAction = action
             root.failure = null
@@ -240,7 +241,7 @@ Item {
 
     function stateForTest() {
         return { notice: card.visible, title: heading.text, text: root.info ? root.info.text : "", dialog: dialog.opened,
-                 starter: starterDialog.opened, pending: root.pendingAction, required: callBackend.callRecordingConsentRequired,
+                 starter: starterDialog.opened, pending: root.pendingAction, required: Backends.call.callRecordingConsentRequired,
                  w: card.width, h: card.height, dialogH: dialog.height }
     }
     function answerForTest(agree) { if (agree) { dialog.close(); dialog.confirmed() } else { dialog.close(); dialog.cancelled() } }
