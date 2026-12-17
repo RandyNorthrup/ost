@@ -1540,7 +1540,7 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
     - an E2EE call or meeting on a VDI client (`enableVdiE2eeVbssCheck`, VDI only)
     - the bar's forced disable (on hold, lobby…)
     - our sharing is server-muted (`isSharingMuted`), only with `disableShareButtonIfServerMuted` (false in production)
-    - "audio-only": the meeting is watermarked (`watermarkScreenShareEnabled` / `watermarkVideoEnabled`) or prevents screen capture (`preventScreenCapture`) and the client can't enforce it (`capabilities.isWatermarkAllowed` / `isPreventScreenCaptureAllowed`)
+    - "audio-only": the meeting is watermarked (`watermarkScreenShareEnabled` / `watermarkVideoEnabled` in Teams' store; a live join answer's `meetingCapability` carries them as `waterMarkCapability.enabledForVbss` / `enabledForVideo`, TASK-0779) or prevents screen capture (`preventScreenCapture`) and the client can't enforce it (`capabilities.isWatermarkAllowed` / `isPreventScreenCaptureAllowed`)
     - the call is not Connected
     - you are an attendee and not sharing (an attendee can still stop a share)
     - a share from a chat while ScreenSharingMode is Disabled and PowerPoint or document collaboration is off too
