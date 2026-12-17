@@ -52,6 +52,16 @@ fn leaves_what_it_cannot_take_to_the_cpu() {
     assert!(parse(&J420[..J420.len() / 3]).is_none());
     assert!(parse(b"not a jpeg").is_none());
     assert!(parse(&[]).is_none());
+    // A SOF whose segment stops short of its height, width or components
+    // (length 3 and 4 leave one or two bytes): refused, not a panic.
+    for len in 2..=8u8 {
+        let mut p = vec![0xFF, 0xD8, 0xFF, 0xC0, 0, len];
+        p.extend((0..len - 2).map(|i| if i == 0 { 8 } else { 0x20 }));
+        for marker in [0xC0, 0xC1] {
+            p[3] = marker;
+            assert!(parse(&p).is_none(), "SOF of length {len}");
+        }
+    }
     // Every truncation is refused or parsed, never a panic.
     for n in 0..J422.len() {
         let _ = parse(&J422[..n]);
