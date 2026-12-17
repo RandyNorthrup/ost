@@ -150,8 +150,6 @@ Window {
     }
     // The app's theme (call windows keep their own, see callsDark).
     readonly property QtObject appTheme: theme
-    // The app-wide error line's dismiss (issue #671).
-    function dismissStatus() { backend.dismissStatus() }
     /// The call backend (Rust registers it), for this window's new code.
     readonly property var calls: callBackend
     /// Teams' "Always use dark theme for calls and meetings" (its
@@ -5954,6 +5952,11 @@ Window {
         anchors { top: appBanner.bottom; left: parent.left; right: parent.right }
         text: backend.statusText
         th: theme
+        // An error line (issue #671): it can be dismissed, and goes by itself
+        // once a load or a read of the chat list works.
+        kind: "error"
+        dismissible: true
+        onDismissRequested: backend.dismissStatus()
         z: 9
     }
     // Room mode: OST runs as a Teams Rooms device; its front-of-room home

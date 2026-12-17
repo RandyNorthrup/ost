@@ -20,7 +20,12 @@ Item {
     height: 500
 
     Ost.Theme { id: theme }
-    QtObject { id: backend }
+    // The backend's dismissStatus (issue #671), counted.
+    QtObject {
+        id: backend
+        property int dismissed: 0
+        function dismissStatus() { dismissed++ }
+    }
 
     Rectangle { id: titleBar; width: parent.width; height: 48; color: "#EBEBEB" }
     Rectangle {
@@ -28,11 +33,15 @@ Item {
         anchors { top: titleBar.bottom; left: parent.left; right: parent.right }
         height: 36; color: "#F5F5F5"
     }
+    // Wired as Main.qml's is (status_banner_anchors.test.mjs checks Main's).
     Ost.StatusBanner {
         id: statusBar
         anchors { top: appBanner.bottom; left: parent.left; right: parent.right }
         text: "Couldn't save your settings."
         th: theme
+        kind: "error"
+        dismissible: true
+        onDismissRequested: backend.dismissStatus()
     }
     // A Settings-like page: a scrolling column of lines.
     ScrollView {
@@ -78,20 +87,43 @@ Item {
             verify(rectOf(statusBar).y + rectOf(statusBar).height <= rectOf(page).y)
         }
 
-        // The API #671 targets: kind and a dismiss control.
-        function test_kind_and_dismiss() {
+        // The dismiss button (Accessible "Dismiss", as #694's was).
+        function dismissButton(item) {
+            for (let i = 0; i < item.children.length; i++) {
+                const c = item.children[i]
+                if (c.Accessible.role === Accessible.Button) return c
+                const d = dismissButton(c)
+                if (d) return d
+            }
+            return null
+        }
+
+        // Kind: the error tint by default, neutral for info.
+        function test_kind() {
             compare(statusBar.kind, "error")
             verify(Qt.colorEqual(statusBar.color, theme.unreadTint))
             statusBar.kind = "info"
             verify(!Qt.colorEqual(statusBar.color, theme.unreadTint))
             statusBar.kind = "error"
-            let asked = 0
-            statusBar.dismissRequested.connect(() => asked++)
-            statusBar.dismissible = true
+        }
+
+        // Issue #671's dismiss, on the line at the top: clicking it, or its
+        // accessible press, clears the line through the backend.
+        function test_dismissing_calls_the_backend() {
+            const b = dismissButton(statusBar)
+            verify(b)
+            verify(b.visible)
+            compare(b.Accessible.name, "Dismiss")
+            const before = backend.dismissed
             waitForRendering(statusBar)
             mouseClick(statusBar, statusBar.width - 14, 12)
-            compare(asked, 1)
+            compare(backend.dismissed, before + 1)
+            // not dismissible: no button, no call
             statusBar.dismissible = false
+            verify(!b.visible)
+            mouseClick(statusBar, statusBar.width - 14, 12)
+            compare(backend.dismissed, before + 1)
+            statusBar.dismissible = true
         }
 
         function test_no_text_no_line() {
