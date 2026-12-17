@@ -1754,7 +1754,8 @@ impl Overuse {
         let room = self.level > 0 && {
             let up = match OVERUSE_FS[self.level - 1] {
                 0 => self.camera_px as f64,
-                fs => (fs * 256) as f64,
+                // A camera smaller than the step is sent as it is.
+                fs => ((fs * 256) as f64).min(self.camera_px as f64),
             };
             // As sent: no larger than the cap after the step.
             let up = match self.cap_fs {
@@ -2813,6 +2814,19 @@ mod overuse_tests {
         o.level = 2;
         o.busy = 0.25;
         assert_eq!(run(&mut o, &mut t, 1000, spent, (640, 360)), None);
+    }
+
+    #[test]
+    fn a_step_up_costs_no_more_than_the_camera() {
+        // A 640x480 camera at level 2 (556x416 sent): the 960x540 step is
+        // sent as the camera's own 640x480, 44 % of 33 % at 556x416, not
+        // the 75 % of 2040x256 pixels.
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        o.camera_size(640, 480);
+        o.level = 2;
+        o.busy = 0.33;
+        let spent = Duration::from_secs_f64(0.33 * FRAME.as_secs_f64());
+        assert_eq!(run(&mut o, &mut t, 1000, spent, (556, 416)), Some(1));
     }
 
     #[test]
