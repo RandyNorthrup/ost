@@ -784,6 +784,9 @@ pub struct OfferedVideo {
     /// That payload type's profile-level-id (echoed in our answer, so the
     /// formats match).
     pub profile: String,
+    /// That payload type's fmtp parameters (lower case), for the limits its
+    /// level and `max-fs` / `max-mbps` set.
+    pub fmtp: String,
     pub ssrc: Option<u32>,
     /// The peer sends video (`sendrecv` or `sendonly`).
     pub sends: bool,
@@ -920,7 +923,8 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
                 .and_then(|r| r.split_whitespace().next()?.parse().ok())
         });
     let dir = section_direction(text);
-    let profile = fmtp(payload_type)
+    let params = fmtp(payload_type);
+    let profile = params
         .split(';')
         .find_map(|p| p.trim().strip_prefix("profile-level-id="))
         .unwrap_or("42e01f")
@@ -929,6 +933,7 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
         mid: mid.to_string(),
         payload_type,
         profile,
+        fmtp: params,
         ssrc,
         sends: matches!(dir, "sendrecv" | "sendonly"),
         receives: matches!(dir, "sendrecv" | "recvonly"),
@@ -2997,6 +3002,7 @@ impl WebRtcAudioSession {
                 mid: ADDED_SHARE_MID.into(),
                 payload_type: PT_H264_SHARE_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3047,6 +3053,7 @@ impl WebRtcAudioSession {
                 mid: video_mid.into(),
                 payload_type: PT_H264_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3057,6 +3064,7 @@ impl WebRtcAudioSession {
                 mid: share_mid.into(),
                 payload_type: PT_H264_SHARE_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3169,6 +3177,16 @@ impl WebRtcAudioSession {
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
         let send_control: Arc<super::webrtc_video::SendControl> = Arc::default();
+        // A peer whose level takes less than 720p30 gets less than that,
+        // with no processor to ask.
+        #[cfg(feature = "video")]
+        if let Some(l) = offer
+            .video
+            .as_ref()
+            .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp))
+        {
+            send_control.set_ceiling(l);
+        }
         #[cfg(feature = "video")]
         let share_control: Arc<super::webrtc_video::SendControl> = Arc::default();
         #[cfg(feature = "video")]
@@ -5055,6 +5073,29 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     }
 
     #[test]
+    fn a_peers_level_reaches_the_camera_limits() {
+        let line = |fmtp: &str| {
+            format!(
+                "v=0\r\nm=video 9 RTP/SAVP 107\r\na=mid:1\r\na=sendrecv\r\n\
+                 a=rtpmap:107 H264/90000\r\na=fmtp:107 {fmtp}\r\n"
+            )
+        };
+        let limits = |fmtp: &str| {
+            let v = video_line(&line(fmtp), "1", None).unwrap();
+            super::super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)
+        };
+        // Baseline 3.0 and nothing raised: less than 720p30.
+        let l = limits("profile-level-id=42C01E;packetization-mode=1").unwrap();
+        assert_eq!((l.max_fs, l.max_fps), (1620, 25));
+        // Raised by max-fs and max-mbps, or a higher level: no limit.
+        assert!(
+            limits("profile-level-id=42C01E;packetization-mode=1;max-fs=3600;max-mbps=108000")
+                .is_none()
+        );
+        assert!(limits("profile-level-id=42C02A;packetization-mode=1").is_none());
+    }
+
+    #[test]
     fn identity_fingerprint_is_sha256_hex() {
         let id = DtlsIdentity::generate().unwrap();
         let hex = id.fingerprint.strip_prefix("sha-256 ").unwrap();
@@ -5283,6 +5324,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
                 mid: "1".into(),
                 payload_type: 108,
                 profile: "42e01f".into(),
+                fmtp: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
+                    .into(),
                 ssrc: Some(3236),
                 sends: true,
                 receives: true

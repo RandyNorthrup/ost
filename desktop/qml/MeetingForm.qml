@@ -165,6 +165,12 @@ Item {
     property bool loading: false
     property string tab: "Details"
     property bool paneOpen: true
+    /// Outlook's page narrower than 1000 (the event window at 90 % of a
+    /// calendar under 1110 wide): Tracking opens over the details card
+    /// instead of beside it, closed until asked for.
+    property bool narrowPane: false
+    readonly property bool paneShown: width >= 1000 ? paneOpen : narrowPane
+    function togglePane() { if (width >= 1000 || !outlookPage) paneOpen = !paneOpen; else narrowPane = !narrowPane }
     property var collapsedTeams: ({})
 
     /// The page's tabs ([key, label]): Teams for personal use has none of
@@ -331,6 +337,12 @@ Item {
     /// Outlook's reading form); your own channel meeting and one read from
     /// its team's calendar are Teams' channel event page.
     readonly property bool outlookPage: existing && (!channel || (mode === "view" && !teamCalendarEvent))
+    /// Shown in Teams 26334's window over the calendar (CalendarView,
+    /// TASK-0739): the title strip is #EBEBEB with no line under it.
+    property bool windowed: false
+    /// New ▸ Channel meeting's form (Teams 26334's New meeting window):
+    /// its bar is Show as ▾, "Category: None ▾" and … (TASK-0758).
+    property bool channelForm: false
     /// A channel meeting read from its team's calendar (not in yours: the
     /// Meetings pane's): Teams' channel event page, Add to calendar and
     /// Copy link in place of the answers.
@@ -587,6 +599,9 @@ Item {
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
         allDay = false; recurrence = null; location = ""; online = true
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
+        // (New ▸ Channel meeting's own window mustn't carry into the next
+        // form, a Virtual appointment's, Codex.)
+        channelForm = false
         showAs = "Busy"; tab = "Details"; dirty = false
         reminder = 15; sensitivity = "normal"; eventCategories = []
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
@@ -652,7 +667,7 @@ Item {
         outlookInfo = ({}); outlookAtLoad = ({}); allowForwarding = true; rebookRooms = false; copilotReschedule = false
         acceptDays = defaultAcceptDays(); acceptWeekdays = [1, 2, 3, 4, 5]; acceptTimes = [[0, 720], [720, 780], [780, 1440]]; emailReminders = []; attachments = []
         docLinks = []; timeSuggestions = []; suggestionsKey = ""; facilitatorOn = null; sidePane = ""; bodyLoop = null; spellingOn = false; bodyCritiques = []
-        paneOpen = true
+        paneOpen = true; narrowPane = false
         dirty = false
         // Outlook's form opens with the title focused (its brand line).
         if (outlookEdit) Qt.callLater(() => titleInput.forceActiveFocus())
@@ -858,7 +873,8 @@ Item {
             sendPersonalInvites: personalInvites,
             calendarId: mode === "new" ? targetCalendar : "",
             // (An existing event's are saved as they're picked.)
-            categories: mode === "new" && !channel ? eventCategories : [],
+            // (New ▸ Channel meeting's form has Category ▾ too, TASK-0758.)
+            categories: mode === "new" && (!channel || channelForm) ? eventCategories : [],
             reminder: mode === "new" && !channel ? reminder : 15,
             isPrivate: mode === "new" && !channel && sensitivity === "private",
             lobbyBypass: lobbyBypass,
@@ -893,6 +909,11 @@ Item {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()
     }
+    /// The harness's view of the close (--cal-window-close): the window's
+    /// Close as a tap on it, Discard event shown, and its OK.
+    function stripCloseForTest() { obCloseTap.tapped(null, Qt.LeftButton) }
+    function discardShownForTest() { return discardDialog.visible }
+    function discardOkForTest() { discardOk.clicked() }
     // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
     // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
     // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
@@ -975,7 +996,8 @@ Item {
         markDirty()
     }
 
-    Rectangle { anchors.fill: parent; color: root.outlookPage ? theme.pick("#FAFAFA", "#141414", "#000000") : theme.surface }
+    // (In Teams 26334's window: #1F1F1F in dark and high contrast.)
+    Rectangle { anchors.fill: parent; color: root.outlookPage ? theme.pick("#FAFAFA", root.windowed ? "#1F1F1F" : "#141414", root.windowed ? "#1F1F1F" : "#000000") : theme.surface }
 
     // ── header ──────────────────────────────────────────────────────
     Item {
@@ -985,7 +1007,8 @@ Item {
         // 16, Close 48 x 48 at the right, a #D1D1D1 line under it.
         Rectangle {
             visible: root.outlookPage
-            anchors.fill: parent; color: theme.surface
+            // (theme.surface outside the window: #FFFFFF, #1F1F1F, #000000.)
+            anchors.fill: parent; color: theme.pick(root.windowed ? "#EBEBEB" : "#FFFFFF", root.windowed ? "#000000" : "#1F1F1F", "#000000")
             Text {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - 16 - 56; elide: Text.ElideRight
@@ -1011,11 +1034,12 @@ Item {
                 color: obCloseHover.hovered ? theme.rowHover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(obClose, theme.textStrong) }
                 HoverHandler { id: obCloseHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.closed() }
+                // (As Esc: Discard event first when something changed, TASK-0739.)
+                TapHandler { id: obCloseTap; onTapped: root.requestClose() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.stroke }
+            Rectangle { visible: !root.windowed; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.stroke }
         }
         Rectangle {
             id: hcFill1
@@ -1191,7 +1215,9 @@ Item {
                 icon: ({ join: "video-20", send: "send-20", save: "save-20" })[root.primaryKind] || ""
                 onClicked: root.primaryAction()
             }
-            FormButton { label: qsTr("Close"); onClicked: root.closed() }
+            // (In a window of its own the window closes it: Teams 26334's
+            // New meeting window has Save only, TASK-0758.)
+            FormButton { visible: !root.poppedOut; label: qsTr("Close"); onClicked: root.closed() }
         }
         Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
     }
@@ -1205,7 +1231,7 @@ Item {
         visible: !personalNew
         anchors.top: header.bottom; anchors.topMargin: root.outlookPage ? 8 : 0
         x: root.outlookPage ? 16 : 0
-        width: root.outlookPage ? root.width - 16 - 68 : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width; height: personalNew ? 0 : root.outlookPage ? 40 : 41
+        width: root.outlookPage ? (root.windowed && root.paneOpen ? root.width - 32 : root.width - 16 - 68) : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width; height: personalNew ? 0 : root.outlookPage ? 40 : 41
         // Outlook's command bar: a white card, radius 8, padding 4 8; its
         // buttons 31 tall (20 px glyph, 14 px #424242 label, a 12 px ▾).
         // Outlook's command bar (Teams' event page, winpc 2026-11-24):
@@ -1525,7 +1551,7 @@ Item {
             // a chevron after Busy ▾, 2026-12-09); sent with the event.
             BarButton2 {
                 id: newReminderBtn
-                visible: root.mode === "new" && !root.channel
+                visible: root.mode === "new" && !root.channel && !root.channelForm
                 icon: "clock-alarm-20"; label: ""; chevron: true
                 accessible: qsTr("Reminder, %1 selected").arg(root.reminderLabel(root.reminder))
                 onClicked: newReminderMenu.open()
@@ -1538,8 +1564,9 @@ Item {
             }
             BarButton2 {
                 id: categoryBtn
-                visible: root.mode === "new" && !root.channel
-                icon: "tag-20"; label: ""; chevron: true
+                visible: root.mode === "new" && (!root.channel || root.channelForm)
+                icon: root.channelForm ? "" : "tag-20"; chevron: true
+                label: root.channelForm ? qsTr("Category: %1").arg(root.eventCategories.length ? root.eventCategories.join(", ") : qsTr("None")) : ""
                 accessible: qsTr("Categories") + (root.eventCategories.length ? ", " + root.eventCategories.join(", ") : "")
                 onClicked: categoryMenu.open()
                 MenuPopup {
@@ -1557,7 +1584,7 @@ Item {
             }
             BarButton2 {
                 id: newPrivateBtn
-                visible: root.mode === "new" && !root.channel
+                visible: root.mode === "new" && !root.channel && !root.channelForm
                 icon: root.sensitivity === "private" ? "lock-closed-20" : "lock-open-20"; label: ""; chevron: true
                 accessible: root.sensitivity === "private" ? qsTr("Private") : qsTr("Not private")
                 onClicked: newPrivateMenu.open()
@@ -1615,7 +1642,7 @@ Item {
         id: scroller
         visible: root.tab === "Details"
         anchors { top: bar.bottom; bottom: parent.bottom; left: parent.left; topMargin: root.outlookPage ? 10 : 0; leftMargin: root.outlookPage ? 16 : 0 }
-        width: root.outlookPage ? (optionsPane.visible && root.paneOpen ? optionsPane.x - 32 : root.width - 32) : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width
+        width: root.outlookPage ? (optionsPane.visible && root.paneOpen && root.width >= 1000 ? optionsPane.x - 32 : root.width - 32) : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width
         contentHeight: root.outlookPage ? ofields.height + 16 : fields.height + 60
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -1952,7 +1979,8 @@ Item {
                 // Facilitator (not with a channel, not on an invitation;
                 // Teams for personal use has none)
                 FieldRow {
-                    visible: !root.channel && !root.readOnly && !root.existing && !root.virtualAppointment && !backend.personalAccount
+                    // (Copilot's: Teams 26334 shows it only with Copilot.)
+                    visible: !root.channel && !root.readOnly && !root.existing && !root.virtualAppointment && !backend.personalAccount && root.copilot
                     icon: ""; height: 38
                     Rectangle {
                         width: scroller.fieldW; height: 38; radius: 4
@@ -2661,6 +2689,7 @@ Item {
                                     required property var modelData
                                     required property int index
                                     name: modelData.name || modelData.address
+                                    address: modelData.address || ""
                                     onRemove: {
                                         if (index < root.required.length) root.required = root.required.filter((_, j) => j !== index)
                                         else { const k = index - root.required.length; root.optional = root.optional.filter((_, j) => j !== k) }
@@ -2698,7 +2727,7 @@ Item {
                         OutlookFieldButton {
                             x: oAttRow.trackX; y: root.attendeesLocked ? 4.33 : 4.33
                             icon: "people-list-20"; label: qsTr("Tracking")
-                            onClicked: root.paneOpen = !root.paneOpen
+                            onClicked: root.togglePane()
                         }
                         OutlookFieldButton {
                             id: respOpts
@@ -2770,9 +2799,11 @@ Item {
                     // daily repeat); otherwise greyed with ⓘ "Why can't I
                     // use this feature?" and the reason. Saved with Send
                     // (CopilotManagedEventType, Intent).
+                    // (Copilot's, as the Facilitator line: Teams 26334 has
+                    // neither for an account without Copilot, TASK-0750.)
                     Item {
                         id: rescheduleRow
-                        visible: root.outlookEdit
+                        visible: root.outlookEdit && root.copilot
                         width: parent.width; height: 40
                         readonly property bool live: root.rescheduleSwitchLive
                         FluentIcon { x: 18; y: 10; name: "calendar-sparkle-20"; size: 20; color: theme.textSecondary }
@@ -2840,7 +2871,7 @@ Item {
                     Item {
                         id: oLocRow
                         width: parent.width; height: 40
-                        FluentIcon { x: 18; y: 10; name: "location-20"; size: 20; color: theme.textSecondary }
+                        FluentIcon { id: oLocIcon; x: 18; y: 10; name: "location-20"; size: 20; color: theme.textSecondary }
                         Text {
                             id: roomLink
                             visible: root.copilot
@@ -2870,10 +2901,18 @@ Item {
                                 textFormat: Text.PlainText
                                 text: root.location; font.family: theme.font; font.pixelSize: 14; color: theme.text
                             }
+                            // (Without Copilot's link Teams 26334 shows the
+                            // field's own hint, TASK-0750.)
+                            Text {
+                                visible: !root.location && !root.copilot
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Add a room or location"); font: oLocText.font; color: oLocIcon.color
+                            }
                         }
                         OutlookFieldButton {
                             id: locSettings
-                            visible: root.outlookEdit
+                            // (Rebook declined rooms is Copilot's.)
+                            visible: root.outlookEdit && root.copilot
                             x: ofields.fieldEnd - 49.33; y: 4
                             icon: "location-settings-20"; chevron: true; accessible: qsTr("Location settings")
                             onClicked: locMenu.open()
@@ -2899,7 +2938,7 @@ Item {
                         Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
                         FluentIcon {
                             id: facIcon
-                            visible: root.outlookEdit && parent.teams
+                            visible: root.outlookEdit && parent.teams && root.copilot
                             x: Math.max(teamsLabel.x + teamsLabel.implicitWidth + 12, 287.85); y: 13
                             name: "sparkle-16"; size: 14; color: theme.textSecondary
                         }
@@ -3147,11 +3186,13 @@ Item {
     }
 
     // Graphics / Accessibility checker in Tracking's place (Outlook's
-    // flex pane: the same 351 wide card).
+    // flex pane: the same 351 wide card); on a page narrower than 1000
+    // (the event window over a narrow calendar) over the details card, as
+    // Tracking is there.
     OutlookFormPane {
         id: formPane
         z: 4
-        visible: root.outlookEdit && root.sidePane !== "" && root.width >= 1000
+        visible: root.outlookEdit && root.sidePane !== ""
         mode: root.sidePane || "graphics"
         form: root
         editor: editor
@@ -3275,17 +3316,17 @@ Item {
         id: optionsPane
         // (Teams for personal use's form has its Meeting options button
         // instead.)
-        visible: root.width >= 1000 && (!root.outlookPage || root.paneOpen) && !backend.personalAccount
-        x: root.outlookPage ? (root.paneOpen ? root.width - 16 - 351 : root.width - 56) : root.paneOpen ? root.width - 368 : root.width - 56
+        visible: (root.width >= 1000 ? !root.outlookPage || root.paneOpen : root.outlookPage && root.narrowPane) && !backend.personalAccount
+        x: root.outlookPage ? (root.paneShown ? root.width - 16 - 351 : root.width - 56) : root.paneShown ? root.width - 368 : root.width - 56
         anchors { top: header.bottom; bottom: parent.bottom; topMargin: root.outlookPage ? 58 : 0; bottomMargin: root.outlookPage ? 16 : 0 }
-        width: root.outlookPage && root.paneOpen ? 351 : root.width - x
+        width: root.outlookPage && root.paneShown ? 351 : root.width - x
         // (Outlook's Tracking pane: a white card, radius 8; "Tracking"
         // 16/600 15 in, a #F0F0F0 line 52 down.)
-        FluentSurface { visible: root.outlookPage && root.paneOpen; anchors.fill: parent; depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent" }
-        Rectangle { visible: root.outlookPage && root.paneOpen; y: 52; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
+        FluentSurface { visible: root.outlookPage && root.paneShown; anchors.fill: parent; depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent" }
+        Rectangle { visible: root.outlookPage && root.paneShown; y: 52; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
         Rectangle { visible: !root.outlookPage; width: 1; height: parent.height; color: theme.dividerSoft }
         Text {
-            visible: root.paneOpen
+            visible: root.paneShown
             x: root.outlookPage ? 15 : 18; y: root.outlookPage ? 10 : root.existing ? 12 : 10
             height: root.outlookPage ? 31 : implicitHeight; verticalAlignment: Text.AlignVCenter
             text: root.existing ? qsTr("Tracking") : qsTr("Options")
@@ -3317,15 +3358,15 @@ Item {
             anchors.right: parent.right; anchors.rightMargin: root.outlookPage ? 15 : 24; y: root.outlookPage ? 10 : 8
             width: 32; height: root.outlookPage ? 31 : 24; radius: 4
             color: collapseHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: root.outlookPage ? "panel-right-contract-20" : root.paneOpen ? "panel-right-20" : "panel-right-expand-20"; size: 20; color: theme.onFill(hcFill2, root.outlookPage ? theme.textStrong : theme.textSecondary) }
+            FluentIcon { anchors.centerIn: parent; name: root.outlookPage ? "panel-right-contract-20" : root.paneShown ? "panel-right-20" : "panel-right-expand-20"; size: 20; color: theme.onFill(hcFill2, root.outlookPage ? theme.textStrong : theme.textSecondary) }
             HoverHandler { id: collapseHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.paneOpen = !root.paneOpen }
+            TapHandler { onTapped: root.togglePane() }
             Accessible.role: Accessible.Button
-            Accessible.name: (root.existing ? qsTr("Tracking") : qsTr("Options")) + ", " + (root.paneOpen ? qsTr("Visible", "calendar:k6nd3g73t") : qsTr("Hidden", "calendar:k3fucthaz"))
+            Accessible.name: (root.existing ? qsTr("Tracking") : qsTr("Options")) + ", " + (root.paneShown ? qsTr("Visible", "calendar:k6nd3g73t") : qsTr("Hidden", "calendar:k3fucthaz"))
         }
         // Options
         Column {
-            visible: root.paneOpen && !root.existing
+            visible: root.paneShown && !root.existing
             x: 18; y: 59
             spacing: 4
             // A virtual appointment's options (its template's): Who can
@@ -3386,7 +3427,7 @@ Item {
         // "Required"/"Optional" under the name).
         Flickable {
             id: oTrack
-            visible: root.paneOpen && root.outlookPage
+            visible: root.paneShown && root.outlookPage
             y: 52; width: parent.width; height: parent.height - y
             contentHeight: oTrackCol.height + 12
             clip: true
@@ -3414,7 +3455,9 @@ Item {
                 Item { width: 1; height: 12 }
                 Item {
                     width: parent.width; height: 47.67
-                    Avatar { x: 12; y: 8; size: 32; name: root.event.organizer || root.me.name || ""; colorful: true }
+                    // (Pictures by address, as Teams 26334's Tracking pane.)
+                    Avatar { x: 12; y: 8; size: 32; name: root.event.organizer || root.me.name || ""; colorful: true
+                             photoId: root.event.organizer_address ? "mail:" + root.event.organizer_address : root.event.is_organizer !== false ? "me" : "" }
                     Text { x: 52; y: 7; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.event.organizer || root.me.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                     Text {
                         visible: !!root.sentAt
@@ -3470,7 +3513,7 @@ Item {
                                 id: oPerson
                                 required property var modelData
                                 width: parent.width; height: 44
-                                Avatar { x: 14; y: 1; size: 32; name: oPerson.modelData.name || oPerson.modelData.address; colorful: true }
+                                Avatar { x: 14; y: 1; size: 32; name: oPerson.modelData.name || oPerson.modelData.address; colorful: true; photoId: oPerson.modelData.address ? "mail:" + oPerson.modelData.address : "" }
                                 Text { x: 54; y: 0; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: oPerson.modelData.name || oPerson.modelData.address; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
                                 Text { x: 54; y: 18; height: 16; verticalAlignment: Text.AlignVCenter; text: oPerson.modelData.kind === "optional" ? qsTr("Optional") : qsTr("Required"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                                 Accessible.role: Accessible.Button
@@ -3491,7 +3534,7 @@ Item {
         // Accepted #237B4B, Declined #C4314B, else #616161), ordered by
         // answer as Teams sorts them.
         Flickable {
-            visible: root.paneOpen && root.existing && !root.outlookPage
+            visible: root.paneShown && root.existing && !root.outlookPage
             y: 40; width: parent.width; height: parent.height - y
             contentHeight: tracking.height + 12
             clip: true
@@ -4868,10 +4911,12 @@ Item {
     component OutlookChip: Rectangle {
         id: oc
         property string name
+        /// Their picture by address, as Teams 26334's chip shows it (TASK-0750).
+        property string address
         signal remove()
         width: 40.67 + ocName.implicitWidth + 8 + 20 + 10.67; height: 34; radius: 17
         color: theme.surface; border.width: 0.67; border.color: theme.stroke
-        Avatar { x: 2.67; y: 3; size: 28; name: oc.name; colorful: true }
+        Avatar { x: 2.67; y: 3; size: 28; name: oc.name; photoId: oc.address ? "mail:" + oc.address : ""; colorful: true }
         Text { id: ocName; x: 40.67; y: 8.33; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: oc.name; font.family: theme.font; font.pixelSize: 12; color: theme.text }
         Item {
             x: 40.67 + ocName.implicitWidth + 8; y: 7; width: 20; height: 20
