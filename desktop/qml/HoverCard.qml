@@ -119,6 +119,22 @@ Popup {
         y = Math.max(8, Math.min(Overlay.overlay.height - 446 - 8, p.y + 8))
         open()
     }
+    /// A meeting's masking changed (TASK-0642): what it copied from the
+    /// hovered item (the name, the presence) and the photo it shows may be
+    /// someone now hidden, which its masked card can't overwrite (an empty
+    /// card falls back to them): it closes, and what it kept goes (Codex).
+    function invalidate() {
+        openTimer.stop()
+        closeTimer.stop()
+        root.fallbackName = ""
+        root.fallbackPresence = ""
+        root.pendingName = ""
+        root.pendingPresence = ""
+        root.pendingWho = ""
+        root.pendingItem = null
+        if (root.opened) root.close()
+        root.who = ""
+    }
     function full(tab) {
         close()
         if (!fullCard) return
