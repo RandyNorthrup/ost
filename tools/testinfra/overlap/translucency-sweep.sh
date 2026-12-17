@@ -1,0 +1,283 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+# translucency-sweep.sh: OST's opacity checks over the views people scroll (Randy 2026-12-16:
+# "in the settings and the chats when you scroll a certain way"): the overlap scan with its
+# opacity rules (desktop/qml/overlap_check.mjs, opts.opacity) and, per scan, the window picture
+# for the pixel check (bleed.py). Runs where OST runs (linuxlt), one OST per theme, driven through
+# its --rc-commands file:
+#
+#   translucency-sweep.sh --bin <harness ost-desktop> --out <dir> --profile <p>
+#        [--themes light,dark,highContrast] [--scale 1] [--size 1268x758] [--chat <name>]
+#        (the one-on-one chat with that name, else the first one-on-one)
+#        [--mode full|scroll] [--compositor] [--qml <dir>] [--until <epoch s>]
+#
+# Each run (theme x scale), in this order:
+#  1. the pipe's own check: a test popup (OverlapScan.qml fixture) over the open chat, at alpha
+#     0.85 and opaque: the scan must report the first and not the second, bleed.py likewise;
+#  2. the chat (--chat, a one-on-one whose name is given; else the first): at rest, then every
+#     list on show (messages, chat list) scrolled to 0.25 / 0.5 / 0.75 of its range, each also
+#     9 px further (text straddling each sticky edge), mid-flick both ways and pulled past both
+#     ends where its bounds let a person pull it (overshoot);
+#  3. full mode: popups and bars over the messages (hover bar, ··· menu, right-click menu,
+#     reactions, chat menu, emoji, the header's hover card, a rail tooltip); a group chat and a
+#     channel; every Settings page (the nav and the first three pages through all the states,
+#     the rest mid-way); Activity, Calendar, Teams, Calls, OneDrive at rest and mid-way;
+#     scroll mode: the chat's lists and Settings (nav + General, Notifications, Privacy) only;
+#  3b. app banners (status line, offline; full mode also Do not disturb and a note) shown, the chat
+#     and Settings' General page scrolled under each (start, middle, end, past the end);
+#  4. --compositor: what the desktop's compositor shows (KDE Wayland's spectacle), with a
+#     striped window kept BEHIND OST: OST's active window and the whole monitor, at rest, pulled
+#     past both ends, mid-flick, and while a menu, a pane and a dialog open and close; any
+#     pixel of OST's window where the stripes show through is window-level alpha (seethrough.py).
+# Every scan also grabs the window's own frame with its alpha (overlap-<name>-window.png and the
+# report's windowAlpha: where alpha is below 255, and the surface format), the pipe's check
+# includes a patch that writes alpha 0.5 (fixture-alpha: it must show), and in full mode each
+# popup, pane and dialog is scanned 40, 120 and 450 ms after it opens and after it closes.
+#
+# Output: <out>/<theme>-<scale>/overlap-*.json/.png (the scans), comp-*.png (compositor
+# shots), ost.log; <out>/runs.tsv. The caller holds the profile's account lock for the whole run;
+# nothing is sent or changed (the scan only reads; the menus and pickers it opens are closed).
+# Exit 0 when every run finished, 1 when one failed or stopped at --until.
+set -uo pipefail
+bin="" out="" profile="${OST_PROFILE:-}" themes="light,dark,highContrast" scale=1 size=1268x758 chat="" mode=full comp=0 qml="" until=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --bin) bin=$2; shift 2;; --out) out=$2; shift 2;; --profile) profile=$2; shift 2;; --themes) themes=$2; shift 2;;
+    --scale) scale=$2; shift 2;; --size) size=$2; shift 2;; --chat) chat=$2; shift 2;; --mode) mode=$2; shift 2;;
+    --compositor) comp=1; shift;; --qml) qml=$2; shift 2;; --until) until=$2; shift 2;;
+    *) echo "translucency-sweep: unknown option $1" >&2; exit 2;;
+  esac
+done
+[ -x "$bin" ] || { echo "translucency-sweep: --bin <harness ost-desktop> is required" >&2; exit 2; }
+[ -n "$out" ] && [ -n "$profile" ] || { echo "translucency-sweep: --out and --profile are required" >&2; exit 2; }
+mkdir -p "$out"
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
+export XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-KDE} KDE_FULL_SESSION=true XDG_SESSION_DESKTOP=KDE
+status=0
+late() { [ "$until" -gt 0 ] && [ "$(date +%s)" -ge "$until" ]; }
+
+n=0 rc="" log="" pid=""
+# (numbered from the file itself: ask and lists run in subshells, $(...) and <(...), where a
+# counter kept in a variable wouldn't move on, and the app skips a number it has already run)
+cmd() { n=$(( $(wc -l < "$rc") + 1 )); printf '%d %s\n' "$n" "$*" >> "$rc"; }
+# wait for "RC js <json>" answering the n-th command; print the json
+ask() {
+  cmd "js $1"; local want=$n t=0 line
+  while [ $t -lt "${2:-40}" ]; do
+    line=$(grep -a -A40 "RC run $want js" "$log" 2>/dev/null | grep -a -m1 -o 'RC js .*' | cut -c7-)
+    [ -n "$line" ] && { printf '%s\n' "$line"; return 0; }
+    sleep 0.5; t=$((t + 1))
+  done
+  return 1
+}
+scan() { cmd "overlap $1 {}"; sleep "${2:-2}"; }
+sscan() { cmd "overlap-scroll $1 $2"; sleep "${3:-2}"; }
+# every list on show, as "x y w h type" lines
+lists() {
+  cmd "overlap-lists"; local want=$n t=0
+  while [ $t -lt 20 ]; do
+    local j; j=$(grep -a -A40 "RC run $want overlap-lists" "$log" | grep -a -m1 -o 'OVERLAP-LISTS .*' | cut -c15-)
+    if [ -n "$j" ]; then
+      python3 -c 'import json,sys
+for l in json.loads(sys.argv[1]):
+    if l["w"] >= 120 and l["h"] >= 120: print(round(l["x"] + l["w"] / 2), round(l["y"] + l["h"] / 2), l["w"], l["h"], l["type"] + "-" + (l["in"] or "x"))' "$j"
+      return 0
+    fi
+    sleep 0.5; t=$((t + 1))
+  done
+}
+# a list's states: tag, cx, cy, full|mid|scroll
+states() {
+  local tag=$1 x=$2 y=$3 how=$4 at="\"at\":[$2,$3]"
+  late && return
+  if [ "$how" = mid ] || [ "$how" = banner ]; then
+    sscan "$tag-mid50" "{\"scroll\":{$at,\"to\":0.5}}"
+    [ "$how" = banner ] && sscan "$tag-end" "{\"scroll\":{$at,\"to\":1}}" && sscan "$tag-start" "{\"scroll\":{$at,\"to\":0}}"
+    sscan "$tag-end-over" "{\"scroll\":{$at,\"to\":\"end-over\"}}"
+    return
+  fi
+  local dys="0 9"
+  [ "$how" = scroll ] && dys="0 5 9 14"
+  for f in 0.25 0.5 0.75; do
+    for dy in $dys; do
+      { [ "$how" = scroll ] && [ "$f" != 0.5 ] && [ "$dy" != 0 ]; } && continue
+      sscan "$tag-mid${f#0.}-dy$dy" "{\"scroll\":{$at,\"to\":$f,\"dy\":$dy}}"
+    done
+  done
+  sscan "$tag-flick-start" "{\"scroll\":{$at,\"to\":\"flick-start\",\"after\":180}}"
+  sscan "$tag-flick-end" "{\"scroll\":{$at,\"to\":\"flick-end\",\"after\":180}}"
+  sscan "$tag-start-over" "{\"scroll\":{$at,\"to\":\"start-over\"}}"
+  sscan "$tag-end-over" "{\"scroll\":{$at,\"to\":\"end-over\"}}"
+}
+each_list() { # prefix how
+  local x y t i=0
+  while read -r x y _ _ t; do
+    i=$((i + 1)); states "$1-L$i-$(tr -c 'A-Za-z0-9\n' _ <<<"$t" | cut -c1-30)" "$x" "$y" "$2"
+  done < <(lists)
+}
+view() { cmd "view $1"; sleep "${2:-5}"; }
+
+stripes_pid=""
+stripes_up() {
+  # a striped window kept behind every other one (a desktop-type window), over the whole screen
+  # (Tk through XWayland: its display and auth from the running Xwayland)
+  local xw; xw=$(pgrep -a Xwayland | head -1)
+  DISPLAY=${DISPLAY:-$(grep -o ' :[0-9]*' <<<"$xw" | head -1 | tr -d ' ')} \
+  XAUTHORITY=${XAUTHORITY:-$(grep -o -- '-auth [^ ]*' <<<"$xw" | cut -d' ' -f2)} \
+  python3 - <<'PY' >"$dir/stripes.log" 2>&1 &
+import tkinter as tk
+r = tk.Tk(); r.title("ost-overlap-stripes")
+w, h = r.winfo_screenwidth(), r.winfo_screenheight()
+r.geometry(f"{w}x{h}+0+0")
+try: r.attributes("-type", "desktop")
+except tk.TclError: pass
+c = tk.Canvas(r, width=w, height=h, highlightthickness=0, bg="#00ff00"); c.pack()
+for i in range(-h, w, 16): c.create_line(i, 0, i + h, h, fill="#ff00ff", width=7)
+r.after(1500, r.lower)
+r.mainloop()
+PY
+  stripes_pid=$!
+  sleep 2
+}
+stripes_down() { [ -n "$stripes_pid" ] && kill "$stripes_pid" 2>/dev/null; stripes_pid=""; }
+shot() { # name: OST's active window, then the whole current monitor
+  spectacle -b -n -a -e -S -o "$dir/comp-$1-win.png" >/dev/null 2>&1
+  spectacle -b -n -m -o "$dir/comp-$1-mon.png" >/dev/null 2>&1
+}
+
+run() { # theme
+  local theme=$1 tag; tag="$theme-$scale"
+  dir="$out/$tag"; mkdir -p "$dir"; rc="$dir/rc.txt"; log="$dir/ost.log"; : > "$rc"; n=0
+  [ "$comp" = 1 ] && stripes_up
+  local envs=()
+  [ "$scale" != 1 ] && envs+=("QT_SCALE_FACTOR=$scale")
+  env ${profile:+OST_PROFILE=$profile} ${qml:+OST_QML_DIR=$qml} QML_XHR_ALLOW_FILE_READ=1 QML_DISABLE_DISK_CACHE=1 BROWSER=/bin/true \
+      OST_CAMERA_DEVICE="${OST_CAMERA_DEVICE:-/dev/video99}" ${envs[@]+"${envs[@]}"} \
+      nice -n 10 "$bin" "--theme=$theme" "--rc-commands=$rc" "--overlap-out=$dir" >"$log" 2>&1 &
+  pid=$!
+  echo "$pid" > "$dir/ost.pid"
+  local s="" t=0
+  while [ $t -lt 60 ]; do
+    s=$(ask '({ s: backend.signedIn, n: chatList.chats.length })' 6) && grep -q '"s":true,"n":[1-9]' <<<"$s" && break
+    sleep 2; t=$((t + 1))
+  done
+  if ! grep -q '"s":true' <<<"$s"; then echo "translucency-sweep: $tag never signed in (see $log)" >&2; status=1; finish; return; fi
+  cmd "size $size"; sleep 2
+  local id
+  id=$(ask "(chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces') && c.name === '$chat') || chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces')) || {}).id || ''" | tr -d '"')
+  [ -n "$id" ] || { echo "translucency-sweep: $tag: no chat named '$chat'" >&2; status=1; }
+  ask "({ dpr: window.screen ? window.screen.devicePixelRatio : 0, w: window.width, h: window.height, color: String(window.color), flags: window.flags })" > "$dir/window.json"
+  view "chat:$id" 7
+  # 1. the pipe's own check
+  cmd "overlap-fixture translucent"; sleep 1; scan "fixture-translucent-$tag"
+  cmd "overlap-fixture opaque"; sleep 1; scan "fixture-opaque-$tag"
+  cmd "overlap-fixture alpha"; sleep 1; scan "fixture-alpha-$tag"
+  cmd "overlap-fixture none"; sleep 1
+  # 2. the chat
+  scan "chat-rest-$tag"
+  each_list "chat-$tag" "$([ "$mode" = full ] && echo full || echo scroll)"
+  if [ "$mode" = full ] && ! late; then
+    # 3. popups and bars over the messages, the messages mid-way
+    local mx my
+    read -r mx my _ < <(lists | head -1)
+    [ -n "${mx:-}" ] && sscan "chat-mid-$tag" "{\"scroll\":{\"at\":[$mx,$my],\"to\":0.5}}"
+    for p in hoverbar msgmenu rightmenu reactions chatmenu emoji hovercard railtip participants dialog notify; do
+      cmd "overlap-open $p"; sleep 2; scan "chat-pop-$p-$tag"; cmd "overlap-open close"; sleep 1
+    done
+    # the moments they open and close (scans 40, 120 and 450 ms after each)
+    for p in msgmenu rightmenu reactions chatmenu emoji hovercard participants dialog notify; do
+      cmd "overlap-transition $p chat-tr-$p-$tag"; sleep 4
+    done
+    local gid chid
+    gid=$(ask "(chatList.chats.find(c => c.id.endsWith('@thread.v2') && !c.isMeeting) || {}).id || ''" | tr -d '"')
+    [ -n "$gid" ] && { view "chat:$gid" 6; scan "group-rest-$tag"; each_list "group-$tag" mid; }
+    chid=$(ask "((JSON.parse(chatBackend.teamsJson || '[]').find(t => (t.channels || []).length) || { channels: [{}] }).channels[0].id) || ''" | tr -d '"')
+    [ -n "$chid" ] && { view "chat:$chid" 7; scan "channel-rest-$tag"; each_list "channel-$tag" mid; }
+  fi
+  # Settings: the nav and the pages
+  if ! late; then
+    view settings 4
+    local keys k i=0
+    keys=$(ask "window.settingsView.pages.map(p => p.key).join(' ')" | tr -d '"')
+    for k in $keys; do
+      late && break
+      i=$((i + 1))
+      [ "$mode" != full ] && [ $i -gt 3 ] && break
+      cmd "js (window.settingsView.page = '$k', 1)"; sleep 3
+      scan "settings-$k-rest-$tag"
+      if [ $i -le 3 ]; then each_list "settings-$k-$tag" "$([ "$mode" = full ] && echo full || echo scroll)"
+      else each_list "settings-$k-$tag" mid; fi
+    done
+  fi
+  if [ "$mode" = full ] && ! late; then
+    for v in activity calendar teams calls onedrive; do
+      late && break
+      view "$v" 6; scan "$v-rest-$tag"; each_list "$v-$tag" mid
+    done
+  fi
+  # app banners shown over the views (the field agent, 2026-12-17: the bottom status banner floats
+  # over Settings' page): each on, the chat and Settings' General page scrolled under it, then off
+  if ! late; then
+    local kinds="status offline dnd note"
+    [ "$mode" = full ] || kinds="status offline"
+    for b in $kinds; do
+      late && break
+      local on off
+      case $b in
+        status) on="backend.statusText = 'OST overlap check: a status line over the view'"; off="backend.statusText = ''";;
+        offline) on="backend.networkOffline = true"; off="backend.networkOffline = false";;
+        dnd) on="window.dndBanner = true"; off="window.dndBanner = false";;
+        note) on="(window.noteBannerText = 'OST overlap check: a note banner', window.noteBanner = true)"; off="window.noteBanner = false";;
+      esac
+      view "chat:$id" 4
+      cmd "js ($on, 1)"; sleep 2
+      ask "({ status: backend.statusText, offline: backend.networkOffline, banner: window.dndBanner + '/' + window.noteBanner })" >> "$dir/banners.txt"
+      scan "banner-$b-chat-rest-$tag"
+      each_list "banner-$b-chat-$tag" banner
+      view settings 3; cmd "js (window.settingsView.page = 'general', 1)"; sleep 2
+      scan "banner-$b-settings-rest-$tag"
+      each_list "banner-$b-settings-$tag" banner
+      cmd "js ($off, 1)"; sleep 2
+    done
+  fi
+  # 4. the compositor's view, stripes behind OST
+  if [ "$comp" = 1 ] && ! late; then
+    # (no outlined pictures: their outlines would show in the desktop's shots)
+    cmd "js (harness.overlapScanner ? harness.overlapScanner.marks = false : 0, 1)"
+    view "chat:$id" 5
+    local mx my
+    read -r mx my _ < <(lists | head -1)
+    shot rest
+    if [ -n "${mx:-}" ]; then
+      for st in start-over end-over; do cmd "overlap-scroll comp-$st-$tag {\"scroll\":{\"at\":[$mx,$my],\"to\":\"$st\"}}"; sleep 2; shot "$st"; done
+      for k in 1 2 3; do cmd "overlap-scroll comp-flick$k-$tag {\"scroll\":{\"at\":[$mx,$my],\"to\":\"flick-end\",\"after\":100}}"; sleep 0.3; shot "flick$k"; sleep 1; done
+    fi
+    # (shots land somewhere in each opening and closing: spectacle takes ~0.5 s)
+    for p in msgmenu chatmenu participants dialog; do
+      for k in 1 2; do cmd "overlap-transition $p comp-tr-$p$k-$tag"; sleep 0.$((3 + 4 * k)); shot "tr-$p-$k"; sleep 2; done
+      cmd "overlap-open close"; sleep 1
+    done
+    view settings 3; shot settings
+  fi
+  finish
+}
+finish() {
+  cmd "js (Qt.quit(), 1)"
+  local t=0
+  while kill -0 "$pid" 2>/dev/null && [ $t -lt 20 ]; do sleep 1; t=$((t + 1)); done
+  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  stripes_down
+  local scans; scans=$(grep -a -c 'OVERLAP [a-zA-Z0-9_.-]* {' "$log" || true)
+  printf '%s\t%s\t%s\t%s\n' "$theme" "$scale" "$scans" "$(grep -a -c 'OVERLAP-SKIP' "$log" || true)" >> "$out/runs.tsv"
+  # one JSON file per scan, from the "OVERLAP <name> <json>" lines
+  grep -a -o 'OVERLAP [a-zA-Z0-9_.-]* {.*}' "$log" | while read -r _ name json; do printf '%s\n' "$json" > "$dir/overlap-$name.json"; done
+}
+[ -f "$out/runs.tsv" ] || printf 'theme\tscale\tscans\tskipped\n' > "$out/runs.tsv"
+trap 'stripes_down; [ -n "$pid" ] && kill "$pid" 2>/dev/null' EXIT
+for theme in ${themes//,/ }; do
+  if late; then echo "translucency-sweep: stopped at --until before $theme" >&2; status=1; break; fi
+  run "$theme"
+done
+exit $status

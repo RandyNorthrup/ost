@@ -57,6 +57,9 @@ const round = v => Math.round(v * 10) / 10;
 // gave extra properties, "QQuickColumn_QML_361", is QQuickColumn, so it's still checked as one)
 function typeOf(it) { return String(it).replace(/\(0x[0-9a-f]+.*$/, "").replace(/_QMLTYPE_\d+/, "").replace(/_QML_\d+$/, "") }
 
+/** An item's type and the nearest named type above it (the report's "type in place"). */
+export function nameOf(it) { return { type: typeOf(it), in: placeOf(it) } }
+
 /** The nearest named (QML-defined) type above an item, to say where it is. */
 function placeOf(it) {
     for (let p = it, n = 0; p && n < 12; p = p.parent, n++) {
@@ -111,6 +114,109 @@ function raisedPanel(it) {
     if (isFill(it)) return true;
     return Array.prototype.slice.call(it.children || []).some(c => isFill(c) && c.visible !== false
         && Math.abs(c.x) <= 1 && Math.abs(c.y) <= 1 && c.width >= it.width - 2 && c.height >= it.height - 2);
+}
+// ---- How opaque a surface is (opts.opacity, Randy 2026-12-16: translucent menus, hover bars and
+// sticky bars over a chat or Settings page read as overlaps) ----
+
+/** A Rectangle, or a QML type built on one (a Foo.qml whose root is a Rectangle keeps its own
+ * name, so it's known by its properties). */
+const isRectLike = it => typeOf(it) === "QQuickRectangle"
+    || (it.color !== undefined && it.radius !== undefined && it.border !== undefined && it.gradient !== undefined);
+/** The opacity an item is painted with: its own times each of its ancestors'. */
+function chainOpacity(it) {
+    let o = 1;
+    for (let p = it; p; p = p.parent) o *= p.opacity === undefined ? 1 : p.opacity;
+    return o;
+}
+/** A Rectangle's gradient as { stops: [{ p, a }] by position, horizontal }, or null (none, or a
+ * preset: a number). */
+function stopsOf(it) {
+    let g;
+    try { g = it.gradient } catch (e) { return null }
+    if (!g || typeof g !== "object" || !g.stops || !g.stops.length) return null;
+    const stops = Array.prototype.slice.call(g.stops).map(s => ({ p: s.position, a: s.color ? s.color.a : 1 })).sort((a, b) => a.p - b.p);
+    // (Gradient.Horizontal is Qt.Horizontal, 1; Vertical, the default, 2)
+    return { stops, horizontal: g.orientation === 1 };
+}
+/** The most alpha a Rectangle's colour (or gradient) has anywhere. */
+function peakAlpha(it) {
+    const g = stopsOf(it);
+    return g ? Math.max(...g.stops.map(s => s.a)) : it.color ? it.color.a : 0;
+}
+/** How opaque a fill paints over `r` (window coordinates): its colour's alpha, a gradient's least
+ * over r's span along it, times the opacity it's painted with (its own and its ancestors'). */
+function alphaOver(it, r) {
+    const g = stopsOf(it);
+    let a = it.color ? it.color.a : 0;
+    if (g) {
+        const box = mapRect(it, 0, 0, it.width, it.height);
+        const o = g.horizontal ? box.x : box.y, len = g.horizontal ? box.w : box.h;
+        const from = g.horizontal ? r.x : r.y, to = from + (g.horizontal ? r.w : r.h);
+        const s = g.stops;
+        const at = v => {
+            const t = len > 0 ? Math.min(1, Math.max(0, (v - o) / len)) : 0;
+            if (t <= s[0].p) return s[0].a;
+            for (let i = 1; i < s.length; i++)
+                if (t <= s[i].p) return s[i].p > s[i - 1].p ? s[i - 1].a + (s[i].a - s[i - 1].a) * (t - s[i - 1].p) / (s[i].p - s[i - 1].p) : s[i].a;
+            return s[s.length - 1].a;
+        };
+        a = Math.min(at(from), at(to), ...s.filter(x => o + x.p * len > from && o + x.p * len < to).map(x => x.a));
+    }
+    return a * chainOpacity(it);
+}
+/** Items that paint nothing of their own (their children paint): what the walk passes through. */
+const isHolder = it => /^QQuick(Item|MouseArea|Flickable|ListView|GridView|PathView|TableView|Row|Column|Grid|Flow|Loader|Repeater|FocusScope|PopupItem|Overlay|RootItem|ContentItem|DropArea|PinchArea|WindowContainer)$|Layout$/.test(typeOf(it))
+    || !/^QQuick/.test(typeOf(it)) && !isRectLike(it) && !isPicture(it) && !isText(it);
+/** Each painting item under `it` (`it` too): fills (rectangles with some alpha), texts, pictures and
+ * anything else that draws (a Canvas, a Shape, an effect), with its shown rectangle. */
+function paintersOf(it, out = []) {
+    if (!it || !it.visible || it.opacity < 0.02) return out;
+    const paints = isRectLike(it) ? peakAlpha(it) > 0.02 || (it.border && it.border.width > 0 && it.border.color && it.border.color.a > 0.02) : !isHolder(it);
+    if (paints && it.width > 0 && it.height > 0) {
+        const v = shown(it);
+        if (v.w > 0 && v.h > 0) out.push({ it, r: v, fill: isRectLike(it) && peakAlpha(it) > 0.02 });
+    }
+    for (const c of Array.prototype.slice.call(it.children || [])) paintersOf(c, out);
+    return out;
+}
+/** How opaque `fills` (painters, see paintersOf) are together at window point (x, y): 1 - the
+ * product of what each one there lets through; 0 where none is. */
+function alphaAt(fills, x, y) {
+    let through = 1;
+    for (const f of fills)
+        if (x >= f.r.x && x <= f.r.x + f.r.w && y >= f.r.y && y <= f.r.y + f.r.h) through *= 1 - Math.min(1, alphaOver(f.it, { x, y, w: 0, h: 0 }));
+    return 1 - through;
+}
+/** A surface (a popup, a bar over a list, a sticky header): its box (what it paints spans, a shadow
+ * or other effect around it aside; with no fill at all, its own box too), its background's least
+ * opacity over a grid of points across the box (inset from its edges and rounded corners), its
+ * fills, and `own`, what it paints over its background (texts, pictures, other drawing; a smaller
+ * fill's box, edge: true) to set aside when its pixels are measured. Null when it paints nothing. */
+function surfaceOf(it, T) {
+    const ps = paintersOf(it);
+    if (!ps.length) return null;
+    // (its box: all it paints but a shadow or other effect around it)
+    // (with no fill at all, its own box too: a bar without a background still spans its box)
+    const fills = ps.filter(p => p.fill), from = ps.filter(p => !/Shadow|Effect|Blur|Glow/.test(typeOf(p.it)));
+    if (!fills.length) from.push({ r: shown(it) });
+    if (!from.length) return null;
+    const x1 = Math.min(...from.map(p => p.r.x)), y1 = Math.min(...from.map(p => p.r.y));
+    const box = { x: x1, y: y1, w: Math.max(...from.map(p => p.r.x + p.r.w)) - x1, h: Math.max(...from.map(p => p.r.y + p.r.h)) - y1 };
+    const inX = Math.min(12, Math.max(2, box.w / 8)), inY = Math.min(12, Math.max(2, box.h / 8));
+    let alpha = 1;
+    for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) {
+        if ((i === 0 || i === 6) && (j === 0 || j === 6)) continue;
+        alpha = Math.min(alpha, alphaAt(fills, box.x + inX + (box.w - 2 * inX) * i / 6, box.y + inY + (box.h - 2 * inY) * j / 6));
+    }
+    const own = [];
+    for (const p of ps) {
+        if (p.fill) { if (p.r.w < box.w - 3 || p.r.h < box.h - 3) own.push({ x: p.r.x, y: p.r.y, w: p.r.w, h: p.r.h, edge: true }) }
+        else if (isText(p.it)) own.push(clipTo(glyphs(p.it, T), p.r));
+        else own.push({ x: p.r.x, y: p.r.y, w: p.r.w, h: p.r.h });
+    }
+    // (the corner radius of the fills that span it, so a pixel check keeps out of rounded corners)
+    const radius = Math.max(0, ...fills.filter(p => p.r.w >= box.w - 3 && p.r.h >= box.h - 3).map(p => p.it.radius || 0));
+    return { box, alpha, fills, own, radius, painters: ps };
 }
 /** Whether an item is inside a list (a Flickable, a ListView's content). */
 function inList(it) { for (let p = it.parent; p; p = p.parent) if (isFlick(p)) return true; return false }
@@ -218,6 +324,12 @@ export function badgeOnCorner(f) {
         .some(([x, y]) => over.x >= x - 1 && over.y >= y - 1 && over.x + over.w <= x + side + 1 && over.y + over.h <= y + side + 1);
 }
 
+/** The alpha of the black Teams dims the window with behind a dialog, by OST theme: Fluent v9's
+ * colorBackgroundOverlay, blackAlpha[40] in Light and blackAlpha[50] in High contrast (TASK-0806;
+ * desktop/tests/dialog_overlay.test.mjs) and blackAlpha[50] in Dark (Fluent's webDarkTheme; to
+ * check on Teams 26304, 2026-12-17). */
+export const SCRIM = Object.freeze({ light: 0.4, dark: 0.5, highContrast: 0.5 });
+
 /** The scan's intended overlaps (OverlapScan.qml passes them). */
 export const ALLOW = Object.freeze([
     { kind: /^(picture over picture|text over picture|picture covered)$/, test: badgeOnCorner,
@@ -236,7 +348,176 @@ export const ALLOW = Object.freeze([
     // still reported.
     { kind: /^(layout items overlap|picture over picture|picture covered|text covered|text over picture)$/, test: deliberateStack,
       reason: "a row with negative spacing stacks its items on purpose (Teams' live-meeting avatar rosters)" },
+    // (The TASK-0852 agent, live on Teams 26334, 2026-12-17: Teams' message hover bar, an opaque
+    // white 246 x 32 popover, also covers the header line above a message, its sender and time,
+    // when the pointer moves up onto it.) Only that: the header line's text (at most 17 px tall)
+    // in a conversation under a 246 x 32 surface; a bar of another size, or over the message text
+    // itself or anything else, is still reported.
+    { kind: "text covered", a: /in (Conversation|ChannelPosts)\b/, b: /in FluentSurface\b/, test: hoverBarOverHeader,
+      reason: "the message hover bar over the header line above a message, as Teams' bar covers it (TASK-0852)" },
+    // Only a scrim (a fill in the Overlay itself over nearly the whole window) at the alpha Teams
+    // dims with in the scan's theme (SCRIM); any other see-through popup, or a scrim of another
+    // alpha (or with no theme given), is still reported.
+    { kind: /^translucent surface over (text|picture)$/, test: f => !!f.scrim && f.teamsScrim !== undefined && Math.abs(f.alpha - f.teamsScrim) <= 0.01,
+      reason: "a modal dialog's dimming scrim at Teams' colorBackgroundOverlay for the theme" },
 ]);
+
+const r2 = v => Math.round(v * 100) / 100;
+const rnd = r => Object.assign({ x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h) }, r.edge ? { edge: true } : {});
+
+/** The opacity rules (opts.opacity), over what findOverlaps walked:
+ *  - "translucent surface over text" / "translucent surface over picture": a fill (a Rectangle's
+ *    colour or gradient) painted after text or a picture it doesn't hold, in any layer (a popup's
+ *    background over the chat too), less than opaque there: its colour's alpha (a gradient's least
+ *    over the part that's over it) times its own opacity and each ancestor's (`alpha`, with `color`
+ *    and `opacity`). One finding per fill: the largest thing under it, and how many (`under`). (With
+ *    the option, "text covered" and "picture covered" are for fills that hide what's under them.) A
+ *    modal popup's dimming scrim over the whole window carries `scrim`.
+ *  - "surface without a background over text" / "... over picture": a popup, an item laid over a
+ *    list (a later sibling of the list or of one of its ancestors: a header bar, a "new messages"
+ *    pill, a fade) or an item in a list over its neighbours (a sticky section header) with no fill
+ *    at all where text or a picture under it shows.
+ *  - "surface over a list": such an item laid over a list that has more to show than fits, opaque
+ *    or not: what scrolls under it is cut off mid-line (a banner over a Settings page);
+ *  - "text drawn past its list": a list that doesn't clip draws its rows past its own edge (as it
+ *    overshoots) over what's beside it.
+ * With opts.surfaces (an array) each such surface is listed for the pixel check
+ * (tools/testinfra/overlap/bleed.py): `box`, `alpha` (its background's least opacity across it),
+ * `own` (its own content, set aside) and `under` (the text and pictures under it). */
+function opacityRules(order, paint, layer, texts, pictures, T, opts, add, name, windowWidth) {
+    const area = r => r.w * r.h;
+    const content = texts.map(A => ({ it: A.it, r: clipTo(A.g, A.v), text: true })).filter(c => c.r.w >= 1 && c.r.h >= 1)
+        .concat(pictures.map(P => ({ it: P.it, r: P.r, text: false })));
+    // what's painted before `it` and under r, not its own
+    // (the rectangle test first: most pairs don't meet)
+    const under = (it, r) => content.filter(C => cross(C.r, r) && paint.get(C.it) < paint.get(it) && !isAncestor(it, C.it) && !isAncestor(C.it, it));
+    const seen = new Set(), list = opts.surfaces;
+    const note = (kind, X, s, us) => {
+        if (!list || list.length >= 60 || seen.has(X) || !us.length) return;
+        seen.add(X);
+        list.push({ kind, a: name(X, s.box), alpha: r2(s.alpha), box: rnd(s.box), radius: round(s.radius), own: s.own.slice(0, 120).map(rnd),
+                    under: us.slice(0, 80).map(C => rnd(clipTo(C.r, s.box))) });
+    };
+    // Opaque fills, so content they hide isn't counted as showing through a veil painted on top
+    // of them (a popup's translucent scroll bar over its own opaque background).
+    const opaque = [];
+    for (const it of order)
+        if (isRectLike(it) && it.width >= 4 && it.height >= 4 && !stopsOf(it) && it.color && it.color.a * chainOpacity(it) >= 0.99) {
+            const v = shown(it);
+            if (v.w > 2 && v.h > 2) opaque.push({ it, r: v });
+        }
+    const hidden = (C, F, part) => opaque.some(G => paint.get(G.it) > paint.get(C.it) && paint.get(G.it) < paint.get(F)
+        && G.r.x <= part.x + 0.5 && G.r.y <= part.y + 0.5 && G.r.x + G.r.w >= part.x + part.w - 0.5 && G.r.y + G.r.h >= part.y + part.h - 0.5);
+    // Translucent fills over content.
+    for (const it of order) {
+        if (!isRectLike(it) || it.width < 4 || it.height < 4 || peakAlpha(it) <= 0.02) continue;
+        // (an opaque fill, gradient stops and all, lets nothing through: most of them)
+        const g = stopsOf(it);
+        if ((g ? Math.min(...g.stops.map(x => x.a)) : it.color ? it.color.a : 0) * chainOpacity(it) >= 0.99) continue;
+        const r = shown(it);
+        if (r.w <= 2 || r.h <= 2) continue;
+        let worst = null, n = 0;
+        const us = under(it, r);
+        for (const C of us) {
+            const o = cross(C.r, r), part = clipTo(C.r, r), a = alphaOver(it, part);
+            if (a >= 0.99 || hidden(C, it, part)) continue;
+            n++;
+            if (!worst || area(o) > area(worst.o)) worst = { C, o, a };
+        }
+        if (!worst) continue;
+        const scrim = !!it.parent && /^QQuickOverlay/.test(typeOf(it.parent)) && r.w * r.h >= 0.9 * windowWidth * (opts.windowHeight || r.h);
+        // (what Teams dims with in this theme, when the scan says which: SCRIM)
+        const want = scrim && opts.theme ? SCRIM[opts.theme] : undefined;
+        add("translucent surface over " + (worst.C.text ? "text" : "picture"), it, r, worst.C.it, worst.C.r,
+            Object.assign({ overlap: worst.o, alpha: r2(worst.a), color: r2(peakAlpha(it)), opacity: r2(chainOpacity(it)), under: n },
+                stopsOf(it) ? { gradient: true } : {}, scrim ? { scrim: true } : {}, want !== undefined ? { teamsScrim: want } : {}));
+        const s = surfaceOf(it, T);
+        if (s) note("fill", it, s, us);
+    }
+    // Surfaces: content under them where they have no fill at all.
+    const bare = (kind, X) => {
+        const s = surfaceOf(X, T);
+        if (!s || s.box.w < 8 || s.box.h < 8) return;
+        const us = under(X, s.box);
+        note(kind, X, s, us);
+        let worst = null, n = 0;
+        for (const C of us) {
+            const c = clipTo(C.r, s.box);
+            // (its own text or picture over it is text over text, or over a picture)
+            if (c.w < 1 || c.h < 1 || s.own.some(o => !o.edge && cross(o, c))) continue;
+            const pts = [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]];
+            if (Math.min(...pts.map(([u, v]) => alphaAt(s.fills, c.x + c.w * u, c.y + c.h * v))) >= 0.02) continue;
+            n++;
+            if (!worst || area(c) > area(worst.c)) worst = { C, c };
+        }
+        if (worst) add("surface without a background over " + (worst.C.text ? "text" : "picture"), X, s.box, worst.C.it, worst.C.r,
+            { surface: kind, overlap: cross(worst.C.r, s.box), under: n });
+    };
+    for (const it of order) {
+        if (typeOf(it) === "QQuickPopupItem" && it.parent && /^QQuickOverlay/.test(typeOf(it.parent))) bare("popup", it);
+        else if (opts.layers && raisedPanel(it)) bare("raised", it);
+    }
+    for (const L of order) {
+        if (!isFlick(L) || !L.contentItem) continue;
+        const LR = shown(L);
+        if (LR.w < 20 || LR.h < 20) continue;
+        let last = paint.get(L);
+        while (last + 1 < order.length && isAncestor(L, order[last + 1])) last++;
+        // Laid over the list: a later sibling of the list or of one of its ancestors, in its layer;
+        // a container about as big as the list (an overlay holding a pill) is looked into instead.
+        const over = (X, depth) => {
+            if (!paint.has(X) || layer.get(X) !== layer.get(L) || /^QQuickOverlay/.test(typeOf(X))) return;
+            const xr = shown(X);
+            if (!cross(xr, LR)) return;
+            const s = surfaceOf(X, T);
+            if (!s) return;
+            // (all it paints raised in a layer of its own, a flyout over the messages: a popup in
+            // all but name, laid over them by design)
+            if (opts.layers && s.painters.every(p => layer.get(p.it) !== layer.get(L))) return;
+            if (area(clipTo(s.box, LR)) <= 0.6 * area(LR) || depth >= 4) {
+                bare("over-list", X);
+                // Opaque or not, what scrolls under it is cut off mid-line (the field agent,
+                // 2026-12-17: a bottom error banner over Settings' page): reported while the list
+                // has more to show than fits, so its content passes under.
+                const o = cross(s.box, LR);
+                if (o && (L.contentHeight > L.height + 1 || L.contentWidth > L.width + 1))
+                    add("surface over a list", X, clipTo(s.box, LR), L, LR, { list: typeOf(L), overlap: o, under: under(X, s.box).length });
+            }
+            else for (const c of Array.prototype.slice.call(X.children || [])) over(c, depth + 1);
+        };
+        for (let p = L, a = L.parent; a; p = a, a = a.parent)
+            for (const X of Array.prototype.slice.call(a.children || [])) if (X !== p && paint.get(X) > last) over(X, 0);
+        // In the list, over the rows before it (a sticky section header, a header kept on top).
+        const kids = Array.prototype.slice.call(L.contentItem.children || []).filter(k => paint.has(k) && k.width > 3 && k.height > 3).map(k => ({ k, r: shown(k) }));
+        for (const D of kids) if (kids.some(E => E !== D && paint.get(E.k) < paint.get(D.k) && cross(E.r, D.r))) bare("in-list", D.k);
+        // A list that doesn't clip, drawing its rows past its edges over what's beside it.
+        if (L.clip) continue;
+        const ax = axesOf(L);
+        for (const A of texts) {
+            if (!isAncestor(L, A.it)) continue;
+            const ink = clipTo(A.g, A.v), out = [];
+            if (ax.includes("v")) {
+                if (ink.y < LR.y - 3) out.push({ x: ink.x, y: ink.y, w: ink.w, h: Math.min(ink.h, LR.y - ink.y) });
+                if (ink.y + ink.h > LR.y + LR.h + 3) { const y = Math.max(ink.y, LR.y + LR.h); out.push({ x: ink.x, y, w: ink.w, h: ink.y + ink.h - y }) }
+            }
+            if (ax.includes("h")) {
+                if (ink.x < LR.x - 3) out.push({ x: ink.x, y: ink.y, w: Math.min(ink.w, LR.x - ink.x), h: ink.h });
+                if (ink.x + ink.w > LR.x + LR.w + 3) { const x = Math.max(ink.x, LR.x + LR.w); out.push({ x, y: ink.y, w: ink.x + ink.w - x, h: ink.h }) }
+            }
+            if (!out.length) continue;
+            const hit = order.find(B => paint.get(B) < paint.get(A.it) && !isAncestor(L, B) && B !== L && !isAncestor(B, L)
+                && (isRectLike(B) ? peakAlpha(B) > 0.02 : isText(B) || isPicture(B)) && out.some(o => cross(o, shown(B))));
+            if (hit) add("text drawn past its list", A.it, ink, hit, shown(hit), { list: typeOf(L), past: out.map(rnd) });
+        }
+    }
+}
+
+/** Teams' hover bar size (246 x 32, the TASK-0852 agent's read) over a message's header line. */
+export function hoverBarOverHeader(f) {
+    const z = f.zoom || 1;
+    // (the header line's 12 px text is 16 tall; a message's own lines are 20)
+    return !!f.b && Math.abs(f.b.w - 246 * z) <= 2 * z && Math.abs(f.b.h - 32 * z) <= 1 * z && f.a.h <= 17 * z;
+}
 
 /** An overlap no deeper than a negative-spacing row's (or column's) own
  * spacing, between two of its children (`stack`, see stackOf). */
@@ -318,7 +599,8 @@ export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
             for (const F of fills) {
                 if (paint.get(F.it) < paint.get(A.it) || isAncestor(F.it, A.it) || apart(F.it, A.it)) continue;
                 const o = cross(ink, F.r);
-                if (o) add("text covered", A.it, ink, F.it, F.r, { overlap: o });
+                // (with opts.opacity a fill that lets it through is a translucent surface, below)
+                if (o && !(opts.opacity && alphaOver(F.it, clipTo(ink, F.r)) < 0.99)) add("text covered", A.it, ink, F.it, F.r, { overlap: o });
             }
         }
         const t = A.it;
@@ -347,7 +629,7 @@ export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
         for (const F of fills) {
             if (paint.get(F.it) < paint.get(P.it) || isAncestor(F.it, P.it) || isAncestor(P.it, F.it) || apart(F.it, P.it)) continue;
             const o = cross(P.r, F.r);
-            if (o) add("picture covered", P.it, P.r, F.it, F.r, { overlap: o });
+            if (o && !(opts.opacity && alphaOver(F.it, clipTo(P.r, F.r)) < 0.99)) add("picture covered", P.it, P.r, F.it, F.r, { overlap: o });
         }
         if (opts.cuts && P.r.cutBy) add("picture cut off", P.it, P.box, null, null, { by: P.r.cutBy, cut: P.r.cut, shown: [round(P.r.w), round(P.r.h)] });
         // (what's on show, as for text: a list scrolling a picture out of view
@@ -370,5 +652,6 @@ export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
             }
         }
     }
+    if (opts.opacity) opacityRules(order, paint, layer, texts, pictures, T, opts, add, name, windowWidth);
     return out;
 }

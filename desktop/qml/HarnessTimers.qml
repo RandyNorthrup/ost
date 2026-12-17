@@ -277,6 +277,71 @@ QtObject {
                 if (row) chatBackend.selectChat(row.id, app === "chat" ? row.name : "")
                 console.warn("RC view", app, row ? row.id : "no chat")
             } else rail.current = app
+        } else if (cmd === "overlap-scroll") {
+            // overlap-scroll <name> <json>: scroll the list under "scroll.at" and scan
+            // (OverlapScan.qml scanScrolled: to, dy, by, v, after)
+            if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+            var sp2 = arg.indexOf(" ")
+            var o2 = Object.assign({ theme: theme.mode }, sp2 < 0 ? {} : JSON.parse(arg.slice(sp2 + 1)))
+            var st = overlapScanner ? overlapScanner.scanScrolled(window, sp2 < 0 ? arg : arg.slice(0, sp2), overlapDir, o2) : null
+            console.warn("RC overlap-scroll", arg.split(" ")[0], st ? JSON.stringify(st) : "skipped")
+        } else if (cmd === "overlap-transition") {
+            // overlap-transition <what> <name>: open what (as overlap-open), scan 40, 120 and 450 ms
+            // later, close it, scan again as often (the moments a popup, pane or dialog opens and
+            // closes: <name>-open40 ... <name>-close450)
+            if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+            var tw = arg.split(" ")
+            if (overlapScanner) overlapScanner.transition(window, tw[1] || tw[0], overlapDir, { theme: theme.mode },
+                () => harness.overlapCommand("overlap-open", tw[0]), () => harness.overlapCommand("overlap-open", "close"))
+        } else if (cmd === "overlap-lists") {
+            // overlap-lists: log the lists on show (OVERLAP-LISTS <json>) for a sweep to scroll
+            if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+            if (overlapScanner) overlapScanner.lists(window)
+        } else if (cmd === "overlap-fixture") {
+            // overlap-fixture translucent|opaque|alpha|none: the scan's own test popup (alpha: a
+            // patch that writes alpha 0.5 into the window's frame)
+            if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+            if (overlapScanner) overlapScanner.fixture(window, arg)
+        } else if (cmd === "overlap-open") {
+            // overlap-open hoverbar|msgmenu|rightmenu|reactions|chatmenu|emoji|hovercard|railtip|
+            // participants|dialog|notify|close:
+            // a popup or bar over the open chat, on the message nearest the middle of its list
+            var ml = conversation.listForTest(), mid = null, best = 1e9
+            for (var mi = 0; ml && mi < ml.count; mi++) {
+                var md = ml.itemAtIndex(mi)
+                if (!md || !md.visible || md.isRow || !md.modelData || !md.modelData.id) continue
+                var mc = md.mapToItem(ml, 0, md.height / 2).y
+                if (mc > 0 && mc < ml.height && Math.abs(mc - ml.height / 2) < best) { best = Math.abs(mc - ml.height / 2); mid = md }
+            }
+            var mid2 = mid ? mid.modelData.id : ""
+            if (arg === "hoverbar") conversation.forceBarId = mid2
+            else if (arg === "msgmenu" && mid) {
+                conversation.forceBarId = mid2
+                Qt.callLater(() => { var b = conversation.hoverBarForTest(mid2); conversation.openMessageMenu(mid.modelData, b && b.moreButtonForTest ? b.moreButtonForTest : mid, false, 0, 0, "chat") })
+            } else if (arg === "rightmenu" && mid) conversation.openMessageMenu(mid.modelData, mid, true, mid.width / 2, mid.height / 2, "chat")
+            else if (arg === "reactions" && mid) {
+                conversation.forceBarId = mid2
+                Qt.callLater(() => conversation.openReactionPicker(mid2, conversation.hoverBarForTest(mid2) || mid))
+            } else if (arg === "chatmenu") conversation.openChatMenuForTest()
+            else if (arg === "emoji") conversation.openEmojiForTest()
+            else if (arg === "hovercard") conversation.hoverTitleForTest(true)
+            else if (arg === "railtip") { var rt = rail.itemForTest(1); if (rt) rt.tipShownForTest = true }
+            else if (arg === "participants") conversation.openParticipantsForTest()
+            else if (arg === "dialog") conversation.leaveAskForTest().open()
+            else if (arg === "notify") { var cm = conversation.chatMenuForTest(); cm.open(); conversation.showChatNotify(cm.contentItem) }
+            else if (arg === "close") {
+                conversation.forceBarId = ""
+                try { conversation.closeChatMenuForTest() } catch (e) {}
+                try { conversation.closeMessageMenuForTest() } catch (e) {}
+                try { conversation.closePickerForTest() } catch (e) {}
+                try { conversation.funPickerForTest().close() } catch (e) {}
+                try { conversation.hoverTitleForTest(false) } catch (e) {}
+                try { conversation.closeParticipantsForTest() } catch (e) {}
+                try { if (conversation.leaveAskForTest().opened) conversation.leaveAskForTest().close() } catch (e) {}
+                try { conversation.chatNotifyForTest().close() } catch (e) {}
+                for (var rk = 0; rk < 12; rk++) { var ri = rail.itemForTest(rk); if (ri) ri.tipShownForTest = false }
+            }
+            console.warn("RC overlap-open", arg, mid2 || "no message")
         } else return false
         return true
     }

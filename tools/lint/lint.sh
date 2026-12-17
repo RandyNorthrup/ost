@@ -134,7 +134,9 @@ lint_py() {
   # built ones, and their widths match Segoe UI's (TASK-0727).
   python3 -m unittest tools/fonts/test_ost_sans.py || return 1
   # The virtual FIDO2 key's authenticator and CTAPHID framing (no device or root needed).
-  python3 -m unittest tools/testinfra/fidokey/test_fidokey.py
+  python3 -m unittest tools/testinfra/fidokey/test_fidokey.py || return 1
+  # The overlap scan's pixel checks (bleed.py, seethrough.py) over synthetic windows.
+  python3 -m unittest tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py
 }
 
 lint_cov() {
