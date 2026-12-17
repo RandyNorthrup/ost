@@ -213,6 +213,17 @@ def parts(text):
     return got
 
 
+def focus_off(text):
+    """Whether an object turns Tab focus off itself (`activeFocusOnTab: false`, or
+    `focusPolicy: Qt.NoFocus`) without another way in (KeyNavigation)."""
+    focus = binding(text, "activeFocusOnTab")
+    policy = binding(text, "focusPolicy")
+    off = (focus is not None and focus.strip().split(";")[0].strip() == "false") or (
+        policy is not None and "NoFocus" in policy
+    )
+    return off and not re.search(r"(?:^|[;{\s])KeyNavigation\.\w+\s*:", text)
+
+
 def is_button_handler(o):
     """A TapHandler or MouseArea that acts on a left click."""
     t = o["text"]
@@ -237,30 +248,36 @@ def is_button_handler(o):
 # (Fluent's toolbars, menus, tab lists, lists and grids, as Teams does).
 ROVING = {"RovingGroup"}
 ARROW_KEYS = re.compile(r"Key_(Left|Right|Up|Down)\b")
+# An object that keeps the keyboard for its items in a way the check can't
+# read (a key handler that calls a function, as MenuPopup's does) says so:
+GROUP_MARKER = re.compile(r"//\s*keyboard-group:\s*\S")
 
 
 def owner(objs, o):
     """An enclosing object (same file) that keeps the keyboard for its items,
-    so they need no Tab stop of their own: a RovingGroup, or an object that
+    so they need no Tab stop of their own: a RovingGroup; an object that
     takes focus (activeFocusOnTab, `focus: true`, or a FocusScope) and moves
-    it with the arrow keys or handles the keys for its items (Keys.onPressed
-    / onReleased, as MenuPopup does for its rows: the arrows move, Enter and
-    Space activate)."""
+    it with the arrow keys (Keys.on<Arrow>Pressed, or a Keys.onPressed /
+    onReleased handler naming them); or one marked `// keyboard-group: <how>`
+    whose handler the check can't read (MenuPopup: the arrows move, Enter and
+    Space activate the row). Any other key handler (a shortcut, Escape) isn't
+    enough."""
     i = o["parent"]
     while i is not None:
         a = objs[i]
         if a["type"] in ROVING:
+            return a
+        if GROUP_MARKER.search(a["raw"]):
             return a
         t = a["text"]
         handlers = " ".join(filter(None, (binding(t, "Keys.onPressed"), binding(t, "Keys.onReleased"))))
         arrows = ARROW_KEYS.search(handlers) or any(
             binding(t, f"Keys.on{k}Pressed") is not None for k in ("Left", "Right", "Up", "Down")
         )
-        keys = bool(handlers) or arrows
         focus = (
             a["type"] == "FocusScope" or "focus" in parts(t) or (binding(t, "focus") or "").strip().startswith("true")
         )
-        if keys and focus:
+        if arrows and focus:
             return a
         i = a["parent"]
     return None
@@ -304,6 +321,11 @@ class Tree:
         if d and id(d[1]) not in seen and d[1] is not o:
             seen.add(id(d[1]))
             more, ctl = self.provided(d[0], d[1], seen)
+            # The instance's own bindings win: one that turns Tab focus off
+            # keeps it off whatever its component sets. (Key handlers add up:
+            # QML runs both the component's and the instance's.)
+            if focus_off(o["text"]):
+                more = more - {"focus"}
             got |= more
             control = control or ctl
         return got, control

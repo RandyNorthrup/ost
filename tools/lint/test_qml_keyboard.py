@@ -128,14 +128,38 @@ class Accepts(unittest.TestCase):
         found = run({"A": inline + "    Act {}\n}\n"})
         self.assertEqual(found, [("A.qml", 3, "Rectangle (component Act) with a TapHandler: no name")])
 
-    def test_an_owner_that_keeps_the_keyboard(self):
+    def test_a_marked_group_that_keeps_the_keyboard(self):
+        # MenuPopup's handler calls a function the check can't read: a marker says
+        # the menu keeps the keyboard for its rows.
         src = (
-            "import QtQuick\nFocusScope {\n    Keys.onPressed: e => root.keyPressed(e)\n    Column {\n"
+            "import QtQuick\nFocusScope {\n    // keyboard-group: the arrows move the row, Enter activates it\n"
+            "    Keys.onPressed: e => root.keyPressed(e)\n    Column {\n"
             "        Rectangle {\n            Accessible.role: Accessible.MenuItem\n"
             '            Accessible.name: "Copy"\n'
             "            TapHandler { onTapped: copy() }\n        }\n    }\n}\n"
         )
         self.assertEqual(run({"A": src}), [])
+
+    def test_a_focused_parent_with_another_key_handler_is_not_a_group(self):
+        # A shortcut or Escape handler moves no focus among the items.
+        for handler in (
+            "Keys.onPressed: e => { if (e.key === Qt.Key_Escape) close() }",
+            "Keys.onEscapePressed: close()",
+        ):
+            src = (
+                "import QtQuick\nFocusScope {\n    " + handler + "\n    Rectangle {\n"
+                '        Accessible.role: Accessible.Button\n        Accessible.name: "x"\n'
+                "        TapHandler { onTapped: go() }\n    }\n}\n"
+            )
+            self.assertEqual(run({"A": src}), [("A.qml", 4, "Rectangle with a TapHandler: no focus, keys")], handler)
+
+    def test_an_instance_turning_tab_focus_off_loses_it(self):
+        files = {
+            "Chip": "import QtQuick\nRectangle {\n    id: chip\n" + KEYS + "}\n",
+            "A": "import QtQuick\nItem {\n    Chip {\n        activeFocusOnTab: false\n"
+            "        TapHandler { onTapped: go() }\n    }\n}\n",
+        }
+        self.assertEqual(run(files), [("A.qml", 3, "Chip with a TapHandler: no focus")])
 
     def test_a_roving_group_gives_its_items_focus_and_keys(self):
         # One Tab stop for the toolbar, arrows within it: its buttons need no
