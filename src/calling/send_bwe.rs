@@ -63,6 +63,15 @@ const PROBE_UTILIZATION: f64 = 0.95;
 const ALR_RATIO: f64 = 0.65;
 const ALR_HOLD: Duration = Duration::from_secs(1);
 const ALR_EVERY: Duration = Duration::from_secs(5);
+/// WebRTC's probe after a large drop: an estimate falling under this
+/// fraction of what it was, while we sent under the earlier estimate
+/// allows (a drop a burst of our own may have caused, as an encoder
+/// raising its rate after a probe), is probed at `PROBE_AFTER_DROP` of
+/// the earlier level within `PROBE_DROP_WINDOW`: a spurious drop is undone
+/// in a probe's round trip, a real one confirmed.
+const PROBE_DROP: f64 = 0.66;
+const PROBE_AFTER_DROP: f64 = 0.85;
+const PROBE_DROP_WINDOW: Duration = Duration::from_secs(5);
 
 /// The estimate for this process's call (bit/s; 0 when nothing yet): Call
 /// health and the video encoder read it.
@@ -150,6 +159,9 @@ struct Prober {
     alr_since: Option<Instant>,
     /// The next rate to try after a good answer.
     further: Option<f64>,
+    /// A large drop while application-limited: the level before it, and
+    /// when.
+    drop: Option<(f64, Instant)>,
 }
 
 pub struct SendSide {
@@ -266,6 +278,13 @@ impl SendSide {
             PROBE_FIRST * START_BPS
         } else if let Some(t) = self.prober.further.take() {
             t
+        } else if let Some((level, _)) = self
+            .prober
+            .drop
+            .take()
+            .filter(|(_, at)| now.saturating_duration_since(*at) <= PROBE_DROP_WINDOW)
+        {
+            PROBE_AFTER_DROP * level
         } else if limited
             && now.saturating_duration_since(alr_since) >= ALR_HOLD
             && self
@@ -369,6 +388,7 @@ impl SendSide {
     /// Feed a decrypted RTCP compound packet; returns the new estimate
     /// when it held transport-wide feedback.
     pub fn on_rtcp(&mut self, rtcp: &[u8], now: Instant) -> Option<f64> {
+        let before = self.estimate();
         let (got, want) = feedback_counts(rtcp);
         if want > 0 {
             self.estimator.loss(got, want, now);
@@ -406,9 +426,18 @@ impl SendSide {
             }
         }
         if let Some(b) = updated {
+            self.note_drop(before, b, now);
             CURRENT.store(b as u64, Ordering::Relaxed);
         }
         updated
+    }
+
+    /// The estimate went from `before` to `after`: a large drop while we
+    /// sent under what `before` allowed is probed again (`probe_due`).
+    fn note_drop(&mut self, before: f64, after: f64, now: Instant) {
+        if after < PROBE_DROP * before && self.sent_bps(now) < ALR_RATIO * before {
+            self.prober.drop = Some((before, now));
+        }
     }
 }
 

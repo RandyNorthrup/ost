@@ -200,6 +200,101 @@ fn no_result_before_the_whole_cluster_has_gone() {
     assert!(s.estimate() > 1_500_000.0, "{}", s.estimate());
 }
 
+/// A send side whose estimate a probe has raised to 3.6 Mbit/s, sending a
+/// simple picture's trickle (application-limited) up to `until` ms.
+fn raised(t0: Instant, until: u64) -> SendSide {
+    let mut s = SendSide::default();
+    s.prober.started = true;
+    s.estimator.delay_bps = 3_600_000.0;
+    for ms in (0..=until).step_by(100) {
+        s.stamp(&mut media(), t0 + Duration::from_millis(ms));
+    }
+    s
+}
+
+/// Sends `c` at its spacing from `t0` and answers it with its packets
+/// arriving `gap` x 250 µs apart; the estimate after.
+fn probe_and_answer(s: &mut SendSide, c: &ProbeCluster, t0: Instant, gap: u8) -> f64 {
+    let base = s.next_seq as u16;
+    let end = send_cluster(s, c, t0);
+    s.on_rtcp(
+        &received(base, c.packets as u16, 4, gap),
+        end + Duration::from_millis(40),
+    );
+    s.estimate()
+}
+
+/// A large drop while we send far under the estimate (an overuse signal
+/// after an encoder's burst cut it to 85 % of a trickle): probed at once
+/// at 85 % of the level before, not after the application-limited wait.
+#[test]
+fn a_large_drop_while_application_limited_is_probed_at_once() {
+    let t0 = Instant::now();
+    let now = t0 + Duration::from_millis(3000);
+    let mut s = raised(t0, 3000);
+    s.estimator.delay_bps = 240_000.0;
+    s.note_drop(3_600_000.0, 240_000.0, now);
+    let c = s.probe_due(now).expect("a probe after the drop");
+    assert!((c.bps - 0.85 * 3_600_000.0).abs() < 1.0, "{c:?}");
+    // Once only.
+    s.prober.pending = None;
+    assert!(s.probe_due(now).is_none_or(|c| c.bps < 1_000_000.0));
+}
+
+/// A spurious drop (the network takes the rate after all): the probe's
+/// packets arrive as fast as they went, and the estimate is back.
+#[test]
+fn a_spurious_drop_is_undone_by_its_probe() {
+    let t0 = Instant::now();
+    let now = t0 + Duration::from_millis(3000);
+    let mut s = raised(t0, 3000);
+    s.estimator.delay_bps = 240_000.0;
+    s.note_drop(3_600_000.0, 240_000.0, now);
+    let c = s.probe_due(now).unwrap();
+    // 3.06 Mbit/s: 275 bytes every 0.72 ms, received 3 x 250 µs apart.
+    let est = probe_and_answer(&mut s, &c, now, 3);
+    assert!(est > 2_500_000.0, "estimate {est}");
+}
+
+/// A real drop (the uplink now takes 300 kbit/s): the probe's packets
+/// arrive at that rate, and the estimate stays down there.
+#[test]
+fn a_real_drop_is_confirmed_by_its_probe() {
+    let t0 = Instant::now();
+    let now = t0 + Duration::from_millis(3000);
+    let mut s = raised(t0, 3000);
+    s.estimator.delay_bps = 240_000.0;
+    s.note_drop(3_600_000.0, 240_000.0, now);
+    let c = s.probe_due(now).unwrap();
+    // 275 bytes at 300 kbit/s: 7.3 ms apart, 29 x 250 µs.
+    let est = probe_and_answer(&mut s, &c, now, 29);
+    assert!(est < 400_000.0, "estimate {est}");
+}
+
+/// A drop while we send near what the earlier estimate allowed is real
+/// congestion of our own: no probe for it. Nor for one more than 5 s old.
+#[test]
+fn a_drop_while_sending_at_the_estimate_or_long_ago_is_not_probed() {
+    let t0 = Instant::now();
+    let mut s = SendSide::default();
+    s.prober.started = true;
+    // 1 Mbit/s of 1250-byte packets for a second.
+    for ms in (0..=1000).step_by(10) {
+        let mut p = media();
+        p.resize(1242, 0);
+        s.stamp(&mut p, t0 + Duration::from_millis(ms));
+    }
+    let now = t0 + Duration::from_millis(1000);
+    s.note_drop(1_200_000.0, 500_000.0, now);
+    assert!(s.prober.drop.is_none());
+    // Application-limited, but the drop was 6 s ago.
+    let mut s = raised(t0, 7000);
+    s.note_drop(3_600_000.0, 240_000.0, t0 + Duration::from_millis(1000));
+    s.estimator.delay_bps = 240_000.0;
+    let late = s.probe_due(t0 + Duration::from_millis(7000));
+    assert!(late.is_none_or(|c| c.bps < 1_000_000.0), "{late:?}");
+}
+
 /// At the maximum there's nothing to probe for.
 #[test]
 fn no_probe_at_the_maximum() {
