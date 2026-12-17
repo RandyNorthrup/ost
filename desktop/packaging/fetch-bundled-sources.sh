@@ -195,11 +195,14 @@ while IFS='|' read -r name ver url sum by; do
   elif curl -fsSL --retry 3 -o "$ud/${url##*/}" "$url" && printf '%s  %s\n' "$sum" "$ud/${url##*/}" | sha256sum -c --quiet -; then
     cp "$SRC_DIR/$script" "$ud/"
     # A build of OST's own from that source (OST's QtWebEngine): the
-    # recipe folder "Built by" names, with its patches.
+    # recipe folder "Built by" names, with its patches, and the licence
+    # texts the recipe copies in (../licenses from it, as beside the
+    # script), so the archive alone rebuilds it.
     recipe=$(echo "$by" | grep -o 'desktop/packaging/[a-z0-9-]*/' | head -n 1)
     extra=""
     if [ -n "$recipe" ] && [ -d "$SRC_DIR/$recipe" ]; then
-      cp -r "$SRC_DIR/$recipe" "$ud/" && extra=" ${recipe#desktop/packaging/}"
+      cp -r "$SRC_DIR/$recipe" "$SRC_DIR/desktop/packaging/licenses" "$ud/" \
+        && extra=" ${recipe#desktop/packaging/} licenses/"
     fi
     echo "$name $ver: ${url##*/}, ${script##*/}$extra"
     echo "$name|$ver|$url|${url##*/} ${script##*/}$extra" >> "$S/.upstream"
