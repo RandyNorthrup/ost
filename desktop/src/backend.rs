@@ -206,12 +206,19 @@ unsafe extern "C" {
     fn ost_banner_prepare(title: *const core::ffi::c_char) -> bool;
     /// Let the banner window take the keyboard, or refuse it (src/native.cpp).
     fn ost_banner_keys(title: *const core::ffi::c_char, on: bool);
-    /// Put the banner window in a corner (src/native.cpp).
+    /// Put the banner window in a corner, on the output Settings pins
+    /// where the desktop has no primary one (src/native.cpp).
     fn ost_banner_place(
         title: *const core::ffi::c_char,
         corner: *const core::ffi::c_char,
         margin: i32,
+        output: *const core::ffi::c_char,
     );
+    /// The banner's last placement: its output (or the compositor's
+    /// choice) and the rule (src/native.cpp).
+    fn ost_banner_output() -> *const core::ffi::c_char;
+    /// Whether the desktop names a primary output (src/native.cpp).
+    fn ost_banner_has_primary() -> bool;
     /// The Sharing control bar's window as a layer-shell surface (Wayland).
     fn ost_toolbar_prepare(title: *const core::ffi::c_char) -> bool;
     fn ost_toolbar_place(title: *const core::ffi::c_char, x: i32, y: i32);
@@ -1239,6 +1246,16 @@ pub mod qobject {
         /// TL).
         #[qinvokable]
         fn place_banner_window(self: &Backend, corner: &QString);
+        /// Where the banner went last and why ("DP-2 (KDE's primary
+        /// output; ...)", "the compositor's choice (no primary output;
+        /// ...)"); empty before the first.
+        #[qinvokable]
+        fn banner_output(self: &Backend) -> QString;
+        /// Whether the desktop names a primary output (X11, KDE Plasma):
+        /// where it doesn't (Hyprland, sway), Settings offers to pin the
+        /// banner to one (desktop.json `bannerOutput`).
+        #[qinvokable]
+        fn banner_has_primary(self: &Backend) -> bool;
         /// Annotate's window (titled `title`): an overlay above everything.
         #[qinvokable]
         fn prepare_annotation_overlay(self: &Backend, title: &QString) -> bool;

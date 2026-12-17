@@ -506,40 +506,73 @@ QString kde_primary_output()
     return g->order.isEmpty() ? QString() : g->order.first();
 }
 
-// The desktop's primary screen, as Teams uses Windows' primary monitor for
-// its toasts: KDE Plasma's primary (its output order) on Wayland; on other
-// Wayland compositors (Hyprland, Sway, ...), which have no primary output,
-// the leftmost one (then the topmost), since Qt's primaryScreen() there is
-// only the first output the compositor announced; on X11 RandR's primary
-// (Qt's primaryScreen()). `rule` names the rule that picked it.
-QScreen *desktop_primary_screen(QString *rule = nullptr)
+// Whether the desktop names a primary output, as Windows has the primary
+// monitor Teams puts its toasts on: X11 (RandR's primary) and KDE Plasma on
+// Wayland (its output order). Hyprland, sway and the other wlroots
+// compositors have none.
+bool desktop_has_primary()
 {
-    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
-        const QString name = kde_primary_output();
-        if (!name.isEmpty())
-            for (QScreen *sc : QGuiApplication::screens())
-                if (sc && sc->name() == name) {
-                    if (rule)
-                        *rule = QStringLiteral("KDE's primary output");
-                    return sc;
-                }
-        QScreen *left = nullptr;
-        for (QScreen *sc : QGuiApplication::screens()) {
-            if (!sc)
-                continue;
-            const QPoint p = sc->geometry().topLeft(), q = left ? left->geometry().topLeft() : QPoint();
-            if (!left || p.x() < q.x() || (p.x() == q.x() && p.y() < q.y()))
-                left = sc;
-        }
-        if (left) {
-            if (rule)
-                *rule = QStringLiteral("leftmost output");
-            return left;
-        }
+    if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+        return true;
+    return !kde_primary_output().isEmpty();
+}
+
+// The screen for Teams' toasts, as Teams uses Windows' primary monitor:
+// RandR's primary on X11 (Qt's primaryScreen()), KDE Plasma's primary (its
+// output order) on Wayland. On a Wayland compositor with no primary output
+// the banner's output is left unset (`*compositor` true, null returned), so
+// the compositor places it as it places the desktop's own notifications
+// (mako, swaync and dunst leave theirs unset too: usually the focused
+// output; issue #401), unless Settings ▸ Notifications pins one there
+// (`pinned`, an output's name). Only where LayerShellQt can't leave the
+// output unset (`can_unset` false) does the leftmost output (then the
+// topmost) stand in. `rule` names the rule that picked it.
+QScreen *banner_screen(const QString &pinned, bool can_unset, bool *compositor, QString *rule)
+{
+    *compositor = false;
+    if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+        *rule = QStringLiteral("X11's primary output");
+        return QGuiApplication::primaryScreen();
     }
-    if (rule)
-        *rule = QStringLiteral("Qt's primary screen");
-    return QGuiApplication::primaryScreen();
+    const QString kde = kde_primary_output();
+    if (!kde.isEmpty())
+        for (QScreen *sc : QGuiApplication::screens())
+            if (sc && sc->name() == kde) {
+                *rule = QStringLiteral("KDE's primary output");
+                return sc;
+            }
+    QString unplugged;
+    if (!pinned.isEmpty()) {
+        for (QScreen *sc : QGuiApplication::screens())
+            if (sc && sc->name() == pinned) {
+                *rule = QStringLiteral("pinned in Settings");
+                return sc;
+            }
+        unplugged = QStringLiteral("; pinned %1 isn't connected").arg(pinned);
+    }
+    if (can_unset) {
+        *compositor = true;
+        *rule = QStringLiteral("no primary output") + unplugged;
+        return nullptr;
+    }
+    QScreen *left = nullptr;
+    for (QScreen *sc : QGuiApplication::screens()) {
+        if (!sc)
+            continue;
+        const QPoint p = sc->geometry().topLeft(), q = left ? left->geometry().topLeft() : QPoint();
+        if (!left || p.x() < q.x() || (p.x() == q.x() && p.y() < q.y()))
+            left = sc;
+    }
+    *rule = QStringLiteral("leftmost output: this LayerShellQt can't leave it to the compositor") + unplugged;
+    return left;
+}
+
+// The banner's last placement as ost_banner_place logged it ("banner
+// output: ..."), for the harness and the log.
+QByteArray &banner_output_line()
+{
+    static QByteArray line;
+    return line;
 }
 
 // LayerShellQt, where the compositor has a layer shell: never on GNOME
@@ -757,8 +790,10 @@ extern "C" void ost_banner_keys(const char *title, bool on) noexcept
 }
 
 // Put the window titled `title` in `corner` ("BR", "TR", "BL", "TL"),
-// `margin` px from the top or bottom of the work area.
-extern "C" void ost_banner_place(const char *title, const char *corner, int margin) noexcept
+// `margin` px from the top or bottom of the work area, on the output
+// banner_screen picks (`output`: the one Settings pins where the desktop has
+// no primary output, else empty).
+extern "C" void ost_banner_place(const char *title, const char *corner, int margin, const char *output) noexcept
 {
     if (!onGuiThread())
         return;
@@ -767,13 +802,36 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
         return;
     const QByteArray c(corner);
     const bool top = c.startsWith('T'), left = c.endsWith('L');
+    const QString pinned = QString::fromUtf8(output ? output : "");
+    const bool wayland = QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    const LayerShell *ls = wayland ? layer_shell() : nullptr;
+    // LayerShellQt 6.6 leaves the output to the compositor with
+    // setWantsToBeOnActiveScreen, before it with ScreenFromCompositor.
+    const bool can_unset = ls && (ls->setWantsToBeOnActiveScreen || ls->setScreenConfiguration);
     // Teams' toasts show in the primary monitor's corner wherever the main
     // window is, and stay there when the window moves to another monitor
     // (Teams 26304 on testpc2 with two monitors, 2026-12-12; issue #401).
+    bool compositor = false;
     QString rule;
-    QScreen *primary = desktop_primary_screen(&rule);
+    QScreen *screen = banner_screen(pinned, can_unset, &compositor, &rule);
+    // (Logged when the output it picks changes.)
+    const QString line = QStringLiteral("%1 (%2%3)")
+                                 .arg(compositor ? QStringLiteral("the compositor's choice")
+                                                 : screen ? screen->name()
+                                                          : QStringLiteral("none"),
+                                      rule,
+                                      ls ? QStringLiteral("; LayerShellQt 6.6 calls: %1")
+                                                   .arg(ls->setScreen && ls->setWantsToBeOnActiveScreen
+                                                                ? QStringLiteral("yes")
+                                                                : QStringLiteral("no"))
+                                         : QString());
+    if (line.toUtf8() != banner_output_line()) {
+        banner_output_line() = line.toUtf8();
+        qInfo("banner output: %s", banner_output_line().constData());
+    }
     if (QGuiApplication::platformName() == QLatin1String("xcb")) {
-        QScreen *screen = primary ? primary : w->screen();
+        if (!screen)
+            screen = w->screen();
         // No screen at all (every output unplugged): nowhere to put it.
         if (!screen)
             return;
@@ -786,39 +844,52 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
         return;
     }
     // Only a Wayland window has a layer-shell surface to anchor.
-    const LayerShell *ls = layer_shell();
-    if (!ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+    if (!ls)
         return;
     void *s = ls->get(w);
     if (!s)
         return;
-    // Its output: the primary monitor, named to LayerShellQt (6.6: an
-    // explicit screen, not the active one, which follows the main window:
-    // live on KDE Plasma 2026-12-12); before 6.6, the QWindow's screen
-    // (ScreenFromQWindow, 0), set before the surface first maps.
-    // (Logged when the output it picks changes.)
-    static QString last;
-    const QString picked = QStringLiteral("%1 (%2; LayerShellQt 6.6 calls: %3)")
-                                   .arg(primary ? primary->name() : QStringLiteral("none"), rule,
-                                        ls->setScreen && ls->setWantsToBeOnActiveScreen ? QStringLiteral("yes")
-                                                                                        : QStringLiteral("no"));
-    if (picked != last) {
-        last = picked;
-        qInfo("banner output: %s", qPrintable(picked));
-    }
-    if (ls->setWantsToBeOnActiveScreen)
-        ls->setWantsToBeOnActiveScreen(s, false);
-    if (ls->setScreen && primary) {
-        ls->setScreen(s, primary);
+    // Its output, read as the surface maps (a banner already showing keeps
+    // its output when the main window moves): the compositor's choice where
+    // there's no primary output; else the primary (or pinned) one, named
+    // to LayerShellQt (6.6: an explicit screen, not the active one, which
+    // follows the main window: live on KDE Plasma 2026-12-12), before 6.6
+    // the QWindow's screen (ScreenFromQWindow, 0), set before it maps.
+    if (compositor) {
+        if (ls->setWantsToBeOnActiveScreen)
+            ls->setWantsToBeOnActiveScreen(s, true);
+        else
+            ls->setScreenConfiguration(s, 1); // ScreenFromCompositor
     } else {
-        if (primary && !w->isVisible() && w->screen() != primary)
-            w->setScreen(primary);
-        if (ls->setScreenConfiguration)
-            ls->setScreenConfiguration(s, 0);
+        if (ls->setWantsToBeOnActiveScreen)
+            ls->setWantsToBeOnActiveScreen(s, false);
+        if (ls->setScreen && screen) {
+            ls->setScreen(s, screen);
+        } else {
+            if (screen && !w->isVisible() && w->screen() != screen)
+                w->setScreen(screen);
+            if (ls->setScreenConfiguration)
+                ls->setScreenConfiguration(s, 0);
+        }
     }
     // Anchors: top 1, bottom 2, left 4, right 8.
     ls->setAnchors(s, (top ? 1 : 2) | (left ? 4 : 8));
     ls->setMargins(s, QMargins(0, top ? margin : 0, 0, top ? 0 : margin));
+}
+
+// The banner's last placement ("DP-2 (KDE's primary output; ...)", "the
+// compositor's choice (no primary output; ...)"), empty before the first.
+// Valid until the next placement, on the Qt thread.
+extern "C" const char *ost_banner_output() noexcept
+{
+    return banner_output_line().constData();
+}
+
+// Whether the desktop names a primary output (desktop_has_primary): where
+// it doesn't, Settings offers to pin the banner to one.
+extern "C" bool ost_banner_has_primary() noexcept
+{
+    return !onGuiThread() || desktop_has_primary();
 }
 
 // Teams' Sharing control bar: centred at the top of the screen (8 px down,
