@@ -503,6 +503,11 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 180 target/debug/ost-desktop --websso-redirect-test 2>&1) || true
           echo "$out" | grep -a WEBSSOREDIRECT || true
           echo "$out" | grep -aq "WEBSSOREDIRECT PASS" || { echo "::error::the broker's credential test didn't pass; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
+      # SIGTERM (a session logging out, kill <pid>) quits through OST's
+      # teardown, so Qt WebEngine ends its zygote and renderer first
+      # (TASK-0864; tools/ci/quit-signal-test.sh).
+      - name: SIGTERM quits through the teardown (offscreen)
+        run: timeout 180 sh tools/ci/quit-signal-test.sh target/debug/ost-desktop
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
