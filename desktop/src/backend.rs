@@ -15559,8 +15559,9 @@ mod toast_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones, chat_muted,
-        is_post_thread, listed_chat_name, os_settings_command_in, photo_target, should_notify,
+        PhotoFetched, camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones,
+        chat_muted, is_post_thread, listed_chat_name, os_settings_command_in, person_mri,
+        photo_by_id_in, photo_checked_age, photo_target, photo_url, should_notify, store_photo,
     };
     use serde_json::json;
     use teams_cli::api::directory::PhotoOwner;
@@ -15728,7 +15729,7 @@ mod tests {
     // don't swap; a changed one is a new URL; one that went away is None.
     #[test]
     fn the_picture_cache_swaps_only_changed_pictures() {
-        use api::directory::Picture;
+        use teams_cli::api::directory::Picture;
         let root = std::env::temp_dir().join(format!("ost-photo-cache-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let photos = root.join("photos");
