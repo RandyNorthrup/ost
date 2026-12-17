@@ -531,6 +531,54 @@ fn a_reconnect_resync_burst_reads_the_chat_list_once() {
     assert_eq!(reads[0], start + 2_900 + chat::LIST_READ_QUIET_MS);
 }
 
+/// TASK-0707 on TASK-0849's plan: a Trouter message loss's resync hands each
+/// chat made while away to the push handling as its first page's pushes
+/// (`as_new_message_push`: its AddMember, its topic): however many chats,
+/// the burst costs the chat list one read, as the reconnect's resync does,
+/// so the resync never undoes the 0.6.1 throttle fix (issue #671).
+#[test]
+fn a_message_loss_resync_burst_reads_the_chat_list_once() {
+    use std::collections::HashSet;
+    use teams_cli::event_hub::ChatPush;
+    let me = "8:orgid:11111111-2222-3333-4444-555555555555";
+    let them = "8:orgid:55555555-0000-4000-8000-000000000002";
+    let chats: Vec<String> = (0..6).map(|i| format!("19:made{i}@thread.v2")).collect();
+    let page = |id: &str, n: u64| {
+        let base = 1_797_300_000_000 + n * 1_000;
+        vec![
+            json!({"id": (base + 1).to_string(), "messagetype": "ThreadActivity/TopicUpdate",
+                   "content": format!("<topicupdate><initiator>{them}</initiator><value>Made {n}</value></topicupdate>"),
+                   "conversationid": id, "originalarrivaltime": "2026-12-16T09:00:01.000Z"}),
+            json!({"id": base.to_string(), "messagetype": "ThreadActivity/AddMember",
+                   "content": format!("<addmember><initiator>{them}</initiator><target>{me}</target></addmember>"),
+                   "conversationid": id, "originalarrivaltime": "2026-12-16T09:00:00.000Z"}),
+        ]
+    };
+    // Listed at the start already (the start's list read names them) or
+    // not yet: the same.
+    for known in [
+        chats.iter().cloned().collect::<HashSet<String>>(),
+        HashSet::new(),
+    ] {
+        let start = 10 * 60_000;
+        let mut asks = Vec::new();
+        let mut t = start;
+        for (n, id) in chats.iter().enumerate() {
+            // (Oldest first, as resync_lost_chats publishes them.)
+            for m in page(id, n as u64).iter().rev() {
+                let push = api::messages::as_new_message_push(id, m);
+                let changes = ChatPush::parse(&push).list_changes();
+                let read = chat::push_list_read(&changes, &HashSet::new(), &known, &HashSet::new());
+                assert_ne!(read, chat::ListRead::None, "{push}");
+                asks.push((t, read == chat::ListRead::Soon));
+                t += 15;
+            }
+        }
+        let reads = list_reads_for(&asks, Some(start - 5 * 60_000), start + 120_000);
+        assert_eq!(reads.len(), 1, "{reads:?}");
+    }
+}
+
 /// Several pushes a second in a busy chat (what a row shows at once) read
 /// the list once or twice, not once each; a row's facts at most once every
 /// 30 s; a steady stream never more than once every 10 s.
