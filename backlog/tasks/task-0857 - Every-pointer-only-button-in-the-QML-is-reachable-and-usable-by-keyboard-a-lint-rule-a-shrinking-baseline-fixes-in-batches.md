@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-17T10:06:00Z'
+updated_date: '2026-12-17T12:06:00Z'
 labels:
   - qml
   - lint
@@ -42,4 +42,6 @@ Teams' keyboard model: the walk (UI Automation, focus keys only: Tab, Shift+Tab,
 Walk 1 (testpc1, 2026-12-17 06:55-06:58 UTC, Teams 26334.1703.5459.7547, focus keys only). Chat view: Tab cycles 19 stops: app bar (one stop) > chat list header toolbar > filter toolbar > More filters > chat list tree (one stop) > the item's More chat options > Teams and channels (Jump to) > chat participants > tab list > chat header actions toolbar (one stop) > message list > compose box > formatting toolbar (one stop) > send toolbar > title bar: Collapse app bar, Back, Search, Settings and more, Profile; Shift+Tab reverses. F6 cycles chat list header > chat header > compose > search > app bar; Shift+F6 reverses. Chat list tree: Down/Up move and open, Home first item, End last, Right into the item's ··· button, Left back. Not measured yet (walk 2, 12:05 UTC): app bar arrows, message hover bar, compose toolbar arrows, calendar grid.
 
 Stray, per the stray-message rule: testpc1's Teams was signed in as OST Test 3, not test1, while walk 1 held acct-ost-test1. Two Down presses in its chat list selected and so opened two of test3's unread group chats ('OST meet now check 3', 'OST group test'), which are probably marked read now. Nothing was sent or changed otherwise. Walk 2 holds acct-ost-test3.
+
+Walk 2 (testpc1, 2026-12-17 12:05-12:06 UTC, Teams 26334.1703, acct-ost-test3 held) measured nothing: Teams wasn't the foreground window, so the keys never reached it. Stray, per the stray-message rule: about 40 Tab/arrow/Home/End presses, one Ctrl+3 and a few Esc went to whatever window had testpc1's console foreground then (no Enter, Space or typing). The walk now sends a key only while Teams is the foreground window (Alt-press unlock, GetForegroundWindow checked before every key) and stops otherwise.
 <!-- SECTION:NOTES:END -->

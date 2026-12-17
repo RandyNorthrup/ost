@@ -443,6 +443,13 @@ class Accepts(unittest.TestCase):
         )
         self.assertEqual(run({"A": src}), [("A.qml", 6, "MouseArea with a MouseArea: no keys")])
 
+    def test_a_reusable_tap_handler_is_checked_where_it_is_used(self):
+        files = {
+            "Tapper": 'import QtQuick\nTapHandler { onTapped: console.log("clicked") }\n',
+            "A": "import QtQuick\nItem {\n    Rectangle { Tapper {} }\n}\n",
+        }
+        self.assertEqual(run(files), [("A.qml", 3, "Rectangle with a Tapper: no focus, keys, role, name")])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'

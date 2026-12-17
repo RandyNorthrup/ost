@@ -443,6 +443,16 @@ class Tree:
             d = self.definition(p, typ)
         return base, text, "\n".join(raws)
 
+    def tap_component(self, path, o):
+        """Whether `o` is an instance of a reusable TapHandler (a file or inline
+        component whose root is a TapHandler that acts): its button is the item
+        the instance sits in, so it is checked there, not at the definition."""
+        d = self.definition(path, o["type"])
+        if not d or not (d[1]["parent"] is None or d[1]["inline"]):
+            return False
+        dbase, dtext = self.base(d[0], d[1])
+        return dbase == "TapHandler" and is_button_handler(d[1], dbase, dtext)
+
     def enables_inherited(self, path, o, base, text):
         """Whether `o` is an instance whose own `enabled` / `acceptedButtons`
         turns on the left-click action its component declares but leaves off
@@ -517,7 +527,11 @@ def findings(tree):
         done = set()
         for h in objs:
             base, text = tree.base(path, h)
-            if not is_button_handler(h, base, text) and not tree.enables_inherited(path, h, base, text):
+            if (
+                not is_button_handler(h, base, text)
+                and not tree.enables_inherited(path, h, base, text)
+                and not tree.tap_component(path, h)
+            ):
                 continue
             item_index = h["parent"] if base == "TapHandler" else objs.index(h)
             if item_index is None:
