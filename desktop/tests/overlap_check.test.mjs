@@ -563,3 +563,31 @@ test("the hover bar (246 x 32) over a message's header line is allowed, as Teams
     bar.y = 466; // down over the message's own text
     assert.deepEqual(findOverlaps(conv, 1000, T, 80, scanOpts()).map(f => f.kind), ["text covered"]);
 });
+
+test("a cut long message's See more fade over its own text is allowed, as Teams fades it (TASK-0515, Codex review)", () => {
+    const body = text("A long message cut at 220 px, its last lines fading out", { x: 40, y: 300, width: 400, height: 220, wrapMode: 1 });
+    const fade = item("QQuickRectangle", { x: 40, y: 440, width: 400, height: 80, color: { a: 1 },
+        gradient: { orientation: 2, stops: [{ position: 0, color: { a: 0 } }, { position: 1, color: { a: 1 } }] } });
+    const conv = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [body, fade]);
+    const allowed = [], surfaces = [];
+    assert.deepEqual(findOverlaps(conv, 1000, T, 80, opacityOpts({ allowed, surfaces })), []);
+    assert.match(allowed[0].reason, /TASK-0515/);
+    // its pixel check isn't failed either: the surface carries the allowance
+    assert.match(surfaces.find(s => s.kind === "fill").allowed, /TASK-0515/);
+    // upside down (opaque at the top) or another height, it's no See more fade
+    fade.gradient.stops = [{ position: 0, color: { a: 1 } }, { position: 1, color: { a: 0 } }];
+    assert.deepEqual(findOverlaps(conv, 1000, T, 80, opacityOpts()).map(f => f.kind), ["translucent surface over text"]);
+});
+
+test("a scrim at Teams' alpha carries its allowance to the pixel check; a shadow isn't the surface's own content (Codex review)", () => {
+    const { view } = chat();
+    const shadow = item("QQuickRectangularShadow", { x: -8, y: -8, width: 416, height: 216 });
+    const menu = item("QQuickPopupItem", { x: 300, y: 200, width: 400, height: 200 }, [shadow, fill({ width: 400, height: 200 }, 1), text("Leave the chat?", { x: 16, y: 16, width: 200, height: 20 })]);
+    const scrim = fill({ width: 1000, height: 700 }, 0.4);
+    const surfaces = [];
+    findOverlaps(popupOver(view, menu, [scrim]), 1000, T, 80, opacityOpts({ theme: "light", surfaces }));
+    assert.match(surfaces.find(s => s.kind === "fill").allowed, /scrim/);
+    // the popup's own content is its text; its shadow (behind it) isn't masked out of its background
+    const pop = surfaces.find(s => s.kind === "popup");
+    if (pop) assert.deepEqual(pop.own, [{ x: 316, y: 216, w: 200, h: 20 }]);
+});

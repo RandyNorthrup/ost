@@ -212,7 +212,8 @@ function surfaceOf(it, T) {
     for (const p of ps) {
         if (p.fill) { if (p.r.w < box.w - 3 || p.r.h < box.h - 3) own.push({ x: p.r.x, y: p.r.y, w: p.r.w, h: p.r.h, edge: true }) }
         else if (isText(p.it)) own.push(clipTo(glyphs(p.it, T), p.r));
-        else own.push({ x: p.r.x, y: p.r.y, w: p.r.w, h: p.r.h });
+        // (a shadow or other effect is drawn behind the background, not over it: not its content)
+        else if (!/Shadow|Effect|Blur|Glow/.test(typeOf(p.it))) own.push({ x: p.r.x, y: p.r.y, w: p.r.w, h: p.r.h });
     }
     // (the corner radius of the fills that span it, so a pixel check keeps out of rounded corners)
     const radius = Math.max(0, ...fills.filter(p => p.r.w >= box.w - 3 && p.r.h >= box.h - 3).map(p => p.it.radius || 0));
@@ -355,6 +356,12 @@ export const ALLOW = Object.freeze([
     // itself or anything else, is still reported.
     { kind: "text covered", a: /in (Conversation|ChannelPosts)\b/, b: /in FluentSurface\b/, test: hoverBarOverHeader,
       reason: "the message hover bar over the header line above a message, as Teams' bar covers it (TASK-0852)" },
+    // (Teams, measured on winpc 2026-11-22 for TASK-0515: a long message cut at 220 px fades its
+    // text out with an 80 px gradient from clear to the bubble's colour, under the See more box.)
+    // Only that fade: a vertical gradient from clear at its top to opaque at its foot, 80 px
+    // tall, over its own message's text in a conversation.
+    { kind: "translucent surface over text", a: /in (Conversation|ChannelPosts|ChatBubble)\b/, test: seeMoreFade,
+      reason: "a cut long message's See more fade, as Teams fades it (TASK-0515)" },
     // Only a scrim (a fill in the Overlay itself over nearly the whole window) at the alpha Teams
     // dims with in the scan's theme (SCRIM); any other see-through popup, or a scrim of another
     // alpha (or with no theme given), is still reported.
@@ -392,11 +399,13 @@ function opacityRules(order, paint, layer, texts, pictures, T, opts, add, name, 
     // (the rectangle test first: most pairs don't meet)
     const under = (it, r) => content.filter(C => cross(C.r, r) && paint.get(C.it) < paint.get(it) && !isAncestor(it, C.it) && !isAncestor(C.it, it));
     const seen = new Set(), list = opts.surfaces;
-    const note = (kind, X, s, us) => {
+    // (`allowed`: the reason an allowance gave for what shows through it, so the pixel check
+    // doesn't fail on a scrim or a fade Teams draws too)
+    const note = (kind, X, s, us, allowed) => {
         if (!list || list.length >= 60 || seen.has(X) || !us.length) return;
         seen.add(X);
-        list.push({ kind, a: name(X, s.box), alpha: r2(s.alpha), box: rnd(s.box), radius: round(s.radius), own: s.own.slice(0, 120).map(rnd),
-                    under: us.slice(0, 80).map(C => rnd(clipTo(C.r, s.box))) });
+        list.push(Object.assign({ kind, a: name(X, s.box), alpha: r2(s.alpha), box: rnd(s.box), radius: round(s.radius), own: s.own.slice(0, 120).map(rnd),
+                                  under: us.slice(0, 80).map(C => rnd(clipTo(C.r, s.box))) }, allowed ? { allowed } : {}));
     };
     // Opaque fills, so content they hide isn't counted as showing through a veil painted on top
     // of them (a popup's translucent scroll bar over its own opaque background).
@@ -428,11 +437,12 @@ function opacityRules(order, paint, layer, texts, pictures, T, opts, add, name, 
         const scrim = !!it.parent && /^QQuickOverlay/.test(typeOf(it.parent)) && r.w * r.h >= 0.9 * windowWidth * (opts.windowHeight || r.h);
         // (what Teams dims with in this theme, when the scan says which: SCRIM)
         const want = scrim && opts.theme ? SCRIM[opts.theme] : undefined;
-        add("translucent surface over " + (worst.C.text ? "text" : "picture"), it, r, worst.C.it, worst.C.r,
+        const allowed = add("translucent surface over " + (worst.C.text ? "text" : "picture"), it, r, worst.C.it, worst.C.r,
             Object.assign({ overlap: worst.o, alpha: r2(worst.a), color: r2(peakAlpha(it)), opacity: r2(chainOpacity(it)), under: n },
-                stopsOf(it) ? { gradient: true } : {}, scrim ? { scrim: true } : {}, want !== undefined ? { teamsScrim: want } : {}));
+                g ? { gradient: true, stops: g.stops.map(x => r2(x.a)), horizontal: g.horizontal } : {},
+                scrim ? { scrim: true } : {}, want !== undefined ? { teamsScrim: want } : {}));
         const s = surfaceOf(it, T);
-        if (s) note("fill", it, s, us);
+        if (s) note("fill", it, s, us, allowed);
     }
     // Surfaces: content under them where they have no fill at all.
     const bare = (kind, X) => {
@@ -512,6 +522,12 @@ function opacityRules(order, paint, layer, texts, pictures, T, opts, add, name, 
     }
 }
 
+/** A See more fade (TASK-0515): vertical, clear at its top and opaque at its foot, 80 px tall. */
+export function seeMoreFade(f) {
+    const z = f.zoom || 1, s = f.stops || [];
+    return !!f.gradient && !f.horizontal && s.length >= 2 && s[0] <= 0.01 && s[s.length - 1] >= 0.99 && Math.abs(f.a.h - 80 * z) <= 1 * z;
+}
+
 /** Teams' hover bar size (246 x 32, the TASK-0852 agent's read) over a message's header line. */
 export function hoverBarOverHeader(f) {
     const z = f.zoom || 1;
@@ -577,8 +593,10 @@ export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
         const f = Object.assign({ kind, a: name(a, ar) }, b ? { b: name(b, br) } : {}, more || {}, st ? { stack: st } : {},
             opts.allow && Math.abs(zm - 1) > 0.01 ? { zoom: round(zm) } : {});
         const why = allow.find(r => allows(r, f));
-        if (why) { if (opts.allowed) opts.allowed.push(Object.assign(f, { reason: why.reason })); return }
+        // (the allowance's reason when one covers it, so what the finding names can carry it)
+        if (why) { if (opts.allowed) opts.allowed.push(Object.assign(f, { reason: why.reason })); return why.reason }
         if (out.length < limit) out.push(f);
+        return "";
     };
     const winH = opts.windowHeight;
     for (let m = 0; m < texts.length; m++) {

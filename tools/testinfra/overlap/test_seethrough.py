@@ -86,6 +86,12 @@ class SeeThrough(unittest.TestCase):
             mon.save(os.path.join(d, "comp-rest-mon.png"))
             self.assertEqual(seethrough.main([d]), 1)
 
+    def test_an_incomplete_pair_fails_the_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots(d, "rest", window())
+            window().save(os.path.join(d, "comp-menu-win.png"))  # (its monitor shot failed)
+            self.assertEqual(seethrough.main([d]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

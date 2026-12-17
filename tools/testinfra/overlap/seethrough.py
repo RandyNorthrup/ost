@@ -14,8 +14,8 @@ byte for byte) and the two compared: inside OST's window, pixels that differ are
 behind OST shows through: those coloured like the stripes (green #00ff00, magenta #ff00ff) in the
 monitor shot and not in the window shot (the shots are ~0.5 s apart, so motion alone differs too).
 One line per state,
-SEE-THROUGH or clear; exits 1 when any state is see-through, 0 when none, 2 when nothing was
-found. Needs only Pillow.
+SEE-THROUGH or clear; exits 1 when any state is see-through, 0 when none, 2 when a state's shots
+are incomplete or nothing could be checked. Needs only Pillow.
 """
 import glob
 import json
@@ -97,7 +97,7 @@ def main(argv):
     if not wins and not rects:
         print(f"seethrough: no comp-*-win.png or comp-*-rect.json in {d}", file=sys.stderr)
         return 2
-    bad = 0
+    bad = incomplete = checked = 0
     # (a sandbox's shots: the whole layout and OST's window rectangle in it; the stripes' own green
     # inside that rectangle is the desktop behind OST showing through)
     for rp in rects:
@@ -108,9 +108,12 @@ def main(argv):
                 r = json.loads(f.read() or "null")
             mon = Image.open(mp).convert("RGB")
         except (OSError, ValueError):
-            continue
+            r = None
         if not r:
+            incomplete += 1
+            print(f"incomplete {state} (no window rectangle or no shot)")
             continue
+        checked += 1
         k = float(r.get("scale") or 1)  # (the window's rectangle is in the layout's points)
         box = (int(r["x"] * k), int(r["y"] * k), int((r["x"] + r["w"]) * k), int((r["y"] + r["h"]) * k))
         crop = mon.crop(box)
@@ -122,14 +125,20 @@ def main(argv):
         mp = wp[:-8] + "-mon.png"
         state = os.path.basename(wp)[5:-8]
         if not os.path.exists(mp):
+            incomplete += 1
+            print(f"incomplete {state} (no monitor shot)")
             continue
         r = check(wp, mp)
+        checked += 1
         see = r["alphaBelow"] > 0 or r.get("stripes", 0) > 20
         bad += see
         where = " (not found in the monitor shot)"
         if r["found"]:
             where = f" stripes={r['stripes']} differ={r['differ']} box={r['box']} at={r['at']}"
         print(f"{'SEE-THROUGH' if see else 'clear'} {state} alpha<255={r['alphaBelow']}{where}")
+    # (a state that couldn't be checked isn't a clear one)
+    if incomplete or not checked:
+        return 2
     return 1 if bad else 0
 
 

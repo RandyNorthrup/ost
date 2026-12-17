@@ -28,8 +28,10 @@ The picture is the window's own frame (overlap-<name>-window.png, grabbed with t
 kept) when the scan saved one, else the item tree's grab (overlap-<name>.png). The report's
 `windowAlpha` says where that frame's alpha is below 255: a compositor that blends the window
 over what's behind it (Randy's does) shows the desktop through each such pixel (an ALPHA line).
-Prints a line per surface that shows through or has a seam (--clear: every surface measured),
-and the ALPHA line; exits 1 when there is any, 0 when none, 2 on bad input. --json prints the
+Prints a line per surface that shows through or has a seam (--clear: every surface measured), and
+the ALPHA line; a surface the scan's allowances cover (`allowed`: a scrim or fade as Teams draws
+it) is measured but never fails. Exits 1 when there is any, 0 when none, 2 when a report or its
+picture couldn't be read (with --all, after checking the rest). --json prints the
 results as JSON instead. Needs only Pillow.
 """
 import json
@@ -174,10 +176,14 @@ def measure(report, picture, still=False):
         e = count(ImageChops.multiply(m, edges)) if px else 0
         frac = e / px if px else 0.0
         sm = seams(s, img.size, k, moving, along_rows, along_cols)
+        # (a scrim or fade an allowance covers, as Teams draws them: measured, never a failure)
+        allowed = s.get("allowed") or ""
+        shows = px >= MIN_PIXELS and e >= MIN_EDGES and frac >= MIN_FRAC
         out.append({
             "kind": s.get("kind"), "a": s.get("a"), "alpha": s.get("alpha"), "box": s.get("box"),
             "pixels": px, "edges": e, "frac": round(frac, 4), "measured": px >= MIN_PIXELS or bool(sm),
-            "shows": px >= MIN_PIXELS and e >= MIN_EDGES and frac >= MIN_FRAC, "seams": sm, "moving": moving,
+            "shows": shows and not allowed, "seams": [] if allowed else sm, "moving": moving,
+            "allowed": allowed, "would_show": shows,
         })
     return out
 
@@ -213,7 +219,7 @@ def main(argv):
         print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
         return 2
     reps = args if "--all" in argv else args[:1]
-    bad = 0
+    bad = unreadable = 0
     for rep in reps:
         try:
             with open(rep) as f:
@@ -225,6 +231,9 @@ def main(argv):
             results = measure(report, pic, still) if report.get("surfaces") else []
         except (OSError, ValueError, KeyError) as e:
             print(f"bleed: {rep}: {e}", file=sys.stderr)
+            # (the rest are still checked; the batch fails all the same: a report it couldn't
+            # check isn't a clear one)
+            unreadable += 1
             if "--all" in argv:
                 continue
             return 2
@@ -236,6 +245,7 @@ def main(argv):
                 if not r["measured"] or (not r["shows"] and not r["seams"] and "--clear" not in argv):
                     continue
                 verdict = "SHOWS-THROUGH" if r["shows"] else "SEAM" if r["seams"] else "clear"
+                verdict = "allowed" if r["allowed"] and verdict == "clear" else verdict
                 moving = " moving" if r["moving"] else ""
                 seam = "".join(f" seam={x['edge']}@{x['at']}:{x['edges']}/{x['pixels']}" for x in r["seams"])
                 print(f"{verdict} {report.get('name')} {r['kind']} alpha={r['alpha']} edges={r['edges']}/{r['pixels']}"
@@ -244,6 +254,9 @@ def main(argv):
             if line:
                 print(line)
         bad += any(r["shows"] or r["seams"] for r in results) or bool(alpha_line(report))
+    if unreadable:
+        print(f"bleed: {unreadable} of {len(reps)} reports could not be checked", file=sys.stderr)
+        return 2
     return 1 if bad else 0
 
 
