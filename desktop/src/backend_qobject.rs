@@ -1188,12 +1188,17 @@ impl qobject::Backend {
                 }
                 // (parsed once for everything read from it below)
                 let push = teams_cli::event_hub::ChatPush::parse(&ev.json);
+                // A message read back after a message loss (TASK-0707) is
+                // history, not news: it notifies nothing, and whether its
+                // chat is unread is read back from the chat's read horizon
+                // (it may have been read on another device meanwhile).
+                let recovered = api::messages::is_recovered_push(&ev.json);
                 // A call started or ended in one of our chats: maybe on
                 // another device of ours (the banner).
                 if push.call_activity() {
                     CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                 }
-                for m in push.message_events() {
+                for m in push.message_events().into_iter().filter(|_| !recovered) {
                     let qt2 = qt.clone();
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().typer_posted(&m);
@@ -1219,7 +1224,11 @@ impl qobject::Backend {
                 for (id, m) in push.quiet_messages() {
                     api::quiet_chats::note_pushed(&id, &m, &me);
                 }
-                let unread = push.unread_conversation_ids(&me);
+                let unread = if recovered {
+                    Vec::new()
+                } else {
+                    push.unread_conversation_ids(&me)
+                };
                 tracing::info!(chats = ids.len(), new = unread.len(), "chat push");
                 // (The new messages it carries whole: the open chat's are
                 // shown from it, TASK-0546.)
@@ -5778,15 +5787,28 @@ async fn resync_lost_chats() {
                     messages = messages.len(),
                     "a chat made while away: read as its pushes"
                 );
-                // (Oldest first, as they were pushed.)
+                // (Oldest first, as they were pushed. Marked as recovered:
+                // whether they're unread is the chat's read horizon's to
+                // say, not theirs, as the chat may have been read elsewhere.)
                 for m in messages.iter().rev() {
                     teams_cli::event_hub::publish(
                         teams_cli::event_hub::EventKind::Chat,
                         api::messages::as_new_message_push(&id, m),
                     );
                 }
+                api::chat_recovered(&client, &id);
             }
-            Err(e) => tracing::warn!("reading a chat made while away failed: {}", short_error(&e)),
+            Err(e) => {
+                tracing::warn!("reading a chat made while away failed: {}", short_error(&e));
+                // Still pending, read at the next loss report; unless the
+                // chat is gone or no longer yours, which no retry mends.
+                if e.chain()
+                    .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+                    .is_some_and(|h| matches!(h.status, 403 | 404))
+                {
+                    api::chat_recovered(&client, &id);
+                }
+            }
         }
     }
 }

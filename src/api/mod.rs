@@ -127,7 +127,7 @@ pub use chat::{
     known_one_on_one_thread, set_messaging_disabled,
 };
 pub use chat_sync::{
-    Community, community_link, community_link_text, community_unfollow_or_leave,
+    Community, chat_recovered, community_link, community_link_text, community_unfollow_or_leave,
     engage_communities, known_communities, mark_community_read, new_chats_after_loss,
 };
 pub use me::UserInfo;

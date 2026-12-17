@@ -70,6 +70,10 @@ struct Kept {
     member_versions: HashMap<String, String>,
     asked: HashSet<String>,
     communities: Option<Vec<Community>>,
+    /// [`SyncState::pending_new`], so a chat made while away that a start
+    /// learned of but didn't get to read is read at the next one.
+    #[serde(default)]
+    pending_new: HashSet<String>,
 }
 
 #[cfg(test)]
@@ -112,6 +116,7 @@ fn load_kept(s: &mut SyncState, me: &str) {
     s.members = kept.members;
     s.member_versions = kept.member_versions;
     s.asked = kept.asked;
+    s.pending_new = kept.pending_new;
     s.communities = kept
         .communities
         .map(|list| list.into_iter().map(|c| (c.id.clone(), c)).collect());
@@ -134,6 +139,7 @@ fn kept_snapshot(s: &SyncState) -> KeptSnapshot {
             .communities
             .as_ref()
             .map(|m| m.values().cloned().collect()),
+        pending_new: s.pending_new.clone(),
     };
     let bytes = serde_json::to_vec(&kept).ok()?;
     Some((p, bytes, crate::private_fs::next_snapshot()))
@@ -199,11 +205,13 @@ struct SyncState {
     /// The account whose kept syncs were read in.
     loaded_for: Option<String>,
     /// Empty chats a delta named that no sync had named before (made for
-    /// you while OST was away), not yet handed to a message loss's reading
-    /// ([`new_chats_after_loss`]). The start-up's delta (for the
-    /// communities, or meeting chats' kinds) can come before Trouter's loss
-    /// report: the chats it learns that way would otherwise be known by the
-    /// time the loss asks, and never read (a CI run, 2026-12-17).
+    /// you while OST was away) whose first page hasn't been read yet
+    /// ([`new_chats_after_loss`], [`chat_recovered`]). The start-up's delta
+    /// (for the communities, or meeting chats' kinds) can come before
+    /// Trouter's loss report: the chats it learns that way would otherwise
+    /// be known by the time the loss asks, and never read (a CI run,
+    /// 2026-12-17). Kept with the profile until read, so a read that fails
+    /// is tried again at the next loss report (Codex on #486).
     pending_new: HashSet<String>,
 }
 
@@ -1082,8 +1090,8 @@ pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
                 s.synced_at = Some(now);
                 s.retry_at = None;
                 s.failures = 0;
-                snap = kept_snapshot(s);
                 s.pending_new.extend(new_empty_chats(&v, &known));
+                snap = kept_snapshot(s);
                 let new = take_pending(s);
                 tracing::info!(
                     new = new.len(),
@@ -1114,11 +1122,23 @@ pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
 }
 
 /// The new empty chats waiting to be read ([`SyncState::pending_new`]), in
-/// order, handed over once.
+/// order. They stay pending until [`chat_recovered`].
 fn take_pending(s: &mut SyncState) -> Vec<String> {
-    let mut out: Vec<String> = std::mem::take(&mut s.pending_new).into_iter().collect();
+    let mut out: Vec<String> = s.pending_new.iter().cloned().collect();
     out.sort();
     out
+}
+
+/// A chat [`new_chats_after_loss`] gave has had its first page read: it
+/// isn't given again.
+pub fn chat_recovered(client: &TeamsClient, id: &str) {
+    let me = client.self_mri().unwrap_or_default();
+    let session = crate::auth::session();
+    let snap = with_state(|s| {
+        load_kept(s, &me);
+        s.pending_new.remove(id).then(|| kept_snapshot(s)).flatten()
+    });
+    write_kept(snap, session);
 }
 
 /// The chats a delta names that weren't `known` before and whose last
