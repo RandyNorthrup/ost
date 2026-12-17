@@ -540,7 +540,7 @@ impl qobject::CalendarBackend {
                         if this.rust().calendar_window_ranges.get(&key) != Some(&range) {
                             return;
                         }
-                        if backend_calendar_logic::keeps_events_on_failure(
+                        if calendar_logic::keeps_events_on_failure(
                             this.rust().calendar_window_events.get(&key),
                         ) {
                             return;
