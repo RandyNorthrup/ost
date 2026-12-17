@@ -1304,66 +1304,13 @@ Window {
                     // Turning the camera on again asks again (allowed by
                     // then, it comes on: no restart, unlike Teams' "close
                     // this window and join again").
-                    QC.Popup {
+                    CameraPermissionCoachmark {
                         id: cameraCoachmark
+                        th: theme
                         x: -camToggle.x; y: -height - 12
-                        width: 296; padding: 16
-                        closePolicy: QC.Popup.CloseOnEscape
-                        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-                        Column {
-                            width: 264; spacing: 12
-                            Item {
-                                width: 264; height: Math.max(coachTitle.implicitHeight, 24)
-                                Text {
-                                    id: coachTitle
-                                    width: 264 - 32
-                                    text: qsTr("Allow OST to access your camera")
-                                    wrapMode: Text.Wrap
-                                    font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-                                    color: theme.text
-                                    Accessible.role: Accessible.Heading
-                                    Accessible.name: text
-                                }
-                                Rectangle {
-                                    id: hcFillCoach
-                                    x: 264 - 24; width: 24; height: 24; radius: 4
-                                    color: coachCloseHover.hovered ? theme.hover : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: theme.onFill(hcFillCoach, theme.textStrong) }
-                                    HoverHandler { id: coachCloseHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: cameraCoachmark.close() }
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: qsTr("Close permission coachmark")
-                                    Accessible.onPressAction: cameraCoachmark.close()
-                                }
-                            }
-                            Text {
-                                width: 264
-                                text: win.cameraBlockedDetail
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
-                                font.family: theme.font; font.pixelSize: 12
-                                color: theme.text
-                            }
-                            Rectangle {
-                                id: hcFillPrivacy
-                                visible: win.settings.hasOsSettings("camera")
-                                width: privacyLabel.implicitWidth + 24; height: 32; radius: 4
-                                color: privacyHover.hovered ? theme.rowHover : theme.surface
-                                border.color: theme.stroke; border.width: 0.67
-                                Text {
-                                    id: privacyLabel
-                                    anchors.centerIn: parent
-                                    text: qsTr("Open privacy settings")
-                                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                                    color: theme.onFill(hcFillPrivacy, theme.text)
-                                }
-                                HoverHandler { id: privacyHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { win.settings.openOsSettings("camera"); cameraCoachmark.close() } }
-                                Accessible.role: Accessible.Button
-                                Accessible.name: privacyLabel.text
-                                Accessible.onPressAction: { win.settings.openOsSettings("camera"); cameraCoachmark.close() }
-                            }
-                        }
+                        detail: win.cameraBlockedDetail
+                        canOpenSettings: win.settings.hasOsSettings("camera")
+                        onOpenSettings: win.settings.openOsSettings("camera")
                     }
                 }
                 // Teams' divider (18 x 32) and its effects button (14/600,
