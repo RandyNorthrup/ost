@@ -314,6 +314,44 @@ class Incremental(unittest.TestCase):
         self.assertTrue(any("--new-test, which its harness-flags line" in p for p in hm.check(self.qml)))
 
 
+class Templates(unittest.TestCase):
+    """Names used only inside a template literal's ${...} count (Codex)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.qml = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_strip_code_keeps_interpolations(self):
+        self.assertEqual(hm.strip_code("console.warn(`EDIT ${OverlapCheck.x}`)"), "console.warn(` OverlapCheck.x `)")
+        self.assertIn("D.e", hm.strip_code("f(`a ${b(`c ${D.e} f`)} g`)"))
+        self.assertIn("K.y", hm.strip_code("x = `{ ${ {a: K.y}.a } }`"))
+        self.assertNotIn("Q.z", hm.strip_code("x = 1 // `${Q.z}`"))
+        self.assertNotIn("N", hm.strip_code('s = "${N.o}"'))
+
+    def test_an_import_used_only_in_an_interpolation(self):
+        with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
+            f.write(TIMERS.replace('console.warn("EDIT", OverlapCheck.x)', "console.warn(`EDIT ${OverlapCheck.x}`)"))
+        hm.split(self.qml)
+        with open(os.path.join(self.qml, "HarnessMode_edit_test.qml")) as f:
+            self.assertIn('import "overlap_check.mjs" as OverlapCheck', f.read())
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_an_id_used_only_in_an_interpolation_stays_shared(self):
+        timers = TIMERS.replace(
+            '        running: Qt.application.arguments.indexOf("--done-test") >= 0\n',
+            '        id: doneTimer\n        running: Qt.application.arguments.indexOf("--done-test") >= 0\n',
+        ).replace('console.warn("EDIT", OverlapCheck.x)', "console.warn(`EDIT ${doneTimer.running}`)")
+        with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
+            f.write(timers)
+        hm.split(self.qml)
+        with open(os.path.join(self.qml, hm.TIMERS)) as f:
+            self.assertIn("id: doneTimer", f.read())
+        self.assertEqual(hm.check(self.qml), [])
+
+
 class Gating(unittest.TestCase):
     def gate(self, running, extra=""):
         lines = ["    Timer {", f"        running: {running}", extra, "    }"]

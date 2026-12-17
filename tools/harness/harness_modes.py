@@ -110,8 +110,28 @@ class Problem(Exception):
 
 
 def strip_code(text):
-    """text without comments and string contents (for finding names used)."""
+    """text without comments and string contents (for finding names used),
+    but with a template literal's ${...} expressions kept: they're code."""
     out, i, n = [], 0, len(text)
+    # One entry per ${...} we're inside: its own { } depth. A template's
+    # literal text is skipped where it's read (`tpl`).
+    interp = []
+
+    def tpl(i):
+        """From inside a template literal's text to just past its closing
+        backtick, or to its next ${ (entering it). Returns (i, entered)."""
+        while i < n:
+            c = text[i]
+            if c == "\\":
+                i += 2
+            elif c == "`":
+                return i + 1, False
+            elif text.startswith("${", i):
+                return i + 2, True
+            else:
+                i += 1
+        return n, False
+
     while i < n:
         c = text[i]
         if text.startswith("//", i):
@@ -120,12 +140,39 @@ def strip_code(text):
         elif text.startswith("/*", i):
             j = text.find("*/", i + 2)
             i = n if j < 0 else j + 2
-        elif c in "\"'`":
+        elif c in "\"'":
             j = i + 1
             while j < n and text[j] != c:
                 j += 2 if text[j] == "\\" else 1
             out.append(c + c)
             i = j + 1
+        elif c == "`":
+            out.append("`")
+            i, entered = tpl(i + 1)
+            if entered:
+                out.append(" ")
+                interp.append(0)
+            else:
+                out.append("`")
+        elif c == "{" and interp:
+            interp[-1] += 1
+            out.append(c)
+            i += 1
+        elif c == "}" and interp:
+            if interp[-1] == 0:
+                # the end of a ${...}: back into its template's text
+                interp.pop()
+                out.append(" ")
+                i, entered = tpl(i + 1)
+                if entered:
+                    out.append(" ")
+                    interp.append(0)
+                else:
+                    out.append("`")
+            else:
+                interp[-1] -= 1
+                out.append(c)
+                i += 1
         else:
             out.append(c)
             i += 1
