@@ -742,6 +742,28 @@ async fn issue_671_a_long_throttle_is_capped_and_a_refused_open_shows_why() {
     assert!(!shown.contains("6d498bd5"), "{shown}");
 }
 
+// Issue #671: background loops (the chat list, unread states, Activity)
+// wait for a closed gate to open, and a moment more, instead of being
+// refused at once and asking again every second or two through the hold.
+#[tokio::test]
+async fn background_work_waits_for_a_closed_gate_then_goes_on() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(1)));
+    assert!(!chat_gate::remaining(&base).is_zero());
+    let started = std::time::Instant::now();
+    client.wait_for_chat_gate().await;
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(1_200), "{waited:?}");
+    assert!(waited < Duration::from_secs(4), "{waited:?}");
+    assert!(chat_gate::remaining(&base).is_zero());
+    // An open gate doesn't wait.
+    let started = std::time::Instant::now();
+    client.wait_for_chat_gate().await;
+    assert!(started.elapsed() < Duration::from_millis(100));
+}
+
 // A wait of two seconds or less is waited out, and an answer opens the
 // gate again; with no Retry-After, Teams' backoff.
 #[tokio::test]
