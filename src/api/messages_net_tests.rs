@@ -1370,6 +1370,6 @@ async fn a_read_back_chats_addmember_is_kept_before_its_pushes_are_taken() {
     // None taken yet, and the chat already reads unread.
     assert_eq!(unread_chat_ids(&client).await.unwrap(), [chat]);
     // Read for a sign-in that has ended: nothing kept.
-    recovered_pushes(late, &[added(late)], &me, session.wrapping_add(1));
+    recovered_pushes(late, &[added(late)], &me, session.wrapping_sub(1));
     assert_eq!(unread_chat_ids(&client).await.unwrap(), [chat]);
 }
