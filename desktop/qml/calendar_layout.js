@@ -305,3 +305,12 @@ function layLanes(list) {
     close();
     return list;
 }
+
+/// Where an opened event's window sits over the calendar area (Teams
+/// 26334's event page and New event, TASK-0739): 90 % of the area's width
+/// up to 1122 and 95 % of its height, centred (measured from 882 x 529 to
+/// 1532 x 804: 1122 x 764 at 205, 20 in Teams desktop's 1532 x 804).
+function pageWindow(areaWidth, areaHeight) {
+    const w = Math.max(0, Math.min(1122, Math.round(areaWidth * 0.9))), h = Math.max(0, Math.round(areaHeight * 0.95));
+    return { x: Math.round((areaWidth - w) / 2), y: Math.round((areaHeight - h) / 2), w: w, h: h };
+}

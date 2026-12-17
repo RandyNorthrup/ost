@@ -204,14 +204,54 @@ fn held_packets_go_on_when_the_stream_goes_quiet() {
     let mut r = Reorder::default();
     assert_eq!(order(&mut r, &[40, 42, 43]), [40]);
     let mut out = Vec::new();
-    assert!(r.give_up(&mut out));
+    assert!(r.give_up_all(&mut out));
     assert_eq!(out.iter().map(|p| p.seq).collect::<Vec<_>>(), [42, 43]);
     assert_eq!(r.counts.gaps, 1);
     // Nothing held: nothing to give up.
-    assert!(!r.give_up(&mut out));
-    assert!(!Reorder::default().give_up(&mut out));
+    assert!(!r.give_up_all(&mut out));
+    assert!(!Reorder::default().give_up_all(&mut out));
     // And it carries on in order.
     assert_eq!(order(&mut r, &[44]), [44]);
+}
+
+/// Several holes and then silence: everything held goes on at once, in
+/// order, each hole a gap, not one hole per quiet period.
+#[test]
+fn a_quiet_stream_releases_everything_held_past_several_holes() {
+    let mut r = Reorder::default();
+    // 11, 13 and 15 are missing; the burst's tail (an IDR's packets)
+    // arrives out of order behind them, across the wrap too.
+    assert_eq!(order(&mut r, &[10, 16, 14, 12, 17]), [10]);
+    let mut out = Vec::new();
+    assert!(r.give_up_all(&mut out));
+    assert_eq!(
+        out.iter().map(|p| p.seq).collect::<Vec<_>>(),
+        [12, 14, 16, 17]
+    );
+    assert_eq!(r.counts.gaps, 3);
+    assert!(!r.give_up_all(&mut out));
+    assert_eq!(order(&mut r, &[18]), [18]);
+    // Across the wrap of the sequence number.
+    let mut r = Reorder::default();
+    assert_eq!(order(&mut r, &[65534, 1, 65535]), [65534, 65535]);
+    let mut out = Vec::new();
+    assert!(r.give_up_all(&mut out));
+    assert_eq!(out.iter().map(|p| p.seq).collect::<Vec<_>>(), [1]);
+    assert_eq!(r.counts.gaps, 1);
+    assert_eq!(order(&mut r, &[2]), [2]);
+}
+
+/// `give_up` (a size or age limit in `push`) still goes on only to the
+/// next hole.
+#[test]
+fn give_up_goes_on_to_the_next_hole_only() {
+    let mut r = Reorder::default();
+    assert_eq!(order(&mut r, &[40, 42, 45]), [40]);
+    let mut out = Vec::new();
+    assert!(r.give_up(&mut out));
+    assert_eq!(out.iter().map(|p| p.seq).collect::<Vec<_>>(), [42]);
+    assert_eq!(r.counts.gaps, 1);
+    assert!(!Reorder::default().give_up(&mut out));
 }
 
 #[test]

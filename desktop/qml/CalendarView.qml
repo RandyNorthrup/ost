@@ -510,6 +510,24 @@ Item {
         details.show(e, null)
         return true
     }
+    /// Test hook (--cal-peek-tile): the card as a click on the event's tile
+    /// opens it, placed by the tile (TASK-0757); the tile's x, y, size.
+    function cardFromTileForTest(subject) {
+        function find(it) {
+            if (!it || !it.visible) return null
+            if (it.ev && it.ev.subject === subject && it.width > 0) return it
+            for (var i = 0; i < it.children.length; i++) {
+                var r = find(it.children[i])
+                if (r) return r
+            }
+            return null
+        }
+        var t = find(root)
+        if (!t) return "no tile"
+        root.peek(t.ev, t)
+        var p = t.mapToItem(root, 0, 0)
+        return JSON.stringify([Math.round(p.x), Math.round(p.y), Math.round(t.width), Math.round(t.height)])
+    }
     function editForTest(newTitle) { openPage(details.ev); details.close(); needForm().typeTitleForTest(newTitle) }
     function saveForTest() { needForm().submitForTest() }
     function deleteForTest() { details.confirming = true }
@@ -619,6 +637,7 @@ Item {
         // (The calendars you can add to, when two or more are ticked.)
         form.mailbox = root.me.mail || ""
         form.targetCalendars = selectedCalendars > 1 ? [{ id: "", name: qsTr("Calendar"), color: "" }].concat(otherCalendars.filter(c => c.section_kind === "mine" && c.can_share && otherSelected.indexOf(c.id) >= 0).map(c => ({ id: c.id, name: c.name, color: c.color }))) : []
+        form.channelForm = false
         form.openNew(at, people, channel)
     }
     /// New ▸ Virtual appointment: the meeting form with Teams' Virtual
@@ -773,7 +792,15 @@ Item {
         else if (op === "propose" && !error) details.close()
         else if (op === "meetingTabs" && !error) { if (form && r.home === form.tabHome) form.addedTabs = r.tabs || [] }
         else if (op === "availability" && !error) { if (form) form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
-        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) { formLayer.visible = false; loadExtraEvents() }
+        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) {
+            formLayer.visible = false
+            // (New ▸ Channel meeting's window closes once it's saved, as
+            // Teams 26334's; a failed save keeps it open.)
+            // (Its own window, not the last pop-out: a New event opened in a
+            // window meanwhile keeps its draft.)
+            if (op === "schedule" && form && form.poppedOut && formPopout) formPopout.close()
+            loadExtraEvents()
+        }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()
@@ -816,6 +843,9 @@ Item {
         if (selCol < 0) return
         const d = dayAt(dayOfCol(selCol)); d.setHours(0, selStart, 0, 0)
         const e = new Date(d.getTime() + (selEnd - selStart) * 60000)
+        // (Teams 26334: a slot's double click opens New event at its time;
+        // Teams for personal use keeps its New meeting form.)
+        if (!backend.personalAccount) { openEventForm(d, e); return }
         openForm(d, [], null)
         Qt.callLater(() => { if (form && formLayer.visible) form.setTimes(d, e) })
     }
@@ -2463,7 +2493,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
                 readonly property real naturalWidth: newMain.naturalWidth + 1 + 24
-                BarButton2 { id: newMain; v9: true; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openForm(null, [], null); Accessible.name: qsTr("Create a new event.") }
+                BarButton2 { id: newMain; v9: true; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openEventForm(); Accessible.name: qsTr("Create a new event.") }
                 BarButton2 {
                     primary: true; chevron: true; width: 24; v9Fill: true
                     onClicked: newMenu.open()
@@ -2476,7 +2506,7 @@ Item {
                                 { heading: true, label: qsTr("Organization templates") },
                                 { label: qsTr("Webinar"), icon: "board-person-20" }, { label: qsTr("Town hall"), icon: "megaphone-loud-20" },
                                 { label: qsTr("Virtual appointment"), icon: "desktop-20" }, { label: qsTr("Live Event"), icon: "live-20" }]
-                        onPicked: i => { if (i === 0) root.openEventForm(); else if (i === 1) root.openForm(null, [], null)
+                        onPicked: i => { if (i === 0) root.openEventForm(); else if (i === 1) root.openChannelMeetingForm()
                                          else if (i === 4) root.newEventTemplate("webinar"); else if (i === 5) root.newEventTemplate("townhall")
                                          else if (i === 6) root.openVirtualAppointment(); else if (i === 7) liveEventsRetiring.open() }
                     }
@@ -3272,6 +3302,8 @@ Item {
     function openPageForTest() { const form = needForm(); return { open: formLayer.visible, subject: form.event.subject || "", calendar: form.event.calendar_id || "", readOnly: form.readOnly, mode: form.mode, team: form.teamCalendarEvent,
                                           organizer: form.event.organizer || "", forwardable: form.forwardable, required: form.required.map(p => p.name), optional: form.optional.map(p => p.name), body: (form.detail.body_html || "").length } }
     function pageFormForTest() { return needForm() }
+    /// Whether the event's window shows (the harness's --cal-window-close).
+    function formShownForTest() { return formLayer.visible }
     /// A meeting from a channel's Meetings pane (the team's group
     /// calendar's): its page from the team's calendar, as Teams opens it
     /// there even when the meeting is in your calendar too (winpc as its
@@ -3447,9 +3479,12 @@ Item {
             ev = e; confirming = false; cancelScope = ""; cancelNote.text = ""; changing = false; emailOrganizer = true; noteRef.text = ""; rsvpSeries = false
             tile = item || null
             if (!item) { x = (root.width - width) / 2; y = 80; open(); return }
+            // Teams 26334 (TASK-0757): right of the tile, 16 apart, or left
+            // of it when it doesn't fit; its top 56 over the tile's, kept 28
+            // clear of the calendar's foot.
             const p = item.mapToItem(root, 0, 0)
-            x = p.x - width - 8 >= 0 ? p.x - width - 8 : Math.min(root.width - width - 8, p.x + item.width + 8)
-            y = Math.max(8, Math.min(root.height - implicitHeight - 8, p.y - 8))
+            x = p.x + item.width + 16 + width <= root.width ? p.x + item.width + 16 : Math.max(8, p.x - 16 - width)
+            y = Math.max(8, Math.min(root.height - implicitHeight - 28, p.y - 56))
             open()
         }
         /// Cancel with a message: Outlook's "Cancel meeting" dialog.
@@ -4504,7 +4539,7 @@ Item {
         if (hidden("personal")) out.push({ label: qsTr("Join with an ID"), icon: "number-symbol-20", act: "joinId" },
                                          { label: qsTr("Meet now"), icon: "video-20", act: "meetNow" },
                                          { label: qsTr("New meeting"), icon: "add-20", act: "new" })
-        if (hidden("new")) out.push({ label: qsTr("New"), icon: "calendar-add-20", split: true, act: "new", submenu: [{ label: qsTr("Event"), icon: "calendar-ltr-20", act: "newEvent" }, { label: qsTr("Channel meeting"), icon: "channel-20", act: "new" }] })
+        if (hidden("new")) out.push({ label: qsTr("New"), icon: "calendar-add-20", split: true, act: "newEvent", submenu: [{ label: qsTr("Event"), icon: "calendar-ltr-20", act: "newEvent" }, { label: qsTr("Channel meeting"), icon: "channel-20", act: "channelMeeting" }] })
         out.push(shareable.length > 1
             ? { label: qsTr("Share"), icon: "share-20", submenu: shareable.map(c => ({ label: c.name, icon: "calendar-ltr-20", act: "share:" + c.name })), act: "share" }
             : { label: qsTr("Share"), icon: "share-20", act: "share" },
@@ -4525,7 +4560,10 @@ Item {
         else if (a === "range") { month.shown = viewMonth(); showPane() }
         else if (a === "meetNow") meetNowDialog.openFresh()
         else if (a === "joinId") joinId.openFresh()
+        // (A work account's New and its ▾, as the toolbar's: New event and
+        // Channel meeting's window; Teams for personal use's New meeting.)
         else if (a === "newEvent") openEventForm()
+        else if (a === "channelMeeting") openChannelMeetingForm()
         else if (a === "new") openForm(null, [], null)
     }
     function tileMenuForTest(e) { tileMenu.openFor(e, root, 400, 200); return tileMenu }
@@ -4948,6 +4986,24 @@ Item {
             }
         }
     }
+    // Behind Teams 26334's event window (TASK-0739, TASK-0740): the
+    // calendar under 40 % black, its side pane under a further 28 %, a
+    // mouse guard, and the window's dialog shadow.
+    // (Teams 26334 dims with 40 % white in dark and high contrast: #242424
+    // to #7C7C7C, #000000 to #666666.)
+    component PageWindowBack: Item {
+        id: pwb
+        property var win: ({ x: 0, y: 0, w: 0, h: 0 })
+        property real paneWidth: 0
+        property color fill: "transparent"
+        // The calendar under 40 % black (Light), the side pane a further
+        // 28 %; 40 % white over all of it in Dark and High contrast.
+        readonly property color dim: theme.pick("#66000000", "#66FFFFFF", "#66FFFFFF")
+        Rectangle { anchors.fill: parent; color: pwb.dim }
+        Rectangle { visible: pwb.paneWidth > 0 && pwb.dim.r === 0; width: pwb.paneWidth; height: pwb.height; color: "#47000000" }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
+        FluentSurface { x: pwb.win.x; y: pwb.win.y; width: pwb.win.w; height: pwb.win.h; depth: 64; radius: 4; color: pwb.fill }
+    }
     component Field600: Rectangle {
         id: f6
         property alias text: f6in.text
@@ -5267,35 +5323,54 @@ Item {
     // "New event" bar (14/400 #616161, 16 in, a 0.67 #D1D1D1 edge) ──────
     /// New ▸ Webinar / Town hall ("webinar", "townhall").
     signal newEventTemplate(string key)
-    function openEventForm() { composeLayer.visible = true; composeHost.active = true }
-    Rectangle {
+    /// New event (Outlook's compose page); from a slot, at its times
+    /// (Outlook's compose deep link takes startdt and enddt).
+    property string composeUrl: "https://outlook.office.com/hosted/calendar/deeplink/compose"
+    function openEventForm(start, end) {
+        composeUrl = "https://outlook.office.com/hosted/calendar/deeplink/compose"
+            + (start && end ? "?startdt=" + encodeURIComponent(isoLocal(start)) + "&enddt=" + encodeURIComponent(isoLocal(end)) : "")
+        composeLayer.visible = true; composeHost.active = true
+    }
+    // In Teams 26334 New opens it in the event page's window over the
+    // calendar (CalLayout.pageWindow; the calendar under 40 % black, the
+    // side pane a further 28 %), its 48 px "New event" strip #EBEBEB
+    // without a line (TASK-0740).
+    Item {
         id: composeLayer
         visible: false
         anchors.fill: parent
-        color: root.calOff
+        anchors.rightMargin: root.copilotWidth
         z: 11
+        readonly property var win: CalLayout.pageWindow(width, height)
         onVisibleChanged: if (!visible) { composeHost.active = false; root.refreshAfterCompose() }
+        Loader {
+            anchors.fill: parent
+            active: composeLayer.visible
+            sourceComponent: Component { PageWindowBack { win: composeLayer.win; paneWidth: root.paneInline ? pane.width : 0; fill: root.calOff } }
+        }
         Rectangle {
             id: composeBar
-            width: parent.width; height: 48
-            color: theme.surface
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.calLine }
+            x: composeLayer.win.x; y: composeLayer.win.y; width: composeLayer.win.w; height: 48
+            color: theme.pick("#EBEBEB", "#1F1F1F", "#000000")
+            // (Its two buttons' hover fill and glyph colour, read once.)
+            readonly property color hoverFill: theme.rowHover
+            readonly property color glyph: theme.text
             Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("New event"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             // Open in new window (Teams' stage view pop-out of the same page).
             Rectangle {
                 id: composePop
                 anchors.right: composeClose.left; width: 48; height: 48
-                color: cpHover.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: theme.onFill(composePop, theme.text) }
+                color: cpHover.hovered ? composeBar.hoverFill : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: theme.onFill(composePop, composeBar.glyph) }
                 HoverHandler { id: cpHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.popOutCompose({}) }
+                TapHandler { onTapped: root.popOutCompose({ contentUrl: root.composeUrl }) }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Open in new window")
             }
             Rectangle {
                 id: composeClose
                 anchors.right: parent.right; width: 48; height: 48
-                color: ccHover.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(composeClose, theme.text) }
+                color: ccHover.hovered ? composeBar.hoverFill : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(composeClose, composeBar.glyph) }
                 HoverHandler { id: ccHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: composeLayer.visible = false }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -5303,12 +5378,12 @@ Item {
         }
         Loader {
             id: composeHost
-            anchors { top: composeBar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            x: composeLayer.win.x; y: composeBar.y + composeBar.height; width: composeLayer.win.w; height: composeLayer.win.h - composeBar.height
             active: false
             sourceComponent: WebApp {
                 showHeader: false; teamsHost: true; deepNaa: true
                 appName: "Calendar"; appId: "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"
-                homeTemplate: "https://outlook.office.com/hosted/calendar/deeplink/compose"
+                homeTemplate: root.composeUrl
                 hostContext: ({ entityId: "calendar", subEntityId: JSON.stringify({ type: "compose" }) })
                 onHostEvent: (name, json) => {
                     console.warn("CALCOMPOSE host", name, (json || "").slice(0, 300))
@@ -5648,20 +5723,39 @@ Item {
         id: formLayer
         visible: false
         anchors.fill: parent
-        color: theme.surface
+        // Teams 26334 opens an event over the calendar in a window
+        // (TASK-0739): 1122 x 764 at 1600 x 852 (CalLayout.pageWindow), the
+        // calendar area under 40 % black and the side pane under another
+        // 28 % (Teams' pane is darker there: #FFFFFF to #6E6E6E, the rest
+        // to #999999); its shadow is a dialog's. Teams' older pages (the
+        // scheduling form, a channel meeting's) still fill the calendar.
+        readonly property bool windowed: formLoader.status === Loader.Ready && root.form.outlookPage && !root.form.poppedOut
+        readonly property var win: CalLayout.pageWindow(width, height)
+        color: windowed ? "transparent" : theme.surface
         z: 10
         anchors.rightMargin: root.copilotWidth
+        // The dim, the mouse guard and the window's shadow, made only while
+        // the window shows (TASK-0492's rule).
+        Loader {
+            anchors.fill: parent
+            active: formLayer.visible && formLayer.windowed
+            sourceComponent: Component { PageWindowBack { win: formLayer.win; paneWidth: root.paneInline ? pane.width : 0 } }
+        }
         // Made the first time an event page or the scheduling form opens
         // (TASK-0492): it is over half of the calendar's objects, and the
         // calendar is made ahead of use at idle.
         Loader {
             id: formLoader
-            anchors.fill: parent
+            x: formLayer.windowed ? formLayer.win.x : 0
+            y: formLayer.windowed ? formLayer.win.y : 0
+            width: formLayer.windowed ? formLayer.win.w : parent.width
+            height: formLayer.windowed ? formLayer.win.h : parent.height
             active: false
             sourceComponent: Component {
                 MeetingForm {
                     id: form
                     anchors.fill: parent
+                    windowed: formLayer.windowed
                     onUpgradeRequested: root.upgradeRequested()
                     teams: root.teams
                     people: root.people
@@ -5763,14 +5857,30 @@ Item {
     }
     /// The event page in a window of its own (Outlook's form's Open in new
     /// window): the form moves into the window and back when it closes.
-    function popOutForm() {
-        const w = formWindow.createObject(null, { title: (form.event.subject || qsTr("(No title)")) + " | " + qsTr("Calendar") })
+    /// New ▸ Channel meeting: Teams' New meeting form in a window of its
+    /// own, 1225 x 712 and titled "New meeting", closed by the window
+    /// (Teams 26334, TASK-0758).
+    function openChannelMeetingForm() {
+        // (One form: while its window is open, Channel meeting again
+        // brings that window back, its draft kept, rather than resetting
+        // the form under it.)
+        if (formPopout) { formPopout.raise(); formPopout.requestActivate(); return }
+        openForm(null, [], null)
+        form.channelForm = true
+        popOutForm(qsTr("New meeting"), 1225, 712)
+    }
+    function popOutForm(title, w0, h0) {
+        const w = formWindow.createObject(null, { title: title || (form.event.subject || qsTr("(No title)")) + " | " + qsTr("Calendar") })
+        if (w0) { w.width = w0; w.height = h0 }
         form.parent = w.contentItem
         form.poppedOut = true
         formLayer.visible = false
         w.show()
         popoutForTest = w
+        formPopout = w
     }
+    /// The window the form is popped out into (null when it isn't).
+    property var formPopout: null
     Component {
         id: formWindow
         Window {
@@ -5781,6 +5891,7 @@ Item {
             onClosing: {
                 form.parent = formLoader
                 form.poppedOut = false
+                if (root.formPopout === fw) root.formPopout = null
                 Qt.callLater(() => fw.destroy())
             }
             Connections { target: form; function onClosed() { if (form.poppedOut) fw.close() } }
