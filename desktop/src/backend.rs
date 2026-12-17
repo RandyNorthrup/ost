@@ -14728,7 +14728,9 @@ fn round_picture(jpg: &std::path::Path) -> Option<std::path::PathBuf> {
     {
         return Some(round);
     }
-    let tmp = round.with_extension("tmp.png");
+    // (A file of its own, as store_photo's: an avatar's fetch and a
+    // prefetch may round one picture at once.)
+    let tmp = unique_tmp(&round, "tmp.png");
     let src = std::ffi::CString::new(jpg.to_str()?).ok()?;
     let dst = std::ffi::CString::new(tmp.to_str()?).ok()?;
     // SAFETY: two C strings; ost_round_picture only reads and writes files
@@ -14742,7 +14744,10 @@ fn round_picture(jpg: &std::path::Path) -> Option<std::path::PathBuf> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
     }
-    std::fs::rename(&tmp, &round).ok()?;
+    if std::fs::rename(&tmp, &round).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
     Some(round)
 }
 
@@ -14841,9 +14846,18 @@ async fn fetch_photo(
 /// (Codex on #703: two stores of one key shared `<key>.tmp`, and the second
 /// rename failed with the first's file gone).
 fn photo_tmp(dir: &std::path::Path, key: &str) -> std::path::PathBuf {
+    unique_tmp(&dir.join(key), "tmp")
+}
+
+/// `path` with `.<pid>-<n>.<ext>` added, `n` counting every such file this
+/// process makes: a temporary file no other write shares (a picture's, a
+/// round picture's PNG; Codex on #703).
+fn unique_tmp(path: &std::path::Path, ext: &str) -> std::path::PathBuf {
     static WRITES: AtomicU64 = AtomicU64::new(0);
     let n = WRITES.fetch_add(1, Ordering::Relaxed);
-    dir.join(format!("{key}.{}-{n}.tmp", std::process::id()))
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}-{n}.{ext}", std::process::id()));
+    path.with_file_name(name)
 }
 
 /// [`fetch_photo`]'s cache side, for a picture as the service answered.
@@ -15606,7 +15620,7 @@ mod tests {
         PhotoFetched, camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones,
         chat_muted, is_post_thread, listed_chat_name, name_lookup_asked, os_settings_command_in,
         person_mri, photo_by_id_in, photo_checked_age, photo_target, photo_tmp, photo_url,
-        should_notify, store_photo,
+        should_notify, store_photo, unique_tmp,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -15783,6 +15797,18 @@ mod tests {
         let dir = root.join("photos");
         std::fs::create_dir_all(&dir).unwrap();
         assert_ne!(photo_tmp(&dir, "k"), photo_tmp(&dir, "k"));
+        // (a round picture's PNG too: its own file, still a .png for Qt)
+        let round = dir.join("k.round.png");
+        let (a, b) = (unique_tmp(&round, "tmp.png"), unique_tmp(&round, "tmp.png"));
+        assert_ne!(a, b);
+        assert!(a.to_string_lossy().ends_with(".tmp.png"), "{a:?}");
+        assert!(
+            a.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("k.round.png."),
+            "{a:?}"
+        );
         let stores: Vec<_> = (0..8)
             .map(|_| {
                 let dir = dir.clone();
