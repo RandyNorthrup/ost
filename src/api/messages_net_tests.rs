@@ -1325,3 +1325,51 @@ fn a_chat_read_after_a_message_loss_is_handled_as_its_push() {
     assert_eq!(recovered_push_session(&pushed.to_string()), None);
     assert_eq!(recovered_push_session("not json"), None);
 }
+
+// Codex on #486: a chat's page read back after a message loss keeps its
+// AddMember before the chat stops being pending, not only when the push
+// handling takes its pushes (OST may close in between), and only for the
+// sign-in it was read in.
+#[tokio::test]
+async fn a_read_back_chats_addmember_is_kept_before_its_pushes_are_taken() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let me = client.self_mri().unwrap_or_default();
+    let chat = "19:readback-kept@thread.v2";
+    let late = "19:readback-late@thread.v2";
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/conversations"),
+        200,
+        json!({ "conversations": [
+            { "id": chat, "lastMessage": {}, "properties": { "isemptyconversation": "True" } },
+            { "id": late, "lastMessage": {}, "properties": { "isemptyconversation": "True" } },
+        ], "_metadata": {} }),
+    );
+    let added = |chat: &str| {
+        json!({ "id": "1797309257720", "conversationid": chat, "type": "Message",
+                "messagetype": "ThreadActivity/AddMember",
+                "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+                "from": format!("x/contacts/{chat}"),
+                "originalarrivaltime": "2026-12-15T04:34:17.720Z" })
+    };
+    let topic = json!({ "id": "1797309257730", "type": "Message", "messagetype": "RichText/Html",
+                        "content": "<p>hello</p>", "from": "x/contacts/8:orgid:someone",
+                        "originalarrivaltime": "2026-12-15T04:34:17.730Z" });
+    assert!(unread_chat_ids(&client).await.unwrap().is_empty());
+    // The page (newest first): the pushes come oldest first, each marked.
+    let session = crate::auth::session();
+    let pushes = recovered_pushes(chat, &[topic.clone(), added(chat)], &me, session);
+    assert_eq!(pushes.len(), 2);
+    assert!(pushes[0].contains("ThreadActivity/AddMember"));
+    assert!(
+        pushes
+            .iter()
+            .all(|p| recovered_push_session(p) == Some(session))
+    );
+    // None taken yet, and the chat already reads unread.
+    assert_eq!(unread_chat_ids(&client).await.unwrap(), [chat]);
+    // Read for a sign-in that has ended: nothing kept.
+    recovered_pushes(late, &[added(late)], &me, session.wrapping_add(1));
+    assert_eq!(unread_chat_ids(&client).await.unwrap(), [chat]);
+}

@@ -208,7 +208,9 @@ pub fn note_recovered(chat_id: &str, resource: &serde_json::Value, me: &str, ses
 
 /// [`note_pushed`] for what a request begun in sign-in `session` brought.
 fn note(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
-    if !readable(chat_id) {
+    // (Not for a sign-in that has ended: not even in memory, where the
+    // unread rule would read it.)
+    if !readable(chat_id) || crate::auth::session() != session {
         return;
     }
     let Some(m) = message(resource) else {

@@ -5846,12 +5846,11 @@ async fn resync_lost_chats() {
                 );
                 // (Oldest first, as they were pushed. Marked as recovered:
                 // whether they're unread is the chat's read horizon's to
-                // say, not theirs, as the chat may have been read elsewhere.)
-                for m in messages.iter().rev() {
-                    teams_cli::event_hub::publish(
-                        teams_cli::event_hub::EventKind::Chat,
-                        api::messages::as_new_message_push(&id, m, session),
-                    );
+                // say, not theirs, as the chat may have been read elsewhere.
+                // Its AddMember is kept before it stops being pending.)
+                let me = client.self_mri().unwrap_or_default();
+                for push in api::messages::recovered_pushes(&id, &messages, &me, session) {
+                    teams_cli::event_hub::publish(teams_cli::event_hub::EventKind::Chat, push);
                 }
                 api::chat_recovered(&client, &id, session);
             }
