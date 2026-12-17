@@ -21,11 +21,19 @@ Item {
     height: 300
 
     Ost.SafeZone { id: safeZone }
+    /// The list's zone checks so far.
+    property int checks: 0
 
     Item {
         id: list
         anchors.fill: parent
-        HoverHandler { onPointChanged: safeZone.track(point.scenePosition) }
+        // As Conversation's list: on only while the zone holds a bar
+        // (counting its checks, for the test).
+        HoverHandler {
+            id: tracker
+            enabled: safeZone.holding !== ""
+            onPointChanged: { root.checks++; safeZone.track(point.scenePosition) }
+        }
         Column {
             id: column
             y: 40
@@ -118,6 +126,28 @@ Item {
             const c = row(2).bubble
             mouseMove(c, c.width / 2, c.height / 2)
             compare(shown(), "c")
+        }
+
+        function test_no_zone_check_while_no_bar_is_held() {
+            // Over bubbles and from one straight to another, away from their
+            // bars, with no bar held by the zone: the list's check is off
+            // and never runs (the bubbles only act as the pointer comes in
+            // and goes out).
+            const a = row(0).bubble, b = row(1).bubble, c = row(2).bubble
+            root.checks = 0
+            for (const [it, x, y] of [[b, 100, 20], [b, 200, 25], [b, 380, 30], [c, 50, 20], [c, 120, 25], [a, 300, 10], [a, 320, 12]]) {
+                mouseMove(it, x, y)
+                compare(safeZone.holding, "")
+                compare(tracker.enabled, false)
+            }
+            compare(root.checks, 0)
+            // While it holds one, the moves are checked.
+            mouseMove(b, 10, 3)
+            const t = towardsBar(row(1))
+            mouseMove(root, t.x, t.y)
+            compare(safeZone.holding, "b")
+            mouseMove(root, t.x + 2, t.y)
+            verify(root.checks > 0)
         }
 
         function test_safe_zone_holds_the_bar_on_the_way_to_it() {
