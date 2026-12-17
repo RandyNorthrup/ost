@@ -678,8 +678,12 @@ Item {
         // as chips too.)
         if (ev.channel_id || root.teamsPage) setPlaces(placesOf(ev.location, ev.attendees))
         // (Outlook's page: its places as chips too, its own "Microsoft Teams
-        // Meeting" still hidden.)
-        else setPlaces(placesOf(ev.location, ev.attendees).filter(p => p.room || !(online && p.name === "Microsoft Teams Meeting")))
+        // Meeting" still hidden; the place's text stays as sent until a chip
+        // changes, though a room named apart from it adds a chip.)
+        else {
+            setPlaces(placesOf(ev.location, ev.attendees).filter(p => p.room || !(online && p.name === "Microsoft Teams Meeting")))
+            location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
+        }
         roomsKnown = (ev.attendees || []).length > 0; removedPlaces = []
         recurrence = scopedRecurrence(fromGraph(ev.recurrence, startAt))
         recurrenceAtLoad = recurrenceKey(recurrence)
@@ -1031,7 +1035,9 @@ Item {
         var text = p.room ? Math.max(oChipName.advanceWidth(p.name || ""), oChipSub.advanceWidth(status)) : oChipName.advanceWidth(p.name || "")
         return { name: p.name, room: !!p.room, status: status, free: a === "Free", color: a && a !== "Free" ? availabilityColor(a) : "",
                  width: (p.room ? 41 : 15) + Math.ceil(text) + 8 + 20 + 11,
-                 remove: () => removePlace(places.indexOf(p)) }
+                 // (Not a room while this and following events are edited: that
+                 // update keeps the meeting's rooms.)
+                 remove: p.room && attendeesLocked ? null : () => removePlace(places.indexOf(p)) }
     })
     function availabilityColor(a) { return a === "Free" ? theme.hc(outlookPage ? "#107C10" : "#237B4B", "#3FF23F") : a === "Busy" || a === "Oof" ? theme.hc("#C4314B", "#FFFFFF") : a === "Tentative" ? theme.hc("#8764B8", "#FFFFFF") : theme.textSecondary }
 
@@ -2403,7 +2409,7 @@ Item {
                             if (e.key !== Qt.Key_Backspace || text) return
                             // (Its last chip; a room's only where the page sends its
                             // rooms: a channel meeting's and Outlook's.)
-                            if (root.places.length && (root.placesListed || root.outlookPage || !root.places[root.places.length - 1].room)) { root.removePlace(root.places.length - 1); e.accepted = true }
+                            if (root.places.length && (root.placesListed || (root.outlookPage && !root.attendeesLocked) || !root.places[root.places.length - 1].room)) { root.removePlace(root.places.length - 1); e.accepted = true }
                         }
                         onActiveFocusChanged: if (!activeFocus && text.trim()) root.commitLocation()
                         Accessible.name: qsTr("Add location")
@@ -5289,6 +5295,7 @@ Item {
             color: orc.chip.free ? orc.th.pick("#0E700E", "#54B054", "#54B054") : (orc.chip.color || orc.th.textSecondary)
         }
         Item {
+            visible: !!orc.chip.remove
             x: parent.width - 11 - 20; y: 7; width: 20; height: 20
             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: orc.th.pick("#424242", "#D6D6D6", "#D6D6D6") }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
