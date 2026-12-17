@@ -3,9 +3,11 @@ id: TASK-0882
 title: >-
   Chat list: pushed edits, reactions, deletes and file messages settle rows
   without reading the list
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-17T20:06:00Z'
+updated_date: '2026-12-17T20:19:00Z'
 labels:
   - performance
   - 0.6.1
@@ -25,8 +27,18 @@ TASK-0849's re-measure (2026-12-17 19:05 UTC, OST Test 2 receiving a 5-minute sc
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A pushed reaction, or an edit or a delete of a message older than the row's newest, reads nothing for the list
-- [ ] #2 A pushed edit of the row's newest message updates its preview from the push, as a list read would show it, and reads nothing
-- [ ] #3 A new file message carried in a push updates its row as a text message does (time, sender, preview, order) and reads nothing
-- [ ] #4 Anything else a row shows (a topic, members, a delete of the newest message, a hide or a mute elsewhere) still reads the list as before; tests cover each case
+- [x] #1 A pushed reaction, or an edit or a delete of a message older than the row's newest, reads nothing for the list
+- [x] #2 A pushed edit of the row's newest message updates its preview from the push, as a list read would show it, and reads nothing
+- [x] #3 A new file message carried in a push updates its row as a text message does (time, sender, preview, order) and reads nothing
+- [x] #4 Anything else a row shows (a topic, members, a delete of the newest message, a hide or a mute elsewhere) still reads the list as before; tests cover each case
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- event_hub: ChatPush::message_changes (a person's text, rich text or file message edited, deleted or reacted to, numbered, with its arrival time, in a chat); list_changes leaves those out. ChatPush::row_messages = whole_messages plus files (row_preview makes a row's preview from the message alone).
+- chat_logic::settle_message_changes: a reaction, or an edit or delete of a message older than the row's newest, changes nothing; an edit of the newest updates the preview. A delete of the newest, a newer message, or no row shown as it is reads the list as a thread change did. A chat whose push is only settled changes keeps its unread state.
+- The per-minute push line counts them (settled).
+- Finding for TASK-0849 AC #2: the 19:05 run drew a 429 (Retry-After 180) on GET /v1/users/ME/properties at 19:08:58 UTC after 22 chat-service requests in a minute; OST reads that endpoint 10 times at start and once per list read, Teams 0 times. A shared, briefly kept user-properties read is the next step (after TASK-0881).
+- Tests: edits_deletes_reactions_and_files_are_settled_from_the_push; pushed_edits_reactions_and_deletes_settle_rows.
+<!-- SECTION:NOTES:END -->
