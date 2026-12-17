@@ -474,6 +474,16 @@ class Accepts(unittest.TestCase):
         )
         self.assertEqual(run({"A": src}), [])
 
+    def test_an_instance_narrowing_the_focus_policy_to_clicks(self):
+        files = {
+            "Chip": "import QtQuick\nRectangle {\n    id: chip\n"
+            + KEYS.replace("activeFocusOnTab: true", "focusPolicy: Qt.StrongFocus")
+            + "}\n",
+            "A": "import QtQuick\nItem {\n    Chip {\n        focusPolicy: Qt.ClickFocus\n"
+            "        TapHandler { onTapped: go() }\n    }\n}\n",
+        }
+        self.assertEqual(run(files), [("A.qml", 3, "Chip with a TapHandler: no focus")])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'

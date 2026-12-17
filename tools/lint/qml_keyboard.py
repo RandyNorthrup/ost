@@ -297,8 +297,9 @@ def focus_off(text):
     `focusPolicy: Qt.NoFocus`) without another way in (KeyNavigation)."""
     focus = binding(text, "activeFocusOnTab")
     policy = binding(text, "focusPolicy")
+    # (A policy that doesn't let Tab in, NoFocus, ClickFocus or WheelFocus, turns it off.)
     off = (focus is not None and focus.strip().split(";")[0].strip() == "false") or (
-        policy is not None and "NoFocus" in policy
+        policy is not None and not re.search(r"\bQt\.(TabFocus|StrongFocus)\b", policy)
     )
     return off and not re.search(KEYNAV, text)
 
