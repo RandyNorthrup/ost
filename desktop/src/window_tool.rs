@@ -76,6 +76,13 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "alphaScan"]
         fn alpha_scan(self: Pin<&mut WindowTool>, path: &QString) -> QString;
+
+        /// A pointer move with no button to (`x`, `y`) in the window, logical pixels
+        /// (src/native.cpp ost_item_window_hover): the mouse resting there, so hovered states
+        /// follow. For the overlap scan's hovered states (OverlapScan.qml). False without a window.
+        #[qinvokable]
+        #[cxx_name = "hoverAt"]
+        fn hover_at(self: Pin<&mut WindowTool>, x: f64, y: f64) -> bool;
     }
 
     // QQuickItem takes a QQuickItem parent; QML parents it.
@@ -97,6 +104,8 @@ unsafe extern "C" {
     /// Its layer-shell window: exclusive zone -1, on its QWindow's screen
     /// (src/native.cpp).
     fn ost_item_layer_overlay(item: *mut core::ffi::c_void);
+    /// A pointer move with no button to scene point (x, y) of `item`'s window (src/native.cpp).
+    fn ost_item_window_hover(item: *mut core::ffi::c_void, x: f64, y: f64) -> bool;
     fn ost_item_window_alpha(
         item: *mut core::ffi::c_void,
         path: *const core::ffi::c_char,
@@ -167,6 +176,11 @@ impl qobject::WindowTool {
     pub fn layer_overlay(self: Pin<&mut Self>) {
         // SAFETY: as in exposed.
         unsafe { ost_item_layer_overlay(self.item()) }
+    }
+
+    pub fn hover_at(self: Pin<&mut Self>, x: f64, y: f64) -> bool {
+        // SAFETY: as in exposed.
+        unsafe { ost_item_window_hover(self.item(), x, y) }
     }
 
     pub fn alpha_scan(mut self: Pin<&mut Self>, path: &QString) -> QString {

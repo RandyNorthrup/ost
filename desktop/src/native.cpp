@@ -1154,6 +1154,25 @@ extern "C" size_t ost_item_window_alpha(void *item, const char *path, char *out,
     return n;
 }
 
+#include <QtGui/QMouseEvent>
+
+// A pointer move with no button to scene point (x, y) of `item`'s window, logical pixels: the
+// mouse resting there, so HoverHandlers and hovered states follow it as they do for a real
+// pointer. For the overlap scan's hovered states (OverlapScan.qml hoverAt, TASK-0877). False
+// when there's no window.
+extern "C" bool ost_item_window_hover(void *item, double x, double y) noexcept
+{
+    if (!onGuiThread())
+        return false;
+    auto *w = qobject_cast<QQuickWindow *>(item_window(item));
+    if (!w)
+        return false;
+    const QPointF scene(x, y);
+    QMouseEvent e(QEvent::MouseMove, scene, scene, w->mapToGlobal(scene), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(w, &e);
+    return true;
+}
+
 // Before the item's window first shows: a layer-shell surface on `layer`
 // (2 top, 3 overlay) that takes the keyboard only when clicked and doesn't
 // take focus when it appears. False without a layer shell (X11, GNOME):
