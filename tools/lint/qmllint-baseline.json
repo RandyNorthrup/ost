@@ -539,7 +539,7 @@
    "unqualified": 16
   },
   "desktop/qml/JoinTeamPage.qml": {
-   "unqualified": 94
+   "unqualified": 9
   },
   "desktop/qml/KeyboardShortcuts.qml": {
    "unqualified": 3
@@ -1033,7 +1033,7 @@
    "unqualified": 9
   },
   "desktop/qml/TeamPictureDialog.qml": {
-   "unqualified": 25
+   "unqualified": 5
   },
   "desktop/qml/TeamSettingsView.qml": {
    "unqualified": 14
