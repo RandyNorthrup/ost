@@ -757,12 +757,30 @@ Window {
         if (!visible) callBackend.nearbyRooms(false)
     }
     Rectangle { anchors.fill: parent; color: theme.pane }
-    // A meeting theme's background picture behind the page (TASK-0780).
+    // A meeting theme's background picture behind the page (TASK-0780), as
+    // Teams 26304's calling-screen-background (read live 2026-12-17): the
+    // picture covers the page (cover, centred) under a gradient from
+    // #F0F0F0 at the top to clear at 70%, and the footer band below keeps
+    // the pane's colour. (Teams' dark gradient isn't read yet: none there.)
     Image {
         anchors.fill: parent
         visible: !!win.themeBackground
         source: win.themeBackground
         fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true
+    }
+    Rectangle {
+        anchors.fill: parent
+        visible: !!win.themeBackground && !theme.dark
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#F0F0F0" }
+            GradientStop { position: 0.7; color: Qt.rgba(240 / 255, 240 / 255, 240 / 255, 0) }
+        }
+    }
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width; height: 36
+        visible: !!win.themeBackground && !win.narrow
+        color: theme.pane
     }
 
     // Teams' child-window title row: "Meeting join | <title>" and Settings
@@ -998,12 +1016,16 @@ Window {
         anchors.horizontalCenterOffset: -win.reservedPaneW / 2
         y: win.narrowTop + 18 - win.narrowScroll
         spacing: 14
-        Image {
+        // (A meeting theme's logo overhangs the same slot, as below.)
+        Item {
             anchors.verticalCenter: parent.verticalCenter
-            // A meeting theme's logo (44 x 44 in Teams' branded pre-join).
-            source: win.themeLogo || "../assets/logo.png"
-            width: win.themeLogo ? 44 : 40; height: width
-            sourceSize: Qt.size(88, 88); fillMode: Image.PreserveAspectFit; smooth: true
+            width: 40; height: 40
+            Image {
+                anchors.centerIn: parent
+                source: win.themeLogo || "../assets/logo.png"
+                width: win.themeLogo ? 44 : 40; height: width
+                sourceSize: Qt.size(88, 88); fillMode: Image.PreserveAspectFit; smooth: true
+            }
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
@@ -1033,12 +1055,20 @@ Window {
         // (Under the account card when it shows.)
         y: win.headerTop - win.narrowScroll
         spacing: 6
-        Image {
+        // A meeting theme's logo is 44 x 44 in Teams' branded pre-join,
+        // centred on the same 40 x 40 slot: it overhangs it by 2 all round
+        // and the title stays put (read live 2026-12-17 at 1184 and 1008
+        // wide; Teams' logo, title, panels and Join now all sat another
+        // 1-2 px higher than OST's there, so that part isn't the theme's).
+        Item {
             anchors.horizontalCenter: parent.horizontalCenter
-            // A meeting theme's logo (44 x 44 in Teams' branded pre-join).
-            source: win.themeLogo || "../assets/logo.png"
-            width: win.themeLogo ? 44 : 40; height: width
-            sourceSize: Qt.size(88, 88); fillMode: Image.PreserveAspectFit; smooth: true
+            width: 40; height: 40
+            Image {
+                anchors.centerIn: parent
+                source: win.themeLogo || "../assets/logo.png"
+                width: win.themeLogo ? 44 : 40; height: width
+                sourceSize: Qt.size(88, 88); fillMode: Image.PreserveAspectFit; smooth: true
+            }
         }
         // The heading 65 under the logo's top for Meet now in the large
         // layout, 59 otherwise (Teams 26334).

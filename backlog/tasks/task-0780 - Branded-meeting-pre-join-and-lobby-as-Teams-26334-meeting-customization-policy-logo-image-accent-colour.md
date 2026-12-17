@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-13T19:06:00Z'
-updated_date: '2026-12-17T01:45:00Z'
+updated_date: '2026-12-17T09:47:00Z'
 labels:
   - calls
   - meetings
@@ -48,4 +48,11 @@ With Teams Premium, a meeting organized by a user under a Teams meeting customiz
   - The pre-join's preheat puts the theme in prejoin_info_json, fetches its pictures (video_effects::theme_image: Skype token, cached by object id), then sends the details again with file:// pictures if the pre-join still shows that meeting.
   - PreJoin.qml swaps in the theme's logo (44 x 44), draws its background picture behind the page, and colours the pre-join's brand spots (Join now, toggles, chosen radio, links) with the accent. Hover is a darker accent until Teams' ramp is read. Not in High contrast. Unthemed meetings are unchanged.
 - To do: the live side-by-side check (light and dark, 1184 and 1008), Teams' hover and focus shades, and the lobby screen.
+
+- Side by side, s31 (2026-12-17 08:15-08:19 UTC) and s32 (09:35-09:42 UTC). Teams desktop 26304.1215.5447.8183 (logged) on testpc2 as ost-test2. OST: this branch's harness build (eb4ce4b0c) in testpc2's WSL, as ost-test2 (s31) and ost-test3 (s32). Test meetings only, cancelled after. Both organizers' meetings carry the "OST TEST theme" (accent #167878).
+  - OST draws the theme: accent #167878, logo and background fetched (file:// paths). The logo is 44 x 44 at Teams' x (570 at 1184 wide, 482 at 1008), but 3.1-3.2 px lower than Teams' (130 vs 126.86, 141 vs 137.78). Its title and date sat 6 px lower than Teams' at both widths.
+  - Logo: Teams centres the 44 x 44 logo on the Teams logo's 40 x 40 slot, so it overhangs by 2 and the title doesn't move. OST now does the same. Teams' logo, title, panels and Join now all sit another 1-2 px higher than OST's, so that part isn't the theme's.
+  - Background (s32, `[data-tid=calling-screen-background]` over the whole page): #F5F5F5, with the picture in its `::after` (cover, centred) and a `::before` gradient on top, rgb(240, 240, 240) at 0% to clear at 70%. Pixels agree: #EDEEF0 at y 40 down to the picture's #D6DCF0 at 70%. A #F5F5F5 footer band covers y 676-712 at both widths. OST now draws the same gradient and band; it drew the picture flat to the bottom before. The dark gradient isn't read yet.
+  - Shades (s31, Teams' computed styles): the toggle, the chosen radio and the links (Change, Test mic and speaker) are #247A7A. Join now is #1C6463 at rest and #206D6C hovered (lighter). Focused, it keeps #1C6463 with a black 1 px border and a 2 px focus ring. So Teams derives a palette from the accent. A search of the pre-join page's scripts (s32) found nothing: it loads only 4 small scripts, and the main window's code wasn't reached. OST still uses the accent with a darker hover. AC #2 waits on reading that code.
+  - Teams' footer shows an info icon after "Need help?" in the branded pre-join; OST doesn't yet. What it does is still to be read.
 <!-- SECTION:NOTES:END -->

@@ -760,9 +760,9 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
 - **Computer audio** has a header of 52 (compact 68), its label centred in it. The device rows sit under it on #FAFAFA (Dark #1A1A1A): the mic name 24 down (compact 10), the speaker 66 (48), and "Test mic and speaker" 104 (82). Phone audio, Room audio and Don't use audio are 41 (compact 43) tall, 6 (4.5) apart.
 - **Text.** "Your camera is turned off" is 14/700 NeutralForeground3. The audio labels and device names are NeutralForeground2 (#424242, Dark #D6D6D6).
 - **A meeting theme** (Teams Premium's meeting customization policy; TASK-0780; Teams 26304.1215.5447.8183, testpc2, 2026-12-15). For a meeting whose organizer has a theme, the join answer's `meetingDetails.brandingInfo` names it: `defaultTheme` is one of `meetingBrandingThemes` by `identity`, with `brandAccentColor`, `logoImageLightUri`/`DarkUri` and `backgroundImageLightUri`/`DarkUri` (media store pictures). Teams' pre-join then draws:
-  - the theme's logo in place of the Teams logo, 44 x 44 and centred (570, 126.86 at 1184 x 712);
-  - the accent on Join now, the camera toggle, the chosen radio and the links (the toggle reads #247A7A for #167878, Join now #1C6463 while focused);
-  - a light background (#DBE0F0 to #F5F5F5 in the capture) instead of plain #F5F5F5.
+  - the theme's logo in place of the Teams logo, 44 x 44 and centred on the Teams logo's 40 x 40 slot, so it overhangs it by 2 and the title doesn't move (570, 126.86 at 1184 x 712; 482, 137.78 at 1008 x 712);
+  - shades of the accent, not the accent itself (read 2026-12-17 for #167878): the camera toggle, the chosen radio and the links #247A7A; Join now #1C6463 at rest and #206D6C on hover; focused, #1C6463 with a black border and its focus ring. How Teams derives them from the accent is still to be read from its code; OST uses the accent with a darker hover until then;
+  - the background picture over the whole page (`[data-tid=calling-screen-background]`: #F5F5F5, its `::after` the picture with `cover`, centred), under its `::before` gradient from rgb(240, 240, 240) at the top to clear at 70%. The footer band (the bottom 36 px, "Need help?") keeps #F5F5F5. The dark theme's gradient isn't read yet.
   OST reads the theme in the preheat, fetches its pictures with the Skype token, and draws the logo, the accent and the background picture (light or dark with the app's theme). It keeps Teams' look in High contrast.
 
 ### Structure (`BG`, top to bottom)
