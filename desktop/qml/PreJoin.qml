@@ -1902,32 +1902,12 @@ Window {
         // 24 under the columns (Teams; the effects picker may reach lower).
         y: win.narrow ? panels.y + panels.height + 16 : panels.y + Math.max(win.columnH, audioColumn.height) + 24
         spacing: 8
-        Rectangle {
-            id: hcFill2
-            width: win.narrow ? (win.narrowW - 8) / 2 : 96; height: 32; radius: theme.radius
-            color: cxh.hovered ? theme.rowHover : theme.input; border.color: theme.stroke
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
-            HoverHandler { id: cxh; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: win.cancel() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Cancel")
-            Accessible.onPressAction: win.cancel()
-            // (Connecting puts the focus here, as Teams does.)
-            Item {
-                id: cancelButton
-                anchors.fill: parent
-                activeFocusOnTab: true
-                // (The ring shows for the keyboard only, as Fluent's.)
-                Keys.onReturnPressed: win.cancel()
-                Keys.onSpacePressed: win.cancel()
-                // Fluent's focus ring: 2 px, inside the button's edge.
-                Rectangle {
-                    // (Item.focusReason, Qt 6.7: not in qmllint's type data.)
-                    visible: cancelButton.activeFocus && (cancelButton.focusReason === Qt.TabFocusReason || cancelButton.focusReason === Qt.BacktabFocusReason) // qmllint disable missing-property
-                    anchors.fill: parent; radius: theme.radius
-                    color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
-                }
-            }
+        // (Connecting puts the focus here, as Teams does.)
+        PreJoinCancelButton {
+            id: cancelButton
+            th: theme
+            width: win.narrow ? (win.narrowW - 8) / 2 : 96; height: 32
+            onClicked: win.cancel()
         }
         Rectangle {
             id: hcFill3
