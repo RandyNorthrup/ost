@@ -539,6 +539,23 @@ test("a raised flyout over the messages (z > 0, opaque) is a popup in all but na
     assert.ok(findOverlaps(root, 1000, T, 80, opacityOpts()).some(f => f.kind === "surface over a list"));
 });
 
+test("a raised flyout whose background is a FluentSurface (shadows, then a fill over it all) is a popup in all but name too", () => {
+    // (the participants flyout: Item { z: 50; FluentSurface { anchors.fill: parent } ... }, reported as
+    // a surface over the messages in the 2026-12-17 re-sweep's transitions)
+    const { view } = chat();
+    view.contentHeight = 2000;
+    const shadow = item("QQuickRectangularShadow", { x: 0, y: 0, width: 251, height: 150 });
+    const bg = fill({ width: 251, height: 150 }, 1);
+    const surface = item("FluentSurface_QMLTYPE_9", { width: 251, height: 150 }, [shadow, bg]);
+    const pane = item("QQuickItem", { x: 600, y: 80, width: 251, height: 150, z: 50 }, [surface, text("People (2)", { x: 16, y: 16, width: 100, height: 18 })]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [view, pane]);
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+    bg.color = { r: 1, g: 1, b: 1, a: 0.5 }; // its background half see-through: not a raised panel, reported
+    assert.ok(findOverlaps(root, 1000, T, 80, opacityOpts()).some(f => f.kind === "surface over a list"));
+    bg.color = { r: 1, g: 1, b: 1, a: 1 }; pane.z = 0; // laid flat over the list: reported
+    assert.ok(findOverlaps(root, 1000, T, 80, opacityOpts()).some(f => f.kind === "surface over a list"));
+});
+
 test("a popup's translucent scroll bar over its own opaque background shows nothing of what's under the popup", () => {
     const { view } = chat();
     const bar = fill({ x: 190, y: 0, width: 6, height: 120 }, 0.75);
