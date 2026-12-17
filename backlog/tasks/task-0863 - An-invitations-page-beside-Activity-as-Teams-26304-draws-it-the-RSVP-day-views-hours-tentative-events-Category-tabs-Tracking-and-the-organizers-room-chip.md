@@ -7,6 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T06:24:00Z'
+updated_date: '2026-12-17T18:40:00Z'
 labels:
   - parity
   - desktop
@@ -27,3 +28,12 @@ Measured 2026-12-17 06:15-06:23 UTC on testpc2 (Teams 26304.1215.5447.8183, OST 
 - [ ] #2 An invitation's page beside Activity has Teams' command bar (Category after Show as), tabs (Chat, Shared, Details, Recap, the rest under +n) and Tracking pane, checked side by side
 - [ ] #3 The organizer's page shows the room chip with its availability and removes it as Teams does (the update sent), checked live
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (cal-room-chip, 2026-12-17; measured in cal30/cal30b on testpc2, Teams 26304):
+- AC #3: Outlook's page lists all its places as chips (OutlookPlaceChip): a room's with its 28 px #5B5FC7 circle (14 px door), name 12/16 and free/busy 10/14 ('Available' #0E700E Light, #54B054 Dark and High contrast), any other place's with its name at 15; the pill #FFFFFF / #292929 with a #E0E0E0 / #525252 edge; a 20 px remove x 8 after the text, 11 from the end; chips 4 apart. High contrast checked against Teams' own shell (black app bar, yellow Tracking avatar): the hosted form keeps the dark chip there. A removed room goes into Outlook's update (RemovedResources and the remaining Resources); Teams' own request is still to be captured (its x answers only a trusted click; a synthetic one opens the room's card: 'Available all day • Meeting room for 6 people', Overview / Details).
+- AC #1: the RSVP day view of a meeting today starts an hour before the popover opened; Light: the view #FAFAFA, the invitation #E8EBFA with a 4 px brand edge hatched while unanswered or tentative, the day's other events #F0F0F0 with a #616161 edge (Dark and High contrast to measure).
+- AC #2 (part): on the page beside Activity an invitation's Show as works (saved at once) and Category ▾ follows it. Still to build: the tabs (Chat, Shared, Details, Recap, +n) and the Tracking pane, from the cal31 measurement.
+<!-- SECTION:NOTES:END -->
