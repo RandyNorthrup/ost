@@ -5971,25 +5971,27 @@ impl qobject::ChatBackend {
     /// hundred keep theirs.
     pub(super) fn check_unread(self: Pin<&mut Self>) {
         // (One check at a time: one that comes while another waits or runs
-        // leaves its chats for the next, which follows it; issue #671.)
-        static RUNNING: AtomicBool = AtomicBool::new(false);
-        static AGAIN: AtomicBool = AtomicBool::new(false);
-        if RUNNING.load(Ordering::SeqCst) {
-            AGAIN.store(true, Ordering::SeqCst);
+        // leaves its chats for the next, which follows it; issue #671. The
+        // handoff is one atomic state, as the check ends on the runtime's
+        // thread: Codex on #694.)
+        static CHECK: OneAtATime = OneAtATime::new();
+        if !CHECK.start() {
             return;
         }
-        let ids: Vec<String> = match unread_to_check().lock() {
-            Ok(mut s) => s.drain().collect(),
-            Err(_) => return,
-        };
+        let qt = self.qt_thread();
+        let ids: Vec<String> = unread_to_check()
+            .lock()
+            .map(|mut s| s.drain().collect())
+            .unwrap_or_default();
         if ids.is_empty() {
+            if CHECK.finish() {
+                let _ = qt.queue(|this| this.check_unread());
+            }
             return;
         }
         // Where each chat stood as the request went out.
         let marks = self.rust().unread.marks(ids);
-        RUNNING.store(true, Ordering::SeqCst);
         push_stats().unread_checks.fetch_add(1, Ordering::Relaxed);
-        let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -5999,8 +6001,7 @@ impl qobject::ChatBackend {
             }
             .await;
             let again = |qt: &cxx_qt::CxxQtThread<qobject::ChatBackend>| {
-                RUNNING.store(false, Ordering::SeqCst);
-                if AGAIN.swap(false, Ordering::SeqCst) {
+                if CHECK.finish() {
                     let _ = qt.queue(|this| this.check_unread());
                 }
             };

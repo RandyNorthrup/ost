@@ -748,6 +748,19 @@ async fn issue_671_a_long_throttle_is_capped_and_a_refused_open_shows_why() {
     assert!(!logged.contains("6d498bd5"), "{logged}");
 }
 
+// A gate a test closed goes with its server: another test's server given
+// the same port later found a 144 s hold and was refused (#694's CI).
+#[tokio::test]
+async fn a_test_servers_gates_go_with_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(144)));
+    assert!(chat_gate::remaining(&base) > Duration::from_secs(140));
+    chat_gate::forget_test_server(server.address());
+    assert!(chat_gate::remaining(&base).is_zero());
+}
+
 // Issue #671: background loops (the chat list, unread states, Activity)
 // wait for a closed gate to open, and a moment more, instead of being
 // refused at once and asking again every second or two through the hold.
