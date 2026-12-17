@@ -1273,6 +1273,7 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
         Some(super::super::send_bwe::shared(
             super::super::twcc::EXTENSION_ID,
         )),
+        None,
     ));
     let mut buf = [0u8; 1500];
     let mut got_rtp = 0;
@@ -1309,6 +1310,76 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
     assert!(got_rtp >= 2 && got_sr, "rtp {got_rtp}, sr {got_sr}");
     drop(tx);
     // The sender ended: so does the forwarder.
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// On the camera's line, the first frame is followed by a bandwidth probe:
+/// padding-only packets on the camera's SSRC, numbered after the frame and
+/// carrying the transport-wide sequence (TASK-0845).
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (ours, theirs) = (material(7), material(8));
+    let srtp = Arc::new(Mutex::new(Some(
+        srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
+    )));
+    let mut peer_srtp = srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    let line = super::super::webrtc_video::RtpLine::new(OUR_VIDEO);
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fwd = tokio::spawn(forward_video(
+        rx,
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
+        srtp,
+        super::super::call_health::Kind::VideoSend,
+        OUR_VIDEO,
+        Some(super::super::send_bwe::shared(
+            super::super::twcc::EXTENSION_ID,
+        )),
+        Some(line.clone()),
+    ));
+    let first = line.take_seq();
+    tx.send(rtp::encode(
+        PT_H264_OFFER,
+        first,
+        90_000,
+        OUR_VIDEO,
+        &[0x65; 50],
+    ))
+    .unwrap();
+    let mut buf = [0u8; 1500];
+    let mut media = 0;
+    let mut seqs = Vec::new();
+    while let Ok(Ok((n, _))) =
+        tokio::time::timeout(Duration::from_millis(500), peer.recv_from(&mut buf)).await
+    {
+        let data = &buf[..n];
+        if data[1] == 200 {
+            continue;
+        }
+        let p = rtp::decode(&peer_srtp.unprotect(data).unwrap()).unwrap();
+        assert_eq!(p.ssrc, OUR_VIDEO);
+        assert_eq!(p.payload_type, PT_H264_OFFER);
+        assert!(p.extension, "stamped for feedback");
+        if p.padding {
+            assert!(p.payload.is_empty(), "padding only");
+            seqs.push(p.sequence_number);
+        } else {
+            media += 1;
+        }
+    }
+    assert_eq!(media, 1);
+    assert!(seqs.len() >= 5, "probe packets {}", seqs.len());
+    let want: Vec<u16> = (1..=seqs.len() as u16)
+        .map(|i| first.wrapping_add(i))
+        .collect();
+    assert_eq!(seqs, want, "numbered on after the frame");
+    drop(tx);
     tokio::time::timeout(Duration::from_secs(5), fwd)
         .await
         .unwrap()

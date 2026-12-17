@@ -1187,8 +1187,8 @@ impl RtpLine {
     }
 
     /// The next packet's sequence number (unique even while an old sender
-    /// is still finishing beside a new one).
-    fn take_seq(&self) -> u16 {
+    /// is still finishing beside a new one; probe padding takes them too).
+    pub(crate) fn take_seq(&self) -> u16 {
         self.next_seq.fetch_add(1, Ordering::Relaxed)
     }
 
@@ -1196,6 +1196,22 @@ impl RtpLine {
     fn timestamp(&self) -> u32 {
         (self.epoch.elapsed().as_micros() * 90 / 1000) as u32
     }
+}
+
+/// A padding-only RTP packet (RFC 3550 5.1: the P bit, `pad` bytes of
+/// which the last says how many), for bandwidth probes: receivers skip it
+/// as media but report its arrival in transport-wide feedback.
+pub fn padding_packet(pt: u8, seq: u16, timestamp: u32, ssrc: u32, pad: usize) -> Vec<u8> {
+    let pad = pad.clamp(1, 255);
+    let mut p = Vec::with_capacity(12 + pad);
+    p.push(0xA0);
+    p.push(pt & 0x7f);
+    p.extend_from_slice(&seq.to_be_bytes());
+    p.extend_from_slice(&timestamp.to_be_bytes());
+    p.extend_from_slice(&ssrc.to_be_bytes());
+    p.resize(12 + pad, 0);
+    p[11 + pad] = pad as u8;
+    p
 }
 
 impl VideoSender {
