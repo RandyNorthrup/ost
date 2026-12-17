@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-13T19:05:00Z'
-updated_date: '2026-12-17T09:44:00Z'
+updated_date: '2026-12-17T09:48:00Z'
 labels:
   - calls
   - meetings
@@ -42,7 +42,7 @@ TASK-0626 built the Share disabled reasons from Teams 26304's ShareButton rules,
   - Its options, as OST reads them in the call (callWindow.controlsOptions), carry the protection keys: WatermarkVbssEnabled and WatermarkVideoEnabled (both false; pattern "tiled", opacity 30), MeetingEndToEndEncryption, PreventScreenCapture, IsCopyRestrictionEnforced and DetectSensitiveContentDuringScreenSharing (all false), and EnableMeetingBranding true with AppliedMeetingTheme (the tenant's test theme).
   - So a scheduled meeting can carry a watermark. Next try: turn WatermarkVbssEnabled and WatermarkVideoEnabled on for a test-only scheduled meeting, then join it from Teams (which enforces it) and from OST (which can't), side by side, for AC #1 and #2.
 
-- s32, 2026-12-17 09:35-09:42 UTC, live with test accounts only. Teams desktop 26304.1215.5447.8183 (logged) on testpc2 as ost-test2. OST: a harness build of main + TASK-0780 in testpc2's WSL, as ost-test3.
+- s32, 2026-12-17 09:35-09:42 UTC, live with test accounts only. Teams desktop 26304.1215.5447.8183 (logged) on testpc2 as ost-test2. OST: a harness build of main plus the meeting theme branch in testpc2's WSL, as ost-test3.
   - OST scheduled "OST watermark check (test accounts only)", joined it as organizer and turned both watermarks on through the meeting's own options (applyMeetingOptions: WatermarkVbssEnabled and WatermarkVideoEnabled true; read back true, pattern "tiled", opacity 30). No tenant or policy change. The meeting was cancelled at the end.
   - The join answer then carries `waterMarkCapability: {anonymousUsers: "WatermarkWithDisplayName", enabledForVbss: true, enabledForVideo: true, vbssSettings/videoSettings: {opacity: 30, pattern: "Tiled"}}` in meetingDetails.meetingCapability. It has no `watermarkScreenShareEnabled` or `watermarkVideoEnabled` keys (0 in the run's log).
   - OST's pre-join, reopened after OST left: Teams' alert for a client that can't apply a watermark, "You won't see meeting video. A watermark will be applied, which isn't supported on the Teams platform you're using." (alert watermarkUnsupported).
