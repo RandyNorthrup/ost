@@ -1,0 +1,33 @@
+---
+id: TASK-0859
+title: >-
+  Dialog scrims dim at Teams' 50% in High contrast: 92 dialogs use a fixed 40%
+  black
+status: To Do
+assignee: []
+created_date: '2026-12-17T03:59:00Z'
+labels:
+  - overlap
+  - translucency
+dependencies: []
+priority: medium
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+The overlap scan's translucency sweep (test-infra, 2026-12-17, linuxlt, OST as ost-test1) found the Leave chat dialog's scrim at 40% black in High contrast. Teams dims behind a dialog with Fluent's colorBackgroundOverlay: 40% black in Light and 50% in High contrast (TASK-0806, desktop/tests/dialog_overlay.test.mjs).
+
+Built so far: TASK-0806 and TASK-0612 put 35 of the 127 Overlay.modal scrims on theme.hc("#66000000", "#80000000") or pick(0.4, 0.5). The other 92 use a colour that ignores the theme, so High contrast gets 40%. Examples: LeaveChatDialog, PauseNotificationsDialog, WebAuthDialog, RenameMyselfDialog, RecordingConsent, MeetingFileShareDialog, ContentCameraDialog, RingOthersDialog; MeetingForm and CalendarView have 8 each, FileActions 6. Odd ones to check against Teams: ShareContactDialog's scrim is transparent; RoleChangeDialog dims with #252424 at 75%; PreJoin uses 40/60/80%.
+
+Dialog_overlay.test.mjs only checks the theme.hc() spellings, so it misses these.
+
+Dark: Fluent's webDarkTheme uses 50%. Teams 26304's own dialog backdrop is read in Light, Dark and HC by the test-infra agent's 07:25 UTC session on testpc2; the numbers go in this task's notes.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Every dialog's Overlay.modal dims at Teams' alpha for the theme: 40% black in Light and 50% in High contrast, and in Dark as Teams 26304 measures (this task's notes)
+- [ ] #2 desktop/tests/dialog_overlay.test.mjs checks every Overlay.modal, whatever its spelling. A colour that ignores the theme fails unless it's listed with the Teams measurement it matches
+- [ ] #3 The overlap scan's translucency sweep in High contrast (tools/testinfra/overlap/translucency-sweep.sh) reports no dialog scrim off Teams' alpha (overlap_check.mjs SCRIM)
+<!-- AC:END -->
