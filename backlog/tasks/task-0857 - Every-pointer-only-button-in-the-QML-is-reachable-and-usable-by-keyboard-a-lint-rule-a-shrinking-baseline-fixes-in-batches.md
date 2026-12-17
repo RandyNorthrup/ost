@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T02:42:00Z'
+updated_date: '2026-12-17T02:43:00Z'
 labels:
   - qml
   - lint
@@ -27,5 +28,5 @@ OST's chat header call button (Conversation.qml's HeaderAction, a Rectangle plus
 - [ ] #2 A decorative or pointer-only object is exempt with a short justification comment the check reads; the exemption without a reason is itself a finding
 - [ ] #3 CI runs the check (tools/lint/lint.sh) against a per-file baseline that may only shrink, as qmllint's does
 - [ ] #4 The count by file is reported, and the findings are fixed in batches, shared components first (icon buttons, menu rows), each batch with a QML test that tabs to the control and activates it with Enter and Space; the look and the mouse behaviour don't change
-- [ ] #5 HeaderAction (Conversation.qml) is left to TASK-0856, coordinated with the calls agent, so it isn't fixed twice
+- [ ] #5 HeaderAction (Conversation.qml) is fixed here: TASK-0856 dropped its keyboard part; its hover tooltip stays TASK-0856's, coordinated with the calls agent (whoever lands second rebases)
 <!-- AC:END -->
