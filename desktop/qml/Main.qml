@@ -3069,7 +3069,7 @@ Window {
         shown: started && !backend.hasCredentials
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         z: 5
         sourceComponent: Component {
             SignIn {
@@ -3093,7 +3093,7 @@ Window {
 
     AppRail {
         id: rail
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: parent.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: parent.left }
         // Teams for personal use's own bar (Chat, Copilot, Communities,
         // Activity …) and its Upgrade button over the other-accounts hub.
         personal: backend.personalAccount
@@ -3202,7 +3202,7 @@ Window {
         visible: rail.current === "tfl-copilot"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: CopilotUpsellView {
             onExplorePlans: backend.openExternal(window.plansUrl)
             onViewBenefits: backend.openExternal("https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products")
@@ -3216,7 +3216,7 @@ Window {
         visible: rail.current === "tfl-communities"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: CommunitiesView {
             onLearnMore: backend.openExternal("https://go.microsoft.com/fwlink/?LinkId=2375512")
             onStartGroupChat: { rail.current = "chat"; window.startNewChat(false) }
@@ -3302,7 +3302,7 @@ Window {
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (window.composing && rail.current === "chat")
         z: 3
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             NewChat {
                 id: newChatSelf
@@ -3452,7 +3452,7 @@ Window {
         shown: rail.current === "calls" || window.activityCalls
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "calls" || window.activityCalls)
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: window.activityCalls ? activityView.right : rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: window.activityCalls ? activityView.right : rail.right; right: parent.right }
         sourceComponent: Component {
             CallsView {
                 id: callsViewSelf
@@ -3589,7 +3589,7 @@ Window {
         property string kind: "ring"
         visible: false
         z: 50
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
         Column {
@@ -3642,7 +3642,7 @@ Window {
         shown: rail.current === "meet"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "meet")
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             MeetView {
                 id: meetViewSelf
@@ -3695,7 +3695,7 @@ Window {
         shown: rail.current === "calendar"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (shown)
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             CalendarView {
                 id: calendarSelf
@@ -3802,7 +3802,7 @@ Window {
     // Apps not built yet: an honest placeholder instead of the chat.
     Rectangle {
         visible: ["chat", "calls", "calendar", "meet", "activity", "settings", "onedrive", "planner", "people", "onenote", "add", "whiteboard", "clipchamp", "shifts", "avatars", "office", "help", "communities", "search", "events", "tfl-copilot", "tfl-communities"].indexOf(rail.current) < 0
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         color: theme.surface
         Text {
             anchors.centerIn: parent
@@ -4054,7 +4054,7 @@ Window {
             onVisibleChanged: window.webAppVisibility(this)
             onLoaded: if (item.cacheDropped) item.cacheDropped.connect(() => window.webAppDropped(this))
             active: opened
-            anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+            anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
             sourceComponent: modelData.appId ? personalAppComp : webAppComp
             Component { id: webAppComp; WebApp { appName: modelData.name; appIcon: modelData.icon; appColor: modelData.color; home: modelData.url } }
             Component {
@@ -4105,7 +4105,7 @@ Window {
         id: officeView
         visible: rail.current === "office"
         active: false
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: officeComp
         Component {
             id: officeComp
@@ -4151,7 +4151,7 @@ Window {
         shown: rail.current === "search"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "search")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             SearchView {
                 id: searchViewSelf
@@ -4195,7 +4195,7 @@ Window {
         visible: rail.current === "help"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: HelpView {}
     }
     LazyView {
@@ -4203,7 +4203,7 @@ Window {
         shown: rail.current === "add"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "add")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             StoreView {
                 id: storeSelf
@@ -4226,7 +4226,7 @@ Window {
         shown: rail.current === "people" && !backend.personalAccount
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         Component.onCompleted: chatBackend.contactsLoad()
         sourceComponent: Component {
             PeopleView {
@@ -4259,7 +4259,7 @@ Window {
         visible: rail.current === "people" && backend.personalAccount
         onVisibleChanged: if (visible) opened = true
         active: opened && backend.personalAccount
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: PersonalPeopleView {
             data_: chatBackend.contactsJson ? JSON.parse(chatBackend.contactsJson) : ({})
             busy: chatBackend.contactsBusy
@@ -4285,7 +4285,7 @@ Window {
         visible: rail.current === "events"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         /// Calendar ▸ New ▸ Webinar / Town hall: open Events on its form.
         property string pendingTemplate: ""
         onLoaded: {
@@ -4330,7 +4330,7 @@ Window {
         visible: rail.current === "recaps"
         onVisibleChanged: if (visible) opened = true
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: MeetingRecapsView {
             tab: recapsView.startTab
             onToast: d => window.showToast(d)
@@ -4345,7 +4345,7 @@ Window {
     FileViewer {
         id: fileViewer
         z: 50
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         onMenuRequested: (f, anchor) => conversation.openFileCardMenu(f, anchor, 4)
     }
     Connections { target: rail; function onCurrentChanged() { fileViewer.close() } }
@@ -4358,7 +4358,7 @@ Window {
         shown: rail.current === "onedrive"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "onedrive")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             OneDriveView {
                 id: oneDriveSelf
@@ -4525,7 +4525,7 @@ Window {
         shown: chatList.yourTeamsOpen && !window.manageTeamId && !window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen && !window.teamPage
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (chatList.yourTeamsOpen && !window.manageTeamId && !window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen && !window.teamPage)
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             YourTeams {
                 id: yourTeamsSelf
@@ -4603,7 +4603,7 @@ Window {
         shown: window.teamPage === "create" && rail.current === "chat"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (window.teamPage === "create" && rail.current === "chat")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             CreateTeamPage {
                 id: createTeamPageSelf
@@ -4620,7 +4620,7 @@ Window {
         shown: window.teamPage === "join" && rail.current === "chat"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (window.teamPage === "join" && rail.current === "chat")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             JoinTeamPage {
                 id: joinTeamPageSelf
@@ -4637,7 +4637,7 @@ Window {
         shown: !!window.manageTeamId
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (!!window.manageTeamId && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen)
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             ManageTeam {
                 id: manageTeamSelf
@@ -4667,7 +4667,7 @@ Window {
         shown: !!window.manage
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (!!window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen)
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             ManageChannel {
                 id: manageChannelSelf
@@ -4716,7 +4716,7 @@ Window {
         // An expanded tab takes the list's place (Teams' Expand tab), as
         // does a channel meeting's Attendance view.
         visible: rail.current === "chat" && !conversation.tabExpanded && !conversation.channelAttendance && !window.teamPage && !window.requestsInPlace
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right }
         chats: chatStore.list
         teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         // The new chat form selects nothing but its own row.
@@ -4782,7 +4782,7 @@ Window {
         onVisibleChanged: window.webAppVisibility(this)
         onLoaded: item.cacheDropped.connect(() => window.webAppDropped(communityPage))
         active: opened && url.length > 0
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         // (Another community: the same host, pointed at its page as `home`
         // changes.)
         sourceComponent: WebApp {
@@ -4820,7 +4820,7 @@ Window {
         onVisibleChanged: window.webAppVisibility(this)
         onLoaded: item.cacheDropped.connect(() => window.webAppDropped(copilotView))
         active: opened
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: WebApp {
             appName: "Copilot"; appId: "b5abf2ae-c16b-4310-8f8a-d3bcdb52f162"
             teamsHost: true; personalApp: true; ssr: true
@@ -4836,7 +4836,7 @@ Window {
     MentionsView {
         id: mentionsView
         visible: rail.current === "chat" && chatList.mentionsOpen
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         items: theme.activityItems(chatBackend)
         chats: chatList.chats
         teams: quickView.teams
@@ -4874,7 +4874,7 @@ Window {
         visible: rail.current === "chat" && chatList.requestsOpen
         inPlace: window.requestsInPlace
         listWidth: chatList.width
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: inPlace ? rail.right : chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: inPlace ? rail.right : chatList.right; right: parent.right }
         requests: chatList.requests
         onOpenRequest: (id, name) => { requestsView.selectedId = id; chatBackend.selectChat(id, name) }
         onBack: chatList.requestsOpen = false
@@ -4890,7 +4890,7 @@ Window {
         // (With the thread view's Copilot open the list takes the chat
         // list's place.)
         compact: !!followedPost && followedPost.visible && followedPost.copilotOpen
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: compact ? rail.right : chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: compact ? rail.right : chatList.right; right: parent.right }
         /// The followed post shown beside the list (Teams' single-thread
         /// view), or null.
         property var threadPick: null
@@ -4936,7 +4936,7 @@ Window {
         shown: quickView.visible && !!quickView.threadPick
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top }
+        anchors { top: statusBar.bottom; bottom: parent.bottom }
         x: quickView.x + quickView.paneWidth
         width: visible ? parent.width - x : 0
         sourceComponent: Component {
@@ -5070,7 +5070,7 @@ Window {
         shown: rail.current === "activity" && !!window.activityPost && activityView.selectedId.length > 0
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: activityView.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: activityView.right; right: parent.right }
         sourceComponent: Component {
             PostThread {
                 id: activityPostViewSelf
@@ -5279,7 +5279,7 @@ Window {
         shown: rail.current === "chat" && chatList.quickOpen === "discover"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "chat" && chatList.quickOpen === "discover")
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: Component {
             DiscoverView {
                 id: discoverViewSelf
@@ -5295,7 +5295,7 @@ Window {
     DraftsView {
         id: draftsView
         visible: rail.current === "chat" && chatList.draftsOpen
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
         onOpenDraft: (id, name) => { chatList.draftsOpen = false; chatBackend.selectChat(id, name) }
     }
@@ -5315,7 +5315,7 @@ Window {
         shown: rail.current === "settings"
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "settings")
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
         sourceComponent: Component {
             SettingsView {
                 id: settingsViewSelf
@@ -5330,7 +5330,7 @@ Window {
     ActivityView {
         id: activityView
         visible: rail.current === "activity"
-        anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right }
         items: theme.activityItems(chatBackend)
         more: chatBackend.activityMore
         onLoadOlder: chatBackend.loadOlderActivity()
@@ -5623,7 +5623,7 @@ Window {
         visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannelHolder.visible && !manageTeamHolder.visible && !yourTeamsHolder.visible && !window.teamPage)
             || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost && !window.activityMeeting)
         chatId: chatBackend.currentChatId
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: chatCopilot.left
             left: conversation.tabExpanded || conversation.channelAttendance ? rail.right : rail.current === "activity" ? activityView.right : chatList.right
             leftMargin: rail.current === "chat" && (chatList.mentionsOpen || !!chatList.quickOpen) ? mentionsView.paneWidth : rail.current === "chat" && chatList.requestsOpen ? (requestsView.inPlace ? 1 : requestsView.paneWidth + 1) : 0 }
         chatName: chatBackend.currentChatName
@@ -5808,7 +5808,7 @@ Window {
         property bool listOpen: false
         readonly property bool shown: conversation.visible && conversation.threadsLayout && (!!rootId || listOpen) && channelId === chatBackend.currentChatId
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: parent.right }
         // (With Copilot open the thread takes the channel's place, Copilot
         // at its right.)
         width: shown ? (copilotOpen ? parent.width - conversation.x : 360) : 0
@@ -5828,7 +5828,7 @@ Window {
         open: shown
         request: conversation.copilotRequest
         ask: conversation.copilotAsk
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilotHistory.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: chatCopilotHistory.left }
         width: shown ? 360 : 0
         onClosed: conversation.copilotOpen = false
         onOpenLink: url => window.openCopilotLink(url)
@@ -5839,7 +5839,7 @@ Window {
         id: chatCopilotHistory
         readonly property bool shown: conversation.visible && conversation.copilotHistoryOpen
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatDetails.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: chatDetails.left }
         width: shown ? 360 : 0
         onClosed: conversation.copilotHistoryOpen = false
     }
@@ -5867,7 +5867,7 @@ Window {
         th: theme
         readonly property bool shown: conversation.visible && conversation.detailsPaneOpen && conversation.tab === "" && !conversation.isChannel
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: findPane.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: findPane.left }
         width: shown ? theme.endSlotWidth(window.width, chatList.x + chatList.width) : 0
         group: conversation.isGroup || conversation.isMeetingChat
         chatId: chatBackend.currentChatId
@@ -5893,7 +5893,7 @@ Window {
         id: findPane
         readonly property bool shown: conversation.visible && conversation.finding && conversation.tab === ""
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: channelMeetings.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: channelMeetings.left }
         width: shown ? 360 : 0
         chatId: chatBackend.currentChatId
         isChannel: conversation.isChannel
@@ -5908,7 +5908,7 @@ Window {
         id: channelMeetings
         readonly property bool shown: conversation.visible && conversation.isChannel && conversation.meetingsOpen
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: tabConversation.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: tabConversation.left }
         width: shown ? theme.endSlotWidth(window.width, chatList.x + chatList.width) : 0
         teamId: conversation.isChannel ? conversation.teamId : ""
         channelId: conversation.isChannel ? conversation.chatId : ""
@@ -5932,7 +5932,7 @@ Window {
         id: tabConversation
         readonly property bool shown: conversation.visible && !!conversation.tabConversationTab
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: threadsPane.left }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; right: threadsPane.left }
         width: shown ? 360 : 0
         // The tab as now listed (its conversation appears once started).
         tab: conversation.tabConversationTab ? (conversation.channelTabs.find(t => t.id === conversation.tabConversationTab.id) || conversation.tabConversationTab) : null
@@ -5944,41 +5944,17 @@ Window {
         onOpenTab: id => { const t = conversation.channelTabs.find(x => x.id === id); if (t) conversation.tab = t.name }
     }
 
-    Rectangle {
+    // OST's status line ("Loading…", "Saving…", an error): under Teams'
+    // app banners at the top, taking layout space as they do, so every
+    // view starts below it and no scroll viewport runs under it (TASK-0854:
+    // at the window's bottom it covered Settings', Calendar's and Calls'
+    // last lines). Every view anchors top: statusBar.bottom.
+    StatusBanner {
         id: statusBar
-        anchors { left: chatList.right; right: parent.right; bottom: parent.bottom }
-        height: backend.statusText ? 24 : 0
-        visible: height > 0
-        color: theme.unreadTint
-        Text {
-            id: statusLine
-            x: 12; anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - x - statusDismiss.width - 8
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            text: backend.statusText
-            font.family: theme.font; font.pixelSize: theme.small
-            color: theme.danger
-        }
-        // Dismiss (issue #671: the line had no way to go; it also goes by
-        // itself once a load or a read of the chat list works).
-        Rectangle {
-            id: statusDismiss
-            anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
-            width: 20; height: 20; radius: 4
-            color: statusDismissHover.hovered ? Qt.rgba(statusLine.color.r, statusLine.color.g, statusLine.color.b, 0.15) : "transparent"
-            Text {
-                anchors.centerIn: parent
-                text: "\u2715"
-                font.family: statusLine.font.family; font.pixelSize: 12
-                color: statusLine.color
-            }
-            HoverHandler { id: statusDismissHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: window.dismissStatus() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Dismiss")
-            Accessible.onPressAction: window.dismissStatus()
-        }
+        anchors { top: appBanner.bottom; left: parent.left; right: parent.right }
+        text: backend.statusText
+        th: theme
+        z: 9
     }
     // Room mode: OST runs as a Teams Rooms device; its front-of-room home
     // covers the app (meetings show in the call window).
