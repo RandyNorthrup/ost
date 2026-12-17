@@ -305,8 +305,9 @@ async function main() {
   const webengine = sources.get("qt6-webengine");
   const qtVersion = (v) => /^(\d+\.\d+\.\d+)/.exec(v)?.[1];
   const builds = [];
-  // The AppImage's QtWebEngine from Qt's own binaries (fetch-qt.sh): QtPdf
-  // is built from the same source.
+  // The AppImage's QtWebEngine: OST's build of Qt's source release of that
+  // version (fetch-qt.sh, TASK-0795), so the same Chromium security level;
+  // QtPdf is built from the same source.
   const upWeb = upstreamComponents(sbom).find((u) => u.name === "qtwebengine");
   if (upWeb) builds.push({ qt: upWeb.version, level: chromium.levels[upWeb.version], web: [upWeb.purl], pdf: [upWeb.purl] });
   if (webengine) {

@@ -1,9 +1,24 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Install the Qt that OST's AppImage (and so the tarball and AUR ost-bin)
 # bundles: The Qt Company's official Linux binaries of a pinned Qt release
-# and its QtWebEngine (TASK-0654):
+# (TASK-0654), with OST's own build of its QtWebEngine (TASK-0795):
 #
 #   sh desktop/packaging/fetch-qt.sh <prefix> [download dir]
+#
+# OST's QtWebEngine and QtPdf: Qt's QtWebEngine source release of the same
+# version, built with proprietary codecs (H.264 and AAC, through Chromium's
+# own FFmpeg) and OST's patches (qtwebengine/patches: WebAuthn's hybrid
+# transport) against this Qt, by qtwebengine/build-qtwebengine.sh, and
+# published with its recipe, inputs and source as a release asset of
+# github.com/RandyNorthrup/ost-deps. Its SHA-256 is pinned below
+# (OST_QTWEBENGINE) and checked before it is unpacked, as for Qt's archives,
+# so the download location isn't trusted. It replaces Qt's prebuilt
+# QtWebEngine and QtPdf, which have no proprietary codecs (Teams' meeting
+# recordings, videos in chats and Stream are H.264 and AAC).
+# FETCH_QT_WEBENGINE=qt keeps Qt's prebuilt ones (what
+# build-qtwebengine.sh starts from, before it removes them).
 #
 # Why: Ubuntu 26.04's Qt is 6.10.2, and its QtWebEngine carries Chromium
 # security fixes only up to 144.0.7559.96 (wiki.qt.io/QtWebEngine/
@@ -28,10 +43,17 @@
 # it against the .sha1 Qt publishes beside it. The release's source, which
 # the bundled-sources archive carries, is listed in QT_SOURCES below.
 #
-# Needs curl and 7z (Ubuntu's 7zip).
+# Needs curl, 7z (Ubuntu's 7zip) and xz.
 set -eu
 QT_VERSION=6.12.1
 QT_WEBENGINE_VERSION=6.140.0
+# OST's QtWebEngine: <SHA-256> <URL>, its build number for this
+# QtWebEngine version, and the ost-deps release it's from (whose README
+# has its recipe, inputs, checks and corresponding source). A new build
+# of the same version is a new release there and a new pin here.
+OST_QTWEBENGINE_BUILD=1
+OST_QTWEBENGINE_RELEASE=https://github.com/RandyNorthrup/ost-deps/releases/tag/qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD
+OST_QTWEBENGINE="30fdf1c4cbb6c8f09f90ca0a73230fc3c1e724477d90139da7ecf6dacd4e15aa https://github.com/RandyNorthrup/ost-deps/releases/download/qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD/ost-qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD-x86_64-runtime.tar.xz"
 REPO=https://download.qt.io/online/qtsdkrepository/linux_x64
 Q=$REPO/desktop/qt6_6121/qt6_6121
 E=$REPO/extensions
@@ -73,7 +95,7 @@ case "${1:-}" in
   --version) echo "$QT_VERSION"; exit 0 ;;
   --webengine-version) echo "$QT_WEBENGINE_VERSION"; exit 0 ;;
   --sources) printf '%s\n' "$QT_SOURCES" | grep .; exit 0 ;;
-  --archives) printf '%s\n' "$QT_ARCHIVES" | grep .; exit 0 ;;
+  --archives) printf '%s\n%s\n' "$QT_ARCHIVES" "$OST_QTWEBENGINE" | grep .; exit 0 ;;
   "") echo "usage: fetch-qt.sh <prefix> [download dir]" >&2; exit 64 ;;
 esac
 mkdir -p "$1"
@@ -81,7 +103,12 @@ P=$(cd "$1" && pwd)
 DL=${2:-$P.download}
 mkdir -p "$DL"
 
-printf '%s\n' "$QT_ARCHIVES" | grep . | while read -r sum url; do
+case "${FETCH_QT_WEBENGINE:-ost}" in
+  ost) ARCHIVES=$(printf '%s\n%s\n' "$QT_ARCHIVES" "$OST_QTWEBENGINE") ;;
+  qt) ARCHIVES=$QT_ARCHIVES ;;
+  *) echo "error: FETCH_QT_WEBENGINE is ost (the default) or qt" >&2; exit 64 ;;
+esac
+printf '%s\n' "$ARCHIVES" | grep . | while read -r sum url; do
   f=$DL/${url##*/}
   if [ ! -f "$f" ]; then
     curl -fsSL --retry 3 -o "$f.part" "$url"
@@ -152,7 +179,8 @@ sort -u "$x/components" > "$x/c" && while read -r c; do
          src=$(printf '%s\n' "$QT_SOURCES" | grep "icu4c-${ver}_" | head -n 1)
          ver=$(echo "$src" | sed -n 's/.*icu4c-\([0-9]*\)_\([0-9]*\)-src.*/\1.\2/p') ;;
     qtwebengine) name=QtWebEngine ver=$QT_WEBENGINE_VERSION lic=LGPL-3.0-only
-         src=$(printf '%s\n' "$QT_SOURCES" | grep "/qtwebengine-everywhere-src-" | head -n 1) ;;
+         src=$(printf '%s\n' "$QT_SOURCES" | grep "/qtwebengine-everywhere-src-" | head -n 1)
+         [ "${FETCH_QT_WEBENGINE:-ost}" = qt ] || continue ;;  # OST's: below
     *) name=Qt$(echo "$c" | sed 's/^qt//; s/^\(.\)/\U\1/; s/formats/Formats/; s/channel/Channel/; s/tools/Tools/') ver=$QT_VERSION lic=LGPL-3.0-only
          src=$(printf '%s\n' "$QT_SOURCES" | grep "/$c-everywhere-src-" | head -n 1) ;;
   esac
@@ -173,6 +201,36 @@ sort -u "$x/components" > "$x/c" && while read -r c; do
     echo
   } > "$d/BUILD-INFO"
 done < "$x/c"
+# OST's QtWebEngine and QtPdf in place of Qt's: Qt's files out (all the
+# component's files, as the archives unpacked them), OST's in, and its
+# BUILD-INFO.
+if [ "${FETCH_QT_WEBENGINE:-ost}" = ost ]; then
+  t=$DL/${OST_QTWEBENGINE##*/}
+  LC_ALL=C sort -u "$x/files.qtwebengine" | (cd "$P" && while IFS= read -r f; do rm -f -- "./$f"; done)
+  # Only a Qt prefix's folders, no absolute path and no "..".
+  tar -tJf "$t" > "$x/ours" || { echo "error: can't list $t" >&2; exit 1; }
+  if grep -Ev '^\./((bin|lib|libexec|plugins|qml|resources|translations|include|mkspecs|metatypes|modules|share|sbom)(/.*)?)?$' "$x/ours" | grep -q . \
+     || grep -q '\.\.' "$x/ours"; then
+    echo "error: $t has files outside a Qt prefix's folders" >&2; exit 1
+  fi
+  tar -xJf "$t" -C "$P" --no-same-owner --no-same-permissions
+  src=$(printf '%s\n' "$QT_SOURCES" | grep "/qtwebengine-everywhere-src-" | head -n 1)
+  d=$P/share/doc/qtwebengine
+  mkdir -p "$d"
+  cp "$SRC_DIR/desktop/packaging/licenses/LGPL-3.0.txt" "$d/LICENSE.LGPL-3.0.txt"
+  cp "$SRC_DIR/desktop/packaging/licenses/GPL-3.0.txt" "$d/LICENSE.GPL-3.0.txt"
+  {
+    echo "name: QtWebEngine"
+    echo "version: $QT_WEBENGINE_VERSION"
+    echo "licence: LGPL-3.0-only"
+    echo "source: ${src#* }"
+    echo "sha256: ${src%% *}"
+    echo "built-by: OST, Qt's source with OST's patches and proprietary codecs (desktop/packaging/qtwebengine/: build-qtwebengine.sh, build $OST_QTWEBENGINE_BUILD; $OST_QTWEBENGINE_RELEASE), fetched by desktop/packaging/fetch-qt.sh"
+    printf 'files:'
+    grep -v '/$' "$x/ours" | sed 's|^\./||' | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//; s/^/ /'
+    echo
+  } > "$d/BUILD-INFO"
+fi
 rm -rf "$x"
 # Relocated: qmake and qtpaths find the installation from their own place
 # (what Qt's installer and aqtinstall write).
@@ -181,5 +239,5 @@ printf '[Paths]\nPrefix=..\n' > "$P/bin/qt.conf"
 find "$P/lib" \( -name '*.pc' -o -name '*.la' -o -name '*.prl' \) -exec sed -i "s|/home/qt/work/install|$P|g" {} +
 [ "$("$P/bin/qmake" -query QT_VERSION)" = "$QT_VERSION" ] || { echo "error: $P/bin/qmake isn't Qt $QT_VERSION" >&2; exit 1; }
 [ "$("$P/bin/qmake" -query QT_INSTALL_PREFIX)" = "$P" ] || { echo "error: $P/bin/qmake doesn't see its own prefix" >&2; exit 1; }
-[ -f "$P/lib/libQt6WebEngineCore.so.6" ] || { echo "error: no QtWebEngine in $P" >&2; exit 1; }
-echo "Qt $QT_VERSION with QtWebEngine $QT_WEBENGINE_VERSION in $P"
+[ -f "$P/lib/libQt6WebEngineCore.so.6" ] && [ -x "$P/libexec/QtWebEngineProcess" ] || { echo "error: no QtWebEngine in $P" >&2; exit 1; }
+echo "Qt $QT_VERSION with QtWebEngine $QT_WEBENGINE_VERSION ($([ "${FETCH_QT_WEBENGINE:-ost}" = ost ] && echo "OST's build $OST_QTWEBENGINE_BUILD" || echo "Qt's prebuilt")) in $P"

@@ -70,7 +70,9 @@ Run it whenever `build-ffmpeg.sh` moves to a new FFmpeg release, before the
 generator below.
 
 Qt isn't Ubuntu's either: the AppImage bundles The Qt Company's binaries of
-a Qt release and its QtWebEngine (TASK-0654,
+a Qt release (TASK-0654) and OST's build of that release's QtWebEngine
+source, with proprietary codecs and OST's patches (TASK-0795, published on
+[RandyNorthrup/ost-deps](https://github.com/RandyNorthrup/ost-deps); both
 [`desktop/packaging/fetch-qt.sh`](../../../desktop/packaging/fetch-qt.sh)),
 each Qt module, QtWebEngine (with QtPdf), ICU and LayerShellQt a
 `pkg:generic/<name>@<version>` component of its own. OSV has no records for
