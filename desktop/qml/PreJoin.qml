@@ -1336,6 +1336,7 @@ Window {
                             Text {
                                 width: 264
                                 text: win.cameraBlocked
+                                textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
                                 font.family: theme.font; font.pixelSize: 12
                                 color: theme.text
@@ -2495,6 +2496,7 @@ Window {
                 wrapMode: Text.Wrap
                 // (Blocked by the desktop's privacy settings: said as such.)
                 text: cameraFlyout.blocked || qsTr("No camera is connected")
+                textFormat: Text.PlainText
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.textSecondary
             }

@@ -153,6 +153,7 @@ Popup {
                 width: Math.min(implicitWidth, parent.width - 32)
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                 text: root.tab === "avatars" ? (videoEffects.avatarId ? "" : qsTr("Select an avatar")) : root.cameras.length === 0 ? (root.blocked || qsTr("No camera is connected")) : qsTr("Starting camera...")
+                textFormat: Text.PlainText
                 font.family: root.th.font; font.pixelSize: 14
                 color: root.th.textSecondary
             }
