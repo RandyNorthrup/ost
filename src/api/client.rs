@@ -1441,7 +1441,7 @@ fn wait_words(w: std::time::Duration) -> String {
     let s = w.as_secs().max(1);
     if s < 60 {
         format!("{s} s")
-    } else if s % 60 == 0 {
+    } else if s.is_multiple_of(60) {
         format!("{} min", s / 60)
     } else {
         format!("{} min {} s", s / 60, s % 60)
