@@ -106,6 +106,48 @@ pub(crate) fn names_unnamed_peer(peer: &str, peer_id: &str, looked_up: &str) -> 
     peer.trim().is_empty() && !looked_up.is_empty() && peer_id.eq_ignore_ascii_case(looked_up)
 }
 
+/// Teams Rooms' auto exit for an incoming call (leave when the others
+/// have gone): the invitation's meeting details decide when they name the
+/// meeting's kind (`invitation_adhoc`); else the call's chat's meeting, by
+/// its type ("Adhoc" exits, another stays); else the chat's own rule
+/// (`by_chat`, room_mode::auto_exits_when_alone).
+pub(crate) fn room_auto_exit(
+    by_chat: bool,
+    invitation_adhoc: Option<bool>,
+    chat_meeting_type: Option<&str>,
+) -> bool {
+    match (invitation_adhoc, chat_meeting_type) {
+        (Some(adhoc), _) => adhoc,
+        (None, Some(t)) if !t.is_empty() => t == "Adhoc",
+        _ => by_chat,
+    }
+}
+
+/// When a room call's meeting ends (Teams Rooms' end-of-meeting auto
+/// exit): the invitation's end, else the call's chat's meeting's when it
+/// names one (not empty, not 0001-01-01's "unset"); "" without either.
+pub(crate) fn room_meeting_end(
+    invitation_end: Option<String>,
+    chat_meeting_end: Option<&str>,
+) -> String {
+    invitation_end
+        .or_else(|| {
+            chat_meeting_end
+                .filter(|e| !e.is_empty() && !e.starts_with("0001-"))
+                .map(str::to_string)
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the room's decision accepts the call by itself, and then with
+/// video; None rings on the room's console.
+pub(crate) fn room_accepts(decision: &teams_cli::calling::room_mode::Decision) -> Option<bool> {
+    match decision {
+        teams_cli::calling::room_mode::Decision::Accept { video } => Some(*video),
+        teams_cli::calling::room_mode::Decision::Ring(_) => None,
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -124,6 +166,50 @@ mod tests {
         assert!(!names_unnamed_peer("", "8:orgid:someone-else", them));
         assert!(!names_unnamed_peer("", "", them));
         assert!(!names_unnamed_peer("", "", ""));
+    }
+
+    #[test]
+    fn a_room_calls_auto_exit_goes_by_the_invitation_then_the_chats_meeting_then_the_chat() {
+        // The invitation's meeting kind decides, whatever the chat says.
+        assert!(room_auto_exit(false, Some(true), Some("Scheduled")));
+        assert!(!room_auto_exit(true, Some(false), Some("Adhoc")));
+        // Without it, the chat's meeting's type: only "Adhoc" exits.
+        assert!(room_auto_exit(false, None, Some("Adhoc")));
+        assert!(!room_auto_exit(true, None, Some("Scheduled")));
+        // No meeting type (or an empty one): the chat's own rule.
+        assert!(room_auto_exit(true, None, Some("")));
+        assert!(!room_auto_exit(false, None, None));
+        assert!(room_auto_exit(true, None, None));
+    }
+
+    #[test]
+    fn a_room_calls_meeting_end_is_the_invitations_else_the_chats_named_one() {
+        assert_eq!(
+            room_meeting_end(
+                Some("2026-12-15T10:00:00Z".into()),
+                Some("2026-12-15T11:00:00Z")
+            ),
+            "2026-12-15T10:00:00Z"
+        );
+        assert_eq!(
+            room_meeting_end(None, Some("2026-12-15T11:00:00Z")),
+            "2026-12-15T11:00:00Z"
+        );
+        // The chat's "unset" (0001-01-01) and empty ends name none.
+        assert_eq!(room_meeting_end(None, Some("0001-01-01T00:00:00Z")), "");
+        assert_eq!(room_meeting_end(None, Some("")), "");
+        assert_eq!(room_meeting_end(None, None), "");
+    }
+
+    #[test]
+    fn a_room_accepts_with_or_without_video_or_rings() {
+        use teams_cli::calling::room_mode::Decision;
+        assert_eq!(room_accepts(&Decision::Accept { video: true }), Some(true));
+        assert_eq!(
+            room_accepts(&Decision::Accept { video: false }),
+            Some(false)
+        );
+        assert_eq!(room_accepts(&Decision::Ring("Timed_out")), None);
     }
 
     #[test]

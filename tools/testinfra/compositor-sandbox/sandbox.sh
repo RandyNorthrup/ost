@@ -102,7 +102,18 @@ start() {
       for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"
         echo "output HEADLESS-$((i + 1)) mode ${w}x${h} position $x $y scale $s" >> "$d/sway.cfg"; done
       echo "xwayland $([ $xwl = 1 ] && echo enable || echo disable)" >> "$d/sway.cfg"
-      echo "seat seat0 hide_cursor never" >> "$d/sway.cfg"
+      # (hide_cursor takes a timeout in ms, 0 = never; "never" made sway draw its red "There are
+      # errors in your config file" bar over the top output, into screenshots and overlap checks)
+      echo "seat seat0 hide_cursor 0" >> "$d/sway.cfg"
+      # (sway -C sets its backend up before it reads the config: headless, as below, and in a
+      # runtime dir of its own, so the Wayland socket it makes on the way isn't the sandbox's)
+      local vrun; vrun=$(mktemp -d "${TMPDIR:-/tmp}/sandbox-validate.XXXXXX")
+      if ! "${base[@]}" XDG_RUNTIME_DIR="$vrun" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS="$n" \
+          WLR_RENDERER="${SANDBOX_RENDERER:-pixman}" WLR_LIBINPUT_NO_DEVICES=1 \
+          sway -C -c "$d/sway.cfg" >"$d/sway-validate.log" 2>&1 || grep -q 'Error' "$d/sway-validate.log"; then
+        rm -rf "$vrun"; cat "$d/sway-validate.log" >&2; die "sway rejects the sandbox's config"
+      fi
+      rm -rf "$vrun"
       "${base[@]}" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS="$n" \
         WLR_RENDERER="${SANDBOX_RENDERER:-pixman}" WLR_LIBINPUT_NO_DEVICES=1 \
         setsid sway -c "$d/sway.cfg" >"$d/sway.log" 2>&1 < /dev/null &

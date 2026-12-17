@@ -109,6 +109,14 @@ pub mod qobject {
         /// The open chat shows the messages loaded on its last visit while
         /// they load again (TASK-0457).
         #[qproperty(bool, messages_cached)]
+        /// Why the open chat's messages couldn't load (its cause first,
+        /// short_error); empty once they have. The pane keeps what it shows
+        /// and offers Retry (issue #671).
+        #[qproperty(QString, messages_error)]
+        /// When the open chat's messages are asked for again by themselves
+        /// (ms since the epoch; 0: not scheduled): as the chat-service gate
+        /// opens after a throttle, or after a backoff for a network error.
+        #[qproperty(i64, messages_retry_at)]
         /// Presence of people asked for by MRI ({mri: availability}),
         /// fetched on request (load_presences).
         #[qproperty(QString, people_presence_json)]
@@ -898,6 +906,9 @@ pub mod qobject {
         /// Load the page of messages before the oldest shown.
         #[qinvokable]
         fn load_older_messages(self: Pin<&mut ChatBackend>);
+        /// Ask for the open chat's messages again now (the pane's Retry).
+        #[qinvokable]
+        fn retry_messages(self: Pin<&mut ChatBackend>);
         /// Hide a chat from the list until something newer is said, or show
         /// it again (Teams' Hide / Unhide).
         #[qinvokable]
@@ -1490,6 +1501,12 @@ pub struct ChatRust {
     messages_has_older: bool,
     messages_loading_older: bool,
     messages_cached: bool,
+    messages_error: QString,
+    messages_retry_at: i64,
+    /// Failed loads of the open chat in a row (the retry's backoff), and
+    /// the automatic retry's number (a newer one, or a load, replaces it).
+    pub(super) messages_failures: u32,
+    pub(super) messages_retry_seq: u64,
     /// The open chat's messages load in progress (its chat and number),
     /// and whether another was asked for meanwhile: loads of one chat run
     /// one at a time, a burst of pushes folding into one more (TASK-0457).
@@ -2601,10 +2618,20 @@ impl qobject::ChatBackend {
     }
 
     pub fn load_activity(self: Pin<&mut Self>) {
+        // (One read of the feed at a time: the notifications that come
+        // while one waits or runs are read once more after it. Codex on
+        // #694: during a long throttle every feed push queued a read of its
+        // own, and the gate opening let them all go at once.)
+        static ACTIVITY_READ: OneAtATime = OneAtATime::new();
+        if !ACTIVITY_READ.start() {
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // (Not while the service has asked OST to wait; issue #671.)
+                client.wait_for_chat_gate().await;
                 let (items, older) =
                     api::activity::feed_page(&client, ACTIVITY_LIMIT, None).await?;
                 // The badge counts what arrived since Activity was last
@@ -2622,6 +2649,7 @@ impl qobject::ChatBackend {
                 anyhow::Ok((items, seen, older))
             }
             .await;
+            let again = ACTIVITY_READ.finish();
             match result {
                 Ok((items, seen, older)) => {
                     let unread = items
@@ -2674,6 +2702,9 @@ impl qobject::ChatBackend {
                     });
                 }
                 Err(e) => tracing::warn!("activity failed: {}", short_error(&e)),
+            }
+            if again {
+                let _ = qt.queue(|this| this.load_activity());
             }
         });
     }
@@ -5690,6 +5721,8 @@ impl qobject::ChatBackend {
         ids: Vec<String>,
         unread: Vec<String>,
         whole: Vec<teams_cli::event_hub::WholeMessages>,
+        changes: Vec<(String, teams_cli::event_hub::ListChange)>,
+        horizons: Vec<(String, String)>,
         arrived: std::time::Instant,
     ) {
         // Waiting in a lobby whose chat already exists: the first push of
@@ -5753,8 +5786,53 @@ impl qobject::ChatBackend {
                 applied.insert(w.conversation_id.clone());
             }
         }
-        // Nothing else the push named: the list needs no read.
-        let settled = !applied.is_empty() && ids.iter().all(|i| applied.contains(i));
+        // Whether the list needs a read, and how soon: only for what the
+        // push couldn't settle itself (TASK-0849).
+        let known: HashSet<String> = self
+            .rust()
+            .chats
+            .iter()
+            .filter_map(|c| c["id"].as_str().map(str::to_string))
+            .collect();
+        let echoes: HashSet<String> = changes
+            .iter()
+            .filter(|(id, c)| {
+                *c == teams_cli::event_hub::ListChange::Conversation
+                    && take_own_read_echo(
+                        id,
+                        horizons
+                            .iter()
+                            .find(|(h, _)| h == id)
+                            .map(|(_, v)| v.as_str()),
+                    )
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        let list_read = push_list_read(&changes, &applied, &known, &echoes);
+        {
+            use teams_cli::event_hub::ListChange;
+            let stats = push_stats();
+            for (id, change) in &changes {
+                let counter = match change {
+                    ListChange::Horizon => &stats.horizon,
+                    ListChange::Conversation if echoes.contains(id) => &stats.echo,
+                    ListChange::Conversation => &stats.conversation,
+                    ListChange::Thread => &stats.thread,
+                    ListChange::Message => &stats.message,
+                };
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
+            tracing::debug!(
+                ?changes,
+                ?list_read,
+                echoes = echoes.len(),
+                "chat push classes"
+            );
+            note_push_stats();
+        }
+        // A read receipt or your own read's echo leaves the unread state
+        // as it is: no read-back for those (TASK-0849).
+        let quiet = quiet_pushes(&changes, &echoes);
         let mut shown_whole = false;
         if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
             shown_whole = w.complete;
@@ -5801,7 +5879,8 @@ impl qobject::ChatBackend {
         {
             // It changed: a read-back of its unread state taken before
             // this push no longer holds (UnreadChats::apply_read_back).
-            self.as_mut().rust_mut().unread.touch(&id);
+            // Not a quiet one's, which leaves that state as it was.
+            self.as_mut().rust_mut().unread.pushed(&id, &quiet);
             // A thread's push names "<channel>;messageid=<post>": the open
             // channel shows its replies (and, in the Threads layout, their
             // counts and replies also sent to the channel).
@@ -5813,6 +5892,7 @@ impl qobject::ChatBackend {
                 && !id.contains(';')
                 && !id.ends_with("@thread.tacv2")
                 && !id.ends_with("@thread.skype")
+                && !quiet.contains(&id)
             {
                 // A chat's properties changed (a hide or unhide, its read
                 // horizon, Mark as unread on another device): its unread
@@ -5828,55 +5908,57 @@ impl qobject::ChatBackend {
         if list_changed {
             self.as_mut().publish_chats();
         }
-        if settled {
-            // A read of the list already under way began before these
-            // messages, and its rows replace these: it reads once more
-            // when done.
-            if CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
-                self.as_mut().reload_chats();
+        match list_read {
+            ListRead::None => {
+                // A read of the list already under way began before these
+                // messages, and its rows replace these: it reads once more
+                // when done.
+                if !applied.is_empty() && CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
+                    self.as_mut().reload_chats();
+                }
+                // (What a read of the list would also have checked: the
+                // unread state of chats whose properties changed.)
+                self.as_mut().check_unread();
             }
-            // (What a read of the list would also have checked: the unread
-            // state of chats whose properties changed.)
-            self.as_mut().check_unread();
-        } else {
-            self.as_mut().reload_chats_soon();
+            ListRead::Soon => self.as_mut().reload_chats_soon(true),
+            ListRead::Later => self.as_mut().reload_chats_soon(false),
         }
     }
 
-    /// Reload the chat list once pushes settle: a burst of them (another
-    /// client hiding hundreds of chats in a row, each pushing conversation
-    /// updates) reads and publishes the list a few times, not once per
-    /// push. It waits for a quiet moment, never longer than
-    /// `CHAT_RELOAD_MAX_WAIT` after the first push.
-    pub(super) fn reload_chats_soon(self: Pin<&mut Self>) {
+    /// Read the chat list for pushes, as their burst settles (ListReadPlan,
+    /// TASK-0849): `soon` for what a row shows at once, else a row's facts.
+    /// One read waits at a time; one asked for while a read runs follows
+    /// it (reload_chats' AGAIN).
+    pub(super) fn reload_chats_soon(self: Pin<&mut Self>, soon: bool) {
         static PENDING: AtomicBool = AtomicBool::new(false);
-        static LAST_MS: AtomicU64 = AtomicU64::new(0);
-        let now_ms = || {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or_default()
-        };
-        LAST_MS.store(now_ms(), Ordering::SeqCst);
+        list_read_plan()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ask(epoch_ms(), soon);
         if PENDING.swap(true, Ordering::SeqCst) {
             return;
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let first = now_ms();
             loop {
-                tokio::time::sleep(CHAT_RELOAD_QUIET).await;
-                let now = now_ms();
-                let quiet = now.saturating_sub(LAST_MS.load(Ordering::SeqCst));
-                let waited = now.saturating_sub(first);
-                if quiet >= CHAT_RELOAD_QUIET.as_millis() as u64
-                    || waited >= CHAT_RELOAD_MAX_WAIT.as_millis() as u64
-                {
+                let at = list_read_plan()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .start_at();
+                let Some(at) = at else { break };
+                let now = epoch_ms();
+                if now >= at {
                     break;
                 }
+                // (Re-read: a later push moves it.)
+                tokio::time::sleep(std::time::Duration::from_millis((at - now).min(500))).await;
             }
             let _ = qt.queue(|mut this| {
                 PENDING.store(false, Ordering::SeqCst);
+                list_read_plan()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .settled();
                 this.as_mut().reload_chats();
                 this.as_mut().check_unread();
             });
@@ -5888,29 +5970,50 @@ impl qobject::ChatBackend {
     /// shows here too, as in Teams. Chats beyond the service's latest
     /// hundred keep theirs.
     pub(super) fn check_unread(self: Pin<&mut Self>) {
-        let ids: Vec<String> = match unread_to_check().lock() {
-            Ok(mut s) => s.drain().collect(),
-            Err(_) => return,
-        };
+        // (One check at a time: one that comes while another waits or runs
+        // leaves its chats for the next, which follows it; issue #671. The
+        // handoff is one atomic state, as the check ends on the runtime's
+        // thread: Codex on #694.)
+        static CHECK: OneAtATime = OneAtATime::new();
+        if !CHECK.start() {
+            return;
+        }
+        let qt = self.qt_thread();
+        let ids: Vec<String> = unread_to_check()
+            .lock()
+            .map(|mut s| s.drain().collect())
+            .unwrap_or_default();
         if ids.is_empty() {
+            if CHECK.finish() {
+                let _ = qt.queue(|this| this.check_unread());
+            }
             return;
         }
         // Where each chat stood as the request went out.
         let marks = self.rust().unread.marks(ids);
-        let qt = self.qt_thread();
+        push_stats().unread_checks.fetch_add(1, Ordering::Relaxed);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // (Not while the service has asked OST to wait: after it.)
+                client.wait_for_chat_gate().await;
                 api::messages::chat_unread_states(&client).await
             }
             .await;
+            let again = |qt: &cxx_qt::CxxQtThread<qobject::ChatBackend>| {
+                if CHECK.finish() {
+                    let _ = qt.queue(|this| this.check_unread());
+                }
+            };
             let states: HashMap<String, bool> = match result {
                 Ok(s) => s.into_iter().collect(),
                 Err(e) => {
                     tracing::warn!("unread state failed: {}", short_error(&e));
+                    again(&qt);
                     return;
                 }
             };
+            again(&qt);
             let _ = qt.queue(move |mut this| {
                 let current = this.rust().current_chat_id.to_string();
                 if this
@@ -5933,8 +6036,19 @@ impl qobject::ChatBackend {
             AGAIN.store(true, Ordering::SeqCst);
             return;
         }
+        list_read_plan()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .read_started(epoch_ms());
+        push_stats().list_reads.fetch_add(1, Ordering::Relaxed);
+        note_push_stats();
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // (Not while the service has asked OST to wait: after it, the
+            // reloads asked for meanwhile folded into this one; issue #671.)
+            if let Ok(client) = TeamsClient::new().await {
+                client.wait_for_chat_gate().await;
+            }
             let started = std::time::Instant::now();
             let result = load_overview().await;
             let read_ms = started.elapsed().as_millis() as u64;
@@ -5943,6 +6057,7 @@ impl qobject::ChatBackend {
                 match result {
                     Ok((_, chats)) => {
                         let shown = std::time::Instant::now();
+                        clear_status_after_success();
                         this.as_mut().rust_mut().chats = chats;
                         if this.rust().chats_failed {
                             this.as_mut().set_chats_failed(false);
@@ -6068,6 +6183,8 @@ impl qobject::ChatBackend {
             .filter(|t| !t.is_empty())
             .and_then(|t| serde_json::to_string(&t).ok());
         self.as_mut().set_messages_cached(shown.is_some());
+        // (Another chat: the last one's failed load and its retry go.)
+        self.as_mut().clear_messages_error();
         let watch = Watch::start();
         self.as_mut()
             .set_messages_json(QString::from(shown.as_deref().unwrap_or("[]")));
@@ -7529,6 +7646,7 @@ impl qobject::ChatBackend {
         if chat_id.is_empty() {
             return;
         }
+        note_own_read(&chat_id, None);
         let changed = if unread {
             self.as_mut().rust_mut().unread.insert(chat_id.clone())
         } else {
@@ -8287,6 +8405,55 @@ impl qobject::ChatBackend {
     /// asked again while it runs (a burst of pushes, a page of older
     /// messages), it runs once more when it's done (TASK-0457). Another
     /// chat's load starts at once.
+    /// The open chat's load error and its automatic retry, gone (a load
+    /// that worked, another chat opened).
+    pub(super) fn clear_messages_error(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().messages_failures = 0;
+        self.as_mut().rust_mut().messages_retry_seq += 1;
+        if !self.rust().messages_error.is_empty() {
+            self.as_mut().set_messages_error(QString::default());
+        }
+        if self.rust().messages_retry_at != 0 {
+            self.as_mut().set_messages_retry_at(0);
+        }
+    }
+
+    /// Ask for `chat`'s messages again after `wait`, while it's still the
+    /// open chat and nothing has replaced this retry (issue #671).
+    pub(super) fn schedule_messages_retry(
+        mut self: Pin<&mut Self>,
+        chat: String,
+        wait: std::time::Duration,
+    ) {
+        let seq = self.rust().messages_retry_seq + 1;
+        self.as_mut().rust_mut().messages_retry_seq = seq;
+        let at =
+            teams_cli::clock::now_ms() + i64::try_from(wait.as_millis()).unwrap_or(i64::MAX / 2);
+        self.as_mut().set_messages_retry_at(at);
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = qt.queue(move |mut this| {
+                if this.rust().messages_retry_seq != seq
+                    || this.rust().current_chat_id.to_string() != chat
+                {
+                    return;
+                }
+                this.as_mut().set_messages_retry_at(0);
+                this.as_mut().reload_messages();
+            });
+        });
+    }
+
+    /// The pane's Retry: the open chat's messages, asked for again now.
+    pub fn retry_messages(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().messages_retry_seq += 1;
+        if self.rust().messages_retry_at != 0 {
+            self.as_mut().set_messages_retry_at(0);
+        }
+        self.reload_messages();
+    }
+
     pub(super) fn reload_messages(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -8364,6 +8531,8 @@ impl qobject::ChatBackend {
                             this.as_mut().publish_open_timeline();
                         }
                         this.as_mut().set_messages_cached(false);
+                        this.as_mut().clear_messages_error();
+                        clear_status_after_success();
                         let read_to = read_at_open()
                             .lock()
                             .unwrap()
@@ -8383,8 +8552,18 @@ impl qobject::ChatBackend {
                         this.as_mut().mark_current_read();
                     }
                     Err(e) => {
-                        this.as_mut().set_messages_cached(false);
-                        core_status(QString::from(short_error(&e).as_str()));
+                        // (The pane keeps what it shows, the cached
+                        // timeline when there is one, says why, offers
+                        // Retry and asks again by itself, as Teams: no
+                        // app-wide error line for it; issue #671.)
+                        let text = short_error(&e);
+                        tracing::warn!("messages not loaded: {text}");
+                        this.as_mut()
+                            .set_messages_error(QString::from(text.as_str()));
+                        let failures = this.rust().messages_failures + 1;
+                        this.as_mut().rust_mut().messages_failures = failures;
+                        let wait = messages_retry_wait(&e, failures);
+                        this.as_mut().schedule_messages_retry(wanted.clone(), wait);
                     }
                 }
             });
@@ -8476,6 +8655,7 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                client.wait_for_chat_gate().await;
                 api::messages::unread_chat_ids(&client).await
             }
             .await;
@@ -8507,6 +8687,8 @@ impl qobject::ChatBackend {
         if !self.as_mut().rust_mut().marked_read.take(&chat_id, &last.0) {
             return;
         }
+        // (Its echo, the conversation update pushed back, reads nothing.)
+        note_own_read(&chat_id, Some(&last.0));
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -9183,7 +9365,7 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("hide chat failed: {}", short_error(e));
                 }
-                this.as_mut().reload_chats_soon();
+                this.as_mut().reload_chats_soon(true);
             });
         });
     }
@@ -11694,6 +11876,308 @@ pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json
                     .flatten()
                     .any(|c| c["id"].as_str() == Some(channel))
         })
+}
+
+/// When the chat list is read for pushes (TASK-0849). A burst of pushes
+/// is one read, LIST_READ_QUIET_MS after its last push (never more than
+/// LIST_READ_MAX_WAIT_MS after its first), and reads follow each other no
+/// closer than LIST_READ_GAP_SOON_MS for what a row shows at once (a new
+/// chat, a new message not carried whole, a call) or LIST_READ_GAP_LATER_MS
+/// for a row's facts. Randy's 0.6.0 log: bursts of pushes read the whole
+/// list 7 to 10 times in 2 to 3 minutes, and seven drew a throttle.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ListReadPlan {
+    /// The burst's first and last push (ms), and whether one asked soon.
+    first: Option<u64>,
+    last: u64,
+    soon: bool,
+    /// When the last read of the list began (any read, ms).
+    last_read: Option<u64>,
+}
+
+pub(super) const LIST_READ_QUIET_MS: u64 = 2_000;
+pub(super) const LIST_READ_MAX_WAIT_MS: u64 = 10_000;
+pub(super) const LIST_READ_GAP_SOON_MS: u64 = 10_000;
+pub(super) const LIST_READ_GAP_LATER_MS: u64 = 30_000;
+
+impl ListReadPlan {
+    /// A push asked for a read at `now`.
+    pub(super) fn ask(&mut self, now: u64, soon: bool) {
+        self.first.get_or_insert(now);
+        self.last = now;
+        self.soon |= soon;
+    }
+
+    /// When the read asked for may begin (ms), or None: nothing asked.
+    pub(super) fn start_at(&self) -> Option<u64> {
+        let first = self.first?;
+        let settled = (self.last + LIST_READ_QUIET_MS).min(first + LIST_READ_MAX_WAIT_MS);
+        let gap = if self.soon {
+            LIST_READ_GAP_SOON_MS
+        } else {
+            LIST_READ_GAP_LATER_MS
+        };
+        Some(self.last_read.map_or(settled, |r| settled.max(r + gap)))
+    }
+
+    /// The asked-for read is starting: the burst is over.
+    pub(super) fn settled(&mut self) {
+        self.first = None;
+        self.soon = false;
+    }
+
+    /// A read of the list began (asked for by pushes or not).
+    pub(super) fn read_started(&mut self, now: u64) {
+        self.last_read = Some(now);
+    }
+}
+
+fn list_read_plan() -> &'static std::sync::Mutex<ListReadPlan> {
+    static PLAN: OnceLock<std::sync::Mutex<ListReadPlan>> = OnceLock::new();
+    PLAN.get_or_init(Default::default)
+}
+
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+/// What pushes did to the chat list, counted for a line a minute in the log
+/// (TASK-0849: to show a build reads the list less than 0.6.0 did).
+#[derive(Default)]
+pub(super) struct PushStats {
+    pub(super) horizon: AtomicU64,
+    pub(super) echo: AtomicU64,
+    pub(super) conversation: AtomicU64,
+    pub(super) thread: AtomicU64,
+    pub(super) message: AtomicU64,
+    pub(super) list_reads: AtomicU64,
+    pub(super) unread_checks: AtomicU64,
+    logged_ms: AtomicU64,
+}
+
+pub(super) fn push_stats() -> &'static PushStats {
+    static STATS: OnceLock<PushStats> = OnceLock::new();
+    STATS.get_or_init(Default::default)
+}
+
+/// Once a minute (when there is something to say): the counts since the
+/// last line, at info.
+pub(super) fn note_push_stats() {
+    let s = push_stats();
+    let now = epoch_ms();
+    let last = s.logged_ms.load(Ordering::Relaxed);
+    if last == 0 {
+        s.logged_ms.store(now, Ordering::Relaxed);
+        return;
+    }
+    if now.saturating_sub(last) < 60_000
+        || s.logged_ms
+            .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+    {
+        return;
+    }
+    let take = |c: &AtomicU64| c.swap(0, Ordering::Relaxed);
+    tracing::info!(
+        horizon = take(&s.horizon),
+        own_read_echo = take(&s.echo),
+        conversation = take(&s.conversation),
+        thread = take(&s.thread),
+        message = take(&s.message),
+        list_reads = take(&s.list_reads),
+        unread_checks = take(&s.unread_checks),
+        "chat pushes in the last minute"
+    );
+}
+
+/// Whether a chat push needs the chat list read, and how soon (TASK-0849).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum ListRead {
+    /// The push settled it: rows from its whole messages, unread states read
+    /// back (check_unread).
+    None,
+    /// A row's facts (a rename, members, a hide or mute elsewhere, an edit or
+    /// a delete): read, at most once every LIST_READ_GAP_LATER_MS.
+    Later,
+    /// What a row shows at once (a chat the list doesn't have, a new message
+    /// the push didn't carry whole from anyone, you included, a call
+    /// starting or ending), and a channel's or a thread's change as before.
+    Soon,
+}
+
+/// One refresh at a time (issue #671): a call while one waits for the
+/// chat service or runs asks for one more after it, however many come.
+/// One atomic state (idle, running, running with one more asked for), so a
+/// call as a run ends is never lost between the two (Codex on #694).
+pub(super) struct OneAtATime(std::sync::atomic::AtomicU8);
+
+impl OneAtATime {
+    const IDLE: u8 = 0;
+    const RUNNING: u8 = 1;
+    const AGAIN: u8 = 2;
+
+    pub(super) const fn new() -> Self {
+        Self(std::sync::atomic::AtomicU8::new(Self::IDLE))
+    }
+
+    /// Whether this call runs now; else the one running is followed by one
+    /// more.
+    pub(super) fn start(&self) -> bool {
+        let mut now = self.0.load(Ordering::SeqCst);
+        loop {
+            let (next, runs) = match now {
+                Self::IDLE => (Self::RUNNING, true),
+                _ => (Self::AGAIN, false),
+            };
+            match self
+                .0
+                .compare_exchange(now, next, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => return runs,
+                Err(seen) => now = seen,
+            }
+        }
+    }
+
+    /// The run ended: whether one more is due (asked for while it ran). That
+    /// one starts as any call does, so a call meanwhile may run it instead.
+    pub(super) fn finish(&self) -> bool {
+        self.0.swap(Self::IDLE, Ordering::SeqCst) == Self::AGAIN
+    }
+}
+
+/// The conversations whose push leaves your unread state as it was
+/// (TASK-0849): a read receipt (someone else's read), or your own read's
+/// echo (`echoes`; the read itself already counted, as a local mark).
+/// Neither is read back, nor makes a read-back under way for another change
+/// stale (Codex on #694: a receipt arriving while another client's Mark as
+/// unread was being read back dropped that read-back, and nothing read it
+/// again).
+pub(super) fn quiet_pushes(
+    changes: &[(String, teams_cli::event_hub::ListChange)],
+    echoes: &HashSet<String>,
+) -> HashSet<String> {
+    use teams_cli::event_hub::ListChange;
+    changes
+        .iter()
+        .filter(|(id, c)| {
+            *c == ListChange::Horizon || (*c == ListChange::Conversation && echoes.contains(id))
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+/// [`ListRead`] for a push's changes (`changes`, by conversation),
+/// `applied`: the chats whose rows its whole messages updated, `known`: the
+/// listed chats, `echoes`: those whose conversation update is your own
+/// read's echo. A read receipt, or your own read pushed back, reads
+/// nothing: before, each of those read the whole list (Randy's 0.6.0 log:
+/// six chats opened in 17 s read it six times, and bursts of pushes up to
+/// ten times in three minutes, each a throttle trip).
+pub(super) fn push_list_read(
+    changes: &[(String, teams_cli::event_hub::ListChange)],
+    applied: &HashSet<String>,
+    known: &HashSet<String>,
+    echoes: &HashSet<String>,
+) -> ListRead {
+    use teams_cli::event_hub::ListChange;
+    changes
+        .iter()
+        // (Notes, unlike the other 48: streams, has a row: Codex on #694.)
+        .filter(|(i, _)| {
+            (!i.starts_with("48:") || i == "48:notes") && !api::activity::is_feed_conversation(i)
+        })
+        .map(|(id, change)| {
+            let chat = id == "48:notes"
+                || ((id.starts_with("19:") || id.starts_with("8:"))
+                    && !id.contains(';')
+                    && !id.ends_with("@thread.tacv2")
+                    && !id.ends_with("@thread.skype"));
+            if !chat {
+                return ListRead::Soon;
+            }
+            match change {
+                ListChange::Horizon => ListRead::None,
+                ListChange::Message if applied.contains(id) => ListRead::None,
+                ListChange::Message => ListRead::Soon,
+                ListChange::Conversation if known.contains(id) && echoes.contains(id) => {
+                    ListRead::None
+                }
+                ListChange::Conversation | ListChange::Thread => ListRead::Later,
+            }
+        })
+        .max()
+        .unwrap_or(ListRead::None)
+}
+
+/// Your own reads (a chat marked read here, or Mark as read or unread),
+/// for telling their echo (the conversation update the service pushes
+/// back) from another client's change (TASK-0849).
+fn own_reads() -> &'static std::sync::Mutex<OwnReads> {
+    static READS: OnceLock<std::sync::Mutex<OwnReads>> = OnceLock::new();
+    READS.get_or_init(Default::default)
+}
+
+/// Each chat's own read: when, and up to which message (if it says).
+type OwnReads = HashMap<String, (std::time::Instant, Option<String>)>;
+
+/// How long a conversation update after your own read counts as its echo.
+const OWN_READ_ECHO: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Your own read of `chat`: up to message `read_to` (the read horizon it
+/// writes), or None for a Mark as read or unread (its echo carries no
+/// horizon of ours to match).
+pub(super) fn note_own_read(chat: &str, read_to: Option<&str>) {
+    let mut reads = own_reads().lock().unwrap_or_else(|e| e.into_inner());
+    reads.retain(|_, (at, _)| at.elapsed() < OWN_READ_ECHO);
+    reads.insert(
+        chat.to_string(),
+        (std::time::Instant::now(), read_to.map(str::to_string)),
+    );
+}
+
+/// Whether a conversation update of `chat` (its read horizon `horizon`) is
+/// your own read's echo: within OWN_READ_ECHO of the read, its horizon the
+/// one the read wrote, and only once, so another client's change after it
+/// (a hide, a mute, Mark as unread) still reads the list (Codex on #694).
+pub(super) fn take_own_read_echo(chat: &str, horizon: Option<&str>) -> bool {
+    let mut reads = own_reads().lock().unwrap_or_else(|e| e.into_inner());
+    let echo = reads.get(chat).is_some_and(|(at, read_to)| {
+        at.elapsed() < OWN_READ_ECHO
+            && match read_to {
+                Some(id) => horizon.is_some_and(|h| h.split(';').next() == Some(id.as_str())),
+                None => true,
+            }
+    });
+    if echo {
+        reads.remove(chat);
+    }
+    echo
+}
+
+/// How long before the open chat's messages are asked for again after
+/// `failures` failed loads in a row (issue #671): a throttle's own wait (the
+/// chat-service gate opening, at most its 144 s hold) and a second more;
+/// else 5, 15, 30, then every 60 s (a network error, a timeout).
+pub(super) fn messages_retry_wait(e: &anyhow::Error, failures: u32) -> std::time::Duration {
+    use std::time::Duration;
+    if teams_cli::api::client::is_throttled(e) {
+        let left = e
+            .chain()
+            .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+            .and_then(|h| h.retry_after)
+            .unwrap_or(Duration::from_secs(10));
+        return left.min(teams_cli::api::client::chat_gate::MAX_HOLD) + Duration::from_secs(1);
+    }
+    Duration::from_secs(match failures {
+        0 | 1 => 5,
+        2 => 15,
+        3 => 30,
+        _ => 60,
+    })
 }
 
 /// How often, and how many more times, Teams notifies an unread urgent
