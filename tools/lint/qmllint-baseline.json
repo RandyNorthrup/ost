@@ -137,10 +137,10 @@
    "unqualified": 2
   },
   "desktop/qml/BreakoutCsvDialog.qml": {
-   "unqualified": 25
+   "unqualified": 1
   },
   "desktop/qml/BreakoutInviteAlert.qml": {
-   "unqualified": 17
+   "unqualified": 1
   },
   "desktop/qml/BreakoutRoomsPane.qml": {
    "unqualified": 1
@@ -566,7 +566,7 @@
    "unqualified": 1
   },
   "desktop/qml/LockMeetingDialog.qml": {
-   "unqualified": 16
+   "unqualified": 1
   },
   "desktop/qml/LoopAccessPopover.qml": {
    "unqualified": 15
@@ -605,10 +605,10 @@
    "unqualified": 1
   },
   "desktop/qml/MeetingChatPicker.qml": {
-   "unqualified": 21
+   "unqualified": 1
   },
   "desktop/qml/MeetingFileShareDialog.qml": {
-   "unqualified": 24
+   "unqualified": 2
   },
   "desktop/qml/MeetingForm.qml": {
    "missing-property": 13,
@@ -855,7 +855,7 @@
    "unqualified": 5
   },
   "desktop/qml/RecapCard.qml": {
-   "unqualified": 36
+   "unqualified": 2
   },
   "desktop/qml/RecapShareDialog.qml": {
    "unqualified": 7
