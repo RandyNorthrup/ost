@@ -6412,7 +6412,7 @@ Rectangle {
     // Settings ▸ Devices' camera controls and spatial audio, and
     // Accessibility's TTY card (TASK-0158, 0157, 0151 harnesses).
     function scrollToCardForTest(card) { const c = card === "video" ? videoCard : card === "tty" ? ttyCard : devices; content.contentY = Math.max(0, Math.min(pageCol.y + c.y - 12, content.contentHeight - content.height)) }
-    function cameraForTest() { return { camera: videoCard.currentCamera, cameras: videoCard.cameras.map(c => c.name), previewing: videoCard.previewing, autoOn: autoCamRow.on, rowY: autoCamRow.mapToItem(videoCard, 0, 0).y, cardH: videoCard.height } }
+    function cameraForTest() { return { camera: videoCard.currentCamera, cameras: videoCard.cameras.map(c => c.name), previewing: videoCard.previewing, autoOn: autoCamRow.on, rowY: autoCamRow.mapToItem(videoCard, 0, 0).y, cardH: videoCard.height, blocked: videoCard.blocked } }
     function toggleAutoCameraForTest(on) { autoCamRow.toggled(on) }
     function openCameraSettingsForTest() { cameraSettings.show(videoCard.currentCamera, (videoCard.cameras.find(c => c.path === videoCard.currentCamera) || {}).name || "") }
     function cameraSettingsForTest() { return cameraSettings }
