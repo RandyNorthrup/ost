@@ -5796,25 +5796,6 @@ fn chat_picture_note(chat: &str) -> Option<std::path::PathBuf> {
     Some(photo_dir()?.join(format!("chat-{h:08x}.pic")))
 }
 
-#[cfg(test)]
-#[cfg_attr(ost_coverage, coverage(off))]
-mod sign_in_page_address_tests {
-    #[test]
-    fn keeps_the_host_and_path_only() {
-        assert_eq!(
-            super::sign_in_page_address(
-                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&login_hint=a%40b.c#frag"
-            ),
-            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
-        );
-        assert_eq!(
-            super::sign_in_page_address("https://login.microsoft.com/x/fido/get"),
-            "https://login.microsoft.com/x/fido/get"
-        );
-        assert_eq!(super::sign_in_page_address("about:blank"), "about:blank");
-    }
-}
-
 /// Trouter said chat pushes may have been lost while OST was away: reads
 /// the delta after the kept sync token, and for each chat it names as new
 /// (one someone added you to meanwhile), the chat's first page, handed to
@@ -5845,5 +5826,24 @@ async fn resync_lost_chats() {
             }
             Err(e) => tracing::warn!("reading a chat made while away failed: {}", short_error(&e)),
         }
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod sign_in_page_address_tests {
+    #[test]
+    fn keeps_the_host_and_path_only() {
+        assert_eq!(
+            super::sign_in_page_address(
+                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&login_hint=a%40b.c#frag"
+            ),
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+        );
+        assert_eq!(
+            super::sign_in_page_address("https://login.microsoft.com/x/fido/get"),
+            "https://login.microsoft.com/x/fido/get"
+        );
+        assert_eq!(super::sign_in_page_address("about:blank"), "about:blank");
     }
 }

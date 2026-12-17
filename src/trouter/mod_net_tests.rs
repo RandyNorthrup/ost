@@ -486,6 +486,9 @@ async fn requests(server: &MockServer, prefix: &str, n: usize) -> Vec<Request> {
 #[tokio::test]
 async fn a_work_session_registers_reports_activity_and_handles_pushes() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (Its presence endpoint is published here, whatever an earlier test
+    // published under the same kept endpoint id.)
+    crate::api::presence::forget_published_endpoint();
     let server = MockServer::start();
     server.sign_in();
     trouter(
@@ -965,6 +968,9 @@ async fn sessions_that_break_end_with_their_error() {
 #[tokio::test]
 async fn a_message_loss_is_told_once_and_acknowledged() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (Its presence endpoint is published here, whatever an earlier test
+    // published under the same kept endpoint id.)
+    crate::api::presence::forget_published_endpoint();
     let server = MockServer::start();
     server.sign_in();
     trouter(
