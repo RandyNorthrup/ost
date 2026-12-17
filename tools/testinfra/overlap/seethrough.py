@@ -15,7 +15,7 @@ behind OST shows through: those coloured like the stripes (green #00ff00, magent
 monitor shot and not in the window shot (the shots are ~0.5 s apart, so motion alone differs too).
 A sandbox's shots (comp-<state>-mon.png over a green background, -mon2.png over magenta, and
 -rect.json, OST's window): pixels in the window that moved toward magenta, even partly, show
-what's behind OST.
+what's behind OST; a state missing either shot or its rectangle is incomplete.
 One line per state,
 SEE-THROUGH or clear; exits 1 when any state is see-through, 0 when none, 2 when a state's shots
 are incomplete or nothing could be checked. Needs only Pillow.
@@ -133,16 +133,19 @@ def main(argv):
         box = (int(r["x"] * k), int(r["y"] * k), int((r["x"] + r["w"]) * k), int((r["y"] + r["h"]) * k))
         crop = mon.crop(box)
         m2 = rp[:-10] + "-mon2.png"
-        if os.path.exists(m2):
-            # the same window over green, then over magenta: a pixel that moved toward magenta
-            # (red and blue up, green down, together) lets what's behind it through, even partly
-            n = moved(crop, Image.open(m2).convert("RGB").crop(box))
-            how = "moved"
-        else:
-            n = stripy(crop, Image.new("L", crop.size, 255))
-            how = "stripes"
+        try:
+            over_magenta = Image.open(m2).convert("RGB").crop(box)
+        except OSError:
+            # (the green shot alone can't show a partly see-through window: incomplete)
+            incomplete += 1
+            checked -= 1
+            print(f"incomplete {state} (no second shot over magenta)")
+            continue
+        # the same window over green, then over magenta: a pixel that moved toward magenta (red
+        # and blue up, green down, together) lets what's behind it through, even partly
+        n = moved(crop, over_magenta)
         bad += n > 20
-        print(f"{'SEE-THROUGH' if n > 20 else 'clear'} {state} {how}={n} window={box}")
+        print(f"{'SEE-THROUGH' if n > 20 else 'clear'} {state} moved={n} window={box}")
     for wp in wins:
         mp = wp[:-8] + "-mon.png"
         state = os.path.basename(wp)[5:-8]
