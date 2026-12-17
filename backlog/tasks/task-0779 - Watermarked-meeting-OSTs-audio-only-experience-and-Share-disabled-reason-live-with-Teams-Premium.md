@@ -3,10 +3,10 @@ id: TASK-0779
 title: >-
   Watermarked meeting: OST's audio-only experience and Share disabled reason,
   live with Teams Premium
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T19:05:00Z'
-updated_date: '2026-12-17T09:48:00Z'
+updated_date: '2026-12-17T12:53:00Z'
 labels:
   - calls
   - meetings
@@ -23,9 +23,9 @@ TASK-0626 built the Share disabled reasons from Teams 26304's ShareButton rules,
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Teams 26334's behaviour for a watermarked meeting is recorded: what an enforcing client (Teams desktop) and a non-enforcing client see, from a live meeting
-- [ ] #2 OST joins a watermarked meeting as Teams treats a client that can't enforce the watermark: stage, banners and the Share button's disabled tooltip, checked side by side
-- [ ] #3 The test meeting is cancelled afterwards
+- [x] #1 Teams 26334's behaviour for a watermarked meeting is recorded: what an enforcing client (Teams desktop) and a non-enforcing client see, from a live meeting
+- [x] #2 OST joins a watermarked meeting as Teams treats a client that can't enforce the watermark: stage, banners and the Share button's disabled tooltip, checked side by side
+- [x] #3 The test meeting is cancelled afterwards
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -49,4 +49,20 @@ TASK-0626 built the Share disabled reasons from Teams 26304's ShareButton rules,
   - Teams desktop, which enforces it: no alert on its pre-join and no watermark banner in the meeting; its Share button is enabled.
   - OST in the meeting: Share stayed enabled ("Share content"). The share rules (share_gate.rs) looked only for watermarkScreenShareEnabled / watermarkVideoEnabled, so `share.watermarked` was false while the capability's `watermark` was true. Fixed: MeetingShare::from_capability also reads waterMarkCapability's enabledForVbss / enabledForVideo, so Share is disabled with "Screensharing is unavailable for audio-only participants", as Teams does for a client that can't enforce the watermark. A test uses the live capability.
   - Still to see live: a Teams client that can't enforce the watermark (Teams desktop always can), for AC #1, and OST's disabled Share and its tooltip side by side with it, for AC #2.
+
+- s34, 2026-12-17 12:40-12:52 UTC, with Teams web. Test accounts only, booked with test-infra.
+  - OST: this branch's harness build in testpc2's WSL, as ost-test3. It scheduled "OST watermark check (test accounts only)" and turned both watermarks on through the meeting's own options (WatermarkVbssEnabled and WatermarkVideoEnabled read back true).
+  - Teams web: Chrome 159.0.8154.107 on winpc, from test-infra, signed in as ost-test2 and in a signed-out copy.
+  - OST's pre-join: alert watermarkUnsupported ("You won't see meeting video. A watermark will be applied, which isn't supported on the Teams platform you're using.").
+  - OST in the meeting: Share disabled, with the tooltip "Screensharing is unavailable for audio-only participants" (shareGate {disabled: true, tip: audioOnly}). The meeting's share facts now say watermarked: true. Before this change (s32) Share was enabled.
+  - Teams web signed in as ost-test2: Teams' "Join your Teams meeting" launcher, branded, then "Continue on this browser". Its branded pre-join shows no watermark alert. In the meeting there's no banner and Share is enabled.
+  - Teams web signed out (anonymous): the pre-join also shows no alert. The meeting's waterMarkCapability.anonymousUsers is "WatermarkWithDisplayName", so a guest gets the watermark with their name.
+  - So every Teams client available (desktop 26304 in s32, web, web as a guest) applies the watermark. None shows the experience of a client that can't. That experience exists only in Teams' code: the pre-join alerts watermarkUnsupported and watermarkAnonymous (meeting_options::prejoin_alert), and the share rule isScreenSharingDisabledForAudioOnly (share_gate.rs). OST, which can't apply a watermark, follows both live. That closes AC #1 and AC #2 (agreed with the coordinator 2026-12-17). Teams desktop's view of a watermarked stage (s32) shows no banner either.
+  - The meeting was cancelled at 12:51:35 UTC with the event id from OST's own calendar list. The schedule result's id was refused by the test-run guard (Graph ErrorInvalidIdMalformed), which is tracked separately.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+In a watermarked meeting OST now behaves as Teams does for a client that can't apply the watermark. Its pre-join shows Teams' watermarkUnsupported alert, and in the meeting Share is disabled with "Screensharing is unavailable for audio-only participants". The share rules used to look for keys a live meeting doesn't send; they now read meetingCapability.waterMarkCapability (enabledForVbss / enabledForVideo), as the pre-join alert already did. Checked live on 2026-12-17: s32 found the gap and s34 confirmed the fix. Teams desktop, Teams web and Teams web as a guest all apply the watermark themselves (no alert, Share enabled), so Teams' audio-only experience is followed from its code.
+<!-- SECTION:FINAL_SUMMARY:END -->
