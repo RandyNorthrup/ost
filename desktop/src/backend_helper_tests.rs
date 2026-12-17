@@ -373,6 +373,63 @@ fn a_failed_chat_load_shows_its_cause_and_retries_when_it_can() {
     assert_eq!(waits, [5, 15, 30, 60, 60]);
 }
 
+/// TASK-0849 (Randy's 0.6.0 log, 2026-12-16): a push read the whole chat
+/// list unless every chat it named was settled by a whole new message, so
+/// each chat opened and marked read, pushed back as a property change, read
+/// the list again. Only a new chat, a new message from someone the push
+/// didn't carry whole, or a channel's change needs a read now.
+#[test]
+fn only_what_a_push_cant_settle_reads_the_chat_list() {
+    use std::collections::HashSet;
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    let set = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<HashSet<String>>();
+    let known = set(&["19:a_b@unq.gbl.spaces", "19:group@thread.v2"]);
+    let none = HashSet::new();
+    // Your read of a listed chat, pushed back (new=0): its unread state.
+    assert!(!chat::push_needs_list_read(
+        &s(&["19:a_b@unq.gbl.spaces"]),
+        &[],
+        &none,
+        &known
+    ));
+    // Activity, Mentions or reminders alone: their own reads.
+    assert!(!chat::push_needs_list_read(
+        &s(&["48:notifications", "48:mentions"]),
+        &[],
+        &none,
+        &known
+    ));
+    // A whole new message the row was updated from.
+    let applied = set(&["19:group@thread.v2"]);
+    assert!(!chat::push_needs_list_read(
+        &s(&["19:group@thread.v2"]),
+        &s(&["19:group@thread.v2"]),
+        &applied,
+        &known
+    ));
+    // A new message the push didn't carry whole: the row needs the list.
+    assert!(chat::push_needs_list_read(
+        &s(&["19:group@thread.v2"]),
+        &s(&["19:group@thread.v2"]),
+        &none,
+        &known
+    ));
+    // A chat the list doesn't have yet.
+    assert!(chat::push_needs_list_read(
+        &s(&["19:new_one@unq.gbl.spaces"]),
+        &[],
+        &none,
+        &known
+    ));
+    // A channel's change, as before.
+    assert!(chat::push_needs_list_read(
+        &s(&["19:general@thread.tacv2"]),
+        &[],
+        &none,
+        &known
+    ));
+}
+
 /// Held by the tests that move the process-wide profile card generation,
 /// so one test's request doesn't make another's answer stale.
 pub(super) static PROFILE_CARD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());

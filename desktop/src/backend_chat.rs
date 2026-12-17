@@ -5772,8 +5772,15 @@ impl qobject::ChatBackend {
                 applied.insert(w.conversation_id.clone());
             }
         }
-        // Nothing else the push named: the list needs no read.
-        let settled = !applied.is_empty() && ids.iter().all(|i| applied.contains(i));
+        // Whether the list needs a read: only for what the push couldn't
+        // settle itself (TASK-0849).
+        let known: HashSet<String> = self
+            .rust()
+            .chats
+            .iter()
+            .filter_map(|c| c["id"].as_str().map(str::to_string))
+            .collect();
+        let needs_read = push_needs_list_read(&ids, &unread, &applied, &known);
         let mut shown_whole = false;
         if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
             shown_whole = w.complete;
@@ -5847,11 +5854,11 @@ impl qobject::ChatBackend {
         if list_changed {
             self.as_mut().publish_chats();
         }
-        if settled {
+        if !needs_read {
             // A read of the list already under way began before these
             // messages, and its rows replace these: it reads once more
             // when done.
-            if CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
+            if !applied.is_empty() && CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
                 self.as_mut().reload_chats();
             }
             // (What a read of the list would also have checked: the unread
@@ -5893,6 +5900,14 @@ impl qobject::ChatBackend {
                 {
                     break;
                 }
+            }
+            // At most one read of the list every CHAT_RELOAD_MIN_GAP: the
+            // pushes meanwhile fold into the next (TASK-0849: a burst of
+            // them read the whole list 7 to 10 times in 2-3 minutes).
+            let since = now_ms().saturating_sub(CHAT_LIST_READ_MS.load(Ordering::SeqCst));
+            let gap = CHAT_RELOAD_MIN_GAP.as_millis() as u64;
+            if since < gap {
+                tokio::time::sleep(std::time::Duration::from_millis(gap - since)).await;
             }
             let _ = qt.queue(|mut this| {
                 PENDING.store(false, Ordering::SeqCst);
@@ -5971,6 +5986,13 @@ impl qobject::ChatBackend {
             AGAIN.store(true, Ordering::SeqCst);
             return;
         }
+        CHAT_LIST_READ_MS.store(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or_default(),
+            Ordering::SeqCst,
+        );
         let qt = self.qt_thread();
         runtime().spawn(async move {
             // (Not while the service has asked OST to wait: after it, the
@@ -11798,6 +11820,34 @@ pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json
                     .into_iter()
                     .flatten()
                     .any(|c| c["id"].as_str() == Some(channel))
+        })
+}
+
+/// Whether a chat push needs the chat list read (TASK-0849): only for what
+/// it couldn't settle itself, a chat the list doesn't have (a new one) or a
+/// new message from someone that it didn't carry whole (`applied`: the
+/// chats whose rows its whole messages updated), and a channel's or a
+/// thread's change as before. A listed chat's other changes (its read
+/// horizon after a read here or on another device, a hide, Mark as unread)
+/// are its unread state's, read back by check_unread; the 48: streams
+/// (Activity, Mentions, Saved, reminders) have their own reads. Each of
+/// these used to read the whole list: opening six chats in 17 s, each
+/// marked read and pushed back, read it six times (Randy's 0.6.0 log).
+pub(super) fn push_needs_list_read(
+    ids: &[String],
+    unread: &[String],
+    applied: &HashSet<String>,
+    known: &HashSet<String>,
+) -> bool {
+    ids.iter()
+        .filter(|i| !i.starts_with("48:") && !api::activity::is_feed_conversation(i))
+        .filter(|i| !applied.contains(*i))
+        .any(|i| {
+            let chat = i.starts_with("19:")
+                && !i.contains(';')
+                && !i.ends_with("@thread.tacv2")
+                && !i.ends_with("@thread.skype");
+            !chat || !known.contains(i) || unread.contains(i)
         })
 }
 
