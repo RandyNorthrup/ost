@@ -960,6 +960,12 @@ impl qobject::Backend {
         }
     }
 
+    pub fn dismiss_status(mut self: Pin<&mut Self>) {
+        if !self.rust().status_text.is_empty() {
+            self.as_mut().set_status_text(QString::default());
+        }
+    }
+
     pub fn sign_out(mut self: Pin<&mut Self>) {
         let _ = teams_cli::config::record_account(None);
         // As Teams: remove this presence endpoint before the tokens go

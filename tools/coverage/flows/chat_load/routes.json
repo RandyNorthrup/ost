@@ -1,0 +1,11 @@
+[
+  {"method": "GET", "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflow671a", "status": 429,
+   "text": "API calls quota exceeded"},
+  {"method": "GET", "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflow671b", "status": 200,
+   "json": {"id": "19:flow671b@thread.v2", "properties": {}, "_metadata": {},
+            "messages": [{"id": "1797341555350", "version": "1797341555350", "type": "Message", "messagetype": "Text",
+                          "content": "hello", "conversationid": "19:flow671b@thread.v2",
+                          "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:11111111-2222-3333-4444-555555555555",
+                          "imdisplayname": "Test User",
+                          "originalarrivaltime": "2026-12-16T19:00:00.000Z", "composetime": "2026-12-16T19:00:00.000Z"}]}}
+]

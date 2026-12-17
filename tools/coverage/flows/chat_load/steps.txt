@@ -1,0 +1,16 @@
+# Issue #671 (backend_chat.rs start_messages_load): a chat the chat service
+# throttles (429) doesn't load; its pane says why, in words, and the app-wide
+# error line doesn't come up for it. A chat that loads afterwards clears the
+# pane's error and the app-wide line left from before.
+timeout 120
+rc js backend.statusText = "An earlier error"
+expect 5 backend.statusText == "An earlier error"
+rc js chatBackend.selectChat("19:flow671a@thread.v2", "Throttled chat")
+expect 60 chatBackend.messagesError.length > 0 == true
+expect 5 chatBackend.messagesError.indexOf("http") < 0 && chatBackend.messagesError.indexOf("flow671") < 0 == true
+expect 5 chatBackend.messagesRetryAt > 0 == true
+expect 5 backend.statusText == "An earlier error"
+rc js chatBackend.selectChat("19:flow671b@thread.v2", "Loading chat")
+expect 60 chatBackend.messagesError == ""
+expect 60 backend.statusText == ""
+request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflow671b%40thread.v2/messages

@@ -6040,6 +6040,7 @@ impl qobject::ChatBackend {
                 match result {
                     Ok((_, chats)) => {
                         let shown = std::time::Instant::now();
+                        clear_status_after_success();
                         this.as_mut().rust_mut().chats = chats;
                         if this.rust().chats_failed {
                             this.as_mut().set_chats_failed(false);
@@ -8514,6 +8515,7 @@ impl qobject::ChatBackend {
                         }
                         this.as_mut().set_messages_cached(false);
                         this.as_mut().clear_messages_error();
+                        clear_status_after_success();
                         let read_to = read_at_open()
                             .lock()
                             .unwrap()
@@ -8535,9 +8537,10 @@ impl qobject::ChatBackend {
                     Err(e) => {
                         // (The pane keeps what it shows, the cached
                         // timeline when there is one, says why, offers
-                        // Retry and asks again by itself: issue #671.)
+                        // Retry and asks again by itself, as Teams: no
+                        // app-wide error line for it; issue #671.)
                         let text = short_error(&e);
-                        core_status(QString::from(text.as_str()));
+                        tracing::warn!("messages not loaded: {text}");
                         this.as_mut()
                             .set_messages_error(QString::from(text.as_str()));
                         let failures = this.rust().messages_failures + 1;

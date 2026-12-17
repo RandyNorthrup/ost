@@ -176,7 +176,7 @@ jobs:
           fi
           built=$(date +%s)
           python3 tools/coverage/flows/run.py --app "$app" --mock target/llvm-cov-target/debug/ost-mock-services \
-            --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/settings tools/coverage/flows/calendar tools/coverage/flows/files tools/coverage/flows/chat
+            --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/settings tools/coverage/flows/calendar tools/coverage/flows/files tools/coverage/flows/chat tools/coverage/flows/chat_load
           end=$(date +%s)
           echo "Integration flows: $((end - start)) s in all, $((built - start)) s of it building, $((end - built)) s running the flows" | tee -a "$GITHUB_STEP_SUMMARY"
       # The report needs the packages again: without them it covers only the
