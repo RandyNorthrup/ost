@@ -7,6 +7,7 @@ status: To Do
 assignee:
   - '@claude'
 created_date: '2026-12-17T04:48:00Z'
+updated_date: '2026-12-17T04:49:00Z'
 labels:
   - video-effects
   - calls
@@ -29,3 +30,9 @@ The calls agent's #652 run (OST sending to Teams on the web, release build) put 
 - [ ] #4 Mask quality stays as #650 measured it: no staircase, no ghosting beyond one frame; checked against Teams on the CC0 clip
 - [ ] #5 The overuse step budgets the effects' size-independent cost apart from the size-dependent one (or the follow-up on #651 that does is linked)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Likely cause of the 60 ms (coordinator, 2026-12-17): the #652 run's build was main + #641 + #640 + #652 without #650, so it ran PP-HumanSeg (about 46 ms a mask on testpc2), not MediaPipe (7 ms). The calls agent confirms from its 'camera send' lines (model_ms) and adds an effects-on leg with #650 to its 07:55 rerun. If that holds, AC #1 is mostly landing #650, and what's left is the overuse split (fixed plus scaled cost) and compositing at the sent size.
+<!-- SECTION:NOTES:END -->
