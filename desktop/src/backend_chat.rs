@@ -109,6 +109,14 @@ pub mod qobject {
         /// The open chat shows the messages loaded on its last visit while
         /// they load again (TASK-0457).
         #[qproperty(bool, messages_cached)]
+        /// Why the open chat's messages couldn't load (its cause first,
+        /// short_error); empty once they have. The pane keeps what it shows
+        /// and offers Retry (issue #671).
+        #[qproperty(QString, messages_error)]
+        /// When the open chat's messages are asked for again by themselves
+        /// (ms since the epoch; 0: not scheduled): as the chat-service gate
+        /// opens after a throttle, or after a backoff for a network error.
+        #[qproperty(i64, messages_retry_at)]
         /// Presence of people asked for by MRI ({mri: availability}),
         /// fetched on request (load_presences).
         #[qproperty(QString, people_presence_json)]
@@ -898,6 +906,9 @@ pub mod qobject {
         /// Load the page of messages before the oldest shown.
         #[qinvokable]
         fn load_older_messages(self: Pin<&mut ChatBackend>);
+        /// Ask for the open chat's messages again now (the pane's Retry).
+        #[qinvokable]
+        fn retry_messages(self: Pin<&mut ChatBackend>);
         /// Hide a chat from the list until something newer is said, or show
         /// it again (Teams' Hide / Unhide).
         #[qinvokable]
@@ -1490,6 +1501,12 @@ pub struct ChatRust {
     messages_has_older: bool,
     messages_loading_older: bool,
     messages_cached: bool,
+    messages_error: QString,
+    messages_retry_at: i64,
+    /// Failed loads of the open chat in a row (the retry's backoff), and
+    /// the automatic retry's number (a newer one, or a load, replaces it).
+    pub(super) messages_failures: u32,
+    pub(super) messages_retry_seq: u64,
     /// The open chat's messages load in progress (its chat and number),
     /// and whether another was asked for meanwhile: loads of one chat run
     /// one at a time, a burst of pushes folding into one more (TASK-0457).
@@ -6068,6 +6085,8 @@ impl qobject::ChatBackend {
             .filter(|t| !t.is_empty())
             .and_then(|t| serde_json::to_string(&t).ok());
         self.as_mut().set_messages_cached(shown.is_some());
+        // (Another chat: the last one's failed load and its retry go.)
+        self.as_mut().clear_messages_error();
         let watch = Watch::start();
         self.as_mut()
             .set_messages_json(QString::from(shown.as_deref().unwrap_or("[]")));
@@ -8287,6 +8306,55 @@ impl qobject::ChatBackend {
     /// asked again while it runs (a burst of pushes, a page of older
     /// messages), it runs once more when it's done (TASK-0457). Another
     /// chat's load starts at once.
+    /// The open chat's load error and its automatic retry, gone (a load
+    /// that worked, another chat opened).
+    pub(super) fn clear_messages_error(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().messages_failures = 0;
+        self.as_mut().rust_mut().messages_retry_seq += 1;
+        if !self.rust().messages_error.is_empty() {
+            self.as_mut().set_messages_error(QString::default());
+        }
+        if self.rust().messages_retry_at != 0 {
+            self.as_mut().set_messages_retry_at(0);
+        }
+    }
+
+    /// Ask for `chat`'s messages again after `wait`, while it's still the
+    /// open chat and nothing has replaced this retry (issue #671).
+    pub(super) fn schedule_messages_retry(
+        mut self: Pin<&mut Self>,
+        chat: String,
+        wait: std::time::Duration,
+    ) {
+        let seq = self.rust().messages_retry_seq + 1;
+        self.as_mut().rust_mut().messages_retry_seq = seq;
+        let at =
+            teams_cli::clock::now_ms() + i64::try_from(wait.as_millis()).unwrap_or(i64::MAX / 2);
+        self.as_mut().set_messages_retry_at(at);
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = qt.queue(move |mut this| {
+                if this.rust().messages_retry_seq != seq
+                    || this.rust().current_chat_id.to_string() != chat
+                {
+                    return;
+                }
+                this.as_mut().set_messages_retry_at(0);
+                this.as_mut().reload_messages();
+            });
+        });
+    }
+
+    /// The pane's Retry: the open chat's messages, asked for again now.
+    pub fn retry_messages(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().messages_retry_seq += 1;
+        if self.rust().messages_retry_at != 0 {
+            self.as_mut().set_messages_retry_at(0);
+        }
+        self.reload_messages();
+    }
+
     pub(super) fn reload_messages(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -8364,6 +8432,7 @@ impl qobject::ChatBackend {
                             this.as_mut().publish_open_timeline();
                         }
                         this.as_mut().set_messages_cached(false);
+                        this.as_mut().clear_messages_error();
                         let read_to = read_at_open()
                             .lock()
                             .unwrap()
@@ -8383,8 +8452,17 @@ impl qobject::ChatBackend {
                         this.as_mut().mark_current_read();
                     }
                     Err(e) => {
-                        this.as_mut().set_messages_cached(false);
-                        core_status(QString::from(short_error(&e).as_str()));
+                        // (The pane keeps what it shows, the cached
+                        // timeline when there is one, says why, offers
+                        // Retry and asks again by itself: issue #671.)
+                        let text = short_error(&e);
+                        core_status(QString::from(text.as_str()));
+                        this.as_mut()
+                            .set_messages_error(QString::from(text.as_str()));
+                        let failures = this.rust().messages_failures + 1;
+                        this.as_mut().rust_mut().messages_failures = failures;
+                        let wait = messages_retry_wait(&e, failures);
+                        this.as_mut().schedule_messages_retry(wanted.clone(), wait);
                     }
                 }
             });
@@ -11694,6 +11772,28 @@ pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json
                     .flatten()
                     .any(|c| c["id"].as_str() == Some(channel))
         })
+}
+
+/// How long before the open chat's messages are asked for again after
+/// `failures` failed loads in a row (issue #671): a throttle's own wait (the
+/// chat-service gate opening, at most its 144 s hold) and a second more;
+/// else 5, 15, 30, then every 60 s (a network error, a timeout).
+pub(super) fn messages_retry_wait(e: &anyhow::Error, failures: u32) -> std::time::Duration {
+    use std::time::Duration;
+    if teams_cli::api::client::is_throttled(e) {
+        let left = e
+            .chain()
+            .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+            .and_then(|h| h.retry_after)
+            .unwrap_or(Duration::from_secs(10));
+        return left.min(teams_cli::api::client::chat_gate::MAX_HOLD) + Duration::from_secs(1);
+    }
+    Duration::from_secs(match failures {
+        0 | 1 => 5,
+        2 => 15,
+        3 => 30,
+        _ => 60,
+    })
 }
 
 /// How often, and how many more times, Teams notifies an unread urgent

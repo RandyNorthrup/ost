@@ -23,6 +23,7 @@ fn main() {
         "qml/ListKeys.qml",
         "qml/LeaveChatDialog.qml",
         "qml/Conversation.qml",
+        "qml/MessagesLoadError.qml",
         "qml/Avatar.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
