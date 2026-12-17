@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // The Calls app's left pane, as Teams 26304 draws it for ost-test1 (its
 // DialpadContainer, calls-main-app's forwarding and device menus; its DOM
@@ -73,7 +74,7 @@ Flickable {
     property var callFromLines: []
     // (The theme and the backend, looked up once.)
     readonly property Theme skin: theme
-    readonly property var api: backend
+    readonly property var api: Backends.core
     /// The people you take calls for ([{id, name}]).
     property var delegators: []
     /// The shown tab's number (a line's tab) or person (a delegator's).
@@ -118,9 +119,9 @@ Flickable {
     /// `asSelf` (Call as myself picked from the menu).
     function startCall(asSelf) {
         if (!canCall || (!callFromSelf && asSelf !== true)) return
-        if (chosen.length > 1) callBackend.callPeople(JSON.stringify(chosen.map(p => p.id)), chosen.map(p => p.name).join(", "))
+        if (chosen.length > 1) Backends.call.callPeople(JSON.stringify(chosen.map(p => p.id)), chosen.map(p => p.name).join(", "))
         else if (chosen.length === 1) root.callPerson(chosen[0].id, chosen[0].name)
-        else callBackend.callPhoneNumber(nameField.text)
+        else Backends.call.callPhoneNumber(nameField.text)
         chosen = []
         nameField.text = ""
     }
@@ -150,10 +151,10 @@ Flickable {
 
     // Your dial plan, once signed in (Teams normalizes dialed numbers by
     // it); a call retries it if it hasn't loaded.
-    Component.onCompleted: if (backend.signedIn) callBackend.prepareDialPad()
+    Component.onCompleted: if (Backends.core.signedIn) Backends.call.prepareDialPad()
     Connections {
-        target: backend
-        function onSignedInChanged() { if (backend.signedIn) callBackend.prepareDialPad() }
+        target: Backends.core
+        function onSignedInChanged() { if (Backends.core.signedIn) Backends.call.prepareDialPad() }
     }
 
     // Teams' dial box: the people picked as chips (24 px picture, the
@@ -391,9 +392,9 @@ Flickable {
     readonly property bool forwardShown: !!redir && policy.forwarding === true && !root.attendantOn
     readonly property bool vmAllowed: policy.pstn === true && policy.allowVoicemail !== "AlwaysDisabled"
     readonly property string currentKey: cf.isEnabled === true ? ((cf.targetType === "SingleTarget" && cf.target) ? cf.target : (cf.targetType || "DoNothing")) : "DoNothing"
-    readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    readonly property var names: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
     function targetName(t) {
-        if ((t || "").startsWith("4:")) return JSON.parse(callBackend.phoneNumberCheck(t.slice(2))).display || t.slice(2)
+        if ((t || "").startsWith("4:")) return JSON.parse(Backends.call.phoneNumberCheck(t.slice(2))).display || t.slice(2)
         return names[t] || ""
     }
     readonly property var forwardOptions: {
@@ -406,7 +407,7 @@ Flickable {
             out.push({ key: "MyDelegates", label: qsTr("Forwarding to delegates") })
         // Favourite targets and the current one, without yourself, as your
         // policy allows (phone numbers, people).
-        const me = backend.userMri
+        const me = Backends.core.userMri
         const seen = {}
         ;(((redir || {}).favoriteTargets || {}).targets || []).concat(cf.target ? [cf.target] : []).forEach(t => {
             if (!t || seen[t] || t === me) return
@@ -420,12 +421,12 @@ Flickable {
     readonly property string forwardLabel: (forwardOptions.find(o => o.key === currentKey) || forwardOptions[0]).label
     onForwardOptionsChanged: {
         const want = forwardOptions.filter(o => o.target && !o.key.startsWith("4:") && !names[o.key]).map(o => o.key)
-        if (want.length) backend.resolveNames(JSON.stringify(want))
+        if (want.length) Backends.core.resolveNames(JSON.stringify(want))
     }
     function pickForward(o) {
-        if (o.key === "DoNothing") settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAllOff" }))
-        else if (o.target) settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: "SingleTarget", target: o.key }))
-        else settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: o.key }))
+        if (o.key === "DoNothing") Backends.settings.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAllOff" }))
+        else if (o.target) Backends.settings.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: "SingleTarget", target: o.key }))
+        else Backends.settings.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: o.key }))
     }
     Rectangle {
         id: forwardRow
@@ -473,9 +474,9 @@ Flickable {
     // Device settings (Settings ▸ Devices).
     property var audio: ({ inputs: [], outputs: [], groups: [] })
     property int deviceTick: 0
-    function refreshDevices() { audio = JSON.parse(callBackend.audioDevices()) }
-    readonly property string micNow: { deviceTick; audio; const m = settingsBackend.setting("micDevice"); return m && m !== "default" ? m : (audio.defaultInput || "") }
-    readonly property string speakerNow: { deviceTick; audio; const s = settingsBackend.setting("speakerDevice"); return s && s !== "default" ? s : (audio.defaultOutput || "") }
+    function refreshDevices() { audio = JSON.parse(Backends.call.audioDevices()) }
+    readonly property string micNow: { deviceTick; audio; const m = Backends.settings.setting("micDevice"); return m && m !== "default" ? m : (audio.defaultInput || "") }
+    readonly property string speakerNow: { deviceTick; audio; const s = Backends.settings.setting("speakerDevice"); return s && s !== "default" ? s : (audio.defaultOutput || "") }
     readonly property var groupNow: (audio.groups || []).find(g => g.mic === micNow && g.speaker === speakerNow) || null
     function groupLabel(g) { return g.internal ? qsTr("PC Mic and Speakers") : g.label }
     readonly property string deviceLabel: groupNow ? groupLabel(groupNow) : qsTr("Custom Setup")
@@ -512,8 +513,8 @@ Flickable {
             onPicked: i => {
                 const g = groups[i - 1]
                 if (g) {
-                    settingsBackend.setSetting("micDevice", g.mic)
-                    settingsBackend.setSetting("speakerDevice", g.speaker)
+                    Backends.settings.setSetting("micDevice", g.mic)
+                    Backends.settings.setSetting("speakerDevice", g.speaker)
                     root.deviceTick++
                 } else if (i === items.length - 1) root.openSettings("devices")
             }
