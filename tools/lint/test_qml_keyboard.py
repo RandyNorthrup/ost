@@ -427,6 +427,22 @@ class Accepts(unittest.TestCase):
         )
         self.assertEqual(run({"Group": group, "A": uses}), [])
 
+    def test_a_button_mask_continued_on_the_next_line(self):
+        src = (
+            "import QtQuick\nRectangle {\n    TapHandler {\n        acceptedButtons: Qt.RightButton\n"
+            "            | Qt.LeftButton\n        onTapped: go()\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 2, "Rectangle with a TapHandler: no focus, keys, role, name")])
+
+    def test_a_mouse_areas_keys_need_its_own_focus(self):
+        # Tab focuses the Rectangle; its child MouseArea's key handlers never see the keys.
+        src = (
+            "import QtQuick\nRectangle {\n    activeFocusOnTab: true\n    Accessible.role: Accessible.Button\n"
+            '    Accessible.name: "x"\n    MouseArea {\n        anchors.fill: parent\n'
+            "        Keys.onReturnPressed: go()\n        Keys.onSpacePressed: go()\n        onClicked: go()\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 6, "MouseArea with a MouseArea: no keys")])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
