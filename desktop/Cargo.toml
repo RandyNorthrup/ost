@@ -24,7 +24,7 @@ serde_json = "1"
 # Desktop notifications go over zbus (notify_bus.rs).
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-jiff = "=1.1.0"
+jiff = "=1.1.1"
 futures = "0.3"
 zbus = { version = "6.2", features = ["tokio"] }
 # The tray icon and menu (StatusNotifierItem + DBus menu).
