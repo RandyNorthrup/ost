@@ -101,10 +101,6 @@ QtObject {
     /// The compact profile card hovering a picture or name opens (Main
     /// sets it).
     property var hoverCard: null
-    /// What a picture or name that opens a profile card knew about the
-    /// person ({who, name, presence}), for the card's first frame
-    /// (TASK-0853; ProfileCard.seedFor).
-    property var profileSeed: null
     /// Light, dark and High contrast values. Without a High contrast value,
     /// a light background (#E0E0E0 and lighter) becomes black and anything
     /// else (text, icons, strokes) white.

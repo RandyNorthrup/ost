@@ -77,12 +77,13 @@ Item {
             // not known yet: the glyph, and a lookup by id
             const a = make({ name: "?", photoId: id })
             compare(a.shows, "unknown")
-            verify(backend.mockCalls.some(c => c[0] === "personName" && c[1] === id))
+            // (looked up once the bindings have settled)
+            tryVerify(() => backend.mockCalls.some(c => c[0] === "personName" && c[1] === id), 1000)
             backend.personNameReady(id, "OST Test 1")
             compare(a.shows, "initials")
             compare(texts(a, []).filter(t => t.length), ["O1"])
             // known to the session already: initials from the first frame
-            backend.mockReturns = ({ personName: "Bo Diaz" })
+            backend.mockReturns = ({ knownPersonName: "Bo Diaz" })
             const b = make({ name: "", photoId: id })
             compare(b.shows, "initials")
             compare(texts(b, []).filter(t => t.length), ["BD"])

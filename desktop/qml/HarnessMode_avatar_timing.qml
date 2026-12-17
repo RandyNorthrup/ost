@@ -59,7 +59,7 @@ QtObject {
             // second after the first photo, or at half time).
             const c11 = chatList.chats.find(c => !!c.peerMri && String(c.peerMri).indexOf("8:orgid:") === 0)
             if (!profileAt && c11 && (n.photo > 0 && t > 3000 || t > secs * 500)) {
-                profileAt = now; console.warn("PROFILETIME open", c11.peerMri, now); backend.requestProfile(c11.peerMri)
+                profileAt = now; console.warn("PROFILETIME open", c11.peerMri, now); backend.requestProfile(c11.peerMri, c11.name || "", "")
             }
             if (profileAt && !profileDone) {
                 const card = window.profileCard

@@ -44,7 +44,14 @@ Rectangle {
     readonly property bool named: name.length > 0 && name !== "?"
     property string lookedUpName: ""
     readonly property string knownName: named ? name : lookedUpName
-    function lookUpName() { lookedUpName = !named && photoId.length > 0 && !phone ? backend.personName(photoId) : "" }
+    // (What the session knows at once, for the first frame; a lookup only
+    // once the bindings have settled and the avatar is still unnamed: a
+    // profile card's avatar gets its id a moment before its name.)
+    function lookUpName() {
+        lookedUpName = !named && photoId.length > 0 && !phone ? backend.knownPersonName(photoId) : ""
+        if (!named && photoId.length > 0 && !phone && !lookedUpName) Qt.callLater(root.lookUpLater)
+    }
+    function lookUpLater() { if (!named && photoId.length > 0 && !phone && !lookedUpName) lookedUpName = backend.personName(photoId) }
     Connections {
         target: backend
         enabled: !root.named && root.photoId.length > 0 && root.lookedUpName.length === 0
@@ -101,12 +108,7 @@ Rectangle {
     }
     TapHandler {
         enabled: root.opensProfile && root.photoId.indexOf("8:orgid:") === 0
-        onTapped: {
-            if (theme.hoverCard) theme.hoverCard.close()
-            backend.rememberPersonName(root.photoId, root.knownName)
-            theme.profileSeed = { who: root.photoId, name: root.knownName, presence: root.presence }
-            backend.requestProfile(root.photoId)
-        }
+        onTapped: { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(root.photoId, root.knownName, root.presence) }
     }
     width: size
     height: size

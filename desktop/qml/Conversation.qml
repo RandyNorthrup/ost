@@ -2108,7 +2108,7 @@ Rectangle {
             x: 20; anchors.verticalCenter: parent.verticalCenter; size: 32
             // Teams' header starts with the picture (Ctrl+F6 lands there;
             // Enter opens a person's card).
-            Keys.onReturnPressed: if (opensProfile) backend.requestProfile(photoId)
+            Keys.onReturnPressed: if (headerAvatar.opensProfile) backend.requestProfile(headerAvatar.photoId, headerAvatar.knownName, headerAvatar.presence)
             name: root.chatName; presence: root.chatPresence
             // A group chat: Teams' merged picture of its members (32 px).
             photoId: root.chatPhotoId || (root.isGroup && !root.isMeetingChat && root.chatId.indexOf("19:") === 0 ? "chat:" + root.chatId : "")
@@ -3904,7 +3904,7 @@ Rectangle {
                     // opens its player's About panel, which is web content).
                     onLinkActivated: link => {
                         const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
-                        if (who) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(who.mri) }
+                        if (who) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(who.mri, who.name || "", "") }
                         else if (link === "ost:notes-tab") root.tab = "Notes"
                         else if (link === "ost:show-history") root.showHiddenHistory()
                         else backend.openExternal(link)
@@ -4122,7 +4122,7 @@ Rectangle {
                         sourceComponent: Item {
                     TextMetrics { id: senderMetrics; font: metaText.font; text: msg.modelData.sender || "" }
                     HoverHandler { id: senderHover; cursorShape: senderHover.point.position.x <= senderMetrics.advanceWidth ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri) } } }
+                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri, msg.modelData.sender || "", "") } } }
                     // Hovering the name opens the compact card, as in Teams.
                     Item {
                         id: senderSpot
