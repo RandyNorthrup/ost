@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import "calendar_place.mjs" as CalPlace
+import "collab_pane.mjs" as CollabPane
 
 // One of Teams' own apps in a window of its own: the app bar menu's "Open
 // in new window" on Chat, Teams, Activity, Calls or Events (Teams' ECS
@@ -69,8 +70,10 @@ Window {
     color: theme.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
-    readonly property bool isChannel: chatId.endsWith("@thread.tacv2")
-    function closeShown() { if (!chatId) return; if (isChannel) chatBackend.closeChannelWindow(chatId); else chatBackend.closeChatWindow(chatId) }
+    readonly property var chatApi: chatBackend
+    // (A legacy @thread.skype channel's too, when the teams list names it.)
+    readonly property bool isChannel: CollabPane.isChannelIn(chatId, win.chatApi.teamsJson)
+    function closeShown() { if (!chatId) return; if (isChannel) win.chatApi.closeChannelWindow(chatId); else win.chatApi.closeChatWindow(chatId) }
     // The Calendar window: its calendar's token (whose actions' answers
     // come back here) and its events under "calwin:<token>" in the
     // backend's calendar_windows_json.
@@ -92,7 +95,7 @@ Window {
         closeShown()
         chatId = id; chatName = name || ""
         if (!id) return
-        if (isChannel) chatBackend.openChannelWindow(id); else chatBackend.openChatWindow(id)
+        if (isChannel) win.chatApi.openChannelWindow(id); else win.chatApi.openChatWindow(id)
     }
     onClosing: {
         closeShown()

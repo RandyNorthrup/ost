@@ -2088,6 +2088,8 @@ impl qobject::ChatBackend {
                 .set_find_json(QString::from(shown.to_string().as_str()));
             return;
         }
+        // (A listed legacy channel's Files search names its folder too.)
+        let in_channel = self.is_channel_conversation(&thread);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -2096,10 +2098,7 @@ impl qobject::ChatBackend {
                 let tenant = client.tenant_id().unwrap_or_default();
                 let mut filters = filters;
                 // A channel's Files search names its folder.
-                if filters.files
-                    && thread.ends_with("@thread.tacv2")
-                    && filters.channel_path.is_empty()
-                {
+                if filters.files && in_channel && filters.channel_path.is_empty() {
                     let folder =
                         api::drive::channel_folder(&client, &filters.channel_group, &thread)
                             .await?;
@@ -4251,7 +4250,8 @@ impl qobject::ChatBackend {
         let banners_on = (!prefs.mute_all
             || ((m.urgent || priority) && prefs.allow_urgent_when_muted))
             && !(in_call && (calling::call_notifications_muted() || !prefs.during_calls));
-        let channel = m.conversation_id.ends_with("@thread.tacv2");
+        // (A listed legacy channel's posts too.)
+        let channel = self.is_channel_conversation(&m.conversation_id);
         let muted = chat_muted(&self.rust().chats, &m.conversation_id);
         // A personal @mention banners unless that's off; a chat message
         // banners when chat banners are on; channel posts and muted chats
@@ -5371,6 +5371,8 @@ impl qobject::ChatBackend {
         }
         let busy = !lines.is_empty();
         let at = id.clone();
+        // (A listed legacy channel's id doesn't say it's a channel.)
+        let in_channel = self.is_channel_conversation(&self.chat_of(&id));
         let qt = self.qt_thread();
         self.message_action(&at, move |client, chat| {
             Box::pin(async move {
@@ -5381,7 +5383,7 @@ impl qobject::ChatBackend {
                     let entry = match l.strip_prefix("cloud:") {
                         Some(j) => {
                             let f: api::cloud_attach::CloudFile = serde_json::from_str(j)?;
-                            api::cloud_attach::send_record(&client, &chat, &f).await
+                            api::cloud_attach::send_record_in(&client, &chat, &f, in_channel).await
                         }
                         None => {
                             let p = crate::link_gate::file_url_to_path(l);
@@ -11578,6 +11580,9 @@ impl qobject::ChatBackend {
                 _ => None,
             })
             .collect();
+        // (A listed legacy channel's id doesn't say it's a channel.)
+        let in_channel =
+            self.is_channel_conversation(conversation.split(';').next().unwrap_or_default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -11593,7 +11598,8 @@ impl qobject::ChatBackend {
                         // Shared with the chat as Teams does (a channel
                         // post invites no one).
                         Part::Cloud(f) => {
-                            api::cloud_attach::send_record(&client, &conversation, f).await?
+                            api::cloud_attach::send_record_in(&client, &conversation, f, in_channel)
+                                .await?
                         }
                         Part::Reshare(id) => {
                             api::personal_files::reshare_record(&client, id).await?
