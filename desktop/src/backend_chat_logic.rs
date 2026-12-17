@@ -35,6 +35,16 @@ pub(crate) fn is_channel_conversation(id: &str, teams: impl FnOnce() -> Value) -
         || (id.ends_with("@thread.skype") && team_channel_ids(&teams()).contains(id))
 }
 
+/// A post's other channels as the composer chose them: channels only (a
+/// legacy `@thread.skype` one when the teams list names it), not the
+/// post's own.
+pub(crate) fn cross_post_targets(chosen: Vec<String>, origin: &str, teams: &Value) -> Vec<String> {
+    chosen
+        .into_iter()
+        .filter(|c| c != origin && is_channel_conversation(c, || teams.clone()))
+        .collect()
+}
+
 /// The unread conversations, with the channels the teams list marks unread
 /// added (each once, after the others).
 pub(crate) fn with_unread_channels(mut unread: Vec<String>, teams: &Value) -> Vec<String> {
@@ -207,6 +217,25 @@ mod tests {
                 "{id}"
             );
         }
+    }
+
+    #[test]
+    fn cross_posts_go_to_listed_channels_but_not_the_origin() {
+        let teams = json!([{"channels": [{"id": "19:listed@thread.skype"}]}]);
+        let chosen = [
+            "19:origin@thread.tacv2",
+            "19:listed@thread.skype",
+            "19:unlisted@thread.skype",
+            "19:modern@thread.tacv2",
+        ];
+        assert_eq!(
+            cross_post_targets(
+                chosen.map(String::from).to_vec(),
+                "19:origin@thread.tacv2",
+                &teams
+            ),
+            ["19:listed@thread.skype", "19:modern@thread.tacv2"]
+        );
     }
 
     #[test]

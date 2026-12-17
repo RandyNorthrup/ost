@@ -919,7 +919,8 @@ fn engine_workers_are_bounded() {
 }
 
 /// The post composer's fields: strings, sizes, Threads, and only channels
-/// (`@thread.tacv2`) to cross-post to.
+/// (`@thread.tacv2`, or a legacy `@thread.skype` one for the teams list to
+/// settle) to cross-post to.
 #[test]
 fn next_post_reads_the_composer() {
     let p = NextPost::from_json(
@@ -927,7 +928,7 @@ fn next_post_reads_the_composer() {
             "subject": "Q3", "title": "Big news", "theme": "blue",
             "image": "/tmp/b.png", "imageWidth": 1200, "imageHeight": 300,
             "threads": true, "replyPermission": "AuthorAndOwners",
-            "crossPost": ["19:a@thread.tacv2", "19:chat@thread.v2", 5, "19:b@thread.tacv2"],
+            "crossPost": ["19:a@thread.tacv2", "19:chat@thread.v2", 5, "19:b@thread.tacv2", "19:l@thread.skype"],
         })
         .to_string(),
     )
@@ -942,7 +943,14 @@ fn next_post_reads_the_composer() {
     );
     assert!(p.threads);
     assert_eq!(p.reply_permission, "AuthorAndOwners");
-    assert_eq!(p.cross_post, ["19:a@thread.tacv2", "19:b@thread.tacv2"]);
+    assert_eq!(
+        p.cross_post,
+        [
+            "19:a@thread.tacv2",
+            "19:b@thread.tacv2",
+            "19:l@thread.skype"
+        ]
+    );
 
     let empty = NextPost::from_json("{}").unwrap();
     assert_eq!(empty.subject, "");

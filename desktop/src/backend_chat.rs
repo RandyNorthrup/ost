@@ -8138,11 +8138,12 @@ impl qobject::ChatBackend {
         o.threads_layout = p.threads;
         if !p.threads {
             o.reply_permission = p.reply_permission;
-            o.cross_post_channels = p
-                .cross_post
-                .into_iter()
-                .filter(|c| *c != o.conversation_id)
-                .collect();
+            if !p.cross_post.is_empty() {
+                let teams =
+                    serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
+                o.cross_post_channels =
+                    chat_logic::cross_post_targets(p.cross_post, &o.conversation_id, &teams);
+            }
         }
         if !p.threads && !p.theme.is_empty() && p.theme.parse::<u8>().is_ok_and(|t| t < 12) {
             o.title = p.title.trim().chars().take(44).collect();
