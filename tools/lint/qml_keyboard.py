@@ -138,7 +138,8 @@ def scan(src):
             i += 1
             continue
         if c == "{":
-            pre = src[max(0, i - 200) : i]
+            # (A comment between the type and its brace is whitespace.)
+            pre = re.sub(r"//[^\n]*", " ", re.sub(r"/\*.*?\*/", " ", src[max(0, i - 400) : i], flags=re.S))
             m = re.search(r"(?:^|[\s;:{(,\[])([A-Z]\w*(?:\.[A-Z]\w*)*)\s*$", pre)
             obj = bool(m) and not re.search(r"(=>|\)|=)\s*$", pre)
             inline = None
@@ -412,6 +413,24 @@ class Tree:
             d = self.definition(p, typ)
         return typ, "\n".join(texts)
 
+    def enables_inherited(self, path, o, base, text):
+        """Whether `o` is an instance whose own `enabled` / `acceptedButtons`
+        turns on the left-click action its component declares but leaves off
+        (`enabled: false` there): then it is a button of its own."""
+        if base not in ACTIONS or o["type"] == base:
+            return False
+        if binding(o["text"], "enabled") is None and binding(o["text"], "acceptedButtons") is None:
+            return False
+        d = self.definition(path, o["type"])
+        if not d:
+            return False
+        dbase, dtext = self.base(d[0], d[1])
+        if is_button_handler(d[1], dbase, dtext):
+            return False  # (the component is a button already, reported there)
+        # The action comes from the component; this object's own bindings decide the rest.
+        acting = dict(o, text=o["text"] + "\n" + "\n".join(f"{h}: x" for h in ACTIONS[base] if binding(text, h)))
+        return is_button_handler(acting, base, text)
+
     def provided(self, path, o, seen=None):
         """What an object, with the components it is an instance of, provides;
         and whether it is (or derives from) a Control."""
@@ -465,7 +484,7 @@ def findings(tree):
         done = set()
         for h in objs:
             base, text = tree.base(path, h)
-            if not is_button_handler(h, base, text):
+            if not is_button_handler(h, base, text) and not tree.enables_inherited(path, h, base, text):
                 continue
             item_index = h["parent"] if base == "TapHandler" else objs.index(h)
             if item_index is None:
@@ -474,8 +493,14 @@ def findings(tree):
             parent = objs[h["parent"]] if h["parent"] is not None else None
             hline = line_of(src, h["start"])
             line_start = src.rfind("\n", 0, h["start"]) + 1
+            line_end = src.find("\n", h["start"])
+            near = src[line_start : line_end if line_end >= 0 else len(src)]
+            # (The line above counts only as a comment of its own, not one
+            # trailing another button.)
             prev_start = src.rfind("\n", 0, max(0, line_start - 1)) + 1
-            near = src[prev_start : src.find("\n", h["start"]) if src.find("\n", h["start"]) >= 0 else len(src)]
+            prev = src[prev_start : max(prev_start, line_start - 1)]
+            if prev.strip().startswith("//"):
+                near = prev + "\n" + near
             exempt = EXEMPT.search(near) or EXEMPT.search(item["raw"]) or EXEMPT.search(h["raw"])
             key = item_index
             if key in done:

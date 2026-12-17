@@ -358,6 +358,29 @@ class Accepts(unittest.TestCase):
         grouped = "import QtQuick\nRovingGroup {\n    Parts.Chip {}\n}\n"
         self.assertEqual(run({"Parts": parts_qml, "A": grouped}), [])
 
+    def test_an_instance_enabling_its_components_click_handler(self):
+        src = (
+            "import QtQuick\nItem {\n    component HitArea: MouseArea { enabled: false; onClicked: go() }\n"
+            "    Rectangle { HitArea { anchors.fill: parent; enabled: true } }\n"
+            "    Rectangle { HitArea { anchors.fill: parent } }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 4, "HitArea with a HitArea: no focus, keys, role, name")])
+
+    def test_a_comment_between_a_type_and_its_brace(self):
+        for src in (
+            "import QtQuick\nRectangle {\n    TapHandler /* click target */ { onTapped: go() }\n}\n",
+            "import QtQuick\nRectangle {\n    TapHandler // click target\n    {\n        onTapped: go()\n    }\n}\n",
+        ):
+            self.assertEqual(run({"A": src}), [("A.qml", 2, "Rectangle with a TapHandler: no focus, keys, role, name")])
+
+    def test_a_trailing_exemption_covers_only_its_own_button(self):
+        src = (
+            "import QtQuick\nItem {\n"
+            "    Rectangle { TapHandler { onTapped: close() } } // keyboard: the backdrop; Esc closes the dialog\n"
+            "    Rectangle { TapHandler { onTapped: go() } }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 4, "Rectangle with a TapHandler: no focus, keys, role, name")])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
