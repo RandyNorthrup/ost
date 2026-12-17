@@ -428,6 +428,7 @@ ost-desktop '<link>'` opens it in another account's.
 | `OST_TROUTER_DUMP_DIR=<dir>` | Test-harness builds only: write every push frame (and call SDP) there, owner-only. Frames contain message text and call links: for protocol work only. |
 | `OST_ICE_TRANSPORT_POLICY=relay` | Test-harness builds only: Teams' `relay` ICE transport policy (its `NoDirectConnection` / `iceTransportPolicyForced`): calls offer only their relay candidate (no host or server-reflexive one, no STUN), check only through the relay and send and receive only through it, to prove the relayed path. A call that gets no relay fails at once. The log says `ICE transport policy relay (test harness)` and, once connected, `ICE connected through our relay` with the relay's transport and server. |
 | `OST_TURN_TRANSPORTS=udp,tcp,tls` | Test-harness builds only: the TURN transports to Teams' relays that calls try (any of `udp`, `tcp`, `tls`; all three by default), to prove TURN over TCP or TLS 443 without blocking UDP. Without `udp` there is no server-reflexive candidate either. |
+| `OST_BWE_PROBING=0` | Test-harness builds only: calls don't probe the uplink (the padding bursts that let the send-side estimate grow past what video happens to use), for a before and after with one binary. The log says `bandwidth probe sent` and `bandwidth probe result` (debug) while probing. |
 | `OST_CALL_DUMPS=1` | Builds with teams-cli's `dev-hooks` feature only (the desktop's test-harness builds): `teams-cli call-test` and the recorder bot keep their raw data (received audio, the recorder's answers and push frames) in `$XDG_RUNTIME_DIR/ost`, owner-only. For protocol work only. |
 | `OST_VOICE_PROFILE_WAV=<file>` | Test-harness builds only: use that WAV as your voice profile's recording for Voice isolation instead of the Recognition service's (tests; e.g. `vfx/testdata/a_profile.wav`). Voice isolation's model is downloaded to `~/.cache/ost/models/` on first need and checked against its pinned SHA-256; until it's loaded, calls get standard noise suppression. |
 | `OST_MIC_DEVICE=<name>` / `OST_SPEAKER_DEVICE=<name>` | This instance's microphone / speaker, by the name Settings lists or a PipeWire node name (tests with several instances sharing one settings file: a remap-source fed with test speech, a null sink whose monitor records what the call plays). |
@@ -463,7 +464,7 @@ launch (`unrecognized option`, exit status 2), takes only `--help`,
 `OST_QML_DEBUG` (`1`: Qt's QML debugging services, so `qmlprofiler` can
 record where start-up and a chat switch spend the GUI thread), `OST_CQF_ALWAYS`, `OST_VOICE_PROFILE_WAV` and the engine's traffic-dump
 variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`, `OST_DUMP_MIC`, `OST_CALL_DUMPS`,
-`OST_ICE_TRANSPORT_POLICY`, `OST_TURN_TRANSPORTS`,
+`OST_ICE_TRANSPORT_POLICY`, `OST_TURN_TRANSPORTS`, `OST_BWE_PROBING`,
 `OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`: teams-cli's `dev-hooks` feature,
 which `test-harness` turns on), and `OST_TEST_TOKEN_LIFETIME` (seconds:
 the longest any new token is taken to last, to see the tokens refresh

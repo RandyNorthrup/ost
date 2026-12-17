@@ -69,6 +69,18 @@ pub fn current_bps() -> u64 {
 /// reader.
 pub type Shared = Arc<Mutex<SendSide>>;
 
+/// Whether calls probe: always, except that a test-harness build (the
+/// `dev-hooks` feature) takes `OST_BWE_PROBING=0` to turn it off, for a
+/// live before and after with one binary.
+fn probing() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| probing_from(crate::dev_env_string("OST_BWE_PROBING").as_deref()))
+}
+
+fn probing_from(switch: Option<&str>) -> bool {
+    switch.is_none_or(|v| v.trim() != "0")
+}
+
 /// A call's send side, stamping the transport-wide sequence under `id`
 /// (the id its SDP negotiated).
 pub fn shared(id: u8) -> Shared {
@@ -218,7 +230,7 @@ impl SendSide {
     /// `ALR_EVERY` while we send under `ALR_RATIO` of the estimate. None
     /// while a cluster waits for its feedback.
     pub fn probe_due(&mut self, now: Instant) -> Option<ProbeCluster> {
-        if self.history.is_empty() {
+        if self.history.is_empty() || !probing() {
             return None;
         }
         if let Some(p) = &self.prober.pending {

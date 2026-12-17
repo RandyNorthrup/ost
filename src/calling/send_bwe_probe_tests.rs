@@ -160,6 +160,34 @@ fn no_probe_at_the_maximum() {
     assert_eq!(s.probe_due(t0), None);
 }
 
+/// Through a 1 Mbit/s bottleneck the cluster arrives at 1 Mbit/s: the
+/// estimate goes no higher than that, and with under 70 % of its target
+/// answered nothing higher is tried.
+#[test]
+fn a_probe_through_a_bottleneck_finds_its_rate() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    s.stamp(&mut media(), t0);
+    let c = s.probe_due(t0).unwrap();
+    let end = send_cluster(&mut s, &c, t0);
+    // 275 bytes at 1 Mbit/s: 2.2 ms apart (9 x 250 µs = 2.25 ms).
+    let n = c.packets as u16;
+    s.on_rtcp(&received(2, n, 4, 9), end + Duration::from_millis(60));
+    let est = s.estimate();
+    assert!((900_000.0..=1_000_000.0).contains(&est), "estimate {est}");
+    assert_eq!(s.probe_due(end + Duration::from_millis(70)), None);
+}
+
+/// The test harness's switch: "0" turns probing off, anything else (or
+/// nothing) leaves it on.
+#[test]
+fn the_switch_turns_probing_off_only_for_0() {
+    assert!(probing_from(None));
+    assert!(probing_from(Some("1")));
+    assert!(!probing_from(Some("0")));
+    assert!(!probing_from(Some(" 0\n")));
+}
+
 /// A loss-based cut holds against a probe.
 #[test]
 fn a_probe_does_not_lift_a_loss_cut() {
