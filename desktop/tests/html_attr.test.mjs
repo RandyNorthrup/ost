@@ -104,6 +104,18 @@ test("A <font size> keeps its size for text that isn't sized inside it", () => {
         '<font><div><span style="font-size:11pt">A <b>b</b></span>&nbsp;<br></div></font>');
 });
 
+test("A <font size>'s text runs to its own closing tag, nested <font>s included", () => {
+    // (Codex, #527: the first </font> is the inner one's; "Heading" is the
+    // outer one's own, unsized text.)
+    const nested = '<font size="5"><font color="red"><span style="font-size:11pt">detail</span></font>Heading</font>';
+    assert.equal(innerFontSizesWin(nested), nested);
+    // Every bit of the outer one's text sized, through a nested <font>: its size goes.
+    assert.equal(innerFontSizesWin('<font size="2"><font color="red"><span style="font-size:11pt">A</span></font><span style="font-size:11pt">B</span></font>'),
+        '<font><font color="red"><span style="font-size:11pt">A</span></font><span style="font-size:11pt">B</span></font>');
+    // (An unclosed <font> is left alone.)
+    assert.equal(innerFontSizesWin('<font size="2"><span style="font-size:11pt">A</span>'), '<font size="2"><span style="font-size:11pt">A</span>');
+});
+
 test("A <font size> with nothing sized inside keeps its size", () => {
     const html = '<font size="4">Big</font><span style="font-size:9pt">small</span>';
     assert.equal(innerFontSizesWin(html), html);

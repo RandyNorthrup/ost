@@ -137,10 +137,27 @@ export function keepBodyParts(html, chip, sizeOf) {
 /// (TASK-0750). A <font> keeps its size when any of its text isn't inside
 /// a sized element (a heading next to sized detail), or nothing is sized.
 export function innerFontSizesWin(html) {
-    return String(html || "").replace(/<font\b([^>]*)>(?=((?:(?!<\/font>)[\s\S])*?)<\/font>)/gi, (tag, attrs, inner) => {
-        if (!/font-size\s*:/i.test(inner) || !allTextSized(inner)) return tag
-        return "<font" + attrs.replace(/\s+size\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "") + ">"
-    })
+    const s = String(html || "")
+    // Each <font> with its own closing tag (nested ones counted), so
+    // the text checked runs to the matching </font>, not the first one.
+    const tags = /<(\/?)font\b([^>]*)>/gi, opens = [], strip = new Set()
+    let m
+    while ((m = tags.exec(s)) !== null) {
+        if (!m[1]) opens.push({ start: m.index, end: tags.lastIndex })
+        else if (opens.length) {
+            const o = opens.pop(), inner = s.slice(o.end, m.index)
+            if (/font-size\s*:/i.test(inner) && allTextSized(inner)) strip.add(o.start)
+        }
+    }
+    if (!strip.size) return s
+    let out = "", last = 0
+    tags.lastIndex = 0
+    while ((m = tags.exec(s)) !== null) {
+        if (m[1] || !strip.has(m.index)) continue
+        out += s.slice(last, m.index) + "<font" + m[2].replace(/\s+size\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "") + ">"
+        last = tags.lastIndex
+    }
+    return out + s.slice(last)
 }
 
 /// Whether every bit of text in `inner` sits inside an element whose style
