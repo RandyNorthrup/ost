@@ -337,8 +337,7 @@ extern "C" bool ost_quit_on_signals() noexcept
     auto *notifier = new QSocketNotifier(quitPipe[0], QSocketNotifier::Read, QCoreApplication::instance());
     QObject::connect(notifier, &QSocketNotifier::activated, notifier, [notifier] {
         char buf[16];
-        while (::read(quitPipe[0], buf, sizeof buf) > 0) {
-        }
+        while (::read(quitPipe[0], buf, sizeof buf) > 0) { }
         notifier->setEnabled(false);
         QGuiApplication::exit(0);
     });
