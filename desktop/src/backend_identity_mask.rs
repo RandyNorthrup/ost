@@ -773,10 +773,19 @@ fn across_html(
         }
         i += len;
     }
-    let text: Vec<char> = shown
-        .iter()
-        .map(|(c, _, _)| c.to_lowercase().next().unwrap_or(*c))
-        .collect();
+    // The shown text lower-cased as the names are (each character's whole
+    // lower case: "İ" is "i̇", two characters; Codex), each lower-case
+    // character with the shown character it comes from.
+    let mut text: Vec<char> = Vec::new();
+    let mut owner: Vec<usize> = Vec::new();
+    for (i, (c, _, _)) in shown.iter().enumerate() {
+        for l in c.to_lowercase() {
+            text.push(l);
+            owner.push(i);
+        }
+    }
+    // Matches as spans of `shown`, starting and ending on a shown
+    // character's edge.
     let find = |word: &str| -> Vec<(usize, usize)> {
         let w: Vec<char> = word.to_lowercase().chars().collect();
         let mut out = Vec::new();
@@ -786,10 +795,12 @@ fn across_html(
         for at in 0..=text.len() - w.len() {
             let edge = |k: Option<&char>| k.is_none_or(|c| !c.is_alphanumeric());
             if text[at..at + w.len()] == w[..]
+                && (at == 0 || owner[at - 1] != owner[at])
+                && (at + w.len() == text.len() || owner[at + w.len()] != owner[at + w.len() - 1])
                 && edge(at.checked_sub(1).and_then(|p| text.get(p)))
                 && edge(text.get(at + w.len()))
             {
-                out.push((at, at + w.len()));
+                out.push((owner[at], owner[at + w.len() - 1] + 1));
             }
         }
         out
@@ -1090,6 +1101,53 @@ pub(crate) fn members_json(mask: Option<&Mask>, json: &str) -> String {
         }
     }
     serde_json::to_string(&list).unwrap_or(shown)
+}
+
+/// Meeting Recaps' list (`json`: `{days: [{meetings: [...]}]}`), each meeting
+/// as its own meeting allows (by its `threadId`): its speakers (named by
+/// object id: `displayName`, `objectId`) masked by their MRI, a hidden one's
+/// object id left out, then the rest of the meeting (its mentions, action
+/// items) through the masking (Codex).
+pub(crate) fn recap_meetings(json: &str) -> String {
+    let Ok(mut v) = serde_json::from_str::<Value>(json) else {
+        return json.to_string();
+    };
+    let mut changed = false;
+    let days = v.get_mut("days").and_then(Value::as_array_mut);
+    for day in days.into_iter().flatten() {
+        let meetings = day.get_mut("meetings").and_then(Value::as_array_mut);
+        for m in meetings.into_iter().flatten() {
+            let thread = m["threadId"].as_str().unwrap_or_default().to_string();
+            let Some(mask) = (!thread.is_empty()).then(|| for_chat(&thread)).flatten() else {
+                continue;
+            };
+            // (Speakers named by object id: masked by their MRI as any
+            // name beside its id, their real names then out of the text.)
+            if let Some(Value::Array(speakers)) = m.get_mut("speakers") {
+                for s in speakers.iter_mut() {
+                    if let Some(oid) = s["objectId"].as_str().filter(|o| !o.is_empty()) {
+                        s["mri"] = Value::String(format!("8:orgid:{oid}"));
+                    }
+                }
+            }
+            mask.scrub(m, false);
+            // A hidden speaker's object id goes too (their photo is looked
+            // up by it).
+            if let Some(Value::Array(speakers)) = m.get_mut("speakers") {
+                for s in speakers.iter_mut() {
+                    if s["mri"].as_str().is_some_and(|i| i.starts_with(TOKEN)) {
+                        s["objectId"] = Value::String(String::new());
+                        s["tenantId"] = Value::String(String::new());
+                    }
+                }
+            }
+            changed = true;
+        }
+    }
+    if !changed {
+        return json.to_string();
+    }
+    serde_json::to_string(&v).unwrap_or_else(|_| json.to_string())
 }
 
 /// One person in a view of chat `chat_id` (a chat bubble, a banner, a

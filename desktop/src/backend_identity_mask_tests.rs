@@ -1859,6 +1859,85 @@ fn the_person_a_bot_message_was_sent_for_is_masked() {
     );
 }
 
+/// A name whose lower case is longer than its upper case ("İ" lower-cases
+/// to two characters) is found across tags too: both sides fold the same
+/// way (Codex).
+#[test]
+fn a_name_with_a_multi_character_lower_case_is_masked_across_tags() {
+    let names = vec!["İpek Kaya".to_string()];
+    let out = across_html(
+        "<p>İ<b>pek</b> Kaya said hi</p>",
+        &names,
+        &[],
+        "Attendee",
+        true,
+    );
+    assert!(!out.contains("pek") && !out.contains("Kaya"), "{out}");
+    assert!(out.contains("Attendee") && out.contains("said hi"), "{out}");
+    // A name that ends inside a character's lower case isn't taken.
+    let names = vec!["i".to_string()];
+    assert_eq!(
+        across_html("<p>İ</p>", &names, &[], "Attendee", true),
+        "<p>İ</p>"
+    );
+}
+
+/// Meeting Recaps' list masks each meeting by its own masking: its speakers
+/// (named by object id) and its mentions (Codex).
+#[test]
+fn meeting_recaps_list_masks_each_meeting_by_its_own() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let ann_oid = ANN.trim_start_matches("8:orgid:");
+    let pat_oid = PRESENTER.trim_start_matches("8:orgid:");
+    let list = json!({ "days": [{ "day": "2026-12-16", "meetings": [
+        { "threadId": THREAD, "subject": "Sync with Ann Lee",
+          "speakers": [ { "displayName": "Ann Lee", "objectId": ann_oid, "tenantId": "t" },
+                        { "displayName": "Pat Presenter", "objectId": pat_oid, "tenantId": "t" } ],
+          "mentions": [ { "speaker": "Ann Lee", "speaker_mri": ANN, "text": "ask Pat" } ] },
+        { "threadId": "19:meeting_other@thread.v2", "subject": "Other",
+          "speakers": [ { "displayName": "Ann Lee", "objectId": ann_oid, "tenantId": "t" } ] }
+    ] }], "next": 14 });
+    let out: Value = serde_json::from_str(&recap_meetings(&list.to_string())).unwrap();
+    let m = &out["days"][0]["meetings"][0];
+    assert_eq!(m["speakers"][0]["displayName"], "Attendee");
+    assert_eq!(m["speakers"][0]["objectId"], "");
+    assert_eq!(m["speakers"][1]["displayName"], "Pat Presenter");
+    assert_eq!(m["speakers"][1]["objectId"], pat_oid);
+    assert_eq!(m["mentions"][0]["speaker"], "Attendee");
+    assert!(!m["subject"].as_str().unwrap().contains("Ann Lee"));
+    // Another meeting, with no masking of its own, as it is.
+    assert_eq!(
+        out["days"][0]["meetings"][1]["speakers"][0]["displayName"],
+        "Ann Lee"
+    );
+    forget();
+    let qobject = include_str!("backend_qobject.rs");
+    assert!(qobject.contains("identity_mask::recap_meetings(&answer)"));
+}
+
+/// A hero or thumbnail card's sending button (messageBack, imBack, invoke,
+/// postBack) goes back to its bot as the bot sent it, not masked (Codex).
+#[test]
+fn a_hero_card_button_goes_as_the_bot_sent_it() {
+    use crate::backend::chat::{card_pairs, card_restored};
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let raw = json!([{ "id": "1", "sender_mri": "28:bot", "cards": [{ "content": {
+        "title": "Assign",
+        "buttons": [{ "type": "messageBack", "title": "Assign Ann Lee", "text": "assign",
+            "displayText": "Assign Ann Lee", "value": { "assignee": "Ann Lee" } }] } }] }]);
+    let masked: Value = serde_json::from_str(&scrub_chat_json(THREAD, &raw.to_string())).unwrap();
+    let shown = masked[0]["cards"][0]["content"]["buttons"][0].clone();
+    assert!(!shown.to_string().contains("Ann Lee"), "{shown}");
+    let pairs = card_pairs(&raw[0], &masked[0]);
+    let (action, _) = card_restored(&pairs, shown, json!({}));
+    assert_eq!(action, raw[0]["cards"][0]["content"]["buttons"][0]);
+    forget();
+}
+
 /// A preheat's events that come while its call is still being placed are
 /// kept and noted on the call once it is: the recorder the preheat brings
 /// in is answered and recording within about a second, and its full roster
