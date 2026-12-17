@@ -249,7 +249,7 @@ pub fn rtp(data: &[u8]) {
     let _ = rtp::full_header_len(data);
     let _ = rtp::extension_elements(data);
     let _ = rtp::h264_metadata(data);
-    let _ = twcc::sequence_number(data);
+    let _ = twcc::sequence_number(data, twcc::EXTENSION_ID);
     if let Ok(p) = rtp::decode(data) {
         let _ = much::parse(&p.payload);
     }
@@ -260,14 +260,14 @@ pub fn rtp(data: &[u8]) {
 /// feedback) and the send-side estimator reading it. The first byte is how
 /// many packets we sent before it arrived.
 pub fn rtcp(data: &[u8]) {
-    use calling::{rtcp, rtp, send_bwe};
+    use calling::{rtcp, rtp, send_bwe, twcc};
     let Some((&sent, rest)) = data.split_first() else {
         return;
     };
     let _ = rtcp::parse_rtcp(rest);
     let _ = send_bwe::feedback_packets(rest);
     let _ = send_bwe::feedback_counts(rest);
-    let mut side = send_bwe::SendSide::new();
+    let mut side = send_bwe::SendSide::new(twcc::EXTENSION_ID);
     let start = Instant::now();
     for seq in 0..u16::from(sent) {
         let mut p = rtp::encode(96, seq, u32::from(seq) * 3000, 1, &[0; 100]);

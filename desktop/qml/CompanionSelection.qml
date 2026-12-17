@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -30,11 +31,13 @@ import QtQuick.Effects
 // choices at 337 and 427.)
 Rectangle {
     id: cs
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// "meeting" or "call" (Teams' {{screenType}}).
     property bool meeting: true
     signal addDevice()
     signal transfer()
-    color: theme.pane
+    color: cs.th.pane
 
     readonly property string screenType: meeting ? qsTr("meeting", "calling:kajb6167h") : qsTr("call", "calling:k2yy7dghg")
     readonly property real columnWidth: Math.min(440, width - 40)
@@ -61,10 +64,10 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: qsTr("How would you like to join on this device?")
-                font.family: theme.font; font.pixelSize: 24; font.weight: Font.Bold
+                font.family: cs.th.font; font.pixelSize: 24; font.weight: Font.Bold
                 lineHeight: 32; lineHeightMode: Text.FixedHeight
                 // (Teams' Northstar Text: #252423.)
-                color: theme.pick("#252423", "#FFFFFF", "#FFFFFF")
+                color: cs.th.pick("#252423", "#FFFFFF", "#FFFFFF")
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -106,15 +109,15 @@ Rectangle {
             anchors.fill: parent
             offset.y: 2; blur: 4; spread: -0.75
             radius: 4
-            color: Qt.rgba(0, 0, 0, theme.dark ? 0.28 : 0.1)
+            color: Qt.rgba(0, 0, 0, cs.th.dark ? 0.28 : 0.1)
         }
         Rectangle {
             id: face
             anchors.fill: parent
             radius: 4
-            color: tap.pressed ? theme.pressed : hover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-            border.width: theme.highContrast ? 1 : 0.67
-            border.color: tap.pressed ? theme.pick("#B3B3B3", "#6B6B6B", "#1AEBFF") : hover.hovered ? theme.strokeHover : theme.divider
+            color: tap.pressed ? cs.th.pressed : hover.hovered ? cs.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : cs.th.surface
+            border.width: cs.th.highContrast ? 1 : 0.67
+            border.color: tap.pressed ? cs.th.pick("#B3B3B3", "#6B6B6B", "#1AEBFF") : hover.hovered ? cs.th.strokeHover : cs.th.divider
         }
         // Fluent's focus ring (keyboard focus only).
         Rectangle {
@@ -123,7 +126,7 @@ Rectangle {
             radius: 4
             color: "transparent"
             border.width: 2
-            border.color: theme.text
+            border.color: cs.th.text
         }
         Row {
             x: 24
@@ -133,7 +136,7 @@ Rectangle {
             FluentIcon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: choice.icon; size: 40
-                color: theme.onFill(face, theme.textSecondary)
+                color: cs.th.onFill(face, cs.th.textSecondary)
             }
             Column {
                 anchors.verticalCenter: parent.verticalCenter
@@ -143,9 +146,9 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: choice.title
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: cs.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.onFill(face, theme.text)
+                    color: cs.th.onFill(face, cs.th.text)
                 }
                 Text {
                     width: parent.width
@@ -154,9 +157,9 @@ Rectangle {
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 12
+                    font.family: cs.th.font; font.pixelSize: 12
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    color: theme.onFill(face, theme.textSecondary)
+                    color: cs.th.onFill(face, cs.th.textSecondary)
                 }
             }
         }

@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-12T05:21:00Z'
-updated_date: '2026-12-12T10:18:00Z'
+updated_date: '2026-12-17T07:03:00Z'
 labels:
   - calls
   - audio
@@ -84,6 +84,13 @@ OST now uses #FAFAFA / #242424 / #000000 with NeutralStroke3 (#F0F0F0 / #3D3D3D 
 
   That is Teams' ZeroCaptureDevicesEnumerated rule: Bad shows it, Good dismisses it, and nothing remembers a Close. Screenshots: meetx scratch shots/lt-A-mic.png, lt-B-nomic.png, lt-E-reshown.png.
   - Afterwards OST and the private PipeWire were stopped by pid and /tmp/meetx-pw removed. The main PipeWire session had 7 nodes before and after.
+
+- Teams' side of AC #3, live, s30 on 2026-12-17 06:59 UTC. Teams desktop on testpc2 as ost-test2, on 26304.1215.5447.8183 (the version on every PC since 2026-12-15 per agent-rules.md; this run did not log it), in test3's Meet now. The microphone was testinfra's virtual capture device (testdev.sh audio enable / disable), off before and after.
+  - No microphone: Teams' "No microphone was found" card shows.
+  - Microphone added: the card is gone within 1 s.
+  - Microphone removed again, without a Close: the card is back within 2 s.
+  - So Teams follows the same rule as OST (TASK-0735's linuxlt table above): no follow-up needed.
+  - An earlier try (s28, 2026-12-17 01:35 UTC) read nothing: its page matcher picked the wrong Teams window, so every read errored. It is not evidence either way.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

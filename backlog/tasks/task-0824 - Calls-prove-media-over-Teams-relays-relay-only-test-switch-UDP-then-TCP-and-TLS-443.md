@@ -3,10 +3,10 @@ id: TASK-0824
 title: >-
   Calls: prove media over Teams relays (relay-only test switch; UDP, then TCP
   and TLS 443)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T09:21:00Z'
-updated_date: '2026-12-15T09:40:00Z'
+updated_date: '2026-12-15T16:57:00Z'
 labels:
   - calls
 dependencies: []
@@ -22,8 +22,8 @@ TASK-0804 (#581) gathers relay candidates from Teams relays, but both live runs 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 A test-harness-only switch makes OST offer and use relay candidates only, as Teams does under its relay iceTransportPolicy; normal builds and runs are unchanged
-- [ ] #2 Live, relay only over UDP: an Echo test call and a Meet now join connect with audio both ways, the selected pair through our relay
-- [ ] #3 Live, UDP blocked: the same over TURN on TCP 443 and on TLS 443, including the 300 redirect
+- [x] #2 Live, relay only over UDP: an Echo test call and a Meet now join connect with audio both ways, the selected pair through our relay
+- [x] #3 Live, UDP blocked: the same over TURN on TCP 443 and on TLS 443, including the 300 redirect
 - [x] #4 Tests cover the switch (only relay candidates offered, only relayed checks) and the TCP/TLS relay transports against a loopback TURN server
 - [x] #5 The personal-account (X-Skypetoken) relay path is recorded as untested
 <!-- AC:END -->
@@ -63,4 +63,24 @@ Code part (PR from calls-relay-only):
   - a session whose media goes through the relay although the peer's direct address is in its answer.
   On testpc1, `cargo test --lib --features audio,video -- calling::`: 1075 passed.
 - AC #5: the personal-account (X-Skypetoken) relay path is still untested live. The TRAP request's X-Skypetoken form is unit-tested only.
+
+Live (2026-12-15, calls agent): test-harness build of #637 (54055a177) in testpc1 WSL as OST Test 3, `OST_ICE_TRANSPORT_POLICY=relay`. Each call offered only the relay candidate (`ICE candidate gathered … typ relay`), and the selected pair went through our relay (`ICE connected through our relay … relay_only=true`), then `DTLS-SRTP established`. Audio counts are from the `call audio` log lines.
+- Over UDP (AC #2):
+  - Echo call: the relay sent 300 (`TURN: the relay redirects from=…:3478 to=…:3478`), allocation over UDP, 30 s with sent=1006 / received=582.
+  - Meet now created by OST, joined by Teams on the web as OST Test 1 (winpc headful Chrome, fake camera, a speech WAV as its microphone; Chrome's fake beep is filtered as non-speech): 300 redirect, UDP allocation, both in the roster, OST received 0 → 1106 packets in ~30 s.
+- UDP blocked in the WSL (AC #3): nft table `inet ostudp` (UDP dropped except DNS and loopback), set and removed in one script with a trap; a STUN probe failed with EPERM while blocked and answered again afterwards; testpc1's Windows Teams kept running throughout.
+  - TCP 443, no transport limit: the UDP allocate failed at once (`Operation not permitted`), then `TURN allocated … transport=Tcp`. Echo: sent=1004 / received=626. Meet now rejoin: received 1410 in ~35 s.
+  - TLS 443 (`OST_TURN_TRANSPORTS=tls`): `TURN allocated … transport=Tls`, server on :443. Echo: sent=1007 / received=626. Meet now rejoin: received 1400 in ~35 s.
+- The 300 redirect showed live over UDP only. Over TCP and TLS the default relay answered directly (no 300), as the relays agent's probes found. The TCP/TLS redirect is covered by the loopback tests.
+- The personal-account (X-Skypetoken) relay path stays untested live (AC #5).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Media over Teams' relays is proven live, relay-only, over UDP, TCP 443 and TLS 443, for an Echo call and a Meet now with Teams on the web, with audio both ways.
+
+- The switch and tests came with #637 (`OST_ICE_TRANSPORT_POLICY=relay`, `OST_TURN_TRANSPORTS`, loopback TURN over UDP/TCP/TLS including 300 and TLS fallback).
+- Live: every call offered only the relay candidate and connected through it; with UDP blocked in the WSL the TCP and then TLS allocations carried the media.
+- Not covered live: the 300 redirect over TCP/TLS (the relay answered directly; loopback-tested), and the personal-account X-Skypetoken relay path.
+<!-- SECTION:FINAL_SUMMARY:END -->

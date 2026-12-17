@@ -25,6 +25,8 @@
 //! whose method and URL prefix match answers (the latest added wins, as in
 //! the unit tests' MockServer, so routes.json lists general routes first).
 
+mod trouter;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -54,6 +56,10 @@ fn serve(routes: &Path, dir: &Path) -> Result<()> {
     .context("routes.json")?;
     let base = routes.parent().unwrap_or(Path::new("."));
     let server = MockServer::start();
+    // Teams' push channel (Trouter) first: a flow's route for the same
+    // address wins.
+    std::fs::create_dir_all(dir.join("push"))?;
+    trouter::install(&server, dir);
     for r in &list {
         let method = r["method"].as_str().context("a route's method")?;
         let prefix = r["prefix"].as_str().context("a route's prefix")?;
@@ -77,7 +83,6 @@ fn serve(routes: &Path, dir: &Path) -> Result<()> {
             server.json(method, prefix, status, r["json"].clone());
         }
     }
-    std::fs::create_dir_all(dir)?;
     std::fs::write(dir.join("ca.pem"), server.ca_pem())?;
     std::fs::write(dir.join("addr"), server.address().to_string())?;
     let stop: PathBuf = dir.join("stop");

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -18,19 +19,21 @@ import QtQuick.Effects
 // 8 apart, 14/20 semibold, radius 4, 12 from the bottom.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string roomName
     signal later()
     signal join()
     width: 320
     height: buttons.y + 31.33 + 12.67
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: theme.shadowAmbient }
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: theme.shadowKey }
+    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: root.th.shadowAmbient }
+    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: root.th.shadowKey }
     Rectangle {
         id: surface
         anchors.fill: parent
         radius: 8
-        color: theme.quoteFill
-        border.color: theme.quoteBorder; border.width: 0.67
+        color: root.th.quoteFill
+        border.color: root.th.quoteBorder; border.width: 0.67
     }
     Text {
         id: title
@@ -38,8 +41,8 @@ Item {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         text: qsTr("Join breakout room?")
-        font.family: theme.font; font.pixelSize: 12
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 12
+        color: root.th.text
     }
     Text {
         id: body
@@ -48,8 +51,8 @@ Item {
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         textFormat: Text.PlainText
         text: qsTr("You've been assigned to \"%1\".").arg(root.roomName)
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: 14
+        color: root.th.textSecondary
     }
     Row {
         id: buttons
@@ -61,15 +64,15 @@ Item {
             property bool primary: false
             signal clicked()
             width: 143.33; height: 31.33; radius: 4
-            color: primary ? (ibHover.hovered ? theme.brandHover : theme.brandFill)
-                           : (ibHover.hovered ? theme.menuHover : theme.surface)
-            border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
+            color: primary ? (ibHover.hovered ? root.th.brandHover : root.th.brandFill)
+                           : (ibHover.hovered ? root.th.menuHover : root.th.surface)
+            border.color: primary ? "transparent" : root.th.stroke; border.width: 0.67
             Text {
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: ib.label
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.onFill(ib, ib.primary ? theme.textOnBrand : theme.text)
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.th.onFill(ib, ib.primary ? root.th.textOnBrand : root.th.text)
             }
             HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: ib.clicked() }

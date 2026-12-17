@@ -1,0 +1,24 @@
+{
+ "path": "messaging",
+ "body": {
+  "time": "2026-12-15T10:01:00.000Z",
+  "type": "EventMessage",
+  "resourceType": "NewMessage",
+  "resourceLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002@unq.gbl.spaces/messages/1797410000000",
+  "resource": {
+   "id": "1797410000000",
+   "clientmessageid": "c1797410000000",
+   "messagetype": "RichText/Html",
+   "contenttype": "Text",
+   "content": "<p>Flow check: are you there?</p>",
+   "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+   "imdisplayname": "Flow Colleague",
+   "conversationid": "19:11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002@unq.gbl.spaces",
+   "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002@unq.gbl.spaces",
+   "version": "1797410000000",
+   "originalarrivaltime": "2026-12-15T10:01:00.000Z",
+   "composetime": "2026-12-15T10:01:00.000Z",
+   "type": "Message"
+  }
+ }
+}

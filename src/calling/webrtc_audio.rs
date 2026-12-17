@@ -2071,7 +2071,6 @@ impl Drop for WebRtcAudioSession {
         let last = !self.superseded.load(Ordering::Relaxed);
         if last {
             super::send_bwe::reset();
-            super::twcc::set_extension_id(super::twcc::EXTENSION_ID);
             // X-H264UC was this call's; the next one starts in H.264.
             #[cfg(feature = "video")]
             super::webrtc_video::set_native_camera(false);
@@ -3086,11 +3085,6 @@ impl WebRtcAudioSession {
         let stats = Arc::new(Mutex::new(WebRtcStats::default()));
         let remote: Arc<Mutex<Option<Route>>> = Arc::new(Mutex::new(None));
 
-        // Meetings: the transport-wide sequence goes in the extension id
-        // our SDP gave it.
-        if local.meeting {
-            super::twcc::set_extension_id(local.twcc_id);
-        }
         // Echo cancellation, noise suppression and gain for this call.
         #[cfg(feature = "audio")]
         if super::apm::start().is_none() && !super::apm::call_tty_mode() {
@@ -3273,7 +3267,11 @@ impl WebRtcAudioSession {
         });
         // ... and for what we send: Teams' send-side estimate (Call
         // health's Teams send limit, and our video encoder's bitrate).
-        let bwe = local.meeting.then(super::send_bwe::shared);
+        // Both keep to the transport-wide id this call's SDP gave it,
+        // whatever another call (one answered while this is held) uses.
+        let bwe = local
+            .meeting
+            .then(|| super::send_bwe::shared(local.twcc_id));
 
         // Meetings: who speaks, from the mix's contributing sources (Teams'
         // voice-level outline), reported as they change.
@@ -3333,6 +3331,7 @@ impl WebRtcAudioSession {
             much_pt: much_pt.clone(),
             held: held.clone(),
             twcc: twcc.clone(),
+            twcc_id: local.twcc_id,
             bwe: bwe.clone(),
             speakers,
             #[cfg(feature = "video")]
@@ -3885,6 +3884,8 @@ struct RecvCtx {
         Arc<std::sync::Mutex<super::twcc::Recorder>>,
         Arc<std::sync::atomic::AtomicU32>,
     )>,
+    /// The transport-wide sequence extension's id in this call.
+    twcc_id: u8,
     /// In a meeting: the send-side estimator the feedback goes to.
     bwe: Option<super::send_bwe::Shared>,
     /// In a meeting: who the mixed audio says is speaking.
@@ -4119,7 +4120,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 // packets (the header and its extensions are in the clear,
                 // so anyone could otherwise fake arrivals).
                 if let Some((rec, ssrc)) = &ctx.twcc
-                    && let Some(seq) = super::twcc::sequence_number(&plain)
+                    && let Some(seq) = super::twcc::sequence_number(&plain, ctx.twcc_id)
                     && *ctx.remote.lock().await == Some(from)
                 {
                     rec.lock()
