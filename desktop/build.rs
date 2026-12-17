@@ -105,6 +105,8 @@ fn main() {
         "qml/AdaptiveCard.qml",
         "qml/HeroCard.qml",
         "qml/HoverBar.qml",
+        "qml/BubbleHover.qml",
+        "qml/SafeZone.qml",
         "qml/ReactionSummary.qml",
         "qml/BarButton.qml",
         "qml/PressedLine.qml",

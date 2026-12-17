@@ -13,8 +13,8 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/hover_bar.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { barX });", { out: lib });
-const { barX } = lib;
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { barX, inSafeZone });", { out: lib });
+const { barX, inSafeZone } = lib;
 
 // OST's chat bar: 7 + 6 x 32 + 8 (reactions, More reactions, divider),
 // one action, More options, 7 (Teams desktop 26334: 246 wide).
@@ -77,4 +77,32 @@ test("the bar sits on a whole pixel, as Teams' popover", () => {
     // 246 px bar at 593, not 592.52.
     assert.equal(barX(558, 280.52, 246, 1172), 593);
     assert.equal(barX(558, 280.27, 246, 1172), 592);
+});
+
+// Fluent's safe zone (TASK-0852): a 246 x 32 bar at (600, 100), sitting on
+// the top edge (y 132) of a bubble from x 300 to 846; the message above's
+// bubble is 300 to 846 wide too, from y 90 to 130.
+const R = [600, 100, 246, 32];
+
+test("leaving a bubble towards its bar keeps it while the pointer heads there", () => {
+    // Out through the top edge at x 320, far from the bar.
+    const zone = (x, y) => inSafeZone(x, y, 320, 132, ...R);
+    assert.ok(zone(320, 132), "the point it left from");
+    assert.ok(zone(420, 125), "on the way up and over to the bar");
+    assert.ok(zone(600, 110), "at the bar's start");
+    assert.ok(zone(700, 116), "on the bar");
+});
+
+test("anywhere else the zone is over: the message above gets its own bar", () => {
+    const zone = (x, y) => inSafeZone(x, y, 320, 132, ...R);
+    assert.ok(!zone(320, 110), "straight up into the message above");
+    assert.ok(!zone(250, 125), "back away from the bar");
+    assert.ok(!zone(500, 95), "above the line to the bar's top corner");
+    assert.ok(!zone(320, 150), "down, away from the bar");
+});
+
+test("leaving right under the bar, the zone is the bar itself", () => {
+    const zone = (x, y) => inSafeZone(x, y, 700, 132, ...R);
+    assert.ok(zone(700, 120));
+    assert.ok(!zone(560, 120), "beside the bar, over the message above");
 });

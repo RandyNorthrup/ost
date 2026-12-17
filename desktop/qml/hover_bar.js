@@ -24,3 +24,45 @@ function barX(anchorX, anchorWidth, barWidth, areaWidth) {
     var x = Math.round(anchorX + anchorWidth - barWidth);
     return Math.max(0, Math.min(x, areaWidth - barWidth));
 }
+
+// Fluent's safe zone (useSafeZoneArea; Teams' hover bar, 318259 `Xc`,
+// TASK-0645): leaving a message's bubble, the pointer keeps that message's
+// bar up while it heads for the bar, that is while it stays in the convex
+// hull of the point where it left and the bar's rectangle (the triangle
+// from that point to the bar, and the bar itself). Once it's anywhere else
+// the bar goes, and the message it's over gets its own bar at once
+// (TASK-0852). `slack` px of tolerance on every edge: a pointer moving
+// along the hull's edge, or still on the point it left from, is inside.
+function inSafeZone(px, py, ex, ey, rx, ry, rw, rh, slack) {
+    var s = slack === undefined ? 1 : slack;
+    if (px >= rx - s && px <= rx + rw + s && py >= ry - s && py <= ry + rh + s)
+        return true;
+    if (Math.abs(px - ex) <= s && Math.abs(py - ey) <= s)
+        return true;
+    var c = [[rx, ry], [rx + rw, ry], [rx + rw, ry + rh], [rx, ry + rh]];
+    for (var i = 0; i < 4; i++) {
+        var a = c[i], b = c[(i + 1) % 4];
+        if (inTriangle(px, py, ex, ey, a[0], a[1], b[0], b[1], s))
+            return true;
+    }
+    return false;
+}
+
+// Whether (px, py) is in the triangle (ax, ay) (bx, by) (cx, cy), or within
+// `s` px of it (each edge's line moved out by s).
+function inTriangle(px, py, ax, ay, bx, by, cx, cy, s) {
+    var area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (area === 0)
+        return false;
+    var sign = area > 0 ? 1 : -1;
+    var edges = [[ax, ay, bx, by], [bx, by, cx, cy], [cx, cy, ax, ay]];
+    for (var i = 0; i < 3; i++) {
+        var e = edges[i];
+        var len = Math.sqrt((e[2] - e[0]) * (e[2] - e[0]) + (e[3] - e[1]) * (e[3] - e[1]));
+        // The point's signed distance from the edge, positive inside.
+        var d = sign * ((e[2] - e[0]) * (py - e[1]) - (e[3] - e[1]) * (px - e[0])) / len;
+        if (d < -s)
+            return false;
+    }
+    return true;
+}
