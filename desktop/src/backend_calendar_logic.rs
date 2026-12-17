@@ -123,7 +123,10 @@ pub(crate) fn removes_event(op: &str) -> bool {
 
 /// calendar_windows_json from each window's events: {key: [events]}, with
 /// the events just made that a window's read doesn't have yet (shown only:
-/// a window's copy is no read, so it ends no wait).
+/// a window's copy is no read, so it ends no wait). A window whose read
+/// failed keeps its {error} as it is, so what waits on it (Activity's
+/// meeting lookup) says so and offers Try again, rather than taking it for
+/// an empty week.
 pub(crate) fn windows_json(
     events: &HashMap<String, Value>,
     pending: &[Pending],
@@ -131,7 +134,14 @@ pub(crate) fn windows_json(
 ) -> String {
     let all: serde_json::Map<String, Value> = events
         .iter()
-        .map(|(k, v)| (k.clone(), merge_pending(v, pending, now_ms).0))
+        .map(|(k, v)| {
+            let shown = if v.is_array() {
+                merge_pending(v, pending, now_ms).0
+            } else {
+                v.clone()
+            };
+            (k.clone(), shown)
+        })
         .collect();
     Value::Object(all).to_string()
 }
@@ -533,6 +543,16 @@ mod tests {
         m.insert("b".to_string(), json!([]));
         let v: Value = serde_json::from_str(&windows_json(&m, &[], 0)).unwrap();
         assert_eq!(v, json!({ "a": [{ "subject": "x" }], "b": [] }));
+        // A failed read stays an error (not an empty week), with events
+        // just made or not.
+        m.insert("c".to_string(), json!({ "error": "HTTP 503" }));
+        let made = Pending {
+            event: json!({ "id": "AAMkMT9", "subject": "New" }),
+            made_ms: 0,
+        };
+        let v: Value =
+            serde_json::from_str(&windows_json(&m, std::slice::from_ref(&made), 1)).unwrap();
+        assert_eq!(v["c"], json!({ "error": "HTTP 503" }));
     }
 
     #[test]
