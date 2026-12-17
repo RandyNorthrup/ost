@@ -144,6 +144,11 @@ Item {
     /// The page lists its places as chips and sends them (your channel
     /// meeting's page, Teams' team event form).
     readonly property bool placesListed: existing && !!channel && !outlookPage
+    /// Outlook's page lists the meeting's places as chips (Teams 26304 on
+    /// testpc2 as OST Test 2, 2026-12-17, cal30): a room's with its circle
+    /// and free/busy ("Available"), any other place's with its name, each
+    /// with a remove x.
+    readonly property var outlookRooms: outlookPage ? places.filter(p => p.room) : []
     property bool online: true
     property var channel: null         // {teamId, teamName, channelId, channelName}
     /// A new event's calendars (Outlook's form shows the picker with two or
@@ -670,7 +675,9 @@ Item {
         // (Teams' own page beside Activity's feed lists any meeting's places
         // as chips too.)
         if (ev.channel_id || root.teamsPage) setPlaces(placesOf(ev.location, ev.attendees))
-        else location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
+        // (Outlook's page: its places as chips too, its own "Microsoft Teams
+        // Meeting" still hidden.)
+        else setPlaces(placesOf(ev.location, ev.attendees).filter(p => p.room || !(online && p.name === "Microsoft Teams Meeting")))
         roomsKnown = (ev.attendees || []).length > 0; removedPlaces = []
         recurrence = scopedRecurrence(fromGraph(ev.recurrence, startAt))
         recurrenceAtLoad = recurrenceKey(recurrence)
@@ -875,7 +882,9 @@ Item {
                 .concat(optional.map(p => ({ address: p.address, name: p.name, type: "Optional" }))),
             location: location,
             locations: placesListed ? places.map(p => p.name) : null,
-            rooms: placesListed && roomsKnown ? places.filter(p => p.room).map(p => p.address) : null,
+            // (Outlook's page sends its rooms too: one whose chip was
+            // removed comes off the meeting.)
+            rooms: (placesListed || outlookPage) && roomsKnown ? places.filter(p => p.room).map(p => p.address) : null,
             bodyHtml: bodyHtml(),
             bodyChanged: bodyHtml() !== bodyAtLoad,
             recurrenceChanged: recurrenceEdited,
@@ -1001,6 +1010,27 @@ Item {
         return r === "accepted" || (r === "tentativelyAccepted" && a === "Tentative") ? "Free" : a
     }
     function availabilityText(a) { return ({ Free: qsTr("Free"), Busy: qsTr("Busy"), Tentative: qsTr("Tentative"), Oof: qsTr("Away"), WorkingElsewhere: qsTr("Working elsewhere"), Unknown: qsTr("Unknown") })[a] || "" }
+    /// A room chip's free/busy on Outlook's page: the room's at the
+    /// meeting's time, Free while the times are as sent and the room has
+    /// accepted (the meeting is what books it; Teams 26304 reads the
+    /// organizer's booked room "Available").
+    function outlookRoomAvailability(p) {
+        const a = availability(p && p.address)
+        if (!a || startAt.getTime() !== atLoad.start || endAt.getTime() !== atLoad.end) return a
+        return (p.response || "") === "accepted" ? "Free" : a
+    }
+    /// Outlook's place chips as its place field draws them: the place, a
+    /// room's free/busy ("Available" when free), the chip's width (a room's
+    /// text at 41, a place's at 15; then 8, the 20 px x and 11), and its
+    /// remove.
+    readonly property var outlookPlaceChips: (outlookPage ? places : []).map(p => {
+        var a = p.room ? outlookRoomAvailability(p) : ""
+        var status = a === "Free" ? qsTr("Available") : availabilityText(a)
+        var text = p.room ? Math.max(oChipName.advanceWidth(p.name || ""), oChipSub.advanceWidth(status)) : oChipName.advanceWidth(p.name || "")
+        return { name: p.name, room: !!p.room, status: status, free: a === "Free", color: a && a !== "Free" ? availabilityColor(a) : "",
+                 width: (p.room ? 41 : 15) + Math.ceil(text) + 8 + 20 + 11,
+                 remove: () => removePlace(places.indexOf(p)) }
+    })
     function availabilityColor(a) { return a === "Free" ? theme.hc(outlookPage ? "#107C10" : "#237B4B", "#3FF23F") : a === "Busy" || a === "Oof" ? theme.hc("#C4314B", "#FFFFFF") : a === "Tentative" ? theme.hc("#8764B8", "#FFFFFF") : theme.textSecondary }
 
     // ── times ───────────────────────────────────────────────────────
@@ -1397,7 +1427,8 @@ Item {
                 OutlookBarButton {
                     id: obShare
                     folded: obLeft.fold > 7
-                    icon: "arrow-forward-20"; iconColor: theme.hc("#0078D4", "#FFFFFF"); chevron: true; accessible: qsTr("Share")
+                    // (#3595DE in Dark and High contrast: Teams 26304, cal30b.)
+                    icon: "arrow-forward-20"; iconColor: theme.pick("#0078D4", "#3595DE", "#3595DE"); chevron: true; accessible: qsTr("Share")
                     onClicked: obShareMenu.open()
                     MenuPopup {
                         id: obShareMenu
@@ -2331,15 +2362,16 @@ Item {
                         visible: !root.readOnly
                         anchors.verticalCenter: parent.verticalCenter
                         x: root.outlookEdit ? 0 : 12
-                        width: root.outlookEdit ? oLocSlot.width - (oLocText.visible ? oLocText.width + 8 : 0) : Math.max(0, locSlot.width - 12)
+                        width: root.outlookEdit ? Math.max(0, oLocSlot.width - oLocRow.chipsWidth) : Math.max(0, locSlot.width - 12)
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                         clip: true; selectByMouse: true
                         Keys.onReturnPressed: root.commitLocation()
                         Keys.onEnterPressed: root.commitLocation()
                         Keys.onPressed: e => {
                             if (e.key !== Qt.Key_Backspace || text) return
-                            if (root.outlookPage && root.location) { root.location = ""; root.markDirty(); e.accepted = true }
-                            else if (!root.outlookPage && root.places.length && (root.placesListed || !root.places[root.places.length - 1].room)) { root.removePlace(root.places.length - 1); e.accepted = true }
+                            // (Its last chip; a room's only where the page sends its
+                            // rooms: a channel meeting's and Outlook's.)
+                            if (root.places.length && (root.placesListed || root.outlookPage || !root.places[root.places.length - 1].room)) { root.removePlace(root.places.length - 1); e.accepted = true }
                         }
                         onActiveFocusChanged: if (!activeFocus && text.trim()) root.commitLocation()
                         Accessible.name: qsTr("Add location")
@@ -2937,6 +2969,11 @@ Item {
                     Item {
                         id: oLocRow
                         width: parent.width; height: 40
+                        readonly property Theme th: theme
+                        FontMetrics { id: oChipName; font.family: oLocRow.th.font; font.pixelSize: 12 }
+                        FontMetrics { id: oChipSub; font.family: oLocRow.th.font; font.pixelSize: 10 }
+                        /// The room chips and their gaps, before the field's text.
+                        readonly property real chipsWidth: root.outlookPlaceChips.reduce((w, c) => w + c.width + 4, 0)
                         FluentIcon { id: oLocIcon; x: 18; y: 10; name: "location-20"; size: 20; color: theme.textSecondary }
                         Text {
                             id: roomLink
@@ -2959,20 +2996,22 @@ Item {
                             id: oLocSlot
                             visible: root.outlookEdit
                             x: root.copilot ? 224.32 : 64; y: 3; width: ofields.fieldEnd - 49.33 - 8 - x; height: 34
-                            spacing: 8
-                            Text {
-                                id: oLocText
-                                visible: !!root.location
-                                anchors.verticalCenter: parent.verticalCenter
-                                textFormat: Text.PlainText
-                                text: root.location; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            // (Teams' chips 4 apart.)
+                            spacing: 4
+                            Repeater {
+                                model: root.outlookPlaceChips
+                                OutlookPlaceChip {
+                                    required property var modelData
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    chip: modelData
+                                }
                             }
                             // (Without Copilot's link Teams 26334 shows the
                             // field's own hint, TASK-0750.)
                             Text {
                                 visible: !root.location && !root.copilot
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("Add a room or location"); font: oLocText.font; color: oLocIcon.color
+                                text: qsTr("Add a room or location"); font.family: oLocRow.th.font; font.pixelSize: 14; color: oLocIcon.color
                             }
                         }
                         OutlookFieldButton {
@@ -3717,8 +3756,9 @@ Item {
     function commitLocation() {
         const t = locationInput.text.trim()
         if (!t) return
-        // (Teams' form adds a chip for each place typed; Outlook's has one.)
-        if (outlookPage) location = t
+        // (Teams' form adds a chip for each place typed; Outlook's has one
+        // typed place, its rooms' chips staying.)
+        if (outlookPage) setPlaces(outlookRooms.concat([{ name: t, address: "", room: false }]))
         else setPlaces(places.concat([{ name: t, address: "", room: false }]))
         locationInput.text = ""; markDirty()
     }
@@ -5158,6 +5198,47 @@ Item {
         Accessible.role: Accessible.ListItem
         Accessible.name: oc.name
     }
+    // A place's chip in Outlook's place field (Teams 26304 on testpc2,
+    // 2026-12-17, cal30): a 34 tall pill, #FFFFFF with a 1 px #E0E0E0 edge
+    // (Dark and High contrast #292929, #525252). A room's: its 28 px
+    // #5B5FC7 circle 3 in with its 14 px door white, the name (12/16,
+    // #242424, else #FFFFFF) at 41 and its free/busy (10/14, "Available"
+    // #0E700E, else #54B054) under it. Any other place's: the name alone at
+    // 15, 7 down. Remove (a 20 px x, #424242, else #D6D6D6) 8 after the
+    // text, 11 from the end.
+    component OutlookPlaceChip: Rectangle {
+        id: orc
+        readonly property Theme th: theme
+        /// The chip: {name, room, status, free, color, width, remove}.
+        property var chip: ({})
+        width: orc.chip.width || 0; height: 34; radius: 17
+        color: orc.th.pick("#FFFFFF", "#292929", "#292929")
+        border.width: 1; border.color: orc.th.pick("#E0E0E0", "#525252", "#525252")
+        Rectangle {
+            visible: !!orc.chip.room
+            x: 3; anchors.verticalCenter: parent.verticalCenter
+            width: 28; height: 28; radius: 14
+            color: "#5B5FC7"
+            FluentIcon { anchors.centerIn: parent; name: "door-20"; size: 14; color: "#FFFFFF" }
+        }
+        Text { x: orc.chip.room ? 41 : 15; y: orc.chip.room ? 2.5 : 7; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: orc.chip.name || ""; font.family: orc.th.font; font.pixelSize: 12; color: orc.th.pick("#242424", "#FFFFFF", "#FFFFFF") }
+        Text {
+            visible: !!orc.chip.room && !!orc.chip.status
+            x: 41; y: 17.5; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText
+            text: orc.chip.status || ""; font.family: orc.th.font; font.pixelSize: 10
+            color: orc.chip.free ? orc.th.pick("#0E700E", "#54B054", "#54B054") : (orc.chip.color || orc.th.textSecondary)
+        }
+        Item {
+            x: parent.width - 11 - 20; y: 7; width: 20; height: 20
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: orc.th.pick("#424242", "#D6D6D6", "#D6D6D6") }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: if (orc.chip.remove) orc.chip.remove() }
+            Accessible.role: Accessible.Button
+            Accessible.name: orc.chip.status ? qsTr("Remove %1, availability %2").arg(orc.chip.name || "").arg(orc.chip.status) : qsTr("Remove %1").arg(orc.chip.name || "")
+        }
+        Accessible.role: Accessible.StaticText
+        Accessible.name: orc.chip.status ? orc.chip.name + ", " + orc.chip.status : (orc.chip.name || "")
+    }
     // A field row's button (Tracking, Scheduler, Options: 31.33 tall, the
     // glyph 6.67 in, the label 14/600 #424242 6 after it, 6.67 to the
     // edge; Response options and Location settings: the glyph and a 12 px
@@ -5663,6 +5744,7 @@ Item {
     // #616161 edge).
     component OutlookBarButton: Rectangle {
         id: obb
+        readonly property Theme th: theme
         // (The page bar's: shown when it applies; folded under "…".)
         property bool shown: true
         property bool folded: false
@@ -5671,11 +5753,12 @@ Item {
         // (Its plain glyph colour, the chevron's too.)
         // (High contrast as Dark: Teams 26334's hosted page keeps Dark's
         // #D6D6D6 labels, #666666 outlines and #ADADAD pressed outline.)
-        readonly property color plainColor: enabledState ? theme.pick("#424242", "#D6D6D6", "#D6D6D6") : theme.disabled
-        // (A pressed Event / Series toggle's icon is NeutralForeground1, as
-        // its label: #FFFFFF in Teams 26334's Dark and High contrast.)
-        property color iconColor: radio && checked ? labelColor : primary ? "white" : plainColor
-        readonly property color labelColor: primary ? "white" : !enabledState ? theme.disabled : strong || (radio && checked) ? theme.text : plainColor
+        readonly property color plainColor: enabledState ? obb.th.pick("#424242", "#D6D6D6", "#D6D6D6") : obb.th.disabled
+        // (The Event / Series toggle's icons are NeutralForeground1, pressed
+        // or not: #242424, #FFFFFF in Dark and High contrast; Teams 26304,
+        // cal30b 2026-12-17.)
+        property color iconColor: radio ? obb.th.pick("#242424", "#FFFFFF", "#FFFFFF") : primary ? "white" : plainColor
+        readonly property color labelColor: primary ? "white" : !enabledState ? obb.th.disabled : strong || (radio && checked) ? obb.th.text : plainColor
         property string label
         property string accessible: ""
         property bool chevron: false
@@ -5694,30 +5777,30 @@ Item {
             : !label && !chevron ? 32
             : 6.67 + 20 + (label ? 4 + labelW : 0) + (chevron ? 4 + 12 + 4.67 : 6.67)
         height: 31.33; radius: 4
-        color: primary ? (obbh.hovered ? theme.brandHover : theme.brandFill)
+        color: primary ? (obbh.hovered ? obb.th.brandHover : obb.th.brandFill)
             // (Dark and High contrast: Teams 26334's #333333 pressed toggle and
             // #292929 outlined buttons, TASK-0812.)
-            : radio && checked ? theme.pick("#EBEBEB", "#333333", "#333333")
-            : outlined ? (obbh.hovered ? theme.rowHover : theme.pick(theme.surface, "#292929", "#292929"))
-            : obbh.hovered && enabledState ? theme.rowHover : "transparent"
+            : radio && checked ? obb.th.pick("#EBEBEB", "#333333", "#333333")
+            : outlined ? (obbh.hovered ? obb.th.rowHover : obb.th.pick(obb.th.surface, "#292929", "#292929"))
+            : obbh.hovered && enabledState ? obb.th.rowHover : "transparent"
         border.width: outlined || (radio && checked) ? 0.67 : 0
-        border.color: radio ? theme.pick("#616161", "#ADADAD", "#ADADAD") : theme.pick("#D1D1D1", "#666666", "#666666")
+        border.color: radio ? obb.th.pick("#616161", "#ADADAD", "#ADADAD") : obb.th.pick("#D1D1D1", "#666666", "#666666")
         FluentIcon {
             x: obb.big ? 12.67 : !obb.label && !obb.chevron ? 6 : 6.67; anchors.verticalCenter: parent.verticalCenter
-            name: obb.icon; size: 20; color: theme.onFill(obb, obb.iconColor)
+            name: obb.icon; size: 20; color: obb.th.onFill(obb, obb.iconColor)
         }
         Text {
             id: obbText
             visible: !!obb.label
             x: obb.big ? 12.67 + 20 + 6 : 6.67 + 20 + 4; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: obb.label; font.family: theme.font; font.pixelSize: 14; font.weight: obb.strong ? Font.DemiBold : Font.Normal
-            color: theme.onFill(obb, obb.labelColor)
+            text: obb.label; font.family: obb.th.font; font.pixelSize: 14; font.weight: obb.strong ? Font.DemiBold : Font.Normal
+            color: obb.th.onFill(obb, obb.labelColor)
         }
         FluentIcon {
             visible: obb.chevron
             x: obb.width - 4.67 - 12; y: 10.33
-            name: "chevron-down-12"; size: 12; color: theme.onFill(obb, obb.plainColor)
+            name: "chevron-down-12"; size: 12; color: obb.th.onFill(obb, obb.plainColor)
         }
         HoverHandler { id: obbh; enabled: obb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: obb.enabledState; onTapped: obb.clicked() }

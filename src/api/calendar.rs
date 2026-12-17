@@ -5403,6 +5403,55 @@ fn update_event_request(
         );
         b.insert("RemovedResources".into(), serde_json::json!([]));
     }
+    // A room whose chip Outlook's page removed (the form sends the rooms it
+    // keeps): off the meeting's resources, with RemovedResources naming it
+    // (TASK-0863 AC #3; Exchange's UpdateCalendarEvent fields, Teams' own
+    // request not yet captured).
+    if let Some(keep) = form.rooms.as_ref().filter(|_| !following) {
+        let rooms: Vec<(String, String)> = cur
+            .get("attendees")
+            .and_then(|a| a.as_array())
+            .into_iter()
+            .flatten()
+            .filter(|a| a["type"].as_str() == Some("resource"))
+            .map(|a| {
+                let s = |p: &str| a.pointer(p).and_then(|x| x.as_str()).unwrap_or_default();
+                (
+                    s("/emailAddress/address").to_string(),
+                    s("/emailAddress/name").to_string(),
+                )
+            })
+            .filter(|(m, _)| !m.is_empty())
+            .collect();
+        let kept = |m: &str| keep.iter().any(|k| k.eq_ignore_ascii_case(m));
+        let removed: Vec<_> = rooms
+            .iter()
+            .filter(|(m, _)| !kept(m))
+            .map(|(m, n)| mailbox(n, m))
+            .collect();
+        if !removed.is_empty() {
+            let remaining: Vec<_> = rooms
+                .iter()
+                .filter(|(m, _)| kept(m))
+                .map(|(m, n)| mailbox(n, m))
+                .collect();
+            updates.push(set(
+                "Resources",
+                serde_json::json!({ "Resources": remaining }),
+            ));
+            let b = body.as_object_mut().context("request")?;
+            for k in [
+                "AddedRequiredAttendees",
+                "AddedOptionalAttendees",
+                "AddedResources",
+                "RemovedRequiredAttendees",
+                "RemovedOptionalAttendees",
+            ] {
+                b.entry(k).or_insert_with(|| serde_json::json!([]));
+            }
+            b.insert("RemovedResources".into(), removed.into());
+        }
+    }
     updates.extend(super::event_form::form_updates(&form.outlook));
     if updates.is_empty() {
         // Nothing the form shows changed: send the title again, so the
@@ -7120,6 +7169,64 @@ mod tests {
             super::cancel_event_request("x", "", "", "UTC")["Body"]["EventScope"],
             1
         );
+    }
+
+    #[test]
+    fn a_room_removed_on_outlooks_page_comes_off_the_meeting() {
+        // The organizer's meeting with OST Test Room (TASK-0863 AC #3).
+        let cur = serde_json::json!({
+            "subject": "Plan", "isAllDay": false, "showAs": "busy",
+            "start": { "dateTime": "2026-12-18T10:00:00.0000000", "timeZone": "UTC" },
+            "end": { "dateTime": "2026-12-18T10:30:00.0000000", "timeZone": "UTC" },
+            "location": { "displayName": "OST Test Room" },
+            "attendees": [
+                { "type": "required", "emailAddress": { "address": "b@x.com", "name": "B" } },
+                { "type": "resource", "emailAddress": { "address": "room@x.com", "name": "OST Test Room" } }
+            ]
+        });
+        let mut form = super::MeetingForm {
+            subject: "Plan".into(),
+            start: "2026-12-18T10:00:00Z".into(),
+            end: "2026-12-18T10:30:00Z".into(),
+            show_as: "Busy".into(),
+            location: "OST Test Room".into(),
+            attendees: vec![super::FormAttendee {
+                address: "b@x.com".into(),
+                name: "B".into(),
+                kind: "Required".into(),
+                ..Default::default()
+            }],
+            rooms: Some(vec!["ROOM@x.com".into()]),
+            ..Default::default()
+        };
+        // Kept: no resource change.
+        let r = super::update_event_request("ID/1=", &cur, &form, "UTC").unwrap();
+        assert!(r["Body"].get("RemovedResources").is_none());
+        // Its chip removed: the place emptied and the room named as removed.
+        form.rooms = Some(Vec::new());
+        form.location = String::new();
+        let r = super::update_event_request("ID/1=", &cur, &form, "UTC").unwrap();
+        assert_eq!(
+            r["Body"]["RemovedResources"],
+            serde_json::json!([{ "Mailbox": { "Name": "OST Test Room", "EmailAddress": "room@x.com", "RoutingType": "SMTP" } }])
+        );
+        assert_eq!(r["Body"]["AddedResources"], serde_json::json!([]));
+        let ups = r["Body"]["ItemChange"]["Updates"].as_array().unwrap();
+        let field = |f: &str| ups.iter().find(|u| u["Path"]["FieldURI"] == f).cloned();
+        assert_eq!(
+            field("Resources").unwrap()["Item"]["Resources"],
+            serde_json::json!([])
+        );
+        assert_eq!(
+            field("Location").unwrap()["Item"]["Location"]["DisplayName"],
+            ""
+        );
+        // The people stay as they were.
+        assert!(field("RequiredAttendees").is_none());
+        // A page that sends no rooms (None) touches none.
+        form.rooms = None;
+        let r = super::update_event_request("ID/1=", &cur, &form, "UTC").unwrap();
+        assert!(r["Body"].get("RemovedResources").is_none());
     }
 
     #[test]
