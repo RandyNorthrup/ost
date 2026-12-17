@@ -41,6 +41,7 @@ QtObject {
         ["HarnessMode_attach_test.qml", ["--attach-test"]],
         ["HarnessMode_attendance_test.qml", ["--attendance-test"]],
         ["HarnessMode_avatar_test.qml", ["--avatar-test"]],
+        ["HarnessMode_avatar_timing.qml", []],
         ["HarnessMode_banner_focus_test.qml", ["--banner-focus-test"]],
         ["HarnessMode_banner_keys_test.qml", ["--banner-keys-test"]],
         ["HarnessMode_banner_screen_test.qml", []],
