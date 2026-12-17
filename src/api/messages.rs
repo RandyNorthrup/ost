@@ -11039,8 +11039,8 @@ pub async fn first_page(client: &TeamsClient, chat_id: &str) -> Result<Vec<serde
 
 /// A message from a chat's page as the chat service's `NewMessage` push
 /// for it (the event Trouter would have brought), marked as read back
-/// rather than pushed ([`is_recovered_push`]).
-pub fn as_new_message_push(chat_id: &str, message: &serde_json::Value) -> String {
+/// rather than pushed, in sign-in `session` ([`recovered_push_session`]).
+pub fn as_new_message_push(chat_id: &str, message: &serde_json::Value, session: u64) -> String {
     let id = message["id"].as_str().unwrap_or_default();
     serde_json::json!({
         "type": "EventMessage",
@@ -11048,7 +11048,7 @@ pub fn as_new_message_push(chat_id: &str, message: &serde_json::Value) -> String
         "resourceLink": format!("https://notifications.skype.net/v1/users/ME/conversations/{chat_id}/messages/{id}"),
         "time": message["originalarrivaltime"].clone(),
         "resource": message,
-        RECOVERED: true,
+        RECOVERED: session,
     })
     .to_string()
 }
@@ -11057,11 +11057,10 @@ pub fn as_new_message_push(chat_id: &str, message: &serde_json::Value) -> String
 /// the service has it).
 const RECOVERED: &str = "ostRecovered";
 
-/// Whether a push was read back after a message loss
-/// ([`as_new_message_push`]) rather than pushed by the service.
-pub fn is_recovered_push(json: &str) -> bool {
+/// The sign-in session a push was read back in after a message loss
+/// ([`as_new_message_push`]); None for a push from the service.
+pub fn recovered_push_session(json: &str) -> Option<u64> {
     serde_json::from_str::<serde_json::Value>(json)
         .ok()
-        .and_then(|v| v.get(RECOVERED).and_then(|r| r.as_bool()))
-        .unwrap_or(false)
+        .and_then(|v| v.get(RECOVERED).and_then(|r| r.as_u64()))
 }

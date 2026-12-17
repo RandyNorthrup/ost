@@ -1312,16 +1312,16 @@ fn a_chat_read_after_a_message_loss_is_handled_as_its_push() {
         "from": "https://teams.microsoft.com/api/chatsvc/amer/v1/users/ME/contacts/19:00000000000000000000000000000002@thread.v2",
         "originalarrivaltime": "2026-12-15T04:34:17.720Z"
     });
-    let push = as_new_message_push(chat, &added);
+    let push = as_new_message_push(chat, &added, 7);
     let p = crate::event_hub::ChatPush::parse(&push);
     assert_eq!(p.conversation_ids(), [chat]);
     assert_eq!(p.unread_conversation_ids("8:orgid:me"), [chat]);
     // Marked as read back: the push handling lets the chat's read horizon
     // say whether it's unread (it may have been read elsewhere meanwhile),
     // and notifies nothing for it (Codex on #486).
-    assert!(is_recovered_push(&push));
+    assert_eq!(recovered_push_session(&push), Some(7));
     // The service's own pushes aren't.
     let pushed = json!({"type": "EventMessage", "resourceType": "NewMessage", "resource": added});
-    assert!(!is_recovered_push(&pushed.to_string()));
-    assert!(!is_recovered_push("not json"));
+    assert_eq!(recovered_push_session(&pushed.to_string()), None);
+    assert_eq!(recovered_push_session("not json"), None);
 }

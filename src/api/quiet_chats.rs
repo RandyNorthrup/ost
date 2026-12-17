@@ -200,6 +200,12 @@ pub fn note_pushed(chat_id: &str, resource: &serde_json::Value, me: &str) {
     note(chat_id, resource, me, crate::auth::session())
 }
 
+/// [`note_pushed`] for a message read back after a message loss in sign-in
+/// `session`: kept only while that sign-in holds.
+pub fn note_recovered(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
+    note(chat_id, resource, me, session)
+}
+
 /// [`note_pushed`] for what a request begun in sign-in `session` brought.
 fn note(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
     if !readable(chat_id) {
@@ -398,6 +404,15 @@ mod tests {
         let me = "8:orgid:me";
         let gone = crate::auth::session().wrapping_add(1);
         note(
+            "19:late@thread.v2",
+            &add_member("100", "8:orgid:other"),
+            me,
+            gone,
+        );
+        assert!(!dir.join("quiet-chats.json").exists());
+        // Nor what a message loss's resync read back for it (Codex on
+        // #486).
+        note_recovered(
             "19:late@thread.v2",
             &add_member("100", "8:orgid:other"),
             me,
