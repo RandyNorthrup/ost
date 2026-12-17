@@ -500,3 +500,31 @@ async fn the_refresher_fetches_again_once_the_cookie_was_used() {
     assert!(!wait_or_used(Duration::from_secs(10), Duration::from_secs(2), || false).await);
     assert_eq!(start.elapsed(), Duration::from_secs(10));
 }
+
+/// The 6.11 cookie policy (session cookies off disk) is set as the profile
+/// is held, when it's made, before any page of it loads; never later by the
+/// plugin, where changing it would reset the network context under a
+/// sign-in already loading (Codex).
+#[test]
+fn the_cookie_policy_is_set_before_any_page_loads() {
+    let core = include_str!("webengine.cpp");
+    let at = core
+        .find("extern \"C\" void ost_websso_hold(void *profile) noexcept")
+        .unwrap();
+    let hold = &core[at..];
+    let hold = &hold[..hold.find("\n}\n").unwrap()];
+    let policy = hold.find("onlyPersistentCookies(p);").unwrap();
+    assert!(policy < hold.find("webSsoAttach(p);").unwrap());
+    let at = core
+        .find("void onlyPersistentCookies(QObject *profile)")
+        .unwrap();
+    let f = &core[at..];
+    let f = &f[..f.find("\n}\n").unwrap()];
+    assert!(f.contains("keyToValue(\"OnlyPersistentCookies\", &has)"));
+    assert!(f.contains("policy.read(profile).toInt() != allow"));
+    let plugin = include_str!("websso_plugin.cpp");
+    assert!(!plugin.contains("setPersistentCookiesPolicy"));
+    // The profile is held as it's made, before a view takes it.
+    let qml = include_str!("../qml/WebProfile.qml");
+    assert!(qml.contains("wp.sso.attach(p, wp.backend.userMail)\n        return p\n"));
+}
