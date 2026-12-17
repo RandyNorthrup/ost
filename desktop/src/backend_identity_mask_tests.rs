@@ -2077,9 +2077,21 @@ fn an_unresolved_recorder_goes_with_its_call_on_hold() {
     let at = src.find("async fn fetch_compliance_of(").unwrap();
     let fetch = &src[at..];
     let fetch = &fetch[..fetch.find("\n}\n").unwrap()];
-    assert!(fetch.contains("publish_compliance_then(&qt, found, Some(generation), move || {"));
-    assert!(fetch.contains("compliance_resolved(&call, &said)"));
+    assert!(fetch.contains("route_compliance_answer(&qt, found, generation, &call).await;"));
     assert!(fetch.contains("rekey_compliance(\"\", &call, &bots);"));
+    // The answer goes to its own call wherever it is (Codex): the call
+    // shown (generation checked too), the held main meeting (a breakout
+    // join changes no generation), a call-waiting held call, or nowhere.
+    let at = src.find("async fn route_compliance_answer(").unwrap();
+    let route = &src[at..];
+    let route = &route[..route.find("\n}\n").unwrap()];
+    assert!(route.contains("if compliance_call_key(&slot).as_deref() == Some(call.as_str()) {"));
+    assert!(route.contains("publish_compliance_then(&qt, found, Some(generation), move || {"));
+    assert!(route.contains("compliance_resolved(&call, &said)"));
+    assert!(route.contains(".is_some_and(|(c, _, _)| c.call_tag() == call)"));
+    assert!(route.contains("calling::held_main_compliance()"));
+    assert!(route.contains("call_waiting::compliance_answer_for_held(&mut slot, &call, &found)"));
+    assert!(route.contains("slot.outgoing.is_some() || slot.active.is_some()"));
     let at = src.find("fn publish_compliance_then(").unwrap();
     let publish = &src[at..];
     let publish = &publish[..publish.find("\n}\n").unwrap()];
