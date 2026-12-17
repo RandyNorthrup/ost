@@ -3,8 +3,18 @@
 # Test infrastructure
 
 Tools that make checks possible which no person needs to sit through: synthetic input through the
-compositor, compositors other than the desktop's own, and an overlap and clipping scan of OST's
-live window.
+compositor, compositors other than the desktop's own, an overlap, clipping and translucency scan of
+OST's live window, and devices a test machine lacks.
+
+| tool | what it does |
+|---|---|
+| [overlap](#overlap-and-clipping-scan-test-harness-builds) | the overlap, clipping and translucency scan, its pixel checks and sweeps |
+| [wlinject](#wlinject-input-through-the-compositor) | pointer and keyboard input through the compositor (Wayland virtual input) |
+| [compositor-sandbox](#compositor-sandbox-headless-compositors-with-chosen-outputs) | headless sway, Hyprland, KWin or weston with the outputs you choose |
+| [fidokey](fidokey/README.md) | a virtual FIDO2 security key the kernel sees as a USB HID key (passkeys, PIN, touch) |
+| [pwcam](pwcam/README.md) | a PipeWire virtual camera for WSL, where there's no /dev/video |
+| [notifycap](notifycap/README.md) | a notification server that records OST's desktop notifications on a bus that has none |
+| [ostcast](ostcast/README.md) | a ScreenCast portal backend for WSLg, so OST's screen share runs there |
 
 ## Overlap and clipping scan (test-harness builds)
 
