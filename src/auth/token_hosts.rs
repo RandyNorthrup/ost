@@ -424,7 +424,14 @@ pub(crate) mod test_route {
     thread_local! {
         static ROUTE: RefCell<Option<(SocketAddr, reqwest::Certificate)>> =
             const { RefCell::new(None) };
+        /// Which route it is: a new number each time one is set, so state
+        /// kept per test server (the chat-service gates) is that server's
+        /// alone, even when a later server is given its port.
+        static ROUTE_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     }
+
+    /// Route numbers, for [`id`].
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
     struct ToServer(SocketAddr);
 
@@ -491,7 +498,20 @@ pub(crate) mod test_route {
     }
 
     pub(crate) fn set(route: Option<(SocketAddr, reqwest::Certificate)>) {
+        let id = if route.is_some() {
+            NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        } else {
+            0
+        };
+        ROUTE_ID.with(|i| i.set(id));
         ROUTE.with(|r| *r.borrow_mut() = route);
+    }
+
+    /// This thread's test server's route: its address and the number it
+    /// was set under ([`set`]), if one is set.
+    pub(crate) fn id() -> Option<(SocketAddr, u64)> {
+        let id = ROUTE_ID.with(|i| i.get());
+        addr().map(|a| (a, id))
     }
 
     /// This thread's test server, if one is set.

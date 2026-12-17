@@ -761,6 +761,25 @@ async fn a_test_servers_gates_go_with_it() {
     assert!(chat_gate::remaining(&base).is_zero());
 }
 
+// A gate is its test server's alone, also when the next server on the
+// thread gets the port the first one freed, and whether or not the first
+// one's gates were forgotten: api::files' channel upload test was refused
+// as throttled on #662's CI by a hold another test had left on the port its
+// server was then given.
+#[tokio::test]
+async fn a_gate_is_one_test_servers_alone() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(144)));
+    assert!(chat_gate::remaining(&base) > Duration::from_secs(140));
+    // Another server on this thread at the same address (as one given the
+    // freed port sets it): its gate is open.
+    let ca = reqwest::Certificate::from_pem(server.ca_pem()).unwrap();
+    crate::auth::token_hosts::test_route::set(Some((server.address(), ca)));
+    assert!(chat_gate::remaining(&base).is_zero());
+}
+
 // Issue #671: background loops (the chat list, unread states, Activity)
 // wait for a closed gate to open, and a moment more, instead of being
 // refused at once and asking again every second or two through the hold.
