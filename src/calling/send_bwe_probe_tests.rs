@@ -182,7 +182,8 @@ fn no_result_before_the_whole_cluster_has_gone() {
     // The first six sent and answered.
     for i in 0..6 {
         let mut p = padding();
-        s.stamp_probe(&mut p, t0 + c.spacing(p.len() + 8) * i, c.id);
+        let at = t0 + c.spacing(p.len() + 8) * i;
+        s.stamp_probe(&mut p, at, c.id);
     }
     let early = t0 + Duration::from_millis(20);
     s.on_rtcp(&received(2, 6, 4, 5), early);
@@ -190,7 +191,8 @@ fn no_result_before_the_whole_cluster_has_gone() {
     // The rest sent; the feedback on all of it makes the result.
     for i in 6..c.packets as u32 {
         let mut p = padding();
-        s.stamp_probe(&mut p, t0 + c.spacing(p.len() + 8) * i, c.id);
+        let at = t0 + c.spacing(p.len() + 8) * i;
+        s.stamp_probe(&mut p, at, c.id);
     }
     s.probe_finished(&c, c.packets);
     s.on_rtcp(
