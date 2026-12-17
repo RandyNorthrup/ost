@@ -79,7 +79,7 @@ case "$cmd" in
     n=${1:-5}; list=${2:-}; tunnel_up
     L=$(load_note)
     with_buildlock node "$HERE/teams_cdp.mjs" run --port "$LPORT" --client teams-desktop --host testpc1 --out "$OUT" --runs "$n" --load "$L" --load-cmd "$0" ${list:+--metrics "$list"} ;;
-  receive)   # receive_latency: watch targets.json group_chat for N s (default 150) while ping.sh
+  receive)   # receive_latency: watch targets.json receive_chat for N s (default 150) while ping.sh
              # sends from SENDER (default linuxlt, as OST Test 2); see tools/perf/README.md
     secs=${1:-150}; tunnel_up; L=$(load_note)
     CDP receive --port "$LPORT" --client teams-desktop --host testpc1 --out "$OUT" --load "$L" --secs "$secs" --sender-host "${SENDER:-linuxlt}" ;;

@@ -116,7 +116,7 @@ fn write_builder_seeds() {
     // RTP: plain, with a TWCC extension, with Teams' one-byte extensions.
     let plain = rtp::encode(0, 1, 160, 0x1234, &[0xff; 160]);
     let mut twcc_rtp = rtp::encode(96, 2, 3000, 0x1234, &[0; 100]);
-    send_bwe::add_extension(&mut twcc_rtp, 77);
+    send_bwe::add_extension(&mut twcc_rtp, twcc::EXTENSION_ID, 77);
     let ext = rtp::encode_with_extensions(
         96,
         3,

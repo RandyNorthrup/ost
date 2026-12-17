@@ -17,9 +17,18 @@ Each flow is a directory with:
                                         the expression, asked again each second
                                         (rc js), until it is that JSON
                  sleep <secs>
+                 push <secs> <file>     a push on Teams' push channel (the mock Trouter,
+                                        tools/mock-services/trouter.rs): <file> (in the
+                                        flow) is {"path": "messaging", "body": …}; the app
+                                        must confirm its delivery (200) within <secs>
                  request <METHOD> <url prefix> [<text the body has>]
                                         checked once the app has quit: the mock
                                         services were sent such a request.
+                 norequest <METHOD> <url prefix>
+                                        checked once the app has quit: no such request was
+                                        sent
+                 nolog <regex>          checked once the app has quit: no line of the app's
+                                        log matches it
                In a step, {work} is the flow's own folder (the app's downloads go to its
                downloads/, XDG_DOWNLOAD_DIR).
 
@@ -77,6 +86,9 @@ class Flow:
         self.rc_count = 0
         self.mock_proc = self.app_proc = None
         self.wanted = []
+        self.unwanted = []
+        self.unlogged = []
+        self.pushes = 0
         self.steps = self.read_steps()
         first = self.steps[0][1].split() if self.steps else []
         if first[:1] == ["timeout"]:
@@ -213,6 +225,41 @@ class Flow:
         self.left(secs)
         raise FlowFailed(f"{expression} was {got}, not {want}, after {secs}s")
 
+    def trouter_log(self):
+        """The mock Trouter's records so far: only whole lines (a record the
+        mock is still writing is read at the next poll)."""
+        try:
+            text = open(os.path.join(self.state, "trouter.jsonl")).read()
+        except FileNotFoundError:
+            return []
+        return [json.loads(x) for x in text.split("\n")[:-1] if x.strip()]
+
+    def push(self, secs, file):
+        """Hand the mock Trouter `file` to push, and wait until the app
+        confirms its delivery."""
+        self.pushes += 1
+        name = f"{self.pushes:03d}-{os.path.splitext(os.path.basename(file))[0]}"
+        body = open(os.path.join(self.path, file)).read()
+        tmp = os.path.join(self.state, "push", name + ".tmp")
+        with open(tmp, "w") as f:
+            f.write(body)
+        os.rename(tmp, os.path.join(self.state, "push", name + ".json"))
+        end = time.time() + self.left(secs)
+        while time.time() < end:
+            log = self.trouter_log()
+            ids = [x["id"] for x in log if x.get("pushed") == name]
+            done = [x for x in log if ids and x.get("confirmed") == ids[0]]
+            if done:
+                if done[0].get("status") != 200:
+                    raise FlowFailed(f"the app answered the push with {done[0].get('status')}")
+                return
+            if self.app_proc.poll() is not None:
+                raise FlowFailed(f"the app exited ({self.app_proc.returncode}) before confirming the push")
+            time.sleep(0.25)
+        self.left(secs)
+        sent = "sent" if any(x.get("pushed") == name for x in self.trouter_log()) else "not sent (no socket)"
+        raise FlowFailed(f"{file}: {sent}, no delivery confirmation in {secs}s")
+
     def send(self, command):
         self.rc_count += 1
         with open(self.rc, "a") as f:
@@ -236,8 +283,15 @@ class Flow:
                     self.send(rest)
                 elif word == "sleep":
                     time.sleep(self.left(float(rest)))
+                elif word == "push":
+                    secs, _, file = rest.partition(" ")
+                    self.push(float(secs), file.strip())
                 elif word == "request":
                     self.wanted.append(rest.split(" ", 2))
+                elif word == "norequest":
+                    self.unwanted.append(rest.split(" ", 1))
+                elif word == "nolog":
+                    self.unlogged.append(rest)
                 else:
                     raise FlowFailed(f"unknown step {word!r}")
             except FlowFailed as e:
@@ -285,6 +339,15 @@ class Flow:
                     + (f" with {body!r}" if body else "")
                     + f" among the {len(sent)} sent"
                 )
+        for method, prefix in self.unwanted:
+            hit = next((r for r in sent if r["method"] == method and r["url"].startswith(prefix)), None)
+            if hit:
+                raise FlowFailed(f"norequest: {method} {hit['url'][:200]} was sent")
+        for regex in self.unlogged:
+            pat = re.compile(regex)
+            hit = next((line for line in self.lines() if pat.search(line)), None)
+            if hit:
+                raise FlowFailed(f"nolog /{regex}/: {hit[:200]}")
 
 
 def main(argv=None):

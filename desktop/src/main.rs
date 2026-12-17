@@ -53,6 +53,9 @@ mod video_effects;
 mod video_item;
 #[cfg(feature = "test-harness")]
 mod video_item_test;
+mod web_sso;
+#[cfg(feature = "test-harness")]
+mod websso_redirect_test;
 mod window_tool;
 mod work_location;
 
@@ -963,6 +966,12 @@ fn main() {
         return;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // A harness run's calendar changes reach OST test accounts only
+    // (TASK-0841); never in a normal build.
+    teams_cli::api::harness_guard::set_harness_run(teams_cli::api::harness_guard::harness_flags(
+        cfg!(feature = "test-harness"),
+        &args,
+    ));
     let check_web = args.iter().any(|a| a == CHECK_WEB_FLAG);
     // Release builds: the test harness's flags aren't there to take.
     #[cfg(not(feature = "test-harness"))]
@@ -992,6 +1001,8 @@ fn main() {
     // them: the test tooling drives OST's pages through
     // QTWEBENGINE_REMOTE_DEBUGGING). Logged once the log is open.
     let mut ignored_env = Vec::new();
+    #[cfg(feature = "test-harness")]
+    let mut sso_redirect_servers = None;
     {
         let env = webengine_env(
             cfg!(feature = "test-harness"),
@@ -1014,6 +1025,18 @@ fn main() {
             ));
         }
         let mut flags = env.chromium_flags;
+        // --websso-redirect-test: its servers' sockets, and Chromium's own
+        // host mapping to them (test-harness builds; TASK-0773).
+        #[cfg(feature = "test-harness")]
+        if args.iter().any(|a| a == websso_redirect_test::FLAG) {
+            match websso_redirect_test::bind() {
+                Ok((servers, extra)) => {
+                    flags = format!("{flags} {extra}").trim().to_string();
+                    sso_redirect_servers = Some(servers);
+                }
+                Err(e) => eprintln!("WEBSSOREDIRECT FAIL no sockets: {e}"),
+            }
+        }
         // Teams' video filter app runs in a view nobody looks at (and keeps
         // running while OST's main window is hidden): Chromium must not
         // slow its timers or rendering then. The flags are process-wide,
@@ -1157,6 +1180,10 @@ fn main() {
     if std::env::var("OST_QML_DEBUG").is_ok_and(|v| v == "1") {
         // SAFETY: a plain Qt call with no arguments, before any engine.
         unsafe { ost_enable_qml_debugging() };
+    }
+    #[cfg(feature = "test-harness")]
+    if let Some(servers) = sso_redirect_servers.take() {
+        websso_redirect_test::serve(servers);
     }
     #[cfg(feature = "test-harness")]
     let video_test = video_item_test::start(&args);

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-13T17:34:00Z'
-updated_date: '2026-12-15T08:35:00Z'
+updated_date: '2026-12-15T13:57:00Z'
 labels:
   - parity
   - desktop
@@ -68,4 +68,6 @@ Screenshots (meeting-extras agent's scratch): shots/s15-compose-unfocused.png, s
 - Not yet matched: Teams' pane toolbar has More options (···) on the left at +1, which OST's doesn't show. The colours couldn't be read this time: a solo Meet now's invite dialog dims the window behind it.
 
 Built so far (2026-12-14, #607): ComposeBox.twoRow for a meeting chat pane (paneLoop): the editor row's edge on its top and sides (radius 6 6 0 0, 42 on one line), the toolbar's on its sides and bottom (radius 0 0 4 4, 45 tall, 2 px over the row), the box 85 tall, Teams' 9 px gap before Send; checked live 2026-12-14 08:11-08:14 UTC (box 663,603 331 x 85, Send at +292). AC #2-#5 (focus line, toolbar x with More options, three themes, wrap) still to check live.
+
+- Teams desktop 26304.1215.5447.8183 (testpc2, 2026-12-15 13:48 UTC, test2 alone in a Meet now at 1024 x 720, the chat pane open): the pane toolbar (simplified-compose-bottom-toolbar, 663, 643, 331 x 45) has newMessageCommands-more-options at +1 (32 x 32, aria-haspopup menu, no label), which draws nothing and opened no menu when clicked at its centre; then Show Formatting options +123, Emoji, GIFs and Stickers +155, Attach files +187, Loop components +219, Actions and apps +251 and Send +292, all 32 x 32 at y 6. So OST drawing nothing at +1 is as Teams; the others' x in OST (after #607's 9 px gap) is still to measure live for AC #3.
 <!-- SECTION:NOTES:END -->

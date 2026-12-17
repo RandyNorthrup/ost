@@ -16,7 +16,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "AudioTestDialog.qml", id: "3aaa3fc468", why: "picture() returns bundled ../assets illustrations" }, // root.picture(...)
   { file: "Avatar.qml", id: "191bcd3b3c", why: "photo is backend.photoFor's cache file (people's photos, bot icons through the checked fetch)" }, // root.photo
   { file: "BannerImageDialog.qml", id: "5c048d0210", why: PICKED }, // dlg.source
-  { file: "CalendarView.qml", id: "d3df7e278b", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash)
+  { file: "CalendarView.qml", id: "6eceb44ddd", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash, 2)
   { file: "CalendarView.qml", id: "63c0f08ed2", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calPrimary)
   { file: "CalendarView.qml", id: "986ebae146", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDay)
   { file: "CallQualitySurvey.qml", id: "a20243d9a7", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
@@ -47,6 +47,9 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "FileActions.qml", id: "148ff5399d", why: "drive::location_picture's site logo, " + CACHE }, // locRow.pic.path
   { file: "FileActions.qml", id: "78c565f181", why: THUMB }, // pt.thumb
   { file: "FileCard.qml", id: "f62e000c0f", why: "callers pass backend.fileThumbnail (a cache file)" }, // root.thumbnail
+  { file: "GroupPictureDialog.qml", id: "fbad9b0214", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of the picked preset's URL" }, // dlg.app.picture(dlg.presetUrl(dlg.picked))
+  { file: "GroupPictureDialog.qml", id: "c5221d0bde", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of the picked picture's source" }, // dlg.app.picture(dlg.pickedSource())
+  { file: "GroupPictureDialog.qml", id: "46ef5cd252", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of a preset's URL" }, // dlg.app.picture(dlg.presetUrl(choice.modelData))
   { file: "ImageLightbox.qml", id: "acb1cb30e4", why: "local_path: " + CACHE }, // root.current.local_path
   { file: "LoopChromeBar.qml", id: "78a28192ce", why: "loopGlyph(): a data:image/svg+xml from the bundled glyph list" }, // root.loopGlyph(...)
   { file: "LoopCommandingSurface.qml", id: "c34e593422", why: "iconSource(): a data:image/svg+xml from the bundled glyph list" }, // pop.iconSource(...)

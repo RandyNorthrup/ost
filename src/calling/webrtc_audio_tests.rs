@@ -657,6 +657,11 @@ const OUR_VIDEO: u32 = 0xF1DE;
 const PEER_SSRC: u32 = 0x5EE5;
 
 async fn start_rx() -> Rx {
+    start_rx_with(super::super::twcc::EXTENSION_ID).await
+}
+
+/// The receive loop of a call whose transport-wide sequence has `twcc_id`.
+async fn start_rx_with(twcc_id: u8) -> Rx {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let to = socket.local_addr().unwrap();
@@ -709,7 +714,8 @@ async fn start_rx() -> Rx {
         audio_clock: 8_000,
         held: held.clone(),
         twcc: Some(twcc.clone()),
-        bwe: Some(super::super::send_bwe::shared()),
+        twcc_id,
+        bwe: Some(super::super::send_bwe::shared(twcc_id)),
         speakers: Some(speakers.clone()),
         #[cfg(feature = "video")]
         video: vec![video.clone()],
@@ -905,7 +911,7 @@ async fn the_receive_loop_records_meeting_arrivals_and_speakers() {
     let mut rx = start_rx().await;
     // A mixed audio packet naming its speakers (CSRCs) with a transport-
     // wide sequence number, from the peer ICE chose.
-    let id = super::super::twcc::extension_id();
+    let id = super::super::twcc::EXTENSION_ID;
     let mut p = rtp::encode_with_extensions(
         0,
         20,
@@ -928,6 +934,94 @@ async fn the_receive_loop_records_meeting_arrivals_and_speakers() {
     assert_eq!(rx.twcc.1.load(Ordering::Relaxed), PEER_SSRC);
     assert!(rx.twcc.0.lock().unwrap().feedback(1, PEER_SSRC).is_some());
     rx.task.abort();
+}
+
+/// The processor's audio packet `seq` with a transport-wide sequence
+/// number under extension `id`, sealed for `rx`.
+fn twcc_packet(rx: &mut Rx, id: u8, seq: u16) -> Vec<u8> {
+    let p = rtp::encode_with_extensions(
+        0,
+        seq,
+        3200 + 160 * u32::from(seq),
+        PEER_SSRC,
+        &[(id, &[0u8, seq as u8][..])],
+        &[0xFF; 160],
+    );
+    rx.peer_srtp.protect(&p).unwrap()
+}
+
+/// Whether the receive loop recorded an arrival for feedback.
+fn recorded(rx: &Rx) -> bool {
+    rx.twcc.0.lock().unwrap().feedback(1, PEER_SSRC).is_some()
+}
+
+/// Our packet as the send side stamps it: its sequence under `id`.
+fn stamped(send: &super::super::send_bwe::Shared, id: u8) -> Option<u16> {
+    let mut p = rtp::encode(0, 1, 160, OUR_AUDIO, &[0xFF; 160]);
+    send.lock()
+        .unwrap()
+        .stamp(&mut p, std::time::Instant::now());
+    super::super::twcc::sequence_number(&p, id)
+}
+
+/// Two calls at once, each with its own transport-wide sequence id (a
+/// meeting answered after a lobby move has 5, another call 7): each
+/// stamps what it sends with its id and records only what comes under it,
+/// so neither's feedback is mislabelled by the other.
+#[tokio::test]
+async fn a_second_call_leaves_the_first_calls_transport_wide_id_alone() {
+    let (mut first, mut second) = (start_rx_with(5).await, start_rx_with(7).await);
+    let (first_send, second_send) = (
+        super::super::send_bwe::shared(5),
+        super::super::send_bwe::shared(7),
+    );
+    assert_eq!(stamped(&first_send, 5), Some(1));
+    assert_eq!(stamped(&second_send, 7), Some(1));
+    assert_eq!(stamped(&first_send, 7), None, "the first call's own id");
+    assert_eq!(stamped(&first_send, 5), Some(3));
+
+    // The second call gets a packet under the first's id: not its sequence.
+    let p = twcc_packet(&mut second, 5, 1);
+    second.send(&p).await;
+    poll(&second.speaker).await;
+    assert!(!recorded(&second));
+    let p = twcc_packet(&mut second, 7, 2);
+    second.send(&p).await;
+    poll(&second.speaker).await;
+    assert!(recorded(&second));
+    // The first records what comes under its own.
+    let p = twcc_packet(&mut first, 5, 1);
+    first.send(&p).await;
+    poll(&first.speaker).await;
+    assert!(recorded(&first));
+    first.task.abort();
+    second.task.abort();
+}
+
+/// A 1:1 call answered and ended while a meeting is on hold: the meeting
+/// resumes stamping and reading the id it negotiated (5 after a lobby
+/// move), not ours (3) nor the other call's, or the processor would have
+/// no sequence to give feedback on and we none of its packets recorded.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_one_to_one_call_ending_while_a_meeting_is_held_leaves_the_meetings_id() {
+    let mut meeting = start_rx_with(5).await;
+    let meeting_send = super::super::send_bwe::shared(5);
+    meeting.held.store(true, Ordering::Relaxed);
+    let _devices = (give_devices(), give_devices());
+    let (la, lb) = (local(71, false).await, local(72, false).await);
+    let offer = la.offer_sdp();
+    let answer = lb.answer_sdp(&WebRtcOffer::parse(&offer).unwrap());
+    let (a, b) = call(la, lb, &offer, &answer).await;
+    drop((a, b));
+    meeting.held.store(false, Ordering::Relaxed);
+
+    assert_eq!(stamped(&meeting_send, 5), Some(1));
+    let p = twcc_packet(&mut meeting, 5, 1);
+    meeting.send(&p).await;
+    poll(&meeting.speaker).await;
+    assert!(recorded(&meeting));
+    meeting.task.abort();
 }
 
 /// The send loop's world: a peer reading what it sends.
@@ -964,7 +1058,7 @@ async fn start_tx(bwe: bool) -> Tx {
         held: held.clone(),
         dtmf: Some((101, dtmf_rx)),
         encoder: super::super::audio_codec::Encoder::new(super::super::audio_codec::Codec::Pcmu),
-        bwe: bwe.then(super::super::send_bwe::shared),
+        bwe: bwe.then(|| super::super::send_bwe::shared(super::super::twcc::EXTENSION_ID)),
     }));
     Tx {
         peer,
@@ -1176,7 +1270,9 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
         srtp,
         super::super::call_health::Kind::VideoSend,
         OUR_VIDEO,
-        Some(super::super::send_bwe::shared()),
+        Some(super::super::send_bwe::shared(
+            super::super::twcc::EXTENSION_ID,
+        )),
     ));
     let mut buf = [0u8; 1500];
     let mut got_rtp = 0;
