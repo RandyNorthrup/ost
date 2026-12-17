@@ -61,10 +61,13 @@ Window {
     /// block it (and where to allow it), else "" (Teams' permission
     /// coachmark and its camera toggle's tooltip).
     property string cameraBlocked: ""
+    /// The coachmark's text under its title while blocked.
+    property string cameraBlockedDetail: ""
     /// The camera didn't turn on: blocked by the desktop's privacy
     /// settings, Teams' coachmark says so (each time it's turned on).
     function cameraRefused() {
         win.cameraBlocked = win.calls.cameraBlockedText()
+        win.cameraBlockedDetail = win.calls.cameraBlockedDetail()
         if (win.cameraBlocked) cameraCoachmark.open()
     }
     /// You switched the mic here: Teams keeps the mic's state for the next
@@ -804,7 +807,7 @@ Window {
         }
     }
     function alertBarForTest() { return alertBar }
-    function cameraCoachmarkForTest() { return { visible: cameraCoachmark.visible, blocked: win.cameraBlocked, openSettings: win.settings.hasOsSettings("camera") } }
+    function cameraCoachmarkForTest() { return { visible: cameraCoachmark.visible, blocked: win.cameraBlocked, detail: win.cameraBlockedDetail, openSettings: win.settings.hasOsSettings("camera") } }
     function autoMuteTipForTest() { return { visible: autoMuteTip.visible, text: autoMuteTip.text, parent: autoMuteTip.parent === micToggle ? "wide" : "narrow" } }
 
     // Teams free's account card, when a meeting link opened the pre-join
@@ -1335,7 +1338,7 @@ Window {
                             }
                             Text {
                                 width: 264
-                                text: win.cameraBlocked
+                                text: win.cameraBlockedDetail
                                 textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
                                 font.family: theme.font; font.pixelSize: 12

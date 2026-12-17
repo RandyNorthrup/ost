@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-15T11:27:00Z'
-updated_date: '2026-12-17T08:29:00Z'
+updated_date: '2026-12-17T11:23:00Z'
 labels:
   - calls
   - camera
@@ -24,11 +24,11 @@ When the desktop's Camera portal refuses OST (OST_CAMERA_PORTAL=1 or the Flatpak
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When the Camera portal refuses OST, Settings ▸ Devices and pre-join say the camera is blocked by the desktop's privacy settings, not that there is no camera
-- [ ] #2 The message names where to change it: KDE: System Settings ▸ Application Permissions; GNOME: Settings ▸ Privacy ▸ Camera (else a generic "your desktop's privacy settings")
-- [ ] #3 The call bar's Camera and the meeting window agree with it (no "No available camera found" while blocked), matching Teams' blocked-camera wording and layout where Teams has one
-- [ ] #4 Allowing the camera afterwards (or a fresh request) brings the camera back without restarting OST
-- [ ] #5 Unit tests for the state, and a live check on linuxlt's KDE with the store set to no
+- [x] #1 When the Camera portal refuses OST, Settings ▸ Devices and pre-join say the camera is blocked by the desktop's privacy settings, not that there is no camera
+- [x] #2 The message names where to change it: KDE: System Settings ▸ Application Permissions; GNOME: Settings ▸ Privacy ▸ Camera (else a generic "your desktop's privacy settings")
+- [x] #3 The call bar's Camera and the meeting window agree with it (no "No available camera found" while blocked), matching Teams' blocked-camera wording and layout where Teams has one
+- [x] #4 Allowing the camera afterwards (or a fresh request) brings the camera back without restarting OST
+- [x] #5 Unit tests for the state, and a live check on linuxlt's KDE with the store set to no
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -46,4 +46,16 @@ When the desktop's Camera portal refuses OST (OST_CAMERA_PORTAL=1 or the Flatpak
 - PR #710: blocked state in camera_pw (ask_again, rate-limited, never while a request is open), Teams' texts with the desktop's place, pre-join coachmark, Settings card, video flyouts, call status; harness --camera-blocked-test.
 - ghbuild harness-tests (filter camera): 86 passed.
 - Live check on linuxlt KDE: slot requested.
+
+- Live check on linuxlt (KDE Plasma 6.6, Kubuntu 26.04), 2026-12-17 11:15–11:20 UTC. OST_CAMERA_PORTAL=1, profile spatest, permission store devices/camera/io.github.RandyNorthrup.ost = no, then yes:
+  - Settings ▸ Devices: "Allow OST to access your camera. Go to System Settings ▸ Application Permissions to allow it." (0 cameras listed).
+  - Pre-join: turning the camera on leaves it off and shows the coachmark.
+  - Test call: pressing Camera puts the text in the status bar, not "Your camera failed".
+  - Allowed: the camera list had the camera back 9 s later, with no restart.
+  - The store entry was removed afterwards (back to how it was).
+- Fixes from that run:
+  - The coachmark repeated its title; its text is now Teams' "…needs permission to access your device. Go to … to allow it."
+  - linuxlt has no Application Permissions module (flatpak-kcm isn't installed), so Plasma's page is named only where it exists (or in the Flatpak), else "your privacy settings".
+  - The test call's report no longer adds "None found" under "needs permission".
+  - The harness keeps OST running through the allow step.
 <!-- SECTION:NOTES:END -->
