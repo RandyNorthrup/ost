@@ -106,3 +106,11 @@ test("leaving right under the bar, the zone is the bar itself", () => {
     assert.ok(zone(700, 120));
     assert.ok(!zone(560, 120), "beside the bar, over the message above");
 });
+
+test("the tolerance is a px around the zone, not along its sides' lines", () => {
+    // Left just under the bar's bottom edge, then 70 px straight away from
+    // it: out, though on the line of the zone's lower side (Codex on #687).
+    assert.ok(!inSafeZone(250, 135, 320, 135, ...R));
+    assert.ok(inSafeZone(321, 135, 320, 135, ...R), "a px from where it left");
+    assert.ok(inSafeZone(450, 134, 320, 135, ...R), "on the way, along the lower side");
+});
