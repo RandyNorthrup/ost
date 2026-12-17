@@ -39,6 +39,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 W=${1:?usage: build-qtwebengine.sh <work dir> [jobs]}
 JOBS=${2:-6}
 mkdir -p "$W"
+W=$(cd "$W" && pwd)  # absolute: the build below runs from inside it
 ps -o pgid= -p $$ | tr -d ' ' > "$W/build.pgid"
 BUILD=1   # this recipe's build number for the same Qt WebEngine version
 VERSION=$(sed -n 's/^QT_WEBENGINE_VERSION=//p' "$HERE/../fetch-qt.sh")
