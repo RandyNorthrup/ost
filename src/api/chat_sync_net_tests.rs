@@ -538,7 +538,8 @@ async fn a_message_loss_reads_the_delta_for_chats_made_while_away() {
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].header("x-ms-synctoken"), Some("token-1"));
     assert_eq!(with_state(|s| s.token.clone()).as_deref(), Some("token-2"));
-    // The next loss: those are known now.
+    // Its first page read: the next loss finds those known.
+    chat_recovered(&client, made);
     server.json(
         "GET",
         DELTA,
@@ -554,7 +555,7 @@ async fn a_message_loss_reads_the_delta_for_chats_made_while_away() {
 
 /// The start-up's own delta (here the communities') can read a chat made
 /// while away before Trouter's loss report comes: the loss still reads it,
-/// once, though the chat is known by then (a CI run of the cold-start
+/// until its page is read, though the chat is known by then (a CI run of the cold-start
 /// flow, 2026-12-17, where the start-up delta came first).
 #[tokio::test]
 async fn a_chat_the_start_up_delta_found_is_read_at_the_loss() {
@@ -594,7 +595,7 @@ async fn a_chat_the_start_up_delta_found_is_read_at_the_loss() {
     engage_communities(&client).await.unwrap();
     assert_eq!(server.requests_to(DELTA).len(), 1);
     // Then the loss: its own delta names nothing new, the early one's chat
-    // is read all the same; and only once.
+    // is read all the same.
     server.json(
         "GET",
         DELTA,
@@ -602,6 +603,14 @@ async fn a_chat_the_start_up_delta_found_is_read_at_the_loss() {
         json!({ "chats": [], "metadata": {"syncToken": "token-3"} }),
     );
     assert_eq!(new_chats_after_loss(&client).await, [made]);
+    // Its page read failed: the next loss (here after a restart, from the
+    // profile's file) gives it again (Codex on #486).
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    assert_eq!(new_chats_after_loss(&client).await, [made]);
+    // Read: not again.
+    chat_recovered(&client, made);
+    assert!(new_chats_after_loss(&client).await.is_empty());
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     assert!(new_chats_after_loss(&client).await.is_empty());
     KEPT_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);

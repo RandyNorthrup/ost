@@ -1245,4 +1245,12 @@ fn a_chat_read_after_a_message_loss_is_handled_as_its_push() {
     let p = crate::event_hub::ChatPush::parse(&push);
     assert_eq!(p.conversation_ids(), [chat]);
     assert_eq!(p.unread_conversation_ids("8:orgid:me"), [chat]);
+    // Marked as read back: the push handling lets the chat's read horizon
+    // say whether it's unread (it may have been read elsewhere meanwhile),
+    // and notifies nothing for it (Codex on #486).
+    assert!(is_recovered_push(&push));
+    // The service's own pushes aren't.
+    let pushed = json!({"type": "EventMessage", "resourceType": "NewMessage", "resource": added});
+    assert!(!is_recovered_push(&pushed.to_string()));
+    assert!(!is_recovered_push("not json"));
 }
