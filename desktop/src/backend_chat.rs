@@ -6830,7 +6830,7 @@ impl qobject::ChatBackend {
 
     pub fn open_channel_window(mut self: Pin<&mut Self>, channel_id: &QString) {
         let channel = channel_id.to_string();
-        if !channel.ends_with("@thread.tacv2") {
+        if !self.is_channel_conversation(&channel) {
             return;
         }
         let key = format!("win:{channel}");
@@ -6985,7 +6985,7 @@ impl qobject::ChatBackend {
         quote_json: &QString,
     ) {
         let channel = channel_id.to_string();
-        if !channel.ends_with("@thread.tacv2") {
+        if !self.is_channel_conversation(&channel) {
             return;
         }
         let media: Vec<api::messages::ComposeMedia> =
