@@ -4,6 +4,7 @@ title: 'OST''s opaque windows commit an alpha channel: ask for an opaque surface
 status: To Do
 assignee: []
 created_date: '2026-12-17T04:16:00Z'
+updated_date: '2026-12-17T04:17:00Z'
 labels:
   - overlap
   - translucency
@@ -28,5 +29,5 @@ Built so far: every window's colour is opaque except 5 overlays (desktop/tests/w
 - [ ] #1 OST's main window and its other opaque windows (chat, channel, call, meeting, app windows) commit a surface without alpha: the scan's window grab reads alphaBufferSize 0 on Wayland (KDE and sway), and X11 is unchanged
 - [ ] #2 The five see-through overlays (window_opacity.test.mjs SEE_THROUGH) keep an alpha channel and still show what's behind them where they draw nothing
 - [ ] #3 desktop/tests/window_opacity.test.mjs (or a harness check) fails when an opaque window's format has alpha again
-- [ ] #4 The translucency sweep (tools/testinfra/overlap/translucency-sweep.sh) passes its alpha fixture check unchanged: a patch that writes alpha 0.5 is still found by the window grab, so the check still has teeth
+- [ ] #4 The translucency sweep's alpha pipe check (translucency-sweep.sh, fixture-alpha) expects what the window allows: no alpha below 255 on an opaque window, and still finds the patch's 0.5 where the window has an alpha channel
 <!-- AC:END -->
