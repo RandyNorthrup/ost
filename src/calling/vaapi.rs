@@ -60,16 +60,17 @@ pub(super) struct Image {
     pub reserved: [u32; 4],
 }
 
-/// The libva functions used, from libva.so.2 and libva-drm.so.2.
+/// The libva functions used, from libva.so.2 and libva-drm.so.2. Private:
+/// the `Device` methods below are the only callers.
 #[derive(Clone, Copy)]
-pub(super) struct Va {
-    pub get_display_drm: unsafe extern "C" fn(c_int) -> Display,
-    pub initialize: unsafe extern "C" fn(Display, *mut c_int, *mut c_int) -> Status,
-    pub terminate: unsafe extern "C" fn(Display) -> Status,
-    pub create_config:
+struct Va {
+    get_display_drm: unsafe extern "C" fn(c_int) -> Display,
+    initialize: unsafe extern "C" fn(Display, *mut c_int, *mut c_int) -> Status,
+    terminate: unsafe extern "C" fn(Display) -> Status,
+    create_config:
         unsafe extern "C" fn(Display, c_int, c_int, *mut ConfigAttrib, c_int, *mut u32) -> Status,
-    pub destroy_config: unsafe extern "C" fn(Display, u32) -> Status,
-    pub create_surfaces: unsafe extern "C" fn(
+    destroy_config: unsafe extern "C" fn(Display, u32) -> Status,
+    create_surfaces: unsafe extern "C" fn(
         Display,
         c_uint,
         c_uint,
@@ -79,8 +80,8 @@ pub(super) struct Va {
         *mut c_void,
         c_uint,
     ) -> Status,
-    pub destroy_surfaces: unsafe extern "C" fn(Display, *mut u32, c_int) -> Status,
-    pub create_context: unsafe extern "C" fn(
+    destroy_surfaces: unsafe extern "C" fn(Display, *mut u32, c_int) -> Status,
+    create_context: unsafe extern "C" fn(
         Display,
         u32,
         c_int,
@@ -90,18 +91,18 @@ pub(super) struct Va {
         c_int,
         *mut u32,
     ) -> Status,
-    pub destroy_context: unsafe extern "C" fn(Display, u32) -> Status,
-    pub create_buffer:
+    destroy_context: unsafe extern "C" fn(Display, u32) -> Status,
+    create_buffer:
         unsafe extern "C" fn(Display, u32, c_int, c_uint, c_uint, *mut c_void, *mut u32) -> Status,
-    pub destroy_buffer: unsafe extern "C" fn(Display, u32) -> Status,
-    pub begin_picture: unsafe extern "C" fn(Display, u32, u32) -> Status,
-    pub render_picture: unsafe extern "C" fn(Display, u32, *mut u32, c_int) -> Status,
-    pub end_picture: unsafe extern "C" fn(Display, u32) -> Status,
-    pub sync_surface: unsafe extern "C" fn(Display, u32) -> Status,
-    pub derive_image: unsafe extern "C" fn(Display, u32, *mut Image) -> Status,
-    pub destroy_image: unsafe extern "C" fn(Display, u32) -> Status,
-    pub map_buffer: unsafe extern "C" fn(Display, u32, *mut *mut c_void) -> Status,
-    pub unmap_buffer: unsafe extern "C" fn(Display, u32) -> Status,
+    destroy_buffer: unsafe extern "C" fn(Display, u32) -> Status,
+    begin_picture: unsafe extern "C" fn(Display, u32, u32) -> Status,
+    render_picture: unsafe extern "C" fn(Display, u32, *mut u32, c_int) -> Status,
+    end_picture: unsafe extern "C" fn(Display, u32) -> Status,
+    sync_surface: unsafe extern "C" fn(Display, u32) -> Status,
+    derive_image: unsafe extern "C" fn(Display, u32, *mut Image) -> Status,
+    destroy_image: unsafe extern "C" fn(Display, u32) -> Status,
+    map_buffer: unsafe extern "C" fn(Display, u32, *mut *mut c_void) -> Status,
+    unmap_buffer: unsafe extern "C" fn(Display, u32) -> Status,
 }
 
 impl Va {
@@ -117,6 +118,11 @@ impl Va {
         /// # Safety
         /// `T` must be the function pointer type of that symbol.
         unsafe fn sym<T: Copy>(lib: *mut c_void, name: &CStr) -> Option<T> {
+            debug_assert_eq!(
+                std::mem::size_of::<T>(),
+                std::mem::size_of::<*mut c_void>(),
+                "a symbol is cast to a function pointer"
+            );
             // SAFETY: lib is a handle from dlopen; name is NUL-terminated.
             let p = unsafe { libc::dlsym(lib, name.as_ptr()) };
             // SAFETY: the caller's promise: T is this symbol's type, and
@@ -154,28 +160,42 @@ impl Va {
     }
 }
 
+/// An image `vaDeriveImage` made over a surface, to be mapped with
+/// [`Device::with_mapped`] and given back with [`Device::destroy_image`].
+/// Only `derive_image` makes one, so its ids and `data_size` are libva's.
+pub(super) struct Derived(Image);
+
+impl std::ops::Deref for Derived {
+    type Target = Image;
+    fn deref(&self) -> &Image {
+        &self.0
+    }
+}
+
 /// An initialised VA display on a render node, terminated (and the node
 /// closed) when dropped.
+///
+/// This file is the only place that calls libva: the methods are safe
+/// wrappers that take ids made on this device, slices and references, and
+/// keep every raw pointer inside.
 pub(super) struct Device {
-    pub va: Va,
-    pub display: Display,
+    va: Va,
+    display: Display,
     fd: c_int,
 }
 
-/// A libva call on a device's display. It hides an `unsafe` call: the
-/// caller passes only ids made on this device and pointers to values that
-/// outlive the call (the invariant its SAFETY comment states).
+/// A libva call on a device's display, for this file's wrappers only.
 macro_rules! call {
     ($d:expr, $f:ident $(, $a:expr)* $(,)?) => {{
-        let d: &$crate::calling::vaapi::Device = &$d;
+        let d: &Device = &$d;
         // SAFETY: `d.display` was set up by vaInitialize and stays valid
         // until the Device's Drop terminates it; the function has the
-        // signature va.h declares; ids passed were made on this display,
-        // and pointers passed point at values that outlive the call.
+        // signature va.h declares; ids passed were made on this display
+        // (the wrappers take them from earlier wrappers' results), and
+        // pointers passed point at values that outlive the call.
         unsafe { (d.va.$f)(d.display $(, $a)*) }
     }};
 }
-pub(crate) use call;
 
 impl Device {
     /// The first render device whose driver initialises and that `fits`
@@ -196,12 +216,17 @@ impl Device {
             // SAFETY: fd is an open DRM render node; libva only reads it.
             let display = unsafe { (va.get_display_drm)(fd) };
             let (mut major, mut minor) = (0, 0);
-            let mut up = || {
-                // SAFETY: display came from vaGetDisplayDRM; the
-                // out-pointers are locals.
-                unsafe { (va.initialize)(display, &mut major, &mut minor) }
-            };
-            if display.is_null() || up() != OK {
+            // SAFETY: display is non-null (checked first) and came from
+            // vaGetDisplayDRM; the out-pointers are locals.
+            let up = !display.is_null()
+                && unsafe { (va.initialize)(display, &mut major, &mut minor) } == OK;
+            if !up {
+                if !display.is_null() {
+                    // SAFETY: a display from vaGetDisplayDRM is released
+                    // with vaTerminate, also when vaInitialize failed; it
+                    // is not used again.
+                    unsafe { (va.terminate)(display) };
+                }
                 // SAFETY: fd is ours and nothing else holds it.
                 unsafe { libc::close(fd) };
                 return None;
@@ -232,20 +257,78 @@ impl Device {
         (s == OK).then_some(config)
     }
 
-    /// A parameter buffer holding `data` (libva copies it).
-    pub fn buffer<T>(&self, context: u32, kind: c_int, data: &mut T) -> Option<u32> {
-        self.bytes(
-            context,
-            kind,
-            (data as *mut T).cast(),
-            std::mem::size_of::<T>(),
-        )
+    pub fn destroy_config(&self, config: u32) {
+        call!(self, destroy_config, config);
     }
 
-    /// A buffer holding `len` bytes at `data` (libva copies them; a null
-    /// `data` leaves it to be written, as a coded buffer is).
-    pub fn bytes(&self, context: u32, kind: c_int, data: *mut c_void, len: usize) -> Option<u32> {
+    /// One `w` x `h` surface of render-target format `rt`.
+    pub fn create_surface(&self, rt: c_uint, w: u16, h: u16) -> Option<u32> {
+        let mut surface = 0;
+        let s = call!(
+            self,
+            create_surfaces,
+            rt,
+            c_uint::from(w),
+            c_uint::from(h),
+            &mut surface,
+            1,
+            std::ptr::null_mut(),
+            0
+        );
+        (s == OK).then_some(surface)
+    }
+
+    pub fn destroy_surface(&self, surface: u32) {
+        let mut surface = surface;
+        call!(self, destroy_surfaces, &mut surface, 1);
+    }
+
+    /// A progressive-frame context on `config` that renders to `surface`.
+    pub fn create_context(&self, config: u32, w: u16, h: u16, surface: u32) -> Option<u32> {
+        let mut surface = surface;
+        let mut context = 0;
+        let s = call!(
+            self,
+            create_context,
+            config,
+            c_int::from(w),
+            c_int::from(h),
+            PROGRESSIVE,
+            &mut surface,
+            1,
+            &mut context
+        );
+        (s == OK).then_some(context)
+    }
+
+    pub fn destroy_context(&self, context: u32) {
+        call!(self, destroy_context, context);
+    }
+
+    /// A parameter buffer holding a copy of `data` (`T` is one of va.h's
+    /// plain `repr(C)` parameter structs).
+    pub fn buffer<T>(&self, context: u32, kind: c_int, data: &T) -> Option<u32> {
+        let ptr = std::ptr::from_ref(data).cast_mut().cast();
+        self.create_buffer(context, kind, std::mem::size_of::<T>(), ptr)
+    }
+
+    /// A buffer holding a copy of `data`.
+    pub fn bytes(&self, context: u32, kind: c_int, data: &[u8]) -> Option<u32> {
+        let ptr = data.as_ptr().cast_mut().cast();
+        self.create_buffer(context, kind, data.len(), ptr)
+    }
+
+    /// `ptr` is at `len` readable bytes (the callers' slice or struct).
+    fn create_buffer(
+        &self,
+        context: u32,
+        kind: c_int,
+        len: usize,
+        ptr: *mut c_void,
+    ) -> Option<u32> {
         let mut id = 0;
+        // (libva copies the bytes and never writes through `ptr` for the
+        // buffer types used; it is non-const in the C signature only.)
         let s = call!(
             self,
             create_buffer,
@@ -253,10 +336,69 @@ impl Device {
             kind,
             len as c_uint,
             1,
-            data,
+            ptr,
             &mut id
         );
         (s == OK).then_some(id)
+    }
+
+    pub fn destroy_buffer(&self, buffer: u32) {
+        call!(self, destroy_buffer, buffer);
+    }
+
+    pub fn begin_picture(&self, context: u32, surface: u32) -> bool {
+        call!(self, begin_picture, context, surface) == OK
+    }
+
+    /// Hands libva these buffers for the picture begun on `context`.
+    pub fn render(&self, context: u32, buffers: &mut [u32]) -> bool {
+        call!(
+            self,
+            render_picture,
+            context,
+            buffers.as_mut_ptr(),
+            buffers.len() as c_int
+        ) == OK
+    }
+
+    pub fn end_picture(&self, context: u32) -> bool {
+        call!(self, end_picture, context) == OK
+    }
+
+    /// Waits until the surface's picture is decoded.
+    pub fn sync(&self, surface: u32) -> bool {
+        call!(self, sync_surface, surface) == OK
+    }
+
+    /// An image over the surface's pixels.
+    pub fn derive_image(&self, surface: u32) -> Option<Derived> {
+        let mut image = Image::default();
+        (call!(self, derive_image, surface, &mut image) == OK).then_some(Derived(image))
+    }
+
+    pub fn destroy_image(&self, image: Derived) {
+        call!(self, destroy_image, image.0.id);
+    }
+
+    /// Runs `f` on the image's bytes, mapped for the call.
+    pub fn with_mapped<R>(&self, image: &Derived, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        let mut ptr: *mut c_void = std::ptr::null_mut();
+        if call!(self, map_buffer, image.0.buf, &mut ptr) != OK {
+            return None;
+        }
+        let r = if ptr.is_null() {
+            None
+        } else {
+            let len = image.0.data_size as usize;
+            // SAFETY: a mapped image buffer is data_size readable bytes
+            // (libva's own count, from vaDeriveImage) until it is
+            // unmapped, below, after `f` (and so every use of `data`) has
+            // returned; `f` can't keep the slice.
+            let data = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), len) };
+            Some(f(data))
+        };
+        call!(self, unmap_buffer, image.0.buf);
+        r
     }
 }
 

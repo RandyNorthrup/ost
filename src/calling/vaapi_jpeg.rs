@@ -14,12 +14,10 @@
 //! Struct layouts follow libva 2.x's va.h and va_dec_jpeg.h.
 
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 
 use super::camera::YuvFrame;
-use super::vaapi::{
-    ATTRIB_RT_FORMAT, ConfigAttrib, Device, Image, OK, PROGRESSIVE, RT_YUV420, call, fourcc,
-};
+use super::vaapi::{ATTRIB_RT_FORMAT, ConfigAttrib, Device, Image, RT_YUV420, fourcc};
 
 const PROFILE_JPEG_BASELINE: c_int = 12;
 const ENTRYPOINT_VLD: c_int = 1;
@@ -243,7 +241,7 @@ pub(crate) fn parse(jpeg: &[u8]) -> Option<Headers> {
                 if *seg.first()? != 8 {
                     return None;
                 }
-                h.height = u16::from_be_bytes([seg[1], seg[2]]);
+                h.height = u16::from_be_bytes([*seg.get(1)?, *seg.get(2)?]);
                 h.width = u16::from_be_bytes([*seg.get(3)?, *seg.get(4)?]);
                 let n = *seg.get(5)? as usize;
                 for c in 0..n {
@@ -349,7 +347,7 @@ impl Decoder {
         let dev = Device::open(|d| {
             let c = config(d, RT_YUV420);
             if let Some(c) = c {
-                call!(d, destroy_config, c);
+                d.destroy_config(c);
             }
             c.is_some()
         })?;
@@ -363,10 +361,9 @@ impl Decoder {
 
     fn end_session(&mut self) {
         if let Some(s) = self.session.take() {
-            let mut surface = s.surface;
-            call!(self.dev, destroy_context, s.context);
-            call!(self.dev, destroy_surfaces, &mut surface, 1);
-            call!(self.dev, destroy_config, s.config);
+            self.dev.destroy_context(s.context);
+            self.dev.destroy_surface(s.surface);
+            self.dev.destroy_config(s.config);
         }
     }
 
@@ -376,42 +373,15 @@ impl Decoder {
         }
         if self.session.is_none() {
             let config = config(&self.dev, key.2)?;
-            let mut surface = 0;
-            let (w, h) = (key.0 as c_uint, key.1 as c_uint);
-            let none = std::ptr::null_mut();
-            if call!(
-                self.dev,
-                create_surfaces,
-                key.2,
-                w,
-                h,
-                &mut surface,
-                1,
-                none,
-                0
-            ) != OK
-            {
-                call!(self.dev, destroy_config, config);
+            let Some(surface) = self.dev.create_surface(key.2, key.0, key.1) else {
+                self.dev.destroy_config(config);
                 return None;
-            }
-            let mut context = 0;
-            let (w, h) = (key.0 as c_int, key.1 as c_int);
-            let s = call!(
-                self.dev,
-                create_context,
-                config,
-                w,
-                h,
-                PROGRESSIVE,
-                &mut surface,
-                1,
-                &mut context
-            );
-            if s != OK {
-                call!(self.dev, destroy_surfaces, &mut surface, 1);
-                call!(self.dev, destroy_config, config);
+            };
+            let Some(context) = self.dev.create_context(config, key.0, key.1, surface) else {
+                self.dev.destroy_surface(surface);
+                self.dev.destroy_config(config);
                 return None;
-            }
+            };
             self.session = Some(Session {
                 key,
                 config,
@@ -503,30 +473,22 @@ impl Decoder {
 
         let mut bufs = Vec::with_capacity(5);
         let made = (|| {
-            bufs.push(self.dev.buffer(context, PICTURE_PARAMETER, &mut pic)?);
-            bufs.push(self.dev.buffer(context, IQ_MATRIX, &mut iq)?);
-            bufs.push(self.dev.buffer(context, HUFFMAN_TABLE, &mut huff)?);
-            bufs.push(self.dev.buffer(context, SLICE_PARAMETER, &mut slice)?);
+            bufs.push(self.dev.buffer(context, PICTURE_PARAMETER, &pic)?);
+            bufs.push(self.dev.buffer(context, IQ_MATRIX, &iq)?);
+            bufs.push(self.dev.buffer(context, HUFFMAN_TABLE, &huff)?);
+            bufs.push(self.dev.buffer(context, SLICE_PARAMETER, &slice)?);
             // (Only read: the buffer is a copy.)
-            let data = &jpeg[start..end];
-            bufs.push(self.dev.bytes(
-                context,
-                SLICE_DATA,
-                data.as_ptr() as *mut c_void,
-                data.len(),
-            )?);
+            bufs.push(self.dev.bytes(context, SLICE_DATA, &jpeg[start..end])?);
             Some(())
         })();
-        let n = bufs.len() as c_int;
-        let began = made.is_some() && call!(self.dev, begin_picture, context, surface) == OK;
-        let rendered =
-            began && call!(self.dev, render_picture, context, bufs.as_mut_ptr(), n) == OK;
+        let began = made.is_some() && self.dev.begin_picture(context, surface);
+        let rendered = began && self.dev.render(context, &mut bufs);
         // A begun picture is always ended, so a failed render leaves the
         // context ready for the next one.
-        let ended = began && call!(self.dev, end_picture, context) == OK;
-        let decoded = rendered && ended && call!(self.dev, sync_surface, surface) == OK;
+        let ended = began && self.dev.end_picture(context);
+        let decoded = rendered && ended && self.dev.sync(surface);
         for b in bufs {
-            call!(self.dev, destroy_buffer, b);
+            self.dev.destroy_buffer(b);
         }
         if !decoded {
             return None;
@@ -536,23 +498,12 @@ impl Decoder {
 
     /// The decoded picture as studio-range I420.
     fn read(&self, surface: u32, w: usize, h: usize) -> Option<YuvFrame> {
-        let mut image = Image::default();
-        if call!(self.dev, derive_image, surface, &mut image) != OK {
-            return None;
-        }
-        let mut ptr: *mut c_void = std::ptr::null_mut();
-        let frame = if call!(self.dev, map_buffer, image.buf, &mut ptr) == OK && !ptr.is_null() {
-            // SAFETY: a mapped image buffer is data_size readable bytes
-            // until it is unmapped, below, after the last use of `data`.
-            let data =
-                unsafe { std::slice::from_raw_parts(ptr as *const u8, image.data_size as usize) };
-            let f = to_i420(&image, data, w, h);
-            call!(self.dev, unmap_buffer, image.buf);
-            f
-        } else {
-            None
-        };
-        call!(self.dev, destroy_image, image.id);
+        let image = self.dev.derive_image(surface)?;
+        let frame = self
+            .dev
+            .with_mapped(&image, |data| to_i420(&image, data, w, h))
+            .flatten();
+        self.dev.destroy_image(image);
         frame
     }
 }
@@ -713,6 +664,25 @@ pub fn decode(jpeg: &[u8]) -> Option<YuvFrame> {
             }
         }
     })
+}
+
+/// The JPEG header parser, for the fuzzers in `fuzz/` only (the `fuzzing`
+/// feature; never in a normal build). `decode` opens the GPU before it
+/// parses, so without one the fuzzers would never reach `parse`.
+#[cfg(feature = "fuzzing")]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[doc(hidden)]
+pub mod fuzzing {
+    /// A camera frame's headers, and what the decoder derives from them.
+    pub fn jpeg_headers(data: &[u8]) {
+        if let Some(h) = super::parse(data) {
+            // The scan lies inside the frame, and what follows from the
+            // headers doesn't overflow or divide by zero.
+            assert!(h.data.0 <= h.data.1 && h.data.1 <= data.len());
+            let _ = h.rt_format();
+            let _ = h.mcus();
+        }
+    }
 }
 
 #[cfg(test)]
