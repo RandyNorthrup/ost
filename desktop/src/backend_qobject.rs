@@ -933,6 +933,18 @@ impl qobject::Backend {
         crate::open_timing::mark(&stage.to_string(), took_ms, i64::from(count));
     }
 
+    pub fn harness_masked_meeting(self: Pin<&mut Self>) -> QString {
+        #[cfg(feature = "test-harness")]
+        {
+            QString::from(super::identity_mask_walk::stand_in(self).as_str())
+        }
+        #[cfg(not(feature = "test-harness"))]
+        {
+            let _ = self;
+            QString::default()
+        }
+    }
+
     pub fn accounts_cmd_file(&self) -> QString {
         if !cfg!(feature = "test-harness") {
             return QString::default();
@@ -1049,6 +1061,8 @@ impl qobject::Backend {
         self.as_mut().set_user_name(QString::default());
         chat::set_chats_json(QString::from("[]"));
         chat::set_messages_json(QString::from("[]"));
+        // No meeting's masking carries over to the next account (TASK-0642).
+        identity_mask::forget();
         chat::set_messages_cached(false);
         // The messages kept from chats' last visits (shown again when one
         // reopens) go with the account.
@@ -2978,6 +2992,10 @@ impl qobject::Backend {
     }
 
     pub fn photo_absent(&self, id: &QString, name: &QString) -> bool {
+        // A person the meeting masks for you has no photo (TASK-0642).
+        if crate::backend::identity_mask::current().identity_hidden(&id.to_string()) {
+            return true;
+        }
         let key = format!("{}\u{1f}{}", String::from(id), String::from(name));
         matches!(self.rust().photos.get(&key), Some(None))
     }
@@ -2985,6 +3003,11 @@ impl qobject::Backend {
     pub fn photo_for(mut self: Pin<&mut Self>, id: &QString, name: &QString) -> QString {
         let id = id.to_string();
         let name = name.to_string();
+        // A person the meeting masks for you shows no photo, wherever they
+        // show (TASK-0642): the meeting's masking decides, not the view.
+        if crate::backend::identity_mask::current().identity_hidden(&id) {
+            return QString::default();
+        }
         let id_key = format!("{id}\u{1f}{name}");
         if let Some(known) = self.rust().photos.get(&id_key) {
             return QString::from(with_picture_mark(&id, known.as_deref().unwrap_or("")).as_str());
@@ -3809,12 +3832,21 @@ impl qobject::Backend {
                             tracing::info!("recap notes: {}", short_error(&e));
                             String::new()
                         });
-                        Ok(json!({
+                        let mut out = json!({
                             "recap": r, "link": api::recaps::recap_link(&r), "recording": recording, "audioRecap": audio, "notesUrl": notes,
                             "player": player.as_ref().map(String::as_str).unwrap_or_default(),
                             "playerError": player.as_ref().err().map(short_error).unwrap_or_default(),
                             "transcript": transcript,
-                        }))
+                        });
+                        // A meeting that hid attendees' names (this session):
+                        // its transcript's speakers as it allowed (TASK-0642).
+                        if let Some(mask) = crate::backend::identity_mask::for_chat(&r.thread_id) {
+                            mask.scrub(&mut out, false);
+                            if let Some(list) = out["transcript"].as_array_mut() {
+                                list.iter_mut().for_each(|e| mask.bare_name(e, "speaker"));
+                            }
+                        }
+                        Ok(out)
                     }
                     // Audio recap (Teams' AudioRecapButton): an audio recap
                     // of the meeting already made for these transcripts, or a
@@ -4009,6 +4041,7 @@ impl qobject::Backend {
                         let progress = move |g: &api::podcast::Generation| {
                             let answer = json!({ "status": g.status, "podcast": g.podcast, "hasChapters": api::podcast::has_chapters(&g.podcast) }).to_string();
                             let id = progress_id.clone();
+                            // identity_mask: an audio recap's progress (status and chapters of your recaps, not a meeting's views)
                             let _ = progress_qt.queue(move |mut this| this.as_mut().events_reply(QString::from(id.as_str()), QString::from(answer.as_str())));
                         };
                         let g = api::podcast::generate_multi(&meetings, &s("style"), &language, &app_locale(), &progress).await?;
@@ -4497,7 +4530,30 @@ impl qobject::Backend {
                     json!({ "error": short_error(&e) }).to_string()
                 }
             };
+            // A reply about a meeting's chat (its thread in the request:
+            // `thread`, `threadId`, or a recap's `thread_id`) is masked as
+            // that chat is, whatever it holds (TASK-0642): the events
+            // channel's one place. A chat's members drop the hidden people.
+            let about = ["thread", "threadId"]
+                .into_iter()
+                .map(s)
+                .chain(p.pointer("/recap/thread_id").and_then(|v| v.as_str()).map(str::to_string))
+                .find(|t| t.starts_with("19:"));
+            let members = kind == "chatMembers";
             let _ = qt.queue(move |mut this| {
+                let answer = match &about {
+                    // (With the chat's size, hidden people counted: a
+                    // pop-out's Everyone; Codex.)
+                    Some(thread) if members => identity_mask::members_json(identity_mask::for_chat(thread).as_ref(), &answer),
+                    Some(thread) => identity_mask::scrub_chat_json(thread, &answer),
+                    None => answer,
+                };
+                // A recap's transcript names its speakers only by name: the
+                // speakers' pass too, with the masking as it is now (Codex).
+                let answer = match &about {
+                    Some(thread) if kind == "recapOpen" => identity_mask::transcript_speakers(thread, &answer),
+                    _ => answer,
+                };
                 // Your new picture everywhere it shows.
                 if matches!(kind.as_str(), "tflSetPicture" | "tflRemovePicture")
                     && let Ok(v) = serde_json::from_str::<serde_json::Value>(&answer)
@@ -4510,6 +4566,7 @@ impl qobject::Backend {
                     }
                     this.as_mut().forget_photos("me");
                 }
+                // identity_mask: masked above when it is about a meeting's chat
                 this.as_mut().events_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
             });
         });
@@ -5077,6 +5134,10 @@ impl qobject::Backend {
         name: &QString,
         presence: &QString,
     ) {
+        // No profile for a person the meeting masks for you (TASK-0642).
+        if crate::backend::identity_mask::current().identity_hidden(&mri.to_string()) {
+            return;
+        }
         // (The session knows their name from here on, as it would once the
         // card loaded.)
         self.as_ref().remember_person_name(mri, name);
@@ -5085,9 +5146,20 @@ impl qobject::Backend {
 
     pub fn load_profile_card(mut self: Pin<&mut Self>, who: &QString) {
         let who = who.to_string();
+        // A person the meeting masks for you has no card: nothing is looked
+        // up, and the card says only that their identity is hidden.
+        if crate::backend::identity_mask::current().identity_hidden(&who) {
+            PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst);
+            // identity_mask: the hidden person's card
+            self.as_mut().set_profile_card_json(QString::from(
+                masked_profile_card(&who).to_string().as_str(),
+            ));
+            return;
+        }
         let mri = teams_cli::identity::user_mri(&who);
         let oid = teams_cli::identity::mri_id(&mri).to_string();
         let generation = PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        // identity_mask: not hidden (above); only an id while it loads
         self.as_mut().set_profile_card_json(QString::from(
             json!({ "id": oid, "for": who, "loading": true })
                 .to_string()
@@ -5157,6 +5229,7 @@ impl qobject::Backend {
                     tracing::info!("profile card: a late answer for an earlier card dropped");
                     return;
                 };
+                // identity_mask: profile_card_answer masks a person hidden meanwhile
                 this.as_mut().set_profile_card_json(QString::from(v.to_string().as_str()));
             });
         });

@@ -130,6 +130,7 @@ on:
       - src/calling/camera_node.rs
       - src/calling/camera_pw.rs
       - src/calling/codec.rs
+      - src/calling/compliance.rs
       - src/calling/consumer.rs
       - src/calling/content_camera.rs
       - src/calling/content_sharing.rs
@@ -338,6 +339,7 @@ on:
       - src/calling/camera_node.rs
       - src/calling/camera_pw.rs
       - src/calling/codec.rs
+      - src/calling/compliance.rs
       - src/calling/consumer.rs
       - src/calling/content_camera.rs
       - src/calling/content_sharing.rs

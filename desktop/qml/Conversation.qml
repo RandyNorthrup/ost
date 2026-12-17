@@ -1413,7 +1413,7 @@ Rectangle {
         // Its toasts (Share's "Prompt copied", Manage's expiration) show as the app's.
         w.toast.connect(d => root.toastRequested(d))
         w.show(); w.raise(); w.requestActivate()
-        root.lastRecapWindow = w
+        root.keepRecapWindow(w)
         console.info("RECAPCARD open", part || "recap")
     }
     // A recap opened from elsewhere (Events' Highlights ▸ View recap): the
@@ -1426,10 +1426,19 @@ Rectangle {
         w.toast.connect(d => root.toastRequested(d))
         w.openAttendance.connect(() => root.attendanceOf(w.recap.thread_id || "", w.recap.subject || ""))
         w.show(); w.raise(); w.requestActivate()
-        root.lastRecapWindow = w
+        root.keepRecapWindow(w)
         console.info("RECAPCARD open", tab || "highlights")
     }
     property var lastRecapWindow: null
+    /// Every recap window open from here: a masking change reloads each,
+    /// not only the last one opened (Codex). A window leaves the list as it
+    /// closes (it destroys itself then).
+    property var recapWindows: []
+    function keepRecapWindow(w) {
+        root.lastRecapWindow = w
+        root.recapWindows = root.recapWindows.filter(x => !!x).concat([w])
+        w.closing.connect(() => { root.recapWindows = root.recapWindows.filter(x => !!x && x !== w) })
+    }
     // The recap window's component (RecapWindow.qml), made by its address
     // when first needed: Qt WebEngine is loaded once a web page is first
     // shown (TASK-0492).
@@ -1500,6 +1509,12 @@ Rectangle {
     readonly property bool callGoing: !!root.liveCall || root.messages.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
     readonly property bool inThisCall: callBackend.callState !== "" && callBackend.callThreadId === root.chatId
     readonly property bool callsDisabled: root.chatMembers.length > 20 || root.externalChat
+    /// Your meeting policy turned video off (Teams' isVideoAllowedByPolicy,
+    /// Settings' mt.callingPolicy; TASK-0642): as Teams' chat call button
+    /// (944031: _isVideoDisabled is true without it), no video call from
+    /// the header: its sticky button is the audio call and the menu's Video
+    /// call is off.
+    readonly property bool videoPolicyOff: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return ((s.mt || {}).callingPolicy || {}).videoAllowedByPolicy === false }
     /// The title area's width (text and badges) when it shares `avail` with
     /// tabs `tabsW` wide, as CSS flex-shrink shares the shortfall.
     // (`tabsW` is the tabs' minimum, which doesn't shrink: the title gives
@@ -1690,6 +1705,25 @@ Rectangle {
     // takes it if you haven't typed since it loaded.
     Connections {
         target: chatBackend
+        // A meeting's masking changed (TASK-0642): a window of its own asks
+        // for its members again, through the masking (Codex).
+        // (Cards bots sent back were shown as the masking was: they go,
+        // and the message's own card shows as it allows now.)
+        function onMaskingGenerationChanged() {
+            root.cardOverrides = ({})
+            // (And the bots' answers shown under them: Codex.)
+            root.cardFooters = ({})
+            // A quote waiting in the compose box: as the message shows now,
+            // or gone (Codex).
+            if (root.quoting) {
+                const q = root.quoting.message_id
+                const m = root.messages.find(x => x.id === q)
+                root.quoting = m ? { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" } : null
+            }
+            // Every open recap loads again through the masking (Codex).
+            for (const w of root.recapWindows) if (w && w.reloadForMasking) w.reloadForMasking()
+            if (root.popout) root.loadWindowChat()
+        }
         function onDraftArrived(chat) {
             if (!root.draftChat || chat !== root.draftChat) return
             if (root.draftKey(compose.draftState()) !== root.draftShown) {
@@ -2661,10 +2695,11 @@ Rectangle {
             id: callPrimary
             visible: !root.isSelf && !root.isChannel && !root.isGroup && !root.callHidden
             x: oneToOnePeople.x - 48; width: 24; height: 31.3
-            icon: callBackend.headerCallVideo ? "video-20" : "call-20"
+            readonly property bool video: callBackend.headerCallVideo && !root.videoPolicyOff
+            icon: callPrimary.video ? "video-20" : "call-20"
             off: root.callsDisabled; offTip: root.callsOffTip
-            onClicked: callBackend.headerCallVideo ? root.videoCall() : root.call()
-            Accessible.name: off ? offTip : callBackend.headerCallVideo ? qsTr("Video call") : qsTr("Audio call")
+            onClicked: callPrimary.video ? root.videoCall() : root.call()
+            Accessible.name: off ? offTip : callPrimary.video ? qsTr("Video call") : qsTr("Audio call")
         }
         HeaderAction {
             visible: callPrimary.visible
@@ -2676,7 +2711,7 @@ Rectangle {
             MenuPopup {
                 id: callMenu
                 x: parent.width - 4.6 - width; y: parent.height + 4.9
-                items: [{ label: qsTr("Video call"), icon: "video-20", keys: "Alt+Shift+V" }, { label: qsTr("Audio call"), icon: "call-20", keys: "Alt+Shift+A" }]
+                items: [{ label: qsTr("Video call"), icon: "video-20", keys: "Alt+Shift+V", enabled: !root.videoPolicyOff }, { label: qsTr("Audio call"), icon: "call-20", keys: "Alt+Shift+A" }]
                 onPicked: i => i === 0 ? root.videoCall() : root.call()
             }
         }
@@ -5211,7 +5246,7 @@ Rectangle {
                     // (Not before it's sent: the service's copy is what
                     // Remove changes.)
                     removable: msg.mine && !msg.sendPending && !msg.sendFailed
-                    onRemoveRequested: chatBackend.removeUrlPreview(JSON.stringify(msg.modelData))
+                    onRemoveRequested: chatBackend.removeUrlPreview(msg.modelData.id)
                     }
                 }
                 // File cards (FileCard: Teams' card with its location, Share
@@ -7496,7 +7531,8 @@ Rectangle {
         // Teams' tracked action: a message sent in a threads channel's main
         // view (it ends the threads-layout banner).
         if (root.threadsLayout && !root.pane) backend.recordEngagementAction("ThreadedChannelInteraction")
-        chatBackend.setReplyQuote(root.quoting ? JSON.stringify(root.quoting) : "")
+        // (By the message's id: the backend quotes it as stored, TASK-0642.)
+        chatBackend.setReplyQuote(root.quoting ? root.quoting.message_id : "")
         chatBackend.setNextImportance(compose.importance)
         // A scheduled message goes to Teams' drafts instead (not with files).
         chatBackend.setNextSchedule(compose.scheduleAt > 0 && !root.hasFiles ? String(Math.round(compose.scheduleAt)) : "")
@@ -7950,7 +7986,9 @@ Rectangle {
             return teamMention ? (all[teamMention.id] || []) : []
         }
         readonly property var roster: root.chatMembers
-        memberCount: roster.length
+        // (Everyone counts the chat's members, the ones a meeting hides
+        // from you too: Codex.)
+        memberCount: Math.max(roster.length, roster.length ? (roster[0].chat_size || 0) : 0)
         meetingChat: root.isMeetingChat
         // (A channel's thread suggests the channel's people, mentionChannel: never
         // the members of whatever chat is selected.)

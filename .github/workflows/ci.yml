@@ -530,6 +530,19 @@ jobs:
       # (TASK-0864; tools/ci/quit-signal-test.sh).
       - name: SIGTERM quits through the teardown (offscreen)
         run: timeout 180 sh tools/ci/quit-signal-test.sh target/debug/ost-desktop
+      # A meeting that hides attendees' names (TASK-0642): a stand-in one,
+      # its people fed through the backend's masking, every view walked;
+      # any hidden person's name, address, id or photo on screen fails it
+      # (qml/HarnessTimers.qml --masked-meeting-test). Its own profile. As
+      # above, the window runs without Chromium's sandbox on the runner.
+      - name: A meeting that hides attendees' names shows none of them (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 150 target/debug/ost-desktop --masked-meeting-test 2>&1) || true
+          echo "$out" | grep -a MASKWALK || true
+          echo "$out" | grep -aq "MASKWALK PASS" || { echo "::error::the masked meeting walk didn't pass; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)

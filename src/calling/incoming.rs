@@ -1452,6 +1452,34 @@ impl ActiveCall {
             .map(str::to_string)
     }
 
+    /// The call's participant list (getAllParticipants) as the service
+    /// answers it, for what roster form leaves out (a compliance recorder's
+    /// endpoints, TASK-0642), as a placed call's
+    /// ([`super::outgoing::OutgoingCall::participants_reply_request`]).
+    pub fn participants_reply_request(
+        &self,
+        auth: &CallAuth,
+    ) -> Result<impl std::future::Future<Output = Result<serde_json::Value>> + Send + 'static + use<>>
+    {
+        let link = self
+            .conversation_link("getAllParticipants")
+            .context("No participant list for this call")?;
+        let me = self.me.as_ref().context("Not in the call's conversation")?;
+        let body = serde_json::json!({ "from": me.id, "scope": "call", "scenario": 0 });
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        Ok(async move {
+            cc_request(
+                &http,
+                &token,
+                reqwest::Method::POST,
+                &link,
+                &body,
+                "Participants",
+            )
+            .await
+        })
+    }
+
     /// We joined a meeting's conversation (invited into it, as a Teams
     /// Room is): its captions work as a joined meeting's do.
     pub fn in_meeting_conversation(&self) -> bool {

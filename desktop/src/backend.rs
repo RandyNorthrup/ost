@@ -479,6 +479,14 @@ pub mod qobject {
         /// (PerfTest's callwin step, TASK-0492); -1 otherwise.
         #[qinvokable]
         fn clock_us(self: &Backend) -> f64;
+        /// Test-harness builds (`--masked-meeting-test`, TASK-0642): a
+        /// stand-in meeting that hides attendees' names, its people, chat,
+        /// captions and transcript fed through the backend's own masking,
+        /// for the walk that fails on any real name or photo (JSON: the
+        /// names, ids and photo that must never show, and those that must).
+        /// Nothing in other builds ("").
+        #[qinvokable]
+        fn harness_masked_meeting(self: Pin<&mut Backend>) -> QString;
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -1448,6 +1456,11 @@ mod calendar_logic;
 pub(crate) mod calling;
 #[path = "backend_calling_logic.rs"]
 mod calling_logic;
+#[path = "backend_identity_mask.rs"]
+pub(crate) mod identity_mask;
+#[cfg(feature = "test-harness")]
+#[path = "backend_identity_mask_walk.rs"]
+mod identity_mask_walk;
 use calling_logic::ReofferStep;
 #[path = "backend_chat.rs"]
 mod chat;
@@ -1722,14 +1735,15 @@ mod other_device;
 #[path = "presenting.rs"]
 mod presenting;
 
-/// The meeting a move between meetings left (its link, title and breakout
-/// state), to go back to when the move fails.
+/// The meeting a move between meetings left (its link, title, breakout
+/// state and compliance recorders), to go back to when the move fails.
 #[derive(Clone, Default)]
 struct MoveUndo {
     url: QString,
     title: QString,
     breakout_json: QString,
     breakout_room_json: QString,
+    compliance_json: QString,
 }
 
 /// The call this app is ringing for or in. Lives on the engine side so the
@@ -2096,6 +2110,9 @@ impl MediaCall<'_> {
     }
 
     fn set_camera(&mut self, on: bool) -> anyhow::Result<()> {
+        if on {
+            calling::video_allowed_now()?;
+        }
         either!(self, c => c.set_camera(on, camera_device()))
     }
 
@@ -2537,6 +2554,7 @@ async fn offer_screen(
     kind: teams_cli::calling::screencast::Source,
     expected: Option<String>,
 ) -> anyhow::Result<bool> {
+    calling::set_share_in_flight(Some(kind));
     // Only open the desktop's picker when the call can take a screen.
     {
         let mut slot = call_slot().lock().await;
@@ -2547,6 +2565,14 @@ async fn offer_screen(
         }
     }
     let (capture, frames) = teams_cli::calling::screencast::ScreenCapture::start_kind(kind).await?;
+    // The meeting policy as it is now, not as it was when the picker
+    // opened (the settings may have loaded or changed meanwhile): what it
+    // doesn't allow isn't offered to the call (TASK-0642, Codex).
+    if calling::share_source_allowed(kind, &calling::screen_sharing_mode_now()) != Some(kind) {
+        drop((capture, frames));
+        tracing::info!("share: your meeting policy doesn't allow it");
+        anyhow::bail!("Your meeting policy doesn't allow sharing this");
+    }
     offer_capture(capture, frames, expected.as_deref()).await
 }
 
@@ -2561,6 +2587,7 @@ async fn offer_camera_content(
         let call = MediaCall::of(&mut slot).context("The call has ended")?;
         anyhow::ensure!(call.can_share(), "This call can't take shared content");
     }
+    calling::set_share_in_flight(None);
     let (capture, frames) =
         teams_cli::calling::screencast::ScreenCapture::from_content_camera(&camera);
     offer_capture(capture, frames, expected.as_deref()).await
@@ -2629,6 +2656,12 @@ async fn offer_capture(
             .filter(|c| is_expected(c, expected) && c.queue().same(&queue))
             .context("The call has ended")?;
         if call.describes_media() {
+            // The policy as it is now: it may have changed while the token
+            // and the call's turn were awaited (TASK-0642).
+            if !calling::share_still_allowed() {
+                tracing::info!("share: your meeting policy doesn't allow it");
+                anyhow::bail!("Your meeting policy doesn't allow sharing this");
+            }
             let (capture, frames) = share.take().context("Nothing to share")?;
             call.start_share(capture, frames)?;
             let queue = call.queue().clone();
@@ -2923,20 +2956,68 @@ fn watched_meetings()
     W.get_or_init(Default::default)
 }
 
-/// {threadId: [{id, name}]} for the Live meetings dialog's avatar rows.
+/// Every view that can name a meeting's people, published again through
+/// the meeting's masking (TASK-0642): the one list, run whenever the
+/// masking changes (remask_call_views, after identity_mask::set says so).
+/// identity_mask_tests checks that the publisher of every property it
+/// classes as naming people is reached from here.
+pub(crate) fn republish_people_views() {
+    calling::republish_call_views();
+    chat::remask_chat_views();
+    // The profile card open or loading (ProfileCard, HoverCard): a card
+    // for someone now hidden goes, and its answer still out is dropped
+    // (Codex).
+    if let Some(qt) = QT_THREAD.get() {
+        let _ = qt.queue(|mut b| {
+            if let Some(card) = profile_card_shown(&b.profile_card_json().to_string()) {
+                PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst);
+                b.as_mut()
+                    .set_profile_card_json(QString::from(card.as_str())); // identity_mask: profile_card_shown
+            }
+        });
+    }
+    // The Live meetings dialog's people (its map's lock is async).
+    runtime().spawn(async {
+        let out = meeting_rosters_json(&*watched_meetings().lock().await);
+        CALENDAR.queue(move |c| {
+            // identity_mask: meeting_rosters_shown masks them
+            c.set_live_meeting_rosters_json(QString::from(meeting_rosters_shown(&out).as_str()))
+        });
+    });
+}
+
+/// {threadId: [{id, name}]} for the Live meetings dialog's avatar rows, as
+/// the rosters have them: published only through meeting_rosters_shown,
+/// in the Qt thread, so the masking in force as it is published applies
+/// (a masking change while it's queued included; Codex).
 fn meeting_rosters_json(
     map: &HashMap<String, teams_cli::calling::live_roster::LiveRoster>,
 ) -> String {
     let mut out = serde_json::Map::new();
     for (thread, sub) in map {
-        out.insert(
-            thread.clone(),
-            serde_json::Value::Array(
-                sub.others()
-                    .map(|p| serde_json::json!({"id": p.id, "name": p.name}))
-                    .collect(),
-            ),
+        let people = serde_json::Value::Array(
+            sub.others()
+                .map(|p| serde_json::json!({"id": p.id, "name": p.name}))
+                .collect(),
         );
+        out.insert(thread.clone(), people);
+    }
+    serde_json::Value::Object(out).to_string()
+}
+
+/// meeting_rosters_json's people as each meeting allows now: a meeting
+/// that hides attendees' names, without them (TASK-0642).
+fn meeting_rosters_shown(raw: &str) -> String {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return "{}".into();
+    };
+    let mut out = serde_json::Map::new();
+    for (thread, people) in map {
+        let people = identity_mask::people_json(
+            identity_mask::for_chat(&thread).as_ref(),
+            &people.to_string(),
+        );
+        out.insert(thread, serde_json::from_str(&people).unwrap_or_default());
     }
     serde_json::Value::Object(out).to_string()
 }
@@ -5364,8 +5445,9 @@ async fn odsp_ka_run(
     let emit = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>, v: serde_json::Value| {
         let (pid, text) = (progress_id.clone(), v.to_string());
         let _ = qt.queue(move |mut this| {
-            this.as_mut()
-                .events_reply(QString::from(pid.as_str()), QString::from(text.as_str()))
+            let (pid, text) = (QString::from(pid.as_str()), QString::from(text.as_str()));
+            // identity_mask: Copilot's plan progress (OneDrive's knowledge agent), not a meeting's views
+            this.as_mut().events_reply(pid, text)
         });
     };
     let run = crate::ka_sandbox::run(
@@ -7300,6 +7382,10 @@ fn profile_card_answer(
     if PROFILE_CARD_GENERATION.load(Ordering::SeqCst) != generation {
         return None;
     }
+    // Someone a meeting began hiding while their card loaded (Codex).
+    if identity_mask::current().identity_hidden(who) {
+        return Some(masked_profile_card(who));
+    }
     let mut v = match result {
         Ok(c) if c.is_object() => c,
         Ok(_) => json!({ "id": oid }),
@@ -7307,6 +7393,22 @@ fn profile_card_answer(
     };
     v["for"] = json!(who);
     Some(v)
+}
+
+/// The card for someone the meeting hides from you: only that their
+/// identity is hidden (TASK-0642).
+fn masked_profile_card(who: &str) -> serde_json::Value {
+    json!({ "id": "", "for": who, "masked": true })
+}
+
+/// The profile card to show once the masking changed: a card (or one
+/// loading) for someone the meeting now hides becomes the hidden one
+/// (Codex). None when the card stays as it is.
+fn profile_card_shown(card: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(card).ok()?;
+    let who = v["for"].as_str()?;
+    (v["masked"] != true && identity_mask::current().identity_hidden(who))
+        .then(|| masked_profile_card(who).to_string())
 }
 
 /// Your group chats without a name of their own, hidden ones too, from
@@ -8909,7 +9011,8 @@ fn set_pinned_banner(chat: &str, banner: serde_json::Value) {
 /// `chat`'s pinned banner as `pinned_json` ("" for none).
 fn pinned_banner_json(chat: &str) -> String {
     match pinned_banner().lock().unwrap().get(chat) {
-        Some(b) if !b.is_null() => b.to_string(),
+        // As the chat's meeting allows (TASK-0642).
+        Some(b) if !b.is_null() => identity_mask::scrub_chat_json(chat, &b.to_string()),
         _ => String::new(),
     }
 }
@@ -11482,6 +11585,14 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 );
                 p.breakout = Some(serde_json::to_string(&rooms).unwrap_or_default());
             }
+            // A compliance recorder starting or stopping before Join now:
+            // kept with the call, shown when it is joined.
+            if let (Some(call), Ok(v)) = (
+                p.call.as_mut(),
+                serde_json::from_str::<serde_json::Value>(json),
+            ) {
+                call.note_compliance(&v);
+            }
             return;
         }
     }
@@ -11521,6 +11632,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             if let Some(links) = teams_cli::calling::outgoing::leg_retarget(json) {
                 // Not our call yet: what it sends is described once it is.
                 let _ = pending.retarget(links);
+            }
+            // A recorder starting or stopping while we wait: kept with the
+            // call and shown once it is let in, as the preheated call's
+            // (Codex).
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
+                pending.note_compliance(&v);
             }
             if teams_cli::calling::incoming::is_call_end_event(json) {
                 tracing::info!("the main meeting's lobby call ended; staying in the room");
@@ -11579,8 +11696,42 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!("the held main meeting ended");
                 slot.held_main = None;
                 drop(slot);
+                calling::held_main_compliance().clear();
                 let _ = qt.queue(|_| calling::set_call_held_meeting_json(QString::default()));
-            } else if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
+                return;
+            }
+            // Its compliance recorders' newest states, kept with it until
+            // the organizer returns (TASK-0642); those named only in
+            // reduced form, asked about then (Codex).
+            let event = serde_json::from_str::<serde_json::Value>(json).ok();
+            if let (Some((c, _, _)), Some(event)) = (slot.held_main.as_mut(), event.as_ref()) {
+                c.note_reduced_bots(event);
+            }
+            let recorders = event
+                .as_ref()
+                .map(teams_cli::calling::compliance::compliance_recordings)
+                .unwrap_or_default();
+            if !recorders.is_empty() {
+                use teams_cli::calling::compliance;
+                let mut held = calling::held_main_compliance();
+                *held = compliance::window_json(&compliance::merged(
+                    &compliance::bots_from_window_json(&held),
+                    &recorders,
+                ));
+            }
+            // (A recorder leaving, or back after leaving, as the call
+            // shown's: Codex.)
+            let reduced = event
+                .as_ref()
+                .map(teams_cli::calling::compliance::reduced_bots)
+                .unwrap_or_default();
+            {
+                let mut held = calling::held_main_compliance();
+                if let Some(v) = held_compliance_rejoins(&tag, &recorders, &reduced, &held) {
+                    *held = v;
+                }
+            }
+            if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
                 drop(slot);
                 let text = serde_json::to_string(&rooms).unwrap_or_default();
                 let _ = qt.queue(move |_| {
@@ -11608,7 +11759,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         }
         if changed {
             let out = meeting_rosters_json(&map);
-            CALENDAR.queue(move |c| c.set_live_meeting_rosters_json(QString::from(out.as_str())));
+            CALENDAR.queue(move |c| {
+                // identity_mask: meeting_rosters_shown masks them
+                c.set_live_meeting_rosters_json(QString::from(meeting_rosters_shown(&out).as_str()))
+            });
         }
         if map.values().any(|s| s.owns(json)) {
             return;
@@ -12464,6 +12618,54 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let _ = qt.queue(move |this| this.show_server_muted(&muted));
         }
         return;
+    }
+    // The compliance-recording bots' states (TASK-0642): Teams' org-policy
+    // recording notice.
+    let event = serde_json::from_str::<serde_json::Value>(json).ok();
+    if let Some(bots) = event
+        .as_ref()
+        .map(teams_cli::calling::compliance::compliance_recordings)
+        .filter(|b| !b.is_empty())
+    {
+        // (A recorder leaving: asked about anew if it comes back; Codex.)
+        let left: Vec<String> = bots
+            .iter()
+            .filter(|b| b.state == "Left")
+            .map(|b| b.bot.clone())
+            .collect();
+        note_compliance_departures(call_tag.as_deref().unwrap_or_default(), &left);
+        publish_compliance(qt, bots);
+    }
+    // A bot named only in its reduced form (no endpoints, so no recording
+    // state): its full entry may never follow (measured live), so the
+    // participant list is asked once per bot per call (AC #6). Whichever
+    // comes first, the merge keeps each bot's newest state once.
+    // (Measured live, TASK-0642 AC #6: the reduced entry comes about
+    // 0.1 s after the join's answer, before the joined call is in the
+    // slot; so it's asked about once that call is, off the event path.)
+    if let Some(reduced) = event
+        .as_ref()
+        .map(teams_cli::calling::compliance::reduced_bots)
+        .filter(|r| !r.is_empty())
+    {
+        // A recorder back after leaving (named reduced again): its
+        // departure's state goes, so the new answer counts (Codex).
+        let back = compliance_returns(call_tag.as_deref().unwrap_or_default(), &reduced);
+        if !back.is_empty() {
+            let _ = qt.queue(move |_| {
+                use teams_cli::calling::compliance;
+                let held = calling::call_compliance_json().to_string();
+                let v = compliance::window_json(&compliance::rejoined(
+                    &compliance::bots_from_window_json(&held),
+                    &back,
+                ));
+                if held != v {
+                    calling::set_call_compliance_json(QString::from(v.as_str()));
+                }
+            });
+        }
+        let (qt, tag) = (qt.clone(), call_tag.clone());
+        runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, tag).await });
     }
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
         tracing::info!(changes = delta.len(), "roster update");
@@ -13433,6 +13635,292 @@ fn early_rosters_for(
         .collect()
 }
 
+/// The bots asked about already, by call (its callback tag): once each
+/// per call, and once more each time one comes back after leaving
+/// (note_compliance_departures).
+static COMPLIANCE_ASKED: std::sync::Mutex<(String, Vec<String>)> =
+    std::sync::Mutex::new((String::new(), Vec::new()));
+
+/// Each recorder seen leaving a call: (the call's callback tag, the bot's
+/// MRI, its departures from that call so far, gone now). An answer asked
+/// for before a departure from the same call is dropped; one seen reduced
+/// again after it (a rejoin) is asked about anew. By call as well as bot:
+/// the same recording application in a held call and the call shown is
+/// two recorders (Codex).
+static COMPLIANCE_DEPARTURES: std::sync::Mutex<Vec<(String, String, u64, bool)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The most departures kept (the oldest go first).
+const COMPLIANCE_DEPARTURES_KEPT: usize = 64;
+
+/// The call's identity for that bookkeeping: its callback tag, the id an
+/// answered call without one has.
+fn compliance_call_key(slot: &CallSlot) -> Option<String> {
+    match (&slot.outgoing, &slot.active) {
+        (Some(c), _) => Some(c.call_tag().to_string()),
+        (None, Some(a)) => Some(
+            a.call_tag()
+                .map(str::to_string)
+                .unwrap_or_else(|| a.call_id().unwrap_or_default()),
+        ),
+        _ => None,
+    }
+}
+
+/// `bots` left call `call`: each is asked about again if it comes back.
+fn note_compliance_departures(call: &str, bots: &[String]) {
+    if bots.is_empty() {
+        return;
+    }
+    let mut d = COMPLIANCE_DEPARTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    for b in bots {
+        match d.iter_mut().find(|(c, m, _, _)| c == call && m == b) {
+            Some(e) => {
+                e.2 += 1;
+                e.3 = true;
+            }
+            None => {
+                if d.len() >= COMPLIANCE_DEPARTURES_KEPT {
+                    d.remove(0);
+                }
+                d.push((call.to_string(), b.clone(), 1, true));
+            }
+        }
+    }
+    drop(d);
+    let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked.0 == call {
+        asked.1.retain(|a| !bots.contains(a));
+    }
+}
+
+/// Those of `reduced` (named in reduced form in call `call` now) that had
+/// left it: back.
+fn compliance_returns(call: &str, reduced: &[String]) -> Vec<String> {
+    let mut d = COMPLIANCE_DEPARTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut back = Vec::new();
+    for e in d
+        .iter_mut()
+        .filter(|e| e.0 == call && e.3 && reduced.contains(&e.1))
+    {
+        e.3 = false;
+        back.push(e.1.clone());
+    }
+    back
+}
+
+/// A held call's event (call `call`), for its recorders (`window`: its
+/// compliance state as the window's JSON), as the call shown's are
+/// handled: departures counted, and the departure state of one back after
+/// leaving (named in reduced form again, `reduced`) let go, so its lookup
+/// on the way back counts (Codex). The new state when it changed.
+fn held_compliance_rejoins(
+    call: &str,
+    recorders: &[teams_cli::calling::compliance::ComplianceRecording],
+    reduced: &[String],
+    window: &str,
+) -> Option<String> {
+    use teams_cli::calling::compliance;
+    let left: Vec<String> = recorders
+        .iter()
+        .filter(|r| r.state == "Left")
+        .map(|r| r.bot.clone())
+        .collect();
+    note_compliance_departures(call, &left);
+    let back = compliance_returns(call, reduced);
+    if back.is_empty() {
+        return None;
+    }
+    let v = compliance::window_json(&compliance::rejoined(
+        &compliance::bots_from_window_json(window),
+        &back,
+    ));
+    (v != window).then_some(v)
+}
+
+/// How often `bot` has left call `call` (compliance_departures).
+fn compliance_departures_of(call: &str, bot: &str) -> u64 {
+    COMPLIANCE_DEPARTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(c, m, _, _)| c == call && m == bot)
+        .map_or(0, |e| e.2)
+}
+
+/// How long a reduced recorder's lookup waits for its call to be in the
+/// slot (the joined call is stored after its join's answer and roster).
+const COMPLIANCE_CALL_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// fetch_compliance_of for the call whose event (callback tag `tag`; any
+/// call when None) named `bots` in reduced form: once that call is in the
+/// slot, which an event that comes as it's joined is ahead of (AC #6,
+/// measured live: the reduced entry came before the call was stored and
+/// went unasked).
+async fn fetch_compliance_of_call(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    bots: Vec<String>,
+    tag: Option<String>,
+) {
+    let until = std::time::Instant::now() + COMPLIANCE_CALL_WAIT;
+    loop {
+        let stored = {
+            let slot = call_slot().lock().await;
+            match (&slot.outgoing, &slot.active, tag.as_deref()) {
+                (Some(c), _, Some(t)) => c.call_tag() == t,
+                (None, Some(a), Some(t)) => a.call_tag() == Some(t),
+                (Some(_), _, None) | (None, Some(_), None) => true,
+                (None, None, _) => false,
+            }
+        };
+        if stored {
+            fetch_compliance_of(qt, bots).await;
+            return;
+        }
+        if std::time::Instant::now() >= until {
+            tracing::info!(
+                bots = bots.len(),
+                "compliance: the reduced recorders' call never showed"
+            );
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+}
+
+/// Ask the call's participant list about `bots` (named only in reduced
+/// form) and publish the recording state it gives (AC #6). Once per bot
+/// per call; the list's own answer is logged as keys only.
+async fn fetch_compliance_of(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    bots: Vec<String>,
+) {
+    // (An answered call's operations need the account's call auth.)
+    let auth = if call_slot().lock().await.outgoing.is_none() {
+        CallAuth::load().await.ok()
+    } else {
+        None
+    };
+    let request = {
+        let slot = call_slot().lock().await;
+        let Some(call) = compliance_call_key(&slot) else {
+            return;
+        };
+        let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        if asked.0 != call {
+            *asked = (call.clone(), Vec::new());
+        }
+        let new: Vec<String> = bots.into_iter().filter(|b| !asked.1.contains(b)).collect();
+        if new.is_empty() {
+            return;
+        }
+        asked.1.extend(new.iter().cloned());
+        // A placed call's, or an answered one's (Codex).
+        let request: anyhow::Result<
+            std::pin::Pin<
+                Box<dyn std::future::Future<Output = anyhow::Result<serde_json::Value>> + Send>,
+            >,
+        > = match (&slot.outgoing, &slot.active, &auth) {
+            (Some(c), _, _) => c.participants_reply_request().map(|r| Box::pin(r) as _),
+            (None, Some(a), Some(auth)) => {
+                a.participants_reply_request(auth).map(|r| Box::pin(r) as _)
+            }
+            _ => Err(anyhow::anyhow!("No call auth for the answered call")),
+        };
+        match request {
+            Ok(r) => (r, new, call_generation(), call),
+            Err(e) => {
+                tracing::info!("compliance: no participant list: {}", short_error(&e));
+                return;
+            }
+        }
+    };
+    let qt = qt.clone();
+    // (How often each has left by now: an answer for one that leaves
+    // while it's out is dropped; Codex.)
+    let departed: Vec<(String, u64)> = request
+        .1
+        .iter()
+        .map(|b| (b.clone(), compliance_departures_of(&request.3, b)))
+        .collect();
+    runtime().spawn(async move {
+        let (request, bots, generation, call) = request;
+        match request.await {
+            Ok(reply) => {
+                for b in &bots {
+                    tracing::info!(
+                        keys = ?teams_cli::calling::compliance::participant_shape(&reply, b),
+                        "compliance: a reduced bot in the participant list"
+                    );
+                }
+                let found: Vec<_> =
+                    teams_cli::calling::compliance::compliance_in_participants(&reply)
+                        .into_iter()
+                        .filter(|r| {
+                            departed
+                                .iter()
+                                .find(|(b, _)| *b == r.bot)
+                                .is_none_or(|(b, n)| compliance_departures_of(&call, b) == *n)
+                        })
+                        .collect();
+                if !found.is_empty() {
+                    // Only into the call it was asked for (Codex).
+                    publish_compliance_in(&qt, found, Some(generation));
+                }
+            }
+            Err(e) => tracing::info!("compliance: participant list: {}", short_error(&e)),
+        }
+    });
+}
+
+/// Compliance recorders' newest states for the call window (its notice and
+/// the recording indicator; TASK-0642): merged into the bots the window
+/// already holds (each bot's newest state counts), the call recording while
+/// any of them does.
+fn publish_compliance(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    update: Vec<teams_cli::calling::compliance::ComplianceRecording>,
+) {
+    publish_compliance_in(qt, update, None);
+}
+
+/// publish_compliance, for the call shown when `generation` (call_generation)
+/// was taken: dropped in the Qt thread when another call shows by then.
+fn publish_compliance_in(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    update: Vec<teams_cli::calling::compliance::ComplianceRecording>,
+    generation: Option<u64>,
+) {
+    use teams_cli::calling::compliance;
+    tracing::info!(
+        bots = update.len(),
+        active = update.iter().filter(|b| b.active()).count(),
+        "compliance recording"
+    );
+    let _ = qt.queue(move |_| {
+        if generation.is_some_and(|g| g != call_generation()) {
+            tracing::info!("compliance: an answer for an earlier call dropped");
+            return;
+        }
+        let held = calling::call_compliance_json().to_string();
+        let bots = compliance::bots_from_window_json(&held);
+        // (The participant list's answer only fills a recorder not known
+        // yet: Codex.)
+        let v = compliance::window_json(&if generation.is_some() {
+            compliance::filled(&bots, &update)
+        } else {
+            compliance::merged(&bots, &update)
+        });
+        if held != v {
+            calling::set_call_compliance_json(QString::from(v.as_str()));
+        }
+    });
+}
+
 fn seed_roster(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call: &outgoing::OutgoingCall,
@@ -13449,6 +13937,33 @@ fn seed_roster(
         .map(|p| p.server_muted);
     tracing::info!(count = joined.len(), ?own_server_muted, "joined roster");
     let _ = qt.queue(move |mut this| this.as_mut().apply_roster(joined));
+    // A compliance recorder already recording when we joined (TASK-0642):
+    // its notice now, not at its next update.
+    let recorders = call.joined_compliance();
+    if !recorders.is_empty() {
+        publish_compliance(qt, recorders);
+    }
+    // Recorders seen only in reduced form while it was preheated: asked
+    // about once the call is the one shown (Codex).
+    let reduced = call.reduced_bots();
+    if !reduced.is_empty() {
+        let (qt, id) = (qt.clone(), call.call_id().to_string());
+        runtime().spawn(async move {
+            for _ in 0..40 {
+                if call_slot()
+                    .lock()
+                    .await
+                    .outgoing
+                    .as_ref()
+                    .is_some_and(|c| c.call_id() == id)
+                {
+                    fetch_compliance_of(&qt, reduced).await;
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        });
+    }
     // Everyone else in the conversation: asked for without waiting, so the
     // call is stored and shown connected first (TASK-0497, TASK-0498), and
     // added once the answer comes, while it's still this call.
