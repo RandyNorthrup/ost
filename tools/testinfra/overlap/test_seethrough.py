@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+"""seethrough.py over synthetic compositor shots: OST's window over a striped desktop, opaque
+(clear) and with a patch of alpha 0.5 (see-through, by its own alpha and in the monitor shot).
+`python3 -m unittest tools/testinfra/overlap/test_seethrough.py`."""
+import os
+import sys
+import tempfile
+import unittest
+
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import seethrough  # noqa: E402
+
+AT = (200, 100)
+
+
+def stripes():
+    mon = Image.new("RGB", (1000, 700), (0, 255, 0))
+    d = ImageDraw.Draw(mon)
+    for i in range(-700, 1000, 16):
+        d.line([(i, 0), (i + 700, 700)], fill=(255, 0, 255), width=7)
+    return mon
+
+
+def window():
+    win = Image.new("RGBA", (400, 300), (250, 250, 250, 255))
+    d = ImageDraw.Draw(win)
+    for y in range(10, 300, 20):
+        d.text((10, y), f"OST window text line {y}", fill=(20, 20, 20, 255))
+    return win
+
+
+def shots(d, state, win):
+    mon = stripes()
+    under = mon.crop((AT[0], AT[1], AT[0] + win.width, AT[1] + win.height)).convert("RGBA")
+    mon.paste(Image.alpha_composite(under, win).convert("RGB"), AT)
+    win.save(os.path.join(d, f"comp-{state}-win.png"))
+    mon.save(os.path.join(d, f"comp-{state}-mon.png"))
+
+
+class SeeThrough(unittest.TestCase):
+    def test_opaque_window_is_clear_and_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots(d, "rest", window())
+            r = seethrough.check(os.path.join(d, "comp-rest-win.png"), os.path.join(d, "comp-rest-mon.png"))
+            self.assertEqual((r["alphaBelow"], r["differ"], r["at"]), (0, 0, AT))
+            self.assertEqual(seethrough.main([d]), 0)
+
+    def test_a_patch_of_alpha_shows_the_stripes(self):
+        with tempfile.TemporaryDirectory() as d:
+            win = window()
+            ImageDraw.Draw(win).rectangle((50, 50, 150, 120), fill=(250, 250, 250, 128))
+            shots(d, "menu", win)
+            r = seethrough.check(os.path.join(d, "comp-menu-win.png"), os.path.join(d, "comp-menu-mon.png"))
+            self.assertGreater(r["alphaBelow"], 0)
+            self.assertEqual(r["box"], (50, 50, 151, 121))
+            self.assertEqual(seethrough.main([d]), 1)
+
+    def test_motion_between_the_shots_is_not_see_through(self):
+        # (the window shot and the monitor shot are taken apart: a menu that moved, in the
+        # window's own colours, differs but shows none of the stripes)
+        with tempfile.TemporaryDirectory() as d:
+            win = window()
+            shots(d, "moved", win)
+            ImageDraw.Draw(win).rectangle((200, 150, 380, 280), fill=(255, 255, 255, 255), outline=(200, 200, 200, 255))
+            win.save(os.path.join(d, "comp-moved-win.png"))
+            r = seethrough.check(os.path.join(d, "comp-moved-win.png"), os.path.join(d, "comp-moved-mon.png"))
+            self.assertGreater(r["differ"], 0)
+            self.assertEqual(r["stripes"], 0)
+            self.assertEqual(seethrough.main([d]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

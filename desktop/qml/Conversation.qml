@@ -1602,6 +1602,7 @@ Rectangle {
     function openEmojiForTest() { msgHost.openEmojiFor(compose) }
     function formatForTest(a, b, tag) { input.select(a, b); root.wrapSelection(tag) }
     function openParticipantsForTest() { participants.visible = true }
+    function closeParticipantsForTest() { participants.visible = false }
     function sendForTest() { root.sendCompose() }
     function chatAppsForTest() { return chatApps }
     function insertTextForTest(t) { compose.insertText(t) }

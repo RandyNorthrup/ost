@@ -21,6 +21,8 @@ the side of a list or past the window. Its options add the rules for whole-windo
 | `layouts` | `layout items overlap`: children of a Row, Column, Grid, Flow or Layout over each other |
 | `windowHeight` | the top and foot of the window too, and `picture runs past the window` |
 | `allow`, `allowed` | intended findings set apart with their reasons (`ALLOW`: badges on an avatar's or icon's corner; the Calendar's short tile cut at its right edge) |
+| `opacity` | `translucent surface over text` / `over picture`: a fill painted over content it doesn't hold, in any layer (a popup's background over the chat too), below alpha 0.99 there, its colour's alpha (a gradient's least over that part) times its opacity and each ancestor's; `surface without a background over text` / `over picture`: a popup, an item laid over a list (a header bar, a pill, a fade) or a sticky item in a list with no fill where content shows under it; `text drawn past its list`: a list that doesn't clip draws its rows over what's beside it (as it overshoots) |
+| `surfaces` (an array) | each such surface listed for the pixel checks: box, alpha, its own content, what's under it |
 
 Lists cut at their scroll axes only (a vertical list's top and foot, a horizontal one's sides). An
 Image with no picture loaded and a text field's scrolled text paint nothing beyond what's shown,
@@ -44,6 +46,39 @@ allowed ones with reasons). With `--overlap-out=<dir>` (or `--shots=`) it also s
 
 Tests: `node --test desktop/tests/overlap_check.test.mjs` (the chat's, the Calendar's and the scan's
 cases).
+
+### Translucency (Randy 2026-12-16: "in the settings and the chats when you scroll a certain way")
+
+The scan turns `opacity` on, and each report also carries `windowAlpha`: the window's own frame
+grabbed right after the walk with its alpha kept (`WindowTool.alphaScan`, `src/native.cpp`
+`ost_item_window_alpha`, saved as `overlap-<name>-window.png`): how many pixels are below alpha 255,
+where (32 px cells), and the window's surface format. A compositor that blends an ARGB window over
+what's behind it (Smithay's, on Randy's MacBook Air) shows the desktop through each such pixel;
+`desktop/tests/window_opacity.test.mjs` checks statically that every window's colour is opaque but
+the overlays listed there, and that nothing asks for an alpha buffer for every window.
+
+- `overlap/bleed.py <report.json>` (or `--all <reports>`): the pixel half. For each listed surface,
+  over the window's frame: edges in its background where content sits under it (its own content
+  set aside; a solid fill has none: alpha 0.95 over black text is caught, 0.98 isn't), and seams,
+  the two rows and columns of device pixels just inside each edge, which a fractional scale can
+  leave at partial alpha. Prints SHOWS-THROUGH, SEAM and ALPHA lines; exit 1 when there are any.
+- `overlap/seethrough.py <dir>`: the compositor's half, over KDE spectacle shots of OST's active
+  window and of the monitor with a striped window kept behind OST.
+- `overlap/translucency-sweep.sh --bin <harness> --out <dir> --profile <p> [--themes ...]
+  [--scale 1|1.25|1.5|2] [--mode full|scroll] [--compositor] [--chat <name>]`: one OST per theme,
+  driven through `--rc-commands`: the pipe's own check (a test popup at alpha 0.85 and opaque, and
+  a patch that writes alpha 0.5: the scan, bleed.py and the window grab must catch the first and the
+  last), then every list on show (messages, chat list, Settings' nav and pages) at 0.25/0.5/0.75 of
+  its range and 5-14 px further, mid-flick both ways and pulled past both ends; popups, panes and
+  dialogs over the messages, each also 40, 120 and 450 ms after it opens and after it closes.
+  The harness commands it uses: `overlap-scroll <name> <json>`, `overlap-lists`,
+  `overlap-open <what>|close`, `overlap-transition <what> <name>`, `overlap-fixture
+  translucent|opaque|alpha|none`.
+
+Tests: `node --test desktop/tests/window_opacity.test.mjs`, `python3 -m unittest
+tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py` (synthetic windows:
+a popup at alpha 0.85 and 0.95 over text is caught, an opaque one isn't, a header's partial-alpha
+last row is a seam at scale 1 and 1.25).
 
 ## wlinject: input through the compositor
 
