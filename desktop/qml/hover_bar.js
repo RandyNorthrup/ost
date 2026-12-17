@@ -66,3 +66,33 @@ function inTriangle(px, py, ax, ay, bx, by, cx, cy, s) {
     }
     return true;
 }
+
+// The message list's delegates in view: each bubble's place (window
+// coordinates), for PerfTest's hover step (TASK-0852). `list` is
+// Conversation.qml's ListView; its delegates have bubbleForTest,
+// barUpForTest, modelData and mine.
+function bubblesInView(list) {
+    var out = [];
+    var top = list.mapToItem(null, 0, 0).y, bottom = top + list.height;
+    for (var i = 0; i < list.count; i++) {
+        var d = list.itemAtIndex(i);
+        if (!d || !d.bubbleForTest || !d.bubbleForTest.visible)
+            continue;
+        var b = d.bubbleForTest, p = b.mapToItem(null, 0, 0);
+        if (p.y < top || p.y + b.height > bottom)
+            continue;
+        out.push({ id: d.modelData.id, x: p.x, y: p.y, w: b.width, h: b.height, mine: !!d.mine, row: d.mapToItem(null, 0, 0).x, rowW: d.width });
+    }
+    return out.sort(function (a, b) { return a.y - b.y; });
+}
+
+// The ids of the messages whose hover bar is up.
+function barsUp(list) {
+    var up = [];
+    for (var i = 0; i < list.count; i++) {
+        var d = list.itemAtIndex(i);
+        if (d && d.barUpForTest)
+            up.push(d.modelData.id);
+    }
+    return up;
+}

@@ -1581,6 +1581,10 @@ Rectangle {
     function closeMessageMenuForTest() { msgHost.messageMenuNow().close() }
     function messageMenuForTest() { return msgHost.messageMenuNow() }
     function messageMenuItemsForTest(m, rightClick, context) { return msgHost.messageMenuItems(m, rightClick, context) }
+    /// The bubbles of the messages in view (window coordinates) and which of
+    /// them has its hover bar up, for PerfTest's hover step (TASK-0852).
+    function hoverTargetsForTest() { return HoverPlace.bubblesInView(list) }
+    function barsUpForTest() { return HoverPlace.barsUp(list) }
     /// A message's hover bar, while its delegate exists.
     function hoverBarForTest(id) {
         for (let i = 0; i < list.count; i++) {
@@ -3648,6 +3652,8 @@ Rectangle {
             // bubble's top edge, over the message above). Teams' bar is
             // always on top: raise the message while its bar shows.
             z: actions.shown ? 2 : 1
+            readonly property alias bubbleForTest: bubble
+            readonly property bool barUpForTest: actions.shown
             function focusReactions() { actions.made = true; actions.item.focusReactions() }
             // The keyboard (root.messageKey): the message takes the focus,
             // its ring around the bubble (or the row), its bar up.
