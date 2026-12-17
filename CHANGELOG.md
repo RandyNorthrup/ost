@@ -14,7 +14,8 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   a Teams client sending to us stayed at its starting estimate (a live call
   received 640x360 at 8 fps and 203 kbit/s); now 1:1 calls use it whenever
   the offer has the extension, and what we send follows our uplink too
-  instead of a fixed rate.
+  instead of a fixed rate, though never below today's 600 kbit/s until the
+  estimate has been above it.
 
 ## [0.6.0] - 2026-12-15
 

@@ -1019,6 +1019,45 @@ fn capture_format(device: Option<&str>) -> (u32, u32, u32) {
     }
 }
 
+/// What a send-side estimate (bit/s; 0 when none) leaves for video, in
+/// kbit/s, after audio and packet overhead.
+fn video_kbps_of(bps: u64) -> u32 {
+    (((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32
+}
+
+/// The estimate's cap on a sender's bitrate. A meeting follows it from the
+/// start. A 1:1 call starts from the estimate's own start value, which a
+/// camera sending below its target never lifts (so the cap would be about
+/// 463 kbit/s): there the fixed `SEND_KBPS` stays the floor until the
+/// estimate has been above it, and from then on the cap follows it, down
+/// as well.
+struct EstimateCap {
+    /// Waiting for the estimate to rise above `SEND_KBPS` (1:1 calls).
+    floored: bool,
+}
+
+impl EstimateCap {
+    fn new(one_to_one: bool) -> Self {
+        Self {
+            floored: one_to_one,
+        }
+    }
+
+    fn apply(&mut self, kbps: u32, bps: u64) -> u32 {
+        if bps == 0 {
+            return kbps;
+        }
+        let cap = video_kbps_of(bps);
+        if self.floored {
+            if cap <= SEND_KBPS {
+                return kbps.min(SEND_KBPS);
+            }
+            self.floored = false;
+        }
+        kbps.min(cap)
+    }
+}
+
 const CAMERA: SendConfig = SendConfig {
     fps: SEND_FPS,
     kbps: SEND_KBPS,
@@ -1327,6 +1366,7 @@ fn send_loop(
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
+    let mut estimate_cap = EstimateCap::new(control.is_none());
     while !stop.load(Ordering::Relaxed) {
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());
@@ -1338,13 +1378,11 @@ fn send_loop(
         };
         let fps = limits.map_or(base_fps, |l| l.max_fps.clamp(1, 30));
         let kbps = limits.map_or(base_kbps, |l| l.max_kbps.clamp(50, 4000));
-        // In a meeting, also what the send-side estimate leaves for video
-        // after audio and packet overhead (Teams' encoder follows its send
-        // limit the same way).
-        let kbps = match super::send_bwe::current_bps() {
-            0 => kbps,
-            bps => kbps.min((((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32),
-        };
+        // Also what the send-side estimate leaves for video after audio and
+        // packet overhead (Teams' encoder follows its send limit the same
+        // way). In a 1:1 call, not below the fixed rate until the estimate
+        // has been above it.
+        let kbps = estimate_cap.apply(kbps, super::send_bwe::current_bps());
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
         let kbps = if efficient {
