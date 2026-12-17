@@ -280,6 +280,16 @@ class Accepts(unittest.TestCase):
         src += "    QQC2.Button { TapHandler { onTapped: go() } }\n}\n"
         self.assertEqual(run({"A": src}), [])
 
+    def test_enter_from_the_component_and_space_from_the_instance(self):
+        files = {
+            "Act": "import QtQuick\nRectangle {\n    id: act\n    activeFocusOnTab: true\n"
+            "    Keys.onReturnPressed: act.go()\n    Accessible.role: Accessible.Button\n"
+            '    Accessible.name: "Go"\n}\n',
+            "A": "import QtQuick\nItem {\n    Act {\n        Keys.onSpacePressed: go()\n"
+            "        TapHandler { onTapped: go() }\n    }\n}\n",
+        }
+        self.assertEqual(run(files), [])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'

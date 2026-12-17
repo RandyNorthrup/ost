@@ -259,8 +259,12 @@ def parts(text):
         or re.search(r"Key_(Return|Enter)\b", handlers)
     )
     space = binding(text, "Keys.onSpacePressed") is not None or re.search(r"Key_Space\b", handlers)
-    if enter and space and not keys_off(text):
-        got.add("keys")
+    if not keys_off(text):
+        # (Enter and Space may come from a component and its instance apart.)
+        got |= {"enter"} if enter else set()
+        got |= {"space"} if space else set()
+        if enter and space:
+            got.add("keys")
     if binding(text, "Accessible.role") is not None:
         got.add("role")
     if binding(text, "Accessible.name") is not None:
@@ -403,8 +407,10 @@ class Tree:
             if focus_off(o["text"]):
                 more = more - {"focus"}
             if keys_off(o["text"]):
-                more = more - {"keys"}
+                more = more - {"keys", "enter", "space"}
             got |= more
+            if {"enter", "space"} <= got:
+                got.add("keys")
             control = control or ctl
         return got, control
 
