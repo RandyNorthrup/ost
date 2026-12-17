@@ -304,7 +304,7 @@ async fn pictures_are_asked_again_with_their_etag() {
     mint(&server);
     let person = format!("{MT}/beta/users/{ME_OID}/profilepicturev2/8:orgid:{OTHER}");
     server.on("GET", &person, |req| {
-        if req.header("if-none-match").as_deref() == Some("\"v1\"") {
+        if req.header("if-none-match") == Some("\"v1\"") {
             Reply::status(304)
         } else {
             Reply::bytes(200, "image/jpeg", vec![0xff, 0xd8, 0xff]).header("etag", "\"v1\"")
@@ -326,9 +326,7 @@ async fn pictures_are_asked_again_with_their_etag() {
         .unwrap();
     assert_eq!(again, Picture::NotModified);
     assert_eq!(
-        server.requests_to(&person)[1]
-            .header("if-none-match")
-            .as_deref(),
+        server.requests_to(&person)[1].header("if-none-match"),
         Some("\"v1\"")
     );
     // A service that sends none: no ETag kept, and photo() is unchanged.
