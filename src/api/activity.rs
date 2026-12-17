@@ -347,13 +347,13 @@ impl ThreadFacts {
 /// A conversation's facts from what the teams and chat lists last read:
 /// a channel's team and name, or a chat's topic and backroom kind.
 pub fn listed_facts(id: &str) -> Option<ThreadFacts> {
-    if let Some((team, channel, private_channel)) = super::teams::listed_channel(id) {
+    if let Some(c) = super::teams::listed_channel(id) {
         return Some(ThreadFacts {
-            topic: channel.clone(),
-            team,
-            channel,
+            topic: c.channel.clone(),
+            team: c.team,
+            channel: c.channel,
             backroom: String::new(),
-            private_channel,
+            private_channel: c.private,
         });
     }
     // (A channel the chat list also had is named only from the teams list:

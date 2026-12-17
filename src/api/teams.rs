@@ -424,17 +424,25 @@ pub fn list_teams_from(v: &serde_json::Value) -> Vec<ListTeam> {
         .collect()
 }
 
-/// The channels the teams list last read: channel thread → (team name,
-/// channel name, private). Activity names a channel's place from it, as
-/// Teams does from its own store, rather than reading the thread
-/// (TASK-0728); a private channel's item words it as one (TASK-0635).
+/// A channel as the teams list last read it: its team's name, its own, and
+/// whether it's private (Teams' channelType 1).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ListedChannel {
+    pub team: String,
+    pub channel: String,
+    pub private: bool,
+}
+
+/// The channels the teams list last read, by channel thread. Activity names
+/// a channel's place from it, as Teams does from its own store, rather than
+/// reading the thread (TASK-0728); a private channel's item words it as one
+/// (TASK-0635).
 static LISTED_CHANNELS: std::sync::RwLock<
-    Option<std::collections::HashMap<String, (String, String, bool)>>,
+    Option<std::collections::HashMap<String, ListedChannel>>,
 > = std::sync::RwLock::new(None);
 
-/// A channel's team, name and whether it's private (Teams' channelType 1)
-/// as the teams list last read them.
-pub fn listed_channel(thread_id: &str) -> Option<(String, String, bool)> {
+/// A channel as the teams list last read it.
+pub fn listed_channel(thread_id: &str) -> Option<ListedChannel> {
     LISTED_CHANNELS
         .read()
         .ok()?
@@ -451,7 +459,11 @@ pub fn remember_listed_channels(teams: &[ListTeam]) {
             for c in &t.channels {
                 m.insert(
                     c.id.clone(),
-                    (t.name.clone(), c.name.clone(), c.channel_type == 1),
+                    ListedChannel {
+                        team: t.name.clone(),
+                        channel: c.name.clone(),
+                        private: c.channel_type == 1,
+                    },
                 );
             }
         }
