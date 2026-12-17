@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-12T00:52:00Z'
+updated_date: '2026-12-17T04:53:00Z'
 labels:
   - parity
   - desktop
@@ -70,4 +70,6 @@ Calendar items in Activity's right pane, 2026-12-11 (OST as test2 on testpc1 WSL
 - --activity-calendar-test: the newest calendar item hosted on its own (auto true), the first and second calendar items' pages in the pane with their subjects, a chat item's conversation replacing it, the page closing (Escape's path) leaving the pane empty with the feed in place. ACTCAL lines; actcal-pane.png beside Teams' teams-actcal.png.
 - Still differs on the page: OST shows the meeting's fields read-only (title, people, time, location, body) where Teams shows the time line, Show meeting info and Add meeting notes; no Shared tab or Category: None; Tracking needs a 1000 px wide page in OST (Teams shows it at 937).
 - Added to a private channel: live items carry sourceThreadType space (not topic), so 928cfb10b never applied. Now the thread is read and a private channel's reads 'OST Test 1 added you to a channel' (verified live); its place line is still empty (the channel isn't in test2's teams list, and the thread OST reads names the channel where Teams' cached conversation names the team).
+
+Built so far (2026-12-17, #433): a Calendar item's meeting opens beside Activity's feed as Teams' page (its command bar, Teams' RSVP popover for an invitation: the day view, Notify organizer, the email, Accept/Tentative/Decline, a series asks which), edits there guarded by Discard event, a failed week read says so with Try again; places as chips (a room removable only where the update sends it); being added to a channel or a private channel worded as Teams words it, also when the channel comes from the teams list; app items' details on two lines. Open: AC #1 (the remaining activity types), #3 (paging back to the 30-day limit), #4 (app activities' targets).
 <!-- SECTION:NOTES:END -->
