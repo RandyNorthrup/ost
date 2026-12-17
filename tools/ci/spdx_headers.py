@@ -17,9 +17,10 @@ line before the file's own first line. Third-party code kept in the tree
 in the living documents along with them: every tracked Markdown and text
 file except the snapshots, which keep the lines of the commit they describe
 (the backlog, docs/parity, docs/research, docs/perf, docs/qa, the dated
-audits and the changelog). It prints each document it changed, and the
-citations it couldn't place (a file name that several files share with
-different shifts) for a look by hand. Running it again changes nothing.
+audits, the changelog and its fragments). It prints each document it
+changed, and the citations it couldn't place (a file name that several
+files share with different shifts) for a look by hand. Running it again
+changes nothing.
 
 Usage:
     tools/ci/spdx_headers.py               check; list each file missing them
@@ -45,7 +46,7 @@ EXCLUDED = ("vendor/", "desktop/vendor/")
 # How far down the header may sit (after a shebang, a blank line).
 LOOK = 5
 # Documents that describe one commit and keep its line numbers.
-SNAPSHOTS = ("backlog/", "docs/parity/", "docs/research/", "docs/perf/", "docs/qa/", "CHANGELOG.md")
+SNAPSHOTS = ("backlog/", "docs/parity/", "docs/research/", "docs/perf/", "docs/qa/", "CHANGELOG.md", "changelog.d/")
 SNAPSHOT_NAMES = re.compile(r"(^|/)audit-\d{4}-\d{2}-\d{2}[^/]*\.md$")
 # A line citation: a source file's path or name, then its lines ("12", "12-20",
 # "12,40-44", "74, 1214, 1752", also across a line break).
