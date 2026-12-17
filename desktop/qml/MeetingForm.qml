@@ -3186,11 +3186,13 @@ Item {
     }
 
     // Graphics / Accessibility checker in Tracking's place (Outlook's
-    // flex pane: the same 351 wide card).
+    // flex pane: the same 351 wide card); on a page narrower than 1000
+    // (the event window over a narrow calendar) over the details card, as
+    // Tracking is there.
     OutlookFormPane {
         id: formPane
         z: 4
-        visible: root.outlookEdit && root.sidePane !== "" && root.width >= 1000
+        visible: root.outlookEdit && root.sidePane !== ""
         mode: root.sidePane || "graphics"
         form: root
         editor: editor
