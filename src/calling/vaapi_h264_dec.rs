@@ -568,6 +568,23 @@ pub(crate) struct Pps {
     pub scaling: Scaling,
 }
 
+/// The most a picture parameter set NAL unit may be (escaped) to be kept:
+/// what 7.3.2.2 can take without slice groups (which are refused) is the
+/// header and eight scaling lists, about 450 bytes. A peer can't make the
+/// decoder hold more than 256 of these.
+pub(crate) const MAX_PPS_NAL: usize = 1024;
+
+/// A PPS NAL unit as the decoder keeps it: its id, and its unescaped bytes,
+/// or None when it is too large to be one (the id's old PPS is then
+/// dropped, not left to be used for slices that mean the new one). None
+/// altogether when the id can't be read or is out of range.
+pub(crate) fn keep_pps(nal: &[u8]) -> Option<(usize, Option<Vec<u8>>)> {
+    // The id is in the first bytes, whatever follows.
+    let head = unescape(&nal[..nal.len().min(8)]);
+    let id = Bits::new(&head, 8).ue().filter(|&id| id < 256)? as usize;
+    Some((id, (nal.len() <= MAX_PPS_NAL).then(|| unescape(nal))))
+}
+
 /// Parse a picture parameter set; `sps` looks up the SPS it refers to.
 pub(crate) fn parse_pps(rbsp: &[u8], sps: &dyn Fn(u8) -> Option<Sps>) -> P<Pps> {
     let mut r = Bits::new(rbsp, 8);
@@ -1927,12 +1944,8 @@ impl Decoder {
                 }
                 8 => {
                     self.finish_picture()?;
-                    let rbsp = unescape(nal);
-                    let mut r = Bits::new(&rbsp, 8);
-                    if let Some(id) = r.ue()
-                        && id < 256
-                    {
-                        self.pps[id as usize] = Some(rbsp);
+                    if let Some((id, rbsp)) = keep_pps(nal) {
+                        self.pps[id] = rbsp;
                     }
                 }
                 2..=4 => return Err(Error::Unsupported("data partitioning")),
@@ -2411,10 +2424,10 @@ pub mod fuzzing {
                     }
                 }
                 8 => {
-                    if let Some(id) = Bits::new(&rbsp, 8).ue()
-                        && id < 256
-                    {
-                        pps[id as usize] = Some(rbsp);
+                    if let Some((id, kept)) = keep_pps(nal) {
+                        // What is kept is bounded, whatever the NAL unit.
+                        assert!(kept.as_ref().is_none_or(|k| k.len() <= MAX_PPS_NAL));
+                        pps[id] = kept;
                     }
                 }
                 1 | 5 => {

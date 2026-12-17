@@ -813,3 +813,41 @@ fn the_decoder_gives_a_failed_pictures_surface_back() {
     }
     assert!(!dec.decode(&aus[0]).unwrap().is_empty() || dec.synced());
 }
+
+/// A peer can't make the decoder hold large parameter sets: a PPS NAL unit
+/// beyond what one can be isn't kept (and drops the id's old one), so the
+/// 256 ids hold at most 256 KiB.
+#[test]
+fn an_oversized_pps_is_not_kept() {
+    // A real PPS: id 0, SPS 0 (as the encoder's stream has it).
+    let small = [0x68, 0xce, 0x3c, 0x80];
+    let (id, kept) = keep_pps(&small).unwrap();
+    assert_eq!((id, kept), (0, Some(unescape(&small))));
+    // Id 5 (ue 00110), then a megabyte of filler, as the depacketizer's
+    // allowance lets through.
+    let mut big = vec![0x68, 0x30];
+    big.resize(1 << 20, 0x55);
+    assert_eq!(keep_pps(&big), Some((5, None)));
+    // The limit is on the NAL unit as sent.
+    let mut at = vec![0x68, 0x30];
+    at.resize(MAX_PPS_NAL, 0x55);
+    assert!(keep_pps(&at).unwrap().1.is_some());
+    at.push(0x55);
+    assert_eq!(keep_pps(&at).unwrap().1, None);
+    // No id, or one out of range: nothing to keep.
+    assert_eq!(keep_pps(&[0x68]), None);
+    assert_eq!(keep_pps(&[0x68, 0x00, 0x00, 0x03, 0x00]), None);
+
+    // The decoder drops an id's old PPS when a too large one replaces it.
+    let Some(mut dec) = gpu() else {
+        return;
+    };
+    let mut nal = vec![0, 0, 0, 1];
+    nal.extend_from_slice(&small);
+    dec.decode_nals(&nal).ok();
+    assert!(dec.pps[0].is_some());
+    let mut nal = vec![0, 0, 0, 1, 0x68, 0xff];
+    nal.resize(4 + 5000, 0x55);
+    dec.decode_nals(&nal).ok();
+    assert!(dec.pps[0].is_none());
+}
