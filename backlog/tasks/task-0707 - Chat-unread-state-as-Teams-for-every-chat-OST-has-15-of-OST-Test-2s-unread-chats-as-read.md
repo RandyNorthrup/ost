@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-13T18:58:00Z'
+updated_date: '2026-12-17T17:11:00Z'
 labels:
   - parity
   - desktop
@@ -72,4 +72,8 @@ It makes every count built on unread wrong: the bold rows, the dots, the folded 
 - Codex on #486: a sync or list read begun before a sign-out could write quiet-chats.json or chat-sync.json back after the sign-out cleared them. Both files are now written only while the sign-in session the request began in still holds (crate::auth::save_in_session, as the kept chat names are). Test: quiet_chats nothing_is_kept_for_a_sign_in_that_ended.
 
 - Codex on #486: a sync's and a push's snapshots of quiet-chats.json could be written in the other order and lose the newer one. Every snapshot now takes a place in order under its lock (private_fs::next_snapshot), and private_fs::write_private_in_order skips one older than the file's last write. Test: private_fs an_older_snapshot_never_overwrites_a_newer_one.
+
+- 2026-12-15 to 12-17, the cold case (a chat made for you while OST was closed), as Teams' start-up does it: after a restart Trouter reports message_loss, OST reads the CSA delta from the kept token (chat_sync::new_chats_after_loss), then each new empty chat's first page, handed to the push handling as the NewMessage pushes Trouter would have brought (resync_lost_chats). The chat's AddMember is kept and the chat reads unread. The Trouter endpoint id is kept across starts. The new empty chats any delta finds stay pending, on disk, until their page is read; this includes the start-up's own delta, which can come before the loss report. A 403 or 404 drops one. Read-back pushes are marked (ostRecovered): they notify nothing, and the chat's read horizon decides whether it is unread (Codex on #486). Rebased onto #694 (issue #671): the start-up unread read waits for the chat-service gate, and a resync burst reads the chat list once (test a_message_loss_resync_burst_reads_the_chat_list_once). The chat-cold integration flow (TASK-0657 P2b-2, after this PR) checks the cold case end to end against the mock services.
+
+Built so far (#486): AC #2, every slice of the conversations list. Also built: the newest message of empty chats kept (quiet_chats: pushes, CSA syncs, the kept-token delta); the chat sync kept across starts; and the cold case (message_loss, the delta, the new chat's first page as its pushes). Open: AC #1 and AC #3, the live chat-by-chat and badge comparison against Teams desktop for OST Test 2 on testpc2. Known gap: chats Teams learned before OST kept any state (the 7 'OST and OST Test 3' chats, the 805 chat, OST TEST 350 copy) stay read in OST until something new happens in them.
 <!-- SECTION:NOTES:END -->
