@@ -1644,6 +1644,17 @@ static RAW_CHAT_MEMBERS: std::sync::Mutex<String> = std::sync::Mutex::new(String
 static RAW_EXTRAS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static RAW_LOBBY: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static RAW_CONTENT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// The Calls app's history as read (calls_json is it masked).
+static RAW_CALLS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The Calls app's history (`raw`, a JSON list of call records) kept as
+/// read and shown as each record's meeting allows (by its `thread_id`):
+/// a hidden attendee's id, name and photo are not shown in its rows
+/// (TASK-0642, Codex security review).
+fn shown_calls(raw: &str) -> QString {
+    *self::raw(&RAW_CALLS) = raw.to_string();
+    QString::from(identity_mask::scrub_rows_by_chat(raw, "thread_id").as_str())
+}
 static RAW_LIVE_ROSTER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 fn raw(m: &'static std::sync::Mutex<String>) -> std::sync::MutexGuard<'static, String> {
@@ -1724,6 +1735,11 @@ pub(crate) fn republish_call_views() {
     set_chat_live_roster_json(QString::from(live.as_str()));
     // The recording indicator's tip and notice (who started it, by name).
     CALL.with(|o| o.show_recording_indicator());
+    // The Calls app's history.
+    let calls = raw(&RAW_CALLS).clone();
+    if !calls.is_empty() {
+        CALL.with(|o| o.set_calls_json(shown_calls(&calls))); // identity_mask: shown_calls
+    }
 }
 
 /// The call's roster size as last shown (0 without a call).
@@ -11092,7 +11108,7 @@ impl qobject::CallBackend {
                 Ok(calls) => {
                     let text = serde_json::to_string(&calls).unwrap_or_else(|_| "[]".into());
                     let _ = qt.queue(move |mut this| {
-                        this.as_mut().set_calls_json(QString::from(text.as_str()))
+                        this.as_mut().set_calls_json(shown_calls(&text)) // identity_mask: shown_calls
                     });
                 }
                 Err(e) => tracing::warn!("call history failed: {}", short_error(&e)),
@@ -11299,12 +11315,12 @@ impl qobject::CallBackend {
     pub fn remove_call(self: Pin<&mut Self>, message_id: &QString) {
         let id = message_id.to_string();
         // Gone from the list at once, as Teams does.
-        let json = self.rust().calls_json.to_string();
+        let json = raw(&RAW_CALLS).clone();
         let mut calls: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
         calls.retain(|c| c["message_id"].as_str() != Some(id.as_str()));
         let text = serde_json::to_string(&calls).unwrap_or_else(|_| "[]".into());
         let mut this = self;
-        this.as_mut().set_calls_json(QString::from(text.as_str()));
+        this.as_mut().set_calls_json(shown_calls(&text)); // identity_mask: shown_calls
         let qt = this.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -11360,7 +11376,7 @@ impl qobject::CallBackend {
             return;
         }
         // The row is read at once.
-        let json = self.rust().calls_json.to_string();
+        let json = raw(&RAW_CALLS).clone();
         let mut calls: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
         for c in calls
             .iter_mut()
@@ -11369,7 +11385,7 @@ impl qobject::CallBackend {
             c["unread"] = serde_json::Value::Bool(false);
         }
         let text = serde_json::to_string(&calls).unwrap_or_else(|_| "[]".into());
-        self.as_mut().set_calls_json(QString::from(text.as_str()));
+        self.as_mut().set_calls_json(shown_calls(&text)); // identity_mask: shown_calls
         // The Activity feed's copy too, when it is loaded (that marks it on
         // the service); else mark it here.
         let in_feed =

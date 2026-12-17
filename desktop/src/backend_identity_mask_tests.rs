@@ -750,9 +750,10 @@ fn a_url_preview_is_masked_but_its_addresses_kept() {
 
 /// Properties that can name a meeting's people, each with what publishes
 /// it again from republish_people_views.
-const PEOPLE: [(&str, &str); 26] = [
+const PEOPLE: [(&str, &str); 27] = [
     ("messages_json", "show_messages("),
     ("chat_members_json", "show_chat_members("),
+    ("calls_json", "shown_calls("),
     ("activity_json", "show_activity("),
     ("chats_json", "publish_chats("),
     ("find_json", "show_find("),
@@ -805,7 +806,7 @@ const IDS_ONLY: [&str; 9] = [
 /// attendance views, directory and contact searches (nobody's meeting),
 /// and toasts and status lines (fixed text). The meeting views use none of
 /// the name caches here (`meeting_views_look_up_no_cached_names`).
-const NO_PEOPLE: [&str; 155] = [
+const NO_PEOPLE: [&str; 154] = [
     "agent_search_json",
     "agent_store_json",
     "app_about_json",
@@ -866,7 +867,6 @@ const NO_PEOPLE: [&str; 155] = [
     "call_toast_json",
     "call_transfer",
     "call_waiting_json",
-    "calls_json",
     "camera",
     "channel_files_json",
     "channel_tab_result",
@@ -2464,4 +2464,115 @@ fn everyone_counts_every_member() {
     assert!(chat[at..at + 500].contains("identity_mask::members_json("));
     let qml = include_str!("../qml/Conversation.qml");
     assert!(qml.contains("roster[0].chat_size"));
+}
+
+/// A hidden name written in another canonical form than the roster's ("é"
+/// as one character or as "e" and a combining accent), in any case, plain
+/// or across tags, is masked: names and text are compared in one form
+/// (fold; Codex security review).
+#[test]
+fn a_hidden_name_in_another_canonical_form_is_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    let nfc = "Jos\u{e9} \u{c1}lvarez";
+    let nfd = "Jose\u{301} A\u{301}lvarez";
+    for (roster_name, written) in [(nfc, nfd), (nfd, nfc)] {
+        forget();
+        let mut r = roster("attendee");
+        r[1]["name"] = json!(roster_name);
+        set(mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)"));
+        for body in [
+            format!("Thanks {written}"),
+            format!("Thanks {}", written.to_uppercase()),
+            format!("<p>Thanks {written}!</p>"),
+            format!("<p>Thanks <b>{written}</b>!</p>"),
+        ] {
+            let mut v =
+                json!([{ "sender_mri": PRESENTER, "sender_name": "Pat Presenter", "text": body }]);
+            current().scrub(&mut v, false);
+            let text = v[0]["text"].as_str().unwrap();
+            assert!(text.contains("Attendee"), "{body:?}: {text:?}");
+            assert!(!fold(text).contains("lvarez"), "{body:?}: {text:?}");
+        }
+    }
+    // Names compared with names the same way: the roster showing the name
+    // in the other form leaves it shown (bare_name).
+    forget();
+    let mut r = roster("attendee");
+    r[3]["name"] = json!(nfc);
+    let m = mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)");
+    let mut e = json!({ "speaker": nfd });
+    m.bare_name(&mut e, "speaker");
+    assert_eq!(e["speaker"], nfd);
+    forget();
+}
+
+/// Marks that a canonical form reorders (a dot below written after an
+/// acute) are matched in that form, a mark drawn after a hidden name
+/// doesn't keep it, a Greek final sigma is a sigma, and a name ending
+/// inside a character's decomposition isn't taken (Codex security review).
+#[test]
+fn canonical_forms_marks_and_final_sigma_are_matched_as_drawn() {
+    let names = vec!["Ta\u{323}\u{301}m Vo".to_string()];
+    let out = across_html(
+        "<p>Hi Ta\u{301}\u{323}m Vo!</p>",
+        &names,
+        &[],
+        "Attendee",
+        true,
+    );
+    assert_eq!(out, "<p>Hi Attendee!</p>");
+    let out = across_html(
+        "<p>Hi T<b>a\u{301}</b>\u{323}m Vo!</p>",
+        &names,
+        &[],
+        "Attendee",
+        true,
+    );
+    assert!(out.contains("Attendee") && !out.contains("Vo"), "{out}");
+    let names = vec!["Ann Lee".to_string()];
+    for html in [
+        "<p>Hi Ann Lee\u{332}</p>",
+        "<p>Hi <b>Ann</b> Lee\u{332}</p>",
+    ] {
+        let out = across_html(html, &names, &[], "Attendee", true);
+        assert!(!out.contains("Lee"), "{html:?}: {out}");
+    }
+    let names = vec!["Ν\u{3af}κος Παππ\u{3ac}ς".to_string()];
+    let out = across_html("ΝΊΚΟΣ ΠΑΠΠΆΣ said", &names, &[], "Attendee", false);
+    assert_eq!(out, "Attendee said");
+    let names = vec!["Jose".to_string()];
+    assert_eq!(
+        across_html("<p>Jos\u{e9}</p>", &names, &[], "Attendee", true),
+        "<p>Jos\u{e9}</p>"
+    );
+}
+
+/// Calls history rows of a meeting that hides its attendees show them as
+/// it does: no hidden person's id, name, given name or photo (Codex
+/// security review); another chat's rows are as they were.
+#[test]
+fn calls_history_rows_are_masked_by_their_meeting() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let calls = json!([
+        { "message_id": "1", "thread_id": THREAD, "is_group": true, "title": "",
+          "peer_mri": ANN, "peer_name": "Ann Lee",
+          "originator_mri": ANN, "originator_name": "Ann Lee",
+          "participants": [ { "mri": ANN, "name": "Ann Lee", "given": "Ann" },
+                            { "mri": PRESENTER, "name": "Pat Presenter", "given": "Pat" } ] },
+        { "message_id": "2", "thread_id": "19:other@thread.v2", "is_group": false,
+          "peer_mri": ANN, "peer_name": "Ann Lee", "participants": [] }
+    ])
+    .to_string();
+    let out: Value = serde_json::from_str(&scrub_rows_by_chat(&calls, "thread_id")).unwrap();
+    let row = out[0].to_string();
+    assert!(!row.contains("Ann") && !row.contains(ANN), "{row}");
+    assert_eq!(out[0]["participants"][1]["given"], "Pat");
+    assert_eq!(out[1]["peer_name"], "Ann Lee");
+    // Published masked, from the raw copy, again when the masking changes.
+    let calling = include_str!("backend_calling.rs");
+    assert!(calling.contains("scrub_rows_by_chat(raw, \"thread_id\")"));
+    assert!(!calling.contains("calls_json.to_string()"));
+    forget();
 }

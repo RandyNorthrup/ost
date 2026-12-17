@@ -134,7 +134,7 @@ pub(crate) fn mask_of(
         if (id == me || !masked)
             && let Some(n) = p["name"].as_str().filter(|n| !n.is_empty())
         {
-            named.push(n.to_lowercase());
+            named.push(fold(n));
         }
         if id == me {
             let role = p["role"].as_str().unwrap_or_default().to_ascii_lowercase();
@@ -219,14 +219,14 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
                 ..
             }))
         );
-        if hidden && !now.hidden_names.contains(n) && !now.named.contains(&n.to_lowercase()) {
+        if hidden && !now.hidden_names.contains(n) && !now.named.contains(&fold(n)) {
             now.hidden_names.push(n.clone());
         }
     }
     // (Not a name the roster now shows as it is: someone made a presenter,
     // Codex.)
     for name in before.hidden_names {
-        if !now.hidden_names.contains(&name) && !now.named.contains(&name.to_lowercase()) {
+        if !now.hidden_names.contains(&name) && !now.named.contains(&fold(&name)) {
             now.hidden_names.push(name);
         }
     }
@@ -289,7 +289,7 @@ fn name_keys(id_key: &str, alone: bool) -> Vec<String> {
 
 /// The keys that describe the person whose identity is in the same
 /// object: emptied when that identity is hidden.
-const DETAIL_KEYS: [&str; 17] = [
+const DETAIL_KEYS: [&str; 18] = [
     "mail",
     "sender_mail",
     "email",
@@ -306,6 +306,8 @@ const DETAIL_KEYS: [&str; 17] = [
     "initials",
     "short_name",
     "givenName",
+    // (A Calls history participant's: Codex security review.)
+    "given",
     "surname",
 ];
 
@@ -359,7 +361,7 @@ impl Mask {
         if self.active
             && self.viewer_attendee
             && let Some(n) = e[key].as_str().filter(|n| !n.is_empty())
-            && !self.named.contains(&n.to_lowercase())
+            && !self.named.contains(&fold(n))
         {
             e[key] = Value::String(self.attendee.clone());
         }
@@ -480,7 +482,7 @@ impl Mask {
                         .get("on_behalf_of")
                         .and_then(Value::as_str)
                         .filter(|n| !n.is_empty())
-                    && !self.named.contains(&n.to_lowercase())
+                    && !self.named.contains(&fold(n))
                 {
                     map.insert("on_behalf_of".into(), Value::String(self.attendee.clone()));
                 }
@@ -584,10 +586,19 @@ impl Text<'_> {
         // no-break space, a character reference, a character drawn as
         // nothing, or white space drawn as one space (a run of it, a tab,
         // a line end) inside a name (Codex). (A lone "<" there is text.)
+        // Or a name, or the text, written in another canonical form than
+        // the other: "é" as one character or as "e" and a mark (Codex
+        // security review).
         let drawn_differently = s.contains(['&', '\u{a0}'])
             || s.contains("  ")
             || s.chars()
-                .any(|c| invisible(c) || (c.is_whitespace() && c != ' '));
+                .any(|c| invisible(c) || (c.is_whitespace() && c != ' '))
+            || !decomposed(s)
+            || self
+                .names
+                .iter()
+                .chain(self.permitted)
+                .any(|n| !decomposed(n));
         if html || drawn_differently {
             out = across_html(&out, self.names, self.permitted, self.attendee, html);
         }
@@ -596,12 +607,12 @@ impl Text<'_> {
 
     /// `text` with `word` replaced, except inside a permitted name.
     fn replace(&self, text: &str, word: &str) -> String {
-        let lower = text.to_lowercase();
+        // (Spans of `text` itself: its lower case can be longer.)
         let keep: Vec<(usize, usize)> = self
             .permitted
             .iter()
             .filter(|p| p.chars().count() > word.chars().count())
-            .flat_map(|p| word_spans(&lower, p))
+            .flat_map(|p| word_spans(text, p))
             .collect();
         replace_word_except(text, word, self.attendee, &keep)
     }
@@ -695,6 +706,39 @@ const BREAKS: [&str; 28] = [
     "caption",
 ];
 
+/// `s` as names are compared (TASK-0642): canonically decomposed (NFD),
+/// in each character's whole lower case (a final "ς" as "σ"), and
+/// decomposed again, so "José" written with "é" and written with "e" and
+/// a combining accent are one name, in any case (Codex security review).
+pub(crate) fn fold(s: &str) -> String {
+    let nfd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
+    let lower: String = nfd.normalize(s).chars().flat_map(lower).collect();
+    nfd.normalize(&lower).into_owned()
+}
+
+/// `c`'s whole lower case, a final sigma as any other.
+fn lower(c: char) -> impl Iterator<Item = char> {
+    c.to_lowercase().map(|l| if l == 'ς' { 'σ' } else { l })
+}
+
+/// Whether `s` is already in the canonical form fold compares in (NFD).
+fn decomposed(s: &str) -> bool {
+    s.is_ascii() || icu_normalizer::DecomposingNormalizerBorrowed::new_nfd().is_normalized(s)
+}
+
+/// Whether `c` is drawn on the character before it (a combining mark: its
+/// canonical decomposition starts with one).
+fn mark(c: char) -> bool {
+    let nfd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
+    let mut buf = [0u8; 4];
+    nfd.normalize(c.encode_utf8(&mut buf))
+        .chars()
+        .next()
+        .is_some_and(|d| {
+            icu_normalizer::properties::CanonicalCombiningClassMapBorrowed::new().get_u8(d) != 0
+        })
+}
+
 /// A character the view draws as nothing (a soft hyphen, a zero-width
 /// space or joiner, a word joiner, a byte-order mark): left out of the text
 /// names are looked for in, so one inside a name doesn't hide it.
@@ -773,21 +817,42 @@ fn across_html(
         }
         i += len;
     }
-    // The shown text lower-cased as the names are (each character's whole
-    // lower case: "İ" is "i̇", two characters; Codex), each lower-case
-    // character with the shown character it comes from.
-    let mut text: Vec<char> = Vec::new();
-    let mut owner: Vec<usize> = Vec::new();
+    // The shown text in pieces a canonical form can reorder within: a
+    // character and the marks drawn on it (each a span of `shown`).
+    let mut pieces: Vec<(usize, usize)> = Vec::new();
     for (i, (c, _, _)) in shown.iter().enumerate() {
-        for l in c.to_lowercase() {
-            text.push(l);
-            owner.push(i);
+        match pieces.last_mut() {
+            Some(p) if mark(*c) => p.1 = i + 1,
+            _ => pieces.push((i, i + 1)),
         }
     }
-    // Matches as spans of `shown`, starting and ending on a shown
-    // character's edge.
+    // The shown text folded as the names are (fold: one canonical form, each
+    // character's whole lower case: "İ" is "i̇", two characters; Codex),
+    // each folded character with the span of `shown` it comes from: its
+    // own character, or its whole piece when the canonical form reorders
+    // the marks of two (Codex security review).
+    let mut text: Vec<char> = Vec::new();
+    let mut owner: Vec<(usize, usize)> = Vec::new();
+    for (a, z) in pieces {
+        let each: Vec<String> = shown[a..z].iter().map(|s| fold(&s.0.to_string())).collect();
+        let whole = fold(&shown[a..z].iter().map(|s| s.0).collect::<String>());
+        if each.concat() == whole {
+            for (k, f) in each.iter().enumerate() {
+                for l in f.chars() {
+                    text.push(l);
+                    owner.push((a + k, a + k + 1));
+                }
+            }
+        } else {
+            for l in whole.chars() {
+                text.push(l);
+                owner.push((a, z));
+            }
+        }
+    }
+    // Matches as spans of `shown`, starting and ending on an owner's edge.
     let find = |word: &str| -> Vec<(usize, usize)> {
-        let w: Vec<char> = word.to_lowercase().chars().collect();
+        let w: Vec<char> = fold(word).chars().collect();
         let mut out = Vec::new();
         if w.is_empty() || w.len() > text.len() {
             return out;
@@ -800,7 +865,7 @@ fn across_html(
                 && edge(at.checked_sub(1).and_then(|p| text.get(p)))
                 && edge(text.get(at + w.len()))
             {
-                out.push((owner[at], owner[at + w.len() - 1] + 1));
+                out.push((owner[at].0, owner[at + w.len() - 1].1));
             }
         }
         out
@@ -892,8 +957,8 @@ pub(crate) fn replace_word(text: &str, word: &str, with: &str) -> String {
     replace_word_except(text, word, with, &[])
 }
 
-/// The byte spans of `text` (lower case) where `word` (lower case) stands
-/// as a whole word.
+/// The byte spans of `text` where `word` stands as a whole word, ignoring
+/// case.
 fn word_spans(text: &str, word: &str) -> Vec<(usize, usize)> {
     let marked = replace_word(text, word, "\u{0}");
     let mut spans = Vec::new();
@@ -916,9 +981,9 @@ fn word_spans(text: &str, word: &str) -> Vec<(usize, usize)> {
 /// replaced by `with`, except where it lies inside one of the `keep` byte
 /// spans.
 fn replace_word_except(text: &str, word: &str, with: &str, keep: &[(usize, usize)]) -> String {
-    let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let low = |c: char| lower(c).next().unwrap_or(c);
     let t: Vec<(usize, char)> = text.char_indices().collect();
-    let w: Vec<char> = word.chars().map(lower).collect();
+    let w: Vec<char> = word.chars().map(low).collect();
     if w.is_empty() || t.len() < w.len() {
         return text.to_string();
     }
@@ -944,7 +1009,7 @@ fn replace_word_except(text: &str, word: &str, with: &str, keep: &[(usize, usize
             && t[i..i + w.len()]
                 .iter()
                 .zip(&w)
-                .all(|((_, c), d)| lower(*c) == *d)
+                .all(|((_, c), d)| low(*c) == *d)
             && (i == 0 || boundary_at(i - 1, -1))
             && boundary_at(i + w.len(), 1);
         if hit {
