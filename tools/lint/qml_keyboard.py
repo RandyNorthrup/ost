@@ -18,6 +18,13 @@ the component it is an instance of, has:
 - name:   `Accessible.name:` (on the item, its component's root, or on
           every instance of its component).
 
+Not every button is a Tab stop: Teams and Fluent move focus with the arrow
+keys inside a group (a toolbar, a menu, a tab list, a list or a grid), with
+one Tab stop for the group. An item inside such a group (a RovingGroup, or
+an enclosing object that takes focus and handles the arrow keys or the keys
+for its items) has its focus and keys from it, and still needs its role and
+name.
+
 Not checked: Controls (Button, ItemDelegate, MenuItem…: they handle the keys
 themselves), handlers turned off with a literal `enabled: false`, and
 handlers that don't take the left button (a right-click menu). A decorative
@@ -226,16 +233,30 @@ def is_button_handler(o):
     return True
 
 
+# Groups with roving focus: one Tab stop for the group, arrow keys within it
+# (Fluent's toolbars, menus, tab lists, lists and grids, as Teams does).
+ROVING = {"RovingGroup"}
+ARROW_KEYS = re.compile(r"Key_(Left|Right|Up|Down)\b")
+
+
 def owner(objs, o):
-    """An enclosing object (same file) that keeps the keyboard for its items:
-    it takes focus (activeFocusOnTab, `focus: true`, or a FocusScope) and
-    handles keys (Keys.onPressed / onReleased), as MenuPopup does for its rows
-    (arrows move, Enter and Space activate)."""
+    """An enclosing object (same file) that keeps the keyboard for its items,
+    so they need no Tab stop of their own: a RovingGroup, or an object that
+    takes focus (activeFocusOnTab, `focus: true`, or a FocusScope) and moves
+    it with the arrow keys or handles the keys for its items (Keys.onPressed
+    / onReleased, as MenuPopup does for its rows: the arrows move, Enter and
+    Space activate)."""
     i = o["parent"]
     while i is not None:
         a = objs[i]
+        if a["type"] in ROVING:
+            return a
         t = a["text"]
-        keys = binding(t, "Keys.onPressed") is not None or binding(t, "Keys.onReleased") is not None
+        handlers = " ".join(filter(None, (binding(t, "Keys.onPressed"), binding(t, "Keys.onReleased"))))
+        arrows = ARROW_KEYS.search(handlers) or any(
+            binding(t, f"Keys.on{k}Pressed") is not None for k in ("Left", "Right", "Up", "Down")
+        )
+        keys = bool(handlers) or arrows
         focus = (
             a["type"] == "FocusScope" or "focus" in parts(t) or (binding(t, "focus") or "").strip().startswith("true")
         )
