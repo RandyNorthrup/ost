@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-17T02:48:00Z'
+updated_date: '2026-12-17T02:53:00Z'
 labels:
   - qml
   - lint
@@ -28,6 +28,8 @@ OST's chat header call button (Conversation.qml's HeaderAction, a Rectangle plus
 - [x] #1 tools/lint has a check, with unit tests, that flags any QML object acting as a button (a TapHandler with a tap handler, or a MouseArea with onClicked/onPressed/onReleased) that is not a Control and lacks any of: activeFocusOnTab (or a FocusScope owner that forwards focus), Keys handling for Enter/Return/Space, Accessible.role (Button, MenuItem and the like) and Accessible.name
 - [x] #2 A decorative or pointer-only object is exempt with a short justification comment the check reads; the exemption without a reason is itself a finding
 - [x] #3 CI runs the check (tools/lint/lint.sh) against a per-file baseline that may only shrink, as qmllint's does
-- [ ] #4 The count by file is reported, and the findings are fixed in batches, shared components first (icon buttons, menu rows), each batch with a QML test that tabs to the control and activates it with Enter and Space; the look and the mouse behaviour don't change
-- [ ] #5 HeaderAction (Conversation.qml) is fixed here: TASK-0856 dropped its keyboard part; its hover tooltip stays TASK-0856's, coordinated with the calls agent (whoever lands second rebases)
+- [ ] #4 HeaderAction (Conversation.qml) is fixed here: TASK-0856 dropped its keyboard part; its hover tooltip stays TASK-0856's, coordinated with the calls agent (whoever lands second rebases)
+- [ ] #5 Teams' keyboard model is measured first on a test PC (Tab stop order in the main window, chat header, hover bar, compose toolbar, chat list and calendar; which groups use the arrow keys, F6, Home/End) and written in the task
+- [ ] #6 A shared RovingGroup gives a group one Tab stop with Teams' arrow-key behaviour; the check accepts items inside it (or inside an enclosing object with roving focus) without a Tab stop of their own, still requiring their role and name
+- [ ] #7 The count by file is reported, and the findings are fixed in batches, shared components first, each with a QML test asserting Teams' model for its region (the number of Tab stops through it, arrows within its groups, Enter and Space activating); the look and the mouse behaviour don't change
 <!-- AC:END -->
