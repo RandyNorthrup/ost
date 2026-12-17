@@ -5140,7 +5140,7 @@ Window {
         readonly property bool shown: rail.current === "activity" && !!window.activityMeeting && activityView.selectedId.length > 0
         visible: shown
         color: theme.surface
-        anchors { top: appBanner.bottom; bottom: statusBar.top; left: activityView.right; right: parent.right }
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: activityView.right; right: parent.right }
         // (Its page back in the calendar while it's gone; here again as
         // Activity shows the item again.)
         onShownChanged: {
