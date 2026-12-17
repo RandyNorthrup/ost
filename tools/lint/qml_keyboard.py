@@ -245,8 +245,17 @@ def binding(text, name):
     return line
 
 
-def parts(text):
-    """Which of focus, keys, role and name an object's own text provides."""
+def keys_setting(text):
+    """True / False for an explicit `Keys.enabled: true|false`, else None."""
+    v = binding(text, "Keys.enabled")
+    v = v.strip().split(";")[0].strip() if v is not None else None
+    return {"true": True, "false": False}.get(v)
+
+
+def parts(text, keys_on=None):
+    """Which of focus, keys, role and name an object's own text provides.
+    `keys_on` is Keys.enabled as decided further out (an instance's own
+    setting wins over its component's); None: the text's own."""
     got = set()
     focus = binding(text, "activeFocusOnTab")
     policy = binding(text, "focusPolicy")
@@ -264,7 +273,7 @@ def parts(text):
         or re.search(r"Key_(Return|Enter)\b", handlers)
     )
     space = binding(text, "Keys.onSpacePressed") is not None or re.search(r"Key_Space\b", handlers)
-    if not keys_off(text):
+    if keys_on if keys_on is not None else not keys_off(text):
         # (Enter and Space may come from a component and its instance apart.)
         got |= {"enter"} if enter else set()
         got |= {"space"} if space else set()
@@ -329,7 +338,7 @@ ARROW_KEYS = re.compile(r"Key_(Left|Right|Up|Down)\b")
 GROUP_MARKER = re.compile(r"//\s*keyboard-group:\s*\S")
 
 
-def owner(objs, o):
+def owner(objs, o, tree=None, path=None):
     """An enclosing object (same file) that keeps the keyboard for its items,
     so they need no Tab stop of their own: a RovingGroup; an object that
     takes focus (activeFocusOnTab, `focus: true`, or a FocusScope) and moves
@@ -345,17 +354,20 @@ def owner(objs, o):
     i = o["parent"]
     while i is not None:
         a = objs[i]
-        if a["type"] in ROVING:
+        # (A group made into a component, `Toolbar {}`, is a group through its definition.)
+        base, t, raw = (a["type"], a["text"], a["raw"]) if tree is None else tree.group_view(path, a)
+        if a["type"] in ROVING or base in ROVING:
             return a
-        if GROUP_MARKER.search(a["raw"]):
+        if GROUP_MARKER.search(raw):
             return a
-        t = a["text"]
         handlers = " ".join(filter(None, (binding(t, "Keys.onPressed"), binding(t, "Keys.onReleased"))))
         arrows = ARROW_KEYS.search(handlers) or any(
             binding(t, f"Keys.on{k}Pressed") is not None for k in ("Left", "Right", "Up", "Down")
         )
         focus = (
-            a["type"] == "FocusScope" or "focus" in parts(t) or (binding(t, "focus") or "").strip().startswith("true")
+            "FocusScope" in (a["type"], base)
+            or "focus" in parts(t)
+            or (binding(t, "focus") or "").strip().startswith("true")
         )
         if arrows and focus and not keys_off(t):
             return a
@@ -415,6 +427,19 @@ class Tree:
             typ = typ.rsplit(".", 1)[-1]  # (`QQ.TapHandler` through `import QtQuick as QQ`)
         return typ, "\n".join(texts)
 
+    def group_view(self, path, o):
+        """(base type, bindings, raw text with comments) of an object and the
+        components it is made from, the object's first."""
+        base, text = self.base(path, o)
+        raws, p, typ, seen = [o["raw"]], path, o["type"], set()
+        d = self.definition(p, typ)
+        while d and id(d[1]) not in seen and d[1] is not o:
+            seen.add(id(d[1]))
+            raws.append(d[1]["raw"])
+            p, typ = d[0], d[1]["type"]
+            d = self.definition(p, typ)
+        return base, text, "\n".join(raws)
+
     def enables_inherited(self, path, o, base, text):
         """Whether `o` is an instance whose own `enabled` / `acceptedButtons`
         turns on the left-click action its component declares but leaves off
@@ -433,24 +458,27 @@ class Tree:
         acting = dict(o, text=o["text"] + "\n" + "\n".join(f"{h}: x" for h in ACTIONS[base] if binding(text, h)))
         return is_button_handler(acting, base, text)
 
-    def provided(self, path, o, seen=None):
+    def provided(self, path, o, seen=None, keys_on=None):
         """What an object, with the components it is an instance of, provides;
-        and whether it is (or derives from) a Control."""
+        and whether it is (or derives from) a Control. `keys_on`: Keys.enabled
+        as set further out (the nearest explicit setting wins)."""
         seen = seen or set()
+        own = keys_setting(o["text"])
+        keys_on = keys_on if keys_on is not None else own
         d = self.definition(path, o["type"])
         # A local component (`component Button: Rectangle`) shadows the Control
         # of the same name; then its own base decides.
         # (`QQC2.Button` through an import's qualifier is the Control too.)
-        got, control = parts(o["text"]), o["type"].rsplit(".", 1)[-1] in CONTROLS and not d
+        got, control = parts(o["text"], keys_on), o["type"].rsplit(".", 1)[-1] in CONTROLS and not d
         if d and id(d[1]) not in seen and d[1] is not o:
             seen.add(id(d[1]))
-            more, ctl = self.provided(d[0], d[1], seen)
+            more, ctl = self.provided(d[0], d[1], seen, keys_on)
             # The instance's own bindings win: one that turns Tab focus off
             # keeps it off whatever its component sets. (Key handlers add up:
             # QML runs both the component's and the instance's.)
             if focus_off(o["text"]):
                 more = more - {"focus"}
-            if keys_off(o["text"]):
+            if keys_on is False:
                 more = more - {"keys", "enter", "space"}
             got |= more
             if {"enter", "space"} <= got:
@@ -472,7 +500,7 @@ class Tree:
                 d = self.definition(p, o["type"])
                 if d and d[1] is root:
                     # (An instance inside a keyboard group has its focus and keys from it.)
-                    grouped = part in ("focus", "keys") and owner(objs, o) is not None
+                    grouped = part in ("focus", "keys") and owner(objs, o, self, p) is not None
                     if part not in parts(o["text"]) and not grouped:
                         return False
                     found += 1
@@ -526,7 +554,7 @@ def findings(tree):
                 for part in ("focus", "keys", "role", "name"):
                     if part not in got and tree.instances_all_give(path, item, part):
                         got.add(part)
-            if not {"focus", "keys"} <= got and owner(objs, item):
+            if not {"focus", "keys"} <= got and owner(objs, item, tree, path):
                 got |= {"focus", "keys"}
             missing = [p for p in ("focus", "keys", "role", "name") if p not in got]
             if item["parent"] is None or item["inline"]:
@@ -543,7 +571,7 @@ def findings(tree):
         for p, (src, objs) in sorted(tree.files.items()):
             for o in objs:
                 d = tree.definition(p, o["type"]) if o is not root else None
-                if not d or d[1] is not root or owner(objs, o):
+                if not d or d[1] is not root or owner(objs, o, tree, p):
                     continue
                 lost = [
                     x for x in ("focus", "keys") if x in gave and (focus_off if x == "focus" else keys_off)(o["text"])
