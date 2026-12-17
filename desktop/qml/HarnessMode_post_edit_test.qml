@@ -37,7 +37,8 @@ QtObject {
         property int step: 0
         property int waited: 0
         property var target: null
-        property Item box: null
+        // (var: the composer is found at run time, whichever of its types it is)
+        property var box: null
         onTriggered: {
             const log = (...a) => console.warn("POSTEDIT", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const geo = (it, r) => { if (!it) return null; var p = it.mapToItem(r || window.contentItem, 0, 0); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(it.width * 10) / 10, h: Math.round(it.height * 10) / 10, visible: it.visible } }

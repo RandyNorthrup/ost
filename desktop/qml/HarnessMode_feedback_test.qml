@@ -28,11 +28,13 @@ QtObject {
         interval: 2000
         property int step: 0
         property var fw: null
+        // Reads the clipboard (paste into a text edit of its own, never shown).
+        property TextEdit clipReader: TextEdit {}
         repeat: true
         onTriggered: {
             const cap = (item, tag) => item.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const details = () => { var x = new XMLHttpRequest(); x.open("GET", "file://" + fw.folder() + "/OST report details.txt", false); x.send(); return x.responseText }
-            const clipboard = () => { var t = Qt.createQmlObject("import QtQuick; TextEdit {}", window); t.paste(); var v = t.text; t.destroy(); return v }
+            const clipboard = () => { clipReader.text = ""; clipReader.paste(); return clipReader.text }
             // (Captures are taken a step before the next change: a grab
             // finishes after the step.)
             if (step === 0) titleBar.feedbackMenuForTest()

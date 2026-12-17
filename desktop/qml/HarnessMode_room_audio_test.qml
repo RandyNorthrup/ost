@@ -51,7 +51,7 @@ QtObject {
             // call's notice, then leave.
             else if (st === 6 && Qt.application.arguments.some(x => x.startsWith("--room-audio-join="))) { needPreJoin().pickRoom(needPreJoin().rooms.select); needPreJoin().close(); needPreJoin().join(false, true, false); interval = 4000 }
             else if (st >= 7 && st < 20 && Qt.application.arguments.some(x => x.startsWith("--room-audio-join="))) {
-                console.warn("CALL", callBackend.callState, "roomJoined", needCallWindow().roomDeviceJoined, "notice body", needCallWindow().roomNoticeBody, "dismissed", needCallWindow().roomNoticeDismissed, "count", settingsBackend.setting("byodSdmUfdTriggerCount"), "screens", Qt.application.screens.length, "roomMode", needCallWindow().roomMode)
+                console.warn("CALL", callBackend.callState, "roomJoined", needCallWindow().roomDeviceJoined, "notice body", needCallWindow().roomNoticeBody, "dismissed", needCallWindow().roomNoticeDismissed, "count", settingsBackend.setting("byodSdmUfdTriggerCount"), "screens", Application.screens.length, "roomMode", needCallWindow().roomMode)
                 if (callBackend.callState === "connected" && !roomShot) { roomShot = true; needCallWindow().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-call.png")) }
                 else if (roomShot && callBackend.callState === "connected") callBackend.hangUp()
                 else if (roomShot && callBackend.callState !== "connected") { console.warn("LEFT", callBackend.callState); step = 30 }
