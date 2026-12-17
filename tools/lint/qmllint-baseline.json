@@ -508,7 +508,7 @@
    "unqualified": 17
   },
   "desktop/qml/GreetingDialog.qml": {
-   "unqualified": 24
+   "unqualified": 1
   },
   "desktop/qml/HarnessTimers.qml": {
    "missing-property": 40,
@@ -692,7 +692,7 @@
   },
   "desktop/qml/NotificationBanners.qml": {
    "missing-property": 1,
-   "unqualified": 77
+   "unqualified": 23
   },
   "desktop/qml/OdslBlock.qml": {
    "missing-property": 2,
@@ -745,7 +745,7 @@
    "unqualified": 17
   },
   "desktop/qml/PauseNotificationsDialog.qml": {
-   "unqualified": 23
+   "unqualified": 1
   },
   "desktop/qml/PendingRequestsView.qml": {
    "unqualified": 7
