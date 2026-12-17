@@ -1,11 +1,11 @@
 ---
 id: TASK-0861
 title: 'EmojiPanel: a category icon answered after its tab was gone throws a TypeError'
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T04:32:00Z'
-updated_date: '2026-12-17T04:33:00Z'
+updated_date: '2026-12-17T06:57:00Z'
 labels:
   - bug
   - qml
@@ -46,3 +46,25 @@ Test-infra's overlap sweep of 2026-12-17 (results-1217, dark, light and High con
 - Limit: under qmltestrunner the answers (data: URLs, local files, a refused 127.0.0.1:0 or an .invalid name) always arrive before the deferred deletion, so the TypeError itself doesn't show there; the test checks the dropped requests that prevent it.
 - qmllint: EmojiPanel.qml 19 findings = its baseline (no new ones).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A category tab in the emoji panel now drops its icon request when the tab goes. That ends the EmojiPanel.qml:391 TypeError (Value is null) that test-infra's overlap sweep logged 11 times per theme as the reaction picker opened.
+
+Cause: each CategoryIcon asked for its SVG with an XMLHttpRequest and coloured it through its id in the callback. A tab could go before its answer came, because closing the picker drops the tabs and the catalog coming in rebuilds them (every open builds them twice). The answer then found no tab.
+
+Changes (desktop/qml/EmojiPanel.qml):
+- The tab keeps its pending request.
+- It drops that request (handler cleared, aborted) when it goes and when its file changes.
+- The callback also checks that the tab is still there and that the answer is for its current request.
+
+Tests: desktop/tests/tst_emoji_panel_close.qml (qmltestrunner, offscreen, failOnWarning on TypeError/ReferenceError) has four cases:
+- the icons come when the picker is left open;
+- opened and closed at once, the gone tabs' requests are dropped;
+- after repeated open/close the icons still come;
+- a panel destroyed early.
+All pass with the fix; on main 3 of the 4 fail. qmllint has no new findings.
+
+Limit: under qmltestrunner the answers always come before the deferred deletion, so the TypeError itself doesn't show in the test. The test checks the dropped requests that prevent it. A fresh overlap sweep will confirm the line is gone.
+<!-- SECTION:FINAL_SUMMARY:END -->
