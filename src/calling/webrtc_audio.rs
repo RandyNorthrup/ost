@@ -4621,7 +4621,7 @@ async fn send_probe(
     }
     bwe.lock()
         .unwrap_or_else(|e| e.into_inner())
-        .probe_cut_short(&cluster, sent);
+        .probe_finished(&cluster, sent);
     tracing::debug!(
         id = cluster.id,
         kbps = (cluster.bps / 1000.0) as u64,

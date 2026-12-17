@@ -36,9 +36,8 @@ fn padding() -> Vec<u8> {
     p
 }
 
-/// Sends `cluster` at its spacing from `t0` (sequence numbers from 2,
-/// after one media packet); the feedback reports them arriving `gap` x
-/// 250 µs apart.
+/// Sends all of `cluster` at its spacing from `t0` (sequence numbers from
+/// 2, after one media packet).
 fn send_cluster(s: &mut SendSide, cluster: &ProbeCluster, t0: Instant) -> Instant {
     let mut size = 0;
     for i in 0..cluster.packets {
@@ -47,6 +46,7 @@ fn send_cluster(s: &mut SendSide, cluster: &ProbeCluster, t0: Instant) -> Instan
         s.stamp_probe(&mut p, at, cluster.id);
         size = p.len();
     }
+    s.probe_finished(cluster, cluster.packets);
     t0 + cluster.spacing(size) * cluster.packets as u32
 }
 
@@ -159,14 +159,45 @@ fn a_probe_cut_short_is_tried_again() {
     let t0 = Instant::now();
     s.stamp(&mut media(), t0);
     let c = s.probe_due(t0).unwrap();
-    s.probe_cut_short(&c, 0);
+    s.probe_finished(&c, 0);
     let again = s.probe_due(t0).expect("tried again");
     assert_eq!(again.bps, c.bps);
     assert_ne!(again.id, c.id);
-    s.probe_cut_short(&c, 0);
+    s.probe_finished(&c, 0);
     assert_eq!(s.probe_due(t0), None, "only its own cluster is cut");
-    s.probe_cut_short(&again, PROBE_MIN_PACKETS);
+    s.probe_finished(&again, PROBE_MIN_PACKETS);
     assert_eq!(s.probe_due(t0), None, "measurable: waits for feedback");
+}
+
+/// Feedback can come back while a cluster is still being sent: its first
+/// packets alone make no result (the rest may yet meet congestion); once
+/// all of it has gone, the feedback on all of it does.
+#[test]
+fn no_result_before_the_whole_cluster_has_gone() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    s.stamp(&mut media(), t0);
+    let c = s.probe_due(t0).unwrap();
+    assert!(c.packets > PROBE_MIN_PACKETS + 1, "{c:?}");
+    // The first six sent and answered.
+    for i in 0..6 {
+        let mut p = padding();
+        s.stamp_probe(&mut p, t0 + c.spacing(p.len() + 8) * i, c.id);
+    }
+    let early = t0 + Duration::from_millis(20);
+    s.on_rtcp(&received(2, 6, 4, 5), early);
+    assert!(s.estimate() < 700_000.0, "{}", s.estimate());
+    // The rest sent; the feedback on all of it makes the result.
+    for i in 6..c.packets as u32 {
+        let mut p = padding();
+        s.stamp_probe(&mut p, t0 + c.spacing(p.len() + 8) * i, c.id);
+    }
+    s.probe_finished(&c, c.packets);
+    s.on_rtcp(
+        &received(2, c.packets as u16, 4, 5),
+        early + Duration::from_millis(30),
+    );
+    assert!(s.estimate() > 1_500_000.0, "{}", s.estimate());
 }
 
 /// At the maximum there's nothing to probe for.

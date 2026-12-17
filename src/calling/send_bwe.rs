@@ -121,8 +121,13 @@ struct Pending {
     cluster: ProbeCluster,
     started: Instant,
     sent: usize,
-    /// What the feedback says of its packets: (sent, arrival µs, size).
-    got: Vec<(Instant, i64, usize)>,
+    /// All of it sent (or the sender stopped early): only then does the
+    /// feedback make a result, as packets still to go may yet meet
+    /// congestion.
+    finished: bool,
+    /// What the feedback says of its packets, by transport-wide sequence
+    /// (a packet reported twice counts once): (sent, arrival µs, size).
+    got: BTreeMap<u64, (Instant, i64, usize)>,
 }
 
 /// When to probe, and what the answers say (WebRTC's ProbeController and
@@ -281,47 +286,52 @@ impl SendSide {
             cluster,
             started: now,
             sent: 0,
-            got: Vec::new(),
+            finished: false,
+            got: BTreeMap::new(),
         });
         self.prober.last = Some(now);
         Some(cluster)
     }
 
-    /// Probe `cluster` went out as only `sent` packets (the camera numbered
-    /// media first): too few to measure, it's forgotten and the same rate
+    /// Probe `cluster` has gone out, as `sent` packets (fewer when the
+    /// line's sender numbered media first): from now on its feedback can
+    /// make a result. Too few to measure, it's forgotten and the same rate
     /// is tried at the next chance.
-    pub fn probe_cut_short(&mut self, cluster: &ProbeCluster, sent: usize) {
-        if sent < PROBE_MIN_PACKETS
-            && self
-                .prober
-                .pending
-                .as_ref()
-                .is_some_and(|p| p.cluster.id == cluster.id)
-        {
+    pub fn probe_finished(&mut self, cluster: &ProbeCluster, sent: usize) {
+        let Some(p) = self
+            .prober
+            .pending
+            .as_mut()
+            .filter(|p| p.cluster.id == cluster.id)
+        else {
+            return;
+        };
+        if sent < PROBE_MIN_PACKETS {
             self.prober.pending = None;
             self.prober.further = Some(cluster.bps);
+            return;
         }
+        p.sent = sent;
+        p.finished = true;
     }
 
     /// The probe cluster's result once enough of its feedback is in: the
     /// lower of the rate it was sent at and the rate it arrived at.
     fn probe_result(&mut self) -> Option<f64> {
         let p = self.prober.pending.as_ref()?;
-        // (What the sender managed to send of it; all of it normally.)
-        let expected = if p.sent > 0 {
-            p.sent
-        } else {
-            p.cluster.packets
-        };
-        if p.got.len() < PROBE_MIN_PACKETS
-            || (p.got.len() as f64) < PROBE_MIN_RECEIVED * expected as f64
+        // Only once it has all gone, against what actually went (all of it
+        // normally): feedback on its first packets alone says nothing of
+        // the rest.
+        if !p.finished
+            || p.got.len() < PROBE_MIN_PACKETS
+            || (p.got.len() as f64) < PROBE_MIN_RECEIVED * p.sent as f64
         {
             return None;
         }
         let p = self.prober.pending.take()?;
-        let mut by_send = p.got.clone();
+        let mut by_send: Vec<_> = p.got.values().copied().collect();
         by_send.sort_by_key(|g| g.0);
-        let mut by_arrival = p.got;
+        let mut by_arrival = by_send.clone();
         by_arrival.sort_by_key(|g| g.1);
         let total: usize = by_send.iter().map(|g| g.2).sum();
         let send_s = by_send
@@ -364,7 +374,7 @@ impl SendSide {
                     if let (Some(id), Some(p)) = (s.probe, self.prober.pending.as_mut())
                         && p.cluster.id == id
                     {
-                        p.got.push((s.at, arrival, s.size));
+                        p.got.insert(seq, (s.at, arrival, s.size));
                     }
                 }
             }
