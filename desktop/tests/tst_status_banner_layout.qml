@@ -78,6 +78,22 @@ Item {
             verify(rectOf(statusBar).y + rectOf(statusBar).height <= rectOf(page).y)
         }
 
+        // The API #671 targets: kind and a dismiss control.
+        function test_kind_and_dismiss() {
+            compare(statusBar.kind, "error")
+            verify(Qt.colorEqual(statusBar.color, theme.unreadTint))
+            statusBar.kind = "info"
+            verify(!Qt.colorEqual(statusBar.color, theme.unreadTint))
+            statusBar.kind = "error"
+            let asked = 0
+            statusBar.dismissRequested.connect(() => asked++)
+            statusBar.dismissible = true
+            waitForRendering(statusBar)
+            mouseClick(statusBar, statusBar.width - 14, 12)
+            compare(asked, 1)
+            statusBar.dismissible = false
+        }
+
         function test_no_text_no_line() {
             statusBar.text = ""
             compare(statusBar.height, 0)
