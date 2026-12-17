@@ -508,8 +508,9 @@ Read from Teams desktop 26334's bundles (2026-12-15):
   - Connector card: the subtitle wrapped to two lines and pushed the text after it down.
 - OST does this:
   - Link styles carry `font-weight:400`.
-  - A TextBlock without wrap stays rich text, cut to what fits with the ellipsis inside its open elements (`truncateHtml`, `fit`), since Qt elides no rich text. One with `maxLines` is styled text, elided.
-  - `columnWidths` is Teams' flex alone. A shrunk column's content draws over the gap after it but no further (`columnClip`), so an image never covers the next column, however far its column shrinks.
+  - A TextBlock without wrap stays rich text, cut to what fits with the ellipsis inside its open elements (`truncateHtml`, `fit`), since Qt elides no rich text. Text with line breaks shows its first line, then the ellipsis, as #617's styled text did (Teams' rendering of a break in a block without wrap isn't measured yet). One with `maxLines` is styled text, elided.
+  - A column's content is clipped at the next column whatever the column's kind, since stretch and weighted columns shrink too.
+  - `columnWidths` is Teams' flex alone. A column's content draws over the gap after it but no further (`columnClip`), so an image never covers the next column, however far its column shrinks.
   - ConnectorCard sizes a paragraph or list item from its text's height, 20 a line, as rich text counts a wrapped paragraph as one line.
 
 ## 10. Cards inside `RichText/Html` messages (`properties.cards`)
