@@ -247,9 +247,11 @@ devices, and phones paired through Better Together.
   Grepping `desktop/packaging` finds no `postinst`, `%post` or `setcap`.
   They install one udev rule, `desktop/packaging/udev/70-ost-hid-telephony.rules`:
   `uaccess` (the active local session's user) on the hidraw nodes of USB
-  HID devices with the Telephony usage page only, checked by its helper
-  `ost-hid-telephony` (TASK-0851; hardening.md, Headset access). Other
-  HID devices, keyboards and FIDO keys included, keep their permissions.
+  HID interfaces with Telephony input reports and no keyboard or keypad,
+  checked by its helper `ost-hid-telephony` (TASK-0851; hardening.md,
+  Headset access). Other HID devices, keyboards and FIDO keys included,
+  keep their permissions. Residual: a node kept open past a user switch
+  shows the next user's headset button presses.
 
 ## TB8: Build and release supply chain
 

@@ -3,22 +3,36 @@
 # SPDX-License-Identifier: MIT
 #
 # ost-hid-telephony REPORT_DESCRIPTOR: exits 0 when the HID report descriptor
-# file declares the Telephony usage page (0x0B), the page of a headset's or
-# speakerphone's call controls (hook switch, mute, flash, ringer and their
-# lights), and 1 otherwise. 70-ost-hid-telephony.rules runs it for USB
-# hidraw nodes, as systemd's fido_id does for FIDO keys, so only those
-# devices get the logged-in user's access (TAG "uaccess").
+# file describes a telephony device: input reports on the Telephony usage
+# page (0x0B), the page of a headset's or speakerphone's call controls (hook
+# switch, mute, flash), and nothing of a keyboard or keypad. It exits 1
+# otherwise. 70-ost-hid-telephony.rules runs it for USB hidraw nodes, as
+# systemd's fido_id does for FIDO keys, so only those devices get the
+# logged-in user's access (TAG "uaccess").
+#
+# Why the keyboard check: uaccess gives the active session's user the whole
+# hidraw node, and an open node stays readable after the user switches away.
+# On an interface that also carried keyboard reports, a user who left it
+# open could read the next user's keystrokes; such an interface is refused.
 #
 # The descriptor is walked item by item (HID 1.11, 6.2.2): a short item's
-# prefix byte gives its size (0, 1, 2 or 4 bytes) and tag; a long item
-# (prefix 0xFE) gives its own size and is skipped whole. Only a Usage Page
-# item (a global item, tag 0) whose value is 0x0B counts: 0x0B as data of
-# another item, or inside a long item, doesn't. A descriptor cut short ends
-# the walk. POSIX sh and od only: udev runs it with a minimal environment.
+# prefix byte gives its size (0, 1, 2 or 4 bytes), type and tag; a long item
+# (prefix 0xFE) gives its own size and is skipped whole. The current Usage
+# Page (a global item, kept across Push and Pop) and the local Usages (a
+# 4-byte Usage names its own page) decide what each Input item reports.
+# A Usage Page or Usage of the Keyboard/Keypad page (0x07), or a Generic
+# Desktop Keyboard (0x06) or Keypad (0x07) usage, makes it a keyboard. A
+# descriptor cut short ends the walk with a no. POSIX sh and od only: udev
+# runs it with a minimal environment.
 f=${1:?usage: ost-hid-telephony REPORT_DESCRIPTOR}
 [ -r "$f" ] || exit 1
 # Descriptors are at most 4096 bytes (HID_MAX_DESCRIPTOR_SIZE).
 set -- $(od -An -v -tu1 -N 4096 "$f") || exit 1
+page=0       # the current Usage Page
+stack=""     # pages saved by Push
+local_tel=0  # a local Usage on the Telephony page since the last main item
+tel=0        # an Input item on the Telephony page
+kbd=0        # anything of a keyboard or keypad
 while [ $# -gt 0 ]; do
   b=$1
   shift
@@ -34,16 +48,39 @@ while [ $# -gt 0 ]; do
   n=$((b & 3))
   [ "$n" -eq 3 ] && n=4
   [ $# -ge "$n" ] || exit 1
-  if [ $((b & 252)) -eq 4 ] && [ "$n" -gt 0 ]; then
-    # Usage Page: little-endian, 1, 2 or 4 bytes.
-    v=0 i=0
-    for d in "$@"; do
-      [ "$i" -lt "$n" ] || break
-      v=$((v + (d << (8 * i))))
-      i=$((i + 1))
-    done
-    [ "$v" -eq 11 ] && exit 0
-  fi
+  # The item's data, little-endian.
+  v=0 i=0
+  for d in "$@"; do
+    [ "$i" -lt "$n" ] || break
+    v=$((v + (d << (8 * i))))
+    i=$((i + 1))
+  done
   shift "$n"
+  item=$((b & 252))
+  case $item in
+    4) # Usage Page (global)
+      page=$v
+      [ "$page" -eq 7 ] && kbd=1 ;;
+    164) # Push (global): the Usage Page is kept
+      stack="$page $stack" ;;
+    180) # Pop (global)
+      for p in $stack; do page=$p; break; done
+      stack=${stack#* } ;;
+    8) # Usage (local): 4 bytes name their own page
+      if [ "$n" -eq 4 ]; then up=$((v >> 16)) u=$((v & 65535)); else up=$page u=$v; fi
+      [ "$up" -eq 11 ] && local_tel=1
+      [ "$up" -eq 7 ] && kbd=1
+      if [ "$up" -eq 1 ] && { [ "$u" -eq 6 ] || [ "$u" -eq 7 ]; }; then kbd=1; fi ;;
+    24|40) # Usage Minimum, Usage Maximum (local): as a Usage
+      if [ "$n" -eq 4 ]; then up=$((v >> 16)); else up=$page; fi
+      [ "$up" -eq 11 ] && local_tel=1
+      [ "$up" -eq 7 ] && kbd=1 ;;
+    128) # Input (main)
+      { [ "$page" -eq 11 ] || [ "$local_tel" -eq 1 ]; } && tel=1
+      local_tel=0 ;;
+    144|160|176|192) # Output, Collection, Feature, End Collection (main): locals end
+      local_tel=0 ;;
+  esac
 done
+[ "$tel" -eq 1 ] && [ "$kbd" -eq 0 ] && exit 0
 exit 1

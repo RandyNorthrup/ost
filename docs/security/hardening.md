@@ -215,11 +215,16 @@ and feature reports, as browsers' WebHID and FIDO keys' rules (systemd's
 70-uaccess, libfido2's 70-u2f) allow for theirs.
 
 Why the scope is safe: the rule applies only to hidraw nodes of USB HID
-devices whose report descriptor has the Telephony usage page (0x0B), which
+interfaces whose report descriptor has input reports on the Telephony
+usage page (0x0B) and nothing of a keyboard or keypad, which
 `ost-hid-telephony` checks item by item (POSIX sh, reading the descriptor
 from sysfs; nothing else). Keyboards, mice, FIDO keys, game controllers
-and other HID devices keep their default permissions, so no keystrokes
-can be read through it. Remote (SSH) and inactive sessions get nothing.
+and other HID devices keep their default permissions, and so does an
+interface that carries keyboard reports beside telephony ones, so no
+keystrokes can be read through it. Remote (SSH) and inactive sessions get
+nothing. An open node stays readable after its ACL is taken away, so a
+user who kept a headset's node open past switching users could see the
+next user's headset button presses and set its lights, and nothing more.
 What a user gains is control of their own headset's telephony controls
 and lights, which any app they run could already reach through the audio
 stack's own mute. Where that isn't wanted, don't install the rule
