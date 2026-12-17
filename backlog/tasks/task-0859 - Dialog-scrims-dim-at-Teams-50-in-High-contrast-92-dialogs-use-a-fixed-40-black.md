@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T03:59:00Z'
+updated_date: '2026-12-17T07:36:00Z'
 labels:
   - overlap
   - translucency
@@ -31,3 +32,10 @@ Dark: Fluent's webDarkTheme uses 50%. Teams 26304's own dialog backdrop is read 
 - [ ] #2 desktop/tests/dialog_overlay.test.mjs checks every Overlay.modal, whatever its spelling. A colour that ignores the theme fails unless it's listed with the Teams measurement it matches
 - [ ] #3 The overlap scan's translucency sweep in High contrast (tools/testinfra/overlap/translucency-sweep.sh) reports no dialog scrim off Teams' alpha (overlap_check.mjs SCRIM)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-17 07:25-07:36 UTC, test-infra over CDP on testpc2, Teams 26334: the dialog backdrop (fui-DialogSurface__backdrop) is rgba(0,0,0,0.4) in Light, rgba(0,0,0,0.5) in Dark and rgba(0,0,0,0.5) in High contrast. So Dark is 50% too: OST's fixed 40% scrims are off in Dark as well as HC.
+- The overlap scan's SCRIM (overlap_check.mjs) now holds Light 0.4, Dark 0.5, HC 0.5 from that read.
+<!-- SECTION:NOTES:END -->
