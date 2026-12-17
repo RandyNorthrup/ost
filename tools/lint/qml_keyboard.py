@@ -321,7 +321,10 @@ def is_button_handler(o, base=None, text=None):
     buttons = binding(t, "acceptedButtons")
     if buttons is not None:
         mask = buttons.split(";")[0].strip()
-        literal = re.fullmatch(r"Qt\.\w+Button(\s*\|\s*Qt\.\w+Button)*", mask)
+        # (A mask continued on the next line, `| Qt.LeftButton`, isn't read whole: no exemption.)
+        rest = t[t.find(buttons) + len(buttons) :] if buttons else ""
+        continued = re.match(r"\s*\n\s*\|", rest) is not None
+        literal = not continued and re.fullmatch(r"Qt\.\w+Button(\s*\|\s*Qt\.\w+Button)*", mask)
         # (Only a mask of Qt's button constants that leaves the left button
         # out exempts it; a binding to a property might hold the left button.)
         if literal and "LeftButton" not in mask and "AllButtons" not in mask:
@@ -549,7 +552,11 @@ def findings(tree):
                 if pctl:
                     done.add(key)
                     continue
-                got |= pgot
+                # Keys reach the focused item and then its ancestors, not its
+                # children: the MouseArea's own key handlers count only when
+                # it takes the focus itself; the parent's count either way.
+                keys = "keys" in pgot or {"keys", "focus"} <= got
+                got = (got | pgot) - {"keys"} | ({"keys"} if keys else set())
             if item["parent"] is None or item["inline"]:
                 for part in ("focus", "keys", "role", "name"):
                     if part not in got and tree.instances_all_give(path, item, part):
