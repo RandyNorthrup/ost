@@ -327,6 +327,22 @@ class Accepts(unittest.TestCase):
             [("Chip.qml", 2, "Rectangle with a TapHandler: no focus, keys")],
         )
 
+    def test_an_instance_turning_off_its_button_components_keyboard(self):
+        chip = "import QtQuick\nRectangle {\n    id: chip\n" + KEYS + "    TapHandler { onTapped: go() }\n}\n"
+        uses = (
+            "import QtQuick\nItem {\n    Chip {}\n    Chip { activeFocusOnTab: false; Keys.enabled: false }\n"
+            "    RovingGroup { Chip { activeFocusOnTab: false } }\n}\n"
+        )
+        self.assertEqual(run({"Chip": chip, "A": uses}), [("A.qml", 4, "Chip (its TapHandler): no focus, keys")])
+
+    def test_a_mouse_area_made_into_a_local_component(self):
+        src = (
+            "import QtQuick\nItem {\n    component HitArea: MouseArea {}\n"
+            "    Rectangle { HitArea { anchors.fill: parent; onClicked: go() } }\n"
+            "    Rectangle { HitArea { anchors.fill: parent; hoverEnabled: true } }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 4, "HitArea with a HitArea: no focus, keys, role, name")])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'

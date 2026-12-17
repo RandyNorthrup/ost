@@ -293,17 +293,18 @@ def focus_off(text):
     return off and not re.search(KEYNAV, text)
 
 
-def is_button_handler(o):
-    """A TapHandler or MouseArea that acts on a left click."""
-    t = o["text"]
-    if o["type"] == "TapHandler":
-        acts = binding(t, "onTapped") is not None or binding(t, "onSingleTapped") is not None
-    elif o["type"] == "MouseArea":
-        acts = any(binding(t, h) is not None for h in ("onClicked", "onPressed", "onReleased"))
-    else:
+ACTIONS = {"TapHandler": ("onTapped", "onSingleTapped"), "MouseArea": ("onClicked", "onPressed", "onReleased")}
+
+
+def is_button_handler(o, base=None, text=None):
+    """A TapHandler or MouseArea (or a local component made from one: `base`)
+    that acts on a left click. The action must be the object's own binding;
+    `text` (its own and its components' bindings, its own first) decides
+    `enabled` and `acceptedButtons`."""
+    base = base or o["type"]
+    if base not in ACTIONS or not any(binding(o["text"], h) is not None for h in ACTIONS[base]):
         return False
-    if not acts:
-        return False
+    t = o["text"] if text is None else text
     enabled = binding(t, "enabled")
     if enabled is not None and enabled.strip().split(";")[0].strip() == "false":
         return False
@@ -393,6 +394,18 @@ class Tree:
             return None
         return self.components.get(typ)
 
+    def base(self, path, o):
+        """(the Qt type a local component comes down to, the bindings of the
+        object and of the components it is made from, the object's first)."""
+        typ, texts, p, seen = o["type"], [o["text"]], path, set()
+        d = self.definition(p, typ)
+        while d and id(d[1]) not in seen and d[1] is not o:
+            seen.add(id(d[1]))
+            texts.append(d[1]["text"])
+            p, typ = d[0], d[1]["type"]
+            d = self.definition(p, typ)
+        return typ, "\n".join(texts)
+
     def provided(self, path, o, seen=None):
         """What an object, with the components it is an instance of, provides;
         and whether it is (or derives from) a Control."""
@@ -441,13 +454,14 @@ class Tree:
 
 def findings(tree):
     """[(path, line, kind, detail)]: one per item acting as a button."""
-    out = []
+    out, buttons = [], []
     for path, (src, objs) in sorted(tree.files.items()):
         done = set()
         for h in objs:
-            if not is_button_handler(h):
+            base, text = tree.base(path, h)
+            if not is_button_handler(h, base, text):
                 continue
-            item_index = h["parent"] if h["type"] == "TapHandler" else objs.index(h)
+            item_index = h["parent"] if base == "TapHandler" else objs.index(h)
             if item_index is None:
                 continue
             item = objs[item_index]
@@ -469,7 +483,7 @@ def findings(tree):
             if control:
                 done.add(key)
                 continue
-            if h["type"] == "MouseArea" and parent is not None and item is h:
+            if base == "MouseArea" and parent is not None and item is h:
                 pgot, pctl = tree.provided(path, parent)
                 if pctl:
                     done.add(key)
@@ -482,13 +496,30 @@ def findings(tree):
             if not {"focus", "keys"} <= got and owner(objs, item):
                 got |= {"focus", "keys"}
             missing = [p for p in ("focus", "keys", "role", "name") if p not in got]
+            if item["parent"] is None or item["inline"]:
+                buttons.append((path, item, set(got) & {"focus", "keys"}, h["type"]))
             done.add(key)
             if missing:
                 what = f"{item['type']}{' (component ' + item['inline'] + ')' if item['inline'] else ''}"
                 out.append(
                     (path, line_of(src, item["start"]), "button", f"{what} with a {h['type']}: no {', '.join(missing)}")
                 )
-    return out
+    # A button component's instance that turns off what the component gives it
+    # (`activeFocusOnTab: false`, `Keys.enabled: false`) without a group around it.
+    for _path, root, gave, handler in buttons:
+        for p, (src, objs) in sorted(tree.files.items()):
+            for o in objs:
+                d = tree.definition(p, o["type"]) if o is not root else None
+                if not d or d[1] is not root or owner(objs, o):
+                    continue
+                lost = [
+                    x for x in ("focus", "keys") if x in gave and (focus_off if x == "focus" else keys_off)(o["text"])
+                ]
+                if lost:
+                    out.append(
+                        (p, line_of(src, o["start"]), "button", f"{o['type']} (its {handler}): no {', '.join(lost)}")
+                    )
+    return sorted(out)
 
 
 def load_tree(folder=QML):
