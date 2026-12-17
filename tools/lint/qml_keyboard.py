@@ -173,7 +173,10 @@ def binding(text, name):
     m = re.search(r"(?:^|[;{\s])" + re.escape(name) + r"\s*:", text)
     if not m:
         return None
-    rest = text[m.end() :]
+    rest = text[m.end() :].lstrip(" \t")
+    if rest.startswith("\n"):
+        # (The expression starts on the next line.)
+        rest = rest.lstrip()
     line = rest.split("\n", 1)[0]
     if "{" in line:
         depth, out = 0, []
@@ -239,8 +242,13 @@ def is_button_handler(o):
     if enabled is not None and enabled.strip().split(";")[0].strip() == "false":
         return False
     buttons = binding(t, "acceptedButtons")
-    if buttons is not None and "LeftButton" not in buttons and "AllButtons" not in buttons:
-        return False
+    if buttons is not None:
+        mask = buttons.split(";")[0].strip()
+        literal = re.fullmatch(r"Qt\.\w+Button(\s*\|\s*Qt\.\w+Button)*", mask)
+        # (Only a mask of Qt's button constants that leaves the left button
+        # out exempts it; a binding to a property might hold the left button.)
+        if literal and "LeftButton" not in mask and "AllButtons" not in mask:
+            return False
     return True
 
 
@@ -316,8 +324,10 @@ class Tree:
         """What an object, with the components it is an instance of, provides;
         and whether it is (or derives from) a Control."""
         seen = seen or set()
-        got, control = parts(o["text"]), o["type"] in CONTROLS
         d = self.definition(path, o["type"])
+        # A local component (`component Button: Rectangle`) shadows the Control
+        # of the same name; then its own base decides.
+        got, control = parts(o["text"]), o["type"] in CONTROLS and not d
         if d and id(d[1]) not in seen and d[1] is not o:
             seen.add(id(d[1]))
             more, ctl = self.provided(d[0], d[1], seen)
