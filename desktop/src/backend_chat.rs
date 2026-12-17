@@ -5306,17 +5306,19 @@ impl qobject::ChatBackend {
                 .filter(|v| matches!(*v, "Everyone" | "AuthorAndOwners"))
                 .map(str::to_string),
             post: x.get("post").and_then(|v| v.as_bool()).unwrap_or(false),
+            // (A legacy @thread.skype channel or team when the teams list
+            // names it, as a new post's.)
             cross_channels: x.get("crossChannels").and_then(|v| v.as_array()).map(|a| {
                 a.iter()
                     .filter_map(|c| c.as_str())
-                    .filter(|c| c.ends_with("@thread.tacv2"))
+                    .filter(|c| self.is_channel_conversation(c))
                     .map(str::to_string)
                     .collect()
             }),
             team_id: x
                 .get("teamId")
                 .and_then(|v| v.as_str())
-                .filter(|t| t.ends_with("@thread.tacv2"))
+                .filter(|t| self.is_channel_conversation(t))
                 .unwrap_or_default()
                 .to_string(),
             ..Default::default()
@@ -6332,7 +6334,7 @@ impl qobject::ChatBackend {
             .thread_windows
             .iter()
             .map(|t| window_channel(t).to_string())
-            .filter(|c| c.ends_with("@thread.tacv2"))
+            .filter(|c| self.is_channel_conversation(c))
             .collect();
         let shown: Vec<_> = list
             .iter()

@@ -970,7 +970,9 @@ Rectangle {
     // Load a channel's tabs once it's known which team it's in.
     // (By the id itself: while the conversation switches, isChannel can
     // still hold the last one's.)
-    readonly property string tabsKey: chatId.endsWith("@thread.tacv2") && teamId ? teamId + "|" + chatId : ""
+    // (A legacy @thread.skype id is a channel's when the teams list names
+    // it, which teamId, read from that list by the id, says.)
+    readonly property string tabsKey: (chatId.endsWith("@thread.tacv2") || chatId.endsWith("@thread.skype")) && teamId ? teamId + "|" + chatId : ""
     onTabsKeyChanged: if (tabsKey) appHostBackend.channelTabsLoad(teamId, chatId, chatName)
     // A chat's own tabs (Add a tab's): its thread properties.
     readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0 ? chatId : ""
@@ -3002,7 +3004,9 @@ Rectangle {
                 x: parent.width - width; y: parent.height
                 minRowWidth: 278
                 items: [
-                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked },
+                    // (Not yet in a legacy @thread.skype channel: OST's channel
+                    // meeting takes a @thread.tacv2 id.)
+                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked && root.chatId.endsWith("@thread.tacv2") },
                     { key: "schedule", label: qsTr("Schedule meeting"), icon: "calendar-add-20" },
                     { key: "view", label: qsTr("View meetings"), icon: "calendar-ltr-20" }
                 ]
