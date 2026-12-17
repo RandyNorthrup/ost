@@ -1027,12 +1027,13 @@ fn video_kbps_of(bps: u64) -> u32 {
 
 /// The estimate's cap on a sender's bitrate. A meeting follows it from the
 /// start. A 1:1 call starts from the estimate's own start value, which a
-/// camera sending below its target never lifts (so the cap would be about
-/// 463 kbit/s): there the fixed `SEND_KBPS` stays the floor until the
-/// estimate has been above it, and from then on the cap follows it, down
-/// as well.
+/// sender sending below its target never lifts (so the cap would be about
+/// 463 kbit/s): there a sender keeps its own rate, as on main, until the
+/// estimate has been above that rate, and from then on the cap follows
+/// the estimate, down as well.
 struct EstimateCap {
-    /// Waiting for the estimate to rise above `SEND_KBPS` (1:1 calls).
+    /// Waiting for the estimate to rise above the sender's own rate (1:1
+    /// calls).
     floored: bool,
 }
 
@@ -1049,8 +1050,8 @@ impl EstimateCap {
         }
         let cap = video_kbps_of(bps);
         if self.floored {
-            if cap <= SEND_KBPS {
-                return kbps.min(SEND_KBPS);
+            if cap <= kbps {
+                return kbps;
             }
             self.floored = false;
         }

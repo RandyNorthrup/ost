@@ -389,6 +389,18 @@ fn one_to_one_camera_follows_the_estimate_once_it_has_been_above_the_floor() {
 }
 
 #[test]
+fn one_to_one_screen_share_keeps_its_rate_while_the_estimate_is_stuck() {
+    let mut cap = EstimateCap::new(true);
+    // A share (1500 kbit/s) is application-limited and never lifts the estimate off its start.
+    for _ in 0..3 {
+        assert_eq!(cap.apply(1500, 608_000), 1500);
+    }
+    // Above its own rate (about 1.8 Mbit/s): it follows the estimate.
+    assert_eq!(cap.apply(1500, 2_000_000), 1500);
+    assert_eq!(cap.apply(1500, 1_000_000), 795);
+}
+
+#[test]
 fn meeting_camera_follows_the_estimate_from_the_start() {
     let mut cap = EstimateCap::new(false);
     assert_eq!(cap.apply(SEND_KBPS, 608_000), 462);

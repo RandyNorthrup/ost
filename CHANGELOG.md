@@ -14,8 +14,8 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   a Teams client sending to us stayed at its starting estimate (a live call
   received 640x360 at 8 fps and 203 kbit/s); now 1:1 calls use it whenever
   the offer has the extension, and what we send follows our uplink too
-  instead of a fixed rate, though never below today's 600 kbit/s until the
-  estimate has been above it.
+  instead of a fixed rate, though never below what main sends (a camera's
+  600 kbit/s, a share's 1500) until the estimate has been above that.
 - Calls: a meeting put on hold for another call keeps its video quality
   when you go back to it. All calls shared one transport-wide sequence id,
   and the other call's end reset it, so a meeting that had agreed on a

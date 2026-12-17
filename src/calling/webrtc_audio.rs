@@ -3320,9 +3320,7 @@ impl WebRtcAudioSession {
         // health's Teams send limit, and our video encoder's bitrate).
         // Both keep to the transport-wide id this call's SDP gave it,
         // whatever another call (one answered while this is held) uses.
-        let bwe = local
-            .twcc
-            .then(|| super::send_bwe::shared(local.twcc_id));
+        let bwe = local.twcc.then(|| super::send_bwe::shared(local.twcc_id));
 
         // Meetings: who speaks, from the mix's contributing sources (Teams'
         // voice-level outline), reported as they change.
