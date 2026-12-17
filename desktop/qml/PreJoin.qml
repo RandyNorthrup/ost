@@ -804,6 +804,7 @@ Window {
         }
     }
     function alertBarForTest() { return alertBar }
+    function cameraCoachmarkForTest() { return { visible: cameraCoachmark.visible, blocked: cameraBlocked, openSettings: settingsBackend.hasOsSettings("camera") } }
     function autoMuteTipForTest() { return { visible: autoMuteTip.visible, text: autoMuteTip.text, parent: autoMuteTip.parent === micToggle ? "wide" : "narrow" } }
 
     // Teams free's account card, when a meeting link opened the pre-join
