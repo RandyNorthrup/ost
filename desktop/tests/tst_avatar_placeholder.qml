@@ -22,6 +22,9 @@ Item {
     Backend { id: backend }
 
     Component { id: avatarC; Ost.Avatar { size: 64 } }
+    // A picture its caller gives (Group picture's preview): bound, no id.
+    property string ownPicture: "file:///tmp/ost-avatar-own-1.png"
+    Component { id: ownC; Ost.Avatar { size: 64; name: "Ann Lee"; photo: root.ownPicture } }
     // A cached picture: a solid red square written to a file, as the round PNG
     // OST's cache makes of a person's picture.
     Rectangle { id: red; width: 64; height: 64; color: "#FF0000"; x: -200 }
@@ -108,6 +111,32 @@ Item {
             waitForRendering(a)
             compare(a.shows, "photo")
             verify(seen.indexOf("initials") < 0, JSON.stringify(seen))
+        }
+
+        // (Codex on #703) A picture its caller gives without an id stays
+        // theirs: not cleared as the avatar completes, and it still follows
+        // its binding (a newly picked picture shows).
+        function test_a_callers_own_picture_stays_bound() {
+            const a = createTemporaryObject(ownC, root)
+            verify(a)
+            compare(a.photo, root.ownPicture)
+            root.ownPicture = "file:///tmp/ost-avatar-own-2.png"
+            compare(a.photo, "file:///tmp/ost-avatar-own-2.png")
+            verify(!backend.mockCalls.some(c => c[0] === "photoFor"), JSON.stringify(backend.mockCalls))
+        }
+
+        // (Codex on #703) A square avatar of a person (a group call's faces,
+        // a call banner's backplate) draws the cached picture as it is: the
+        // original beside the round copy, same version, not the cut one.
+        function test_a_square_avatar_draws_the_unrounded_picture() {
+            const url = "file:///tmp/ost/photos/user-abc-1234.round.png#1797000000000"
+            const sq = make({ name: "Ann Lee", photo: url, square: true })
+            compare(sq.canvasPhoto, "file:///tmp/ost/photos/user-abc-1234.jpg#1797000000000")
+            const round = make({ name: "Ann Lee", photo: url })
+            compare(round.canvasPhoto, url)
+            // (a team's picture, square and never rounded, is as it was)
+            const team = make({ name: "Team", photo: "file:///tmp/ost/photos/team-x.jpg#5", square: true })
+            compare(team.canvasPhoto, "file:///tmp/ost/photos/team-x.jpg#5")
         }
     }
 }
