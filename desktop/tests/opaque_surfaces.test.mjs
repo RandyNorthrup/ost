@@ -33,7 +33,7 @@ test("only the see-through overlays have a window colour with alpha", () => {
     for (const f of readdirSync(qml).filter(f => f.endsWith(".qml"))) {
         const text = readFileSync(new URL(f, qml), "utf8");
         if (!/^(Window|ApplicationWindow) \{/m.test(text)) continue;
-        const color = (text.match(/^    color: (.*)$/m) || [])[1] || "";
+        const color = (text.match(/^ {4}color: (.*)$/m) || [])[1] || "";
         if (/transparent|Qt\.rgba|#[0-9a-fA-F]{8}\b/.test(color)) seeThrough.push(f);
     }
     assert.deepEqual(seeThrough.sort(), SEE_THROUGH);

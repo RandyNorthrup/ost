@@ -823,7 +823,9 @@ bool compositor_decorates_windows()
                 if (interface && std::strcmp(interface, "zxdg_decoration_manager_v1") == 0)
                     *static_cast<bool *>(data) = true;
             },
-            [](void *, void *, uint32_t) {},
+            [](void *, void *, uint32_t) {
+                // (A global going away changes nothing: the probe is over.)
+            },
     };
     if (registry) {
         add_listener(registry, reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&listener)), &found);
