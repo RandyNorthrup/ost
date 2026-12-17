@@ -227,6 +227,59 @@ class Accepts(unittest.TestCase):
             want = [("A.qml", 2, "Rectangle with a TapHandler: no focus")] if found else []
             self.assertEqual(run({"A": src}), want, policy)
 
+    def test_comment_marks_and_braces_inside_strings(self):
+        # A URL's "//" is no comment, and a "}" in a logged string doesn't end the handler.
+        src = (
+            'import QtQuick\nRectangle {\n    property string help: "https://example.com"; activeFocusOnTab: true\n'
+            '    Keys.onPressed: e => { console.log("}");\n'
+            "        if (e.key === Qt.Key_Return || e.key === Qt.Key_Space) go() }\n"
+            '    Accessible.role: Accessible.Button\n    Accessible.name: "x"\n'
+            "    TapHandler { onTapped: go() }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_grouped_attached_properties(self):
+        src = (
+            "import QtQuick\nRectangle {\n    activeFocusOnTab: true\n"
+            "    Keys { onReturnPressed: go(); onSpacePressed: go() }\n"
+            '    Accessible { role: Accessible.Button; name: "Call" }\n'
+            "    TapHandler { onTapped: go() }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_key_navigation_priority_is_no_way_in(self):
+        src = "import QtQuick\nRectangle {\n" + KEYS.replace(
+            "activeFocusOnTab: true", "KeyNavigation.priority: KeyNavigation.BeforeItem"
+        )
+        src += "    TapHandler { onTapped: go() }\n}\n"
+        self.assertEqual(run({"A": src}), [("A.qml", 2, "Rectangle with a TapHandler: no focus")])
+
+    def test_keys_turned_off_give_no_keys(self):
+        files = {
+            "Chip": "import QtQuick\nRectangle {\n    id: chip\n" + KEYS + "}\n",
+            "A": "import QtQuick\nItem {\n    Rectangle {\n" + KEYS + "        Keys.enabled: false\n"
+            "        TapHandler { onTapped: go() }\n    }\n"
+            "    Chip {\n        Keys.enabled: false\n        TapHandler { onTapped: go() }\n    }\n}\n",
+        }
+        self.assertEqual(
+            run(files),
+            [("A.qml", 3, "Rectangle with a TapHandler: no keys"), ("A.qml", 14, "Chip with a TapHandler: no keys")],
+        )
+
+    def test_a_qualified_inline_component_of_another_file(self):
+        files = {
+            "Parts": "import QtQuick\nItem {\n    component Chip: Rectangle {\n        id: chip\n"
+            "        signal clicked()\n" + KEYS.replace("b.clicked()", "chip.clicked()") + "    }\n}\n",
+            "A": "import QtQuick\nItem {\n    Parts.Chip { TapHandler { onTapped: go() } }\n"
+            "    Parts.Other { TapHandler { onTapped: go() } }\n}\n",
+        }
+        self.assertEqual(run(files), [("A.qml", 4, "Parts.Other with a TapHandler: no focus, keys, role, name")])
+
+    def test_a_control_through_an_import_qualifier(self):
+        src = "import QtQuick\nimport QtQuick.Controls as QQC2\nItem {\n"
+        src += "    QQC2.Button { TapHandler { onTapped: go() } }\n}\n"
+        self.assertEqual(run({"A": src}), [])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'

@@ -86,6 +86,12 @@ CONTROLS = {
 
 EXEMPT = re.compile(r"//\s*keyboard:(.*)$", re.M)
 
+# Attached properties that can be written as a group (`Keys { onPressed: … }`).
+GROUPED = {"Accessible", "Keys", "KeyNavigation"}
+
+# KeyNavigation's properties that lead the focus somewhere (not `priority`).
+KEYNAV = r"(?:^|[;{\s])KeyNavigation\.(?:left|right|up|down|tab|backtab)\s*:"
+
 
 def scan(src):
     """The QML objects in `src`: [{type, start, end, parent, children, inline}]
@@ -162,12 +168,60 @@ def scan(src):
         own.append(src[pos : o["end"]])
         o["raw"] = "".join(own)
         o["text"] = strip_comments(o["raw"])
+    for o in objs:
+        # A grouped attached property (`Accessible { role: …; name: … }`) is the
+        # parent's own `Accessible.role: …; Accessible.name: …`.
+        if o["type"] in GROUPED and o["parent"] is not None:
+            flat = re.sub(r"(^|[;{\n])(\s*)(\w+)(\s*:)", r"\1\2" + o["type"] + r".\3\4", o["text"])
+            objs[o["parent"]]["text"] += "\n" + flat
     return objs
 
 
+def skip_string(text, i):
+    """The index just past the string literal that starts at text[i]."""
+    q, i = text[i], i + 1
+    while i < len(text) and text[i] != q:
+        i += 2 if text[i] == "\\" else 1
+    return i + 1
+
+
 def strip_comments(text):
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return re.sub(r"//[^\n]*", "", text)
+    """`text` without // and /* */ comments; strings (with a "//" in a URL,
+    say) are kept as they are."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'`":
+            j = skip_string(text, i)
+            out.append(text[i:j])
+            i = j
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def braced(rest):
+    """`rest` up to the brace that closes its first `{`, skipping braces in
+    strings."""
+    depth, i, n = 0, 0, len(rest)
+    while i < n:
+        c = rest[i]
+        if c in "\"'`":
+            i = skip_string(rest, i)
+            continue
+        depth += c == "{"
+        depth -= c == "}"
+        i += 1
+        if c == "}" and depth == 0:
+            break
+    return rest[:i]
 
 
 def binding(text, name):
@@ -182,14 +236,7 @@ def binding(text, name):
         rest = rest.lstrip()
     line = rest.split("\n", 1)[0]
     if "{" in line:
-        depth, out = 0, []
-        for ch in rest:
-            out.append(ch)
-            depth += ch == "{"
-            depth -= ch == "}"
-            if depth == 0 and ch == "}":
-                break
-        return "".join(out)
+        return braced(rest)
     return line
 
 
@@ -202,7 +249,7 @@ def parts(text):
         (focus is not None and focus.strip().split(";")[0].strip() != "false")
         # (A focus policy counts when it lets Tab in: not NoFocus, ClickFocus or WheelFocus.)
         or (policy is not None and re.search(r"\bQt\.(TabFocus|StrongFocus)\b", policy))
-        or re.search(r"(?:^|[;{\s])KeyNavigation\.\w+\s*:", text)
+        or re.search(KEYNAV, text)
     ):
         got.add("focus")
     handlers = " ".join(filter(None, (binding(text, "Keys.onPressed"), binding(text, "Keys.onReleased"))))
@@ -212,13 +259,19 @@ def parts(text):
         or re.search(r"Key_(Return|Enter)\b", handlers)
     )
     space = binding(text, "Keys.onSpacePressed") is not None or re.search(r"Key_Space\b", handlers)
-    if enter and space:
+    if enter and space and not keys_off(text):
         got.add("keys")
     if binding(text, "Accessible.role") is not None:
         got.add("role")
     if binding(text, "Accessible.name") is not None:
         got.add("name")
     return got
+
+
+def keys_off(text):
+    """Whether an object turns its key handlers off (`Keys.enabled: false`)."""
+    v = binding(text, "Keys.enabled")
+    return v is not None and v.strip().split(";")[0].strip() == "false"
 
 
 def focus_off(text):
@@ -229,7 +282,7 @@ def focus_off(text):
     off = (focus is not None and focus.strip().split(";")[0].strip() == "false") or (
         policy is not None and "NoFocus" in policy
     )
-    return off and not re.search(r"(?:^|[;{\s])KeyNavigation\.\w+\s*:", text)
+    return off and not re.search(KEYNAV, text)
 
 
 def is_button_handler(o):
@@ -323,6 +376,13 @@ class Tree:
         first, then a file of the same folder), or None."""
         if (path, typ) in self.inline:
             return path, self.inline[(path, typ)]
+        if "." in typ:
+            # `SettingsParts.Button`: an inline component of another file.
+            qual, name = typ.rsplit(".", 1)
+            owner = self.components.get(qual.rsplit(".", 1)[-1])
+            if owner and (owner[0], name) in self.inline:
+                return owner[0], self.inline[(owner[0], name)]
+            return None
         return self.components.get(typ)
 
     def provided(self, path, o, seen=None):
@@ -332,7 +392,8 @@ class Tree:
         d = self.definition(path, o["type"])
         # A local component (`component Button: Rectangle`) shadows the Control
         # of the same name; then its own base decides.
-        got, control = parts(o["text"]), o["type"] in CONTROLS and not d
+        # (`QQC2.Button` through an import's qualifier is the Control too.)
+        got, control = parts(o["text"]), o["type"].rsplit(".", 1)[-1] in CONTROLS and not d
         if d and id(d[1]) not in seen and d[1] is not o:
             seen.add(id(d[1]))
             more, ctl = self.provided(d[0], d[1], seen)
@@ -341,6 +402,8 @@ class Tree:
             # QML runs both the component's and the instance's.)
             if focus_off(o["text"]):
                 more = more - {"focus"}
+            if keys_off(o["text"]):
+                more = more - {"keys"}
             got |= more
             control = control or ctl
         return got, control
