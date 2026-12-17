@@ -137,6 +137,33 @@ class Accepts(unittest.TestCase):
         )
         self.assertEqual(run({"A": src}), [])
 
+    def test_a_roving_group_gives_its_items_focus_and_keys(self):
+        # One Tab stop for the toolbar, arrows within it: its buttons need no
+        # Tab stop of their own, only their role and name.
+        src = (
+            "import QtQuick\nRovingGroup {\n    Row {\n        Rectangle {\n"
+            '            Accessible.role: Accessible.Button\n            Accessible.name: "Bold"\n'
+            "            TapHandler { onTapped: bold() }\n        }\n        Rectangle {\n"
+            "            TapHandler { onTapped: italic() }\n        }\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 9, "Rectangle with a TapHandler: no role, name")])
+
+    def test_an_object_moving_focus_with_the_arrows_is_a_group(self):
+        src = (
+            "import QtQuick\nItem {\n    activeFocusOnTab: true\n    Keys.onLeftPressed: prev()\n"
+            "    Keys.onRightPressed: next()\n    Rectangle {\n        Accessible.role: Accessible.Button\n"
+            '        Accessible.name: "x"\n        TapHandler { onTapped: go() }\n    }\n}\n'
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_arrows_without_focus_are_not_a_group(self):
+        src = (
+            "import QtQuick\nItem {\n    Keys.onLeftPressed: prev()\n    Rectangle {\n"
+            '        Accessible.role: Accessible.Button\n        Accessible.name: "x"\n'
+            "        TapHandler { onTapped: go() }\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 4, "Rectangle with a TapHandler: no focus, keys")])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'

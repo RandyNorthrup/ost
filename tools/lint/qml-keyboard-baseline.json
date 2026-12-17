@@ -42,7 +42,7 @@
  "desktop/qml/CalendarView.qml": 46,
  "desktop/qml/CallHealthPane.qml": 2,
  "desktop/qml/CallQualitySurvey.qml": 3,
- "desktop/qml/CallWindow.qml": 37,
+ "desktop/qml/CallWindow.qml": 36,
  "desktop/qml/CallsDialPane.qml": 8,
  "desktop/qml/CallsView.qml": 31,
  "desktop/qml/CameraSettingsDialog.qml": 1,
