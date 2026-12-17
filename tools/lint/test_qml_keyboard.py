@@ -409,6 +409,24 @@ class Accepts(unittest.TestCase):
             ],
         )
 
+    def test_an_instance_switching_its_components_keys_back_on(self):
+        chip = "import QtQuick\nRectangle {\n    id: chip\n" + KEYS + "    Keys.enabled: false\n}\n"
+        uses = "import QtQuick\nItem {\n    Chip {\n        Keys.enabled: true\n"
+        uses += "        TapHandler { onTapped: go() }\n    }\n}\n"
+        self.assertEqual(run({"Chip": chip, "A": uses}), [])
+
+    def test_a_keyboard_group_made_into_a_component(self):
+        group = (
+            "import QtQuick\nFocusScope {\n    // keyboard-group: the arrows move between the buttons\n"
+            "    Keys.onPressed: e => root.keys(e)\n}\n"
+        )
+        uses = (
+            "import QtQuick\nItem {\n    Group {\n        Rectangle {\n"
+            '            Accessible.role: Accessible.Button\n            Accessible.name: "Bold"\n'
+            "            TapHandler { onTapped: bold() }\n        }\n    }\n}\n"
+        )
+        self.assertEqual(run({"Group": group, "A": uses}), [])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
