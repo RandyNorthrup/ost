@@ -210,9 +210,9 @@ fn no_probe_at_the_maximum() {
     assert_eq!(s.probe_due(t0), None);
 }
 
-/// Through a 1 Mbit/s bottleneck the cluster arrives at 1 Mbit/s: the
-/// estimate goes no higher than that, and with under 70 % of its target
-/// answered nothing higher is tried.
+/// Through a 1 Mbit/s bottleneck the cluster arrives at 1 Mbit/s, well
+/// under the 1.8 it went at: the estimate goes to 95 % of that, and with
+/// under 70 % of its target answered nothing higher is tried.
 #[test]
 fn a_probe_through_a_bottleneck_finds_its_rate() {
     let mut s = SendSide::default();
@@ -224,7 +224,8 @@ fn a_probe_through_a_bottleneck_finds_its_rate() {
     let n = c.packets as u16;
     s.on_rtcp(&received(2, n, 4, 9), end + Duration::from_millis(60));
     let est = s.estimate();
-    assert!((900_000.0..=1_000_000.0).contains(&est), "estimate {est}");
+    // 275 bytes every 2.25 ms is 978 kbit/s; 95 % of it.
+    assert!((925_000.0..=935_000.0).contains(&est), "estimate {est}");
     assert_eq!(s.probe_due(end + Duration::from_millis(70)), None);
 }
 
