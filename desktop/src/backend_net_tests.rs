@@ -1091,3 +1091,77 @@ async fn every_read_of_a_chat_open_asks_again_after_a_throttle() {
         assert_eq!(server.requests_to(prefix).len(), 2, "{prefix}");
     }
 }
+
+/// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
+/// open round (its pins, and a group chat's members for its read
+/// receipts), the members pane, the layout and the meeting read it
+/// together, and share one request. The open round's other reads are one
+/// request each.
+#[tokio::test]
+async fn a_chat_open_reads_its_thread_once() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:open-once-net0881@thread.v2";
+    let seg = "19%3Aopen-once-net0881%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    // (Answered after a moment: every reader asks while it's on its way.)
+    server.on("GET", &format!("{thread}?"), |_| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Reply::json(
+            200,
+            json!({
+                "members": [{ "id": format!("8:orgid:{ME_OID}") }, { "id": "8:orgid:bbbb" }],
+                "properties": {
+                    "pinnedItems": "[{\"itemId\":\"501\",\"itemType\":\"Message\"}]",
+                    "chatModalityType": "threads"
+                }
+            }),
+        )
+    });
+    let (open, members, layout, meeting) = tokio::join!(
+        open_reads(&client, chat),
+        teams_cli::api::thread_member_ids(&client, chat),
+        teams_cli::api::messages::thread_modality(&client, chat),
+        teams_cli::api::chat_meeting(&client, chat),
+    );
+    let (page, state, horizons, rc, pins) = open;
+    assert!(page.is_ok() && state.is_ok() && horizons.is_ok() && rc.is_ok());
+    assert_eq!(pins.unwrap(), ["501"]);
+    assert_eq!(members.unwrap().len(), 2);
+    assert_eq!(layout.unwrap().as_deref(), Some("threads"));
+    assert!(meeting.unwrap().is_none());
+    assert_eq!(server.requests_to(&format!("{thread}?")).len(), 1);
+    for prefix in [
+        format!("{conv}/messages"),
+        format!("{conv}?"),
+        format!("{thread}/consumptionhorizons"),
+        format!("{conv}/rcmetadata"),
+    ] {
+        assert_eq!(server.requests_to(&prefix).len(), 1, "{prefix}");
+    }
+}

@@ -1,0 +1,256 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! A chat thread's read (`GET /v1/threads/{id}?view=msnp24Equivalent`)
+//! shared by everyone who asks for it while it's on its way (TASK-0881).
+//!
+//! A chat's open asked for the same thread three times within 30 ms (its
+//! pins, its members, and another reader of the thread). Each reader
+//! (members, pins, layout, meeting, live call, Activity's thread facts)
+//! now asks through [`thread_view`]. A read asked for while another read
+//! of the thread is on its way gets that read's answer, or its error with
+//! its HTTP status. A read asked for after the last one finished sends a
+//! new request: nothing is kept.
+
+use super::client::{HttpError, TeamsClient};
+use anyhow::{Context, Result};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// A read's answer as the readers waiting on it get it.
+#[derive(Clone)]
+enum Answer {
+    Thread(Arc<serde_json::Value>),
+    /// The error's text, and the service's answer when it gave one
+    /// (status, URL, body, the wait it asked for).
+    Failed {
+        text: String,
+        http: Option<(u16, String, String, Option<std::time::Duration>)>,
+    },
+}
+
+impl Answer {
+    fn of(read: &Result<Arc<serde_json::Value>>) -> Self {
+        match read {
+            Ok(v) => Answer::Thread(v.clone()),
+            Err(e) => Answer::Failed {
+                text: format!("{e:#}"),
+                http: e
+                    .chain()
+                    .find_map(|c| c.downcast_ref::<HttpError>())
+                    .map(|h| (h.status, h.url.clone(), h.body.clone(), h.retry_after)),
+            },
+        }
+    }
+
+    /// The answer as a result: an error the service gave stays an
+    /// [`HttpError`] (`is_throttled`, `throttle_wait` and the status checks
+    /// read it), anything else keeps its text.
+    fn into_result(self) -> Result<Arc<serde_json::Value>> {
+        match self {
+            Answer::Thread(v) => Ok(v),
+            Answer::Failed {
+                http: Some((status, url, body, retry_after)),
+                ..
+            } => Err(anyhow::Error::new(HttpError {
+                status,
+                url,
+                body,
+                retry_after,
+            })),
+            Answer::Failed { text, http: None } => Err(anyhow::anyhow!(text)),
+        }
+    }
+}
+
+/// One thread's reads: how many have finished, and the last one's answer
+/// (its lock held while a read is on its way, so the readers asking
+/// meanwhile wait for it).
+#[derive(Default)]
+struct Slot {
+    finished: AtomicU64,
+    last: tokio::sync::Mutex<Option<Answer>>,
+}
+
+static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
+
+fn thread_url(client: &TeamsClient, thread: &str) -> String {
+    format!(
+        "{}/v1/threads/{}?view=msnp24Equivalent",
+        client.chat_service_url(),
+        super::path_segment(thread)
+    )
+}
+
+/// Whose read of which thread: the account and the URL (and, in tests,
+/// the test server, so tests reading the same thread id at once don't
+/// share an answer).
+fn key(client: &TeamsClient, url: &str) -> String {
+    let k = format!("{} {url}", client.self_mri().unwrap_or_default());
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+        return format!("{k}@{addr}#{id}");
+    }
+    k
+}
+
+/// The thread `thread` as the chat service has it, read once for everyone
+/// asking while a read is on its way.
+pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde_json::Value>> {
+    let url = thread_url(client, thread);
+    let key = key(client, &url);
+    let slot = SLOTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(key.clone())
+        .or_default()
+        .clone();
+    let asked = slot.finished.load(Ordering::SeqCst);
+    let result = {
+        let mut last = slot.last.lock().await;
+        match last.as_ref() {
+            // (A read that finished after this one was asked for: it was
+            // on its way.)
+            Some(answer) if slot.finished.load(Ordering::SeqCst) > asked => {
+                tracing::debug!(thread, "thread read shared");
+                answer.clone().into_result()
+            }
+            _ => {
+                let read = async {
+                    let v: serde_json::Value = client
+                        .chat_get(&url)
+                        .await?
+                        .json()
+                        .await
+                        .context("Thread reply")?;
+                    Ok(Arc::new(v))
+                }
+                .await;
+                *last = Some(Answer::of(&read));
+                slot.finished.fetch_add(1, Ordering::SeqCst);
+                read
+            }
+        }
+    };
+    // (The last reader out takes the slot away: nothing is kept.)
+    let mut slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(map) = slots.as_mut()
+        && map.get(&key).is_some_and(|s| Arc::ptr_eq(s, &slot))
+        && Arc::strong_count(&slot) == 2
+    {
+        map.remove(&key);
+    }
+    result
+}
+
+/// The next read of `thread` sends a request of its own, even while one is
+/// on its way (a read before a write: a pin's list).
+pub fn read_afresh(client: &TeamsClient, thread: &str) {
+    let key = key(client, &thread_url(client, thread));
+    if let Some(map) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        map.remove(&key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{MockServer, Reply};
+    use serde_json::json;
+
+    const CHAT_SVC: &str = "https://amer.ng.msg.teams.microsoft.com";
+
+    fn url_of(thread: &str) -> String {
+        format!(
+            "{CHAT_SVC}/v1/threads/{}?",
+            crate::api::path_segment(thread)
+        )
+    }
+
+    /// A thread answered after `ms`, with members, a pin and a layout.
+    fn slow_thread(server: &MockServer, thread: &str, ms: u64) {
+        server.on("GET", &url_of(thread), move |_| {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            Reply::json(
+                200,
+                json!({
+                    "members": [{"id": "8:orgid:aaaa"}, {"id": "8:orgid:bbbb"}],
+                    "properties": {
+                        "pinnedItems": "[{\"itemId\":\"501\",\"itemType\":\"Message\"}]",
+                        "chatModalityType": "threads"
+                    }
+                }),
+            )
+        });
+    }
+
+    #[tokio::test]
+    async fn readers_asking_at_once_share_one_read() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:shared-read-net0881@thread.v2";
+        slow_thread(&server, thread, 300);
+        let (members, pins, layout) = tokio::join!(
+            crate::api::thread_member_ids(&client, thread),
+            crate::api::msgactions::pinned_ids(&client, thread),
+            crate::api::messages::thread_modality(&client, thread),
+        );
+        assert_eq!(members.unwrap(), ["8:orgid:aaaa", "8:orgid:bbbb"]);
+        assert_eq!(pins.unwrap(), ["501"]);
+        assert_eq!(layout.unwrap().as_deref(), Some("threads"));
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 1);
+        // Asked after it finished: a read of its own (nothing kept).
+        crate::api::msgactions::pinned_ids(&client, thread)
+            .await
+            .unwrap();
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 2);
+        // (Nothing left behind for the thread.)
+        assert!(
+            SLOTS
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_none_or(|m| !m.keys().any(|k| k.contains("shared-read-net0881")))
+        );
+    }
+
+    #[tokio::test]
+    async fn readers_asking_at_once_share_its_error_and_status() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:shared-error-net0881@thread.v2";
+        server.on("GET", &url_of(thread), |_| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            Reply::json(429, json!({})).header("Retry-After", "0.05")
+        });
+        let (a, b) = tokio::join!(thread_view(&client, thread), thread_view(&client, thread));
+        for e in [a.unwrap_err(), b.unwrap_err()] {
+            assert!(crate::api::client::is_throttled(&e), "{e:#}");
+            let h = e
+                .chain()
+                .find_map(|c| c.downcast_ref::<HttpError>())
+                .unwrap();
+            assert_eq!(h.retry_after, Some(std::time::Duration::from_millis(50)));
+        }
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_read_asked_afresh_doesnt_take_one_on_its_way() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:afresh-net0881@thread.v2";
+        slow_thread(&server, thread, 300);
+        let first = thread_view(&client, thread);
+        let second = async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            read_afresh(&client, thread);
+            thread_view(&client, thread).await
+        };
+        let (a, b) = tokio::join!(first, second);
+        assert!(a.is_ok() && b.is_ok());
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 2);
+    }
+}
