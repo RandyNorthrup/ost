@@ -23,7 +23,12 @@ Teams 26304/26334 1:1 chat header (seen live on testpc2, 2026-12-17): a sticky A
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Hover tooltips on Audio/Video call and More call options match Teams (text, delay, placement), checked live against Teams
-- [ ] #2 The call button and its chevron are reachable with Tab and act on Enter/Space; the chevron menu opens from the keyboard and its items work with arrows and Enter, as in Teams
-- [ ] #3 The participants button's name, icon and tooltip match Teams ("View and add participants, N participant")
-- [ ] #4 Side-by-side shots of OST and Teams headers (light, dark) and tests for focus order and the menu
+- [ ] #2 The participants button's name, icon and tooltip match Teams ("View and add participants, N participant")
+- [ ] #3 Side-by-side shots of OST and Teams headers (light, dark) and tests for focus order and the menu
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Scope (coordinator, 2026-12-17): keyboard focus and keys for HeaderAction (and every TapHandler/MouseArea "button") belong to the lint agent's app-wide rule and batch fixes. This task keeps the header-specific parity: the participants button's name and count, live tooltips, and the dropdown items. Tell the lint agent before touching HeaderAction itself.
+<!-- SECTION:NOTES:END -->
