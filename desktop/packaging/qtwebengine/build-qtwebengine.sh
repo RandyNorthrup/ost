@@ -48,7 +48,30 @@ SRC_URL=$(sed -n 's/^ *url: \(https:.*qtwebengine-everywhere-src-.*\.tar\.xz\)$/
 case "$SRC_URL" in *"-$VERSION.tar.xz") ;; *) echo "error: the manifest builds $SRC_URL, fetch-qt.sh pins $VERSION" >&2; exit 1 ;; esac
 
 command -v flatpak-builder >/dev/null || { echo "error: flatpak-builder isn't installed" >&2; exit 1; }
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+# Flathub's signing key, pinned as release.yml pins it (the SHA-256 of the
+# key flathub.flatpakrepo carries; fingerprint
+# 6E5C05D979C76DAF93C081354184DD4D907A7CAE, expires 2027-06-14): flatpak
+# checks the SDK and its extension against it, and they compile what gets
+# published and pinned, so a key taken from the download itself would let
+# a compromised download vouch for itself. An existing flathub remote must
+# trust that key alone, with signature checks on.
+FLATHUB_KEY_SHA256=8b124b52da2b0c8a54b338969ebc108488ca1caf718fb45ba6ffee6c7adfcbe0
+FLATHUB_KEY_FPR=6E5C05D979C76DAF93C081354184DD4D907A7CAE
+repo=$(mktemp)
+curl -fsSL --retry 3 -o "$repo" https://dl.flathub.org/repo/flathub.flatpakrepo
+key=$(sed -n 's/^GPGKey=//p' "$repo" | tr -d '\n' | sha256sum | cut -d' ' -f1)
+[ "$key" = "$FLATHUB_KEY_SHA256" ] || { echo "error: Flathub's signing key changed ($key): check it and update FLATHUB_KEY_SHA256" >&2; exit 1; }
+if flatpak remotes --user --columns=name | grep -qx flathub; then
+  flatpak remotes --user --columns=name,options | awk '$1=="flathub"' | grep -q 'no-gpg-verify' \
+    && { echo "error: the user's flathub remote doesn't check signatures" >&2; exit 1; }
+  kr=${FLATPAK_USER_DIR:-$HOME/.local/share/flatpak}/repo/flathub.trustedkeys.gpg
+  fpr=$(gpg --no-default-keyring --keyring "$kr" --with-colons --list-keys 2>/dev/null \
+    | awk -F: '$1=="pub" {p=1; next} $1=="fpr" && p {print $10; p=0}')
+  [ "$fpr" = "$FLATHUB_KEY_FPR" ] || { echo "error: the user's flathub remote trusts another key (${fpr:-none}), not $FLATHUB_KEY_FPR" >&2; exit 1; }
+else
+  flatpak remote-add --user flathub "$repo"
+fi
+rm -f "$repo"
 flatpak install --user --noninteractive flathub org.freedesktop.Sdk//25.08 org.freedesktop.Platform//25.08 \
   org.freedesktop.Sdk.Extension.node22//25.08 >/dev/null
 
