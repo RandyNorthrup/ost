@@ -455,6 +455,11 @@ pub mod qobject {
         /// (TASK-0575); -1 otherwise.
         #[qinvokable]
         fn heap_in_use_mb(self: &Backend) -> f64;
+        /// Test-harness builds: microseconds on a monotonic clock (from
+        /// its first read), for timings finer than Date.now's 1 ms
+        /// (PerfTest's callwin step, TASK-0492); -1 otherwise.
+        #[qinvokable]
+        fn clock_us(self: &Backend) -> f64;
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -999,6 +1004,23 @@ pub mod qobject {
         #[qinvokable]
         fn emoticon_name(self: &Backend, key: &QString) -> QString;
 
+        /// The compose box's `:` emoji suggestions for `query` (without its
+        /// colons) in Teams' order, as JSON [{id, label, match_at,
+        /// match_len, description, diverse}]; `exact` (a closing colon)
+        /// finds only the emoticon named exactly that; `recent` (a JSON
+        /// list of ids) ranks a tenth higher. "[]" until the catalogue is
+        /// loaded.
+        #[qinvokable]
+        fn emoji_shortcodes(
+            self: &Backend,
+            query: &QString,
+            exact: bool,
+            recent: &QString,
+        ) -> QString;
+        /// The emoticon id a typed text emoticon (`:)`, `<3`) becomes, or "".
+        #[qinvokable]
+        fn text_emoticon(self: &Backend, typed: &QString) -> QString;
+
         /// An emoticon id in the preferred skin tone when it has tones
         /// (`{id}-tone{n}`), else the id.
         #[qinvokable]
@@ -1396,6 +1418,12 @@ impl cxx_qt::Constructor<()> for qobject::Backend {
 
     fn initialize(self: Pin<&mut Self>, _: ()) {
         BACKEND.register(self);
+        // A group chat's own picture seen for the first time, or changed
+        // (by anyone): its picture is read again (TASK-0611).
+        api::on_thread_picture_changed(|thread| {
+            let chat = thread.to_string();
+            BACKEND.queue(move |b| b.check_chat_picture(&chat));
+        });
     }
 }
 
@@ -4525,162 +4553,6 @@ fn rtt_outbox() -> &'static tokio::sync::mpsc::UnboundedSender<String> {
     })
 }
 
-/// Log media health every 5 s while a call lasts.
-/// Our side of someone's transfer or park (Teams' onTransferRequested):
-/// place the call they asked for, carrying their transferor and context;
-/// once it is answered tell them (transferAcceptance, then
-/// transferCompletion code 0) and carry on in the new call; else report
-/// the failure (code 500).
-/// Teams Rooms' handling of an incoming call (RigelCallHandler's
-/// onCallStateNotified, then byomAutoAcceptService.acceptCall): fetch the
-/// full invitation (its invitationData), decide within Teams' 4 seconds,
-/// then accept by itself (the microphone on, the camera when video is
-/// allowed; a meeting's invitation joins as a meeting) or ring on the
-/// room's console for someone in the room to answer.
-async fn room_incoming(
-    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    call_id: Option<String>,
-    peer: String,
-    peer_id: String,
-    video: bool,
-) {
-    use teams_cli::calling::room_mode::Decision;
-    let (conference, thread) = {
-        let slot = call_slot().lock().await;
-        match slot.ringing.as_ref().filter(|c| c.call_id() == call_id) {
-            Some(c) => (c.is_conference(), c.thread_id()),
-            None => return,
-        }
-    };
-    let auto_exit = teams_cli::calling::room_mode::auto_exits_when_alone(thread.as_deref());
-    let checked = tokio::time::timeout(std::time::Duration::from_secs(4), async {
-        let auth = CallAuth::load().await.ok();
-        // The early attach goes out without the slot; its reply is kept
-        // on the call if it's still ringing.
-        let probe = {
-            let slot = call_slot().lock().await;
-            let call = slot.ringing.as_ref().filter(|c| c.call_id() == call_id)?;
-            auth.as_ref().and_then(|a| a.probe_video_request(call))
-        };
-        let probed = match probe {
-            Some(request) => Some(request.await),
-            None => None,
-        };
-        let mut slot = call_slot().lock().await;
-        let call = slot.ringing.as_mut().filter(|c| c.call_id() == call_id)?;
-        if let Some(probed) = probed {
-            call.probed(probed);
-        }
-        let tenant = teams_cli::config::Config::load()
-            .ok()
-            .and_then(|c| c.tenant_id());
-        Some((
-            crate::room_host::decide(call, tenant.as_deref()),
-            call.has_video(),
-            call.meeting_details().cloned(),
-        ))
-    })
-    .await;
-    let (decision, offered, details) = match checked {
-        Ok(Some(d)) => d,
-        // Taken or gone meanwhile.
-        Ok(None) => return,
-        Err(_) => {
-            tracing::info!("room mode: auto-accept timed out");
-            (Decision::Ring("Timed_out"), video, None)
-        }
-    };
-    // Teams Rooms' auto exit goes by the meeting's details (its type and
-    // schedule; a channel's Meet now is ad hoc too); without them, by its
-    // chat.
-    let kind = details
-        .as_ref()
-        .map(teams_cli::calling::room_mode::meeting_kind);
-    if let Some(d) = &details {
-        let keys: Vec<&String> = d
-            .as_object()
-            .map(|o| o.keys().collect())
-            .unwrap_or_default();
-        let (meeting_type, end_time) = (d.get("meetingType").cloned(), d.get("endTime").cloned());
-        tracing::info!(
-            ?kind,
-            ?meeting_type,
-            ?end_time,
-            ?keys,
-            "room mode: meeting details"
-        );
-    }
-    let auto_exit = match &kind {
-        Some(k) => k.adhoc,
-        None => auto_exit,
-    };
-    // Teams Rooms' title for the call: from its conversation (the chat's
-    // topic and kind, else who else is in it).
-    let (title, thread_meeting) = match tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        room_call_title(thread.as_deref(), &peer, &peer_id),
-    )
-    .await
-    {
-        Ok(t) => t,
-        Err(_) => (
-            teams_cli::calling::room_mode::call_title(
-                &teams_cli::calling::room_mode::CallConversation {
-                    others: vec![peer.clone()],
-                    ..Default::default()
-                },
-            ),
-            None,
-        ),
-    };
-    // Without the invitation's meeting details, the chat's meeting.
-    let auto_exit = match (&kind, &thread_meeting) {
-        (None, Some(m)) if !m.meeting_type.is_empty() => m.meeting_type == "Adhoc",
-        _ => auto_exit,
-    };
-    let meeting_end = kind
-        .and_then(|k| k.end)
-        .or_else(|| {
-            thread_meeting
-                .as_ref()
-                .map(|m| m.end.clone())
-                .filter(|e| !e.is_empty() && !e.starts_with("0001-"))
-        })
-        .unwrap_or_default();
-    tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
-    let accept = match decision {
-        Decision::Accept { video } => Some(video),
-        Decision::Ring(reason) => {
-            tracing::info!(reason, "room mode: ringing on the console");
-            None
-        }
-    };
-    let _ = qt.queue(move |mut this| {
-        calling::set_call_peer(QString::from(peer.as_str()));
-        calling::set_call_peer_id(QString::from(peer_id.as_str()));
-        calling::set_call_video_offered(offered);
-        calling::set_call_meeting(conference);
-        calling::set_call_scheduled(false);
-        calling::set_call_meet_now(false);
-        calling::set_call_adhoc_meeting(false);
-        calling::set_call_group(false);
-        this.as_mut().rust_mut().roster.clear();
-        this.as_mut().rust_mut().room_auto_exit = auto_exit;
-        with_core(|b| b.set_room_meeting_end(QString::from(meeting_end.as_str())));
-        // The meeting's chat: its calendar entry (end time) for Teams Rooms'
-        // end-of-meeting auto exit.
-        calling::set_call_thread_id(QString::from(thread.as_deref().unwrap_or_default()));
-        this.as_mut().rust_mut().room_saw_others = false;
-        this.as_mut().rust_mut().room_escalated = false;
-        this.as_mut().rust_mut().room_call_title = title;
-        calling::set_call_state(QString::from("ringing"));
-        if let Some(video) = accept {
-            tracing::info!(video, conference, "room mode: auto-accepting");
-            this.as_mut().accept_call(video);
-        }
-    });
-}
-
 /// Teams Rooms' title for a call in `thread` from `caller`: the thread's
 /// topic and kind (chat service thread properties), else its other
 /// members' names ([`teams_cli::calling::room_mode::call_title`]).
@@ -4971,6 +4843,20 @@ fn media_gate_key() -> &'static str {
 }
 
 /// The media gate with `key` baked in.
+/// The script every embedded page gets in a harness run only: no page
+/// can change a calendar there (src/harness_web_guard.js, TASK-0841); ""
+/// in a normal run.
+fn harness_guard_source(harness_run: bool, extra: &[String]) -> String {
+    if !harness_run {
+        return String::new();
+    }
+    include_str!("harness_web_guard.js").replacen(
+        "\"__OST_HARNESS_ACCOUNTS__\"",
+        &serde_json::to_string(extra).unwrap_or_else(|_| "[]".to_string()),
+        1,
+    )
+}
+
 fn media_gate_source(key: &str) -> String {
     include_str!("media_gate.js").replacen(
         "\"__OST_MEDIA_KEY__\"",
@@ -8322,6 +8208,9 @@ fn pinned_banner_json(chat: &str) -> String {
     }
 }
 
+/// How many pins In this chat's Pinned shows (Teams: the newest 10).
+const PINNED_SHOWN: usize = 10;
+
 /// The open chat's pinned message ids, newest first.
 fn pinned_order() -> &'static std::sync::Mutex<(String, Vec<String>)> {
     static P: OnceLock<std::sync::Mutex<(String, Vec<String>)>> = OnceLock::new();
@@ -10272,27 +10161,67 @@ async fn load_messages(
         m.reminder_due = reminders.get(&m.id).copied().unwrap_or(0);
     }
     mark("load: merge pages", merge_watch.ms(), timeline.len() as i64);
-    // Teams' banner shows the newest pin; fetch it if it isn't loaded.
-    let banner = match pinned.first() {
-        None => serde_json::Value::Null,
-        Some(id) => {
-            let shown = timeline.iter().find(|m| &m.id == id).cloned();
-            let m = match shown {
-                Some(m) => Some(m),
-                None => timed(
-                    "req: pinned message",
-                    api::messages::read_message(&client, &chat_id, id),
-                )
-                .await
-                .ok(),
+    // Teams' banner shows the newest pin, and In this chat's Pinned the
+    // newest 10 (TASK-0612): each from the timeline, else fetched (a pin
+    // can be older than the loaded page). The newest is fetched on every
+    // load, as the banner always was; the others are kept from the last
+    // load only while the chat stays open (its reloads), and fetched again
+    // when it's opened (an edit made meanwhile shows).
+    let reload = pinned_order().lock().unwrap().0 == chat_id;
+    let known: Vec<serde_json::Value> = if reload {
+        pinned_banner()
+            .lock()
+            .unwrap()
+            .get(&chat_id)
+            .and_then(|b| b["items"].as_array().cloned())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let pin_json = |m: &api::messages::MessageView| json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "mine": m.mine, "text": m.text, "time": m.time });
+    let items: Vec<serde_json::Value> =
+        futures::future::join_all(pinned.iter().take(PINNED_SHOWN).enumerate().map(|(i, id)| {
+            let shown = timeline
+                .iter()
+                .find(|m| &m.id == id)
+                .map(|m| (m.deleted, pin_json(m)));
+            // (The newest is fetched each time: the banner's.)
+            let kept = if i == 0 {
+                None
+            } else {
+                known
+                    .iter()
+                    .find(|k| k["id"].as_str() == Some(id.as_str()))
+                    .cloned()
             };
-            match m {
-                Some(m) => {
-                    json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "text": m.text, "time": m.time, "count": pinned.len() })
+            let (client, chat_id) = (&client, &chat_id);
+            async move {
+                match (shown, kept) {
+                    (Some((deleted, j)), _) => (!deleted).then_some(j),
+                    (None, Some(j)) => Some(j),
+                    (None, None) => timed(
+                        "req: pinned message",
+                        api::messages::read_message(client, chat_id, id),
+                    )
+                    .await
+                    .ok()
+                    .filter(|m| !m.deleted)
+                    .map(|m| pin_json(&m)),
                 }
-                None => serde_json::Value::Null,
             }
+        }))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    let banner = match (pinned.first(), items.first()) {
+        (Some(first), Some(m)) if m["id"].as_str() == Some(first.as_str()) => {
+            let mut b = m.clone();
+            b["count"] = json!(pinned.len());
+            b["items"] = json!(items.clone());
+            b
         }
+        _ => serde_json::Value::Null,
     };
     set_pinned_banner(&chat_id, banner);
     *pinned_order().lock().unwrap() = (chat_id.clone(), pinned);
@@ -11764,7 +11693,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         // check; it rings on the console only when that doesn't accept it.
         let room = teams_cli::calling::room_mode::is_active();
         if room {
-            runtime().spawn(room_incoming(
+            runtime().spawn(calling::room_incoming(
                 qt.clone(),
                 call_id.clone(),
                 peer.clone(),
@@ -14299,13 +14228,20 @@ fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::Photo
     if id.starts_with("8:teamsvisitor:") {
         return Some((PhotoOwner::Named, String::new()));
     }
-    // A group chat without its own picture: Teams' merged picture of its
-    // members.
-    if let Some(thread) = id.strip_prefix("chat:") {
+    // A group chat: its own picture, else Teams' merged picture of its
+    // members; "chatmembers:" always the merged one (Change profile
+    // picture's way back to it).
+    let merged = id.strip_prefix("chatmembers:");
+    if let Some(thread) = id.strip_prefix("chat:").or(merged) {
         let valid = thread.starts_with("19:")
             && thread.len() < 200
             && !thread.contains(['/', '?', '#', ' ']);
-        return valid.then(|| (PhotoOwner::Chat, thread.to_string()));
+        let target = if merged.is_some() {
+            format!("{thread}{}", api::directory::MERGED_ONLY)
+        } else {
+            thread.to_string()
+        };
+        return valid.then_some((PhotoOwner::Chat, target));
     }
     // Someone known by mail (an event's organizer): looked up when fetched.
     if let Some(mail) = id.strip_prefix("mail:") {
@@ -15200,6 +15136,16 @@ mod tests {
             Some((PhotoOwner::SharePoint, "ann.lee@contoso.com".to_string()))
         );
         assert_eq!(photo_target("sp:not an address", None), None);
+        // A group chat: its picture, or always its members' merged one.
+        assert_eq!(
+            photo_target("chat:19:abc@thread.v2", None),
+            Some((PhotoOwner::Chat, "19:abc@thread.v2".to_string()))
+        );
+        assert_eq!(
+            photo_target("chatmembers:19:abc@thread.v2", None),
+            Some((PhotoOwner::Chat, "19:abc@thread.v2#merged".to_string()))
+        );
+        assert_eq!(photo_target("chatmembers:19:a#b@thread.v2", None), None);
         // An organizer known by mail; nothing that isn't one.
         assert_eq!(
             photo_target("mail:Ann.Lee@Contoso.com", None),

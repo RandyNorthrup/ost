@@ -6,6 +6,7 @@
 use anyhow::{Context, Result, bail};
 
 use super::client::TeamsClient;
+use super::harness_guard::GuardedSend;
 
 /// One calendar event, times in UTC (ISO 8601).
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -194,7 +195,7 @@ async fn personal_event(client: &TeamsClient, id: &str) -> Result<serde_json::Va
         .http()
         .get(url)
         .headers(mt_headers(client, &token))
-        .send()
+        .send_read()
         .await?
         .error_for_status()
         .context("Event")?
@@ -221,7 +222,7 @@ async fn personal_event_delete(client: &TeamsClient, id: &str) -> Result<()> {
         .http()
         .delete(url)
         .headers(mt_headers(client, &token))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -245,7 +246,7 @@ pub async fn personal_remove_from_calendar(client: &TeamsClient, id: &str) -> Re
         .http()
         .delete(url)
         .headers(mt_headers(client, &token))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -376,7 +377,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -408,7 +409,7 @@ async fn personal_event_patch(
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -694,7 +695,7 @@ async fn personal_calendar_view(
     let req = client.http().get(url);
     let v: serde_json::Value = client
         .middle_tier_auth(req, &token)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Calendar")?
@@ -1536,7 +1537,7 @@ async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde
             "exchange.behavior=\"ReorderCalendars\", IdType=\"ImmutableId\"",
         )
         .json(body)
-        .send()
+        .send_guarded()
         .await
         .context("Outlook didn't answer")?;
     let status = resp.status();
@@ -2345,6 +2346,200 @@ pub async fn respond(
     respond_with_time(client, ev, response, send_response, note, None).await
 }
 
+/// An event's people, its organizer and attendees ({organizer, attendees}
+/// as Graph or Teams' middle tier names them): what the test harness checks
+/// before it sends anything to them (TASK-0841).
+pub async fn event_people(client: &TeamsClient, id: &str) -> Result<serde_json::Value> {
+    let v: serde_json::Value = if client.is_personal() {
+        personal_event(client, id).await?
+    } else {
+        client
+            .graph_get_with(
+                &format!(
+                    "/me/events/{}?$select=organizer,attendees",
+                    event_path_id(id)?
+                ),
+                &[("Prefer", "IdType=\"ImmutableId\"")],
+            )
+            .await?
+            .json()
+            .await
+            .context("The event's people")?
+    };
+    Ok(event_people_of(&v))
+}
+
+/// Just an event's organizer and attendees (a personal event's organizer
+/// is its `organizerAddress`).
+fn event_people_of(v: &serde_json::Value) -> serde_json::Value {
+    let organizer = match v.get("organizerAddress").and_then(|a| a.as_str()) {
+        Some(a) if v["organizer"].is_null() => serde_json::json!({ "address": a }),
+        _ => v["organizer"].clone(),
+    };
+    serde_json::json!({ "organizer": organizer, "attendees": v["attendees"] })
+}
+
+/// A team's members' addresses ([{address}]: their mail, else their sign-in
+/// name), for the test harness's check before a channel meeting goes to the
+/// team (TASK-0841). A member with neither reads as unknown@invalid, which
+/// the check refuses.
+pub async fn team_member_addresses(
+    client: &TeamsClient,
+    team_id: &str,
+) -> Result<serde_json::Value> {
+    if team_id.is_empty() || !team_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        bail!("Not a team id");
+    }
+    // (Every page: a later one may hold the member who isn't a test
+    // account. A team too big to read whole is refused by the caller.)
+    let mut path = format!("/groups/{team_id}/members?$select=mail,userPrincipalName&$top=999");
+    let mut all = Vec::new();
+    for _ in 0..MEMBER_PAGES {
+        let v: serde_json::Value = client
+            .graph_get(&path)
+            .await?
+            .json()
+            .await
+            .context("The team's members")?;
+        if let Some(list) = team_members_of(&v).as_array() {
+            all.extend(list.iter().cloned());
+        }
+        match v["@odata.nextLink"].as_str() {
+            Some(next) => path = graph_relative(next)?,
+            None => return Ok(serde_json::Value::Array(all)),
+        }
+    }
+    bail!("The team has more than {} pages of members", MEMBER_PAGES)
+}
+
+/// How many pages of a team's members [`team_member_addresses`] reads.
+const MEMBER_PAGES: usize = 20;
+
+/// A Graph nextLink as a path for [`TeamsClient::graph_get`].
+fn graph_relative(link: &str) -> Result<String> {
+    [
+        "https://graph.microsoft.com/v1.0",
+        "https://graph.microsoft.com/beta",
+    ]
+    .iter()
+    .find_map(|b| link.strip_prefix(b))
+    .filter(|p| p.starts_with('/'))
+    .map(str::to_string)
+    .context("Not a Graph link")
+}
+
+/// A team calendar's event's people (organizer and attendees), by its id
+/// or its iCalUId (hex): the harness check's (TASK-0841). An iCalUId that
+/// finds no event is an error, never "no one".
+pub async fn group_event_people(
+    client: &TeamsClient,
+    group_id: &str,
+    event: &str,
+) -> Result<serde_json::Value> {
+    if group_id.is_empty() || !group_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        bail!("Not a team id");
+    }
+    if event.len() >= 32 && event.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let v: serde_json::Value = client
+            .graph_get(&format!(
+                "/groups/{group_id}/events?$filter=iCalUId eq '{event}'&$select=organizer,attendees&$top=50"
+            ))
+            .await?
+            .json()
+            .await
+            .context("The event's people")?;
+        return people_found(&v);
+    }
+    let v: serde_json::Value = client
+        .graph_get(&format!(
+            "/groups/{group_id}/events/{}?$select=organizer,attendees",
+            event_path_id(event)?
+        ))
+        .await?
+        .json()
+        .await
+        .context("The event's people")?;
+    Ok(event_people_of(&v))
+}
+
+/// The people of the events a Graph list found; an error when it found
+/// none.
+fn people_found(v: &serde_json::Value) -> Result<serde_json::Value> {
+    let found: Vec<serde_json::Value> = v["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(event_people_of)
+        .collect();
+    if found.is_empty() {
+        bail!("No event with that iCalUId");
+    }
+    Ok(serde_json::Value::Array(found))
+}
+
+/// An event's people by its iCalUId (what Teams' middle tier names an
+/// event by): every copy in your calendar with that iCalUId, their
+/// organizers and attendees, as [`event_people`] reads one.
+pub async fn event_people_by_ical(
+    client: &TeamsClient,
+    ical_uid: &str,
+) -> Result<serde_json::Value> {
+    if ical_uid.is_empty() || !ical_uid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("Not an iCalUId");
+    }
+    // (A personal account's calendar is the middle tier's, which takes
+    // the iCalUId as the event's id; its Graph token reaches only
+    // OneDrive.)
+    if client.is_personal() {
+        let v = personal_event(client, ical_uid).await?;
+        return Ok(serde_json::Value::Array(vec![event_people_of(&v)]));
+    }
+    let v: serde_json::Value = client
+        .graph_get(&format!(
+            "/me/events?$filter=iCalUId eq '{ical_uid}'&$select=organizer,attendees&$top=50"
+        ))
+        .await?
+        .json()
+        .await
+        .context("The event's people")?;
+    people_found(&v)
+}
+
+/// A team's group id from its group mailbox (the middle tier's
+/// groups/smtp:…).
+pub async fn group_id_of_mail(client: &TeamsClient, mail: &str) -> Result<String> {
+    if !mail.contains('@') || mail.contains('\'') || mail.chars().any(char::is_whitespace) {
+        bail!("Not a group mailbox");
+    }
+    let v: serde_json::Value = client
+        .graph_get(&format!("/groups?$filter=mail eq '{mail}'&$select=id"))
+        .await?
+        .json()
+        .await
+        .context("The team's group")?;
+    v.pointer("/value/0/id")
+        .and_then(|i| i.as_str())
+        .map(str::to_string)
+        .context("No team has that mailbox")
+}
+
+/// [`team_member_addresses`] from Graph's answer.
+fn team_members_of(v: &serde_json::Value) -> serde_json::Value {
+    let list: Vec<serde_json::Value> = v["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            let a = ["mail", "userPrincipalName"]
+                .iter()
+                .find_map(|k| m[*k].as_str().filter(|a| a.contains('@')))
+                .unwrap_or("unknown@invalid");
+            serde_json::json!({ "address": a })
+        })
+        .collect();
+    serde_json::Value::Array(list)
+}
+
 /// Propose a new time, as Teams' calendar does from an invitation
 /// ("Tentative and propose new time", "Decline and propose new time"):
 /// Outlook's `RespondToCalendarEvent` with `ProposedStartTime` and
@@ -2492,7 +2687,7 @@ async fn personal_respond(
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -2604,7 +2799,7 @@ async fn respond_mt(
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&serde_json::json!({ "responseType": kind, "sendResponse": send_response, "comment": note.trim(), "attendance": attendance }))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -2913,7 +3108,7 @@ impl OutlookBoot {
         } else {
             req.header("cookie", cookie_header(&self.jar))
         };
-        match req.send().await {
+        match req.send_guarded().await {
             Ok(r) => {
                 keep_cookies(&mut self.jar, &set_cookies(r.headers()));
                 let status = r.status().as_u16();
@@ -2956,7 +3151,10 @@ impl OutlookBoot {
         } else {
             post.header("cookie", cookie_header(&self.jar))
         };
-        let r = post.send().await.context("Outlook's language post")?;
+        let r = post
+            .send_guarded()
+            .await
+            .context("Outlook's language post")?;
         let status = r.status().as_u16();
         let err = r
             .headers()
@@ -3369,7 +3567,7 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
     };
     let resp = req
         .body(payload)
-        .send()
+        .send_guarded()
         .await
         .with_context(|| format!("{action} failed"))?;
     let status = resp.status();
@@ -3459,7 +3657,7 @@ pub async fn ows(
         req = req.json(b);
     }
     let resp = req
-        .send()
+        .send_guarded()
         .await
         .with_context(|| format!("{method} {path} failed"))?;
     let status = resp.status();
@@ -3942,7 +4140,7 @@ pub async fn availability(
         .put(format!("{base}/v2.0/me/calendars/schedules"))
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Availability")?
@@ -4391,7 +4589,8 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         ev["eventRecurrenceRange"] = r.get("range").cloned().unwrap_or_default();
     }
     if let Some(c) = &form.channel {
-        ev["categories"] = serde_json::json!([]);
+        // (Teams 26334's New meeting window for a channel has Category ▾.)
+        ev["categories"] = serde_json::json!(form.categories);
         ev["mailboxAddress"] = serde_json::json!(group_mail.unwrap_or_default());
         ev["skypeTeamsData"] = serde_json::json!(
             serde_json::json!({"cid": c.channel_id, "uid": me.mri, "type": 0}).to_string()
@@ -4472,7 +4671,7 @@ pub async fn schedule(
                 .post(&url)
                 .headers(mt_headers(client, &token))
                 .json(&body)
-                .send()
+                .send_guarded()
                 .await?;
             let status = r.status();
             let text = r.text().await.unwrap_or_default();
@@ -4538,7 +4737,7 @@ pub async fn personal_meeting_create(client: &TeamsClient) -> Result<serde_json:
         ))
         .headers(mt_headers(client, &token))
         .json(&serde_json::json!({"isStreamEnabled": false, "meetingType": "Scheduled"}))
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("New meeting")?
@@ -4592,7 +4791,7 @@ pub async fn meet_now(client: &TeamsClient, subject: &str) -> Result<String> {
     let v: serde_json::Value = client
         .middle_tier_auth(req, &token)
         .json(&serde_json::json!({"meetingType": "MeetNow", "isStreamEnabled": false, "subject": subject, "unhideChatThread": true}))
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Meet now")?
@@ -4910,7 +5109,7 @@ pub async fn update_meeting(
         ))
         .headers(mt_headers(client, &token))
         .json(&serde_json::json!({ "updatedCalendarEvent": ev }))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -5431,7 +5630,7 @@ pub async fn cancel_meeting(
             .put(url)
             .headers(mt_headers(client, &token))
             .json(&body)
-            .send()
+            .send_guarded()
             .await?
             .error_for_status()
             .context("Cancel the channel meeting")?;
@@ -5522,7 +5721,7 @@ pub async fn forward_meeting(
         .post(url)
         .bearer_auth(&token)
         .json(&serde_json::json!({ "forwardAttendees": attendees, "messageBodyPrefix": note }))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -5594,7 +5793,7 @@ pub async fn update_team_meeting(
         .http()
         .get(get)
         .bearer_auth(&token)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Read the channel meeting")?
@@ -5640,7 +5839,7 @@ pub async fn update_team_meeting(
         .put(url)
         .bearer_auth(&token)
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -6016,6 +6215,58 @@ pub mod fuzzing {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    #[test]
+    fn an_events_people_are_its_organizer_and_attendees() {
+        use serde_json::json;
+        let v = json!({ "subject": "s", "body": { "content": "x@y.example" },
+            "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } },
+            "attendees": [{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" } }] });
+        assert_eq!(
+            super::event_people_of(&v),
+            json!({ "organizer": v["organizer"], "attendees": v["attendees"] })
+        );
+        assert_eq!(
+            super::event_people_of(&json!({})),
+            json!({ "organizer": null, "attendees": null })
+        );
+        // A personal event: its organizer is organizerAddress.
+        let personal = json!({ "organizerAddress": "someone@outlook.example", "attendees": [{ "address": "ost-test2@scnetsolutions.com" }] });
+        assert_eq!(
+            super::event_people_of(&personal)["organizer"],
+            json!({ "address": "someone@outlook.example" })
+        );
+    }
+
+    #[test]
+    fn an_ical_lookup_that_finds_no_event_is_an_error() {
+        use serde_json::json;
+        assert!(super::people_found(&json!({ "value": [] })).is_err());
+        assert!(super::people_found(&json!({})).is_err());
+        let one = json!({ "value": [{ "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } } }] });
+        assert_eq!(
+            super::people_found(&one).unwrap().as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(
+            super::graph_relative("https://graph.microsoft.com/v1.0/groups/g/members?$skiptoken=x")
+                .unwrap(),
+            "/groups/g/members?$skiptoken=x"
+        );
+        assert!(super::graph_relative("https://evil.example/v1.0/x").is_err());
+    }
+
+    #[test]
+    fn a_teams_members_are_their_mail_or_sign_in_name() {
+        use serde_json::json;
+        let v = json!({ "value": [{ "mail": "ost-test2@scnetsolutions.com" },
+            { "mail": null, "userPrincipalName": "guest_x#EXT#@scnet.example" }, { "mail": null }] });
+        assert_eq!(
+            super::team_members_of(&v),
+            json!([{ "address": "ost-test2@scnetsolutions.com" },
+            { "address": "guest_x#EXT#@scnet.example" }, { "address": "unknown@invalid" }])
+        );
+    }
+
     #[test]
     fn the_week_comes_from_outlooks_user_options() {
         // OST Test 2 with "Show the first day of the week as" Monday, work
@@ -7310,8 +7561,10 @@ mod tests {
         ch.recurrence = Some(
             serde_json::json!({"pattern": {"patternType": 2, "weekly": {"interval": 1, "daysOfTheWeek": [2]}}, "range": {"startDate": "2026-11-17T00:00:00-08:00"}}),
         );
+        ch.categories = vec!["Red category".into()];
         let c = super::mt_event(&ch, &me, Some("Team@x.com")).unwrap();
         assert_eq!(c["eventType"], "RecurringMaster");
+        assert_eq!(c["categories"], serde_json::json!(["Red category"]));
         assert_eq!(c["mailboxAddress"], "Team@x.com");
         assert_eq!(
             c["attendees"].as_array().unwrap().last().unwrap()["address"],

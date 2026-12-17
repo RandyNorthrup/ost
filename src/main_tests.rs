@@ -117,6 +117,15 @@ fn send_needs_a_recipient_and_a_message() {
 }
 
 #[test]
+fn chat_with_needs_someone() {
+    match parse(&["chat-with", "ann@x.test"]).command {
+        Commands::ChatWith { who } => assert_eq!(who, "ann@x.test"),
+        _ => panic!("not chat-with"),
+    }
+    assert_eq!(refused(&["chat-with"]), ErrorKind::MissingRequiredArgument);
+}
+
+#[test]
 fn presence_reads_or_sets() {
     assert!(matches!(
         parse(&["presence"]).command,

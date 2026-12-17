@@ -7,7 +7,9 @@
 #
 #   qml  qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
-#        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h
+#        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
+#        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
+#        (CI on a pull request: the ones it changes, see tidy_files below)
 #   js   ESLint (eslint.config.mjs) over the .js and .mjs files; needs
 #        `npm ci --prefix tools/lint` once
 #   sh   ShellCheck over every shell script
@@ -47,6 +49,32 @@ lint_qml() {
   fi
 }
 
+# The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
+# TIDY_FILES names ("none": no file). ci.yml's Changed files job sets it on a
+# pull request to the .cpp files the pull request changes, or to "all" when
+# it changes what every file is checked against (a header, .clang-tidy, this
+# script, the workflow, the build dependencies); main, tags and every other
+# run check all of them. A name that isn't an existing desktop/src/*.cpp
+# file of plain characters means all of them.
+tidy_files() {
+  case ${TIDY_FILES:-all} in
+    all) printf '%s\n' desktop/src/*.cpp; return ;;
+    none) return ;;
+  esac
+  set -f  # (the names as given, never as patterns)
+  # shellcheck disable=SC2086  # one file name per word
+  names=$(printf '%s\n' $TIDY_FILES)
+  set +f
+  if printf '%s\n' "$names" | grep -qvxE 'desktop/src/[A-Za-z0-9_][A-Za-z0-9_.-]*\.cpp'; then
+    printf '%s\n' desktop/src/*.cpp
+    return
+  fi
+  for f in $names; do
+    [ -f "$f" ] || { printf '%s\n' desktop/src/*.cpp; return; }
+  done
+  printf '%s\n' "$names"
+}
+
 lint_cpp() {
   echo "== clang-format"
   "${CLANG_FORMAT:-clang-format}" --version
@@ -54,6 +82,13 @@ lint_cpp() {
   # each failure returns explicitly.)
   "${CLANG_FORMAT:-clang-format}" --dry-run --Werror desktop/src/*.cpp desktop/src/*.h || return 1
   echo "== clang-tidy"
+  files=$(tidy_files)
+  all=$(printf '%s\n' desktop/src/*.cpp | wc -l)
+  if [ -z "$files" ]; then
+    echo "clang-tidy: no .cpp file to check (TIDY_FILES=none: this pull request changes none, and none of what they're checked against)"
+    return 0
+  fi
+  echo "clang-tidy: $(printf '%s\n' "$files" | wc -l) of $all .cpp files"
   "${CLANG_TIDY:-clang-tidy}" --version | sed -n 2p
   # The same headers the build compiles against (build.rs: Qt's modules
   # and FFmpeg), as system headers so their own findings don't count.
@@ -63,7 +98,7 @@ lint_cpp() {
   export TIDY_FLAGS
   rm -f target/clang-tidy.*.log
   # shellcheck disable=SC2016  # expanded by the inner shell, once per file
-  printf '%s\n' desktop/src/*.cpp | xargs -P "$jobs" -n 1 sh -c \
+  printf '%s\n' "$files" | xargs -P "$jobs" -n 1 sh -c \
     '${CLANG_TIDY:-clang-tidy} --quiet "$0" -- -std=c++20 -fPIC -Idesktop/src $TIDY_FLAGS \
        > "target/clang-tidy.$(basename "$0").log" 2>&1 \
        || echo "error: clang-tidy failed on $0" >> "target/clang-tidy.$(basename "$0").log"'
@@ -97,7 +132,12 @@ lint_py() {
   "${RUFF:-ruff}" check . || return 1
   # OST Sans (tools/fonts/build_ost_sans.py): the shipped files are the
   # built ones, and their widths match Segoe UI's (TASK-0727).
-  python3 -m unittest tools/fonts/test_ost_sans.py
+  python3 -m unittest tools/fonts/test_ost_sans.py || return 1
+  # The virtual FIDO2 key's authenticator and CTAPHID framing (no device or root needed).
+  python3 -m unittest tools/testinfra/fidokey/test_fidokey.py || return 1
+  # The overlap scan's pixel checks (bleed.py, seethrough.py) over synthetic windows. They need
+  # Pillow (python3-pil), which the lint venv (Ruff only) hasn't: the system interpreter runs them.
+  /usr/bin/python3 -m unittest tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py
 }
 
 lint_cov() {

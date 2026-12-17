@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use super::client::TeamsClient;
+use super::harness_guard::GuardedSend;
 
 /// The extended property Teams' meetings carry their channel in.
 pub const TEAMS_PROPERTY: &str =
@@ -245,7 +246,7 @@ pub async fn add_to_my_calendar(
         ))
         .bearer_auth(&token)
         .header("Content-Length", "0")
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Add to calendar")?;

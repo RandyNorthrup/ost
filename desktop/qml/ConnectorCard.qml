@@ -52,7 +52,7 @@ Item {
         s = th.esc(s)
         s = s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/__(.+?)__/g, "<b>$1</b>")
         s = s.replace(/(^|[^*\w])\*(?!\s)(.+?)\*(?!\w)/g, "$1<i>$2</i>").replace(/(^|[^_\w])_(?!\s)(.+?)_(?!\w)/g, "$1<i>$2</i>")
-        s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => "<a href=\"" + th.esc(links[Number(i)]) + "\" style=\"color:" + th.brandLink + ";text-decoration:none\">").replace(/\u0003/g, "</a>")
+        s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => "<a href=\"" + th.esc(links[Number(i)]) + "\" style=\"color:" + th.brandLink + ";text-decoration:none;font-weight:400\">").replace(/\u0003/g, "</a>")
         return CardMd.restoreEscapes(s, c => th.esc(c))
     }
 
@@ -127,7 +127,10 @@ Item {
             Item {
                 required property var modelData
                 width: md.width
-                height: modelData.list ? 14 + listCol.height + 14 : Math.max(1, para.lineCount) * 20
+                // Rich text counts a wrapped paragraph as one line: its
+                // height tells (20 a line; the last can measure a little
+                // less on some fonts).
+                height: modelData.list ? 14 + listCol.height + 14 : Math.max(1, Math.round(para.implicitHeight / 20)) * 20
                 Text {
                     id: para
                     visible: !parent.modelData.list
@@ -149,7 +152,7 @@ Item {
                         model: parent.parent.modelData.list || []
                         Item {
                             required property string modelData
-                            width: parent.width; height: Math.max(1, li.lineCount) * 20
+                            width: parent.width; height: Math.max(1, Math.round(li.implicitHeight / 20)) * 20
                             Rectangle { x: -14; y: 8; width: 5; height: 5; radius: 2.5; color: card.th.textStrong }
                             Text {
                                 id: li
