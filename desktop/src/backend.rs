@@ -14954,6 +14954,15 @@ async fn fetch_photo(
     Ok(fetched)
 }
 
+/// A picture's temporary file while it's written, unique to this write
+/// (Codex on #703: two stores of one key shared `<key>.tmp`, and the second
+/// rename failed with the first's file gone).
+fn photo_tmp(dir: &std::path::Path, key: &str) -> std::path::PathBuf {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let n = WRITES.fetch_add(1, Ordering::Relaxed);
+    dir.join(format!("{key}.{}-{n}.tmp", std::process::id()))
+}
+
 /// [`fetch_photo`]'s cache side, for a picture as the service answered.
 fn store_photo(
     dir: &std::path::Path,
@@ -15000,9 +15009,15 @@ fn store_photo(
                     changed: false,
                 });
             }
-            let tmp = dir.join(format!("{key}.tmp"));
+            // (A file of its own: an avatar's fetch and a prefetch of the
+            // same picture may store it at once; each renames its own, and
+            // the last one in place is the same picture.)
+            let tmp = photo_tmp(dir, key);
             write_private(&tmp, &bytes)?;
-            std::fs::rename(&tmp, &jpg)?;
+            if let Err(e) = std::fs::rename(&tmp, &jpg) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e.into());
+            }
             let _ = std::fs::remove_file(&checked);
             Ok(PhotoFetched {
                 url: Some(photo_url(&jpg)),
@@ -15707,8 +15722,8 @@ mod tests {
     use super::{
         PhotoFetched, camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones,
         chat_muted, is_post_thread, listed_chat_name, name_lookup_asked, os_settings_command_in,
-        person_mri, photo_by_id_in, photo_checked_age, photo_target, photo_url, should_notify,
-        store_photo,
+        person_mri, photo_by_id_in, photo_checked_age, photo_target, photo_tmp, photo_url,
+        should_notify, store_photo,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -15870,6 +15885,49 @@ mod tests {
         ] {
             assert_eq!(person_mri(not), None, "{not}");
         }
+    }
+
+    // An avatar's fetch and a prefetch storing one picture at once (Codex on
+    // #703) write files of their own, and both stores land: no rename finds
+    // the other's temporary file gone.
+    #[test]
+    fn two_stores_of_one_picture_both_land() {
+        use teams_cli::api::directory::Picture;
+        // (store_photo makes its folder's parent private: a folder of the
+        // test's own, never the system's temp folder itself.)
+        let root = std::env::temp_dir().join(format!("ost-photo-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("photos");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_ne!(photo_tmp(&dir, "k"), photo_tmp(&dir, "k"));
+        let stores: Vec<_> = (0..8)
+            .map(|_| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    store_photo(
+                        &dir,
+                        "k",
+                        Picture::Bytes {
+                            bytes: vec![7; 4096],
+                            etag: None,
+                        },
+                    )
+                    .is_ok()
+                })
+            })
+            .collect();
+        for s in stores {
+            assert!(s.join().unwrap(), "every store lands");
+        }
+        assert_eq!(std::fs::read(dir.join("k.jpg")).unwrap(), vec![7; 4096]);
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "no temporary file left: {left:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // Two avatars asking for one person's name by different ids (an MRI and

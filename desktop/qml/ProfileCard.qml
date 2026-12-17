@@ -61,8 +61,10 @@ Popup {
         const s = opener && opener.who === id ? opener : { who: id }
         // Yourself: your own name, as your loaded card has it (your notes
         // chat's header passes "<you> (You)", which the card never shows).
-        const own = String(id).toLowerCase() === String(backend.userMri || "").toLowerCase() && backend.userName.length > 0
-        return { who: id, name: own ? backend.userName : (s.name || backend.knownPersonName(id)), presence: s.presence || "" }
+        // (One lookup of the backend: qmllint's unqualified count.)
+        const be = backend
+        const own = String(id).toLowerCase() === String(be.userMri || "").toLowerCase() && String(be.userName || "").length > 0
+        return { who: id, name: own ? be.userName : (s.name || be.knownPersonName(id)), presence: s.presence || "" }
     }
     /// Open `mri`'s card from a picture or name clicked anywhere
     /// (backend.requestProfile): what the opener knew names it at once.
