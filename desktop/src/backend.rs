@@ -13485,20 +13485,72 @@ async fn fetch_compliance_of(
                         })
                         .collect();
                 if !found.is_empty() {
-                    // Only into the call it was asked for (Codex); its
-                    // recorders resolved only once there (a call put on
-                    // hold meanwhile asks again on its way back).
-                    let said: Vec<String> = found.iter().map(|b| b.bot.clone()).collect();
-                    let call = call.clone();
-                    publish_compliance_then(&qt, found, Some(generation), move || {
-                        compliance_resolved(&call, &said)
-                    });
+                    route_compliance_answer(&qt, found, generation, &call).await;
                 }
             }
             Err(e) => tracing::info!("compliance: participant list: {}", short_error(&e)),
         }
     });
     true
+}
+
+/// A participant-list answer (`found`) for call `call` (its compliance key)
+/// taken to that call wherever it is now (Codex): into the window while
+/// it's the call shown (and still the same generation); kept with it while
+/// it's held (call waiting's hold, or the main meeting held during a
+/// breakout room, whose join changes no generation), shown when it comes
+/// back; dropped once it's gone. Its recorders resolved only where it went.
+/// (A call out of the slot for a moment is looked for again.)
+async fn route_compliance_answer(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    found: Vec<teams_cli::calling::compliance::ComplianceRecording>,
+    generation: u64,
+    call: &str,
+) {
+    use teams_cli::calling::compliance;
+    let said: Vec<String> = found.iter().map(|b| b.bot.clone()).collect();
+    let routed = until_asked(COMPLIANCE_CALL_WAIT, COMPLIANCE_CALL_POLL, || {
+        let (qt, found, said, call) = (qt.clone(), found.clone(), said.clone(), call.to_string());
+        async move {
+            let mut slot = call_slot().lock().await;
+            if compliance_call_key(&slot).as_deref() == Some(call.as_str()) {
+                drop(slot);
+                publish_compliance_then(&qt, found, Some(generation), move || {
+                    compliance_resolved(&call, &said)
+                });
+                return true;
+            }
+            if slot
+                .held_main
+                .as_ref()
+                .is_some_and(|(c, _, _)| c.call_tag() == call)
+            {
+                drop(slot);
+                let mut held = calling::held_main_compliance();
+                *held = compliance::window_json(&compliance::filled(
+                    &compliance::bots_from_window_json(&held),
+                    &found,
+                ));
+                drop(held);
+                compliance_resolved(&call, &said);
+                tracing::info!("compliance: an answer kept with the held main meeting");
+                return true;
+            }
+            if call_waiting::compliance_answer_for_held(&mut slot, &call, &found) {
+                drop(slot);
+                compliance_resolved(&call, &said);
+                tracing::info!("compliance: an answer kept with its held call");
+                return true;
+            }
+            // Another call shown: this one's gone. None at all: out of the
+            // slot for a moment, looked for again.
+            slot.outgoing.is_some() || slot.active.is_some()
+        }
+    })
+    .await;
+    if !routed {
+        tracing::info!("compliance: an answer for a call no longer here dropped");
+    }
 }
 
 /// Compliance recorders' newest states for the call window (its notice and

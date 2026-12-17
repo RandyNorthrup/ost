@@ -62,6 +62,29 @@ pub(super) fn held_calls_mut(slot: &mut CallSlot) -> impl Iterator<Item = &mut H
         .chain(slot.held_more.iter_mut().rev())
 }
 
+/// A recorder lookup's answer (`found`) for held call `call` (its
+/// compliance key: tag, else id): kept with it, filling only what its
+/// roster hasn't said, so it shows when the call comes back (Codex).
+/// Whether `call` is held.
+pub(super) fn compliance_answer_for_held(
+    slot: &mut CallSlot,
+    call: &str,
+    found: &[teams_cli::calling::compliance::ComplianceRecording],
+) -> bool {
+    use teams_cli::calling::compliance;
+    for h in held_calls_mut(slot) {
+        if h.tag().or_else(|| h.call_id()).as_deref() == Some(call) {
+            let kept = compliance::window_json(&compliance::filled(
+                &compliance::bots_from_window_json(&h.ui.compliance.to_string()),
+                found,
+            ));
+            h.ui.compliance = QString::from(kept.as_str());
+            return true;
+        }
+    }
+    false
+}
+
 /// The held calls' ids (the other-device banner isn't for them).
 pub(super) fn held_ids(slot: &CallSlot) -> Vec<String> {
     held_calls(slot).filter_map(Held::call_id).collect()
