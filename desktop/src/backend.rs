@@ -7066,11 +7066,14 @@ fn short_error(e: &anyhow::Error) -> String {
 }
 
 /// After something worked (a chat's messages loaded, the chat list read):
-/// the app-wide error line goes, its cause gone (issue #671: Randy's stayed
-/// up for hours after the throttle that raised it was over).
+/// the app-wide error line goes when it told of a failure that passes with
+/// time, a throttle, the network, the service's own trouble, now over
+/// (issue #671: Randy's stayed up for hours after the throttle that raised
+/// it ended). Another (an action refused) stays until dismissed.
 pub(crate) fn clear_status_after_success() {
     with_core(|mut b| {
-        if !b.rust().status_text.is_empty() && b.rust().signed_in {
+        let text = b.rust().status_text.to_string();
+        if !text.is_empty() && api::client::is_passing_error(&text) {
             b.as_mut().set_status_text(QString::default());
         }
     });

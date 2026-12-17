@@ -191,6 +191,28 @@ impl ChatPush {
     pub fn list_changes(&self) -> Vec<(String, ListChange)> {
         list_changes_in(&self.events)
     }
+
+    /// The read horizon each conversation update in the push carries
+    /// (`properties.consumptionhorizon`, "{id};{time};{clientMessageId}"),
+    /// for telling a client's own read's echo from another client's change
+    /// (TASK-0849).
+    pub fn conversation_horizons(&self) -> Vec<(String, String)> {
+        self.events
+            .iter()
+            .filter(|ev| {
+                ev.get("resourceType")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("ConversationUpdate"))
+            })
+            .filter_map(|ev| {
+                let id = event_conversation_id(ev)?;
+                let h = ev
+                    .pointer("/resource/properties/consumptionhorizon")
+                    .and_then(Value::as_str)?;
+                Some((id, h.to_string()))
+            })
+            .collect()
+    }
 }
 
 /// What a push changed of one conversation, as a client's chat list sees
