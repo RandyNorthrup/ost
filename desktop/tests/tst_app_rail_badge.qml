@@ -11,6 +11,7 @@ import "../qml" as Ost
 // count is a 16 px fui-CounterBadge at 36,97 on a 68 x 44 button at 0,92
 // whose 24 px icon is at 22,101, so the badge sits 14 px right of the
 // icon's left edge and 4 px above its top. The same with app names shown.
+// Its fill is rgb(218,59,1) (winpc, 2026-12-17).
 // Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: root
@@ -65,6 +66,8 @@ Item {
             const icon = iconBeside(badge)
             verify(icon, "icon beside badge " + count)
             compare(badge.height, 16)
+            // Teams' app bar count: rgb(218,59,1).
+            verify(Qt.colorEqual(badge.color, "#DA3B01"), "badge " + count + " fill " + badge.color)
             compare(badge.x - icon.x, 14)
             compare(badge.y - icon.y, -4)
         }

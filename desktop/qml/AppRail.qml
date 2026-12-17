@@ -533,7 +533,7 @@ Rectangle {
                     // 2026-12-15: icon 22,101, badge 36,97).
                     x: railIcon.x + 14; y: railIcon.y - 4
                     width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
-                    color: root.th.badge
+                    color: root.th.railBadge
                     border.color: root.th.chrome; border.width: 1
                     Text {
                         id: badgeText
