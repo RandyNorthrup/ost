@@ -5710,6 +5710,7 @@ impl qobject::ChatBackend {
         unread: Vec<String>,
         whole: Vec<teams_cli::event_hub::WholeMessages>,
         changes: Vec<(String, teams_cli::event_hub::ListChange)>,
+        horizons: Vec<(String, String)>,
         arrived: std::time::Instant,
     ) {
         // Waiting in a lobby whose chat already exists: the first push of
@@ -5783,7 +5784,16 @@ impl qobject::ChatBackend {
             .collect();
         let echoes: HashSet<String> = changes
             .iter()
-            .filter(|(id, _)| own_read_echo(id))
+            .filter(|(id, c)| {
+                *c == teams_cli::event_hub::ListChange::Conversation
+                    && take_own_read_echo(
+                        id,
+                        horizons
+                            .iter()
+                            .find(|(h, _)| h == id)
+                            .map(|(_, v)| v.as_str()),
+                    )
+            })
             .map(|(id, _)| id.clone())
             .collect();
         let list_read = push_list_read(&changes, &applied, &known, &echoes);
@@ -7629,7 +7639,7 @@ impl qobject::ChatBackend {
         if chat_id.is_empty() {
             return;
         }
-        note_own_read(&chat_id);
+        note_own_read(&chat_id, None);
         let changed = if unread {
             self.as_mut().rust_mut().unread.insert(chat_id.clone())
         } else {
@@ -8671,7 +8681,7 @@ impl qobject::ChatBackend {
             return;
         }
         // (Its echo, the conversation update pushed back, reads nothing.)
-        note_own_read(&chat_id);
+        note_own_read(&chat_id, Some(&last.0));
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -12007,12 +12017,16 @@ pub(super) fn push_list_read(
     use teams_cli::event_hub::ListChange;
     changes
         .iter()
-        .filter(|(i, _)| !i.starts_with("48:") && !api::activity::is_feed_conversation(i))
+        // (Notes, unlike the other 48: streams, has a row: Codex on #694.)
+        .filter(|(i, _)| {
+            (!i.starts_with("48:") || i == "48:notes") && !api::activity::is_feed_conversation(i)
+        })
         .map(|(id, change)| {
-            let chat = (id.starts_with("19:") || id.starts_with("8:"))
-                && !id.contains(';')
-                && !id.ends_with("@thread.tacv2")
-                && !id.ends_with("@thread.skype");
+            let chat = id == "48:notes"
+                || ((id.starts_with("19:") || id.starts_with("8:"))
+                    && !id.contains(';')
+                    && !id.ends_with("@thread.tacv2")
+                    && !id.ends_with("@thread.skype"));
             if !chat {
                 return ListRead::Soon;
             }
@@ -12033,26 +12047,45 @@ pub(super) fn push_list_read(
 /// Your own reads (a chat marked read here, or Mark as read or unread),
 /// for telling their echo (the conversation update the service pushes
 /// back) from another client's change (TASK-0849).
-fn own_reads() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>> {
-    static READS: OnceLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
+fn own_reads() -> &'static std::sync::Mutex<HashMap<String, (std::time::Instant, Option<String>)>> {
+    static READS: OnceLock<
+        std::sync::Mutex<HashMap<String, (std::time::Instant, Option<String>)>>,
+    > = OnceLock::new();
     READS.get_or_init(Default::default)
 }
 
 /// How long a conversation update after your own read counts as its echo.
 const OWN_READ_ECHO: std::time::Duration = std::time::Duration::from_secs(20);
 
-pub(super) fn note_own_read(chat: &str) {
+/// Your own read of `chat`: up to message `read_to` (the read horizon it
+/// writes), or None for a Mark as read or unread (its echo carries no
+/// horizon of ours to match).
+pub(super) fn note_own_read(chat: &str, read_to: Option<&str>) {
     let mut reads = own_reads().lock().unwrap_or_else(|e| e.into_inner());
-    reads.retain(|_, at| at.elapsed() < OWN_READ_ECHO);
-    reads.insert(chat.to_string(), std::time::Instant::now());
+    reads.retain(|_, (at, _)| at.elapsed() < OWN_READ_ECHO);
+    reads.insert(
+        chat.to_string(),
+        (std::time::Instant::now(), read_to.map(str::to_string)),
+    );
 }
 
-pub(super) fn own_read_echo(chat: &str) -> bool {
-    own_reads()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(chat)
-        .is_some_and(|at| at.elapsed() < OWN_READ_ECHO)
+/// Whether a conversation update of `chat` (its read horizon `horizon`) is
+/// your own read's echo: within OWN_READ_ECHO of the read, its horizon the
+/// one the read wrote, and only once, so another client's change after it
+/// (a hide, a mute, Mark as unread) still reads the list (Codex on #694).
+pub(super) fn take_own_read_echo(chat: &str, horizon: Option<&str>) -> bool {
+    let mut reads = own_reads().lock().unwrap_or_else(|e| e.into_inner());
+    let echo = reads.get(chat).is_some_and(|(at, read_to)| {
+        at.elapsed() < OWN_READ_ECHO
+            && match read_to {
+                Some(id) => horizon.is_some_and(|h| h.split(';').next() == Some(id.as_str())),
+                None => true,
+            }
+    });
+    if echo {
+        reads.remove(chat);
+    }
+    echo
 }
 
 /// How long before the open chat's messages are asked for again after

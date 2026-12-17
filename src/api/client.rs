@@ -1397,26 +1397,23 @@ pub fn display_error(e: &anyhow::Error, max: usize) -> String {
     let text = if let Some(h) = e.chain().find_map(|c| c.downcast_ref::<HttpError>()) {
         match h.status {
             429 => match h.retry_after {
-                Some(w) => format!(
-                    "The service is busy (too many requests) and asked to wait {}",
-                    wait_words(w)
-                ),
-                None => "The service is busy (too many requests)".to_string(),
+                Some(w) => format!("{BUSY} and asked to wait {}", wait_words(w)),
+                None => BUSY.to_string(),
             },
             401 => "Your sign-in has expired".to_string(),
             403 => "You don't have access to this".to_string(),
             404 => "This isn't available".to_string(),
-            408 | 504 => "The service didn't answer in time".to_string(),
-            s if s >= 500 => format!("The service had a problem (HTTP {s})"),
+            408 | 504 => SLOW.to_string(),
+            s if s >= 500 => format!("{PROBLEM} (HTTP {s})"),
             s => format!("The service refused the request (HTTP {s})"),
         }
     } else if let Some(r) = e.chain().find_map(|c| c.downcast_ref::<reqwest::Error>()) {
         if r.is_timeout() {
-            "The connection timed out".to_string()
+            TIMED_OUT.to_string()
         } else if r.is_connect() {
-            "Couldn't connect to the service".to_string()
+            NO_CONNECTION.to_string()
         } else {
-            "The connection failed".to_string()
+            CONNECTION_FAILED.to_string()
         }
     } else {
         // Anything else: its own words, URLs left out (or its contexts and
@@ -1434,6 +1431,33 @@ pub fn display_error(e: &anyhow::Error, max: usize) -> String {
         .chars()
         .take(max)
         .collect()
+}
+
+// What display_error says for a failure that passes with time (a throttle,
+// the network, the service's own trouble): is_passing_error tells them.
+const BUSY: &str = "The service is busy (too many requests)";
+const SLOW: &str = "The service didn't answer in time";
+const PROBLEM: &str = "The service had a problem";
+const TIMED_OUT: &str = "The connection timed out";
+const NO_CONNECTION: &str = "Couldn't connect to the service";
+const CONNECTION_FAILED: &str = "The connection failed";
+
+/// Whether a text display_error gave is a failure that passes with time (a
+/// throttle, the network, the service's own trouble): one a later request
+/// that works shows to be over (the app-wide line clears then). One about
+/// the request itself (a refusal, no access, a sign-in) isn't (Codex on
+/// #694: a mute that failed was cleared by the list read after it).
+pub fn is_passing_error(text: &str) -> bool {
+    [
+        BUSY,
+        SLOW,
+        PROBLEM,
+        TIMED_OUT,
+        NO_CONNECTION,
+        CONNECTION_FAILED,
+    ]
+    .iter()
+    .any(|p| text.starts_with(p))
 }
 
 /// A wait in words: "45 s", "2 min 55 s".
@@ -1802,6 +1826,13 @@ mod tests {
         // An error naming no URL reads as before.
         let e = anyhow::anyhow!("root cause").context("Couldn't load");
         assert_eq!(display_error(&e, 200), "Couldn't load: root cause");
+        // Which pass with time (the app-wide line clears once a request
+        // works): a throttle, the service's trouble; not a refusal.
+        assert!(is_passing_error(&display_error(&http(429, Some(40)), 200)));
+        assert!(is_passing_error(&display_error(&http(503, None), 200)));
+        assert!(!is_passing_error(&display_error(&http(400, None), 200)));
+        assert!(!is_passing_error(&display_error(&http(401, None), 200)));
+        assert!(!is_passing_error("Couldn't mute the chat"));
     }
 
     #[test]

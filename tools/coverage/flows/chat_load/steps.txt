@@ -1,15 +1,17 @@
 # Issue #671 (backend_chat.rs start_messages_load): a chat the chat service
-# throttles (429) doesn't load; its pane says why, in words, and the app-wide
+# fails (503) doesn't load; its pane says why, in words, and the app-wide
 # error line doesn't come up for it. A chat that loads afterwards clears the
-# pane's error and the app-wide line left from before.
+# pane's error and an app-wide line left from a failure that passes with
+# time. (A 429 here would hold every chat behind the gate for up to 144 s:
+# the throttle itself is the engine tests'.)
 timeout 120
-rc js backend.statusText = "An earlier error"
-expect 5 backend.statusText == "An earlier error"
-rc js chatBackend.selectChat("19:flow671a@thread.v2", "Throttled chat")
+rc js backend.statusText = "The connection timed out"
+expect 5 backend.statusText == "The connection timed out"
+rc js chatBackend.selectChat("19:flow671a@thread.v2", "Failing chat")
 expect 60 chatBackend.messagesError.length > 0 == true
 expect 5 chatBackend.messagesError.indexOf("http") < 0 && chatBackend.messagesError.indexOf("flow671") < 0 == true
 expect 5 chatBackend.messagesRetryAt > 0 == true
-expect 5 backend.statusText == "An earlier error"
+expect 5 backend.statusText == "The connection timed out"
 rc js chatBackend.selectChat("19:flow671b@thread.v2", "Loading chat")
 expect 60 chatBackend.messagesError == ""
 expect 60 backend.statusText == ""

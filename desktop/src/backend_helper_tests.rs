@@ -468,6 +468,11 @@ fn only_what_a_push_cant_settle_reads_the_chat_list() {
         ),
         ListRead::Soon
     );
+    // Your notes have a row: a new note reads the list (Codex on #694).
+    assert_eq!(
+        read(&one("48:notes", ListChange::Message), &none, &none),
+        ListRead::Soon
+    );
     // A channel's change, as before.
     assert_eq!(
         read(
@@ -560,14 +565,46 @@ fn bursts_of_pushes_read_the_chat_list_once_or_twice() {
     assert!(reads.len() <= 16, "{reads:?}");
 }
 
-/// TASK-0849: your own read's echo is told from another client's change for
-/// a while after the read.
+/// TASK-0849: your own read's echo is the conversation update that comes
+/// back with the read horizon your read wrote, once (Codex on #694: another
+/// client's hide or mute after it must still read the list).
 #[test]
 fn your_own_read_is_known_by_its_echo() {
-    assert!(!chat::own_read_echo("19:echo-test@thread.v2"));
-    chat::note_own_read("19:echo-test@thread.v2");
-    assert!(chat::own_read_echo("19:echo-test@thread.v2"));
-    assert!(!chat::own_read_echo("19:other-echo-test@thread.v2"));
+    let chat = "19:echo-test@thread.v2";
+    assert!(!chat::take_own_read_echo(
+        chat,
+        Some("1797341555350;1797341556000;9")
+    ));
+    chat::note_own_read(chat, Some("1797341555350"));
+    // Another client's change first (its horizon isn't yours): not the echo.
+    assert!(!chat::take_own_read_echo(
+        chat,
+        Some("1797341000000;1797341001000;3")
+    ));
+    assert!(!chat::take_own_read_echo(chat, None));
+    // Your read's echo: once.
+    assert!(chat::take_own_read_echo(
+        chat,
+        Some("1797341555350;1797341556000;9")
+    ));
+    assert!(!chat::take_own_read_echo(
+        chat,
+        Some("1797341555350;1797341556000;9")
+    ));
+    // Mark as read or unread: the next update, once.
+    chat::note_own_read("19:echo-mark-test@thread.v2", None);
+    assert!(chat::take_own_read_echo(
+        "19:echo-mark-test@thread.v2",
+        None
+    ));
+    assert!(!chat::take_own_read_echo(
+        "19:echo-mark-test@thread.v2",
+        None
+    ));
+    assert!(!chat::take_own_read_echo(
+        "19:other-echo-test@thread.v2",
+        None
+    ));
 }
 
 /// Held by the tests that move the process-wide profile card generation,
