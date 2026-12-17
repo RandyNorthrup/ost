@@ -5176,7 +5176,8 @@ impl qobject::CallBackend {
                 // filling only what its roster hasn't said (Codex).
                 if !reduced.is_empty() {
                     let qt = this.qt_thread();
-                    runtime().spawn(async move { fetch_compliance_of(&qt, reduced).await });
+                    runtime()
+                        .spawn(async move { fetch_compliance_of_call(&qt, reduced, None).await });
                 }
             });
         });
