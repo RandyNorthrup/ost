@@ -348,6 +348,7 @@ def assets_section():
         ("OST Sans, a modified Selawik (fonts/OFL.txt)", ASSETS / "fonts" / "OFL.txt"),
         ("OST Sans's changes from Selawik (fonts/FONTLOG.txt)", ASSETS / "fonts" / "FONTLOG.txt"),
         ("Cascadia Code (fonts/CASCADIA-LICENSE.txt)", ASSETS / "fonts" / "CASCADIA-LICENSE.txt"),
+        ("FAST, whose colour recipes src/meeting_palette.rs ports (LICENSE-fast)", ASSETS / "LICENSE-fast"),
     ]:
         out += ["", f"### {title}", ""] + fence(path.read_text())
     return out
