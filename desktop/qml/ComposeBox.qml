@@ -1332,6 +1332,16 @@ Item {
         return chars > pictures && mediaInUse().length < media.length
     }
     function focusEditor() { input.forceActiveFocus() }
+    /// Tab (or Shift+Tab) out of the message: what comes next.
+    function leaveEditor(forward) {
+        const to = input.nextItemInFocusChain(forward)
+        if (to && to !== input) to.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+    }
+    /// Shift+Tab in the message: the cell before in a table, else out.
+    function backtabInEditor() {
+        if (root.richState.table && root.richState.prevCell >= 0) { input.cursorPosition = root.richState.prevCell; return }
+        leaveEditor(false)
+    }
     // Teams opens the post composer in its subject.
     function focusSubject() { if (post) subjectField.forceActiveFocus(); else input.forceActiveFocus() }
     // Teams' ":" emoji suggestions (its EmoticonColon autocomplete, Teams
@@ -2538,7 +2548,13 @@ Item {
                                 }
                             }
                             ToolButton32 {
+                                id: fileChipRemove
                                 anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                                // (A Tab stop of its own, in no toolbar: Enter or Space press it.)
+                                activeFocusOnTab: true
+                                Keys.onReturnPressed: fileChipRemove.clicked()
+                                Keys.onEnterPressed: fileChipRemove.clicked()
+                                Keys.onSpacePressed: fileChipRemove.clicked()
                                 icon: "dismiss-20"; label: qsTr("Remove %1").arg(parent.modelData.split("/").pop())
                                 onClicked: root.fileRemoved(parent.modelData)
                             }
@@ -2739,6 +2755,9 @@ Item {
                     id: input
                     x: 12
                     y: root.inputTop - root.textScroll
+                    // A Tab stop, as Teams' message is (Shift+Tab from its
+                    // toolbar comes back to it).
+                    activeFocusOnTab: true
                     onCursorRectangleChanged: root.keepCursorInView()
                     width: parent.width - 12 - 16
                     wrapMode: TextEdit.Wrap
@@ -2909,7 +2928,11 @@ Item {
                     Keys.onEnterPressed: event => { if (emojiSuggest.opened) { emojiSuggest.pick(); return } if (slashSuggest.opened) { slashSuggest.pick(); return } if (mentionPicker.opened) { mentionPicker.pick(); return } root.enterPressed(event) }
                     // In a table Tab goes to the next cell (from the last one it
                     // adds a row, as Teams' editor does) and Shift+Tab back.
+                    // Elsewhere they leave the message, as Teams' do (Tab to the
+                    // toolbar; TASK-0857), and no tab character goes in.
                     Keys.onTabPressed: event => {
+                        // (Shift+Tab that comes as Tab with Shift, not Backtab.)
+                        if (event.modifiers & Qt.ShiftModifier) { root.backtabInEditor(); return }
                         if (emojiSuggest.opened) { emojiSuggest.pick(); return }
                         if (slashSuggest.opened) { slashSuggest.pick(); return }
                         if (mentionPicker.opened) { mentionPicker.pick(); return }
@@ -2918,12 +2941,9 @@ Item {
                             if (root.richState.nextCell >= 0) input.cursorPosition = root.richState.nextCell
                             return
                         }
-                        event.accepted = false
+                        root.leaveEditor(true)
                     }
-                    Keys.onBacktabPressed: event => {
-                        if (root.richState.table && root.richState.prevCell >= 0) { input.cursorPosition = root.richState.prevCell; return }
-                        event.accepted = false
-                    }
+                    Keys.onBacktabPressed: root.backtabInEditor()
                     Keys.onUpPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(-1); else if (slashSuggest.opened) slashSuggest.move(-1); else if (mentionPicker.opened) mentionPicker.move(-1); else event.accepted = false }
                     Keys.onDownPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(1); else if (slashSuggest.opened) slashSuggest.move(1); else if (mentionPicker.opened) mentionPicker.move(1); else event.accepted = false }
                     Keys.onEscapePressed: event => { if (emojiSuggest.opened) root.closeEmoji(); else if (slashSuggest.opened) root.closeSlash(); else if (mentionPicker.opened) mentionPicker.close(); else event.accepted = false }
@@ -2934,14 +2954,19 @@ Item {
             TapHandler { onTapped: input.forceActiveFocus() }
         }
 
-        // The toolbar buttons (side in single-line, bottom in multiline).
-        Row {
+        // The toolbar buttons (side in single-line, bottom in multiline), as
+        // Teams' (desktop 26334.1703, measured on testpc1 2026-12-17;
+        // TASK-0857): the tools one Tab stop, Left / Right along them and
+        // stopping at their ends; Send (or Cancel and Done) Tab stops of
+        // their own.
+        RovingRow {
             id: sideTools
             visible: !root.multiline
             // (Teams desktop 26334: 7 down and 7 in from the box's end, Send 9
             // after the last tool; TASK-0708.)
             x: parent.width - width - 7; y: root.headerH + 7
-            Repeater { model: root.toolModel; delegate: toolDelegate }
+            items: [sideToolItems]
+            Repeater { id: sideToolItems; model: root.toolModel; delegate: toolDelegate }
             Item {
                 width: 9; height: 32
                 Rectangle { x: 4; y: 4; width: 1; height: 24; color: root.th.stroke }
@@ -2952,9 +2977,10 @@ Item {
         Item {
             visible: root.post
             x: 0; y: parent.height - 17.4 - 31.3 - 0.35; width: parent.width; height: 32
-            Row {
+            RovingRow {
                 x: 8.7
-                Repeater { model: root.postTools; delegate: toolDelegate }
+                items: [postToolItems]
+                Repeater { id: postToolItems; model: root.postTools; delegate: toolDelegate }
             }
             Rectangle {
                 id: hcFill8
@@ -2972,10 +2998,11 @@ Item {
             id: bottomBar
             visible: root.multiline && !root.post
             x: 0; y: parent.height - height; width: parent.width; height: root.twoRow ? 45 : 44.7
-            Row {
+            RovingRow {
                 // (Teams' pane toolbar ends 7 from the right.)
                 x: parent.width - width - (root.twoRow ? 7 : 6.7); y: 6
-                Repeater { model: root.toolModel; delegate: toolDelegate }
+                items: [bottomToolItems]
+                Repeater { id: bottomToolItems; model: root.toolModel; delegate: toolDelegate }
                 Item {
                     // (Teams' pane toolbar: 9 between Actions and apps and Send.)
                     width: root.twoRow ? 9 : 8.7; height: 32
@@ -3300,9 +3327,10 @@ Item {
         enabled: root.copilotAllowed && !root.blockedText && input.activeFocus && root.calls.callState !== "connected"
         onActivated: root.openCopilot(null)
     }
+    // (Each a Tab stop of its own, `stop`: Teams' Send is a toolbar of one.)
     readonly property var endModel: root.editing
-        ? [{ id: "discard-draft", icon: "dismiss-20", label: qsTr("Cancel") }, { id: "send", icon: "checkmark-20", label: qsTr("Done") }]
-        : [{ id: "send", icon: "send-20", label: qsTr("Send") + " (Ctrl+Enter)", ready: !root.empty }]
+        ? [{ id: "discard-draft", icon: "dismiss-20", label: qsTr("Cancel"), stop: true }, { id: "send", icon: "checkmark-20", label: qsTr("Done"), stop: true }]
+        : [{ id: "send", icon: "send-20", label: qsTr("Send") + " (Ctrl+Enter)", ready: !root.empty, stop: true }]
     Component {
         id: toolDelegate
         ToolButton32 {
@@ -3310,6 +3338,7 @@ Item {
             required property var modelData
             icon: modelData.id === "send" && !root.editing && modelData.ready ? "send-20-filled" : modelData.icon
             label: modelData.label
+            activeFocusOnTab: !!modelData.stop
             pressedState: !!modelData.pressed
             accent: modelData.id === "send" && !root.editing && !!modelData.ready
             disabled: !!modelData.disabled || !!root.blockedText
@@ -3732,11 +3761,18 @@ Item {
         signal clicked()
         signal rightClicked()
         width: 32; height: 32
+        // High contrast's pressed fill; and Fluent's keyboard outline
+        // (strokeFocus2, 2 px) while the button has the focus, which only the
+        // keyboard gives it (its toolbar's arrow keys, whose Enter and Space
+        // press it through its press action).
         Rectangle {
             id: tbHcFill
+            readonly property bool filled: tb.th.highContrast && tb.pressedState && !tb.disabled
             anchors.fill: parent; radius: 4
-            visible: tb.th.highContrast && tb.pressedState && !tb.disabled
-            color: "#1AEBFF"
+            visible: filled || tb.activeFocus
+            color: filled ? "#1AEBFF" : "transparent"
+            border.width: tb.activeFocus ? 2 : 0
+            border.color: tb.th.pick("#000000", "#FFFFFF", "#FFFFFF")
         }
         FluentIcon {
             anchors.centerIn: parent; size: 20
@@ -3754,6 +3790,7 @@ Item {
         }
         Accessible.role: Accessible.Button
         Accessible.name: label
+        Accessible.onPressAction: if (!tb.disabled) tb.clicked()
     }
 
     // "+" Actions and apps (measured): 341.3 wide, a search box, then Teams'
