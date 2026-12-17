@@ -268,13 +268,19 @@ QtObject {
             var wh = arg.split("x").map(Number)
             window.width = wh[0]; window.height = wh[1]
         } else if (cmd === "view") {
-            // view <app> | chat:<chat id> (that chat open) | chat-unnamed[:<chat id>] (a chat
+            // view <app> | chat:<chat or channel id> (that chat open) | chat-unnamed[:<chat id>] (a chat
             // opened with an empty name, as a call, a toast or a link opens it; the first chat
             // in the list when no id is given)
             var c = arg.indexOf(":"), app = c < 0 ? arg : arg.slice(0, c), id = c < 0 ? "" : arg.slice(c + 1)
             if (app === "chat-unnamed" || (app === "chat" && id)) {
                 rail.current = "chat"
                 var row = id ? chatList.chats.find(x => x.id === id) : chatList.chats[0]
+                // (a channel isn't in the chat list: its team's entry in teamsJson names it)
+                if (!row && id) {
+                    var vteams = []
+                    try { vteams = JSON.parse(chatBackend.teamsJson || "[]") } catch (e) {}
+                    for (var vt = 0; vt < vteams.length && !row; vt++) row = (vteams[vt].channels || []).find(ch => ch.id === id) || null
+                }
                 if (row) chatBackend.selectChat(row.id, app === "chat" ? row.name : "")
                 console.warn("RC view", app, row ? row.id : "no chat")
             } else rail.current = app

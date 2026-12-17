@@ -175,7 +175,13 @@ stripes_down() { [ -n "$stripes_pid" ] && kill "$stripes_pid" 2>/dev/null; strip
 shot() { # name: OST's active window, then the whole current monitor (in a sandbox: the whole
   # layout and OST's window rectangle in it)
   if [ -n "$sandbox" ]; then
+    # (two shots over two solid backgrounds, green then magenta: wherever OST lets any of what's
+    # behind it through, even partly, the pixel moves from one to the other; then the stripes back)
+    SWAYSOCK=$sb_sock swaymsg 'output * bg #00ff00 solid_color' >/dev/null; sleep 0.5
     "$SANDBOX_SH" shot "$sandbox" "$dir/comp-$1-mon.png" >/dev/null 2>&1
+    SWAYSOCK=$sb_sock swaymsg 'output * bg #ff00ff solid_color' >/dev/null; sleep 0.5
+    "$SANDBOX_SH" shot "$sandbox" "$dir/comp-$1-mon2.png" >/dev/null 2>&1
+    SWAYSOCK=$sb_sock swaymsg "output * bg $out/stripes.png tile" >/dev/null
     local sc; sc=$("$SANDBOX_SH" outputs "$sandbox" 2>/dev/null | awk 'NR == 1 { print $6 }')
     "$SANDBOX_SH" windows "$sandbox" 2>/dev/null | jq -c --argjson s "${sc:-1}" 'select((.app_id // "") | test("ost"; "i")) + { scale: $s }' \
       | head -1 > "$dir/comp-$1-rect.json"
@@ -242,9 +248,12 @@ run() { # theme
     done
     local gid chid
     gid=$(ask "(chatList.chats.find(c => c.id.endsWith('@thread.v2') && !c.isMeeting) || {}).id || ''" | tr -d '"')
-    [ -n "$gid" ] && { view "chat:$gid" 6; scan "group-rest-$tag"; each_list "group-$tag" mid; }
+    # (each scanned only once it's the chat on show: a view that didn't open it would scan the last one)
+    opened() { [ -n "$1" ] && [ "$(ask "chatBackend.currentChatId" | tr -d '"')" = "$1" ] \
+      || { echo "OVERLAP-SKIP $2: chat $1 didn't open" >> "$dir/skipped.txt"; return 1; }; }
+    [ -n "$gid" ] && { view "chat:$gid" 6; opened "$gid" group && { scan "group-rest-$tag"; each_list "group-$tag" mid; }; }
     chid=$(ask "((JSON.parse(chatBackend.teamsJson || '[]').find(t => (t.channels || []).length) || { channels: [{}] }).channels[0].id) || ''" | tr -d '"')
-    [ -n "$chid" ] && { view "chat:$chid" 7; scan "channel-rest-$tag"; each_list "channel-$tag" mid; }
+    [ -n "$chid" ] && { view "chat:$chid" 7; opened "$chid" channel && { scan "channel-rest-$tag"; each_list "channel-$tag" mid; }; }
   fi
   # Settings: the nav and the pages
   if ! late; then
