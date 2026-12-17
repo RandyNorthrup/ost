@@ -925,11 +925,11 @@
    "unqualified": 37
   },
   "desktop/qml/SearchSuggest.qml": {
-   "unqualified": 161
+   "unqualified": 136
   },
   "desktop/qml/SearchView.qml": {
    "missing-property": 80,
-   "unqualified": 487
+   "unqualified": 409
   },
   "desktop/qml/SectionDialog.qml": {
    "unqualified": 2
