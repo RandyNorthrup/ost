@@ -509,7 +509,10 @@ def port(qml, base_text, mine_text):
                 parts[f][1][i] = n
             changed.add(f)
     for n in changed - {TIMERS}:
-        write_if_changed(os.path.join(qml, n), with_flags(rebuild(*parts[n])))
+        if parts[n][1]:
+            write_if_changed(os.path.join(qml, n), with_flags(rebuild(*parts[n])))
+        else:
+            os.remove(os.path.join(qml, n))  # (its last block removed: no mode left)
     # The lines outside the list: a three-way merge of the split file's own
     # with the change's.
     ch, cb, ct = parts[TIMERS]
