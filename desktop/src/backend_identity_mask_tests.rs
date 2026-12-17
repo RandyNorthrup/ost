@@ -2036,6 +2036,28 @@ fn a_recorder_back_after_leaving_is_asked_about_anew() {
     assert!(f.contains("compliance::rejoined("));
 }
 
+/// The hover card copies the hovered item's name and presence (shown until
+/// its card loads, and again when a masked card has no name) and shows its
+/// photo: a masking change closes it and lets them go (Codex).
+#[test]
+fn the_hover_card_lets_go_when_the_masking_changes() {
+    let card = include_str!("../qml/HoverCard.qml");
+    let at = card.find("function invalidate() {").unwrap();
+    let f = &card[at..];
+    let f = &f[..f.find("\n    }\n").unwrap()];
+    for kept in [
+        "root.fallbackName = \"\"",
+        "root.fallbackPresence = \"\"",
+        "root.pendingName = \"\"",
+        "root.who = \"\"",
+        "root.close()",
+    ] {
+        assert!(f.contains(kept), "invalidate() keeps {kept}");
+    }
+    let main = include_str!("../qml/Main.qml");
+    assert!(main.contains("function onMaskingGenerationChanged() { hoverCard.invalidate() }"));
+}
+
 /// A recorder lookup still out when its call goes on hold: the held call
 /// takes the recorder with it (its answer would be for a call no longer
 /// shown and goes) and asks again on its way back; one whose state came

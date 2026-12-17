@@ -2726,6 +2726,9 @@ Window {
     property string pendingQuickMessage: ""
     Connections {
         target: chatBackend
+        // A meeting's masking changed: the hover card lets go of the name
+        // and photo it showed (TASK-0642, Codex).
+        function onMaskingGenerationChanged() { hoverCard.invalidate() }
         function onCurrentChatIdChanged() {
             if (!chatBackend.currentChatId) return
             if (window.pendingCall) { const v = window.pendingCall === "video"; window.pendingCall = ""; Qt.callLater(() => v ? callBackend.startVideoCall() : callBackend.startCall()) }
