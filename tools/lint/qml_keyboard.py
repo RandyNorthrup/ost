@@ -416,16 +416,16 @@ class Tree:
 
     def instances_all_give(self, path, root, part):
         """Whether `root` is a component root whose every instance (at least
-        one) provides `part` itself (an Accessible.name per instance, say)."""
-        names = [n for (p, n), r in self.inline.items() if r is root and p == path]
-        if not names:
-            names = [n for n, (p, r) in self.components.items() if r is root and p == path]
-        if not names:
-            return False
-        name, found = names[0], 0
+        one) provides `part` itself (an Accessible.name per instance, say).
+        Instances are found by what their type resolves to, so `Parts.Chip`
+        in another file counts as well as `Chip` in its own."""
+        found = 0
         for p, (_src, objs) in self.files.items():
             for o in objs:
-                if o["type"] == name and o is not root and (p == path or (path, name) not in self.inline):
+                if o is root:
+                    continue
+                d = self.definition(p, o["type"])
+                if d and d[1] is root:
                     if part not in parts(o["text"]):
                         return False
                     found += 1
