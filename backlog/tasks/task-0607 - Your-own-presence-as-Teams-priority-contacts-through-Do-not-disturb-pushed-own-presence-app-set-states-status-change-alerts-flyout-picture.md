@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-17T00:31:00Z'
+updated_date: '2026-12-17T01:15:00Z'
 labels:
   - parity
   - desktop
@@ -36,7 +36,7 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [x] #6 Unit tests cover the priority-contact toast rule and the status ordering rule
 - [x] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: your own Out of office presence isn't shown in your flyout and title bar (TitleBar.qml:1208)
 - [x] #8 Status Duration offers Custom with Teams' Expiration date and time pickers after the presets
-- [x] #9 Your own flyout and title bar show In a call, In a meeting, Presenting and Out of office with Teams' labels and colours, checked side by side with Teams desktop, and Focusing with Teams 26304's word and Do not disturb badge (its me-control table; a test account can't enter Focusing without a Viva focus plan: TASK-0847)
+- [x] #9 Your own flyout and title bar show In a call, In a meeting, Presenting and Out of office with Teams' labels and colours, checked side by side with Teams desktop, and Focusing with Teams 26304's word and Do not disturb badge (its me-control table; a test account can't enter Focusing without a Viva focus plan, which has a follow-up task)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -88,7 +88,7 @@ AC #3, Focusing (2026-12-13 to 2026-12-16, OST Test 1 in Teams 26304.1215.5447.8
 - OST: Focusing is drawn from the same rule (presence.mjs selfStatus: focus under Do not disturb, unless presenting, reads Focusing with the dnd badge; presence.test.mjs covers it). The word and badge follow Teams' me-control table and presence-image map; a live side by side needs a focus plan (follow-up task).
 AC #3 reworded: the four states checked live (In a call, In a meeting, Presenting, Out of office), Focusing from Teams 26304's table, since this tenant's test accounts can't enter Focusing without a focus plan.
 
-Follow-up for a live Focusing side by side through a focus plan: TASK-0847.
+A live Focusing side by side through a Viva focus plan has a follow-up task of its own.
 
 (The notes' AC #3 is AC #9 after the rewording; #4-#9 moved up one.)
 <!-- SECTION:NOTES:END -->
@@ -100,7 +100,7 @@ Your own presence as Teams 26304 shows it.
 
 - Priority-access contacts break through Do not disturb (redacted while presenting) under Teams' toast rule; unit-tested.
 - Your status is pushed (subscribePresence on each Trouter connect), and the title bar, flyout and tray never fall back to Available.
-- The me control's words and badges: In a call, In a meeting, Presenting, Out of office (checked live side by side) and Focusing (from Teams' table; a live check needs a Viva focus plan, TASK-0847).
+- The me control's words and badges: In a call, In a meeting, Presenting, Out of office (checked live side by side) and Focusing (from Teams' table; a live check needs a Viva focus plan, a follow-up task).
 - The status menu offers only less-available picks outside calls; the service's answer decides.
 - Notify when available raises Teams' "Now available" / "Now offline" banner, checked live against Teams desktop.
 - The work flyout's avatar opens Teams' change-picture flow, checked live.
