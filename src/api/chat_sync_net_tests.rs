@@ -551,3 +551,58 @@ async fn a_message_loss_reads_the_delta_for_chats_made_while_away() {
     KEPT_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The start-up's own delta (here the communities') can read a chat made
+/// while away before Trouter's loss report comes: the loss still reads it,
+/// once, though the chat is known by then (a CI run of the cold-start
+/// flow, 2026-12-17, where the start-up delta came first).
+#[tokio::test]
+async fn a_chat_the_start_up_delta_found_is_read_at_the_loss() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-early-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let (server, client) = start();
+    let known = "19:00000000000000000000000000000011@thread.v2";
+    server.json(
+        "GET",
+        CLEAN,
+        200,
+        json!({
+            "chats": [{"id": known, "chatType": "chat", "isEmptyConversation": true,
+                       "lastMessage": {"id": null, "messageType": null}}],
+            "metadata": {"syncToken": "token-1"}
+        }),
+    );
+    engage_communities(&client).await.unwrap();
+
+    // The next start: its communities read the delta first, which names the
+    // chat made while away.
+    let made = "19:00000000000000000000000000000012@thread.v2";
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({
+            "chats": [{"id": made, "chatType": "chat", "isEmptyConversation": true,
+                       "lastMessage": {"id": null, "messageType": null}}],
+            "metadata": {"syncToken": "token-2"}
+        }),
+    );
+    with_state(|s| s.communities_at = None);
+    engage_communities(&client).await.unwrap();
+    assert_eq!(server.requests_to(DELTA).len(), 1);
+    // Then the loss: its own delta names nothing new, the early one's chat
+    // is read all the same; and only once.
+    server.json(
+        "GET",
+        DELTA,
+        200,
+        json!({ "chats": [], "metadata": {"syncToken": "token-3"} }),
+    );
+    assert_eq!(new_chats_after_loss(&client).await, [made]);
+    assert!(new_chats_after_loss(&client).await.is_empty());
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
