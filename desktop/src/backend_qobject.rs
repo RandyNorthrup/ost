@@ -917,6 +917,18 @@ impl qobject::Backend {
         crate::mem_trim::heap_in_use_mb()
     }
 
+    pub fn clock_us(&self) -> f64 {
+        if !cfg!(feature = "test-harness") {
+            return -1.0;
+        }
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+            * 1e6
+    }
+
     pub fn perf_mark(&self, stage: &QString, took_ms: f64, count: i32) {
         crate::open_timing::mark(&stage.to_string(), took_ms, i64::from(count));
     }
@@ -957,6 +969,12 @@ impl qobject::Backend {
                 "couldn't change where the sign-in is kept: {}",
                 short_error(&e)
             );
+        }
+    }
+
+    pub fn dismiss_status(mut self: Pin<&mut Self>) {
+        if !self.rust().status_text.is_empty() {
+            self.as_mut().set_status_text(QString::default());
         }
     }
 
@@ -1110,7 +1128,7 @@ impl qobject::Backend {
                         tracing::warn!("missed {n} push events; reloading");
                         let _ = qt.queue(|mut this| {
                             this.as_mut().reload_messages();
-                            this.as_mut().reload_chats_soon();
+                            this.as_mut().reload_chats_soon(true);
                         });
                         continue;
                     }
@@ -1176,8 +1194,14 @@ impl qobject::Backend {
                     .filter(|w| !w.messages.is_empty())
                     .collect();
                 let arrived = std::time::Instant::now();
-                let _ = qt
-                    .queue(move |mut this| this.as_mut().on_chat_push(ids, unread, whole, arrived));
+                // (What it changed of each conversation: whether the chat
+                // list needs a read, TASK-0849.)
+                let changes = push.list_changes();
+                let horizons = push.conversation_horizons();
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut()
+                        .on_chat_push(ids, unread, whole, changes, horizons, arrived)
+                });
             }
         });
     }

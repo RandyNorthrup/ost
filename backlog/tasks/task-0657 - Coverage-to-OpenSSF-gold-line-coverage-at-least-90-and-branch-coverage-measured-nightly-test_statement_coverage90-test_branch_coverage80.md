@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-15T18:09:00Z'
+updated_date: '2026-12-17T06:26:00Z'
 labels:
   - testing
   - openssf
@@ -94,4 +94,6 @@ Built so far (#626): the mock services program (tools/mock-services, built only 
 Built so far (#634): phase 2b part 1, the OneDrive and Files integration flow (tools/coverage/flows/files): every OneDrive view through backend.rs's drive_place and backend_files.rs (folder, Home, Shared, Favorites, Photos, Meetings, People, Libraries, recycle bin) and the file actions (restore, purge, new folder, rename, delete, favorite, download with its bytes checked, upload, Downloads, share info and link, a channel's Files tab), each change checked to end without an error. run.py: per-flow timeout and a 600 s budget; downloads in the flow's folder; the harness's watch command; Graph $batch in the mock services. A deliberately broken check failed the Coverage job once (run 49493051542) and was removed.
 
 Built so far (#660): phase 2b part 1, the chat integration flow (tools/coverage/flows/chat) with a mock Trouter (tools/mock-services/trouter.rs, frames as captured from OST's socket and Teams'): chat list, open and read, send, pushes (new message in the open chat, unread in another, typing) and the menus (reaction, Pin, Rename, Mute, Delete), each action checked to succeed. WebSockets reach the mock services in test-support builds only (loopback, the mock authority only, verification on; services_from tested). run.py: push, norequest, nolog. A deliberately broken check failed the Coverage job once (run 49604114248) and was removed. Held for the v0.6.0 tag (token_hosts.rs).
+
+Built so far (#665): call-handler extraction 4, room_incoming. When a room call auto-exits (the invitation's meeting kind, else the chat's meeting type, else the chat's rule), when its meeting ends and whether the room accepts or rings are tested functions (room_auto_exit, room_meeting_end, room_accepts in backend_calling_logic.rs); room_incoming moves verbatim to backend_calling.rs. Live check 2026-12-15 16:50-16:59 UTC on testpc2 (OST Test Room in room mode, Teams 26304 as test2): a 1:1 call rang on the console (no salt), title OST Test 2; a Meet now Request to join connected with title Meeting with OST Test 2 and the chat meeting's end, auto exit off as for a meeting not ad hoc.
 <!-- SECTION:NOTES:END -->

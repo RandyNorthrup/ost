@@ -328,6 +328,378 @@ fn short_errors_are_one_line() {
     assert_eq!(short_error(&anyhow::anyhow!("")), "");
 }
 
+/// Issue #671: a chat open refused by the chat-service gate, as chat_get
+/// wraps it. The status bar shows the cause, not 200 characters of URL, and
+/// the pane asks again as the gate opens (or after a backoff for a network
+/// error).
+#[test]
+fn a_failed_chat_load_shows_its_cause_and_retries_when_it_can() {
+    use std::time::Duration;
+    use teams_cli::api::client::HttpError;
+    let url = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3A6d498bd5-0ea3-48c9-8c67-071cff52b49f_b4f409f5-e27b-4061-9648-49d387757906%40unq.gbl.spaces/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize=200&startTime=1";
+    let refused = |wait: u64| {
+        anyhow::Error::new(HttpError {
+            status: 429,
+            url: url.into(),
+            body: format!("throttled: the chat service asked to wait {wait} s more"),
+            retry_after: Some(Duration::from_secs(wait)),
+        })
+        .context(format!("Chat GET {url} failed"))
+    };
+    let shown = short_error(&refused(175));
+    // The cause in words: no URL, no id (Randy's banner showed the URL and
+    // was cut before the cause).
+    assert_eq!(
+        shown,
+        "The service is busy (too many requests) and asked to wait 2 min 55 s"
+    );
+    for leak in [
+        "http",
+        "conversations",
+        "19:",
+        "19%3A",
+        "6d498bd5",
+        "b4f409f5",
+    ] {
+        assert!(!shown.contains(leak), "{leak} in {shown}");
+    }
+    // As the gate opens, and a second more; never past its longest hold.
+    assert_eq!(
+        chat::messages_retry_wait(&refused(175), 1),
+        Duration::from_secs(145)
+    );
+    assert_eq!(
+        chat::messages_retry_wait(&refused(20), 1),
+        Duration::from_secs(21)
+    );
+    // A network error: 5, 15, 30, then every 60 s.
+    let net = anyhow::anyhow!("connection reset").context(format!("Chat GET {url} failed"));
+    let waits: Vec<u64> = (1..=5)
+        .map(|n| chat::messages_retry_wait(&net, n).as_secs())
+        .collect();
+    assert_eq!(waits, [5, 15, 30, 60, 60]);
+}
+
+/// TASK-0849 (Randy's 0.6.0 log, 2026-12-16): a push read the whole chat
+/// list unless every chat it named was settled by a whole new message, so
+/// each read receipt, and each chat opened and marked read (pushed back as
+/// a conversation update), read the list again. Now: a read receipt or your
+/// own read's echo reads nothing; a row's facts (a rename, members, a hide
+/// elsewhere, an edit) read it later (at most once every 30 s); what the
+/// row shows at once (a new chat, a new message not carried whole, from
+/// anyone, a call) soon, as does a channel's change.
+#[test]
+fn only_what_a_push_cant_settle_reads_the_chat_list() {
+    use chat::ListRead;
+    use std::collections::HashSet;
+    use teams_cli::event_hub::ListChange;
+    let set = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<HashSet<String>>();
+    let one = |id: &str, c: ListChange| vec![(id.to_string(), c)];
+    let known = set(&["19:a_b@unq.gbl.spaces", "19:group@thread.v2"]);
+    let none = HashSet::new();
+    let read =
+        |changes: &[(String, ListChange)], applied: &HashSet<String>, echoes: &HashSet<String>| {
+            chat::push_list_read(changes, applied, &known, echoes)
+        };
+    // Someone's read receipt.
+    assert_eq!(
+        read(
+            &one("19:group@thread.v2", ListChange::Horizon),
+            &none,
+            &none
+        ),
+        ListRead::None
+    );
+    // Your own read, pushed back.
+    let mine = set(&["19:a_b@unq.gbl.spaces"]);
+    assert_eq!(
+        read(
+            &one("19:a_b@unq.gbl.spaces", ListChange::Conversation),
+            &none,
+            &mine
+        ),
+        ListRead::None
+    );
+    // Another client's change of a listed chat (a hide, a mute): later.
+    assert_eq!(
+        read(
+            &one("19:a_b@unq.gbl.spaces", ListChange::Conversation),
+            &none,
+            &none
+        ),
+        ListRead::Later
+    );
+    // A rename, members, an edit: later.
+    assert_eq!(
+        read(&one("19:group@thread.v2", ListChange::Thread), &none, &none),
+        ListRead::Later
+    );
+    // Activity, Mentions, reminders alone: their own reads.
+    let streams = vec![
+        ("48:notifications".to_string(), ListChange::Message),
+        ("48:mentions".to_string(), ListChange::Message),
+    ];
+    assert_eq!(read(&streams, &none, &none), ListRead::None);
+    // A whole new message the row was updated from.
+    let applied = set(&["19:group@thread.v2"]);
+    assert_eq!(
+        read(
+            &one("19:group@thread.v2", ListChange::Message),
+            &applied,
+            &none
+        ),
+        ListRead::None
+    );
+    // A new message not carried whole (a file, a card, a call; yours too).
+    assert_eq!(
+        read(
+            &one("19:group@thread.v2", ListChange::Message),
+            &none,
+            &none
+        ),
+        ListRead::Soon
+    );
+    // A chat the list doesn't have yet.
+    assert_eq!(
+        read(
+            &one("19:new_one@unq.gbl.spaces", ListChange::Message),
+            &none,
+            &none
+        ),
+        ListRead::Soon
+    );
+    // Your notes have a row: a new note reads the list (Codex on #694).
+    assert_eq!(
+        read(&one("48:notes", ListChange::Message), &none, &none),
+        ListRead::Soon
+    );
+    // A channel's change, as before.
+    assert_eq!(
+        read(
+            &one("19:general@thread.tacv2", ListChange::Conversation),
+            &none,
+            &none
+        ),
+        ListRead::Soon
+    );
+    // The strongest wins.
+    let both = vec![
+        ("19:group@thread.v2".to_string(), ListChange::Horizon),
+        ("19:a_b@unq.gbl.spaces".to_string(), ListChange::Thread),
+    ];
+    assert_eq!(read(&both, &none, &none), ListRead::Later);
+}
+
+/// TASK-0849: the reads a sequence of pushes asking for the chat list costs
+/// (`asks`: (ms, soon)), stepping the plan as reload_chats_soon does every
+/// 100 ms; a read takes 1.5 s.
+fn list_reads_for(asks: &[(u64, bool)], last_read: Option<u64>, until: u64) -> Vec<u64> {
+    let mut plan = chat::ListReadPlan::default();
+    if let Some(r) = last_read {
+        plan.read_started(r);
+    }
+    let mut reads = Vec::new();
+    let mut next = 0;
+    let mut t = asks.first().map_or(0, |a| a.0);
+    while t <= until {
+        while next < asks.len() && asks[next].0 <= t {
+            plan.ask(asks[next].0, asks[next].1);
+            next += 1;
+        }
+        if plan.start_at().is_some_and(|at| at <= t) {
+            plan.settled();
+            plan.read_started(t);
+            reads.push(t);
+        }
+        t += 100;
+    }
+    reads
+}
+
+/// The Trouter reconnect's resync (the 1 h reconnect in Randy's log before
+/// trip 6): a burst of pushes of every kind just after it reads the list
+/// once, not once per push.
+#[test]
+fn a_reconnect_resync_burst_reads_the_chat_list_once() {
+    let start = 10 * 60_000;
+    // 30 pushes in 3 s: row facts, with a new message not carried whole
+    // among them.
+    let asks: Vec<(u64, bool)> = (0..30).map(|i| (start + i * 100, i % 7 == 3)).collect();
+    let reads = list_reads_for(&asks, Some(start - 5 * 60_000), start + 120_000);
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    // As the burst settles: 2 s after its last push.
+    assert_eq!(reads[0], start + 2_900 + chat::LIST_READ_QUIET_MS);
+}
+
+/// Several pushes a second in a busy chat (what a row shows at once) read
+/// the list once or twice, not once each; a row's facts at most once every
+/// 30 s; a steady stream never more than once every 10 s.
+#[test]
+fn bursts_of_pushes_read_the_chat_list_once_or_twice() {
+    // 20 soon pushes in 5 s: one read, 2 s after the last.
+    let busy: Vec<(u64, bool)> = (0..20).map(|i| (i * 250, true)).collect();
+    let reads = list_reads_for(&busy, None, 60_000);
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    // (Stepped every 100 ms: the first step at or after 2 s past the last.)
+    assert!((6_750..6_850).contains(&reads[0]), "{reads:?}");
+    // Trip 5's shape: 40 pushes in 2.5 min, row facts only: a read, then one
+    // every 30 s at most (it read the whole list 7 times then).
+    let trip5: Vec<(u64, bool)> = (0..40).map(|i| (i * 3_750, false)).collect();
+    let reads = list_reads_for(&trip5, None, 200_000);
+    assert!(reads.len() <= 6, "{reads:?}");
+    assert!(
+        reads
+            .windows(2)
+            .all(|w| w[1] - w[0] >= chat::LIST_READ_GAP_LATER_MS),
+        "{reads:?}"
+    );
+    // A steady stream of soon pushes: never closer than 10 s.
+    let stream: Vec<(u64, bool)> = (0..300).map(|i| (i * 500, true)).collect();
+    let reads = list_reads_for(&stream, None, 160_000);
+    assert!(
+        reads
+            .windows(2)
+            .all(|w| w[1] - w[0] >= chat::LIST_READ_GAP_SOON_MS),
+        "{reads:?}"
+    );
+    assert!(reads.len() <= 16, "{reads:?}");
+}
+
+/// TASK-0849: your own read's echo is the conversation update that comes
+/// back with the read horizon your read wrote, once (Codex on #694: another
+/// client's hide or mute after it must still read the list).
+#[test]
+fn your_own_read_is_known_by_its_echo() {
+    let chat = "19:echo-test@thread.v2";
+    assert!(!chat::take_own_read_echo(
+        chat,
+        Some("1797341555350;1797341556000;9")
+    ));
+    chat::note_own_read(chat, Some("1797341555350"));
+    // Another client's change first (its horizon isn't yours): not the echo.
+    assert!(!chat::take_own_read_echo(
+        chat,
+        Some("1797341000000;1797341001000;3")
+    ));
+    assert!(!chat::take_own_read_echo(chat, None));
+    // Your read's echo: once.
+    assert!(chat::take_own_read_echo(
+        chat,
+        Some("1797341555350;1797341556000;9")
+    ));
+    assert!(!chat::take_own_read_echo(
+        chat,
+        Some("1797341555350;1797341556000;9")
+    ));
+    // Mark as read or unread: the next update, once.
+    chat::note_own_read("19:echo-mark-test@thread.v2", None);
+    assert!(chat::take_own_read_echo(
+        "19:echo-mark-test@thread.v2",
+        None
+    ));
+    assert!(!chat::take_own_read_echo(
+        "19:echo-mark-test@thread.v2",
+        None
+    ));
+    assert!(!chat::take_own_read_echo(
+        "19:other-echo-test@thread.v2",
+        None
+    ));
+}
+
+/// A read receipt, or your own read's echo, arriving while a chat's unread
+/// state is read back (another client marked it unread) leaves that
+/// read-back standing; another client's change doesn't (Codex on #694).
+#[test]
+fn a_read_receipt_leaves_a_read_back_under_way_standing() {
+    use std::collections::{HashMap, HashSet};
+    use teams_cli::event_hub::ListChange;
+    let chat = "19:readback-test@thread.v2".to_string();
+    let echoed = "19:readback-echo-test@thread.v2".to_string();
+    let mut unread = UnreadChats::default();
+    // Another client's Mark as unread: its state is read back.
+    let marks = unread.marks(vec![chat.clone(), echoed.clone()]);
+    // Meanwhile someone's read receipt, and your own read's echo.
+    let echoes = HashSet::from([echoed.clone()]);
+    let quiet = chat::quiet_pushes(
+        &[
+            (chat.clone(), ListChange::Horizon),
+            (echoed.clone(), ListChange::Conversation),
+        ],
+        &echoes,
+    );
+    assert_eq!(quiet, HashSet::from([chat.clone(), echoed.clone()]));
+    unread.pushed(&chat, &quiet);
+    unread.pushed(&echoed, &quiet);
+    // The read-back holds: the chat shows unread.
+    let states = HashMap::from([(chat.clone(), true)]);
+    assert!(unread.apply_read_back(marks, &states, ""));
+    assert!(unread.contains(&chat));
+    // Another client's read (not your echo) while one goes out: stale.
+    let marks = unread.marks(vec![chat.clone()]);
+    let quiet = chat::quiet_pushes(&[(chat.clone(), ListChange::Conversation)], &HashSet::new());
+    assert!(quiet.is_empty());
+    unread.pushed(&chat, &quiet);
+    let states = HashMap::from([(chat.clone(), false)]);
+    assert!(!unread.apply_read_back(marks, &states, ""));
+    assert!(unread.contains(&chat));
+}
+
+/// Activity's feed is read once at a time: the feed pushes that come while
+/// a read waits out a throttle (or runs) are read once more after it, not
+/// once each (Codex on #694).
+#[test]
+fn feed_pushes_during_a_hold_read_activity_once_then_once_more() {
+    let reads = chat::OneAtATime::new();
+    // The first push reads; ten more while it waits at the closed gate don't.
+    assert!(reads.start());
+    for _ in 0..10 {
+        assert!(!reads.start());
+    }
+    // It ends: one more read, for those ten.
+    assert!(reads.finish());
+    assert!(reads.start());
+    // Nothing came during that one: none after it.
+    assert!(!reads.finish());
+    assert!(reads.start());
+    assert!(!reads.finish());
+}
+
+/// A refresh asked for just as the one running ends is never lost: some
+/// run starts after every call (Codex on #694: with two flags, a call that
+/// saw the run going and a run that ended before the call asked for more
+/// both did nothing). Four threads ask 20,000 times in all; each run reads
+/// how many calls there have been, and the last run read them all.
+#[test]
+fn a_refresh_asked_for_as_one_ends_is_not_lost() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    let reads = Arc::new(chat::OneAtATime::new());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::new(AtomicUsize::new(0));
+    let threads: Vec<_> = (0..4)
+        .map(|_| {
+            let (reads, asked, seen) = (reads.clone(), asked.clone(), seen.clone());
+            std::thread::spawn(move || {
+                for _ in 0..5_000 {
+                    asked.fetch_add(1, Ordering::SeqCst);
+                    // A call runs, or asks the running one for one more,
+                    // which runs as a call of its own (load_activity's).
+                    let mut runs = reads.start();
+                    while runs {
+                        seen.fetch_max(asked.load(Ordering::SeqCst), Ordering::SeqCst);
+                        runs = reads.finish() && reads.start();
+                    }
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    assert_eq!(seen.load(Ordering::SeqCst), 20_000);
+}
+
 /// Held by the tests that move the process-wide profile card generation,
 /// so one test's request doesn't make another's answer stale.
 pub(super) static PROFILE_CARD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
