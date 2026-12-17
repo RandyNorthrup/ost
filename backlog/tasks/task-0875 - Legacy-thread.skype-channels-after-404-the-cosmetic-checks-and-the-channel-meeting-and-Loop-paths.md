@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T15:54:00Z'
+updated_date: '2026-12-17T17:18:00Z'
 labels:
   - desktop
   - channels
@@ -33,7 +34,7 @@ Cosmetic (a count, label, filter or format):
 - desktop/src/backend_chat.rs:6675: its roster loads
 - desktop/src/backend_chat.rs:7441: Copy link gives a chat's link
 - desktop/src/backend_qobject.rs:3566: a window's chatMembers allowed
-- desktop/src/backend_app_host.rs:1972, 1982: meeting tabs and the chat-tab race guard
+- desktop/src/backend_app_host.rs:1972: a meeting's tabs (the chat-tab race was handled in #404)
 
 Functional, held back until a legacy-channel fixture can be checked live against Teams:
 - Channel meetings: desktop/src/backend_calling.rs:10113, 10129 (Meet now, held back in the header and the reply box); src/calling/outgoing.rs:5276 (MeetingLink::parse), 5708 (start_channel_meeting); src/calling/signaling.rs:1673; src/api/meeting_options.rs:72; src/api/calendar.rs:2095, 5090; desktop/qml/CallWindow.qml:1331, 1348; desktop/qml/MeetingRecapsView.qml:342.
