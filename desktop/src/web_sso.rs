@@ -105,6 +105,7 @@ use serde_json::{Value, json};
 use std::ffi::CString;
 use std::future::Future;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 /// The broker's well-known name, object and interface.
@@ -141,6 +142,11 @@ const REFRESH: Duration = COOKIE_LIFETIME;
 /// (`cookie_lifetime`): what a crash-recovery copy on disk can hold.
 pub(crate) const COOKIE_LIFETIME: Duration = Duration::from_secs(10 * 60);
 const RETRY: Duration = Duration::from_secs(60);
+/// How long before the cookie leaves the store the next one is fetched:
+/// time for the broker's calls (Codex).
+const REFRESH_AHEAD: Duration = Duration::from_secs(30);
+/// The shortest wait between fetches (a cookie close to its expiry).
+const REFRESH_MIN: Duration = Duration::from_secs(10);
 /// The longest any one D-Bus call may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -378,6 +384,23 @@ pub(crate) fn cookie_lifetime(value: &str, now: i64) -> Option<Duration> {
     (until > now).then(|| Duration::from_secs((until - now) as u64))
 }
 
+/// When to fetch the cookie after `value` (from `now`): before it leaves
+/// the store (cookie_lifetime: the plugin drops it then), with time left
+/// for the broker's calls, so a sign-in in between still finds one
+/// (Codex). Never longer than REFRESH; an expired one is looked for again
+/// after RETRY.
+pub(crate) fn refresh_wait(value: &str, now: i64) -> Duration {
+    cookie_lifetime(value, now).map_or(RETRY, |l| {
+        l.saturating_sub(REFRESH_AHEAD).clamp(REFRESH_MIN, REFRESH)
+    })
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 /// The broker's calls as OST makes them: a trait, so tests answer them
 /// over a private connection.
 pub(crate) trait BrokerCalls {
@@ -515,9 +538,18 @@ pub(crate) enum Step {
 }
 
 pub(crate) fn step(look: Option<Result<SsoHeader, BrokerFailure>>) -> Step {
+    step_at(look, unix_now())
+}
+
+/// step, `now` seconds after the epoch: the next cookie is fetched before
+/// this one leaves the store (refresh_wait).
+pub(crate) fn step_at(look: Option<Result<SsoHeader, BrokerFailure>>, now: i64) -> Step {
     match look {
         None => Step::Stop,
-        Some(Ok(header)) => Step::Enable(header, REFRESH),
+        Some(Ok(header)) => {
+            let wait = refresh_wait(&header.value, now);
+            Step::Enable(header, wait)
+        }
         Some(Err(BrokerFailure::NoAccount)) => Step::Disable(REFRESH),
         Some(Err(_)) => Step::Disable(RETRY),
     }
@@ -531,6 +563,17 @@ struct Shared {
     upn: Option<String>,
     /// The refresher.
     task: Option<tokio::task::AbortHandle>,
+}
+
+/// The refresher's generation: each start, and each sign-out, makes a new
+/// one. What an older refresher had already queued to the UI thread (a
+/// cookie, or taking it out) is let go there, so an account's cookie never
+/// comes back after the account changed or signed out (Codex).
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Whether a refresher of `generation` is still the current one.
+pub(crate) fn current_generation(generation: u64) -> bool {
+    GENERATION.load(Ordering::SeqCst) == generation
 }
 
 static SHARED: Mutex<Shared> = Mutex::new(Shared {
@@ -561,6 +604,7 @@ impl qobject::WebSso {
     /// `profile` is null or a live QObject, on the UI thread (QML's call).
     fn signed_out(self: Pin<&mut Self>) {
         let mut s = shared();
+        GENERATION.fetch_add(1, Ordering::SeqCst);
         if let Some(t) = s.task.take() {
             t.abort();
         }
@@ -650,6 +694,7 @@ fn start(thread: CxxQtThread<qobject::WebSso>, upn: String) -> bool {
         Start::Keep => return true,
         Start::Restart { drop_header } => drop_header,
     };
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(t) = s.task.take() {
         t.abort();
     }
@@ -661,7 +706,7 @@ fn start(thread: CxxQtThread<qobject::WebSso>, upn: String) -> bool {
     s.upn = Some(upn.clone());
     s.task = Some(
         crate::backend::runtime()
-            .spawn(refresh(thread, upn))
+            .spawn(refresh(thread, upn, generation))
             .abort_handle(),
     );
     true
@@ -710,8 +755,10 @@ pub(crate) async fn wait_or_used(
     }
 }
 
-/// The refresher: look, set or clear the header, wait, again.
-async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
+/// The refresher: look, set or clear the header, wait, again. What it
+/// queues to the UI thread applies only while it's still the current
+/// refresher (`generation`).
+async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String, generation: u64) {
     let upn = Some(upn.as_str()).filter(|u| !u.is_empty());
     loop {
         let look = match tokio::time::timeout(CALL_TIMEOUT, zbus::Connection::session()).await {
@@ -728,9 +775,13 @@ async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
             // is tried again (Codex review).
             Step::Stop if had_broker => {
                 tracing::info!("identity broker: unreachable for now; web sign-in as before");
-                // SAFETY: queued to the UI thread.
                 thread
-                    .queue(|_| unsafe { ost_websso_disable() })
+                    .queue(move |_| {
+                        if current_generation(generation) {
+                            // SAFETY: queued to the UI thread.
+                            unsafe { ost_websso_disable() }
+                        }
+                    })
                     .map(|()| RETRY)
             }
             Step::Stop => {
@@ -743,7 +794,9 @@ async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
                 shared().broker = Some(true);
                 thread
                     .queue(move |mut this| {
-                        enable(&header);
+                        if current_generation(generation) {
+                            enable(&header);
+                        }
                         this.as_mut().set_looked_up(true);
                     })
                     .map(|()| wait)
@@ -751,9 +804,11 @@ async fn refresh(thread: CxxQtThread<qobject::WebSso>, upn: String) {
             Step::Disable(wait) => {
                 shared().broker = Some(true);
                 thread
-                    .queue(|mut this| {
-                        // SAFETY: queued to the UI thread.
-                        unsafe { ost_websso_disable() };
+                    .queue(move |mut this| {
+                        if current_generation(generation) {
+                            // SAFETY: queued to the UI thread.
+                            unsafe { ost_websso_disable() };
+                        }
                         this.as_mut().set_looked_up(true);
                     })
                     .map(|()| wait)
@@ -779,10 +834,7 @@ fn enable(header: &SsoHeader) {
     ) else {
         return;
     };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    let Some(lifetime) = cookie_lifetime(&header.value, now) else {
+    let Some(lifetime) = cookie_lifetime(&header.value, unix_now()) else {
         tracing::info!("identity broker: its cookie had already expired");
         // SAFETY: on the UI thread (queued there).
         unsafe { ost_websso_disable() };

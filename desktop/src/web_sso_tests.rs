@@ -180,9 +180,11 @@ async fn broker_3x_gives_the_header_from_cookie_items() {
     assert_eq!(header.value, COOKIE);
     // getAccounts as Teams desktop (no account), as Edge, then the cookie.
     assert_eq!(calls.load(Ordering::SeqCst), 3);
+    // (A cookie with no times stays its ten minutes: the next one comes
+    // before then.)
     assert_eq!(
         step(Some(Ok(header.clone()))),
-        Step::Enable(header, REFRESH)
+        Step::Enable(header, REFRESH - REFRESH_AHEAD)
     );
 }
 
@@ -404,6 +406,80 @@ fn the_cookie_stays_only_as_long_as_it_is_good() {
         None
     );
     assert_eq!(cookie_lifetime("not-a-jwt", now), Some(cap));
+}
+
+/// The next cookie is fetched before this one leaves the store, with time
+/// for the broker's calls, never after a fixed ten minutes when it has
+/// less (Codex).
+#[test]
+fn the_next_cookie_comes_before_this_one_goes() {
+    use base64::Engine;
+    let jwt = |claims: serde_json::Value| {
+        let e = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        format!(
+            "{}.{}.sig",
+            e.encode("{\"alg\":\"HS256\"}"),
+            e.encode(claims.to_string())
+        )
+    };
+    let now = 1_800_000_000;
+    let secs = Duration::from_secs;
+    // Two minutes left: fetched 30 s before they're up.
+    assert_eq!(
+        refresh_wait(&jwt(json!({ "exp": now + 120 })), now),
+        secs(90)
+    );
+    // Issued 9 min 40 s ago (its ten minutes nearly up): soon, not never.
+    assert_eq!(
+        refresh_wait(&jwt(json!({ "iat": now - 580 })), now),
+        REFRESH_MIN
+    );
+    // A fresh one: before its ten minutes are up.
+    assert_eq!(
+        refresh_wait(&jwt(json!({ "iat": now })), now),
+        REFRESH - REFRESH_AHEAD
+    );
+    assert!(refresh_wait(&jwt(json!({ "exp": now + 99_999 })), now) <= REFRESH);
+    // Already expired: looked for again after RETRY.
+    assert_eq!(refresh_wait(&jwt(json!({ "exp": now - 1 })), now), RETRY);
+    // And the refresher waits that long.
+    let header = SsoHeader {
+        name: HEADER.to_owned(),
+        value: jwt(json!({ "exp": now + 120 })),
+    };
+    assert_eq!(
+        step_at(Some(Ok(header.clone())), now),
+        Step::Enable(header, secs(90))
+    );
+}
+
+/// What an older refresher queued (a cookie, or taking it out) is let go
+/// once another one starts or the account signs out (Codex).
+#[test]
+fn an_older_refreshers_results_are_let_go() {
+    let src = include_str!("web_sso.rs");
+    let at = src.find("async fn refresh(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    // Each queued plugin change checks the generation first.
+    assert_eq!(
+        body.matches("if current_generation(generation) {").count(),
+        3
+    );
+    assert_eq!(
+        body.matches("ost_websso_disable()").count() + body.matches("enable(&header)").count(),
+        3
+    );
+    let at = src.find("fn signed_out(self: Pin<&mut Self>)").unwrap();
+    assert!(src[at..at + 300].contains("GENERATION.fetch_add(1, Ordering::SeqCst);"));
+    let at = src.find("fn start(thread").unwrap();
+    let start = &src[at..];
+    let start = &start[..start.find("\n}\n").unwrap()];
+    assert!(start.contains("let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;"));
+    assert!(start.contains(".spawn(refresh(thread, upn, generation))"));
+    let now = GENERATION.load(Ordering::SeqCst);
+    assert!(current_generation(now));
+    assert!(!current_generation(now.wrapping_sub(1)));
 }
 
 /// The refresher waits for its next fetch, or less: as soon as a sign-in
