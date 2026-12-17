@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
+import com.ost.desktop
 
 // Teams' Audio settings pane (More ▸ Audio settings, "More audio
 // settings" in Mic ▾; audio-settings-panel, measured in Teams on winpc,
@@ -67,16 +68,16 @@ Rectangle {
     readonly property bool spatialUsable: spatialCapable && !oneToOne
 
     function reload() {
-        devices = JSON.parse(callBackend.audioDevices())
-        mic = settingsBackend.setting("micDevice") || ""
-        speaker = settingsBackend.setting("speakerDevice") || ""
-        volume = callBackend.speakerVolume()
-        noiseSuppression = settingsBackend.setting("noiseSuppression") !== "off"
-        musicMode = settingsBackend.setting("musicMode") === "on"
-        musicInFlyout = settingsBackend.setting("musicModeInFlyout") === "on"
-        musicEcho = settingsBackend.setting("musicModeEcho") !== "off"
-        spatialCapable = callBackend.spatialAudioCapable()
-        spatialOn = settingsBackend.setting("spatialAudio") === "true"
+        devices = JSON.parse(Backends.call.audioDevices())
+        mic = Backends.settings.setting("micDevice") || ""
+        speaker = Backends.settings.setting("speakerDevice") || ""
+        volume = Backends.call.speakerVolume()
+        noiseSuppression = Backends.settings.setting("noiseSuppression") !== "off"
+        musicMode = Backends.settings.setting("musicMode") === "on"
+        musicInFlyout = Backends.settings.setting("musicModeInFlyout") === "on"
+        musicEcho = Backends.settings.setting("musicModeEcho") !== "off"
+        spatialCapable = Backends.call.spatialAudioCapable()
+        spatialOn = Backends.settings.setting("spatialAudio") === "true"
     }
     // Teams' setSpatialAudio: the device setting Settings ▸ Devices and the
     // Mic flyout keep; mid-meeting the call switches at once
@@ -84,30 +85,30 @@ Rectangle {
     function setSpatial(on) {
         if (!spatialUsable) return
         spatialOn = on
-        settingsBackend.setSetting("spatialAudio", on ? "true" : "false")
+        Backends.settings.setSetting("spatialAudio", on ? "true" : "false")
     }
     function spatialRowForTest() {
         const p = spatialSwitchRow.mapToItem(col, 0, 0)
         const n = noiseRow.mapToItem(col, 0, 0)
         return { shown: spatialSwitchRow.visible, usable: spatialUsable, on: spatialSwitchRow.checked, capable: spatialCapable, oneToOne: oneToOne,
-                 setting: settingsBackend.setting("spatialAudio"), y: p.y, h: spatialSwitchRow.height, noiseY: n.y, info: spatialSwitchRow.info.length > 0 }
+                 setting: Backends.settings.setting("spatialAudio"), y: p.y, h: spatialSwitchRow.height, noiseY: n.y, info: spatialSwitchRow.info.length > 0 }
     }
     onVisibleChanged: if (visible) { reload(); flick.contentY = 0 }
     function scrollToEndForTest() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
-    Timer { running: root.visible; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : callBackend.micLevel() }
+    Timer { running: root.visible; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : Backends.call.micLevel() }
 
     // Teams: turning music mode on turns noise suppression off, and
     // turning it off brings back what noise suppression was.
     function setMusic(on) {
         if (on === musicMode) return
-        if (on) { settingsBackend.setSetting("noiseSuppressionBeforeMusic", noiseSuppression ? "on" : "off"); setNoise(false) }
+        if (on) { Backends.settings.setSetting("noiseSuppressionBeforeMusic", noiseSuppression ? "on" : "off"); setNoise(false) }
         musicMode = on
-        callBackend.setMusicMode(on, musicEcho)
-        if (!on) setNoise(settingsBackend.setting("noiseSuppressionBeforeMusic") !== "off")
+        Backends.call.setMusicMode(on, musicEcho)
+        if (!on) setNoise(Backends.settings.setting("noiseSuppressionBeforeMusic") !== "off")
     }
     function setNoise(on) {
         noiseSuppression = on
-        callBackend.setNoiseSuppression(on)
+        Backends.call.setNoiseSuppression(on)
     }
 
     Item {
@@ -169,7 +170,7 @@ Rectangle {
                         required property var modelData
                         name: modelData
                         chosen: (root.speaker || root.devices.defaultOutput || "") === modelData
-                        onPicked: { root.speaker = modelData; settingsBackend.setSetting("speakerDevice", modelData) }
+                        onPicked: { root.speaker = modelData; Backends.settings.setSetting("speakerDevice", modelData) }
                     }
                 }
                 // Volume: the speaker button 6 px left of the column, then
@@ -203,7 +204,7 @@ Rectangle {
                             cursorShape: Qt.PointingHandCursor
                             function setFrom(mx) {
                                 root.volume = Math.round(Math.max(0, Math.min(1, (mx - slider.trackX) / slider.trackW)) * 100)
-                                callBackend.setSpeakerVolume(root.volume)
+                                Backends.call.setSpeakerVolume(root.volume)
                             }
                             onPressed: m => setFrom(m.x)
                             onPositionChanged: m => { if (pressed) setFrom(m.x) }
@@ -227,7 +228,7 @@ Rectangle {
                         required property var modelData
                         name: modelData
                         chosen: (root.mic || root.devices.defaultInput || "") === modelData
-                        onPicked: { root.mic = modelData; settingsBackend.setSetting("micDevice", modelData) }
+                        onPicked: { root.mic = modelData; Backends.settings.setSetting("micDevice", modelData) }
                     }
                 }
                 // The mic button (mute) and Teams' 17-bar meter across the
@@ -307,13 +308,13 @@ Rectangle {
                     label: qsTr("Display in the microphone dropdown menu")
                     checked: root.musicInFlyout
                     enabled: root.musicMode
-                    onToggled: { root.musicInFlyout = !root.musicInFlyout; settingsBackend.setSetting("musicModeInFlyout", root.musicInFlyout ? "on" : "off") }
+                    onToggled: { root.musicInFlyout = !root.musicInFlyout; Backends.settings.setSetting("musicModeInFlyout", root.musicInFlyout ? "on" : "off") }
                 }
                 CheckRow {
                     label: qsTr("Enable echo cancellation")
                     checked: root.musicEcho
                     enabled: root.musicMode
-                    onToggled: { root.musicEcho = !root.musicEcho; callBackend.setMusicMode(root.musicMode, root.musicEcho) }
+                    onToggled: { root.musicEcho = !root.musicEcho; Backends.call.setMusicMode(root.musicMode, root.musicEcho) }
                 }
             }
         }
@@ -493,7 +494,7 @@ Rectangle {
                 font.family: root.th.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
                 color: ib.textColor
-                onLinkActivated: link => backend.openExternal(link)
+                onLinkActivated: link => Backends.core.openExternal(link)
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
         }
