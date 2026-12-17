@@ -42,6 +42,7 @@ QC.AbstractButton {
         }
     }
     contentItem: Text {
+        textFormat: Text.PlainText
         text: root.text
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
