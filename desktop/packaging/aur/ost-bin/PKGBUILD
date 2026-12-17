@@ -84,6 +84,11 @@ package() {
     mv "$dir"/share/metainfo/*.xml "$pkgdir/usr/share/metainfo/"
   fi
   rm -rf "$dir/share/applications" "$dir/share/icons" "$dir/share/pixmaps" "$dir/share/metainfo"
+  # Headset call buttons: the logged-in user's access to Telephony HID
+  # devices only (udev reloads its rules itself; replug the headset).
+  install -Dm644 "$dir/share/ost/udev/70-ost-hid-telephony.rules" "$pkgdir/usr/lib/udev/rules.d/70-ost-hid-telephony.rules"
+  install -Dm755 "$dir/share/ost/udev/ost-hid-telephony" "$pkgdir/usr/lib/udev/ost-hid-telephony"
+  rm -rf "$dir/share/ost/udev"
   # Commands. The binaries find their libraries, Qt plugins and QML beside
   # their real path (RUNPATH $ORIGIN/../lib and qt.conf).
   install -d "$pkgdir/usr/bin"

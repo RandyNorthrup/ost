@@ -3,10 +3,11 @@ id: TASK-0851
 title: >-
   Headset call controls: a narrow uaccess udev rule for Telephony HID devices,
   and a hint when the headset can't be read
-status: To Do
+status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T00:49:00Z'
+updated_date: '2026-12-17T18:42:00Z'
 labels:
   - calls
   - linux
@@ -30,3 +31,14 @@ Field report (Randy's own device, Arch, OST 0.6.0): teams_cli::calling::hid_tele
 - [ ] #4 When a Telephony HID device is present but can't be opened (EACCES), Settings > Devices and the log say so in plain words, naming the rule or the fix, instead of a silent failure
 - [ ] #5 Checked on a real headset (a Jabra or similar) on a test machine: without the rule the hint shows; with it, mute, answer and hang up work
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. A udev helper, desktop/packaging/udev/ost-hid-telephony (POSIX sh, no other dependency): it walks a hidraw node's report descriptor item by item (short and long items) and exits 0 only when a Usage Page item names Telephony (0x0B), as systemd's fido_id does for FIDO. Unit-tested with real descriptors (Jabra, a mouse, a keyboard, a FIDO key, long items, truncated ones).
+2. 70-ost-hid-telephony.rules: SUBSYSTEM=="hidraw", a USB device (SUBSYSTEMS=="usb"), PROGRAM=="ost-hid-telephony %S%p/device/report_descriptor" then TAG+="uaccess" (before 73-seat-late). Nothing for other HID devices.
+3. Packaging: the .deb, .rpm and AUR (ost) install both to /usr/lib/udev (udev's own reload trigger, then replug); the AppImage and tarball get packaging/install-hid-uaccess.sh (sudo, lists the change, --uninstall), and the docs give the Flatpak's --device=all override plus that script.
+4. Security note: what uaccess grants and why the scope is safe; assurance case (CWE-269), hardening and threat model updated.
+5. In-app: hid_telephony keeps "a Telephony device was found but can't be opened (EACCES)"; Settings > Devices shows a hint naming the fix, and the log says it once.
+6. Live check: an emulated Telephony HID device (uhid) on linuxlt, without the rule (hint, EACCES), then with it (opened, the session user's ACL); a real headset if one is on a test machine.
+<!-- SECTION:PLAN:END -->

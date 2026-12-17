@@ -1,0 +1,49 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+#
+# ost-hid-telephony REPORT_DESCRIPTOR: exits 0 when the HID report descriptor
+# file declares the Telephony usage page (0x0B), the page of a headset's or
+# speakerphone's call controls (hook switch, mute, flash, ringer and their
+# lights), and 1 otherwise. 70-ost-hid-telephony.rules runs it for USB
+# hidraw nodes, as systemd's fido_id does for FIDO keys, so only those
+# devices get the logged-in user's access (TAG "uaccess").
+#
+# The descriptor is walked item by item (HID 1.11, 6.2.2): a short item's
+# prefix byte gives its size (0, 1, 2 or 4 bytes) and tag; a long item
+# (prefix 0xFE) gives its own size and is skipped whole. Only a Usage Page
+# item (a global item, tag 0) whose value is 0x0B counts: 0x0B as data of
+# another item, or inside a long item, doesn't. A descriptor cut short ends
+# the walk. POSIX sh and od only: udev runs it with a minimal environment.
+f=${1:?usage: ost-hid-telephony REPORT_DESCRIPTOR}
+[ -r "$f" ] || exit 1
+# Descriptors are at most 4096 bytes (HID_MAX_DESCRIPTOR_SIZE).
+set -- $(od -An -v -tu1 -N 4096 "$f") || exit 1
+while [ $# -gt 0 ]; do
+  b=$1
+  shift
+  if [ "$b" -eq 254 ]; then
+    # Long item: its data size, its tag, then the data.
+    [ $# -ge 2 ] || exit 1
+    n=$1
+    shift 2
+    [ $# -ge "$n" ] || exit 1
+    shift "$n"
+    continue
+  fi
+  n=$((b & 3))
+  [ "$n" -eq 3 ] && n=4
+  [ $# -ge "$n" ] || exit 1
+  if [ $((b & 252)) -eq 4 ] && [ "$n" -gt 0 ]; then
+    # Usage Page: little-endian, 1, 2 or 4 bytes.
+    v=0 i=0
+    for d in "$@"; do
+      [ "$i" -lt "$n" ] || break
+      v=$((v + (d << (8 * i))))
+      i=$((i + 1))
+    done
+    [ "$v" -eq 11 ] && exit 0
+  fi
+  shift "$n"
+done
+exit 1

@@ -229,7 +229,7 @@ devices, and phones paired through Better Together.
 | Sandbox | Yes (`desktop/packaging/flatpak/io.github.RandyNorthrup.ost.yml:35-113`) | None; OST runs with the user's full rights |
 | Tokens | Sealed with a Secret-portal secret. No Secret Service access, so it can't read other apps' secrets (`yml:75-81`) | Secret Service entry |
 | Files | Downloads folder only (`yml:71`) | The whole home folder |
-| Devices | GPU (`yml:51`). Cameras through the Camera portal (`src/calling/camera_pw.rs:228-231`). Sound through `pipewire-0` (shared read-only) and PulseAudio (`yml:64-65`) | Everything the user can open, including `/dev/video*` and `/dev/hidraw*` (headset buttons, `src/calling/hid_telephony.rs:1477`) |
+| Devices | GPU (`yml:51`). Cameras through the Camera portal (`src/calling/camera_pw.rs:228-231`). Sound through `pipewire-0` (shared read-only) and PulseAudio (`yml:64-65`) | Everything the user can open, including `/dev/video*` and `/dev/hidraw*` (headset buttons, `src/calling/hid_telephony.rs:1536`) |
 | Session bus | Notifications, StatusNotifierWatcher, Unity launcher (`yml:74-84`); no KWin | Everything |
 | System bus | logind, NetworkManager, BlueZ (`yml:109-111`): each whole service, every method (Flatpak can't narrow a bus name), as polkit allows the user; OST reads logind's lock state and NetworkManager's Wi-Fi name and runs BlueZ LE discovery and the room beacon (reviewed in Q25) | Everything the bus policy allows |
 | Updates | Flatpak bundle from the release page; no repository yet | The distribution's package manager, or a manual download; AUR builds |
@@ -243,9 +243,13 @@ devices, and phones paired through Better Together.
   PipeWire's access rules allow a Flatpak client (accepted; the camera
   goes through the portal). It is shared read-only, so the sandbox can't
   replace or remove the socket (Q25).
-- Native packages have no maintainer scripts, setuid binaries or udev
-  rules. Grepping `desktop/packaging` finds no `postinst`, `%post`,
-  `setcap` or udev files.
+- Native packages have no maintainer scripts or setuid binaries.
+  Grepping `desktop/packaging` finds no `postinst`, `%post` or `setcap`.
+  They install one udev rule, `desktop/packaging/udev/70-ost-hid-telephony.rules`:
+  `uaccess` (the active local session's user) on the hidraw nodes of USB
+  HID devices with the Telephony usage page only, checked by its helper
+  `ost-hid-telephony` (TASK-0851; hardening.md, Headset access). Other
+  HID devices, keyboards and FIDO keys included, keep their permissions.
 
 ## TB8: Build and release supply chain
 
