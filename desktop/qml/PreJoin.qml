@@ -91,7 +91,7 @@ Window {
         autoMuted = false
         connecting = false
         // (The last meeting's details go: the preheat brings this one's.)
-        meetingType = ""; alertType = ""; presentCount = 0
+        meetingType = ""; alertType = ""; presentCount = 0; meetingTheme = null
         joinChecks = ({}); consentGiven = false; captchaAnswered = false; captchaRequired = false; attendeeAfterChecks = false; consentRefused = false
         // (Another meeting's check dialogs don't stay open over this one.)
         consentDialog.close(); captchaDialog.close()
@@ -293,6 +293,7 @@ Window {
     readonly property color brandFill: themed ? meetingTheme.accent : theme.brandFill
     readonly property color brandHover: themed ? Qt.darker(meetingTheme.accent, 1.18) : theme.brandHover
     readonly property color brandForeground1: themed ? meetingTheme.accent : theme.brandForeground1
+    readonly property color checkedFill: themed ? meetingTheme.accent : theme.checkedFill
     /// Teams' pre-join alert for the meeting (calling-app fO;
     /// meeting_options::prejoin_alert): "preventScreenCaptureAudioOnly",
     /// "watermarkUnsupported", "watermarkAnonymous" or "".
@@ -1066,7 +1067,7 @@ Window {
                     Rectangle {
                         required property int index
                         width: 4; height: 4; radius: 2
-                        color: win.th.brand
+                        color: win.brand
                         opacity: connectingDots.lit === index ? 1 : 0.35
                     }
                 }
@@ -2171,7 +2172,7 @@ Window {
             id: moreAudio
             x: parent.width - 12 - width; y: 15.5; width: 32; height: 23; radius: 4
             color: moreAudioHover.hovered ? win.th.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "chevron-down-20"; size: 20; color: win.th.onFill(moreAudio, win.connecting ? win.th.disabled : win.th.brand) }
+            FluentIcon { anchors.centerIn: parent; name: "chevron-down-20"; size: 20; color: win.th.onFill(moreAudio, win.connecting ? win.th.disabled : win.brand) }
             HoverHandler { id: moreAudioHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !win.lobby && !win.connecting; onTapped: audioMenu.opened ? audioMenu.close() : audioMenu.open() }
             QC.ToolTip.visible: moreAudioHover.hovered
@@ -2203,7 +2204,7 @@ Window {
                             FluentIcon {
                                 x: 9; anchors.verticalCenter: parent.verticalCenter
                                 name: ac.chosen && ac.modelData.key === "computer" ? "desktop-speaker-20-filled" : ac.modelData.icon; size: 20
-                                color: win.th.onFill(ac, ac.chosen ? win.th.brand : win.th.textStrong)
+                                color: win.th.onFill(ac, ac.chosen ? win.brand : win.th.textStrong)
                             }
                             Column {
                                 x: 39; anchors.verticalCenter: parent.verticalCenter
@@ -2214,7 +2215,7 @@ Window {
                                 visible: ac.chosen
                                 anchors.right: parent.right; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                name: "checkmark-20"; size: 20; color: win.th.onFill(ac, win.th.brand)
+                                name: "checkmark-20"; size: 20; color: win.th.onFill(ac, win.brand)
                             }
                             HoverHandler { id: acHover; cursorShape: ac.modelData.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             TapHandler { enabled: ac.modelData.usable; onTapped: { win.audio = ac.modelData.key; audioMenu.close() } }
@@ -2258,7 +2259,7 @@ Window {
                 anchors.horizontalCenter: parent.horizontalCenter; y: 47
                 text: qsTr("Test mic and speaker")
                 font.family: win.th.font; font.pixelSize: 14
-                color: win.lobby ? win.th.disabled : win.th.brandForeground1
+                color: win.lobby ? win.th.disabled : win.brandForeground1
                 TapHandler { enabled: !win.lobby; onTapped: audioTest.start() }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 Accessible.role: Accessible.Button
@@ -2290,7 +2291,7 @@ Window {
         width: 40; height: 20; radius: 10
         // (Disabled while connecting: Fluent's disabled switch.)
         readonly property bool off: win.connecting
-        color: off ? (on ? win.th.disabled : "transparent") : on ? win.th.checkedFill : "transparent"
+        color: off ? (on ? win.th.disabled : "transparent") : on ? win.checkedFill : "transparent"
         border.color: off ? (on ? "transparent" : win.th.disabled) : on ? "transparent" : win.th.textStrong
         Rectangle {
             width: 14; height: 14; radius: 7
@@ -2326,8 +2327,8 @@ Window {
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 20; height: 20; radius: 10
-            color: "transparent"; border.color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : parent.on ? win.th.brand : win.th.textStrong; border.width: 1
-            Rectangle { visible: radio.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : win.th.brand }
+            color: "transparent"; border.color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : parent.on ? win.brand : win.th.textStrong; border.width: 1
+            Rectangle { visible: radio.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : win.brand }
         }
         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: win.th.font; font.pixelSize: win.th.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : radio.off && !radio.on ? win.th.disabled : win.th.textStrong }
         Accessible.role: Accessible.RadioButton
@@ -2564,9 +2565,9 @@ Window {
             textFormat: Text.PlainText
             text: dt.label
             font.family: theme.font; font.pixelSize: theme.base
-            color: win.connecting ? win.th.disabled : dtHover.hovered ? win.th.brandForeground1 : win.th.textStrong
+            color: win.connecting ? win.th.disabled : dtHover.hovered ? win.brandForeground1 : win.th.textStrong
         }
-        FluentIcon { x: dtText.width + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.connecting ? win.th.disabled : dtHover.hovered ? win.th.brandForeground1 : win.th.textStrong }
+        FluentIcon { x: dtText.width + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.connecting ? win.th.disabled : dtHover.hovered ? win.brandForeground1 : win.th.textStrong }
         HoverHandler { id: dtHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dt.clicked() }
         Accessible.role: Accessible.Button

@@ -3575,6 +3575,76 @@ fn dispose_preheat(mut p: Preheat) {
     });
 }
 
+/// The pre-join's details `now` with a meeting theme's fetched pictures
+/// (`pictured`), while they still show the meeting the pictures were
+/// fetched for (`first`, the details that went out with its theme): the
+/// same title, times and theme. Whatever changed meanwhile (the meeting's
+/// checks) stays (TASK-0780).
+fn with_theme_pictures(
+    now: &str,
+    first: &serde_json::Value,
+    pictured: serde_json::Value,
+) -> Option<String> {
+    let mut now: serde_json::Value = serde_json::from_str(now).ok()?;
+    if !["title", "start", "end", "theme"]
+        .iter()
+        .all(|k| now[*k] == first[*k])
+    {
+        return None;
+    }
+    now["theme"] = pictured;
+    Some(now.to_string())
+}
+
+#[cfg(test)]
+mod theme_pictures_tests {
+    use super::with_theme_pictures;
+    use serde_json::json;
+
+    fn first() -> serde_json::Value {
+        json!({
+            "title": "Review", "start": "1", "end": "2",
+            "theme": { "name": "OST", "accent": "#167878", "logoLight": "", "logoDark": "" },
+            "checks": {},
+        })
+    }
+
+    #[test]
+    fn the_pictures_join_the_details_with_checks_that_changed_meanwhile() {
+        let mut now = first();
+        now["checks"] = json!({ "captcha": true });
+        let mut pictured = first()["theme"].clone();
+        pictured["logoLight"] = json!("file:///cache/meeting-themes/a.img");
+        let out: serde_json::Value = serde_json::from_str(
+            &with_theme_pictures(&now.to_string(), &first(), pictured).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            out["theme"]["logoLight"],
+            "file:///cache/meeting-themes/a.img"
+        );
+        assert_eq!(out["checks"]["captcha"], true);
+    }
+
+    #[test]
+    fn no_pictures_for_a_closed_or_another_meetings_pre_join() {
+        let pictured = first()["theme"].clone();
+        assert_eq!(with_theme_pictures("", &first(), pictured.clone()), None);
+        let mut other = first();
+        other["title"] = json!("Standup");
+        assert_eq!(
+            with_theme_pictures(&other.to_string(), &first(), pictured.clone()),
+            None
+        );
+        let mut unthemed = first();
+        unthemed["theme"] = serde_json::Value::Null;
+        assert_eq!(
+            with_theme_pictures(&unthemed.to_string(), &first(), pictured),
+            None
+        );
+    }
+}
+
 /// The pre-join window opened for a meeting: join it hidden as Teams'
 /// preheat does, and tell the window whether it offers Phone audio as
 /// Teams' pre-join decides it (teams_cli::calling::phone_audio::
@@ -3706,12 +3776,13 @@ async fn preheat_for_prejoin(
                                 })
                                 .to_string();
                                 if let Some(t) = theme {
-                                    // Its pictures, then the same details again
-                                    // with them, if the pre-join still shows
-                                    // this meeting.
+                                    // Its pictures, then merged into the
+                                    // details the pre-join shows by then, if
+                                    // they're still this meeting's.
                                     let (first, qt) = (info.clone(), qt.clone());
                                     runtime().spawn(async move {
-                                        let mut v: serde_json::Value = serde_json::from_str(&first).unwrap_or_default();
+                                        let first: serde_json::Value = serde_json::from_str(&first).unwrap_or_default();
+                                        let mut pictured = first["theme"].clone();
                                         for (k, uri) in [
                                             ("logoLight", t.logo_light),
                                             ("logoDark", t.logo_dark),
@@ -3719,12 +3790,12 @@ async fn preheat_for_prejoin(
                                             ("backgroundDark", t.background_dark),
                                         ] {
                                             if !uri.is_empty() {
-                                                v["theme"][k] = crate::video_effects::theme_image(&uri).await.into();
+                                                pictured[k] = crate::video_effects::theme_image(&uri).await.into();
                                             }
                                         }
-                                        let updated = v.to_string();
                                         let _ = qt.queue(move |_| {
-                                            if calling::prejoin_info_json().to_string() == first {
+                                            let now = calling::prejoin_info_json().to_string();
+                                            if let Some(updated) = with_theme_pictures(&now, &first, pictured) {
                                                 calling::set_prejoin_info_json(QString::from(updated.as_str()));
                                             }
                                         });
