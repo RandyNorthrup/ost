@@ -733,13 +733,19 @@ async fn issue_671_a_long_throttle_is_capped_and_a_refused_open_shows_why() {
     // why before where.
     let e = client.chat_get(&open).await.unwrap_err();
     assert!(server.requests_to(&open).is_empty());
+    // The user is told why in words; the log keeps where.
     let shown = display_error(&e, 200);
     assert!(
-        shown.starts_with("throttled by the service (it asked to wait 14"),
+        shown.starts_with("The service is busy (too many requests) and asked to wait 2 min 2"),
         "{shown}"
     );
-    assert!(shown.contains("/conversations/19:…/messages"), "{shown}");
-    assert!(!shown.contains("6d498bd5"), "{shown}");
+    assert!(
+        !shown.contains("conversations") && !shown.contains("6d498bd5"),
+        "{shown}"
+    );
+    let logged = error_detail(&e, 200);
+    assert!(logged.contains("/conversations/19:…/messages"), "{logged}");
+    assert!(!logged.contains("6d498bd5"), "{logged}");
 }
 
 // Issue #671: background loops (the chat list, unread states, Activity)

@@ -1305,15 +1305,15 @@ fn redact_segment(seg: &str) -> String {
     seg.to_string()
 }
 
-/// An error as the user is shown it (the status bar, a pane that couldn't
-/// load; issue #671). One that names a URL: its cause first (a throttle and
-/// how long it lasts, a timeout, a refused connection, an HTTP status), then
-/// where it happened, URLs shortened and redacted (display_url), the whole
-/// at most `max` characters and cut only in the where part; before, a chat
-/// GET's URL filled the line and the cause never showed. Any other: as
-/// before, its contexts then its cause. Never a token or a body beyond the
-/// services' short error text.
-pub fn display_error(e: &anyhow::Error, max: usize) -> String {
+/// An error as the log keeps it (issue #671). One that names a URL: its
+/// cause first (a throttle and how long it lasts, a timeout, a refused
+/// connection, an HTTP status), then where it happened, URLs shortened and
+/// redacted (display_url), the whole at most `max` characters and cut only
+/// in the where part; before, a chat GET's URL filled the line and the
+/// cause never showed. Any other: as before, its contexts then its cause.
+/// Never a token or a body beyond the services' short error text. What the
+/// user is shown is display_error.
+pub fn error_detail(e: &anyhow::Error, max: usize) -> String {
     // (An error that names no URL reads as before: its contexts, then its
     // cause.)
     let whole = format!("{e:#}");
@@ -1387,6 +1387,86 @@ pub fn display_error(e: &anyhow::Error, max: usize) -> String {
         }
     }
     text.chars().take(max).collect()
+}
+
+/// An error as the user is shown it (issue #671): its cause in words, never
+/// a request's URL or an id, at most `max` characters. A throttle says how
+/// long the service asked to wait; a network failure, a refusal and a
+/// service's own failure say which. The details are the log's (error_detail).
+pub fn display_error(e: &anyhow::Error, max: usize) -> String {
+    let text = if let Some(h) = e.chain().find_map(|c| c.downcast_ref::<HttpError>()) {
+        match h.status {
+            429 => match h.retry_after {
+                Some(w) => format!(
+                    "The service is busy (too many requests) and asked to wait {}",
+                    wait_words(w)
+                ),
+                None => "The service is busy (too many requests)".to_string(),
+            },
+            401 => "Your sign-in has expired".to_string(),
+            403 => "You don't have access to this".to_string(),
+            404 => "This isn't available".to_string(),
+            408 | 504 => "The service didn't answer in time".to_string(),
+            s if s >= 500 => format!("The service had a problem (HTTP {s})"),
+            s => format!("The service refused the request (HTTP {s})"),
+        }
+    } else if let Some(r) = e.chain().find_map(|c| c.downcast_ref::<reqwest::Error>()) {
+        if r.is_timeout() {
+            "The connection timed out".to_string()
+        } else if r.is_connect() {
+            "Couldn't connect to the service".to_string()
+        } else {
+            "The connection failed".to_string()
+        }
+    } else {
+        // Anything else: its own words, URLs left out (or its contexts and
+        // cause when it names none, as before).
+        let whole = format!("{e:#}");
+        if whole.contains("http://") || whole.contains("https://") {
+            strip_urls(&e.root_cause().to_string())
+        } else {
+            whole
+        }
+    };
+    text.lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(max)
+        .collect()
+}
+
+/// A wait in words: "45 s", "2 min 55 s".
+fn wait_words(w: std::time::Duration) -> String {
+    let s = w.as_secs().max(1);
+    if s < 60 {
+        format!("{s} s")
+    } else if s % 60 == 0 {
+        format!("{} min", s / 60)
+    } else {
+        format!("{} min {} s", s / 60, s % 60)
+    }
+}
+
+/// `text` without its http(s) URLs (and the space before each).
+fn strip_urls(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("http") {
+        let tail = &rest[at..];
+        if !(tail.starts_with("https://") || tail.starts_with("http://")) {
+            out.push_str(&rest[..at + 4]);
+            rest = &rest[at + 4..];
+            continue;
+        }
+        let end = tail
+            .find(|c: char| c.is_whitespace() || c == ')' || c == '"' || c == '\'')
+            .unwrap_or(tail.len());
+        out.push_str(rest[..at].trim_end());
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out.trim().to_string()
 }
 
 /// Every http(s) URL in `text` shortened and redacted (display_url).
@@ -1611,11 +1691,11 @@ mod tests {
         assert_eq!(tries.get(), 1);
     }
 
-    /// Issue #671: the chat-service gate refusing a chat open, as the
-    /// status bar shows it: the cause first, the URL shortened with its
-    /// ids redacted, nothing cut before the cause.
+    /// Issue #671: the chat-service gate refusing a chat open, as the log
+    /// keeps it: the cause first, the URL shortened with its ids redacted,
+    /// nothing cut before the cause.
     #[test]
-    fn an_error_shows_its_cause_first_with_the_url_shortened_and_redacted() {
+    fn an_error_in_the_log_has_its_cause_first_with_the_url_shortened_and_redacted() {
         let url = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3A6d498bd5-0ea3-48c9-8c67-071cff52b49f_b4f409f5-e27b-4061-9648-49d387757906%40unq.gbl.spaces/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize=200&startTime=1";
         let refusal = anyhow::Error::new(HttpError {
             status: 429,
@@ -1624,7 +1704,7 @@ mod tests {
             retry_after: Some(Duration::from_secs(175)),
         })
         .context(format!("Chat GET {url} failed"));
-        let shown = display_error(&refusal, 200);
+        let shown = error_detail(&refusal, 200);
         assert!(
             shown.starts_with("throttled by the service (it asked to wait 175 s)"),
             "{shown}"
@@ -1640,7 +1720,7 @@ mod tests {
         }
         assert!(shown.chars().count() <= 200);
         // A tight limit cuts the place, never the cause.
-        let short = display_error(&refusal, 60);
+        let short = error_detail(&refusal, 60);
         assert!(
             short.starts_with("throttled by the service (it asked to wait 175 s)"),
             "{short}"
@@ -1654,15 +1734,74 @@ mod tests {
             retry_after: None,
         })
         .context(format!("Chat GET {url} failed"));
-        assert!(display_error(&gone, 200).starts_with("HTTP 503: Service Unavailable ("));
+        assert!(error_detail(&gone, 200).starts_with("HTTP 503: Service Unavailable ("));
         // An error without a context is its own (redacted) text.
         let plain = anyhow::anyhow!(
             "no route to https://h.example/v1/users/8:orgid:2c3a7b1e-1d3c-4f9e-9f3e-0a1b2c3d4e5f/x"
         );
         assert_eq!(
-            display_error(&plain, 200),
+            error_detail(&plain, 200),
             "no route to h.example/v1/users/8:orgid:…/x"
         );
+    }
+
+    /// Issue #671 (Randy's 0.6.0 banner: "Chat GET https://…/conversations/
+    /// 19%3A…", clipped before its cause): what the user is shown names the
+    /// cause in words, never a request's URL or an id.
+    #[test]
+    fn an_error_as_the_user_sees_it_is_its_cause_in_words() {
+        let url = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3A6d498bd5-0ea3-48c9-8c67-071cff52b49f_b4f409f5-e27b-4061-9648-49d387757906%40unq.gbl.spaces/messages?view=msnp24Equivalent&pageSize=200";
+        let http = |status: u16, wait: Option<u64>| {
+            anyhow::Error::new(HttpError {
+                status,
+                url: url.into(),
+                body: "throttled: the chat service asked to wait 175 s more".into(),
+                retry_after: wait.map(Duration::from_secs),
+            })
+            .context(format!("Chat GET {url} failed"))
+        };
+        assert_eq!(
+            display_error(&http(429, Some(175)), 200),
+            "The service is busy (too many requests) and asked to wait 2 min 55 s"
+        );
+        assert_eq!(
+            display_error(&http(429, Some(40)), 200),
+            "The service is busy (too many requests) and asked to wait 40 s"
+        );
+        assert_eq!(
+            display_error(&http(401, None), 200),
+            "Your sign-in has expired"
+        );
+        assert_eq!(
+            display_error(&http(503, None), 200),
+            "The service had a problem (HTTP 503)"
+        );
+        assert_eq!(
+            display_error(&http(400, None), 200),
+            "The service refused the request (HTTP 400)"
+        );
+        let plain = anyhow::anyhow!(
+            "no route to https://h.example/v1/users/8:orgid:2c3a7b1e-1d3c-4f9e-9f3e-0a1b2c3d4e5f/x"
+        )
+        .context("Chat GET https://h.example/v1/users/ME/conversations/19%3Ax%40thread.v2 failed");
+        assert_eq!(display_error(&plain, 200), "no route to");
+        for e in [http(429, Some(175)), http(503, None), plain] {
+            let shown = display_error(&e, 200);
+            for leak in [
+                "http",
+                "amer.ng",
+                "conversations",
+                "19:",
+                "19%3A",
+                "6d498bd5",
+                "8:orgid",
+            ] {
+                assert!(!shown.contains(leak), "{leak} in {shown}");
+            }
+        }
+        // An error naming no URL reads as before.
+        let e = anyhow::anyhow!("root cause").context("Couldn't load");
+        assert_eq!(display_error(&e, 200), "Couldn't load: root cause");
     }
 
     #[test]

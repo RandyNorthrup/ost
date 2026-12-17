@@ -398,6 +398,10 @@ pub mod qobject {
         #[qinvokable]
         fn sign_out(self: Pin<&mut Backend>);
 
+        /// The app-wide error line's dismiss (×): it goes (issue #671).
+        #[qinvokable]
+        fn dismiss_status(self: Pin<&mut Backend>);
+
         /// The refused second personal account's dialog was answered:
         /// "Open Teams on the web" (`open_web`) or Cancel. Either way the
         /// sign-in is dropped: an added account's window closes, the
@@ -7054,11 +7058,22 @@ pub(crate) fn status_request_dropped(
 /// A short, single-line error for the status bar. Never includes tokens:
 /// engine errors are built from endpoint error codes, not response bodies.
 fn short_error(e: &anyhow::Error) -> String {
-    // (Its cause first, URLs shortened and their ids redacted: a chat
-    // GET's URL used to fill the 200 characters before the cause, issue
-    // #671.)
-    let text = api::client::display_error(e, 200);
-    text.lines().next().unwrap_or_default().to_string()
+    // (Its cause in words, never a request's URL or an id: a chat GET's URL
+    // used to fill the 200 characters before the cause, issue #671. Where it
+    // happened goes to the log.)
+    tracing::debug!(detail = %api::client::error_detail(e, 400), "error");
+    api::client::display_error(e, 200)
+}
+
+/// After something worked (a chat's messages loaded, the chat list read):
+/// the app-wide error line goes, its cause gone (issue #671: Randy's stayed
+/// up for hours after the throttle that raised it was over).
+pub(crate) fn clear_status_after_success() {
+    with_core(|mut b| {
+        if !b.rust().status_text.is_empty() && b.rust().signed_in {
+            b.as_mut().set_status_text(QString::default());
+        }
+    });
 }
 
 /// Channel id → its last activity (ms), from the chat service's list.

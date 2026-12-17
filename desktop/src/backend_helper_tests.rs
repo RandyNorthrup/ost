@@ -347,15 +347,22 @@ fn a_failed_chat_load_shows_its_cause_and_retries_when_it_can() {
         .context(format!("Chat GET {url} failed"))
     };
     let shown = short_error(&refused(175));
-    assert!(
-        shown.starts_with("throttled by the service (it asked to wait 175 s)"),
-        "{shown}"
+    // The cause in words: no URL, no id (Randy's banner showed the URL and
+    // was cut before the cause).
+    assert_eq!(
+        shown,
+        "The service is busy (too many requests) and asked to wait 2 min 55 s"
     );
-    assert!(
-        !shown.contains("6d498bd5") && !shown.contains("b4f409f5"),
-        "{shown}"
-    );
-    assert!(shown.contains("/conversations/19:…/messages"), "{shown}");
+    for leak in [
+        "http",
+        "conversations",
+        "19:",
+        "19%3A",
+        "6d498bd5",
+        "b4f409f5",
+    ] {
+        assert!(!shown.contains(leak), "{leak} in {shown}");
+    }
     // As the gate opens, and a second more; never past its longest hold.
     assert_eq!(
         chat::messages_retry_wait(&refused(175), 1),
