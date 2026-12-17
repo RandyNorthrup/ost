@@ -11053,6 +11053,32 @@ pub fn as_new_message_push(chat_id: &str, message: &serde_json::Value, session: 
     .to_string()
 }
 
+/// A chat's first page, read back after a message loss in sign-in
+/// `session`, as the pushes the push handling takes (oldest first,
+/// [`as_new_message_push`]). Their quiet messages (the AddMember the
+/// chat service's lists leave out) are kept at once
+/// ([`super::quiet_chats::note_recovered`]): the push handling keeps them
+/// too, but later, and OST may close before then, once the chat no longer
+/// counts as pending (Codex on #486).
+pub fn recovered_pushes(
+    chat_id: &str,
+    messages: &[serde_json::Value],
+    me: &str,
+    session: u64,
+) -> Vec<String> {
+    let pushes: Vec<String> = messages
+        .iter()
+        .rev()
+        .map(|m| as_new_message_push(chat_id, m, session))
+        .collect();
+    for push in &pushes {
+        for (chat, m) in crate::event_hub::ChatPush::parse(push).quiet_messages() {
+            super::quiet_chats::note_recovered(&chat, &m, me, session);
+        }
+    }
+    pushes
+}
+
 /// The field [`as_new_message_push`] marks its pushes with (no push from
 /// the service has it).
 const RECOVERED: &str = "ostRecovered";
