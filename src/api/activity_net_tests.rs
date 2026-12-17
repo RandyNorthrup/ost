@@ -512,7 +512,7 @@ async fn a_start_reads_no_thread_for_one_to_one_chats_or_listed_channels() {
     let chan = "19:act873chan@thread.tacv2";
     let chan_seg = "19%3Aact873chan%40thread.tacv2";
     // The start's teams list, answered a moment after Activity asks.
-    server.on("GET", CSA_TEAMS, |_| {
+    server.on("GET", CSA_TEAMS, move |_| {
         std::thread::sleep(std::time::Duration::from_millis(600));
         Reply::json(
             200,
