@@ -478,6 +478,81 @@ fn only_what_a_push_cant_settle_reads_the_chat_list() {
     assert_eq!(read(&both, &none, &none), ListRead::Later);
 }
 
+/// TASK-0849: the reads a sequence of pushes asking for the chat list costs
+/// (`asks`: (ms, soon)), stepping the plan as reload_chats_soon does every
+/// 100 ms; a read takes 1.5 s.
+fn list_reads_for(asks: &[(u64, bool)], last_read: Option<u64>, until: u64) -> Vec<u64> {
+    let mut plan = chat::ListReadPlan::default();
+    if let Some(r) = last_read {
+        plan.read_started(r);
+    }
+    let mut reads = Vec::new();
+    let mut next = 0;
+    let mut t = asks.first().map_or(0, |a| a.0);
+    while t <= until {
+        while next < asks.len() && asks[next].0 <= t {
+            plan.ask(asks[next].0, asks[next].1);
+            next += 1;
+        }
+        if plan.start_at().is_some_and(|at| at <= t) {
+            plan.settled();
+            plan.read_started(t);
+            reads.push(t);
+        }
+        t += 100;
+    }
+    reads
+}
+
+/// The Trouter reconnect's resync (the 1 h reconnect in Randy's log before
+/// trip 6): a burst of pushes of every kind just after it reads the list
+/// once, not once per push.
+#[test]
+fn a_reconnect_resync_burst_reads_the_chat_list_once() {
+    let start = 10 * 60_000;
+    // 30 pushes in 3 s: row facts, with a new message not carried whole
+    // among them.
+    let asks: Vec<(u64, bool)> = (0..30).map(|i| (start + i * 100, i % 7 == 3)).collect();
+    let reads = list_reads_for(&asks, Some(start - 5 * 60_000), start + 120_000);
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    // As the burst settles: 2 s after its last push.
+    assert_eq!(reads[0], start + 2_900 + chat::LIST_READ_QUIET_MS);
+}
+
+/// Several pushes a second in a busy chat (what a row shows at once) read
+/// the list once or twice, not once each; a row's facts at most once every
+/// 30 s; a steady stream never more than once every 10 s.
+#[test]
+fn bursts_of_pushes_read_the_chat_list_once_or_twice() {
+    // 20 soon pushes in 5 s: one read, 2 s after the last.
+    let busy: Vec<(u64, bool)> = (0..20).map(|i| (i * 250, true)).collect();
+    let reads = list_reads_for(&busy, None, 60_000);
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    // (Stepped every 100 ms: the first step at or after 2 s past the last.)
+    assert!((6_750..6_850).contains(&reads[0]), "{reads:?}");
+    // Trip 5's shape: 40 pushes in 2.5 min, row facts only: a read, then one
+    // every 30 s at most (it read the whole list 7 times then).
+    let trip5: Vec<(u64, bool)> = (0..40).map(|i| (i * 3_750, false)).collect();
+    let reads = list_reads_for(&trip5, None, 200_000);
+    assert!(reads.len() <= 6, "{reads:?}");
+    assert!(
+        reads
+            .windows(2)
+            .all(|w| w[1] - w[0] >= chat::LIST_READ_GAP_LATER_MS),
+        "{reads:?}"
+    );
+    // A steady stream of soon pushes: never closer than 10 s.
+    let stream: Vec<(u64, bool)> = (0..300).map(|i| (i * 500, true)).collect();
+    let reads = list_reads_for(&stream, None, 160_000);
+    assert!(
+        reads
+            .windows(2)
+            .all(|w| w[1] - w[0] >= chat::LIST_READ_GAP_SOON_MS),
+        "{reads:?}"
+    );
+    assert!(reads.len() <= 16, "{reads:?}");
+}
+
 /// TASK-0849: your own read's echo is told from another client's change for
 /// a while after the read.
 #[test]

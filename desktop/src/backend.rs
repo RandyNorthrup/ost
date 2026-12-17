@@ -6738,17 +6738,9 @@ const MERGE_LEAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(15
 
 /// How many chats to load per request.
 const CHAT_LIMIT: usize = 50;
-/// How long the chat list waits for pushes to stop before reloading
-/// (`reload_chats_soon`), and the longest it waits in a steady stream.
-const CHAT_RELOAD_QUIET: std::time::Duration = std::time::Duration::from_millis(400);
-const CHAT_RELOAD_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-/// A read of the chat list (`reload_chats`) is under way.
+/// A read of the chat list (`reload_chats`) is under way. (When pushes
+/// read it: chat::ListReadPlan.)
 static CHAT_RELOAD_RUNNING: AtomicBool = AtomicBool::new(false);
-/// When the last read of the chat list began (ms since the epoch), and the
-/// least time between reads that pushes ask for (TASK-0849).
-static CHAT_LIST_READ_MS: AtomicU64 = AtomicU64::new(0);
-const CHAT_RELOAD_MIN_GAP: std::time::Duration = std::time::Duration::from_secs(30);
-
 /// The engine runtime's worker threads: one per CPU, at least 4 (so a few
 /// slow tasks, a keyring read or a busy JSON parse, don't hold up the
 /// requests behind them) and at most 8 (TASK-0458; it was 2).
