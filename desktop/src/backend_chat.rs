@@ -2622,6 +2622,8 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // (Not while the service has asked OST to wait; issue #671.)
+                client.wait_for_chat_gate().await;
                 let (items, older) =
                     api::activity::feed_page(&client, ACTIVITY_LIMIT, None).await?;
                 // The badge counts what arrived since Activity was last
@@ -5905,6 +5907,14 @@ impl qobject::ChatBackend {
     /// shows here too, as in Teams. Chats beyond the service's latest
     /// hundred keep theirs.
     pub(super) fn check_unread(self: Pin<&mut Self>) {
+        // (One check at a time: one that comes while another waits or runs
+        // leaves its chats for the next, which follows it; issue #671.)
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+        static AGAIN: AtomicBool = AtomicBool::new(false);
+        if RUNNING.load(Ordering::SeqCst) {
+            AGAIN.store(true, Ordering::SeqCst);
+            return;
+        }
         let ids: Vec<String> = match unread_to_check().lock() {
             Ok(mut s) => s.drain().collect(),
             Err(_) => return,
@@ -5914,20 +5924,31 @@ impl qobject::ChatBackend {
         }
         // Where each chat stood as the request went out.
         let marks = self.rust().unread.marks(ids);
+        RUNNING.store(true, Ordering::SeqCst);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // (Not while the service has asked OST to wait: after it.)
+                client.wait_for_chat_gate().await;
                 api::messages::chat_unread_states(&client).await
             }
             .await;
+            let again = |qt: &cxx_qt::CxxQtThread<qobject::ChatBackend>| {
+                RUNNING.store(false, Ordering::SeqCst);
+                if AGAIN.swap(false, Ordering::SeqCst) {
+                    let _ = qt.queue(|this| this.check_unread());
+                }
+            };
             let states: HashMap<String, bool> = match result {
                 Ok(s) => s.into_iter().collect(),
                 Err(e) => {
                     tracing::warn!("unread state failed: {}", short_error(&e));
+                    again(&qt);
                     return;
                 }
             };
+            again(&qt);
             let _ = qt.queue(move |mut this| {
                 let current = this.rust().current_chat_id.to_string();
                 if this
@@ -5952,6 +5973,11 @@ impl qobject::ChatBackend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // (Not while the service has asked OST to wait: after it, the
+            // reloads asked for meanwhile folded into this one; issue #671.)
+            if let Ok(client) = TeamsClient::new().await {
+                client.wait_for_chat_gate().await;
+            }
             let started = std::time::Instant::now();
             let result = load_overview().await;
             let read_ms = started.elapsed().as_millis() as u64;
@@ -8554,6 +8580,7 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                client.wait_for_chat_gate().await;
                 api::messages::unread_chat_ids(&client).await
             }
             .await;

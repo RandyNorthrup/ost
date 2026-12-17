@@ -1016,6 +1016,23 @@ impl TeamsClient {
         check_response(resp, url).await
     }
 
+    /// Background work's wait for a closed chat-service gate (issue #671):
+    /// until the service lets OST ask again, and up to two seconds more
+    /// so the loops that waited don't all ask in the same instant. A list
+    /// reload or an unread check that was refused at once kept asking
+    /// every second or two through a hold, and all asked together as it
+    /// ended.
+    pub async fn wait_for_chat_gate(&self) {
+        let url = self.chat_service_url();
+        loop {
+            let left = chat_gate::remaining(&url);
+            if left.is_zero() {
+                return;
+            }
+            tokio::time::sleep(left + chat_gate::spread()).await;
+        }
+    }
+
     /// Send a chat-service request through the service's shared throttle
     /// ([`chat_gate`]): while the service has asked for a wait (a 429), a
     /// call waits out the last two seconds of it or is refused at once as
@@ -1088,6 +1105,16 @@ pub mod chat_gate {
         let e = n.saturating_sub(1).min(8) as i32;
         let secs = 0.5 * 4f64.powi(e) + 0.5 * 2f64.powi(e);
         Duration::from_secs_f64(secs).min(MAX_BACKOFF)
+    }
+
+    /// A spread of 250 ms to 2 s for waiters leaving a closed gate, so
+    /// they don't all ask the moment it opens.
+    pub fn spread() -> Duration {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or_default();
+        Duration::from_millis(250 + u64::from(nanos % 1_750_000_000) / 1_000_000)
     }
 
     /// How long the gate for `url` stays closed from now (zero: open).
