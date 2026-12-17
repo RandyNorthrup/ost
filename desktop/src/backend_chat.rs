@@ -13024,7 +13024,12 @@ pub(super) fn card_pairs(
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or_default()
                     .to_ascii_lowercase();
-                if kind.starts_with("action.") && r != m {
+                // (A hero or thumbnail card's sending buttons too: Codex.)
+                let button = matches!(
+                    kind.as_str(),
+                    "messageback" | "imback" | "invoke" | "postback"
+                );
+                if (kind.starts_with("action.") || button) && r != m {
                     out.push((m.clone(), r.clone()));
                 }
                 if let (Some(rv @ serde_json::Value::String(_)), Some(mv)) =

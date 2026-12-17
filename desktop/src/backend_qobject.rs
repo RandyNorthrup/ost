@@ -4535,6 +4535,14 @@ impl qobject::Backend {
                     Some(thread) => identity_mask::scrub_chat_json(thread, &answer),
                     None => answer,
                 };
+                // Meeting Recaps' list: each meeting by its own masking
+                // (its speakers by object id, its mentions), not one for the
+                // whole list (Codex).
+                let answer = if kind == "recapMeetings" {
+                    identity_mask::recap_meetings(&answer)
+                } else {
+                    answer
+                };
                 // A recap's transcript names its speakers only by name: the
                 // speakers' pass too, with the masking as it is now (Codex).
                 let answer = match &about {
