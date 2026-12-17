@@ -471,8 +471,11 @@ the longest any new token is taken to last, to see the tokens refresh
 across an expiry in a live check). The harness's own QML is left out of it
 altogether (`desktop/build.rs`): `HarnessScript.qml`, the only code that
 evaluates a run's JavaScript (`--cal-page-steps`, `--loop-steps`),
-`HarnessTimers.qml`, the timers, connections, state and helpers that run the
-`--*-test` flags' steps, `HarnessTests.qml`, the loaders of the
+`HarnessTimers.qml`, the state and helpers that run the `--*-test` flags'
+steps and the blocks the modes share, the modes themselves, one file per
+launch flag (`HarnessMode_<flag>.qml`: `--edit-test`'s timers, connections
+and loaders are in `HarnessMode_edit_test.qml`) and their list
+(`HarnessModes.qml`), `HarnessTests.qml`, the loaders of the
 QtTest-driven checks (`--keys-test`, `--perf-test`, `--open-perf`,
 `--drive-perf-test` and the others) and the views they use, and those
 checks themselves (`KeysTest.qml` and the others). Main.qml creates the
@@ -480,8 +483,22 @@ two `Harness*.qml` objects only in a test-harness build, in its own
 context, so they use its ids, properties and functions directly; a release
 build makes none of their objects. A run with only `--perf-*` flags (a
 benchmark) gets no `HarnessTimers.qml`, and `HarnessTests.qml` only for
-`--perf-test` or `--open-perf`. A new harness timer, connection, loader or
-test helper goes in one of those files, not Main.qml:
+`--perf-test` or `--open-perf`. HarnessTimers.qml makes a mode's file only
+when the run has one of the flags the file's third line names
+(`// harness-flags: --edit-test`; `always`: every harness run), in its own
+context, so a mode's blocks use HarnessTimers.qml's and Main.qml's names as
+they did when they were in one file (TASK-0866).
+
+A new harness mode goes in a file of its own: copy a mode file, give it its
+flag's name and `harness-flags` line, then run
+`tools/harness/harness_modes.py write` to add it to `HarnessModes.qml`
+(`... split` moves a block left in HarnessTimers.qml into its mode's file
+and does the same). `sh tools/lint/lint.sh qml` (CI's Lint) fails on a
+mode's block in HarnessTimers.qml, a mode file whose `harness-flags` line
+doesn't name the flag its blocks run for, or an out-of-date
+`HarnessModes.qml`; CI's Build and test loads every mode file
+(`--harness-modes-check`). A test helper shared by several modes goes in
+HarnessTimers.qml, never in Main.qml:
 `desktop/tests/main_qml_harness.test.mjs` fails when Main.qml reads a
 launch flag outside its short list of inline ones or declares a
 `*ForTest` function, a `KeyTyper` or a test file's loader. CI's "Release

@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+"""Tests for tools/harness/harness_modes.py (TASK-0866): which blocks the
+split moves and where, byte for byte; the flags each mode file runs for;
+HarnessModes.qml; and what the check refuses.
+
+    python3 -m unittest tools/harness/test_harness_modes.py
+"""
+
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness_modes as hm  # noqa: E402
+
+TIMERS = """// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import "web_auth.mjs" as WebAuth
+import "overlap_check.mjs" as OverlapCheck
+QtObject {
+    id: harness
+    readonly property bool editTest: Qt.application.arguments.indexOf("--edit-test") >= 0
+    function helper() { shared.restart() }
+    property list<QtObject> timers: [
+
+    // A shared timer: the helper above uses its id.
+    Timer {
+        id: shared
+        running: Qt.application.arguments.indexOf("--shared-test") >= 0
+        interval: 100
+    },
+
+    // A connection with no flag of its own.
+    Connections {
+        target: window
+        function onClosing() { console.warn("closing") }
+    },
+
+    // --edit-test: edits a message.
+    Timer {
+        running: Qt.application.arguments.indexOf("--edit-test") >= 0 && backend.signedIn
+        interval: 3000
+        onTriggered: console.warn("EDIT", OverlapCheck.x)
+    },
+
+    // --edit-test, the second step.
+    Timer {
+        running: Qt.application.arguments.some(a => a.startsWith("--edit-test")) && backend.signedIn
+        interval: 500
+    },
+
+    // --who=<name>: a property of its own read from its flag.
+    Timer {
+        readonly property string who: (Qt.application.arguments.find(a => a.startsWith("--who=")) || "").slice(6)
+        running: who.length > 0 && backend.signedIn
+        interval: 100
+    },
+
+    // --odd-test: runs when its flag is absent, so in every run.
+    Timer {
+        running: Qt.application.arguments.indexOf("--odd-test") < 0 && backend.signedIn
+        interval: 100
+    },
+
+    // --done-test: a handler that runs without the flag.
+    Timer {
+        running: Qt.application.arguments.indexOf("--done-test") >= 0
+        Component.onCompleted: console.warn("made")
+        WebEngineView { visible: false }
+    }
+    ]
+}
+"""
+
+
+class Split(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.qml = self.tmp.name
+        with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
+            f.write(TIMERS)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def read(self, name):
+        with open(os.path.join(self.qml, name)) as f:
+            return f.read()
+
+    def files(self):
+        return sorted(n for n in os.listdir(self.qml) if n.startswith(hm.PREFIX))
+
+    def test_moves_the_mode_blocks_and_keeps_the_shared_ones(self):
+        moved, groups = hm.split(self.qml)
+        self.assertEqual((moved, groups), (5, 4))
+        self.assertEqual(
+            self.files(),
+            [
+                "HarnessMode_done_test.qml",
+                "HarnessMode_edit_test.qml",
+                "HarnessMode_odd_test.qml",
+                "HarnessMode_who.qml",
+            ],
+        )
+        timers = self.read(hm.TIMERS)
+        self.assertIn("id: shared", timers)
+        self.assertIn("function onClosing()", timers)
+        self.assertNotIn("EDIT", timers)
+        # the header is untouched, and the last kept block has no comma
+        self.assertTrue(timers.startswith(TIMERS[: TIMERS.index(hm.LIST_START)]))
+        self.assertIn('console.warn("closing") }\n    }\n    ]\n}', timers)
+
+    def test_blocks_move_byte_for_byte(self):
+        hm.split(self.qml)
+        edit = self.read("HarnessMode_edit_test.qml")
+        part = TIMERS[TIMERS.index("    // --edit-test: edits") : TIMERS.index("    // --who=")].rstrip()
+        self.assertIn(part.rstrip(","), edit)
+        self.assertIn("    property list<QtObject> timers: [\n\n    // --edit-test: edits", edit)
+
+    def test_flags_and_imports_per_file(self):
+        hm.split(self.qml)
+        self.assertIn("// harness-flags: --edit-test\n", self.read("HarnessMode_edit_test.qml"))
+        self.assertIn("// harness-flags: --who\n", self.read("HarnessMode_who.qml"))
+        self.assertIn("// harness-flags: always\n", self.read("HarnessMode_odd_test.qml"))
+        self.assertIn("// harness-flags: always\n", self.read("HarnessMode_done_test.qml"))
+        edit = self.read("HarnessMode_edit_test.qml")
+        self.assertIn('import "overlap_check.mjs" as OverlapCheck', edit)
+        self.assertNotIn("web_auth.mjs", edit)
+        self.assertIn("import QtWebEngine", self.read("HarnessMode_done_test.qml"))
+        self.assertNotIn("import QtWebEngine", edit)
+
+    def test_the_list_of_modes(self):
+        hm.split(self.qml)
+        modes = self.read(hm.MODES)
+        self.assertIn('["HarnessMode_edit_test.qml", ["--edit-test"]],', modes)
+        self.assertIn('["HarnessMode_odd_test.qml", []],', modes)
+        self.assertEqual(modes, hm.manifest(self.qml))
+
+    def test_split_again_changes_nothing_and_the_check_passes(self):
+        hm.split(self.qml)
+        before = {n: self.read(n) for n in os.listdir(self.qml)}
+        self.assertEqual(hm.split(self.qml), (0, 0))
+        self.assertEqual({n: self.read(n) for n in os.listdir(self.qml)}, before)
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_a_new_block_in_harness_timers_is_refused_then_moved_to_its_file(self):
+        hm.split(self.qml)
+        timers = self.read(hm.TIMERS)
+        new = (
+            "    },\n\n    // --edit-test, a third step added later.\n    Timer {\n"
+            '        running: Qt.application.arguments.indexOf("--edit-test") >= 0\n'
+            "        interval: 9\n    }\n    ]\n}"
+        )
+        with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
+            f.write(timers.replace("    }\n    ]\n}", new))
+        problems = hm.check(self.qml)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("HarnessMode_edit_test.qml", problems[0])
+        self.assertIn("harness_modes.py split", problems[0])
+        hm.split(self.qml)
+        self.assertEqual(hm.check(self.qml), [])
+        edit = self.read("HarnessMode_edit_test.qml")
+        self.assertIn("interval: 9", edit)
+        self.assertIn("        interval: 500\n    },\n\n    // --edit-test, a third step", edit)
+
+    def test_check_finds_a_stale_list_and_a_flag_the_file_doesnt_name(self):
+        hm.split(self.qml)
+        path = os.path.join(self.qml, "HarnessMode_who.qml")
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write(text.replace("// harness-flags: --who", "// harness-flags: --someone-else"))
+        problems = hm.check(self.qml)
+        self.assertTrue(any("doesn't name" in p for p in problems), problems)
+        self.assertTrue(any("isn't up to date" in p for p in problems), problems)
+        hm.main(["write", "--qml", self.qml])
+        self.assertFalse(any("isn't up to date" in p for p in hm.check(self.qml)))
+
+    def test_a_file_without_its_flags_line(self):
+        hm.split(self.qml)
+        path = os.path.join(self.qml, "HarnessMode_who.qml")
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write(text.replace("// harness-flags: --who\n", ""))
+        self.assertTrue(any("no '// harness-flags" in p for p in hm.check(self.qml)))
+
+
+class Gating(unittest.TestCase):
+    def gate(self, running, extra=""):
+        lines = ["    Timer {", f"        running: {running}", extra, "    }"]
+        return hm.Block(lines, 0, 0, len(lines), {}).gate
+
+    def test_direct_flag_tests(self):
+        a = "Qt.application.arguments"
+        self.assertEqual(self.gate(f'{a}.indexOf("--x") >= 0 && backend.signedIn'), ["--x"])
+        self.assertEqual(self.gate(f'{a}.some(a => a.startsWith("--x="))'), ["--x"])
+        self.assertEqual(self.gate(f'{a}.some(a => a === "--x" || a.startsWith("--x="))'), ["--x"])
+        self.assertEqual(self.gate(f'({a}.indexOf("--x") >= 0 || {a}.indexOf("--y") >= 0) && z'), ["--x", "--y"])
+
+    def test_what_isnt_gated(self):
+        a = "Qt.application.arguments"
+        self.assertEqual(self.gate(f'{a}.indexOf("--x") < 0'), [])
+        self.assertEqual(self.gate("harness.callTest && backend.signedIn"), [])
+        self.assertEqual(self.gate("true"), [])
+        self.assertEqual(self.gate(f'{a}.indexOf("--x") >= 0', "        onRunningChanged: go()"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

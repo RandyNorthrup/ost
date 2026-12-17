@@ -5,7 +5,8 @@
 # runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
 # Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|changelog|all]...
 #
-#   qml  qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
+#   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
+#        check), then qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -39,6 +40,12 @@ shell_scripts() {
 }
 
 lint_qml() {
+  echo "== Harness modes, one file each"
+  # A mode's blocks go in its own HarnessMode_<flag>.qml, not
+  # HarnessTimers.qml, and HarnessModes.qml lists them all (TASK-0866;
+  # tools/harness/harness_modes.py, its tests first).
+  python3 -m unittest tools/harness/test_harness_modes.py || return 1
+  python3 tools/harness/harness_modes.py check || return 1
   echo "== qmllint"
   # The wrapper's own tests first: its check for files qmllint cuts short
   # (tools/lint/test_qmllint.py), against this qmllint.
