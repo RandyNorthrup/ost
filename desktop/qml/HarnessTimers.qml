@@ -387,6 +387,33 @@ QtObject {
             // patch that writes alpha 0.5 into the window's frame)
             if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
             if (overlapScanner) overlapScanner.fixture(window, arg)
+        } else if (cmd === "overlap-hovercard") {
+            // overlap-hovercard fixture | close: the people hover card with a made-up person
+            // (name, email, presence; no account or network needed), under the window's top left
+            // quarter, as the pointer resting on a name opens it (TASK-0877); close closes it
+            var hc = theme.hoverCard
+            if (hc && arg === "fixture") {
+                var anchor = Qt.createQmlObject("import QtQuick; Item { x: 400; y: 70; width: 10; height: 10 }", window.contentItem, "overlap-hc-anchor")
+                hc.showCardForTest({ id: "00000000-0000-4000-8000-000000000877", displayName: "Fixture Person", mail: "fixture.person@example.com",
+                                     presence: { availability: "Available" }, jobTitle: "Overlap fixture" }, anchor)
+                anchor.destroy()
+            } else if (hc) { hc.close(); hc.cardForTest = null }
+            console.warn("RC overlap-hovercard", arg, hc ? (hc.visible ? "open" : "closed") : "no hover card")
+        } else if (cmd === "overlap-hover") {
+            // overlap-hover <x> <y> | email: the pointer resting at window point (x, y), logical
+            // pixels, or on the open hover card's email row (TASK-0877: hovered, it wrote window
+            // alpha 0); a move with no button, so hovered states follow as for a real pointer
+            if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+            var hp = null
+            if (arg === "email") {
+                var er = theme.hoverCard && theme.hoverCard.visible ? theme.hoverCard.emailRowForTest : null
+                if (er && er.visible) hp = er.mapToItem(window.contentItem, er.width / 2, er.height / 2)
+            } else {
+                var hxy = arg.split(" ").map(Number)
+                if (hxy.length === 2 && hxy.every(v => isFinite(v))) hp = Qt.point(hxy[0], hxy[1])
+            }
+            var hok = !!hp && overlapScanner && overlapScanner.hoverAt(window, hp.x, hp.y)
+            console.warn("RC overlap-hover", arg, hp ? Math.round(hp.x) + "," + Math.round(hp.y) : "nothing to hover", hok ? "ok" : "not hovered")
         } else if (cmd === "overlap-open") {
             // overlap-open hoverbar|msgmenu|rightmenu|reactions|chatmenu|emoji|hovercard|railtip|
             // participants|dialog|notify|close:

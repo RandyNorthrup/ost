@@ -100,15 +100,26 @@ QtObject {
     // Whether a scan saves overlap-<name>-marked.png (its findings outlined in the window for a frame).
     property bool marks: true
     property var alphaTool: null
-    function windowAlpha(win: Window, path: string): var {
+    function toolFor(win: Window): var {
         if (!alphaTool || alphaTool.parent !== win.contentItem) {
             if (alphaTool) alphaTool.destroy()
             try { alphaTool = Qt.createQmlObject("import com.ost.desktop; WindowTool { width: 1; height: 1; visible: false }", win.contentItem, "overlap-alpha") }
             catch (e) { alphaTool = null }
         }
-        if (!alphaTool || typeof alphaTool.alphaScan !== "function") return null
-        var j = alphaTool.alphaScan(path)
+        return alphaTool
+    }
+    function windowAlpha(win: Window, path: string): var {
+        var t = toolFor(win)
+        if (!t || typeof t.alphaScan !== "function") return null
+        var j = t.alphaScan(path)
         try { return j ? JSON.parse(j) : null } catch (e) { return null }
+    }
+    // The pointer resting at window point (x, y) (WindowTool.hoverAt: a move with no button, so
+    // HoverHandlers follow it as for a real pointer; TASK-0877's hovered rows). False on a build
+    // without it.
+    function hoverAt(win: Window, x: real, y: real): bool {
+        var t = toolFor(win)
+        return !!t && typeof t.hoverAt === "function" && t.hoverAt(x, y)
     }
     // The moments something opens and closes: open(), scans <name>-open40, -open120, -open450 (ms
     // after), close(), scans <name>-close40, -close120, -close450.
