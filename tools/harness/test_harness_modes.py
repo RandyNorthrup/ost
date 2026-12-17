@@ -269,6 +269,14 @@ class Incremental(unittest.TestCase):
         self.assertIn('["HarnessMode_edit_test.qml", ["--edit-test", "--new-test"]],', self.read(hm.MODES))
         self.assertEqual(hm.check(self.qml), [])
 
+    def test_port_removes_a_mode_file_whose_last_block_goes(self):
+        start = TIMERS.index("    // --who=<name>")
+        end = TIMERS.index("    // --odd-test")
+        self.assertEqual(hm.port(self.qml, TIMERS, TIMERS[:start] + TIMERS[end:]), [])
+        self.assertFalse(os.path.exists(os.path.join(self.qml, "HarnessMode_who.qml")))
+        self.assertNotIn("HarnessMode_who.qml", self.read(hm.MODES))
+        self.assertEqual(hm.check(self.qml), [])
+
     def test_the_check_wants_every_flag_a_block_runs_for(self):
         path = os.path.join(self.qml, "HarnessMode_edit_test.qml")
         with open(path) as f:
