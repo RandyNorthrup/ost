@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-17T12:30:00Z'
+updated_date: '2026-12-17T17:17:00Z'
 labels:
   - parity
   - desktop
@@ -35,7 +35,7 @@ Priority from the gap list: P3. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 Camera, Share and Reactions are hidden or disabled with Teams' reasons when the tenant policy disallows them
 - [ ] #4 Presenters' controls follow LimitPresenterRolePermissions as in Teams
 - [ ] #5 With hidden attendee names on, an attendee sees names masked as Teams shows them
-- [ ] #6 A compliance-recording bot in the call shows Teams' notice
+- [x] #6 A compliance-recording bot in the call shows Teams' notice
 - [ ] #7 Tests cover the policy reads; live comparison with Teams desktop where a test policy can be set
 <!-- AC:END -->
 
@@ -108,4 +108,12 @@ Built so far (2026-12-17, PR #425; merged as a partial):
 - Hidden attendee names (AC #5): one masking chokepoint (desktop/src/backend_identity_mask.rs) every view that names people passes through, an audit test that fails on any published string not classed, and an offscreen masked-meeting walk in CI (--masked-meeting-test). Many Codex classes fixed (cards, quotes, recaps, live rosters, demotion, whitespace in tag-free bodies, hover card). Live comparison with Teams: the 2026-12-17 16:00 UTC repeat.
 - Compliance recording (AC #6): Teams' notice and indicator from a recorder's roster entry (__platform.recording.compliance), its targets, departures and rejoins per call, held calls and breakout rooms. Live (2026-12-15/16/17, recorder VM): with the recorder already in (another endpoint brought it), OST shows the notice; with OST's own join bringing it in, mostly not (1 of 5 on 2026-12-17). Cause found: OST then sees the recorder only through its own getAllParticipants fill, which carries no endpoint metadata, and the full entry is never pushed. Fix pending: the source of the full entry (the conversation's subscribe link, or another getAllParticipants scope) is probed 2026-12-17 16:50 UTC.
 - Open: AC #4 live check, AC #5 live comparison, AC #6 fix and live certification, AC #7's remaining live comparisons.
+
+- AC #6 certified 2026-12-17 (recorder-notice path), probe build bee981be9 + the preheat fix (e25919e66, in #425) as ost-test4 with test-infra's recorder VM, matched to the bot's own timeline (testinfra/recorder/timeline-1217-1650.txt):
+  - A2 (OST alone; its join brings the recorder in): recorder recording 16:56:25.149; OST "pre-join: events from while it was placed, noted events=2" 25.256, the notice Active at join 25.645.
+  - A3 (OST alone): recording 16:59:01.879; noted events=2 03.216; Active at join 03.694.
+  - B (Teams on the web first, OST second): recording 17:03:35.988; Active 17:03:35.956.
+  - Cause fixed: the recorder the preheat brings in is answered and recording within about a second, while the preheated call is still being placed; its roster event was dropped then (no call to note it on). The preheat now keeps those events and notes them on the call once it is.
+  - Not covered here (its own task): A1, the first join to a freshly created meeting, got no pushed rosterUpdate at all for that call (its preheat took 9.4 s against about 4.7 s); the recorder's state, like everyone else's roster changes, depends on roster pushes arriving.
+  - The source probe found no other source: the conversation's subscribe link answers 405, getAllParticipants 400 for every scope but "call" (whose answer has no endpoint metadata), searchParticipants 400.
 <!-- SECTION:NOTES:END -->
