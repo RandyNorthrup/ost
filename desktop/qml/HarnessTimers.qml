@@ -15042,11 +15042,12 @@ QtObject {
     // Devices' video card, the pre-join camera turned on (Teams' permission
     // coachmark) and the test call's Camera pressed must say the camera is
     // blocked and where to allow it, not "No camera is connected" or "Your
-    // camera failed". Then "CAMBLK allow now": the camera is allowed from
-    // outside (flatpak permission-set) and Settings' card must get the
-    // cameras back without a restart. No picture is taken once a camera
-    // can open (a real camera's image is never captured). CAMBLK lines;
-    // -camblk-*.png.
+    // camera failed". Then "CAMBLK allow now", away from Settings: the
+    // camera is allowed from outside (flatpak permission-set) and the camera
+    // list Settings' card reads (videoDevices, looked at each second as the
+    // card does) must get the cameras back without a restart. Once a camera
+    // can open, nothing opens it (Settings' card, which would preview it,
+    // isn't showing) and no picture is taken. CAMBLK lines; -camblk-*.png.
     Timer {
         running: Qt.application.arguments.indexOf("--camera-blocked-test") >= 0 && backend.signedIn
         interval: 1000; repeat: true
@@ -15102,12 +15103,14 @@ QtObject {
                     go("allow")
                 }
             } else if (phase === "allow") {
-                if (t === 0) { rail.current = "settings"; needSettings().pageForTest("devices") }
-                else if (t === 2) { needSettings().scrollToCardForTest("video"); log("allow now", needSettings().cameraForTest().blocked !== "") }
-                else {
-                    const c = needSettings().cameraForTest()
-                    if (c.cameras.length) { log("cameras back", { cameras: c.cameras.length, blocked: c.blocked }); go("cleanup") }
-                    else if (t > 45) { log("the cameras never came back", c); go("cleanup") }
+                // (Settings' card would open the camera for its preview as
+                // soon as it's back: the chat list instead.)
+                if (t === 0) rail.current = "chat"
+                else if (t === 2) log("allow now", JSON.parse(callBackend.videoDevices()).blocked !== "")
+                else if (t > 2) {
+                    const d = JSON.parse(callBackend.videoDevices())
+                    if ((d.devices || []).length) { log("cameras back", { cameras: d.devices.length, blocked: d.blocked }); go("cleanup") }
+                    else if (t > 45) { log("the cameras never came back", d); go("cleanup") }
                 }
             } else if (phase === "cleanup") {
                 if (t === 1) { for (const e of mine()) { if (e.id) backend.deleteEvent(e.id) } }
