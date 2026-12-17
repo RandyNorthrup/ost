@@ -225,18 +225,43 @@ class Accepts(unittest.TestCase):
 
 
 class Baseline(unittest.TestCase):
-    def test_compare_fails_above_and_below(self):
-        self.assertEqual(qk.compare({"a.qml": 2}, {"a.qml": 2}), "")
-        self.assertIn("the baseline allows 1", qk.compare({"a.qml": 2}, {"a.qml": 1}))
-        self.assertIn("below the baseline's 3: lower it", qk.compare({"a.qml": 2}, {"a.qml": 3}))
-        self.assertIn("b.qml: 0 pointer-only buttons, below", qk.compare({}, {"b.qml": 1}))
+    def test_above_fails_and_below_is_a_notice(self):
+        self.assertEqual(qk.compare({"a.qml": 2}, {"a.qml": 2}), ("", ""))
+        over, under = qk.compare({"a.qml": 2, "b.qml": 1}, {"a.qml": 1, "b.qml": 3, "c.qml": 1})
+        self.assertEqual(over, "a.qml: 2 pointer-only buttons, the baseline allows 1")
+        self.assertIn("b.qml: 1 pointer-only buttons, the baseline can drop to 1 (it has 3)", under)
+        self.assertIn("c.qml: 0 pointer-only buttons, the baseline can drop to 0 (it has 1)", under)
 
-    def test_the_tree_matches_its_baseline(self):
+    def test_main_passes_below_the_baseline_and_fails_above(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+
+        current = qk.counts(qk.findings(qk.load_tree()))
+        path = next(iter(current))
+        keep = qk.BASELINE
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                for bump, rc in ((1, 0), (-1, 1)):
+                    qk.BASELINE = os.path.join(d, "baseline.json")
+                    with open(qk.BASELINE, "w", encoding="utf-8") as f:
+                        json.dump(dict(current, **{path: current[path] + bump}), f)
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out):
+                        self.assertEqual(qk.main([]), rc, out.getvalue())
+                    self.assertIn("can drop" if bump > 0 else "the baseline allows", out.getvalue())
+        finally:
+            qk.BASELINE = keep
+
+    def test_the_tree_is_within_its_baseline(self):
         import json
 
         with open(qk.BASELINE, encoding="utf-8") as f:
             baseline = json.load(f)
-        self.assertEqual(qk.compare(qk.counts(qk.findings(qk.load_tree())), baseline), "")
+        # Nothing above it (below is allowed: a stale PR merged after a button
+        # was fixed elsewhere must not turn main red).
+        self.assertEqual(qk.compare(qk.counts(qk.findings(qk.load_tree())), baseline)[0], "")
 
 
 if __name__ == "__main__":

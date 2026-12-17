@@ -36,8 +36,11 @@ above it, or in the item itself:
 An exemption without a reason is a finding of its own.
 
 The count per file may only shrink: tools/lint/qml-keyboard-baseline.json
-holds each file's count, a file above it fails, and so does one below it
-until the baseline is lowered (`--update`), as qmllint's baseline works.
+holds each file's count, and a file above it fails. A file below it only
+gets a notice (the baseline can drop; `--update` lowers it): the merge loop
+merges PRs whose CI ran against an older baseline, and a PR that removes a
+pointer-only button must not turn main's Lint red for the next one. The
+fix batches lower the baseline on purpose.
 
 Usage: tools/lint/qml_keyboard.py            check against the baseline
        tools/lint/qml_keyboard.py --report   every finding, and the count by file
@@ -429,15 +432,16 @@ def counts(found):
 
 
 def compare(current, baseline):
-    """Lines saying where the tree and the baseline disagree ("" when they don't)."""
-    out = []
+    """(failures, notices): a line per file above its baseline count (those
+    fail), and one per file below it (the baseline can drop; those pass)."""
+    over, under = [], []
     for path in sorted(set(current) | set(baseline)):
         now, was = current.get(path, 0), baseline.get(path, 0)
         if now > was:
-            out.append(f"{path}: {now} pointer-only buttons, the baseline allows {was}")
+            over.append(f"{path}: {now} pointer-only buttons, the baseline allows {was}")
         elif now < was:
-            out.append(f"{path}: {now} pointer-only buttons, below the baseline's {was}: lower it (--update)")
-    return "\n".join(out)
+            under.append(f"{path}: {now} pointer-only buttons, the baseline can drop to {now} (it has {was})")
+    return "\n".join(over), "\n".join(under)
 
 
 def main(argv=None):
@@ -462,12 +466,15 @@ def main(argv=None):
         return 0
     with open(BASELINE, encoding="utf-8") as f:
         baseline = json.load(f)
-    diff = compare(current, baseline)
-    if diff:
-        print(diff)
+    over, under = compare(current, baseline)
+    if under:
+        print(under)
+        print("qml_keyboard: notice: the baseline can drop for these files (tools/lint/qml_keyboard.py --update)")
+    if over:
+        print(over)
         print("qml_keyboard: pointer-only buttons need focus, Enter/Space and an accessible role and name (TASK-0857)")
         return 1
-    print(f"qml_keyboard: {len(found)} pointer-only buttons, as the baseline has")
+    print(f"qml_keyboard: {len(found)} pointer-only buttons, none above the baseline")
     return 0
 
 
