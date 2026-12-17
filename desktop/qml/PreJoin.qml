@@ -64,8 +64,8 @@ Window {
     /// The camera didn't turn on: blocked by the desktop's privacy
     /// settings, Teams' coachmark says so (each time it's turned on).
     function cameraRefused() {
-        cameraBlocked = callBackend.cameraBlockedText()
-        if (cameraBlocked) cameraCoachmark.open()
+        win.cameraBlocked = win.calls.cameraBlockedText()
+        if (win.cameraBlocked) cameraCoachmark.open()
     }
     /// You switched the mic here: Teams keeps the mic's state for the next
     /// pre-join only then (cachePrejoinSettings' wasMuteToggledByUser).
@@ -715,10 +715,10 @@ Window {
         // avatars, turn off camera").
         if (cameraOn && videoEffects.avatarCamera) { callBackend.setCameraPreview(false); videoEffects.setAvatarCamera(false) }
         pickerTab = cameraOn || !avatarsOffered ? "effects" : "avatars"
-        if (cameraOn && !callBackend.setCameraPreview(true)) { cameraOn = false; cameraRefused() }
+        if (cameraOn && !callBackend.setCameraPreview(true)) { cameraOn = false; win.cameraRefused() }
         else if (!cameraOn) callBackend.setCameraPreview(avatarPreview)
         // (On: allowed again, the coachmark goes.)
-        if (cameraOn) { cameraBlocked = ""; cameraCoachmark.close() }
+        if (win.cameraOn) { win.cameraBlocked = ""; cameraCoachmark.close() }
     }
     // The camera is free again for the call (or for nobody) once we go
     // (closed by the time setCameraPreview returns). Shown again for the
@@ -729,7 +729,7 @@ Window {
         // (The meeting context waits its 5 s again each time.)
         if (visible) { contextShown = false; contextDelay.restart() } else contextDelay.stop()
         if (!visible && (cameraOn || avatarPreview)) callBackend.setCameraPreview(false)
-        else if (visible && cameraOn && !callBackend.setCameraPreview(true)) { cameraOn = false; cameraRefused() }
+        else if (visible && cameraOn && !callBackend.setCameraPreview(true)) { cameraOn = false; win.cameraRefused() }
         if (!visible) cameraCoachmark.close()
         // Bluetooth room discovery stops with the pre-join screen.
         if (!visible) callBackend.nearbyRooms(false)
@@ -804,7 +804,7 @@ Window {
         }
     }
     function alertBarForTest() { return alertBar }
-    function cameraCoachmarkForTest() { return { visible: cameraCoachmark.visible, blocked: cameraBlocked, openSettings: settingsBackend.hasOsSettings("camera") } }
+    function cameraCoachmarkForTest() { return { visible: cameraCoachmark.visible, blocked: win.cameraBlocked, openSettings: win.settings.hasOsSettings("camera") } }
     function autoMuteTipForTest() { return { visible: autoMuteTip.visible, text: autoMuteTip.text, parent: autoMuteTip.parent === micToggle ? "wide" : "narrow" } }
 
     // Teams free's account card, when a meeting link opened the pre-join
@@ -1293,7 +1293,7 @@ Window {
                     // Teams' camera toggle without camera access: "Allow
                     // Teams to access your camera. Go to your privacy
                     // settings to allow it." (here naming the desktop's page).
-                    QC.ToolTip.visible: hovered && win.cameraBlocked !== "" && !cameraCoachmark.visible
+                    QC.ToolTip.visible: camToggle.hovered && win.cameraBlocked !== "" && !cameraCoachmark.visible
                     QC.ToolTip.text: win.cameraBlocked
                     // Teams' device permission coachmark (PreJoinDevicePermissionCoachmark):
                     // a bold title and its close button, the text, and "Open
@@ -1342,7 +1342,7 @@ Window {
                             }
                             Rectangle {
                                 id: hcFillPrivacy
-                                visible: settingsBackend.hasOsSettings("camera")
+                                visible: win.settings.hasOsSettings("camera")
                                 width: privacyLabel.implicitWidth + 24; height: 32; radius: 4
                                 color: privacyHover.hovered ? theme.rowHover : theme.surface
                                 border.color: theme.stroke; border.width: 0.67
@@ -1354,10 +1354,10 @@ Window {
                                     color: theme.onFill(hcFillPrivacy, theme.text)
                                 }
                                 HoverHandler { id: privacyHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { settingsBackend.openOsSettings("camera"); cameraCoachmark.close() } }
+                                TapHandler { onTapped: { win.settings.openOsSettings("camera"); cameraCoachmark.close() } }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: privacyLabel.text
-                                Accessible.onPressAction: { settingsBackend.openOsSettings("camera"); cameraCoachmark.close() }
+                                Accessible.onPressAction: { win.settings.openOsSettings("camera"); cameraCoachmark.close() }
                             }
                         }
                     }
@@ -2479,7 +2479,7 @@ Window {
         /// Why there's no camera when the desktop's privacy settings block
         /// it (and where to allow it), else "".
         property string blocked: ""
-        onOpened: { try { const d = JSON.parse(callBackend.videoDevices()); cameras = d.devices || []; current = d.current || ""; blocked = cameras.length ? "" : d.blocked || "" } catch (e) { cameras = [] } }
+        onOpened: { try { const d = JSON.parse(callBackend.videoDevices()); cameras = d.devices || []; current = d.current || ""; cameraFlyout.blocked = cameraFlyout.cameras.length ? "" : d.blocked || "" } catch (e) { cameras = [] } }
         Column {
             id: camCol
             x: 16.7; y: 13.7; width: 326

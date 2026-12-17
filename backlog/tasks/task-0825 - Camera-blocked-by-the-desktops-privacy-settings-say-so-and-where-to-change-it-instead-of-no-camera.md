@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-15T11:27:00Z'
-updated_date: '2026-12-17T07:00:00Z'
+updated_date: '2026-12-17T08:29:00Z'
 labels:
   - calls
   - camera
@@ -39,3 +39,11 @@ When the desktop's Camera portal refuses OST (OST_CAMERA_PORTAL=1 or the Flatpak
 3. QML: pre-join coachmark as Teams' (title, text, Open privacy settings, close), its camera flyout, Settings ▸ Devices' video card and the call's video flyout say blocked, not no camera.
 4. Unit tests (rate limit, place, texts); live check on linuxlt's KDE with the store set to no, then yes.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- PR #710: blocked state in camera_pw (ask_again, rate-limited, never while a request is open), Teams' texts with the desktop's place, pre-join coachmark, Settings card, video flyouts, call status; harness --camera-blocked-test.
+- ghbuild harness-tests (filter camera): 86 passed.
+- Live check on linuxlt KDE: slot requested.
+<!-- SECTION:NOTES:END -->
