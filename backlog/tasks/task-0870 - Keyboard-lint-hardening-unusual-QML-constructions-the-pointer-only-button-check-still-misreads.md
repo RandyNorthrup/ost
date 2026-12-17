@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T13:15:00Z'
+updated_date: '2026-12-17T13:19:00Z'
 labels:
   - lint
   - qml
@@ -25,4 +26,11 @@ TASK-0857's check (tools/lint/qml_keyboard.py) reads QML with a light scanner, n
 - [ ] #1 Every #693 review thread marked as tracked here is listed in this task's notes with a reproduction
 - [ ] #2 Each listed case is fixed in tools/lint/qml_keyboard.py with a unit test, or recorded here with why it stays out of scope
 - [ ] #3 The tree's count does not rise from these fixes without each new finding being a real pointer-only button
+- [ ] #4 A focus ring bound to focusReason or visualFocus on an object that isn't a Control (a plain Item or Rectangle) is flagged: those properties are undefined there, so the ring never shows (PreJoin.qml's Cancel button is a live case, with the meeting extras agent)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Tracked from #693's reviews: (1) an exemption marker inside a string (property string help: "// keyboard: sample help text") is read as an exemption, so the item's TapHandler isn't checked; exemptions should come from real comment tokens only.
+<!-- SECTION:NOTES:END -->
