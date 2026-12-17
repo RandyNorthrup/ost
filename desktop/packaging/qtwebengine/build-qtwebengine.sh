@@ -17,8 +17,12 @@
 # they're missing.
 #
 # Start it with setsid to be able to stop it: it records its process group
-# in <work dir>/build.pgid (kill -TERM -- -<pgid>). A stopped build resumes
-# in flatpak-builder's build directory (<work dir>/state/build).
+# in <work dir>/build.pgid (kill -TERM -- -<pgid>; under dash, /bin/kill,
+# as dash's own kill rejects "--"). A stopped build is rebuilt from scratch
+# in a new work dir, never resumed: a published build must come from one
+# uninterrupted flatpak-builder run (6.140.0's build 1 was resumed twice
+# outside flatpak-builder, its Qt-side libraries lost their debug info on
+# the way, and a second build didn't reproduce its bytes).
 #
 # Writes into <work dir>/out:
 #   ost-qtwebengine-<version>-<build>-x86_64.tar.xz  the build's one tarball:
