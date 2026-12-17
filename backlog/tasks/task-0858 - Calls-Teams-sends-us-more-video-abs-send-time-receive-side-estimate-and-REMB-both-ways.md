@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T03:04:00Z'
-updated_date: '2026-12-17T04:04:00Z'
+updated_date: '2026-12-17T10:06:00Z'
 labels:
   - calls
 dependencies: []
@@ -32,4 +32,6 @@ Live 2026-12-17 (testpc2, Teams desktop 26304.1215): Teams desktop's 1:1 offer c
 
 <!-- SECTION:NOTES:BEGIN -->
 - Contrast measured live 2026-12-17 (testpc2 on Wi-Fi, Teams desktop 26304.1215): in the #613 channel meeting, through the media processor (which runs transport-wide feedback with us), Teams desktop's camera reached OST at 1280x720, 29.6–30.4 fps, 0 lost, over 3 min. In a 1:1 call (peer to peer, Teams offers no IETF transport-wide extmap and we answer no feedback) it came at 320x180, later 424x240, ~7.5 fps, identical on main, +#640 and +#641+#640. Teams' 1:1 video packets carried no header extensions at all (tcpdump, 217 packets in 30 s), since our answer accepts none.
+
+Paused 2026-12-17 in favour of th3noname's implementation (posted on #640, 09:25 UTC). It covers abs-send-time and goog-remb in 1:1 offers and answers, a receive-side delay-gradient estimator sending REMB, Teams' REMB and loss bounding the send estimate, the peer's H.264 fmtp limits as a ceiling, and NACK over RTX with coalesced keyframe requests. Our part is to review it and live-test it on the Teams desktop rig (before and after against main: received size and fps both ways, REMB values, keyframe requests, NACK/RTX counts, and optionally a 1 Mbit/s capped leg). This task closes with that PR if it meets the acceptance criteria.
 <!-- SECTION:NOTES:END -->
