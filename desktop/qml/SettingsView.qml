@@ -1645,7 +1645,12 @@ Rectangle {
                 visible: false
                 /// OST draws Teams' banners here (else the desktop's own
                 /// notifications show, and place themselves).
-                readonly property bool ownBanners: backend.bannerSupport() > 0
+                // (The backend through one lookup, for its banner queries.)
+                readonly property var be: backend
+                readonly property bool ownBanners: be.bannerSupport() > 0
+                /// The desktop names no primary output (Hyprland, sway):
+                /// Screen pins the banner to one (TASK-0833).
+                readonly property bool noPrimary: !be.bannerHasPrimary()
                 function ts(k, d) { return root.prop("userPersonalSettings", ["toastSettings", k], d) }
                 function setTs(k, v) { root.setProp("userPersonalSettings", "toastSettings." + k, v) }
                 function setMany(o) { settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify(o)) }
@@ -1763,7 +1768,7 @@ Rectangle {
                 // the banner as it places the desktop's own notifications,
                 // unless it's pinned to an output here (issue #401;
                 // desktop.json `bannerOutput`).
-                SettingsParts.SubHeading { id: screenHeading; visible: notif.ownBanners && !backend.bannerHasPrimary() && (Qt.application.screens.length > 1 || root.local("bannerOutput", "") !== ""); text: qsTr("Screen"); gapAbove: 12 }
+                SettingsParts.SubHeading { id: screenHeading; visible: notif.ownBanners && notif.noPrimary && (Application.screens.length > 1 || root.local("bannerOutput", "") !== ""); text: qsTr("Screen"); gapAbove: 12 }
                 SettingsParts.Gap { visible: screenHeading.visible; size: 10.6 }
                 OutlineDropdown {
                     visible: screenHeading.visible
@@ -1772,17 +1777,17 @@ Rectangle {
                     // "" first (the compositor's choice), then each output by
                     // name; a pinned one that isn't connected stays listed.
                     readonly property var names: {
-                        var n = [""].concat(Array.from(Qt.application.screens, sc => sc.name))
+                        var n = [""].concat(Array.from(Application.screens, sc => sc.name))
                         return pinned !== "" && n.indexOf(pinned) < 0 ? n.concat([pinned]) : n
                     }
                     options: names.map(n => {
                         if (n === "") return { label: qsTr("Automatic (where your desktop shows notifications)") }
-                        var sc = Array.from(Qt.application.screens).find(x => x.name === n)
+                        var sc = Array.from(Application.screens).find(x => x.name === n)
                         return { label: sc ? qsTr("%1 (%2 × %3)").arg(n).arg(sc.width).arg(sc.height) : qsTr("%1 (not connected)").arg(n) }
                     })
                     current: Math.max(0, names.indexOf(pinned))
                     accessibleName: qsTr("Screen")
-                    onPicked: i => { settingsBackend.setSetting("bannerOutput", names[i]); pinned = names[i] }
+                    onPicked: i => { root.sb.setSetting("bannerOutput", names[i]); pinned = names[i] }
                 }
                 SettingsParts.SubHeading { visible: notif.ownBanners; text: qsTr("Size"); gapAbove: 12 }
                 SettingsParts.Gap { visible: notif.ownBanners; size: 12 }

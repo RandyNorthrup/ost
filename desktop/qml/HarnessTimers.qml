@@ -22314,7 +22314,7 @@ QtObject {
             // =twice: banner 1 at 3 s, gone at 18 s; banner 2 at 33 s, gone
             // at 48 s; each logged while up.
             if (twice) {
-                if (st === 0) { log("desktop", "screens", Array.from(Qt.application.screens, sc => sc.name + " " + sc.virtualX + "," + sc.virtualY + " " + sc.width + "x" + sc.height).join(" | "), "banner support", backend.bannerSupport(), "has primary", backend.bannerHasPrimary()); return }
+                if (st === 0) { log("desktop", "screens", Array.from(Application.screens, sc => sc.name + " " + sc.virtualX + "," + sc.virtualY + " " + sc.width + "x" + sc.height).join(" | "), "banner support", backend.bannerSupport(), "has primary", backend.bannerHasPrimary()); return }
                 if (st === 2) { banners.add(toast("bs-1", 60)); return }
                 if (st === 22) { banners.add(toast("bs-2", 60)); return }
                 if ((st > 2 && st < 12) || (st > 22 && st < 32)) { log(st < 12 ? "banner 1" : "banner 2", where(banners), "visible", banners.visible, "rule", backend.bannerOutput()); return }
