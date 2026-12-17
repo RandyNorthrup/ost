@@ -47,11 +47,19 @@ const HISTORY: Duration = Duration::from_secs(5);
 /// estimate allows (application-limited) and probe again.
 const PROBE_FIRST: f64 = 3.0;
 const PROBE_MIN_PACKETS: usize = 5;
-const PROBE_LENGTH: Duration = Duration::from_millis(15);
+/// 30 ms, not WebRTC's 15: a token-bucket shaper lets its bucket through
+/// at line speed (6 KB, the whole of a 15 ms cluster at 3 Mbit/s, read
+/// 1.6 Mbit/s on a 1 Mbit/s link live), so a cluster has to outlast it.
+const PROBE_LENGTH: Duration = Duration::from_millis(30);
 pub const PROBE_PADDING: usize = 255;
 const PROBE_WAIT: Duration = Duration::from_secs(1);
 const PROBE_FURTHER: f64 = 0.7;
 const PROBE_MIN_RECEIVED: f64 = 0.8;
+/// WebRTC's ProbeBitrateEstimator: a cluster that arrived at under this
+/// fraction of its send rate met the link's limit, and counts at
+/// `PROBE_UTILIZATION` of its receive rate.
+const PROBE_SATURATED: f64 = 0.9;
+const PROBE_UTILIZATION: f64 = 0.95;
 const ALR_RATIO: f64 = 0.65;
 const ALR_HOLD: Duration = Duration::from_secs(1);
 const ALR_EVERY: Duration = Duration::from_secs(5);
@@ -316,7 +324,9 @@ impl SendSide {
     }
 
     /// The probe cluster's result once enough of its feedback is in: the
-    /// lower of the rate it was sent at and the rate it arrived at.
+    /// lower of the rate it was sent at and the rate it arrived at, or, if
+    /// it arrived well under its send rate (it met the link's limit), 95 %
+    /// of the rate it arrived at.
     fn probe_result(&mut self) -> Option<f64> {
         let p = self.prober.pending.as_ref()?;
         // Only once it has all gone, against what actually went (all of it
@@ -345,7 +355,11 @@ impl SendSide {
         }
         let send_bps = (total - by_send.last()?.2) as f64 * 8.0 / send_s;
         let recv_bps = (total - by_arrival.first()?.2) as f64 * 8.0 / recv_s;
-        let result = send_bps.min(recv_bps);
+        let result = if recv_bps < PROBE_SATURATED * send_bps {
+            PROBE_UTILIZATION * recv_bps
+        } else {
+            send_bps.min(recv_bps)
+        };
         if result >= PROBE_FURTHER * p.cluster.bps && p.cluster.bps < MAX_BPS {
             self.prober.further = Some((2.0 * result).min(MAX_BPS));
         }
