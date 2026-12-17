@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 export function images(message) {
     return message ? (message.images || []).concat(message.media || []) : [];
 }
