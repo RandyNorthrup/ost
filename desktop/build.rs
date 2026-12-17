@@ -690,6 +690,7 @@ fn main() {
     println!("cargo::rerun-if-changed=src/vfxpicture.cpp");
     println!("cargo::rerun-if-changed=src/videonode.cpp");
     println!("cargo::rerun-if-changed=src/videonode.h");
+    println!("cargo::rerun-if-changed=src/wayland_decorations.h");
     build_websso_plugin(cxx);
     // Packed relative relocations (DT_RELR, glibc 2.36 and binutils 2.38;
     // every package targets glibc 2.43 or later): the binary's 11 MB of

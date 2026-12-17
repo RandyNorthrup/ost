@@ -727,56 +727,7 @@ void x11_give_keyboard(QWindow *to, QWindow *from)
 // annotation overlay, the sharing control bar, the call monitor suggestion:
 // their color is "transparent"). Before the QGuiApplication exists, as Qt
 // wants for the default format.
-namespace {
-// Whether the Wayland compositor (WAYLAND_DISPLAY, before Qt connects) offers
-// server-side decorations (zxdg_decoration_manager_v1), asked on a
-// connection of our own through libwayland-client; false off Wayland or
-// where it can't be asked.
-bool compositor_decorates_windows()
-{
-    if (qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_SOCKET"))
-        return false;
-    const QByteArray qpa = qgetenv("QT_QPA_PLATFORM");
-    if (!qpa.isEmpty() && !qpa.startsWith("wayland"))
-        return false;
-    void *lib = dlopen("libwayland-client.so.0", RTLD_NOW);
-    if (!lib)
-        return false;
-    auto connect = reinterpret_cast<void *(*)(const char *)>(dlsym(lib, "wl_display_connect"));
-    auto disconnect = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_display_disconnect"));
-    auto roundtrip = reinterpret_cast<int (*)(void *)>(dlsym(lib, "wl_display_roundtrip"));
-    auto marshal_constructor = reinterpret_cast<void *(*)(void *, uint32_t, const void *, ...)>(
-            dlsym(lib, "wl_proxy_marshal_constructor"));
-    auto add_listener = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
-    auto destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_destroy"));
-    const void *registry_interface = dlsym(lib, "wl_registry_interface");
-    if (!connect || !disconnect || !roundtrip || !marshal_constructor || !add_listener || !destroy
-        || !registry_interface)
-        return false;
-    void *display = connect(nullptr);
-    if (!display)
-        return false;
-    bool found = false;
-    // wl_display.get_registry is request 1; its new_id argument is null.
-    void *registry = marshal_constructor(display, 1, registry_interface, nullptr);
-    static const WlRegistryListener listener {
-            [](void *data, void *, uint32_t, const char *interface, uint32_t) {
-                if (interface && std::strcmp(interface, "zxdg_decoration_manager_v1") == 0)
-                    *static_cast<bool *>(data) = true;
-            },
-            [](void *, void *, uint32_t) {
-                // (A global going away changes nothing: the probe is over.)
-            },
-    };
-    if (registry) {
-        add_listener(registry, reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&listener)), &found);
-        roundtrip(display);
-        destroy(registry);
-    }
-    disconnect(display);
-    return found;
-}
-} // namespace
+#include "wayland_decorations.h"
 
 extern "C" void ost_opaque_surfaces() noexcept
 {
@@ -788,13 +739,15 @@ extern "C" void ost_opaque_surfaces() noexcept
     // (mDisplay->supportsWindowDecoration()) fmt.setAlphaBufferSize(8)"), and
     // it can on every compositor unless told not to: the scan read alpha 8
     // on KDE Wayland and sway with the default format at 0 (2026-12-17). Where
-    // the compositor decorates windows itself (KWin, sway, Hyprland: their
-    // zxdg_decoration_manager_v1), Qt's own decorations are never drawn, so
-    // they're turned off there; OST's main window draws its own title bar,
-    // and its other windows keep the compositor's. Where it doesn't (GNOME's
-    // Mutter), Qt keeps drawing them, with their alpha. A value already set
-    // stays.
-    if (qEnvironmentVariableIsEmpty("QT_WAYLAND_DISABLE_WINDOWDECORATION") && compositor_decorates_windows())
+    // the compositor answers a window's request for server-side decorations
+    // with them (KWin, sway; asked as Qt asks, wayland_decorations.h), Qt's
+    // own are never drawn, so they're turned off there; OST's main window
+    // draws its own title bar, and its other windows keep the compositor's.
+    // Where it leaves them to the client (GNOME's Mutter, labwc set to
+    // client), or can't be asked, Qt keeps drawing them, with their alpha. A
+    // value already set stays.
+    if (qEnvironmentVariableIsEmpty("QT_WAYLAND_DISABLE_WINDOWDECORATION")
+        && ost_wayland_decorations::compositor_decorates_windows())
         qputenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
 }
 
