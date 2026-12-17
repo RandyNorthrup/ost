@@ -305,6 +305,28 @@ class Accepts(unittest.TestCase):
             [("Parts.qml", 3, "Rectangle (component Chip) with a TapHandler: no name")],
         )
 
+    def test_a_handler_body_whose_brace_starts_on_the_next_line(self):
+        src = (
+            "import QtQuick\nRectangle {\n    activeFocusOnTab: true\n    Keys.onPressed: e =>\n"
+            "    {\n        if (e.key === Qt.Key_Return || e.key === Qt.Key_Space) go()\n    }\n"
+            '    Accessible.role: Accessible.Button\n    Accessible.name: "x"\n'
+            "    TapHandler { onTapped: go() }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_a_component_whose_every_instance_is_in_a_keyboard_group(self):
+        chip = (
+            "import QtQuick\nRectangle {\n    id: chip\n    Accessible.role: Accessible.Button\n"
+            '    Accessible.name: "Chip"\n    TapHandler { onTapped: go() }\n}\n'
+        )
+        grouped = "import QtQuick\nRovingGroup {\n    Row { Chip {} Chip {} }\n}\n"
+        self.assertEqual(run({"Chip": chip, "A": grouped}), [])
+        loose = "import QtQuick\nItem {\n    Chip {}\n}\n"
+        self.assertEqual(
+            run({"Chip": chip, "A": grouped, "B": loose}),
+            [("Chip.qml", 2, "Rectangle with a TapHandler: no focus, keys")],
+        )
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'

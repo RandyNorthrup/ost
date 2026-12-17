@@ -234,9 +234,13 @@ def binding(text, name):
     if rest.startswith("\n"):
         # (The expression starts on the next line.)
         rest = rest.lstrip()
-    line = rest.split("\n", 1)[0]
+    line, _, after = rest.partition("\n")
     if "{" in line:
         return braced(rest)
+    nxt = after.lstrip()
+    if line.rstrip().endswith(("=>", ")")) and nxt.startswith("{"):
+        # (`e =>` or `function (e)` with its body's brace on the next line.)
+        return line + "\n" + braced(nxt)
     return line
 
 
@@ -418,7 +422,8 @@ class Tree:
         """Whether `root` is a component root whose every instance (at least
         one) provides `part` itself (an Accessible.name per instance, say).
         Instances are found by what their type resolves to, so `Parts.Chip`
-        in another file counts as well as `Chip` in its own."""
+        in another file counts as well as `Chip` in its own; one inside a
+        keyboard group gives the focus and keys through its group."""
         found = 0
         for p, (_src, objs) in self.files.items():
             for o in objs:
@@ -426,7 +431,9 @@ class Tree:
                     continue
                 d = self.definition(p, o["type"])
                 if d and d[1] is root:
-                    if part not in parts(o["text"]):
+                    # (An instance inside a keyboard group has its focus and keys from it.)
+                    grouped = part in ("focus", "keys") and owner(objs, o) is not None
+                    if part not in parts(o["text"]) and not grouped:
                         return False
                     found += 1
         return found > 0
