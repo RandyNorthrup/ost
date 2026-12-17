@@ -498,6 +498,8 @@ impl MockServer {
 
 impl Drop for MockServer {
     fn drop(&mut self) {
+        // (A gate a test closed doesn't outlive its server: issue #671.)
+        crate::api::client::chat_gate::forget_test_server(self.addr);
         crate::auth::token_hosts::test_route::set(None);
         crate::config::test_config::set(None);
         WS_ROUTE.with(|r| r.set(None));

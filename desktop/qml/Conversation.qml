@@ -1852,6 +1852,12 @@ Rectangle {
     // Showing the messages kept from the last visit while they load
     // (chatBackend.messagesCached for the main conversation).
     property bool messagesStale: false
+    // The open chat's messages couldn't load (issue #671): why, when they're
+    // asked for again by themselves (ms; 0: not scheduled), and Retry, from
+    // the chat backend that loads them (the main conversation's).
+    property var loadSource: null
+    readonly property string loadError: loadSource ? loadSource.messagesError : ""
+    readonly property real loadRetryAt: loadSource ? loadSource.messagesRetryAt : 0
     // A thread pane's replies (its "{N} replies" divider).
     readonly property int threadReplies: root.threadPane ? root.messages.filter(m => m.id !== root.threadRoot && m.kind === "message").length : 0
     readonly property bool perfOn: perfTimed && backend.perfEnabled()
@@ -8054,5 +8060,16 @@ Rectangle {
             onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)
             onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         }
+    }
+    // Couldn't load: the cause, the automatic retry and Retry, over the
+    // message list (a bar over a kept timeline, else in its middle).
+    MessagesLoadError {
+        th: root.th
+        anchors { left: list.left; right: list.right; top: header.bottom; bottom: list.bottom }
+        visible: root.chatOpen && root.tab === "" && root.loadError.length > 0
+        error: root.loadError
+        retryAt: root.loadRetryAt
+        overMessages: list.count > 0
+        onRetry: if (root.loadSource) root.loadSource.retryMessages()
     }
 }
