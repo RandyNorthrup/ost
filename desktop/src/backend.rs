@@ -14646,7 +14646,11 @@ pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
         let n = wanted.len();
         let done = futures::stream::iter(wanted)
             .map(|(owner, oid, name, key)| async move {
-                fetch_photo(owner, &oid, &name, &key).await.is_ok()
+                // (A group chat's picture dropped meanwhile: this one goes,
+                // as an avatar's own fetch's would.)
+                let started = backend_qobject::chat_fetch_start(owner, &oid);
+                let ok = fetch_photo(owner, &oid, &name, &key).await.is_ok();
+                backend_qobject::chat_fetch_landed(started.as_ref(), &key, ok) && ok
             })
             .buffer_unordered(4)
             .filter(|ok| std::future::ready(*ok))
