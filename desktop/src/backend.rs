@@ -3754,6 +3754,11 @@ async fn preheat_for_prejoin(
                                     "theme": theme.as_ref().map(|t| serde_json::json!({
                                         "name": t.name,
                                         "accent": t.accent,
+                                        // Teams' shades of the accent on its
+                                        // light and dark reference colours
+                                        // (null: Teams' own colours there).
+                                        "light": crate::meeting_palette::theme_shades(&t.accent, false),
+                                        "dark": crate::meeting_palette::theme_shades(&t.accent, true),
                                         "logoLight": "", "logoDark": "",
                                         "backgroundLight": "", "backgroundDark": "",
                                     })),

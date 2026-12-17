@@ -278,8 +278,10 @@ Window {
     property string meetingType: ""
     /// The meeting's theme (Teams Premium's meeting customization policy,
     /// TASK-0780: the organizer's default theme from the meeting's
-    /// brandingInfo): {name, accent, logoLight, logoDark, backgroundLight,
-    /// backgroundDark}, the pictures as file:// once fetched; null without.
+    /// brandingInfo): {name, accent, light, dark, logoLight, logoDark,
+    /// backgroundLight, backgroundDark}; light and dark are Teams' shades of
+    /// the accent there (null: its own colours), the pictures file:// once
+    /// fetched. null without a theme.
     property var meetingTheme: null
     // Teams draws it outside High contrast (its theme is the system's there).
     readonly property bool themed: !!meetingTheme && !theme.highContrast
@@ -287,13 +289,18 @@ Window {
         ? (meetingTheme.logoDark || meetingTheme.logoLight || "") : (meetingTheme.logoLight || meetingTheme.logoDark || "")
     readonly property string themeBackground: !themed ? "" : theme.dark
         ? (meetingTheme.backgroundDark || "") : (meetingTheme.backgroundLight || "")
-    // The theme's accent where Teams puts its brand colour (Join now, the
-    // toggles, the chosen radio, links); Teams' own colours otherwise.
-    readonly property color brand: themed ? meetingTheme.accent : theme.brand
-    readonly property color brandFill: themed ? meetingTheme.accent : theme.brandFill
-    readonly property color brandHover: themed ? Qt.darker(meetingTheme.accent, 1.18) : theme.brandHover
-    readonly property color brandForeground1: themed ? meetingTheme.accent : theme.brandForeground1
-    readonly property color checkedFill: themed ? meetingTheme.accent : theme.checkedFill
+    // Teams' shades of the theme's accent (FAST's adaptive colours on its
+    // reference colour, meeting_palette.rs): Join now takes the accent fill,
+    // the toggles, the chosen radio and the links the accent foreground.
+    // Without them (ECS turned the theme's colours off) Teams' own colours.
+    readonly property var shades: themed ? (theme.dark ? meetingTheme.dark : meetingTheme.light) || null : null
+    readonly property color brand: shades ? shades.foregroundRest : theme.brand
+    readonly property color brandFill: shades ? shades.fillRest : theme.brandFill
+    readonly property color brandHover: shades ? shades.fillHover : theme.brandHover
+    readonly property color brandForeground1: shades ? shades.foregroundRest : theme.brandForeground1
+    readonly property color brandLinkHover: shades ? shades.foregroundHover : theme.brandHover
+    readonly property color checkedFill: shades ? shades.foregroundRest : theme.checkedFill
+    readonly property color brandOnFill: shades ? shades.onFill : "white"
     /// Teams' pre-join alert for the meeting (calling-app fO;
     /// meeting_options::prejoin_alert): "preventScreenCaptureAudioOnly",
     /// "watermarkUnsupported", "watermarkAnonymous" or "".
@@ -890,7 +897,7 @@ Window {
             x: parent.width - 13 - width; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 2 + 1
             text: qsTr("Change")
             font.family: theme.font; font.pixelSize: 12; font.underline: true
-            color: changeHover.hovered ? win.brandHover : win.brand
+            color: changeHover.hovered ? win.brandLinkHover : win.brand
             HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: accountsDialog.open() }
             Accessible.role: Accessible.Link
@@ -1930,7 +1937,7 @@ Window {
             // Disabled in the lobby (Fluent's disabled primary button).
             color: !win.canJoin ? theme.pick("#F0F0F0", "#141414", "#000000") : jnh.hovered ? win.brandHover : win.brandFill
             border.color: !win.canJoin ? theme.pick("#E0E0E0", "#424242", "#FFFFFF") : "transparent"
-            Text { anchors.centerIn: parent; text: qsTr("Join now"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, !win.canJoin ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : "white") }
+            Text { anchors.centerIn: parent; text: qsTr("Join now"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, !win.canJoin ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : win.brandOnFill) }
             HoverHandler { id: jnh; cursorShape: win.canJoin ? Qt.PointingHandCursor : Qt.ArrowCursor }
             // Room audio waits for a room (Teams disables Join until one is
             // picked); a connected room device joins with its own audio.
@@ -1950,7 +1957,7 @@ Window {
                 color: !win.canJoin ? theme.pick("#F0F0F0", "#141414", "#000000") : jmh.hovered || joinMenu.visible ? win.brandHover : win.brandFill
                 Rectangle { anchors.left: parent.left; width: theme.radius; height: parent.height; color: parent.color }
                 Rectangle { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.5) }
-                FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: "white" }
+                FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: win.brandOnFill }
                 HoverHandler { id: jmh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: win.canJoin; onTapped: joinMenu.visible = !joinMenu.visible }
                 Accessible.role: Accessible.Button

@@ -32,6 +32,7 @@ mod launcher_badge;
 mod link_gate;
 mod lock_watch;
 mod loopback_ws;
+mod meeting_palette;
 mod mem_trim;
 #[cfg(feature = "test-harness")]
 mod net_guard_test;
