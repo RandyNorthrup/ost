@@ -85,7 +85,9 @@ PY
   SWAYSOCK=$sb_sock swaymsg "output * bg $out/stripes.png tile" >/dev/null
 fi
 status=0
-late() { [ "$until" -gt 0 ] && [ "$(date +%s)" -ge "$until" ]; }
+# (past --until: whatever it stops is recorded, and the run fails, the last theme's too)
+cut=0
+late() { [ "$until" -gt 0 ] && [ "$(date +%s)" -ge "$until" ] && cut=1; }
 
 n=0 rc="" log="" pid=""
 # (numbered from the file itself: ask and lists run in subshells, $(...) and <(...), where a
@@ -140,6 +142,8 @@ states() {
   sscan "$tag-start-over" "{\"scroll\":{$at,\"to\":\"start-over\"}}"
   sscan "$tag-end-over" "{\"scroll\":{$at,\"to\":\"end-over\"}}"
 }
+# the conversation's message list (lists' first is the chat list beside it, declared first)
+messages_list() { lists | grep -m1 -- '-Conversation$'; }
 each_list() { # prefix how
   local x y t i=0
   while read -r x y _ _ t; do
@@ -237,7 +241,7 @@ run() { # theme
   if [ "$mode" = full ] && ! late; then
     # 3. popups and bars over the messages, the messages mid-way
     local mx my
-    read -r mx my _ < <(lists | head -1)
+    read -r mx my _ < <(messages_list)
     [ -n "${mx:-}" ] && sscan "chat-mid-$tag" "{\"scroll\":{\"at\":[$mx,$my],\"to\":0.5}}"
     for p in hoverbar msgmenu rightmenu reactions chatmenu emoji hovercard railtip participants dialog notify; do
       cmd "overlap-open $p"; sleep 2; scan "chat-pop-$p-$tag"; cmd "overlap-open close"; sleep 1
@@ -309,7 +313,7 @@ run() { # theme
     cmd "js (harness.overlapScanner ? harness.overlapScanner.marks = false : 0, 1)"
     view "chat:$id" 5
     local mx my
-    read -r mx my _ < <(lists | head -1)
+    read -r mx my _ < <(messages_list)
     shot rest
     if [ -n "${mx:-}" ]; then
       for st in start-over end-over; do cmd "overlap-scroll comp-$st-$tag {\"scroll\":{\"at\":[$mx,$my],\"to\":\"$st\"}}"; sleep 2; shot "$st"; done
@@ -335,6 +339,7 @@ finish() {
   # one JSON file per scan, from the "OVERLAP <name> <json>" lines
   grep -a -o 'OVERLAP [a-zA-Z0-9_.-]* {.*}' "$log" | while read -r _ name json; do printf '%s\n' "$json" > "$dir/overlap-$name.json"; done
   pipe_check || status=1
+  if [ "$cut" = 1 ]; then echo "translucency-sweep: the $tag run stopped at --until before its end" >&2; status=1; cut=0; fi
 }
 # The run's own check that its pipe works (written to $dir/pipe-check.txt): the alpha 0.85 test
 # popup reported as a translucent surface, the opaque one not, and the alpha patch found by the
