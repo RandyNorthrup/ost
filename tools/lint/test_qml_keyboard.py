@@ -188,6 +188,33 @@ class Accepts(unittest.TestCase):
         )
         self.assertEqual(run({"A": src}), [("A.qml", 4, "Rectangle with a TapHandler: no focus, keys")])
 
+    def test_a_button_mask_bound_to_a_property_is_not_exempt(self):
+        # root.buttons may hold the left button: only a literal mask without it exempts.
+        src = (
+            "import QtQuick\nItem {\n    property int buttons: Qt.LeftButton\n    Rectangle {\n"
+            "        TapHandler { acceptedButtons: root.buttons; onTapped: go() }\n    }\n"
+            "    Rectangle {\n"
+            "        TapHandler { acceptedButtons: Qt.RightButton | Qt.MiddleButton; onTapped: menu() }\n"
+            "    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 4, "Rectangle with a TapHandler: no focus, keys, role, name")])
+
+    def test_a_handler_whose_expression_starts_on_the_next_line(self):
+        src = (
+            "import QtQuick\nRectangle {\n    activeFocusOnTab: true\n    Keys.onPressed:\n"
+            "        e => { if (e.key === Qt.Key_Return || e.key === Qt.Key_Space) go() }\n"
+            '    Accessible.role: Accessible.Button\n    Accessible.name: "x"\n'
+            "    TapHandler { onTapped: go() }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_a_local_component_named_like_a_control_is_not_a_control(self):
+        src = (
+            "import QtQuick\nItem {\n    component Button: Rectangle {}\n"
+            "    Button { TapHandler { onTapped: go() } }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 4, "Button with a TapHandler: no focus, keys, role, name")])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
