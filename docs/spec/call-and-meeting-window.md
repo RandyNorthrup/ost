@@ -759,6 +759,11 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
 - **The cards.** The preview card and the audio column are as tall as the video at 16:9 over its 44 px bar (331 at 509 wide, 315 at 481). Every card has a 1 px NeutralStroke2 edge (#E0E0E0, Dark #525252, High contrast white) and shadow 2 (0 0.8 1.8 0.13, 0 0.15 0.45 0.11), and is white (Dark #292929, High contrast black).
 - **Computer audio** has a header of 52 (compact 68), its label centred in it. The device rows sit under it on #FAFAFA (Dark #1A1A1A): the mic name 24 down (compact 10), the speaker 66 (48), and "Test mic and speaker" 104 (82). Phone audio, Room audio and Don't use audio are 41 (compact 43) tall, 6 (4.5) apart.
 - **Text.** "Your camera is turned off" is 14/700 NeutralForeground3. The audio labels and device names are NeutralForeground2 (#424242, Dark #D6D6D6).
+- **A meeting theme** (Teams Premium's meeting customization policy; TASK-0780; Teams 26304.1215.5447.8183, testpc2, 2026-12-15). For a meeting whose organizer has a theme, the join answer's `meetingDetails.brandingInfo` names it: `defaultTheme` is one of `meetingBrandingThemes` by `identity`, with `brandAccentColor`, `logoImageLightUri`/`DarkUri` and `backgroundImageLightUri`/`DarkUri` (media store pictures). Teams' pre-join then draws:
+  - the theme's logo in place of the Teams logo, 44 x 44 and centred (570, 126.86 at 1184 x 712);
+  - the accent on Join now, the camera toggle, the chosen radio and the links (the toggle reads #247A7A for #167878, Join now #1C6463 while focused);
+  - a light background (#DBE0F0 to #F5F5F5 in the capture) instead of plain #F5F5F5.
+  OST reads the theme in the preheat, fetches its pictures with the Skype token, and draws the logo, the accent and the background picture (light or dark with the app's theme). It keeps Teams' look in High contrast.
 
 ### Structure (`BG`, top to bottom)
 1. Alert banners: watermark, audio-only, screen-capture protection.

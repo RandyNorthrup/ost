@@ -3,10 +3,11 @@ id: TASK-0780
 title: >-
   Branded meeting pre-join and lobby as Teams 26334 (meeting customization
   policy: logo, image, accent colour)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-meetx'
 created_date: '2026-12-13T19:06:00Z'
-updated_date: '2026-12-16T00:50:00Z'
+updated_date: '2026-12-17T01:45:00Z'
 labels:
   - calls
   - meetings
@@ -23,7 +24,7 @@ With Teams Premium, a meeting organized by a user under a Teams meeting customiz
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Teams 26334's branded pre-join and lobby are recorded live: logo, image, accent colour, their geometry, and the policy fields they come from
+- [x] #1 Teams 26334's branded pre-join and lobby are recorded live: logo, image, accent colour, their geometry, and the policy fields they come from
 - [ ] #2 OST's pre-join and lobby show the meeting theme as Teams does for a branded meeting, checked side by side at 1184 and 1008 wide, in Light, Dark and High contrast
 - [ ] #3 Meetings without a theme are unchanged (the TASK-0716 / TASK-0738 layouts)
 <!-- AC:END -->
@@ -37,4 +38,14 @@ With Teams Premium, a meeting organized by a user under a Teams meeting customiz
   - Background: a light blue-grey gradient (#DBE0F0 mid-left, #E6E8F0 under the logo, fading to #F5F5F5 at the bottom) where an unbranded pre-join is plain #F5F5F5. The theme image itself isn't visible as such.
   - DOM: meeting-branding-v9-provider, meeting-branding-v0-provider and calling-screen-background are present. No background-image style holds the theme image.
 - Next: OST reads the meeting's brandingInfo (Teams' meetingDetails carries it; OST's call log lists the key) and draws the logo, accent and background. Then the lobby screen, and Dark and High contrast.
+
+- brandingInfo, captured from OST's own call log (test3's Meet now, 2026-12-17 01:30 UTC, under "OST test branding"):
+  - defaultTheme names the theme by identity.
+  - meetingBrandingThemes[] = {identity, displayName, enabled, brandAccentColor "#167878", logoImageLightUri / logoImageDarkUri, backgroundImageLightUri / backgroundImageDarkUri}, as media store (asyncgw) objects .../views/imgpsh_fullsize.
+  - enableMeetingBackgroundImages is true, with meetingBackgroundImages[] (the organization backgrounds), and enableLobbyLogoBranding / enableLobbyBackgroundBranding are false.
+- Built:
+  - api::meeting_branding::branding_info (meetingDetails wherever the answer has it) and meeting_theme (the enabled default theme, #RRGGBB, media store pictures only), with unit tests.
+  - The pre-join's preheat puts the theme in prejoin_info_json, fetches its pictures (video_effects::theme_image: Skype token, cached by object id), then sends the details again with file:// pictures if the pre-join still shows that meeting.
+  - PreJoin.qml swaps in the theme's logo (44 x 44), draws its background picture behind the page, and colours the pre-join's brand spots (Join now, toggles, chosen radio, links) with the accent. Hover is a darker accent until Teams' ramp is read. Not in High contrast. Unthemed meetings are unchanged.
+- To do: the live side-by-side check (light and dark, 1184 and 1008), Teams' hover and focus shades, and the lobby screen.
 <!-- SECTION:NOTES:END -->
