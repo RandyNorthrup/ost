@@ -3597,6 +3597,7 @@ fn with_theme_pictures(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod theme_pictures_tests {
     use super::with_theme_pictures;
     use serde_json::json;
@@ -3775,11 +3776,16 @@ async fn preheat_for_prejoin(
                                         .unwrap_or_default(),
                                 })
                                 .to_string();
+                                // (Queued first: the pictures' update below
+                                // can't arrive before the details it merges
+                                // into, even when they're cached.)
+                                let first = info.clone();
+                                let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
                                 if let Some(t) = theme {
                                     // Its pictures, then merged into the
                                     // details the pre-join shows by then, if
                                     // they're still this meeting's.
-                                    let (first, qt) = (info.clone(), qt.clone());
+                                    let qt = qt.clone();
                                     runtime().spawn(async move {
                                         let first: serde_json::Value = serde_json::from_str(&first).unwrap_or_default();
                                         let mut pictured = first["theme"].clone();
@@ -3801,7 +3807,6 @@ async fn preheat_for_prejoin(
                                         });
                                     });
                                 }
-                                let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
                             }
                         }
                         // No meeting details to go with them: the checks go
