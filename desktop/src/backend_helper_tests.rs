@@ -852,6 +852,21 @@ fn share_sources_by_name() {
     assert_eq!(share_source_name(Source::Any), "any");
 }
 
+/// The pages' harness guard is there in a harness run only: a normal run
+/// gets no script (TASK-0841).
+#[test]
+fn the_pages_harness_guard_is_for_harness_runs_only() {
+    assert_eq!(harness_guard_source(false, &[]), "");
+    let s = harness_guard_source(true, &["ost.personal.x@outlook.example".to_string()]);
+    assert!(s.contains("OST harness: refused"), "{s}");
+    // (The extra test accounts in place of the placeholder.)
+    assert!(!s.contains("__OST_HARNESS_ACCOUNTS__"));
+    assert!(
+        s.contains(r#"const EXTRA = ["ost.personal.x@outlook.example"];"#),
+        "{s}"
+    );
+}
+
 /// The media gate script carries its key, quoted, in place of the
 /// placeholder; the allow script calls it with the same key.
 #[test]

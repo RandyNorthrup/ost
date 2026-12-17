@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-13T16:12:00Z'
-updated_date: '2026-12-15T08:06:00Z'
+updated_date: '2026-12-15T13:57:00Z'
 labels:
   - parity
   - desktop
@@ -47,4 +47,6 @@ TASK-0614 built OST's Last read rule, so this case escapes it: either OST marks 
 - The 2026-12-12 hidden-chat case and the 2026-12-13 tries without a line were the same effect: OST or a stale Teams had read the chat first (Teams' push had stalled until a restart).
 
 Built so far (#609): a chat opens with the earlier of the server's read position and the one this run knew (messages::remember_read_position from the chat list's loads and our own reads, keeping the later; bookmark_read_position for your own Mark as unread; opening_read_position in load_messages' read_at_open), as Teams keeps its horizon until it opens a chat (278429 y -> 982756 _). Tests: a_chat_opens_with_the_read_position_this_run_knew_if_earlier, mark_unread_moves_the_known_read_position_back_to_its_bookmark. Still to do: the live re-check on testpc2 (Teams opens the chat first, then OST; both show the line), booked 2026-12-15 13:30 UTC, and AC #2/#3's hidden-chat case and themes.
+
+- #609 live, 2026-12-15 13:32-13:36 UTC (testpc2, Teams desktop 26304.1215.5447.8183, OST main + #354 + #609 + #610 + #617, both as test2): Teams had visited the 1:1 with OST Test 3 earlier in its run; test3 sent three messages; Teams opened the chat first (13:32:58) and showed "Last read" above "message 1 of 3". OST opened it after Teams had read it (13:35:40, after a 180 s HTTP 429 hold on test2's chat service) and showed its line above the same message, as Teams (the opening read position: the earlier of the server's and the one this run knew). Still open: the hidden-chat case (AC #2) and Dark/High contrast (AC #3).
 <!-- SECTION:NOTES:END -->

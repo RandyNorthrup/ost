@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -28,6 +29,8 @@ import QtQuick.Controls.Basic
 //   new team." and Create a new team.
 Rectangle {
     id: page
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string view: "suggested"
     property var suggested: []
     property bool suggestedLoaded: false
@@ -39,7 +42,7 @@ Rectangle {
     signal back()
     signal createTeam()
     signal joined(string groupId, string threadId)
-    color: theme.surface
+    color: page.th.surface
 
     function load() {
         view = "suggested"; search.text = ""; searched = ""; results = []; joinState = ({})
@@ -94,22 +97,22 @@ Rectangle {
     Rectangle {
         id: left
         width: 380; height: parent.height
-        color: theme.pane
+        color: page.th.pane
         Rectangle {
             id: hcFill1
             x: 11; y: 12; width: 32; height: 31.3; radius: 4
-            color: backHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: backHover.hovered ? page.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "chevron-left-20"; size: 20; color: page.th.onFill(hcFill1, page.th.textStrong) }
             HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: page.back() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
         }
-        Text { x: 43; y: 14.8; text: qsTr("Join a team"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+        Text { x: 43; y: 14.8; text: qsTr("Join a team"); font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: page.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
         Rectangle {
             id: hcFill2
             x: 328; y: 12; width: 32; height: 31.3; radius: 4
-            color: newHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "add-20"; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
+            color: newHover.hovered ? page.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "add-20"; size: 20; color: page.th.onFill(hcFill2, page.th.textStrong) }
             HoverHandler { id: newHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: page.createTeam() }
             ToolTip.visible: newHover.hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Create a new team")
@@ -118,23 +121,23 @@ Rectangle {
         Rectangle {
             id: hcFill3
             x: 4; y: 59.3; width: 368; height: 32; radius: 4
-            color: search.activeFocus ? theme.surface : theme.pick("#F5F5F5", "#333333", "#000000")
-            Rectangle { visible: !search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+            color: search.activeFocus ? page.th.surface : page.th.pick("#F5F5F5", "#333333", "#000000")
+            Rectangle { visible: !search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
             TextInput {
                 id: search
                 x: 12; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill3, theme.text); clip: true
+                font.family: page.th.font; font.pixelSize: 14; color: page.th.onFill(hcFill3, page.th.text); clip: true
                 selectByMouse: true
                 onAccepted: page.runSearch()
-                Text { visible: !search.text; text: qsTr("Type to search"); font: search.font; color: theme.onFill(hcFill3, theme.textSecondary) }
+                Text { visible: !search.text; text: qsTr("Type to search"); font: search.font; color: page.th.onFill(hcFill3, page.th.textSecondary) }
                 Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Type to search")
             }
             FluentIcon {
                 x: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
-                name: search.text ? "dismiss-20" : "search-20"; size: 20; color: theme.onFill(hcFill3, theme.textStrong)
+                name: search.text ? "dismiss-20" : "search-20"; size: 20; color: page.th.onFill(hcFill3, page.th.textStrong)
                 TapHandler { enabled: !!search.text; onTapped: { search.text = ""; page.view = "suggested"; page.searched = "" } }
             }
-            Rectangle { visible: search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
+            Rectangle { visible: search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: page.th.brand }
         }
         Column {
             x: 4; y: 99.3; spacing: 0
@@ -145,8 +148,8 @@ Rectangle {
                     required property var modelData
                     readonly property bool sel: page.view === modelData[0]
                     width: 368; height: 32; radius: 4
-                    color: sel ? theme.hc(theme.surface, theme.hcHighlight) : navHover.hovered ? theme.rowHover : "transparent"
-                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nav.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(nav, theme.text) }
+                    color: sel ? page.th.hc(page.th.surface, page.th.hcHighlight) : navHover.hovered ? page.th.rowHover : "transparent"
+                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nav.modelData[1]; font.family: page.th.font; font.pixelSize: 14; color: page.th.onFill(nav, page.th.text) }
                     HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: page.view = nav.modelData[0] }
                     Accessible.role: Accessible.ListItem; Accessible.name: nav.modelData[1]; Accessible.selected: sel
@@ -161,12 +164,12 @@ Rectangle {
         property string icon: ""
         signal clicked()
         height: 31.3; radius: 4
-        color: !enabled ? theme.bgDisabled : pbHover.hovered ? theme.brandHover : theme.brandFill
-        border.color: enabled ? "transparent" : theme.divider; border.width: 0.67
+        color: !enabled ? page.th.bgDisabled : pbHover.hovered ? page.th.brandHover : page.th.brandFill
+        border.color: enabled ? "transparent" : page.th.divider; border.width: 0.67
         Row {
             anchors.centerIn: parent; spacing: 6
-            FluentIcon { visible: pb.icon !== ""; anchors.verticalCenter: parent.verticalCenter; name: pb.icon; size: 20; color: theme.onFill(pb, pb.enabled ? theme.textOnBrand : theme.disabled) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, pb.enabled ? theme.textOnBrand : theme.disabled) }
+            FluentIcon { visible: pb.icon !== ""; anchors.verticalCenter: parent.verticalCenter; name: pb.icon; size: 20; color: page.th.onFill(pb, pb.enabled ? page.th.textOnBrand : page.th.disabled) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pb.text; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(pb, pb.enabled ? page.th.textOnBrand : page.th.disabled) }
         }
         HoverHandler { id: pbHover; enabled: pb.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
@@ -174,27 +177,27 @@ Rectangle {
     }
     component GalleryCard: Rectangle {
         width: 238; height: 268; radius: 4
-        color: theme.surface
-        border.color: theme.stroke; border.width: 0.67
+        color: page.th.surface
+        border.color: page.th.stroke; border.width: 0.67
     }
     // Join a team with a code.
     component CodeCard: GalleryCard {
         // The code typed (the page empties it once Teams accepts it).
         property alias code: codeField.text
         Image { x: 87; y: 24.7; width: 64; height: 64; source: "../assets/illustrations/join-code.svg"; sourceSize: Qt.size(128, 128) }
-        Text { width: parent.width; y: 120.7; horizontalAlignment: Text.AlignHCenter; text: qsTr("Join a team with a code"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { width: parent.width; y: 120.7; horizontalAlignment: Text.AlignHCenter; text: qsTr("Join a team with a code"); font.family: page.th.font; font.pixelSize: 12; font.weight: Font.Bold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
         Rectangle {
             x: 25; y: 144.7; width: 188; height: 32; radius: 4
-            color: theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: codeField.activeFocus ? 2 : 0.67; color: codeField.activeFocus ? theme.brand : theme.textSecondary }
+            color: page.th.surface
+            border.color: page.th.stroke; border.width: 0.67
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: codeField.activeFocus ? 2 : 0.67; color: codeField.activeFocus ? page.th.brand : page.th.textSecondary }
             TextInput {
                 id: codeField
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                font.family: page.th.font; font.pixelSize: 14; color: page.th.text; clip: true
                 selectByMouse: true
                 onAccepted: if (text.trim()) page.joinByCode(text.trim())
-                Text { visible: !codeField.text; text: qsTr("Enter join code."); font: codeField.font; color: theme.textSecondary }
+                Text { visible: !codeField.text; text: qsTr("Enter join code."); font: codeField.font; color: page.th.textSecondary }
                 Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Enter join code.")
             }
         }
@@ -206,7 +209,7 @@ Rectangle {
             x: 61; y: 140.7; spacing: 10
             Repeater {
                 model: 3
-                Rectangle { width: 32; height: 32; radius: 16; color: theme.pick("#E6E6E6", "#3D3D3D", "#000000"); FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: theme.textSecondary } }
+                Rectangle { width: 32; height: 32; radius: 16; color: page.th.pick("#E6E6E6", "#3D3D3D", "#000000"); FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: page.th.textSecondary } }
             }
         }
         PrimaryButton { x: 11.7; y: 216; width: 214.7; text: qsTr("Create a new team"); onClicked: page.createTeam() }
@@ -222,11 +225,11 @@ Rectangle {
             initialsText: (tc.team.name || "").split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
             photoId: tc.team.group_id ? "team:" + tc.team.group_id : ""
         }
-        Text { x: 11; width: parent.width - 22; y: 100.7; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tc.team.name || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+        Text { x: 11; width: parent.width - 22; y: 100.7; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tc.team.name || ""; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: page.th.text }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter; y: 124.7; spacing: 4
-            FluentIcon { visible: !!tc.team.private; anchors.verticalCenter: parent.verticalCenter; name: "lock-closed-20"; size: 16; color: theme.text }
-            Text { text: tc.team.private ? qsTr("Private") : qsTr("Public"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            FluentIcon { visible: !!tc.team.private; anchors.verticalCenter: parent.verticalCenter; name: "lock-closed-20"; size: 16; color: page.th.text }
+            Text { text: tc.team.private ? qsTr("Private") : qsTr("Public"); font.family: page.th.font; font.pixelSize: 12; color: page.th.text }
         }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter; y: 148.7; spacing: 4
@@ -240,9 +243,9 @@ Rectangle {
             x: 11; width: parent.width - 22; y: 184.7; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: tc.joinStatus === "Pending" ? qsTr("Request sent") : tc.joinStatus === "Joined" ? qsTr("Joined team") : (tc.team.description || "")
-            font.family: theme.font; font.pixelSize: tc.joinStatus === "Pending" || tc.joinStatus === "Joined" ? 14 : 12
+            font.family: page.th.font; font.pixelSize: tc.joinStatus === "Pending" || tc.joinStatus === "Joined" ? 14 : 12
             font.weight: tc.joinStatus === "Pending" || tc.joinStatus === "Joined" ? Font.DemiBold : Font.Normal
-            color: theme.text
+            color: page.th.text
         }
         PrimaryButton {
             visible: tcHover.hovered && tc.joinStatus !== "Joined" && tc.joinStatus !== "Pending"
@@ -268,13 +271,13 @@ Rectangle {
         Column {
             visible: page.view === "suggested" && right.empty
             y: 40; width: parent.width
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("You don't have any teams discoverable"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Try searching, join with a code, or create one."); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("You don't have any teams discoverable"); font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: page.th.text }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Try searching, join with a code, or create one."); font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: page.th.text }
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
-                Text { text: qsTr("Not sure why you should create a team?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { text: qsTr("Not sure why you should create a team?"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
                 Text {
-                    text: qsTr(" Watch this"); font.family: theme.font; font.pixelSize: 14; font.underline: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.brandForeground1
+                    text: qsTr(" Watch this"); font.family: page.th.font; font.pixelSize: 14; font.underline: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.brandForeground1
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.openExternal("https://aka.ms/microsoftteams") }
                     Accessible.role: Accessible.Link; Accessible.name: qsTr(" Watch this").trim()
@@ -287,17 +290,17 @@ Rectangle {
             y: 104; width: parent.width; spacing: 0
             Image { anchors.horizontalCenter: parent.horizontalCenter; width: 186; height: 186; source: "../assets/illustrations/no-matches.svg"; sourceSize: Qt.size(372, 372) }
             Item { width: 1; height: 69 }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("We didn't find any matches"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("We didn't find any matches"); font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: page.th.text }
             Item { width: 1; height: 27 }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("This could be a good time to create a new team."); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("This could be a good time to create a new team."); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
             Item { width: 1; height: 30 }
             PrimaryButton { anchors.horizontalCenter: parent.horizontalCenter; width: 169; text: qsTr("Create a new team"); icon: "people-team-add-20"; onClicked: page.createTeam() }
             Item { width: 1; height: 16 }
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
-                Text { text: qsTr("Not sure why you should create a team?"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { text: qsTr("Not sure why you should create a team?"); font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                 Text {
-                    text: qsTr(" Watch this"); font.family: theme.font; font.pixelSize: 14; font.underline: true; color: theme.brandForeground1
+                    text: qsTr(" Watch this"); font.family: page.th.font; font.pixelSize: 14; font.underline: true; color: page.th.brandForeground1
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.openExternal("https://aka.ms/microsoftteams") }
                     Accessible.role: Accessible.Link; Accessible.name: qsTr(" Watch this").trim()
@@ -334,15 +337,15 @@ Rectangle {
         modal: true; width: 400; padding: 24
         height: errText.height + 48 + 31.3 + 20
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: page.th.surface }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         Text {
             id: errText
             width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: codeError.text
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: page.th.text
         }
         PrimaryButton { anchors.right: parent.right; anchors.bottom: parent.bottom; width: 96; text: qsTr("OK"); onClicked: codeError.close() }
     }

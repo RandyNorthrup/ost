@@ -2789,3 +2789,86 @@ async fn the_start_ups_language_post_on_its_own_uses_its_cookies_and_names_a_ref
         "{msg}"
     );
 }
+
+#[tokio::test]
+async fn an_events_people_are_read_for_the_harness_check() {
+    // (TASK-0841: a harness run acts on test accounts' events only.)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let organizer = json!({ "emailAddress": { "address": "ost-test6@scnetsolutions.com", "name": "OST Test 6" } });
+    let attendees = json!([{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" }, "type": "required" }]);
+    let (o, a) = (organizer.clone(), attendees.clone());
+    server.on("GET", &format!("{GRAPH}/me/events/AAMkOrg"), move |_| {
+        Reply::json(
+            200,
+            json!({ "organizer": o.clone(), "attendees": a.clone() }),
+        )
+    });
+    assert_eq!(
+        event_people(&client, "AAMkOrg").await.unwrap(),
+        json!({ "organizer": organizer, "attendees": attendees })
+    );
+    let r = one(&server, "GET", &format!("{GRAPH}/me/events/AAMkOrg"));
+    assert!(r.url.contains("$select=organizer,attendees"), "{}", r.url);
+    assert_eq!(r.header("prefer"), Some("IdType=\"ImmutableId\""));
+}
+
+#[tokio::test]
+async fn a_teams_members_are_read_from_every_page() {
+    // (TASK-0841: a later page may hold the one who isn't a test account.)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let team = "11111111-2222-3333-4444-555555555555";
+    let next = format!("{GRAPH}/groups/{team}/members?$skiptoken=p2");
+    let first =
+        json!({ "value": [{ "mail": "ost-test2@scnetsolutions.com" }], "@odata.nextLink": next });
+    server.on("GET", &format!("{GRAPH}/groups/{team}/members"), move |r| {
+        if r.url.contains("skiptoken=p2") {
+            Reply::json(200, json!({ "value": [{ "mail": "someone@example.com" }] }))
+        } else {
+            Reply::json(200, first.clone())
+        }
+    });
+    let members = team_member_addresses(&client, team).await.unwrap();
+    assert_eq!(
+        members,
+        json!([{ "address": "ost-test2@scnetsolutions.com" }, { "address": "someone@example.com" }])
+    );
+}
+
+#[tokio::test]
+async fn an_ical_lookup_that_finds_nothing_is_an_error() {
+    // (TASK-0841: "no event" must never read as "no one to check".)
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.on("GET", &format!("{GRAPH}/me/events"), |_| {
+        Reply::json(200, json!({ "value": [] }))
+    });
+    assert!(
+        event_people_by_ical(&client, "040000008200e00074c5b7101a82e00800000000")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_personal_events_people_by_ical_come_from_the_middle_tier() {
+    // (TASK-0841: Teams for personal use names its event page's event by
+    // iCalUId; its Graph token reaches only OneDrive.)
+    let server = MockServer::start();
+    let client = server.sign_in_with(personal_config());
+    let ical = "040000008200e00074c5b7101a82e00800000000";
+    server.json(
+        "GET",
+        &format!("{MT}/v2.0/me/calendars/events/{ical}"),
+        200,
+        json!({ "value": { "organizerAddress": "someone@outlook.test",
+            "attendees": [{ "type": "Required", "name": "Pat", "address": "pat@outlook.test" }] } }),
+    );
+    let people = event_people_by_ical(&client, ical).await.unwrap();
+    assert_eq!(
+        people[0]["organizer"],
+        json!({ "address": "someone@outlook.test" })
+    );
+    assert!(server.requests_to(GRAPH).is_empty());
+}

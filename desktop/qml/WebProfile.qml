@@ -14,11 +14,18 @@ QtObject {
     id: wp
     required property var backend
     required property var appHost
+    /// Main's WebSso: the identity broker's sign-in (TASK-0773), given the
+    /// profile when it is made; without the broker it does nothing.
+    required property var sso
     property WebEngineProfilePrototype prototype: WebEngineProfilePrototype {
         storageName: wp.backend.webStorageName()
         // As a browser keeps them: persistent cookies on disk
         // (Microsoft's "Stay signed in" session, which the silent
-        // renewal uses), session cookies only for this run.
+        // renewal uses), session cookies only for this run. (With the
+        // identity broker, its credential being a session cookie, session
+        // cookies are kept out of crash recovery too where Qt can, as the
+        // profile is held before any page loads: ost_websso_hold in
+        // src/webengine.cpp.)
         persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
         httpCacheType: WebEngineProfile.DiskHttpCache
         // Every permission request reaches OST's own check (the app,
@@ -41,10 +48,23 @@ QtObject {
         gate.injectionPoint = WebEngineScript.DocumentCreation
         gate.worldId = WebEngineScript.MainWorld
         gate.runsOnSubFrames = true
+        // In a harness run only: no page can change a calendar
+        // (src/harness_web_guard.js, TASK-0841; "" otherwise).
+        const harness = wp.appHost.harnessGuardScript()
         // (Qt WebEngine doesn't describe the scripts' collection to qmllint.)
         // qmllint disable unresolved-type
         p.userScripts.insert(gate)
+        if (harness) {
+            const guard = WebEngine.script()
+            guard.name = "ost-harness-guard"
+            guard.sourceCode = harness
+            guard.injectionPoint = WebEngineScript.DocumentCreation
+            guard.worldId = WebEngineScript.MainWorld
+            guard.runsOnSubFrames = true
+            p.userScripts.insert(guard)
+        }
         // qmllint enable unresolved-type
+        wp.sso.attach(p, wp.backend.userMail)
         return p
     }
 }
