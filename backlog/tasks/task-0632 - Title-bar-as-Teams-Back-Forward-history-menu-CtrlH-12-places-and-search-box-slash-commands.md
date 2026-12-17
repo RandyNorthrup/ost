@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-12T01:35:00Z'
+updated_date: '2026-12-17T04:53:00Z'
 labels:
   - parity
   - desktop
@@ -64,4 +64,6 @@ Teams 26304 (testpc2, OST Test 2, and its bundles):
 
 - Suggested apps (2026-12-12): Teams' italic apps are your Featured entitlements. Its search box (search-suggestions resolver Br, module 448951) lists your installed apps (Installed, InstalledAndFavorited, InstalledAndPermanent, AdminPreInstalled) and those with entitlement state Featured (530158 kw) whose message extensions all have a command the command box can run (a Commandbox context, and not a search asking for anything but one text: 371317), ranked by place in your apps usage (appsMru), the rest in the aggregatedEntitlements order, the Featured ones last and in italics (isFeaturedApp). The app suggestions service (prod.appsuggestions.teams.core.microsoft) feeds the Store's suggestions, not this list. OST showed ten Store apps there; it now lists the same apps in the same order (compose_apps::slash_apps).
 - Live side by side (2026-12-12): Teams 26304 on testpc2 as OST Test 2 (CDP, Ctrl+E then /): goto, available, chat, call, away, busy, dnd, brb, offline, Praise, Power BI, then in italics News, Weather, Stocks, AroundMe, Wikipedia Search, YouTube, each with its short description. OST as OST Test 2 (--title-nav-test, testpc1 WSL, build 20796667): the same rows in the same order, the same six in italics, then More apps. History menu (testpc1, Teams as OST Test 1 by CDP Ctrl+H, OST by --title-nav-test): the list drops under Back with each place's picture or app icon and its label (chats by name, Calendar, apps). AC #4 checked.
+
+Built so far (2026-12-17, #433): the search box's / list shows each app's short description and the apps your organization features in italic, as Teams 26304 lists them (AC #4 checked side by side). Open: AC #1 (the history list on hover and Ctrl+H), #3 (the remaining slash commands' actions), #6 (Hide app and bot messages sent with the query).
 <!-- SECTION:NOTES:END -->
