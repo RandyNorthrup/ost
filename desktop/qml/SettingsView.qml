@@ -1757,6 +1757,33 @@ Rectangle {
                         }
                     }
                 }
+                // Which screen: Teams' toasts use Windows' primary monitor, and
+                // OST the desktop's primary output (X11, KDE Plasma). Where the
+                // desktop names none (Hyprland, sway) the compositor places
+                // the banner as it places the desktop's own notifications,
+                // unless it's pinned to an output here (issue #401;
+                // desktop.json `bannerOutput`).
+                SettingsParts.SubHeading { id: screenHeading; visible: notif.ownBanners && !backend.bannerHasPrimary() && (Qt.application.screens.length > 1 || root.local("bannerOutput", "") !== ""); text: qsTr("Screen"); gapAbove: 12 }
+                SettingsParts.Gap { visible: screenHeading.visible; size: 10.6 }
+                OutlineDropdown {
+                    visible: screenHeading.visible
+                    width: 293.3; height: 30
+                    property string pinned: root.local("bannerOutput", "")
+                    // "" first (the compositor's choice), then each output by
+                    // name; a pinned one that isn't connected stays listed.
+                    readonly property var names: {
+                        var n = [""].concat(Array.from(Qt.application.screens, sc => sc.name))
+                        return pinned !== "" && n.indexOf(pinned) < 0 ? n.concat([pinned]) : n
+                    }
+                    options: names.map(n => {
+                        if (n === "") return { label: qsTr("Automatic (where your desktop shows notifications)") }
+                        var sc = Array.from(Qt.application.screens).find(x => x.name === n)
+                        return { label: sc ? qsTr("%1 (%2 × %3)").arg(n).arg(sc.width).arg(sc.height) : qsTr("%1 (not connected)").arg(n) }
+                    })
+                    current: Math.max(0, names.indexOf(pinned))
+                    accessibleName: qsTr("Screen")
+                    onPicked: i => { settingsBackend.setSetting("bannerOutput", names[i]); pinned = names[i] }
+                }
                 SettingsParts.SubHeading { visible: notif.ownBanners; text: qsTr("Size"); gapAbove: 12 }
                 SettingsParts.Gap { visible: notif.ownBanners; size: 12 }
                 Row {
