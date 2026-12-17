@@ -294,8 +294,9 @@ impl qobject::CalendarBackend {
             }
             let out = meeting_rosters_json(&map);
             let _ = qt.queue(move |mut this| {
-                this.as_mut()
-                    .set_live_meeting_rosters_json(QString::from(out.as_str()))
+                let shown = QString::from(meeting_rosters_shown(&out).as_str());
+                // identity_mask: meeting_rosters_shown masks them
+                this.as_mut().set_live_meeting_rosters_json(shown);
             });
         });
     }

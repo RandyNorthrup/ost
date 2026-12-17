@@ -72,24 +72,82 @@ pub struct MeetingCapability {
     /// Prevent screen capture is on (`preventScreenCapture`, Teams
     /// Premium).
     pub prevent_screen_capture: bool,
+    /// The meeting's Allow reactions (`allowTeamsMeetingReactions`), when
+    /// it says (TASK-0642); [`MeetingCapability::reactions_allowed`] reads
+    /// it as Teams does.
+    pub reactions: Option<bool>,
+    /// Its join link is a personal Teams one (`joinUrl` on
+    /// teams.live.com).
+    pub live_meeting: bool,
+    /// The tenant limits what presenters may do
+    /// (`isPresenterCapabilitiesReduced`, the tenant's
+    /// LimitPresenterRolePermissions; TASK-0642).
+    pub presenter_capabilities_reduced: bool,
+    /// Attendee names are hidden from attendees (`maskIdentitiesForRole`,
+    /// Hide attendee names; TASK-0642).
+    pub mask_identities: bool,
 }
 
 /// The meeting capability in a conversation response or update, if it
 /// carries one.
 pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
-    let cap = [
-        "/meetingDetails/meetingCapability",
-        "/conversationResponse/meetingDetails/meetingCapability",
-        "/conversationUpdate/meetingDetails/meetingCapability",
-        "/conversation/meetingDetails/meetingCapability",
+    let (details, cap) = capability_object(json)?;
+    let cap = cap.as_object()?;
+    Some(read_capability(details, cap))
+}
+
+/// The update's capability with this PR's policy gates as before when the
+/// update doesn't name them (`before`'s): Hide attendee names, presenter
+/// limits and Allow reactions. Teams sends partial capability updates
+/// (Facilitator's, say), and one that leaves a key out mustn't unmask a
+/// meeting or lift a limit (TASK-0642, Codex). A response or update that
+/// names a key sets it, even to off.
+pub fn meeting_capability_after(
+    json: &Value,
+    before: &MeetingCapability,
+) -> Option<MeetingCapability> {
+    let (details, cap) = capability_object(json)?;
+    let mut c = meeting_capability(json)?;
+    let left_out = |key: &str| cap.get(key).is_none();
+    if left_out("maskIdentitiesForRole") {
+        c.mask_identities = before.mask_identities;
+    }
+    if left_out("isPresenterCapabilitiesReduced") {
+        c.presenter_capabilities_reduced = before.presenter_capabilities_reduced;
+    }
+    if left_out("allowTeamsMeetingReactions") {
+        c.reactions = before.reactions;
+    }
+    // (Whether reactions follow a personal meeting's default depends on
+    // the meeting being a teams.live.com one: kept too when the update
+    // has no join URL.)
+    if details.get("joinUrl").is_none() {
+        c.live_meeting = before.live_meeting;
+    }
+    Some(c)
+}
+
+/// The meeting details and their `meetingCapability`, where a response or
+/// an update carries them.
+fn capability_object(json: &Value) -> Option<(&Value, &Value)> {
+    [
+        "/meetingDetails",
+        "/conversationResponse/meetingDetails",
+        "/conversationUpdate/meetingDetails",
+        "/conversation/meetingDetails",
         // A call event (`callAgentPath`, `body`).
-        "/body/meetingDetails/meetingCapability",
-        "/body/conversationUpdate/meetingDetails/meetingCapability",
+        "/body/meetingDetails",
+        "/body/conversationUpdate/meetingDetails",
     ]
     .iter()
-    .find_map(|p| json.pointer(p))?
-    .as_object()?;
-    Some(MeetingCapability {
+    .find_map(|p| {
+        let d = json.pointer(p)?;
+        Some((d, d.get("meetingCapability")?))
+    })
+}
+
+fn read_capability(details: &Value, cap: &serde_json::Map<String, Value>) -> MeetingCapability {
+    MeetingCapability {
         locked: cap
             .get("lockMeeting")
             .and_then(Value::as_bool)
@@ -137,7 +195,61 @@ pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
             .get("preventScreenCapture")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-    })
+        reactions: cap
+            .get("allowTeamsMeetingReactions")
+            .and_then(Value::as_bool),
+        // Teams 26304's meeting details mapping (527114 `D2`):
+        // `!!r?.joinUrl?.includes("teams.live.com")`.
+        live_meeting: details
+            .get("joinUrl")
+            .and_then(Value::as_str)
+            .is_some_and(|u| u.contains("teams.live.com")),
+        // (Both tested for truth in Teams, as JavaScript does.)
+        presenter_capabilities_reduced: cap
+            .get("isPresenterCapabilitiesReduced")
+            .is_some_and(truthy),
+        mask_identities: cap.get("maskIdentitiesForRole").is_some_and(truthy),
+    }
+}
+
+/// JavaScript's truth for a JSON value (Teams' `!!x`): false, null, 0,
+/// NaN and "" are false; anything else, an empty object or list too, true.
+pub fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+impl MeetingCapability {
+    /// Whether React is on in this meeting, as Teams 26304's
+    /// callingSupportService.allowMeetingReactions (527114) fills in the
+    /// capability's allowMeetingReactions that useMeetingReactionsEnabled
+    /// (module 104370) reads for a call with meeting details (`!!re`):
+    /// `!t||!this.isTflUser?!!i:this.config.enableTflMeetingOptionsV2()&&t?i!==!1:this.config.enableMeetingReactions()`,
+    /// `i` allowTeamsMeetingReactions and `t` a teams.live.com join link.
+    /// So a work account's meeting that leaves it out has reactions off,
+    /// and a personal account's teams.live.com one has them on unless it
+    /// says false (config-life turns on enableTflMeetingOptionsV2 and
+    /// enableMeetingReactions).
+    pub fn reactions_allowed(&self, personal: bool) -> bool {
+        if !(personal && self.live_meeting) {
+            return self.reactions == Some(true);
+        }
+        let flag = |k: &str| {
+            crate::api::ecs::setting("calling", k)
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)
+        };
+        if flag("enableTflMeetingOptionsV2") {
+            self.reactions != Some(false)
+        } else {
+            flag("enableMeetingReactions")
+        }
+    }
 }
 
 /// The pre-join alert Teams shows above the pre-join for this meeting
@@ -499,6 +611,61 @@ mod tests {
     }
 
     #[test]
+    fn a_partial_update_keeps_hide_attendee_names() {
+        let masked = MeetingCapability {
+            mask_identities: true,
+            ..Default::default()
+        };
+        // Facilitator's update names only its own keys: the masking stays.
+        let partial = serde_json::json!({"conversationUpdate": {"meetingDetails": {"meetingCapability": {"groupCopilotDetails": {"enabled": true}}}}});
+        let c = meeting_capability_after(&partial, &masked).unwrap();
+        assert!(c.mask_identities && c.facilitator);
+        // An update that names it sets it, off too.
+        let off = serde_json::json!({"meetingDetails": {"meetingCapability": {"maskIdentitiesForRole": null}}});
+        assert!(
+            !meeting_capability_after(&off, &masked)
+                .unwrap()
+                .mask_identities
+        );
+        let on = serde_json::json!({"meetingDetails": {"meetingCapability": {"maskIdentitiesForRole": "Attendee"}}});
+        assert!(
+            meeting_capability_after(&on, &MeetingCapability::default())
+                .unwrap()
+                .mask_identities
+        );
+        // And a meeting that never named it isn't masked.
+        assert!(
+            !meeting_capability_after(&partial, &MeetingCapability::default())
+                .unwrap()
+                .mask_identities
+        );
+        // Presenter limits and Allow reactions are kept the same way.
+        let limited = MeetingCapability {
+            presenter_capabilities_reduced: true,
+            reactions: Some(true),
+            ..Default::default()
+        };
+        let c = meeting_capability_after(&partial, &limited).unwrap();
+        assert!(c.presenter_capabilities_reduced);
+        assert_eq!(c.reactions, Some(true));
+        let named = serde_json::json!({"meetingDetails": {"meetingCapability": {"isPresenterCapabilitiesReduced": false, "allowTeamsMeetingReactions": false}}});
+        let c = meeting_capability_after(&named, &limited).unwrap();
+        assert!(!c.presenter_capabilities_reduced);
+        assert_eq!(c.reactions, Some(false));
+        // A teams.live.com meeting stays one through an update with no
+        // join URL (its reactions default follows it).
+        let live = MeetingCapability {
+            live_meeting: true,
+            ..Default::default()
+        };
+        assert!(
+            meeting_capability_after(&partial, &live)
+                .unwrap()
+                .live_meeting
+        );
+    }
+
+    #[test]
     fn facilitator_for_the_timer() {
         let on = MeetingCapability {
             facilitator: true,
@@ -539,6 +706,61 @@ mod tests {
             Some("preventScreenCaptureAudioOnly")
         );
         assert!(cap(serde_json::json!({ "enableParticipantRenaming": true })).participant_renaming);
+        // TASK-0642: reactions, the presenter limits and hidden attendee
+        // names, each absent as Teams 26304 reads it. Reactions: see
+        // reactions_allowed (527114 allowMeetingReactions, `!!i` for a work
+        // account). isPresenterCapabilitiesReduced: 879019's
+        // `meetingCapability?.isPresenterCapabilitiesReduced&&meetingRole===Presenter`.
+        // maskIdentitiesForRole: 855466's isMeetingAnonymized,
+        // `!!e?.meetingDetails?.meetingCapability?.maskIdentitiesForRole`.
+        // All three absent: off.
+        let none = cap(serde_json::json!({}));
+        assert_eq!(
+            (
+                none.reactions_allowed(false),
+                none.presenter_capabilities_reduced,
+                none.mask_identities
+            ),
+            (false, false, false)
+        );
+        let on = cap(serde_json::json!({ "allowTeamsMeetingReactions": true }));
+        assert!(on.reactions_allowed(false));
+        // A personal account in a teams.live.com meeting: on unless it
+        // says false (`i!==!1`); in any other meeting, as a work account.
+        let live = |c: serde_json::Value| {
+            meeting_capability(&serde_json::json!({ "meetingDetails": {
+                "joinUrl": "https://teams.live.com/meet/9300000000000?p=x", "meetingCapability": c } }))
+            .unwrap()
+        };
+        assert!(live(serde_json::json!({})).live_meeting);
+        assert!(live(serde_json::json!({})).reactions_allowed(true));
+        assert!(
+            !live(serde_json::json!({ "allowTeamsMeetingReactions": false }))
+                .reactions_allowed(true)
+        );
+        assert!(!live(serde_json::json!({})).reactions_allowed(false));
+        assert!(!none.live_meeting);
+        assert!(!none.reactions_allowed(true));
+        let set = cap(serde_json::json!({ "allowTeamsMeetingReactions": false,
+            "isPresenterCapabilitiesReduced": true, "maskIdentitiesForRole": true }));
+        assert_eq!(
+            (
+                set.reactions,
+                set.presenter_capabilities_reduced,
+                set.mask_identities
+            ),
+            (Some(false), true, true)
+        );
+        assert!(!set.reactions_allowed(false));
+        // Truth as JavaScript's (`!!`): a role list or name counts too.
+        assert!(cap(serde_json::json!({ "maskIdentitiesForRole": "Attendee" })).mask_identities);
+        assert!(cap(serde_json::json!({ "maskIdentitiesForRole": ["attendee"] })).mask_identities);
+        assert!(!cap(serde_json::json!({ "maskIdentitiesForRole": "" })).mask_identities);
+        assert!(!cap(serde_json::json!({ "maskIdentitiesForRole": null })).mask_identities);
+        assert!(
+            !cap(serde_json::json!({ "isPresenterCapabilitiesReduced": 0 }))
+                .presenter_capabilities_reduced
+        );
     }
 
     #[test]

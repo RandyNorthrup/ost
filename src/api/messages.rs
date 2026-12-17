@@ -94,6 +94,17 @@ pub struct Card {
 /// The person a bot message was sent for (`properties.onbehalfof`, an
 /// array or its JSON text): the first entry's displayName.
 pub fn on_behalf_of_name(v: Option<&serde_json::Value>) -> String {
+    on_behalf_of_field(v, "displayName")
+}
+
+/// The person a bot message was sent for: the first entry's MRI, which the
+/// views mask their name by (a meeting that hides attendees' names;
+/// TASK-0642, Codex).
+pub fn on_behalf_of_mri(v: Option<&serde_json::Value>) -> String {
+    on_behalf_of_field(v, "mri")
+}
+
+fn on_behalf_of_field(v: Option<&serde_json::Value>, key: &str) -> String {
     let list = match v {
         Some(serde_json::Value::String(t)) => {
             serde_json::from_str::<serde_json::Value>(t).unwrap_or_default()
@@ -103,7 +114,7 @@ pub fn on_behalf_of_name(v: Option<&serde_json::Value>) -> String {
     };
     list.as_array()
         .and_then(|a| a.first())
-        .and_then(|e| e.get("displayName"))
+        .and_then(|e| e.get(key))
         .and_then(|d| d.as_str())
         .unwrap_or_default()
         .to_string()
@@ -846,6 +857,10 @@ pub struct MessageView {
     /// which Teams shows as "{name} via {bot}".
     #[serde(default)]
     pub on_behalf_of: String,
+    /// Their MRI ("" when the service gave none): the masking's handle on
+    /// `on_behalf_of` (its name key).
+    #[serde(default)]
+    pub on_behalf_of_mri: String,
     /// For system events (kind "event"): what happened, as Teams' control
     /// message renderer reads it; `text` then holds Teams' sentence.
     #[serde(default)]
@@ -3406,6 +3421,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         files: Vec::new(),
         root_id: s("/rootMessageId"),
         on_behalf_of: on_behalf_of_name(m.pointer("/properties/onbehalfof")),
+        on_behalf_of_mri: on_behalf_of_mri(m.pointer("/properties/onbehalfof")),
         shared_in_main: matches!(
             m.pointer("/properties/isSharedInMain"),
             Some(serde_json::Value::Bool(true))
@@ -9145,6 +9161,7 @@ mod tests {
         // OST TEST 126: the Polls bot's card, sent for OST Test 1.
         let v = serde_json::json!([{ "displayName": "OST Test 1", "itemid": 0, "mentionType": "person", "mri": "8:orgid:4287e791" }]);
         assert_eq!(super::on_behalf_of_name(Some(&v)), "OST Test 1");
+        assert_eq!(super::on_behalf_of_mri(Some(&v)), "8:orgid:4287e791");
         assert_eq!(
             super::on_behalf_of_name(Some(&serde_json::json!(v.to_string()))),
             "OST Test 1"

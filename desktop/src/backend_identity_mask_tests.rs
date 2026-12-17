@@ -1,0 +1,2163 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! The meeting's identity masking (backend_identity_mask.rs).
+
+use super::*;
+use serde_json::json;
+
+/// The tests that set the shared masking, one at a time.
+static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+const ME: &str = "8:orgid:00000000-0000-0000-0000-00000000000a";
+const ANN: &str = "8:orgid:00000000-0000-0000-0000-0000000000a1";
+const BOB: &str = "8:orgid:00000000-0000-0000-0000-0000000000b2";
+const PRESENTER: &str = "8:orgid:00000000-0000-0000-0000-0000000000c3";
+const GONE: &str = "8:orgid:00000000-0000-0000-0000-0000000000d4";
+const THREAD: &str = "19:meeting_abc@thread.v2";
+
+fn roster(my_role: &str) -> Vec<Value> {
+    vec![
+        json!({ "id": ME, "name": "Me Self", "role": my_role }),
+        json!({ "id": ANN, "name": "Ann Lee", "role": "attendee", "identity_masked": true }),
+        json!({ "id": BOB, "name": "Bob Ray", "role": "attendee", "identity_masked": true, "unmasked_name": "Bob Ray" }),
+        json!({ "id": PRESENTER, "name": "Pat Presenter", "role": "presenter" }),
+    ]
+}
+
+fn mask(active: bool, my_role: &str) -> Mask {
+    mask_of(
+        active,
+        &roster(my_role),
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    )
+}
+
+fn hidden() -> Masked {
+    Masked {
+        name: "Attendee".into(),
+        identity_shown: false,
+    }
+}
+
+#[test]
+fn an_attendee_sees_masked_people_as_attendee_with_no_identity() {
+    let m = mask(true, "attendee");
+    assert!(m.viewer_attendee);
+    assert_eq!(m.hide(ANN), Some(hidden()));
+    assert!(m.identity_hidden(ANN));
+    // The same person under another prefix (a guest's two identities).
+    assert!(m.identity_hidden("8:teamsvisitor:000000000000000000000000000000a1"));
+    // The roster gives the real name (a viewer allowed it): "Attendee (name)".
+    assert_eq!(
+        m.hide(BOB),
+        Some(Masked {
+            name: "Attendee (Bob Ray)".into(),
+            identity_shown: true
+        })
+    );
+    assert!(!m.identity_hidden(BOB));
+    // Not masked: as they are. Yourself: always yourself.
+    assert_eq!(m.hide(PRESENTER), None);
+    assert_eq!(m.hide(ME), None);
+    // Someone not in the roster: masked in the meeting's views, but nothing
+    // outside them is refused for them.
+    assert_eq!(m.hide(GONE), Some(hidden()));
+    assert!(!m.identity_hidden(GONE));
+    // A token is always hidden.
+    assert!(m.identity_hidden(&token(ANN)));
+    assert!(Mask::default().identity_hidden(&token(ANN)));
+    // Only Ann's real name is taken out of the text (Bob's is shown).
+    assert_eq!(m.hidden_names, vec!["Ann Lee".to_string()]);
+}
+
+#[test]
+fn organizers_and_presenters_keep_people_not_in_the_roster() {
+    for role in ["organizer", "presenter", "Coorganizer"] {
+        let m = mask(true, role);
+        assert!(!m.viewer_attendee, "{role}");
+        assert_eq!(m.hide(GONE), None, "{role}");
+        assert!(m.hide(ANN).is_some(), "{role}");
+    }
+}
+
+#[test]
+fn nothing_is_masked_when_the_meeting_doesnt_hide_names() {
+    let m = mask(false, "attendee");
+    assert_eq!(m.hide(ANN), None);
+    assert!(!m.identity_hidden(ANN));
+    let mut v = json!([{ "sender": "Ann Lee", "sender_mri": ANN, "html": "hi Ann Lee" }]);
+    let before = v.clone();
+    m.scrub(&mut v, false);
+    assert_eq!(v, before);
+}
+
+#[test]
+fn tokens_are_stable_per_person_and_not_the_identity() {
+    assert_eq!(
+        token(ANN),
+        token("8:teamsvisitor:000000000000000000000000000000A1")
+    );
+    assert_ne!(token(ANN), token(BOB));
+    assert!(token(ANN).starts_with(TOKEN));
+    // (A keyed hash: not the identity, nor any part of it long enough to
+    // find it by.)
+    assert!(!token(ANN).contains(&canon(ANN)[20..]));
+}
+
+#[test]
+fn chat_messages_mask_each_identity_where_it_is() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "sender": "Ann Lee", "sender_mri": ANN, "html": "<p>hi</p>",
+          "reactions": [{ "key": "like", "users": [{ "mri": ANN, "name": "Ann Lee" }, { "mri": PRESENTER, "name": "Pat Presenter" }] }] },
+        // Your own reply quoting Ann: you stay, the quote is masked.
+        { "sender": "Me Self", "sender_mri": ME, "mine": true,
+          "quote": { "sender_mri": ANN, "sender_name": "Ann Lee", "preview": "hi" } },
+        // A presenter mentions Ann and forwards a message of hers.
+        { "sender": "Pat Presenter", "sender_mri": PRESENTER,
+          "html": "<p>thanks <span class=\"mention\">Ann Lee</span>, and ann lee again; Annabel stays</p>",
+          "forward": { "sender_mri": ANN, "sender": "Ann Lee" } },
+        // Bob, whose real name the roster gives: named, identity kept.
+        { "sender": "Bob Ray", "sender_mri": BOB },
+        // Someone who left: masked, and their name goes from the text too.
+        { "sender": "Gone Person", "sender_mri": GONE },
+        { "event": { "kind": "added", "actor_mri": PRESENTER, "actor": "Pat Presenter", "text": "Pat Presenter added Gone Person" } },
+        // A control row as the backend makes it: its actor and targets by
+        // MRI, its people with their names.
+        { "event": { "kind": "AddMember", "actor": PRESENTER, "targets": [ANN],
+                     "people": [{ "mri": PRESENTER, "name": "Pat Presenter" }, { "mri": ANN, "name": "Ann Lee" }] } }
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["sender"], "Attendee");
+    assert_eq!(v[0]["sender_mri"], token(ANN));
+    assert_eq!(v[0]["reactions"][0]["users"][0]["name"], "Attendee");
+    assert_eq!(v[0]["reactions"][0]["users"][1]["name"], "Pat Presenter");
+    assert_eq!(v[1]["sender"], "Me Self");
+    assert_eq!(v[1]["sender_mri"], ME);
+    assert_eq!(v[1]["quote"]["sender_name"], "Attendee");
+    assert_eq!(v[1]["quote"]["sender_mri"], token(ANN));
+    assert_eq!(v[2]["sender"], "Pat Presenter");
+    assert_eq!(
+        v[2]["html"],
+        "<p>thanks <span class=\"mention\">Attendee</span>, and Attendee again; Annabel stays</p>"
+    );
+    assert_eq!(v[2]["forward"]["sender"], "Attendee");
+    assert_eq!(v[3]["sender"], "Attendee (Bob Ray)");
+    assert_eq!(v[3]["sender_mri"], BOB);
+    assert_eq!(v[4]["sender"], "Attendee");
+    assert_eq!(v[5]["event"]["text"], "Pat Presenter added Attendee");
+    assert_eq!(v[6]["event"]["actor"], PRESENTER);
+    assert_eq!(v[6]["event"]["targets"][0], token(ANN));
+    assert_eq!(v[6]["event"]["people"][1]["name"], "Attendee");
+    // No real name or identity of Ann's (or the absent person's) is left.
+    let text = serde_json::to_string(&v).unwrap();
+    for leak in ["Ann Lee", "ann lee", "Gone Person", ANN, GONE] {
+        assert!(!text.contains(leak), "{leak} in {text}");
+    }
+}
+
+#[test]
+fn the_roster_keeps_ids_and_captions_lose_them() {
+    let m = mask(true, "attendee");
+    let mut r = Value::Array(roster("attendee"));
+    m.scrub(&mut r, true);
+    assert_eq!(
+        (r[1]["id"].as_str(), r[1]["name"].as_str()),
+        (Some(ANN), Some("Attendee"))
+    );
+    assert_eq!(r[2]["name"], "Attendee (Bob Ray)");
+    assert_eq!(r[0]["name"], "Me Self");
+    assert_eq!(r[3]["name"], "Pat Presenter");
+    let mut c = json!([
+        { "userId": ANN, "name": "Ann Lee", "text": "hello Ann Lee" },
+        { "userId": ME, "name": "Me Self", "text": "hi" },
+    ]);
+    m.scrub(&mut c, false);
+    assert_eq!(c[0]["userId"], token(ANN));
+    assert_eq!(c[0]["name"], "Attendee");
+    assert_eq!(c[0]["text"], "hello Attendee");
+    assert_eq!(c[1]["name"], "Me Self");
+}
+
+#[test]
+fn whole_words_only_ignoring_case_and_html_escapes() {
+    assert_eq!(
+        replace_word("Ann Lee, ANN LEE; Ann Leeds", "Ann Lee", "X"),
+        "X, X; Ann Leeds"
+    );
+    assert_eq!(replace_word("Zoë Ångström!", "zoë ångström", "X"), "X!");
+    assert_eq!(replace_word("", "Ann", "X"), "");
+    assert_eq!(replace_word("Ann", "", "X"), "Ann");
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann O'Lee", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!({ "html": "<p>Ann O&#39;Lee</p>" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["html"], "<p>Attendee</p>");
+}
+
+#[test]
+fn the_meeting_chat_keeps_its_masking_after_the_call() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    assert!(for_chat(THREAD).is_none());
+    assert!(set(mask(true, "attendee")));
+    assert!(!set(mask(true, "attendee")), "unchanged");
+    assert!(current().identity_hidden(ANN));
+    assert!(for_chat("19:MEETING_abc@thread.v2").is_some());
+    assert!(for_chat("19:other@thread.v2").is_none());
+    let json = format!(r#"[{{"sender":"Ann Lee","sender_mri":"{ANN}"}}]"#);
+    assert!(!scrub_chat_json(THREAD, &json).contains("Ann Lee"));
+    assert_eq!(scrub_chat_json("19:other@thread.v2", &json), json);
+    assert!(!scrub_call_json(&json, false).contains("Ann Lee"));
+    // The call ends: the backend sets the masking off for the next call.
+    assert!(set(mask(false, "attendee")));
+    assert!(!current().active);
+    assert_eq!(scrub_call_json(&json, false), json);
+    // Its chat is still masked.
+    assert!(!scrub_chat_json(THREAD, &json).contains("Ann Lee"));
+    forget();
+    assert_eq!(scrub_chat_json(THREAD, &json), json);
+}
+
+#[test]
+fn identities_compare_by_their_own_part() {
+    assert_eq!(canon("8:orgid:AB-cd"), "abcd");
+    assert_eq!(canon("8:teamsvisitor:abcd"), "abcd");
+    assert_eq!(canon(""), "");
+    assert_eq!(canon("plain"), "plain");
+    assert_eq!(
+        name_keys("sender_mri", false),
+        ["sender", "sender_name", "senderName", "senderDisplayName"]
+    );
+    assert!(name_keys("mri", false).contains(&"name".to_string()));
+    assert!(id_key("userId") && id_key("sender_mri") && id_key("id") && !id_key("name"));
+}
+
+#[test]
+fn people_lists_lose_the_people_whose_identity_is_hidden() {
+    let m = mask(true, "attendee");
+    let json = format!(
+        r#"[{{"mri":"{ANN}","name":"Ann Lee","mail":"ann@contoso.com"}},{{"mri":"{BOB}","name":"Bob Ray","mail":"bob@contoso.com"}},{{"mri":"{ME}","name":"Me Self"}},{{"mri":"{PRESENTER}","name":"Pat Presenter"}}]"#
+    );
+    let out = people_json(Some(&m), &json);
+    assert!(
+        !out.contains("Ann Lee") && !out.contains("ann@") && !out.contains(ANN),
+        "{out}"
+    );
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v.as_array().unwrap().len(), 3);
+    assert_eq!(v[0]["name"], "Attendee (Bob Ray)");
+    // Grouped lists (the call's invitees and suggestions) too.
+    let grouped = format!(
+        r#"{{"invited":[{{"id":"{ANN}","name":"Ann Lee"}}],"suggested":[{{"id":"{PRESENTER}","name":"Pat Presenter"}}]}}"#
+    );
+    let out = people_json(Some(&m), &grouped);
+    assert!(!out.contains("Ann Lee"), "{out}");
+    assert!(out.contains("Pat Presenter"));
+    assert_eq!(people_json(None, &json), json);
+    // A hidden person's e-mail is emptied where they are, and taken out of
+    // the rest of the text.
+    let mut v = json!([{ "sender_mri": ANN, "sender": "Ann Lee", "mail": "ann@contoso.com" }, { "html": "write to ann@contoso.com" }]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["mail"], "");
+    assert_eq!(v[1]["html"], "write to Attendee");
+}
+
+#[test]
+fn one_person_with_their_text() {
+    let m = mask(true, "attendee");
+    let (mri, name, text) = person_with(&m, ANN, "Ann Lee", "Ann Lee here");
+    assert_eq!(
+        (mri, name.as_str(), text.as_str()),
+        (token(ANN), "Attendee", "Attendee here")
+    );
+    let (mri, name, _) = person_with(&m, PRESENTER, "Pat Presenter", "");
+    assert_eq!((mri.as_str(), name.as_str()), (PRESENTER, "Pat Presenter"));
+    let (mri, name, _) = person_with(&Mask::default(), ANN, "Ann Lee", "");
+    assert_eq!((mri.as_str(), name.as_str()), (ANN, "Ann Lee"));
+}
+
+#[test]
+fn the_prejoin_people_are_masked_when_the_service_masks_any() {
+    let info = format!(
+        r#"{{"present":2,"people":[{{"id":"{ANN}","name":"Ann Lee","role":"attendee","identity_masked":true}},{{"id":"{PRESENTER}","name":"Pat Presenter","role":"presenter","identity_masked":false}}]}}"#
+    );
+    let out = scrub_prejoin(&info, ME, "Attendee", "Attendee (%1)");
+    assert!(!out.contains("Ann Lee") && !out.contains(ANN), "{out}");
+    assert!(out.contains("Pat Presenter"));
+    let plain =
+        format!(r#"{{"people":[{{"id":"{ANN}","name":"Ann Lee","identity_masked":false}}]}}"#);
+    assert_eq!(
+        scrub_prejoin(&plain, ME, "Attendee", "Attendee (%1)"),
+        plain
+    );
+    assert_eq!(scrub_prejoin("", ME, "Attendee", "Attendee (%1)"), "");
+}
+
+#[test]
+fn a_bare_name_shows_only_when_the_roster_shows_it() {
+    let m = mask(true, "attendee");
+    let mut v = json!([{ "speaker": "Pat Presenter" }, { "speaker": "Someone Else" }, { "speaker": "me self" }, { "speaker": "" }]);
+    for e in v.as_array_mut().unwrap() {
+        m.bare_name(e, "speaker");
+    }
+    assert_eq!(
+        v,
+        json!([{ "speaker": "Pat Presenter" }, { "speaker": "Attendee" }, { "speaker": "me self" }, { "speaker": "" }])
+    );
+    // An organizer sees them as they are.
+    let o = mask(true, "organizer");
+    let mut e = json!({ "speaker": "Someone Else" });
+    o.bare_name(&mut e, "speaker");
+    assert_eq!(e["speaker"], "Someone Else");
+}
+
+#[test]
+fn the_roster_marks_whose_identity_is_hidden() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let json = serde_json::to_string(&roster("attendee")).unwrap();
+    let v: Value = serde_json::from_str(&scrub_roster(&json)).unwrap();
+    assert_eq!(v[1]["identity_hidden"], true);
+    assert_eq!(v[1]["id"], ANN);
+    assert_eq!(v[1]["name"], "Attendee");
+    assert!(v[2].get("identity_hidden").is_none());
+    assert!(v[0].get("identity_hidden").is_none());
+    forget();
+    assert_eq!(scrub_roster(&json), json);
+}
+
+/// Every way a view of a meeting gets a person goes through the masking:
+/// each property or signal that carries people is set only where the
+/// line (or the one before) says how it's masked ("identity_mask"), or to
+/// nothing. A new place that sets one fails here until it is masked.
+#[test]
+fn every_view_that_names_people_is_set_through_the_masking() {
+    // Every setter of a property that names people, and every such signal
+    // (the audit's lists, below).
+    let carriers: Vec<String> = PEOPLE
+        .iter()
+        .map(|(p, _)| format!("set_{p}("))
+        .chain(MASKED_BY_ITS_DATA.iter().map(|p| format!("set_{p}(")))
+        .chain(PEOPLE_SIGNALS.iter().map(|s| format!("{s}(")))
+        .collect();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut unmasked = Vec::new();
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            let code = line.split("//").next().unwrap_or_default();
+            for c in &carriers {
+                // The generated setter or signal (a method call), not the
+                // module's own masking wrapper (calling::/chat::set_…) or
+                // its declaration.
+                let Some(at) = code.find(&format!(".{c}")) else {
+                    continue;
+                };
+                if code.contains("fn ")
+                    || code[..at].ends_with("calling::")
+                    || code[..at].ends_with("chat::")
+                {
+                    continue;
+                }
+                seen += 1;
+                let empty = [
+                    "QString::default()",
+                    "QString::from(\"[]\")",
+                    "QString::from(\"{}\")",
+                ]
+                .iter()
+                .any(|e| code.contains(e));
+                let marked = line.contains("identity_mask")
+                    || (i > 0 && lines[i - 1].contains("identity_mask"));
+                if !empty && !marked {
+                    unmasked.push(format!("{name}:{}: {}", i + 1, line.trim()));
+                }
+            }
+        }
+    }
+    assert!(
+        seen >= carriers.len(),
+        "only {seen} places found: the scan is broken"
+    );
+    assert!(
+        unmasked.is_empty(),
+        "set without the meeting's masking:\n{}",
+        unmasked.join("\n")
+    );
+}
+
+#[test]
+fn addresses_keep_the_names_in_them() {
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!([{
+        "sender": "Pat", "sender_mri": PRESENTER,
+        "html": "<p>Ann wrote <a href=\"https://contoso-my.sharepoint.com/personal/ann_contoso_com/report.docx\">ann's report</a>.</p>",
+        "text": "Ann, see ann_contoso_com and ann@contoso.com and ann.lee. Thanks Ann.",
+        "files": [{ "object_url": "https://contoso-my.sharepoint.com/personal/ann_contoso_com/Documents/report.docx",
+                    "title": "Ann report", "share_url": "/personal/ann_contoso_com/x" }],
+        "preview": "https://example.com/ann"
+    }]);
+    m.scrub(&mut v, false);
+    assert_eq!(
+        v[0]["html"],
+        "<p>Attendee wrote <a href=\"https://contoso-my.sharepoint.com/personal/ann_contoso_com/report.docx\">Attendee's report</a>.</p>"
+    );
+    assert_eq!(
+        v[0]["text"],
+        "Attendee, see ann_contoso_com and ann@contoso.com and ann.lee. Thanks Attendee."
+    );
+    assert_eq!(
+        v[0]["files"][0]["object_url"],
+        "https://contoso-my.sharepoint.com/personal/ann_contoso_com/Documents/report.docx"
+    );
+    assert_eq!(v[0]["files"][0]["share_url"], "/personal/ann_contoso_com/x");
+    assert_eq!(v[0]["files"][0]["title"], "Attendee report");
+    assert_eq!(v[0]["preview"], "https://example.com/ann");
+    // Text that only starts like an address is text (Codex).
+    let mut v = json!([{ "sender": "Pat", "sender_mri": PRESENTER,
+        "text": "/ Ann joined", "html": "https://contoso.com said Ann was here" }]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "/ Attendee joined");
+    assert_eq!(v[0]["html"], "https://contoso.com said Attendee was here");
+}
+
+#[test]
+fn permitted_names_stay_whole_when_a_hidden_name_is_part_of_them() {
+    const SMITH: &str = "8:orgid:00000000-0000-0000-0000-0000000000e5";
+    let r = vec![
+        json!({ "id": ME, "name": "Me Ann", "role": "attendee" }),
+        json!({ "id": ANN, "name": "Ann", "role": "attendee", "identity_masked": true }),
+        json!({ "id": SMITH, "name": "Ann Smith", "role": "presenter" }),
+    ];
+    let m = mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)");
+    let mut v = json!([
+        { "sender": "Ann Smith", "sender_mri": SMITH, "html": "<p>thanks Ann Smith and Ann</p>" },
+        { "sender": "Me Ann", "sender_mri": ME, "mine": true, "text": "hello Ann" },
+        { "sender": "Ann", "sender_mri": ANN, "text": "hi" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["sender"], "Ann Smith");
+    assert_eq!(v[0]["html"], "<p>thanks Ann Smith and Attendee</p>");
+    assert_eq!(v[1]["sender"], "Me Ann");
+    assert_eq!(v[1]["text"], "hello Attendee");
+    assert_eq!(v[2]["sender"], "Attendee");
+    let mut list = json!([{ "id": THREAD, "sender": "Ann Smith", "preview": "Ann said hi" }]);
+    m.scrub(&mut list, false);
+    assert_eq!(list[0]["sender"], "Ann Smith");
+    assert_eq!(list[0]["preview"], "Attendee said hi");
+}
+
+#[test]
+fn search_hits_are_masked_by_their_chat() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let json = format!(
+        r#"{{"key":"k","hits":[{{"thread":"{THREAD}","sender_mri":"{ANN}","sender_name":"Ann Lee","sender_mail":"ann@contoso.com","text":"Ann Lee here"}},{{"thread":"19:other@thread.v2","sender_mri":"{ANN}","sender_name":"Ann Lee"}}],"page":{{"messages":{{"hits":[{{"conversation":"{THREAD}","sender_name":"Someone Else","text":"hi"}}]}}}}}}"#
+    );
+    let out: Value = serde_json::from_str(&scrub_hits(&json)).unwrap();
+    assert_eq!(out["hits"][0]["sender_name"], "Attendee");
+    assert_eq!(out["hits"][0]["sender_mail"], "");
+    assert_eq!(out["hits"][0]["sender_mri"], token(ANN));
+    assert_eq!(out["hits"][0]["text"], "Attendee here");
+    // Another chat's hit is as it was.
+    assert_eq!(out["hits"][1]["sender_name"], "Ann Lee");
+    // A name with no identity beside it, shown only when the roster does.
+    assert_eq!(
+        out["page"]["messages"]["hits"][0]["sender_name"],
+        "Attendee"
+    );
+    forget();
+    assert_eq!(scrub_hits(&json), json);
+}
+
+#[test]
+fn kept_masks_are_each_accounts_and_outlast_a_restart() {
+    let dir = std::env::temp_dir().join(format!("ost-mask-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    // No file yet, or one that isn't ours to read: nothing kept.
+    assert!(load_kept(&path, "a").is_empty());
+    std::fs::write(&path, b"not json").unwrap();
+    assert!(load_kept(&path, "a").is_empty());
+    let _ = std::fs::remove_file(&path);
+
+    let ours = HashMap::from([(THREAD.to_ascii_lowercase(), mask(true, "attendee"))]);
+    let theirs = HashMap::from([("19:other@thread.v2".to_string(), mask(true, "attendee"))]);
+    save_kept(&path, "a", &ours);
+    save_kept(&path, "b", &theirs);
+    // Read back as a new start would: each account's own, the other's
+    // untouched by its save.
+    assert_eq!(load_kept(&path, "a"), ours);
+    assert_eq!(load_kept(&path, "b"), theirs);
+    assert!(load_kept(&path, "c").is_empty());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "only the user reads the kept masks");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Restoring a held call drops the other call's meeting capabilities
+/// before its thread and roster come back (a meeting's own are restored
+/// after, by show_capability): otherwise the outgoing meeting's hidden
+/// names would be taken as the restored meeting's, and its chat kept
+/// masked for the session.
+#[test]
+fn a_restored_call_drops_the_other_calls_masking_first() {
+    let src = include_str!("call_waiting.rs");
+    let start = src.find("fn restore_held_call(").unwrap();
+    let body = &src[start..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    let cleared = body.find("set_call_identities_masked(false)").unwrap();
+    assert!(cleared < body.find("set_call_thread_id(").unwrap());
+    assert!(cleared < body.find("set_call_roster_json(").unwrap());
+    assert!(cleared < body.find("set_call_meeting(").unwrap());
+    // Not for a 1:1 call alone.
+    let before = &body[..cleared];
+    let open = before.rfind("if ").map(|i| &before[i..]);
+    assert!(
+        open.is_none_or(|o| o.matches('{').count() == o.matches('}').count()),
+        "the clearing is for every restored call"
+    );
+}
+
+/// Leaving a meeting for a breakout room (or coming back) clears its
+/// roster: a mask made from no roster says nothing about its people or
+/// your role, so the one kept for its chat stays (an organizer's chat
+/// doesn't turn into an attendee's).
+#[test]
+fn a_mask_from_no_roster_keeps_the_kept_one() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let organizer = mask(true, "organizer");
+    set(organizer.clone());
+    set(mask_of(true, &[], ME, THREAD, "Attendee", "Attendee (%1)"));
+    set(mask_of(
+        false,
+        &[],
+        ME,
+        "19:meeting_room@thread.v2",
+        "Attendee",
+        "Attendee (%1)",
+    ));
+    assert_eq!(for_chat(THREAD), Some(organizer));
+    forget();
+}
+
+/// The people lists of a meeting chat: each fetch of a chat's members
+/// reaches the window through the masking (the main window's
+/// show_chat_members, the call's chat members, a window of its own's
+/// chatMembers reply). A new fetch fails this until it is masked too.
+#[test]
+fn every_member_list_fetch_is_masked() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sites = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&path).unwrap();
+        for (i, line) in src.lines().enumerate() {
+            if line.contains("members_with_presence(")
+                && !line.contains("fn members_with_presence(")
+            {
+                sites.push(format!("{name}:{}", i + 1));
+            }
+        }
+    }
+    sites.sort();
+    let files: Vec<&str> = sites.iter().map(|s| s.split(':').next().unwrap()).collect();
+    assert_eq!(
+        files,
+        [
+            "backend_calling.rs",
+            "backend_chat.rs",
+            "backend_qobject.rs"
+        ],
+        "a members fetch was added or moved ({sites:?}): mask it (identity_mask::people_json) and list it here"
+    );
+    let qobject = std::fs::read_to_string(dir.join("backend_qobject.rs")).unwrap();
+    assert!(qobject.contains("let members = kind == \"chatMembers\";"));
+    assert!(qobject.contains(
+        "identity_mask::members_json(identity_mask::for_chat(thread).as_ref(), &answer)"
+    ));
+    let calling = std::fs::read_to_string(dir.join("backend_calling.rs")).unwrap();
+    let chat = std::fs::read_to_string(dir.join("backend_chat.rs")).unwrap();
+    // (The call's chat members go through set_call_chat_members_json and
+    // the chat's through members_raw: both masked where they're set.)
+    assert!(calling.contains("set_call_chat_members_json("));
+    assert!(chat.contains("members_raw"));
+}
+
+/// A meeting's policy state goes before reset_meeting_view clears its
+/// roster or changes the thread (breakout rooms).
+#[test]
+fn a_meeting_view_reset_drops_the_policy_state_first() {
+    let src = include_str!("backend_calling.rs");
+    let start = src.find("fn reset_meeting_view(").unwrap();
+    let body = &src[start..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    let reset = body.find("reset_meeting_policy_state();").unwrap();
+    assert!(reset < body.find("set_call_roster_json(").unwrap());
+    assert!(reset < body.find("set_call_thread_id(").unwrap());
+    assert_eq!(body.matches("reset_meeting_policy_state();").count(), 1);
+}
+
+/// Yourself alone is a roster: a hidden-name meeting joined while nobody
+/// else is there keeps its chat masked after the call (Codex).
+#[test]
+fn a_meeting_with_only_you_in_it_stays_masked_after_the_call() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let me_only = vec![json!({ "id": ME, "name": "Me Self", "role": "attendee" })];
+    set(mask_of(
+        true,
+        &me_only,
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    ));
+    set(mask_of(false, &[], ME, "", "Attendee", "Attendee (%1)"));
+    let kept = for_chat(THREAD).expect("the meeting's chat stays masked");
+    assert!(kept.active && kept.viewer_attendee);
+    forget();
+}
+
+/// Someone hidden who leaves stays masked: their messages by identity, and
+/// their name in what others wrote (Codex).
+#[test]
+fn a_hidden_person_stays_masked_after_they_leave() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let without_ann: Vec<Value> = roster("attendee")
+        .into_iter()
+        .filter(|p| p["id"] != ANN)
+        .collect();
+    set(mask_of(
+        true,
+        &without_ann,
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    ));
+    let now = current();
+    assert!(now.hidden_names.iter().any(|n| n == "Ann Lee"));
+    let mut v = json!([{ "sender_mri": PRESENTER, "sender_name": "Pat Presenter", "text": "Thanks Ann Lee" },
+                       { "sender_mri": ANN, "sender_name": "Ann Lee", "text": "bye" }]);
+    now.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "Thanks Attendee");
+    assert_eq!(v[1]["sender_name"], "Attendee");
+    assert_ne!(v[1]["sender_mri"], ANN);
+    // And so does the chat kept after the call.
+    set(mask_of(false, &[], ME, "", "Attendee", "Attendee (%1)"));
+    assert!(
+        for_chat(THREAD)
+            .unwrap()
+            .hidden_names
+            .iter()
+            .any(|n| n == "Ann Lee")
+    );
+    forget();
+}
+
+/// When a meeting's masking changes, every view of the chats that names
+/// people is published again through it, results already loaded among
+/// them (Codex): remask_chat_views covers each.
+#[test]
+fn a_masking_change_republishes_every_chat_view() {
+    let src = include_str!("backend_chat.rs");
+    let start = src.find("pub(crate) fn remask_chat_views()").unwrap();
+    let body = &src[start..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    for call in [
+        "show_messages(",
+        "show_chat_members(",
+        "show_activity(",
+        "publish_chats(",
+        "show_find(",
+        "show_search_page(",
+        "pinned_banner_json(",
+        "show_readers(",
+        "refresh_typing(",
+        "refresh_thread_windows(",
+    ] {
+        assert!(
+            body.contains(call),
+            "remask_chat_views doesn't republish {call}"
+        );
+    }
+}
+
+/// A URL preview's title and description are text: a hidden name in them
+/// is masked; its addresses stay as they are (Codex).
+#[test]
+fn a_url_preview_is_masked_but_its_addresses_kept() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let mut v = json!([{ "sender_mri": PRESENTER, "sender_name": "Pat Presenter", "text": "see this",
+        "url_preview": { "url": "https://contoso.com/ann-lee", "title": "Ann Lee's slides",
+                         "description": "Made by Ann Lee", "image_url": "https://contoso.com/Ann Lee.png" } }]);
+    current().scrub(&mut v, false);
+    let p = &v[0]["url_preview"];
+    assert_eq!(p["title"], "Attendee's slides");
+    assert_eq!(p["description"], "Made by Attendee");
+    assert_eq!(p["url"], "https://contoso.com/ann-lee");
+    assert_eq!(p["image_url"], "https://contoso.com/Ann Lee.png");
+    forget();
+}
+
+// The audit (TASK-0642): every string the backend publishes to QML, and
+// every signal, classed as naming a meeting's people or not. A new one
+// fails `every_published_string_is_classified` until it is classed; one
+// that names people must be set only through the masking (the carriers'
+// guard above) and be published again from crate::backend::
+// republish_people_views when the masking changes.
+
+/// Properties that can name a meeting's people, each with what publishes
+/// it again from republish_people_views.
+const PEOPLE: [(&str, &str); 26] = [
+    ("messages_json", "show_messages("),
+    ("chat_members_json", "show_chat_members("),
+    ("activity_json", "show_activity("),
+    ("chats_json", "publish_chats("),
+    ("find_json", "show_find("),
+    ("search_page_json", "show_search_page("),
+    ("pinned_json", "pinned_banner_json("),
+    ("message_readers_json", "show_readers("),
+    ("thread_windows_json", "refresh_thread_windows("),
+    ("typing_text", "refresh_typing("),
+    ("typing_avatar", "refresh_typing("),
+    ("typing_avatar_id", "refresh_typing("),
+    ("reminders_json", "set_reminders_json("),
+    ("call_roster_json", "publish_call_people("),
+    ("call_captions_json", "publish_call_people("),
+    ("call_transcript_json", "publish_call_people("),
+    ("call_chat_members_json", "set_call_chat_members_json("),
+    ("call_roster_extras_json", "set_call_roster_extras_json("),
+    ("call_lobby_json", "set_call_lobby_json("),
+    ("call_content_json", "set_call_content_json("),
+    ("chat_live_roster_json", "set_chat_live_roster_json("),
+    ("call_recording_tip", "show_recording_indicator("),
+    ("call_recording_notice", "show_recording_indicator("),
+    ("live_meeting_rosters_json", "meeting_rosters_shown("),
+    ("channel_action_result", "set_channel_action_result("),
+    ("profile_card_json", "profile_card_shown("),
+];
+
+/// Masked from its own data (the service marks whom it masks), so it
+/// doesn't change with the masking: the pre-join people.
+const MASKED_BY_ITS_DATA: [&str; 1] = ["prejoin_info_json"];
+
+/// Identities without names, kept in the call window by design (it acts
+/// on people by id); their photo, card and chat are refused by id
+/// (photo_for, request_profile, load_profile_card), and names come from
+/// the masked roster.
+const IDS_ONLY: [&str; 9] = [
+    "call_speaker_mri",
+    "call_speakers_json",
+    "call_speaking_json",
+    "call_share_mri",
+    "call_signing_json",
+    "call_video_json",
+    "call_compliance_json",
+    "call_presenting_json",
+    "call_peer_id",
+];
+
+/// Properties that name no meeting's people: settings, apps, files, your
+/// own state, 1:1 and held calls' peers (not a meeting), a meeting's title
+/// and organizers (shown as they are), the organizer-only breakout and
+/// attendance views, directory and contact searches (nobody's meeting),
+/// and toasts and status lines (fixed text). The meeting views use none of
+/// the name caches here (`meeting_views_look_up_no_cached_names`).
+const NO_PEOPLE: [&str; 153] = [
+    "agent_search_json",
+    "agent_store_json",
+    "app_about_json",
+    "app_added_json",
+    "app_details_json",
+    "app_links_json",
+    "app_permissions_json",
+    "app_request_json",
+    "app_reviews_json",
+    "app_similar_json",
+    "attendance_json",
+    "audio_test_json",
+    "buildings_json",
+    "calendar_action_from",
+    "calendar_json",
+    "calendar_windows_json",
+    "call_accessibility_json",
+    "call_answered_by",
+    "call_breakout_all_json",
+    "call_breakout_json",
+    "call_breakout_room_json",
+    "call_breakout_rooms_json",
+    "call_captions_language",
+    "call_chat_url",
+    "call_consult_json",
+    "call_controls_json",
+    "call_e2ee_numbers",
+    "call_end_reason",
+    "call_event_json",
+    "call_health_json",
+    "call_held_call_json",
+    "call_held_calls_json",
+    "call_held_meeting_json",
+    "call_interpreter_json",
+    "call_invite_url",
+    "call_invites_json",
+    "call_language_mismatch",
+    "call_lobby_thread",
+    "call_meeting_info_json",
+    "call_network_strength",
+    "call_notes_url",
+    "call_options_url",
+    "call_park_code",
+    "call_peer",
+    "call_phone_json",
+    "call_privacy_url",
+    "call_recap_json",
+    "call_recording_state",
+    "call_recording_waiting",
+    "call_remote_frame",
+    "call_share_meeting",
+    "call_state",
+    "call_stream_json",
+    "call_test_report",
+    "call_thread_id",
+    "call_timer_json",
+    "call_toast_json",
+    "call_transfer",
+    "call_waiting_json",
+    "calls_json",
+    "camera",
+    "channel_files_json",
+    "channel_tab_result",
+    "channel_tabs_json",
+    "chat_meeting_json",
+    "chat_member_counts_json",
+    "chat_notes_json",
+    "chat_read_to",
+    "communities_json",
+    "compose_copilot_json",
+    "contacts_json",
+    "current_chat_id",
+    "current_chat_name",
+    "custom_emoji_json",
+    "custom_emoji_result",
+    "ddv_json",
+    "device_sign_in_json",
+    "downloads_json",
+    "drafts_json",
+    "drive_filter_people_json",
+    "drive_filter_values_json",
+    "drive_json",
+    "esp_actions_json",
+    "find_people_json",
+    "folder_limit",
+    "folders_json",
+    "fun_results_json",
+    "global_shortcuts_bound",
+    "goto_affinity_json",
+    "goto_people_json",
+    "live_meetings_json",
+    "meeting_breakout_json",
+    "meeting_tabs_json",
+    "message_action_usage_json",
+    "mic_device",
+    "my_note_json",
+    "my_presence_json",
+    "my_status_ends",
+    "my_work_location",
+    "my_work_location_detail",
+    "new_chat_people_json",
+    "note_people_json",
+    "org_name",
+    "other_device_call_json",
+    "page_link_json",
+    "people_json",
+    "people_names_json",
+    "people_presence_json",
+    "permission_apps_json",
+    "personal_refused",
+    "prejoin_captcha_json",
+    "prejoin_event_json",
+    "prejoin_phone_json",
+    "premium_json",
+    "quick_reactions_json",
+    "reaction_prefs_result",
+    "recent_reactions_json",
+    "recognition_json",
+    "renew_page",
+    "report_result",
+    "room_meeting_end",
+    "room_name",
+    "room_qr",
+    "room_remote_json",
+    "room_remote_layout",
+    "scheduled_json",
+    "search_in_json",
+    "settings_error",
+    "settings_json",
+    "share_state",
+    "sign_in_page",
+    "source",
+    "status_note_result",
+    "status_text",
+    "store_json",
+    "store_page_json",
+    "store_search_json",
+    "suggest_json",
+    "team_tags_json",
+    "teams_json",
+    "theme_mode",
+    "toast_json",
+    "transfer_people_json",
+    "typing_chats_json",
+    "update_json",
+    "user_mail",
+    "user_mri",
+    "user_name",
+    "user_oid",
+    "voice_isolation_json",
+    "voicemail_json",
+    "window_scheduled_json",
+    "work_location_policy_json",
+];
+
+/// Signals that can name a meeting's people: masked where they're emitted.
+const PEOPLE_SIGNALS: [&str; 6] = [
+    "chat_bubble",
+    "reaction_users_loaded",
+    "screen_control_notice",
+    "banner_requested",
+    "events_reply",
+    "card_invoke_done",
+];
+
+/// Signals that name nobody (requests, results, ids, progress).
+const NO_PEOPLE_SIGNALS: [&str; 87] = [
+    "activate_requested",
+    "activity_item_requested",
+    "app_host_reply",
+    "app_link_card_fetched",
+    "avatars_app_ready",
+    "better_together_changed",
+    "better_together_pair_request",
+    "breakout_action_done",
+    "breakout_return_waiting",
+    "breakout_returned",
+    "calendar_action_done",
+    "call_action_done",
+    "call_notes_reply",
+    "call_switched",
+    "chat_opened",
+    "chat_request_answered",
+    "clip_rendered",
+    "compose_app_reply",
+    "compose_copilot_update",
+    "content_inking",
+    "ctrl_pressed",
+    "delete_failed",
+    "draft_arrived",
+    "drive_action_done",
+    "drive_upload_progress",
+    "editor_critiques",
+    "editor_settings_changed",
+    "face_capture_result",
+    "failed",
+    "feedback_requested",
+    "flash_requested",
+    "global_shortcut",
+    "group_call_failed",
+    "group_chat_created",
+    "headset_prejoin_mute",
+    "headset_teams_button",
+    "headset_transfer_prompt",
+    "height_changed",
+    "hubble_results",
+    "loop_host_reply",
+    "meeting_action_failed",
+    "meeting_copilot_ready",
+    "meeting_move_failed",
+    "meeting_private_chat_created",
+    "meeting_reaction",
+    "music_ready",
+    "new_chat_refused",
+    "open_chat_requested",
+    "open_chat_window_requested",
+    "open_in_teams_requested",
+    "photo_ready",
+    "prejoin_requested",
+    "profile_requested",
+    "recorded",
+    "recording_consent_asked",
+    "recording_consent_failed",
+    "reminders_requested",
+    "room_add_result",
+    "room_join_refused",
+    "room_remote_layout_requested",
+    "rtt_input_cleared",
+    "save_as_requested",
+    "setting_failed",
+    "setting_saved",
+    "share_done",
+    "shared_window_moved",
+    "smart_replies_ready",
+    "stopped",
+    "store_reply",
+    "suggested_invoke_done",
+    "teams_link_requested",
+    "tenant_rooms_ready",
+    "thumbnail_ready",
+    "translation_languages_ready",
+    "tray_quit",
+    "tray_show",
+    "url_preview_fetched",
+    "video_backgrounds_ready",
+    "video_clip_ready",
+    "video_clip_uploaded",
+    "video_filters_ready",
+    "video_tenant_backgrounds_ready",
+    "visible_changed",
+    "voice_capture_result",
+    "web_engine_preloaded",
+    "width_changed",
+    "work_location_banner",
+];
+
+#[test]
+fn every_published_string_is_classified() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (mut props, mut signals) = (Vec::new(), Vec::new());
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for part in text.split("#[qproperty(QString, ").skip(1) {
+            props.push(part.split([')', ',']).next().unwrap().trim().to_string());
+        }
+        let lines: Vec<&str> = text.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            if line.trim() != "#[qsignal]" {
+                continue;
+            }
+            let decl = lines[i + 1..].iter().find(|l| l.contains("fn ")).unwrap();
+            let f = decl.split("fn ").nth(1).unwrap();
+            signals.push(f.split('(').next().unwrap().trim().to_string());
+        }
+    }
+    let classed = |p: &str| {
+        PEOPLE.iter().any(|(q, _)| *q == p)
+            || MASKED_BY_ITS_DATA.contains(&p)
+            || IDS_ONLY.contains(&p)
+            || NO_PEOPLE.contains(&p)
+    };
+    let unclassed: Vec<&String> = props.iter().filter(|p| !classed(p)).collect();
+    assert!(
+        unclassed.is_empty(),
+        "class these properties (PEOPLE or NO_PEOPLE): {unclassed:?}"
+    );
+    let unclassed: Vec<&String> = signals
+        .iter()
+        .filter(|s| {
+            !PEOPLE_SIGNALS.contains(&s.as_str()) && !NO_PEOPLE_SIGNALS.contains(&s.as_str())
+        })
+        .collect();
+    assert!(unclassed.is_empty(), "class these signals: {unclassed:?}");
+    // (And nothing classed that is gone.)
+    for (p, _) in PEOPLE {
+        assert!(props.iter().any(|q| q == p), "{p} is gone");
+    }
+}
+
+/// Every property that names people is published again when the masking
+/// changes: its publisher is reached from crate::backend::
+/// republish_people_views (its own body, the call's and the chats').
+#[test]
+fn every_people_view_is_republished_from_the_one_list() {
+    let body = |src: &str, start: &str| {
+        let s = &src[src.find(start).unwrap_or_else(|| panic!("no {start}"))..];
+        s[..s.find("\n}\n").unwrap()].to_string()
+    };
+    let backend = include_str!("backend.rs");
+    let calling = include_str!("backend_calling.rs");
+    let chat = include_str!("backend_chat.rs");
+    let top = body(backend, "pub(crate) fn republish_people_views()");
+    assert!(
+        top.contains("calling::republish_call_views()")
+            && top.contains("chat::remask_chat_views()")
+    );
+    let all = top
+        + &body(calling, "pub(crate) fn republish_call_views()")
+        + &body(chat, "pub(crate) fn remask_chat_views()");
+    for (p, publisher) in PEOPLE {
+        assert!(
+            all.contains(publisher),
+            "{p}: {publisher} isn't reached from republish_people_views"
+        );
+    }
+    // The masking's only trigger for it.
+    assert!(
+        body(calling, "pub(crate) fn remask_call_views()")
+            .contains("crate::backend::republish_people_views()")
+    );
+}
+
+/// The meeting views look up no name or photo in a cache by MRI that the
+/// masking doesn't reach: the people name caches (peopleNamesJson,
+/// resolveNames) and the directory and contact lists aren't read there;
+/// their photos and cards go through photo_for, request_profile and
+/// load_profile_card, which refuse a hidden person.
+#[test]
+fn meeting_views_look_up_no_cached_names() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+    let views = [
+        "CallWindow.qml",
+        "MeetingTile.qml",
+        "PeoplePane.qml",
+        "CaptionsWindow.qml",
+        "TranscriptPane.qml",
+        "VideoTileMenu.qml",
+        "PreJoin.qml",
+        "BreakoutRoomsPane.qml",
+        "ChatBubble.qml",
+        "Conversation.qml",
+        "MessageHost.qml",
+    ];
+    for v in views {
+        let text = std::fs::read_to_string(dir.join(v)).unwrap();
+        for cache in [
+            "peopleNamesJson",
+            "resolveNames(",
+            "contactsJson",
+            "findPeopleJson",
+            "gotoPeopleJson",
+            "newChatPeopleJson",
+            "notePeopleJson",
+        ] {
+            assert!(
+                !text.contains(cache),
+                "{v} reads {cache}: a hidden person could be named through it"
+            );
+        }
+    }
+}
+
+/// What is sent or saved about a message is built in the backend from the
+/// stored message, by its id, never from what a masked view hands back
+/// (Codex): no invokable takes a message, a quote, an author or a sender
+/// as QML has it, but copy_message_link, whose label goes only to your
+/// clipboard (as the view shows it, masked). Reply with quote and removing
+/// a link preview take the message's id.
+#[test]
+fn nothing_sent_or_saved_takes_a_masked_view() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut offending = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            if line.trim() != "#[qinvokable]" {
+                continue;
+            }
+            // The declaration, up to its closing parenthesis.
+            let decl: String = lines[i + 1..]
+                .iter()
+                .take_while(|l| !l.trim_start().starts_with("#["))
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let decl = decl.split(';').next().unwrap_or_default();
+            let Some(fname) = decl.split("fn ").nth(1).and_then(|f| f.split('(').next()) else {
+                continue;
+            };
+            let params = decl.split_once('(').map(|(_, p)| p).unwrap_or_default();
+            let names: Vec<&str> = params
+                .split(',')
+                .filter_map(|p| p.split(':').next())
+                .map(str::trim)
+                .collect();
+            // (A compose box's quote_json is only ever read through
+            // quote_from_view, below.)
+            let shaped = |p: &str| {
+                matches!(p, "message_json" | "msg_json" | "messages_json")
+                    || p.starts_with("sender")
+                    || p.starts_with("author")
+            };
+            if names.iter().any(|p| shaped(p)) && fname.trim() != "copy_message_link" {
+                offending.push(format!("{name}: {}", fname.trim()));
+            }
+        }
+    }
+    assert!(
+        offending.is_empty(),
+        "these take a message as the view shows it; take its id and build from stored_message: {offending:?}"
+    );
+    let chat = include_str!("backend_chat.rs");
+    assert!(
+        chat.contains("fn set_reply_quote(self: Pin<&mut ChatBackend>, message_id: &QString);")
+    );
+    assert!(
+        chat.contains("fn remove_url_preview(self: Pin<&mut ChatBackend>, message_id: &QString);")
+    );
+    let quote = &chat[chat.find("pub fn set_reply_quote(").unwrap()..];
+    assert!(
+        quote[..quote.find("\n    }\n").unwrap()]
+            .contains("self.stored_message(&self.rust().current_chat_id.to_string(), &id)")
+    );
+    // Every quote a compose box hands back is rebuilt from the stored
+    // message by its id: read in one place only.
+    assert_eq!(
+        chat.matches("serde_json::from_str(&quote_json.to_string())")
+            .count(),
+        1
+    );
+    let rebuild = &chat[chat.find("pub(super) fn quote_from_view(").unwrap()..];
+    let rebuild = &rebuild[..rebuild.find("\n    }\n").unwrap()];
+    assert!(rebuild.contains("serde_json::from_str(&quote_json.to_string())"));
+    assert!(rebuild.contains("self.stored_message(chat, &view.message_id)"));
+    assert!(!chat.contains("quote: quote_json.to_string()"));
+}
+
+/// Your own message's edit source isn't masked: an edit starts from it
+/// and is saved for everyone (Codex); what is shown of it is.
+#[test]
+fn your_own_messages_edit_source_stays_as_you_wrote_it() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let mut v = json!([{ "sender_mri": ME, "sender_name": "Me Self", "mine": true,
+        "html": "<p>Thanks Ann Lee</p>", "edit_html": "Thanks Ann Lee" },
+        { "sender_mri": PRESENTER, "sender_name": "Pat Presenter",
+        "html": "<p>Hi Ann Lee</p>", "edit_html": "Hi Ann Lee" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["html"], "<p>Thanks Attendee</p>");
+    assert_eq!(v[0]["edit_html"], "Thanks Ann Lee");
+    // (Someone else's isn't yours to edit: masked like the rest.)
+    assert_eq!(v[1]["edit_html"], "Hi Attendee");
+    forget();
+}
+
+/// A hidden name split by markup or written with entities is masked in
+/// the text as shown: "Ann&nbsp;Lee", and a mention per word (Codex).
+#[test]
+fn a_hidden_name_across_tags_and_entities_is_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let mut v = json!([{ "sender_mri": PRESENTER, "sender_name": "Pat Presenter",
+        "html": "<p>Thanks Ann&nbsp;Lee and <span itemtype=\"http://schema.skype.com/Mention\">Ann</span>&nbsp;<span itemtype=\"http://schema.skype.com/Mention\">Lee</span>, see <a href=\"https://contoso.com/ann-lee\">this</a></p>" }]);
+    current().scrub(&mut v, false);
+    let html = v[0]["html"].as_str().unwrap();
+    // (The shown text: tags left out; the link's address keeps its name.)
+    let shown: String = html
+        .split('<')
+        .map(|p| p.split_once('>').map_or(p, |(_, t)| t))
+        .collect();
+    assert!(!shown.contains("Ann") && !shown.contains("Lee"), "{html}");
+    assert!(html.contains("Thanks Attendee and "), "{html}");
+    assert!(
+        html.contains("href=\"https://contoso.com/ann-lee\""),
+        "{html}"
+    );
+    // Any character reference, numeric or named, and a character drawn as
+    // nothing inside the name (Codex).
+    for written in [
+        "A&#110;n Lee",
+        "&#x41;nn&#32;Lee",
+        "&#65nn L&#101;e",
+        "An&shy;n Lee",
+        "Ann\u{200b} Lee",
+        "<b>A</b>&#x6e;&#X6E;&nbsp;Lee",
+    ] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "sender_name": "Pat Presenter",
+            "html": format!("<p>Thanks {written}!</p>") }]);
+        current().scrub(&mut v, false);
+        let html = v[0]["html"].as_str().unwrap();
+        let shown: String = html
+            .split('<')
+            .map(|p| p.split_once('>').map_or(p, |(_, t)| t))
+            .collect();
+        assert!(shown.starts_with("Thanks Attendee"), "{written}: {html}");
+        assert!(
+            !shown.contains("Lee") && !shown.contains("&#"),
+            "{written}: {html}"
+        );
+    }
+    forget();
+}
+
+/// A move between meetings that falls back to the meeting it left shows
+/// that meeting's compliance recorders again (reset_meeting_view cleared
+/// them; Codex): the undo keeps them and both ways back restore them.
+#[test]
+fn a_failed_room_move_keeps_the_meetings_recorders() {
+    let calling = include_str!("backend_calling.rs");
+    assert!(calling.contains("compliance_json: calling::call_compliance_json().clone(),"));
+    assert_eq!(
+        calling
+            .matches("calling::set_call_compliance_json(back.compliance_json.clone());")
+            .count(),
+        2
+    );
+}
+
+/// A profile card open or loading for someone a meeting then hides shows
+/// only that their identity is hidden, and so does its answer when it
+/// comes in after (Codex).
+#[test]
+fn a_profile_card_goes_when_its_person_becomes_hidden() {
+    use crate::backend::{PROFILE_CARD_GENERATION, profile_card_answer, profile_card_shown};
+    use std::sync::atomic::Ordering;
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let open =
+        json!({ "id": "a1", "for": ANN, "displayName": "Ann Lee", "mail": "ann@contoso.com" })
+            .to_string();
+    assert_eq!(profile_card_shown(&open), None);
+    set(mask(true, "attendee"));
+    let shown: Value = serde_json::from_str(&profile_card_shown(&open).unwrap()).unwrap();
+    assert_eq!(shown, json!({ "id": "", "for": ANN, "masked": true }));
+    let loading = json!({ "id": "a1", "for": ANN, "loading": true }).to_string();
+    assert!(profile_card_shown(&loading).is_some());
+    // Already the hidden card, or someone not hidden: as it is.
+    assert_eq!(profile_card_shown(&shown.to_string()), None);
+    let pat = json!({ "id": "c3", "for": PRESENTER, "displayName": "Pat Presenter" }).to_string();
+    assert_eq!(profile_card_shown(&pat), None);
+    // The answer to a card asked for before the masking began (other
+    // tests move the shared generation: asked again until it's current).
+    let answer = (0..100)
+        .find_map(|_| {
+            let g = PROFILE_CARD_GENERATION.load(Ordering::SeqCst);
+            profile_card_answer(Ok(json!({ "displayName": "Ann Lee" })), "a1", ANN, g)
+        })
+        .unwrap();
+    assert_eq!(answer, json!({ "id": "", "for": ANN, "masked": true }));
+    forget();
+}
+
+/// The activity feed and Read by are kept as fetched and published from
+/// that, masked as their meeting allows when shown: a masking change
+/// republishes them either way (someone promoted sees them unmasked), and
+/// a Read by fetched before the masking began is masked when it arrives
+/// (Codex).
+#[test]
+fn activity_and_readers_are_published_from_what_was_fetched() {
+    let src = include_str!("backend_chat.rs");
+    assert!(
+        !src.contains("rust().activity_json"),
+        "the activity is edited from activity_raw, never from its masked view"
+    );
+    let start = src.find("pub(crate) fn remask_chat_views()").unwrap();
+    let body = &src[start..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert!(body.contains("rust().activity_raw") && body.contains("rust().readers_raw"));
+    // Read by is masked in the Qt thread, through show_readers only.
+    assert_eq!(src.matches("set_message_readers_json(").count(), 1);
+    assert!(src.contains("qt.queue(move |mut this| this.as_mut().show_readers("));
+}
+
+/// A recording notice still showing names whom the policy records as the
+/// roster names them now, so a masking change renames them there too
+/// (Codex): the started notice keeps no text of its own.
+#[test]
+fn the_recording_notice_names_people_as_the_roster_does_now() {
+    let qml = include_str!("../qml/CallWindow.qml");
+    assert!(qml.contains("text: win.complianceAlertText"));
+    assert!(qml.contains("complianceAlert.started ? (compliance ? complianceText(compliance)"));
+    assert!(!qml.contains("text: complianceText(compliance) }"));
+}
+
+/// A card's action and input values go to the bot as the bot sent them,
+/// not as the masked view shows them (Codex). The values a card sends but
+/// never draws (an action's data, choice values, a toggle's values) aren't
+/// masked, so two hidden people's choices stay distinct; the action QML
+/// hands back is matched whole to the stored message's own; an input's
+/// shown default maps back only through that input, and free text that
+/// reads like the mask is left as typed.
+#[test]
+fn card_actions_go_as_the_bot_sent_them() {
+    use crate::backend::chat::{card_pairs, card_restored};
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let raw = json!([{ "id": "1", "sender_mri": "28:bot", "cards": [{ "content": {
+        "type": "AdaptiveCard",
+        "body": [{ "type": "Input.ChoiceSet", "id": "who", "isMultiSelect": true, "choices": [
+            { "title": "Ann Lee", "value": ANN }, { "title": "Pat Presenter", "value": PRESENTER },
+            { "title": "Bob Ray", "value": BOB } ] },
+            { "type": "Input.ChoiceSet", "id": "byname", "choices": [
+            { "title": "Ann Lee", "value": "Ann Lee" }, { "title": "Bob Ray", "value": "Bob Ray" } ] },
+            { "type": "Input.Toggle", "id": "tell", "title": "Tell Ann Lee", "value": "Ann Lee", "valueOn": "Ann Lee", "valueOff": BOB },
+            { "type": "Input.Text", "id": "note", "value": "for Ann Lee" }],
+        "actions": [{ "type": "Action.Submit", "title": "Assign to Ann Lee",
+            "data": { "assignee": ANN, "note": "for Ann Lee" } }] } }] }]);
+    let masked: Value = serde_json::from_str(&scrub_chat_json(THREAD, &raw.to_string())).unwrap();
+    let shown = &masked[0]["cards"][0]["content"];
+    // What is drawn is masked; what is only sent is as the bot sent it.
+    assert_eq!(shown["actions"][0]["title"], "Assign to Attendee");
+    assert_eq!(shown["body"][0]["choices"][0]["title"], "Attendee");
+    assert_eq!(shown["body"][2]["title"], "Tell Attendee");
+    assert_eq!(shown["body"][3]["value"], "for Attendee");
+    assert_eq!(
+        shown["actions"][0]["data"],
+        raw[0]["cards"][0]["content"]["actions"][0]["data"]
+    );
+    assert_eq!(shown["body"][0]["choices"][0]["value"], ANN);
+    assert_eq!(shown["body"][1]["choices"][1]["value"], "Bob Ray");
+    assert_eq!(shown["body"][2]["valueOn"], "Ann Lee");
+    // (A toggle's own value too: its checked state compares it to valueOn.)
+    assert_eq!(shown["body"][2]["value"], shown["body"][2]["valueOn"]);
+    let pairs = card_pairs(&raw[0], &masked[0]);
+    let (action, inputs) = card_restored(
+        &pairs,
+        shown["actions"][0].clone(),
+        json!({ "who": format!("{ANN},{PRESENTER}"), "byname": "Bob Ray",
+                "note": "for Attendee", "typed": "Attendee" }),
+    );
+    assert_eq!(action, raw[0]["cards"][0]["content"]["actions"][0]);
+    assert_eq!(inputs["who"], format!("{ANN},{PRESENTER}"));
+    // The second hidden person's choice stays theirs.
+    assert_eq!(inputs["byname"], "Bob Ray");
+    // The default left as shown maps back; free text stays as typed.
+    assert_eq!(inputs["note"], "for Ann Lee");
+    assert_eq!(inputs["typed"], "Attendee");
+    // An action that isn't in the stored card goes as given.
+    let other = json!({ "type": "Action.Execute", "verb": "refresh" });
+    assert_eq!(card_restored(&pairs, other.clone(), json!({})).0, other);
+    // A suggested action's value, kept as its JSON text, is matched as
+    // that text (suggested_invoke reads it after; Codex).
+    let raw = json!([{ "id": "2", "sender_mri": "28:bot", "suggested": [{ "title": "Assign", "kind": "invoke", "name": "assign",
+        "value": "{\"assignee\":\"Ann Lee\"}" }] }]);
+    let masked: Value = serde_json::from_str(&scrub_chat_json(THREAD, &raw.to_string())).unwrap();
+    let shown = masked[0]["suggested"][0]["value"].clone();
+    assert!(!shown.as_str().unwrap().contains("Ann Lee"));
+    let pairs = card_pairs(&raw[0], &masked[0]);
+    assert_eq!(
+        card_restored(&pairs, shown, json!({})).0,
+        raw[0]["suggested"][0]["value"]
+    );
+    forget();
+}
+
+/// Every invokable that sends a card action or a suggested action's value
+/// rebuilds it from the stored message first (Codex).
+#[test]
+fn card_invokes_send_what_the_bot_sent() {
+    let src = include_str!("backend_chat.rs");
+    for f in ["pub fn card_invoke(", "pub fn suggested_invoke("] {
+        let at = src.find(f).unwrap();
+        let body = &src[at..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        assert!(
+            body.contains("self.card_from_store("),
+            "{f} sends the view's card"
+        );
+    }
+}
+
+/// The Live meetings dialog's people are masked as they are published, in
+/// the Qt thread, by the masking in force then: a roster queued before a
+/// masking change can't show the people it hides now (Codex).
+#[test]
+fn live_meeting_rosters_are_masked_as_published() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let raw = json!({ THREAD: [{ "id": ANN, "name": "Ann Lee" }, { "id": PRESENTER, "name": "Pat Presenter" }] })
+        .to_string();
+    // Queued before the meeting hid names, published after.
+    set(mask(true, "attendee"));
+    let shown = crate::backend::meeting_rosters_shown(&raw);
+    assert!(
+        !shown.contains("Ann Lee") && !shown.contains(ANN),
+        "{shown}"
+    );
+    assert!(shown.contains("Pat Presenter"));
+    forget();
+    assert!(crate::backend::meeting_rosters_shown(&raw).contains("Ann Lee"));
+    assert_eq!(crate::backend::meeting_rosters_shown("nonsense"), "{}");
+    // Every publisher masks in its Qt callback, never before queuing.
+    for (file, src) in [
+        ("backend.rs", include_str!("backend.rs")),
+        ("backend_calendar.rs", include_str!("backend_calendar.rs")),
+    ] {
+        for (at, _) in src.match_indices("set_live_meeting_rosters_json(") {
+            let before = &src[at.saturating_sub(260)..at];
+            if before.contains("fn ")
+                || before.ends_with("#[qproperty(QString, live_meeting_rosters_json)]")
+            {
+                continue;
+            }
+            let queued = before.rfind(".queue(move |").expect(file);
+            let call = &src[at..at + 120];
+            assert!(
+                before[queued..].contains("meeting_rosters_shown(&out)")
+                    || call.contains("meeting_rosters_shown(&out)"),
+                "{file}: {call}"
+            );
+        }
+    }
+    let src = include_str!("backend.rs");
+    let at = src.find("fn meeting_rosters_json(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert!(
+        !body.contains("identity_mask::"),
+        "masked before it's queued"
+    );
+}
+
+/// A card the bot replaced is restored from the version the view shows:
+/// an input both versions have maps back to the shown one's value, not to
+/// an earlier version's (two hidden names both drawn "Attendee"; Codex).
+#[test]
+fn card_inputs_come_back_from_the_version_shown() {
+    use crate::backend::chat::{card_pairs, card_restored};
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut people = roster("attendee");
+    people.push(
+        json!({ "id": GONE, "name": "Bo Smith", "role": "attendee", "identity_masked": true }),
+    );
+    set(mask_of(
+        true,
+        &people,
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    ));
+    let card = |who: &str| {
+        json!({ "kind": "card", "card": { "type": "AdaptiveCard",
+            "body": [{ "type": "Input.Text", "id": "assignee", "value": who }],
+            "actions": [{ "type": "Action.Submit", "title": "Save" }] } })
+    };
+    let (first, second) = (card("Ann Lee"), card("Bo Smith"));
+    let masked = |v: &Value| -> Value {
+        serde_json::from_str(&scrub_chat_json(THREAD, &v.to_string())).unwrap()
+    };
+    assert_eq!(masked(&first), masked(&second), "both drawn the same");
+    let untouched = json!({ "assignee": "Attendee" });
+    let action = masked(&second)["card"]["actions"][0].clone();
+    // The shown version alone: its own hidden name.
+    let shown = card_pairs(&second, &masked(&second));
+    assert_eq!(
+        card_restored(&shown, action.clone(), untouched.clone()).1["assignee"],
+        "Bo Smith"
+    );
+    // (Every version, the first first, would send the first one's.)
+    let mut all = card_pairs(&first, &masked(&first));
+    all.extend(shown);
+    assert_eq!(
+        card_restored(&all, action, untouched).1["assignee"],
+        "Ann Lee"
+    );
+    forget();
+    // The backend keeps the version each view shows, takes inputs from it
+    // alone, and lets it go when the masking changes (as QML does).
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub fn card_invoke(").unwrap();
+    let invoke = &src[at..at + 9000];
+    assert!(invoke.contains("let shown_key = op.replacen(\"refresh:\", \"\", 1);"));
+    assert!(invoke.contains("self.card_from_store(&target, Some(&shown_key), action, inputs)"));
+    assert!(
+        invoke.contains(".card_shown\n                        .insert(shown_key, value.clone())")
+    );
+    let at = src.find("    fn card_from_store(").unwrap();
+    let body = &src[at..at + 2500];
+    assert!(body.contains("return card_restored(&reply_pairs(reply), action, inputs);"));
+    let at = src.find("pub(crate) fn remask_chat_views()").unwrap();
+    let remask = &src[at..];
+    let remask = &remask[..remask.find("\n}\n").unwrap()];
+    assert!(remask.contains("card_shown.clear()"));
+    let qml = include_str!("../qml/Conversation.qml");
+    assert!(qml.contains("root.cardOverrides = ({})"));
+}
+
+/// The main meeting a breakout room returns to through its lobby keeps the
+/// recorders' changes sent while we wait, as a preheated call does, so the
+/// call let in shows them (Codex): every event of the waiting call goes
+/// through note_compliance before admission.
+#[test]
+fn a_lobby_return_keeps_the_recorders_changes() {
+    let src = include_str!("backend.rs");
+    let at = src.find("if let Some((pending, _, _)) = slot").unwrap();
+    let branch = &src[at..];
+    let branch = &branch[..branch.find("lobby_admission(json)").unwrap()];
+    assert!(branch.contains("pending.note_compliance(&v)"));
+}
+
+/// What is rebuilt from a stored message is looked up in its own chat only
+/// (the open chat's messages when it is the open one, else that chat's
+/// timeline): ids are arrival times, not unique across chats (Codex).
+#[test]
+fn stored_messages_are_looked_up_in_their_own_chat() {
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("fn chat_messages(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    assert!(body.contains("current_chat_id.to_string() == chat"));
+    assert!(body.contains("self.chat_timeline_keys(chat)"));
+    assert!(
+        !body.contains(".values()"),
+        "chat_messages searches every chat"
+    );
+    let at = src.find("fn chat_timeline_keys(").unwrap();
+    let keys = &src[at..];
+    let keys = &keys[..keys.find("\n    }\n").unwrap()];
+    assert!(
+        keys.contains("format!(\"win:{chat}\")"),
+        "a pop-out's timeline"
+    );
+    // A card's own inputs are found in the same timelines, a pop-out's
+    // included (Codex).
+    let at = src.find("    fn card_from_store(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    assert!(body.contains("self.chat_timeline_keys(chat)"));
+    assert!(!body.contains("timelines.get(chat)"));
+    let at = src.find("pub(super) fn stored_message(").unwrap();
+    assert!(src[at..at + 300].contains("self.chat_messages(chat)"));
+    // Every quote rebuild names its chat.
+    assert!(!src.contains("quote_from_view(quote_json)"));
+}
+
+/// Immersive Reader copies a message's sender and text: a masking change
+/// closes it and drops a launch still waiting for its token, so it never
+/// shows or opens names from before (Codex).
+#[test]
+fn immersive_reader_lets_go_when_the_masking_changes() {
+    let host = include_str!("../qml/MessageHost.qml");
+    let at = host.find("onMaskingGenerationChanged: {").unwrap();
+    let handler = &host[at..];
+    let handler = &handler[..handler.find("\n    }\n").unwrap()];
+    assert!(handler.contains("immersiveReaderObj.invalidate()"));
+    let reader = include_str!("../qml/ImmersiveReader.qml");
+    assert!(reader.contains("function invalidate()"));
+    assert!(reader.contains("root.state_ !== \"token\") return"));
+}
+
+/// More views rebuilt from what was fetched, or let go, when the masking
+/// changes or begins mid-request (Codex): Find and search pages append to
+/// the results as fetched; a group banner is masked as it is shown (its
+/// sender's short name is looked up first); Remove preview finds the
+/// message in the chat it shows in; a quote whose source isn't loaded is
+/// kept as the stored reply quotes it; a pending quote and an open recap
+/// follow the masking.
+#[test]
+fn more_views_follow_the_masking() {
+    let src = include_str!("backend_chat.rs");
+    assert!(!src.contains("rust().find_json") && !src.contains("rust().search_page_json"));
+    let at = src
+        .find("let short = sender_short_name(&mri, &display).await;")
+        .unwrap();
+    assert!(
+        src[at..at + 1200]
+            .contains("identity_mask::person_in_chat(&conv, &raw_mri, &display, &preview)")
+    );
+    let at = src.find("pub fn remove_url_preview(").unwrap();
+    assert!(src[at..at + 900].contains("self.chat_of(&id)"));
+    let at = src.find("pub(super) fn quote_from_view(").unwrap();
+    assert!(
+        src[at..at + 1600]
+            .contains(".find_map(|m| m.quote.filter(|q| q.message_id == view.message_id))")
+    );
+    let qml = include_str!("../qml/Conversation.qml");
+    let at = qml.find("function onMaskingGenerationChanged()").unwrap();
+    let handler = &qml[at..at + 900];
+    assert!(handler.contains("root.quoting") && handler.contains("reloadForMasking()"));
+    // Every recap window open, not only the last one (Codex).
+    assert!(handler.contains("for (const w of root.recapWindows)"));
+    let at = qml.find("function keepRecapWindow(w)").unwrap();
+    assert!(qml[at..at + 400].contains("w.closing.connect("));
+    assert_eq!(qml.matches("root.keepRecapWindow(w)").count(), 2);
+    assert_eq!(qml.matches("recapWindow().createObject(").count(), 2);
+    let recap = include_str!("../qml/RecapWindow.qml");
+    let at = recap.find("function reloadForMasking()").unwrap();
+    let reload = &recap[at..];
+    let reload = &reload[..reload.find("\n    }\n").unwrap()];
+    // Its custom summary too (Codex).
+    assert!(reload.contains("win.summarize(win.summaryKey, win.summaryOdb)"));
+}
+
+/// A body without tags is matched as it is drawn too: a no-break space, a
+/// character reference, a character drawn as nothing or white space drawn
+/// as one space inside a hidden name (Codex).
+#[test]
+fn a_hidden_name_in_a_body_without_tags_is_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    for written in [
+        "Thanks Ann\u{a0}Lee",
+        "Thanks Ann&nbsp;Lee",
+        "Thanks An\u{ad}n Lee",
+        "Thanks A&#110;n Lee",
+        // White space drawn as one space (Codex security review), and a
+        // lone "<" that is text, not a tag.
+        "Thanks Ann  Lee",
+        "Thanks Ann\tLee",
+        "Thanks Ann\nLee",
+        "Thanks Ann \r\n Lee",
+        "Thanks Ann\u{2003}Lee",
+        "Thanks Ann  Lee <3",
+        "Thanks Ann&nbsp;Lee <3",
+    ] {
+        let mut v =
+            json!([{ "sender_mri": PRESENTER, "sender_name": "Pat Presenter", "text": written }]);
+        current().scrub(&mut v, false);
+        let text = v[0]["text"].as_str().unwrap();
+        assert!(text.starts_with("Thanks Attendee"), "{written:?}: {text:?}");
+        assert!(!text.contains("Lee"), "{written:?}: {text:?}");
+    }
+    forget();
+}
+
+/// Four more from Codex: a bot's answers shown under its cards go when the
+/// masking changes; an edit resolves its quote in the chat the edited
+/// message shows in; a participant-list answer is published only into the
+/// call it was asked for.
+#[test]
+fn edits_card_answers_and_late_recorder_answers_follow_their_own_view() {
+    let qml = include_str!("../qml/Conversation.qml");
+    let at = qml.find("function onMaskingGenerationChanged()").unwrap();
+    assert!(qml[at..at + 600].contains("root.cardFooters = ({})"));
+    let chat = include_str!("backend_chat.rs");
+    assert_eq!(
+        chat.matches("self.quote_from_view(&self.chat_of(&message_id.to_string()), quote_json)")
+            .count(),
+        2
+    );
+    let backend = include_str!("backend.rs");
+    assert!(backend.contains("publish_compliance_in(&qt, found, Some(generation))"));
+    let at = backend.find("fn publish_compliance_in(").unwrap();
+    assert!(backend[at..at + 900].contains("g != call_generation()"));
+}
+
+/// Forwarding checks a meeting chat's messages wherever they show, a
+/// pop-out's included, so a permitted message still forwards (Codex).
+#[test]
+fn forwarding_reads_the_chat_where_it_shows() {
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub(super) fn forward_ids(").unwrap();
+    let body = &src[at..at + 1500];
+    assert!(body.contains("let kept = self.chat_messages(&source);"));
+}
+
+/// The masking generation is bumped last, after every view (the windows'
+/// too) is published again, so QML's handlers rebuild from masked views
+/// (Codex).
+#[test]
+fn the_masking_generation_changes_after_every_view() {
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub(crate) fn remask_chat_views()").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let bump = body.find("set_masking_generation(").unwrap();
+    for later_than in [
+        "refresh_thread_windows()",
+        "refresh_typing()",
+        "show_messages(",
+        "publish_chats()",
+    ] {
+        assert!(
+            body.find(later_than).unwrap() < bump,
+            "{later_than} after the bump"
+        );
+    }
+}
+
+/// A recorder named in reduced form is asked about in an answered call too,
+/// not only in a placed one (Codex).
+#[test]
+fn an_answered_call_asks_about_a_reduced_recorder_too() {
+    let src = include_str!("backend.rs");
+    let at = src.find("async fn fetch_compliance_of(").unwrap();
+    let body = &src[at..at + 3000];
+    assert!(body.contains("a.participants_reply_request(auth)"));
+}
+
+/// A bot's message sent for a hidden person (Polls, Workflows: "Ann Lee via
+/// Polls") names them by their MRI, so the masking hides them; one with no
+/// MRI is shown to an attendee only when the roster shows that name (Codex).
+#[test]
+fn the_person_a_bot_message_was_sent_for_is_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let raw = json!([
+        { "id": "1", "sender_mri": "28:polls", "sender": "Polls", "on_behalf_of": "Ann Lee", "on_behalf_of_mri": ANN },
+        { "id": "2", "sender_mri": "28:polls", "sender": "Polls", "on_behalf_of": "Ann Lee", "on_behalf_of_mri": "" },
+        { "id": "3", "sender_mri": "28:polls", "sender": "Polls", "on_behalf_of": "Pat Presenter", "on_behalf_of_mri": "" },
+        { "id": "4", "sender_mri": "28:polls", "sender": "Polls", "on_behalf_of": "Zed Stranger" }
+    ]);
+    let shown: Value = serde_json::from_str(&scrub_chat_json(THREAD, &raw.to_string())).unwrap();
+    assert_eq!(shown[0]["on_behalf_of"], "Attendee");
+    assert_ne!(shown[0]["on_behalf_of_mri"], ANN);
+    assert_eq!(shown[0]["sender"], "Polls");
+    assert_eq!(shown[1]["on_behalf_of"], "Attendee");
+    assert_eq!(shown[2]["on_behalf_of"], "Pat Presenter");
+    assert_eq!(shown[3]["on_behalf_of"], "Attendee");
+    // A presenter sees the names the roster gives them (no bare-name rule).
+    set(mask(true, "presenter"));
+    let shown: Value = serde_json::from_str(&scrub_chat_json(THREAD, &raw.to_string())).unwrap();
+    assert_eq!(shown[3]["on_behalf_of"], "Zed Stranger");
+    forget();
+    // The message carries the MRI from the service's onbehalfof.
+    let msg = include_str!("../../src/api/messages.rs");
+    assert!(
+        msg.contains("on_behalf_of_mri: on_behalf_of_mri(m.pointer(\"/properties/onbehalfof\")),")
+    );
+}
+
+/// A recorder named in reduced form by an event that comes as the call is
+/// joined, before the joined call is in the slot, is asked about once that
+/// call is (AC #6, measured live 2026-12-16: the entry came 0.14 s after
+/// the join's answer and went unasked), off the event path, by the event's
+/// own call tag.
+#[test]
+fn a_reduced_recorder_seen_while_joining_is_asked_about_once_the_call_is_stored() {
+    let src = include_str!("backend.rs");
+    let at = src.find("async fn on_call_event(").unwrap();
+    let event = &src[at..];
+    let event = &event[..event.find("\n}\n").unwrap()];
+    assert!(event.contains("let (qt, tag) = (qt.clone(), call_tag.clone());"));
+    assert!(event.contains(
+        "runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, tag).await });"
+    ));
+    assert!(!event.contains("fetch_compliance_of(qt, reduced).await"));
+    let at = src.find("async fn fetch_compliance_of_call(").unwrap();
+    let wait = &src[at..];
+    let wait = &wait[..wait.find("\n}\n").unwrap()];
+    assert!(wait.contains("(Some(c), _, Some(t)) => c.call_tag() == t,"));
+    assert!(wait.contains("(None, Some(a), Some(t)) => a.call_tag() == Some(t),"));
+    assert!(wait.contains("COMPLIANCE_CALL_WAIT"));
+    assert!(wait.contains("fetch_compliance_of(qt, bots).await;"));
+}
+
+/// A recorder that leaves is asked about anew when it comes back in reduced
+/// form (its departure's state let go first), and an answer asked for
+/// before a departure is dropped (Codex).
+#[test]
+fn a_recorder_back_after_leaving_is_asked_about_anew() {
+    use crate::backend::{
+        compliance_departures_of, compliance_returns, note_compliance_departures,
+    };
+    let bot = "28:orgid:7e57b07a-0000-4000-8000-00000000b0b1".to_string();
+    let (call, held) = ("tag-shown-7e57", "tag-held-7e57");
+    let one = std::slice::from_ref(&bot);
+    assert_eq!(compliance_departures_of(call, &bot), 0);
+    assert!(compliance_returns(call, one).is_empty());
+    note_compliance_departures(call, one);
+    assert_eq!(compliance_departures_of(call, &bot), 1);
+    assert_eq!(compliance_returns(call, one), one);
+    // Back once: not again until it leaves again.
+    assert!(compliance_returns(call, one).is_empty());
+    note_compliance_departures(call, one);
+    assert_eq!(compliance_departures_of(call, &bot), 2);
+    // The same recorder leaving a held call is that call's alone: the call
+    // shown's count and its pending answers are untouched (Codex).
+    note_compliance_departures(held, one);
+    assert_eq!(compliance_departures_of(call, &bot), 2);
+    assert_eq!(compliance_departures_of(held, &bot), 1);
+    assert!(compliance_returns(call, one).is_empty());
+    assert_eq!(compliance_returns(held, one), one);
+    let src = include_str!("backend.rs");
+    let at = src.find("async fn on_call_event(").unwrap();
+    let event = &src[at..];
+    let event = &event[..event.find("\n}\n").unwrap()];
+    assert!(
+        event.contains(
+            "note_compliance_departures(call_tag.as_deref().unwrap_or_default(), &left);"
+        )
+    );
+    assert!(event.contains(
+        "let back = compliance_returns(call_tag.as_deref().unwrap_or_default(), &reduced);"
+    ));
+    assert!(event.contains("compliance::rejoined("));
+    let at = src.find("async fn fetch_compliance_of(").unwrap();
+    let fetch = &src[at..];
+    let fetch = &fetch[..fetch.find("\n}\n").unwrap()];
+    assert!(fetch.contains("let Some(call) = compliance_call_key(&slot) else {"));
+    assert!(fetch.contains(".is_none_or(|(b, n)| compliance_departures_of(&call, b) == *n)"));
+    let at = src.find("fn note_compliance_departures(").unwrap();
+    let note = &src[at..];
+    let note = &note[..note.find("\n}\n").unwrap()];
+    assert!(note.contains("if asked.0 == call {"));
+    // A held call's events (call waiting's hold, a main meeting held during
+    // a breakout room) get the same, by their own call (Codex).
+    let waiting = include_str!("call_waiting.rs");
+    let at = waiting.find("pub(super) async fn held_event(").unwrap();
+    let heldev = &waiting[at..];
+    let heldev = &heldev[..heldev.find("\n}\n").unwrap()];
+    assert!(heldev.contains("tag.unwrap_or_default(),"));
+    assert!(heldev.contains("held_compliance_rejoins("));
+    let at = src.find("c.note_reduced_bots(event);").unwrap();
+    assert!(
+        src[at..at + 2000].contains("held_compliance_rejoins(&tag, &recorders, &reduced, &held)")
+    );
+    let at = src.find("fn held_compliance_rejoins(").unwrap();
+    let f = &src[at..];
+    let f = &f[..f.find("\n}\n").unwrap()];
+    assert!(f.contains("note_compliance_departures(call, &left);"));
+    assert!(f.contains("compliance_returns(call, reduced)"));
+    assert!(f.contains("compliance::rejoined("));
+}
+
+/// A recorder named only in reduced form while its call is held (call
+/// waiting's hold, or a main meeting held during a breakout room) is asked
+/// about when the call comes back, from the Qt thread after its generation
+/// changes (Codex).
+#[test]
+fn a_held_call_asks_about_its_reduced_recorders_when_back() {
+    let waiting = include_str!("call_waiting.rs");
+    let at = waiting.find("pub(super) async fn held_event(").unwrap();
+    let held = &waiting[at..];
+    let held = &held[..held.find("\n}\n").unwrap()];
+    assert!(held.contains("compliance::reduced_bots(&v)"));
+    assert!(held.contains("held.ui.reduced_bots.push(b)"));
+    let at = waiting
+        .find("let reduced = std::mem::take(&mut ui.reduced_bots);")
+        .unwrap();
+    let back = &waiting[at..at + 500];
+    let restore = back.find("this.restore_held_call(ui)").unwrap();
+    assert!(back[restore..].contains("fetch_compliance_of(&qt, reduced)"));
+    let backend = include_str!("backend.rs");
+    assert!(backend.contains("c.note_reduced_bots(event);"));
+    let calling = include_str!("backend_calling.rs");
+    let at = calling.find("let reduced = main.reduced_bots();").unwrap();
+    let back = &calling[at..at + 1400];
+    let shown = back.find("show_joined(view, false)").unwrap();
+    assert!(back[shown..].contains("fetch_compliance_of(&qt, reduced)"));
+}
+
+/// A recap's mentions name their speakers by MRI (from the object id the
+/// service gives), so the masking hides a hidden speaker's name and photo
+/// id even when the roster never carried their real name (Codex).
+#[test]
+fn recap_mention_speakers_are_masked_by_identity() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let reply = json!({ "mentions": { "count": 1, "items": [
+        { "speaker": "Annie Leigh", "speaker_mri": ANN, "text": "ask Pat" } ] },
+        "recapMentions": [{ "mentionedByUserId": ANN, "mentionedByUserDisplayName": "Annie Leigh" }] });
+    let shown: Value = serde_json::from_str(&scrub_chat_json(THREAD, &reply.to_string())).unwrap();
+    let item = &shown["mentions"]["items"][0];
+    assert_eq!(item["speaker"], "Attendee");
+    assert_ne!(item["speaker_mri"], ANN);
+    let m = &shown["recapMentions"][0];
+    assert_eq!(m["mentionedByUserDisplayName"], "Attendee");
+    assert_ne!(m["mentionedByUserId"], ANN);
+    forget();
+}
+
+/// A name split by a line break or a block's edge (drawn as a break) is
+/// found and masked too (Codex security review).
+#[test]
+fn a_hidden_name_split_by_a_break_is_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    for written in [
+        "<p>Thanks Ann<br>Lee</p>",
+        "<p>Thanks Ann<br/>Lee</p>",
+        "<div>Ann</div><div>Lee</div>",
+    ] {
+        let mut v =
+            json!([{ "sender_mri": PRESENTER, "sender_name": "Pat Presenter", "html": written }]);
+        current().scrub(&mut v, false);
+        let html = v[0]["html"].as_str().unwrap();
+        let shown: String = html
+            .split('<')
+            .map(|p| p.split_once('>').map_or(p, |(_, t)| t))
+            .collect();
+        assert!(
+            !shown.contains("Lee") && shown.contains("Attendee"),
+            "{written}: {html}"
+        );
+    }
+    forget();
+}
+
+/// Demoted, the real names given you go for people who have left too: the
+/// one who left while you presented is hidden like anyone masked, and the
+/// name is taken out of the text (Codex). Not demoted, they stay as given.
+#[test]
+fn a_demotion_hides_the_people_who_left_too() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let without_bob = |role: &str| -> Vec<Value> {
+        roster(role)
+            .into_iter()
+            .filter(|p| p["id"] != BOB)
+            .collect()
+    };
+    let make = |people: &[Value]| mask_of(true, people, ME, THREAD, "Attendee", "Attendee (%1)");
+    // Presenting, Bob's real name given; he leaves; still presenting.
+    set(make(&roster("presenter")));
+    assert_eq!(
+        current().revealed.get(&canon(BOB)).map(String::as_str),
+        Some("Bob Ray")
+    );
+    set(make(&without_bob("presenter")));
+    assert_eq!(current().hide(BOB).map(|m| m.identity_shown), Some(true));
+    // Then made an attendee.
+    set(make(&without_bob("attendee")));
+    let m = current();
+    assert_eq!(m.hide(BOB), Some(hidden()));
+    assert!(m.identity_hidden(BOB));
+    assert!(m.hidden_names.contains(&"Bob Ray".to_string()));
+    let text = scrub_chat_json(
+        THREAD,
+        &json!([{ "id": "1", "text": "ask Bob Ray" }]).to_string(),
+    );
+    assert!(!text.contains("Bob Ray"), "{text}");
+    forget();
+    // Still in the meeting when demoted, the roster now naming him only
+    // "Attendee" (his real name dropped): the name given before is still
+    // taken out of the text (Codex).
+    set(make(&roster("presenter")));
+    let demoted: Vec<Value> = roster("attendee")
+        .into_iter()
+        .map(|p| {
+            if p["id"] == BOB {
+                json!({ "id": BOB, "name": "Attendee", "role": "attendee", "identity_masked": true })
+            } else {
+                p
+            }
+        })
+        .collect();
+    set(make(&demoted));
+    let m = current();
+    assert!(m.identity_hidden(BOB));
+    assert!(
+        m.hidden_names.contains(&"Bob Ray".to_string()),
+        "{:?}",
+        m.hidden_names
+    );
+    let text = scrub_chat_json(
+        THREAD,
+        &json!([{ "id": "1", "text": "ask Bob Ray" }]).to_string(),
+    );
+    assert!(!text.contains("Bob Ray"), "{text}");
+    forget();
+}
+
+/// A held call's roster drops the real names when the viewer is demoted
+/// while it is held, as the live roster does (Codex).
+#[test]
+fn a_held_call_drops_the_real_names_on_demotion() {
+    let src = include_str!("call_waiting.rs");
+    let at = src
+        .find("teams_cli::calling::roster::apply(&mut held.ui.roster, delta);")
+        .unwrap();
+    assert!(
+        src[at..at + 600]
+            .contains("drop_unmasked_if_demoted(&before, &mut held.ui.roster, &viewer)")
+    );
+    let live = include_str!("backend_calling.rs");
+    assert!(live.contains("drop_unmasked_if_demoted(&before, &mut roster, &viewer)"));
+}
+
+/// A recap's transcript speakers are masked again as the answer is
+/// published (the masking can begin while it loads), and a rule or any
+/// block edge reads as a break (Codex).
+#[test]
+fn recap_speakers_at_publication_and_every_break() {
+    let src = include_str!("backend_qobject.rs");
+    assert!(src.contains("Some(thread) if kind == \"recapOpen\" => identity_mask::transcript_speakers(thread, &answer)"));
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    for written in [
+        "<p>Ann<hr>Lee</p>",
+        "<pre>Ann</pre><pre>Lee</pre>",
+        "<table><tr><td>Ann</td><td>Lee</td></tr></table>",
+    ] {
+        let mut v =
+            json!([{ "sender_mri": PRESENTER, "sender_name": "Pat Presenter", "html": written }]);
+        current().scrub(&mut v, false);
+        let html = v[0]["html"].as_str().unwrap();
+        let shown: String = html
+            .split('<')
+            .map(|p| p.split_once('>').map_or(p, |(_, t)| t))
+            .collect();
+        assert!(
+            !shown.contains("Lee") && shown.contains("Attendee"),
+            "{written}: {html}"
+        );
+    }
+    forget();
+}
+
+/// Compose's Everyone counts the chat's members, the ones a meeting hides
+/// from you included (an identity-free count), not the masked member list
+/// (Codex).
+#[test]
+fn everyone_counts_every_member() {
+    let m = mask(true, "attendee");
+    let json = format!(
+        r#"[{{"mri":"{ANN}","name":"Ann Lee"}},{{"mri":"{BOB}","name":"Bob Ray"}},{{"mri":"{ME}","name":"Me Self"}},{{"mri":"{PRESENTER}","name":"Pat Presenter"}}]"#
+    );
+    let out = members_json(Some(&m), &json);
+    assert!(!out.contains("Ann Lee") && !out.contains(ANN), "{out}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let shown = v.as_array().unwrap();
+    assert_eq!(shown.len(), 3);
+    assert!(shown.iter().all(|p| p["chat_size"] == 4), "{out}");
+    let open = members_json(None, &json);
+    let v: Value = serde_json::from_str(&open).unwrap();
+    assert!(v.as_array().unwrap().iter().all(|p| p["chat_size"] == 4));
+    assert_eq!(members_json(None, "not json"), "not json");
+    let chat = include_str!("backend_chat.rs");
+    let at = chat.find("pub(super) fn show_chat_members(").unwrap();
+    assert!(chat[at..at + 500].contains("identity_mask::members_json("));
+    let qml = include_str!("../qml/Conversation.qml");
+    assert!(qml.contains("roster[0].chat_size"));
+}

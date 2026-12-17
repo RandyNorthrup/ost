@@ -63,6 +63,8 @@ fn call() -> OutgoingCall {
         call_tag: "1234".into(),
         tags: MediaTags::default(),
         joined_roster: Vec::new(),
+        joined_compliance: Vec::new(),
+        reduced_bots: Vec::new(),
         skype_token: "test-skype".into(),
         end_url: Some(leg("end")),
         call_leg: Some(leg("callLeg")),
@@ -2289,6 +2291,7 @@ async fn the_call_tells_who_and_where_it_is() {
     assert!(!c.shows_ai_indicator());
     assert!(!c.is_group_call());
     assert!(c.joined_roster().is_empty());
+    assert!(c.joined_compliance().is_empty());
     assert!(c.joined_details().is_none());
     assert!(c.meeting_info().is_none());
     assert!(c.dial_in().is_none());
@@ -2849,4 +2852,39 @@ fn an_ongoing_call_is_joined_only_at_a_teams_address() {
     let plain = live(CONV, None);
     assert_eq!(ongoing_join(&plain), Some((CONV, None)));
     assert_eq!(ongoing_join(&live(NOT_TEAMS, Some(data))), None);
+}
+
+/// A compliance recorder that starts before a preheated call is joined is
+/// kept with the call (note_compliance), so the joined call shows it
+/// (TASK-0642, Codex).
+#[tokio::test]
+async fn a_preheated_call_keeps_recorder_updates_for_its_join() {
+    let _server = server();
+    let mut c = call();
+    assert!(c.joined_compliance().is_empty());
+    let bot = "28:11111111-2222-3333-4444-555555555555";
+    let ev = json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": {
+        bot: { "state": "active", "endpoints": { "e1": { "endpointMetadata": { "__platform": { "recording": { "compliance": {
+            "state": "Active", "targets": { "8:orgid:ann": {} } } } } } } } }
+    } } });
+    c.note_compliance(&ev);
+    let kept = c.joined_compliance();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].active());
+    // And an event with no recorder changes nothing.
+    c.note_compliance(&json!({ "body": { "participants": {} } }));
+    assert_eq!(c.joined_compliance().len(), 1);
+}
+
+/// A recorder named only in reduced form while the call is preheated is
+/// kept with the call, to be asked about once it is joined (Codex).
+#[test]
+fn a_reduced_recorder_seen_while_preheated_is_kept() {
+    let mut c = call();
+    let ev = serde_json::json!({ "body": { "participants": {
+        "28:rec": { "details": { "displayName": "Recorder" }, "state": "active" } } } });
+    c.note_compliance(&ev);
+    c.note_compliance(&ev);
+    assert_eq!(c.reduced_bots(), ["28:rec"]);
+    assert!(c.joined_compliance().is_empty());
 }

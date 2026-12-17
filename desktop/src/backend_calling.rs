@@ -138,6 +138,16 @@ pub mod qobject {
         /// People may change their display name for the meeting (its
         /// enableParticipantRenaming): Edit display name.
         #[qproperty(bool, call_participant_renaming)]
+        /// The meeting turned reactions off (its allowTeamsMeetingReactions
+        /// false; on when it doesn't say). TASK-0642.
+        #[qproperty(bool, call_reactions_off)]
+        /// The tenant limits presenters (isPresenterCapabilitiesReduced).
+        #[qproperty(bool, call_presenter_limited)]
+        /// Attendee names are hidden (maskIdentitiesForRole).
+        #[qproperty(bool, call_identities_masked)]
+        /// A compliance-recording bot's state ({bot, state, targets}, "" when
+        /// none): Teams' org-policy recording notice. TASK-0642.
+        #[qproperty(QString, call_compliance_json)]
         /// The meeting's transcript (or Copilot's) runs: AI is on.
         #[qproperty(bool, call_ai_on)]
         /// Teams' recording indicator: "Transcribing", "Recording",
@@ -1609,6 +1619,8 @@ pub(crate) fn call_meeting() -> bool {
 }
 pub(crate) fn set_call_meeting(v: bool) {
     CALL.with(|o| o.set_call_meeting(v));
+    // Only a meeting hides names (TASK-0642).
+    remask_call_views();
 }
 pub(crate) fn set_call_roster_json(v: QString) {
     // How many are in the call now, for code off the Qt thread (Teams'
@@ -1616,8 +1628,104 @@ pub(crate) fn set_call_roster_json(v: QString) {
     let people =
         serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&v.to_string()).map_or(0, |r| r.len());
     ROSTER_PEOPLE.store(people, std::sync::atomic::Ordering::Relaxed);
-    CALL.with(|o| o.set_call_roster_json(v));
+    // Who the meeting masks, from this roster; the window gets the roster
+    // with their names as the meeting allows (TASK-0642).
+    *raw(&RAW_ROSTER) = v.to_string();
+    remask_call_views();
 }
+
+/// The call's views that name people, as the backend made them (before
+/// the meeting's masking): what they're masked from again when the
+/// masking changes.
+static RAW_ROSTER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static RAW_CAPTIONS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static RAW_TRANSCRIPT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static RAW_CHAT_MEMBERS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static RAW_EXTRAS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static RAW_LOBBY: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static RAW_CONTENT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static RAW_LIVE_ROSTER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn raw(m: &'static std::sync::Mutex<String>) -> std::sync::MutexGuard<'static, String> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+pub(crate) fn raw_captions() -> std::sync::MutexGuard<'static, String> {
+    raw(&RAW_CAPTIONS)
+}
+pub(crate) fn raw_transcript() -> std::sync::MutexGuard<'static, String> {
+    raw(&RAW_TRANSCRIPT)
+}
+
+/// The meeting's masking (identity_mask) from the roster as the backend
+/// made it and whether the meeting masks identities, and every view of
+/// the call that names people published again through it: the roster
+/// (its ids kept: the window acts on people by id, and their photo and
+/// profile are refused by id), captions and RTT, the transcript; and,
+/// when the masking changed, every view that names people
+/// (crate::backend::republish_people_views, the one list).
+pub(crate) fn remask_call_views() {
+    let roster = raw(&RAW_ROSTER).clone();
+    let list = serde_json::from_str::<Vec<serde_json::Value>>(&roster).unwrap_or_default();
+    // (Only a meeting hides names: never a 1:1 or group call's view.)
+    let mask = identity_mask::mask_of(
+        call_identities_masked() && call_meeting(),
+        &list,
+        &crate::backend::core_user_mri(),
+        &call_thread_id().to_string(),
+        &tr("Attendee"),
+        &tr("Attendee (%1)"),
+    );
+    if identity_mask::set(mask) {
+        // (Every view that names people, this one's too: the one list.)
+        crate::backend::republish_people_views();
+    } else {
+        publish_call_people(&roster);
+    }
+}
+
+/// The call's roster, captions and transcript (what changes with every
+/// update) published through the masking.
+fn publish_call_people(roster: &str) {
+    let roster_shown = QString::from(identity_mask::scrub_roster(roster).as_str());
+    if CALL
+        .with(|o| o.call_roster_json().clone())
+        .unwrap_or_default()
+        != roster_shown
+    {
+        CALL.with(|o| o.set_call_roster_json(roster_shown)); // identity_mask: masked above
+    }
+    let captions =
+        QString::from(identity_mask::scrub_call_json(&raw(&RAW_CAPTIONS), false).as_str());
+    if call_captions_json() != captions {
+        CALL.with(|o| o.set_call_captions_json(captions)); // identity_mask: masked above
+    }
+    let transcript =
+        QString::from(identity_mask::scrub_call_json(&raw(&RAW_TRANSCRIPT), false).as_str());
+    if call_transcript_json() != transcript {
+        CALL.with(|o| o.set_call_transcript_json(transcript)); // identity_mask: masked above
+    }
+}
+
+/// The call's views that name people, every one, published again through
+/// the meeting's masking (from crate::backend::republish_people_views,
+/// when the masking changes).
+pub(crate) fn republish_call_views() {
+    let roster = raw(&RAW_ROSTER).clone();
+    publish_call_people(&roster);
+    let members = raw(&RAW_CHAT_MEMBERS).clone();
+    set_call_chat_members_json(QString::from(members.as_str()));
+    let extras = raw(&RAW_EXTRAS).clone();
+    set_call_roster_extras_json(QString::from(extras.as_str()));
+    let lobby = raw(&RAW_LOBBY).clone();
+    set_call_lobby_json(QString::from(lobby.as_str()));
+    let content = raw(&RAW_CONTENT).clone();
+    set_call_content_json(QString::from(content.as_str()));
+    let live = raw(&RAW_LIVE_ROSTER).clone();
+    set_chat_live_roster_json(QString::from(live.as_str()));
+    // The recording indicator's tip and notice (who started it, by name).
+    CALL.with(|o| o.show_recording_indicator());
+}
+
 /// The call's roster size as last shown (0 without a call).
 pub(crate) static ROSTER_PEOPLE: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
@@ -1662,8 +1770,13 @@ pub(crate) fn set_call_muted_by_meeting(v: bool) {
 pub(crate) fn set_call_speaking_while_muted(v: bool) {
     CALL.with(|o| o.set_call_speaking_while_muted(v));
 }
+/// Who's in the open chat's call (its header's avatars; TASK-0642: a
+/// meeting's chat without the people its meeting hides).
 pub(crate) fn set_chat_live_roster_json(v: QString) {
-    CALL.with(|o| o.set_chat_live_roster_json(v));
+    let chat = chat::current_chat_id().to_string();
+    *raw(&RAW_LIVE_ROSTER) = v.to_string();
+    let shown = identity_mask::people_json(identity_mask::for_chat(&chat).as_ref(), &v.to_string());
+    CALL.with(|o| o.set_chat_live_roster_json(QString::from(shown.as_str()))); // identity_mask: masked above
 }
 pub(crate) fn call_muted_remotely() -> i32 {
     CALL.with(|o| *o.call_muted_remotely()).unwrap_or_default()
@@ -1748,8 +1861,12 @@ pub(crate) fn call_content_json() -> QString {
     CALL.with(|o| o.call_content_json().clone())
         .unwrap_or_default()
 }
+/// What's being shared, and by whom (TASK-0642: through the meeting's
+/// masking, ids kept to act on the share by).
 pub(crate) fn set_call_content_json(v: QString) {
-    CALL.with(|o| o.set_call_content_json(v));
+    *raw(&RAW_CONTENT) = v.to_string();
+    let shown = identity_mask::scrub_call_json(&v.to_string(), true);
+    CALL.with(|o| o.set_call_content_json(QString::from(shown.as_str()))); // identity_mask: masked above
 }
 pub(crate) fn call_test_report() -> QString {
     CALL.with(|o| o.call_test_report().clone())
@@ -1820,6 +1937,35 @@ pub(crate) fn call_participant_renaming() -> bool {
 pub(crate) fn set_call_participant_renaming(v: bool) {
     CALL.with(|o| o.set_call_participant_renaming(v));
 }
+pub(crate) fn call_reactions_off() -> bool {
+    CALL.with(|o| *o.call_reactions_off()).unwrap_or_default()
+}
+pub(crate) fn set_call_reactions_off(v: bool) {
+    CALL.with(|o| o.set_call_reactions_off(v));
+}
+pub(crate) fn call_presenter_limited() -> bool {
+    CALL.with(|o| *o.call_presenter_limited())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_presenter_limited(v: bool) {
+    CALL.with(|o| o.set_call_presenter_limited(v));
+}
+pub(crate) fn call_identities_masked() -> bool {
+    CALL.with(|o| *o.call_identities_masked())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_identities_masked(v: bool) {
+    CALL.with(|o| o.set_call_identities_masked(v));
+    // The call's views again, masked (or not) as the meeting now says.
+    remask_call_views();
+}
+pub(crate) fn call_compliance_json() -> QString {
+    CALL.with(|o| o.call_compliance_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_compliance_json(v: QString) {
+    CALL.with(|o| o.set_call_compliance_json(v));
+}
 pub(crate) fn call_ai_on() -> bool {
     CALL.with(|o| *o.call_ai_on()).unwrap_or_default()
 }
@@ -1838,7 +1984,9 @@ pub(crate) fn call_recording_tip() -> QString {
         .unwrap_or_default()
 }
 pub(crate) fn set_call_recording_tip(v: QString) {
-    CALL.with(|o| o.set_call_recording_tip(v));
+    // (Its one caller, show_recording_indicator, names people through
+    // known_name, masked.)
+    CALL.with(|o| o.set_call_recording_tip(v)); // identity_mask: known_name masks it
 }
 pub(crate) fn call_recording_waiting() -> QString {
     CALL.with(|o| o.call_recording_waiting().clone())
@@ -1852,7 +2000,9 @@ pub(crate) fn call_recording_notice() -> QString {
         .unwrap_or_default()
 }
 pub(crate) fn set_call_recording_notice(v: QString) {
-    CALL.with(|o| o.set_call_recording_notice(v));
+    // (Its one caller, show_recording_indicator, names people through
+    // known_name, masked.)
+    CALL.with(|o| o.set_call_recording_notice(v)); // identity_mask: known_name masks it
 }
 pub(crate) fn call_recording_consent_required() -> bool {
     CALL.with(|o| *o.call_recording_consent_required())
@@ -1904,8 +2054,17 @@ pub(crate) fn set_other_device_call_json(v: QString) {
 pub(crate) fn set_prejoin_event_json(v: QString) {
     CALL.with(|o| o.set_prejoin_event_json(v));
 }
+/// The pre-join screen's facts, its "In this meeting" people among them
+/// (TASK-0642: those the service masks shown as "Attendee", before the
+/// meeting's own masking is known).
 pub(crate) fn set_prejoin_info_json(v: QString) {
-    CALL.with(|o| o.set_prejoin_info_json(v));
+    let shown = identity_mask::scrub_prejoin(
+        &v.to_string(),
+        &core_user_mri(),
+        &tr("Attendee"),
+        &tr("Attendee (%1)"),
+    );
+    CALL.with(|o| o.set_prejoin_info_json(QString::from(shown.as_str()))); // identity_mask: masked above
 }
 pub(crate) fn prejoin_info_json() -> QString {
     CALL.with(|o| o.prejoin_info_json().clone())
@@ -1936,15 +2095,21 @@ pub(crate) fn call_transcript_json() -> QString {
     CALL.with(|o| o.call_transcript_json().clone())
         .unwrap_or_default()
 }
+/// The transcript (TASK-0642: through the meeting's masking).
 pub(crate) fn set_call_transcript_json(v: QString) {
-    CALL.with(|o| o.set_call_transcript_json(v));
+    *raw(&RAW_TRANSCRIPT) = v.to_string();
+    let shown = QString::from(identity_mask::scrub_call_json(&v.to_string(), false).as_str());
+    CALL.with(|o| o.set_call_transcript_json(shown)); // identity_mask: masked above
 }
 pub(crate) fn call_captions_json() -> QString {
     CALL.with(|o| o.call_captions_json().clone())
         .unwrap_or_default()
 }
+/// Captions and RTT (TASK-0642: through the meeting's masking).
 pub(crate) fn set_call_captions_json(v: QString) {
-    CALL.with(|o| o.set_call_captions_json(v));
+    *raw(&RAW_CAPTIONS) = v.to_string();
+    let shown = QString::from(identity_mask::scrub_call_json(&v.to_string(), false).as_str());
+    CALL.with(|o| o.set_call_captions_json(shown)); // identity_mask: masked above
 }
 pub(crate) fn call_captions_on() -> bool {
     CALL.with(|o| *o.call_captions_on()).unwrap_or_default()
@@ -2023,8 +2188,12 @@ pub(crate) fn call_lobby_json() -> QString {
     CALL.with(|o| o.call_lobby_json().clone())
         .unwrap_or_default()
 }
+/// Who waits in the lobby (organizers and presenters see it; TASK-0642:
+/// through the meeting's masking, ids kept to admit them by).
 pub(crate) fn set_call_lobby_json(v: QString) {
-    CALL.with(|o| o.set_call_lobby_json(v));
+    *raw(&RAW_LOBBY) = v.to_string();
+    let shown = identity_mask::scrub_call_json(&v.to_string(), true);
+    CALL.with(|o| o.set_call_lobby_json(QString::from(shown.as_str()))); // identity_mask: masked above
 }
 pub(crate) fn call_thread_id() -> QString {
     CALL.with(|o| o.call_thread_id().clone())
@@ -2166,11 +2335,19 @@ pub(crate) fn header_call_video() -> bool {
 pub(crate) fn set_header_call_video(v: bool) {
     CALL.with(|o| o.set_header_call_video(v));
 }
+/// The meeting chat's members for the People pane (TASK-0642: without the
+/// people the meeting hides).
 pub(crate) fn set_call_chat_members_json(v: QString) {
-    CALL.with(|o| o.set_call_chat_members_json(v));
+    *raw(&RAW_CHAT_MEMBERS) = v.to_string();
+    let shown = identity_mask::people_json(Some(&identity_mask::current()), &v.to_string());
+    CALL.with(|o| o.set_call_chat_members_json(QString::from(shown.as_str()))); // identity_mask: masked above
 }
+/// The People pane's invitees and suggestions (TASK-0642: as the chat's
+/// members).
 pub(crate) fn set_call_roster_extras_json(v: QString) {
-    CALL.with(|o| o.set_call_roster_extras_json(v));
+    *raw(&RAW_EXTRAS) = v.to_string();
+    let shown = identity_mask::people_json(Some(&identity_mask::current()), &v.to_string());
+    CALL.with(|o| o.set_call_roster_extras_json(QString::from(shown.as_str()))); // identity_mask: masked above
 }
 pub(crate) fn call_roster_extras_json() -> QString {
     CALL.with(|o| o.call_roster_extras_json().clone())
@@ -2269,6 +2446,10 @@ pub struct CallRust {
     call_share_meeting: QString,
     call_sharing_server_muted: bool,
     call_participant_renaming: bool,
+    call_reactions_off: bool,
+    call_presenter_limited: bool,
+    call_identities_masked: bool,
+    call_compliance_json: QString,
     call_ai_on: bool,
     call_recording_state: QString,
     call_recording_tip: QString,
@@ -2684,6 +2865,7 @@ impl qobject::CallBackend {
                 return;
             };
             let switched = either!(&mut call, c => c.set_camera(false, None))
+                .and_then(|()| video_allowed_now())
                 .and_then(|()| either!(&mut call, c => c.set_camera(true, device.clone())));
             if let Err(e) = switched {
                 tracing::info!("switching to the avatar: {}", short_error(&e));
@@ -2731,6 +2913,7 @@ impl qobject::CallBackend {
             };
             let _ = qt.queue(move |_| {
                 with_core(|b| {
+                    // identity_mask: a video background's upload, names nobody
                     b.events_reply(
                         QString::from(tag.as_str()),
                         QString::from(out.to_string().as_str()),
@@ -2854,6 +3037,7 @@ impl qobject::CallBackend {
                 return;
             };
             let switched = either!(&mut call, c => c.set_camera(false, None))
+                .and_then(|()| video_allowed_now())
                 .and_then(|()| either!(&mut call, c => c.set_camera(true, Some(path.clone()))));
             if let Err(e) = switched {
                 tracing::info!("switching camera: {}", short_error(&e));
@@ -3544,6 +3728,11 @@ impl qobject::CallBackend {
     /// Answer the call in the slot's `ringing` (rung here, or a waiting
     /// call accepted over a call).
     pub(super) fn answer_rung(mut self: Pin<&mut Self>, with_video: bool) {
+        // (Not with video when your meeting policy turned video off: Teams'
+        // isVideoAllowedByPolicy, TASK-0642.)
+        let with_video = with_video && !video_policy_off();
+        // Nor an earlier call's meeting capability or compliance recorders.
+        reset_meeting_policy_state();
         // A new call (a transfer's replacement too, in the same window)
         // starts peer to peer: its camera is the "remote" frame.
         calling::set_call_remote_frame(QString::default());
@@ -3674,6 +3863,7 @@ impl qobject::CallBackend {
                     // Accept with video: the camera starts on.
                     let camera = with_video
                         && can_video
+                        && video_allowed_now().is_ok()
                         && match active.set_camera(true, camera_device()) {
                             Ok(()) => true,
                             Err(e) => {
@@ -4189,8 +4379,14 @@ impl qobject::CallBackend {
         peer: QString,
         callee: String,
     ) {
-        let video = matches!(placement, Placement::Person { video: true, .. });
+        // (A video call starts without the camera when your meeting policy
+        // turned video off: Teams' isVideoAllowedByPolicy, TASK-0642.)
+        let video =
+            matches!(placement, Placement::Person { video: true, .. }) && !video_policy_off();
         calling::set_call_continues(matches!(placement, Placement::Unpark(_)));
+        // (A new call: no earlier call's meeting capability or compliance
+        // recorders.)
+        reset_meeting_policy_state();
         calling::set_call_voicemail(matches!(placement, Placement::Voicemail));
         calling::set_call_attendant_test(matches!(placement, Placement::Attendant));
         let unnamed = peer.to_string().trim().is_empty();
@@ -4262,6 +4458,7 @@ impl qobject::CallBackend {
                     // A video call starts with the camera on.
                     let camera = video
                         && can_video
+                        && video_allowed_now().is_ok()
                         && match call.set_camera(true, camera_device()) {
                             Ok(()) => true,
                             Err(e) => {
@@ -4433,6 +4630,8 @@ impl qobject::CallBackend {
         self.as_mut().rust_mut().active_signers.clear();
         calling::set_call_signing_json(QString::from("[]"));
         calling::set_call_muted_by_meeting(false);
+        // (The last meeting's capability doesn't carry over: TASK-0642.)
+        reset_meeting_policy_state();
         calling::set_call_share_mri(QString::default());
         self.as_mut().rust_mut().lobby_people.clear();
         calling::set_call_lobby_json(QString::from("[]"));
@@ -4871,6 +5070,8 @@ impl qobject::CallBackend {
             .cloned()
             .collect();
         self.as_mut().rust_mut().held_self = mine;
+        // Its compliance recorders stay with it while it's held.
+        *held_main_compliance() = calling::call_compliance_json().to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
@@ -4903,6 +5104,7 @@ impl qobject::CallBackend {
 
     pub fn leave_held_meeting(self: Pin<&mut Self>) {
         calling::set_call_held_meeting_json(QString::default());
+        held_main_compliance().clear();
         runtime().spawn(async {
             let held = call_slot().lock().await.held_main.take();
             if let Some((main, _, _)) = held {
@@ -4934,6 +5136,7 @@ impl qobject::CallBackend {
                 return;
             };
             if !resume {
+                held_main_compliance().clear();
                 if let Err(e) = main.hang_up().await {
                     tracing::warn!("leaving the meeting: {}", short_error(&e));
                 }
@@ -4960,8 +5163,22 @@ impl qobject::CallBackend {
                 calling::set_call_state(QString::from("connecting"));
             });
             resume_roster(&qt, &main).await;
+            let reduced = main.reduced_bots();
             call_slot().lock().await.outgoing = Some(main);
-            let _ = qt.queue(move |mut this| this.as_mut().show_joined(view, false));
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().show_joined(view, false);
+                // Its compliance recorders as they stand now (their
+                // notice and the indicator come back with them).
+                let kept = std::mem::take(&mut *held_main_compliance());
+                calling::set_call_compliance_json(QString::from(kept.as_str()));
+                // Recorders it named only in reduced form (while held
+                // too): asked about now it's the call shown, the answer
+                // filling only what its roster hasn't said (Codex).
+                if !reduced.is_empty() {
+                    let qt = this.qt_thread();
+                    runtime().spawn(async move { fetch_compliance_of(&qt, reduced).await });
+                }
+            });
         });
     }
 
@@ -4983,6 +5200,7 @@ impl qobject::CallBackend {
             title: from_title,
             breakout_json: calling::call_breakout_json().clone(),
             breakout_room_json: calling::call_breakout_room_json().clone(),
+            compliance_json: calling::call_compliance_json().clone(),
         };
         self.as_mut().rust_mut().move_undo = Some(undo);
         let qt = self.qt_thread();
@@ -5297,6 +5515,9 @@ impl qobject::CallBackend {
                             }
                             calling::set_call_breakout_json(back.breakout_json.clone());
                             calling::set_call_breakout_room_json(back.breakout_room_json.clone());
+                            // Its compliance recorders as they were
+                            // (reset_meeting_view cleared them; Codex).
+                            calling::set_call_compliance_json(back.compliance_json.clone());
                             calling::set_call_state(QString::from("connecting"));
                         });
                         resume_roster(&qt, &room).await;
@@ -5411,6 +5632,9 @@ impl qobject::CallBackend {
                             }
                             calling::set_call_breakout_json(back.breakout_json.clone());
                             calling::set_call_breakout_room_json(back.breakout_room_json.clone());
+                            // Its compliance recorders as they were
+                            // (reset_meeting_view cleared them; Codex).
+                            calling::set_call_compliance_json(back.compliance_json.clone());
                             calling::set_call_state(QString::from("connecting"));
                         });
                         resume_roster(&qt, &earlier).await;
@@ -5427,9 +5651,20 @@ impl qobject::CallBackend {
                     if let Some(earlier) = moved_from {
                         runtime().spawn(leave_moved_from(earlier));
                     }
+                    // The meeting is full (413, not the lobby's 5807):
+                    // Teams' "This meeting is full" screen (TASK-0642).
+                    let full = e
+                        .downcast_ref::<outgoing::CallEnded>()
+                        .is_some_and(|end| end.code == 413 && end.sub_code != 5807);
                     let _ = qt.queue(move |mut this| {
                         // Cancelled (Cancel ended the call view): no error.
                         if prejoin_stopped(prejoin_join) {
+                            return;
+                        }
+                        if full {
+                            tracing::info!("the meeting is full");
+                            this.as_mut().end_call_ui();
+                            calling::set_call_end_reason(QString::from("meetingFull"));
                             return;
                         }
                         core_status(QString::from(
@@ -5622,6 +5857,10 @@ impl qobject::CallBackend {
             title.clone()
         };
         self.as_mut().rust_mut().last_join = (join_url.clone(), title.clone());
+        // The meeting left behind keeps its masking: its policy state goes
+        // before its roster is cleared and the thread changes, so no mask is
+        // made for it from an empty roster (Codex).
+        reset_meeting_policy_state();
         calling::set_call_end_reason(QString::default());
         calling::set_call_peer(title);
         calling::set_call_peer_id(QString::default());
@@ -5767,6 +6006,27 @@ impl qobject::CallBackend {
         if calling::call_participant_renaming() != cap.participant_renaming {
             calling::set_call_participant_renaming(cap.participant_renaming);
         }
+        // (TASK-0642: as Teams reads the meeting's Allow reactions; one a
+        // work account's meeting leaves out is off.)
+        let reactions_off = !cap.reactions_allowed(teams_cli::calling::consumer::is_personal());
+        if calling::call_reactions_off() != reactions_off {
+            calling::set_call_reactions_off(reactions_off);
+        }
+        if calling::call_presenter_limited() != cap.presenter_capabilities_reduced {
+            calling::set_call_presenter_limited(cap.presenter_capabilities_reduced);
+        }
+        if calling::call_identities_masked() != cap.mask_identities {
+            calling::set_call_identities_masked(cap.mask_identities);
+        }
+        // The meeting's own capability says it doesn't hide names: what was
+        // kept for its chat goes (a meeting that stopped hiding them), and
+        // every view is published again without it (Codex).
+        if !cap.mask_identities
+            && calling::call_meeting()
+            && identity_mask::unkeep(&calling::call_thread_id().to_string())
+        {
+            crate::backend::republish_people_views();
+        }
         if calling::call_ai_facilitator() != cap.facilitator {
             calling::set_call_ai_facilitator(cap.facilitator);
             // Teams' meeting timer follows Facilitator at once: turned off,
@@ -5804,7 +6064,14 @@ impl qobject::CallBackend {
 
     /// Someone's display name: from the roster, ours, or a lookup
     /// (people_names_json); "" if not known yet.
+    /// `id`'s name as the call's views show it (TASK-0642: through the
+    /// meeting's masking).
     pub(super) fn known_name(&self, id: &str) -> String {
+        let name = self.known_name_unmasked(id);
+        identity_mask::person_in_call(id, &name, "").1
+    }
+
+    fn known_name_unmasked(&self, id: &str) -> String {
         let id = id.to_ascii_lowercase();
         if let Some(n) = self
             .rust()
@@ -6201,7 +6468,7 @@ impl qobject::CallBackend {
             now,
         );
         let json = serde_json::to_string(&self.rust().transcript).unwrap_or_else(|_| "[]".into());
-        if calling::call_transcript_json().to_string() != json {
+        if *calling::raw_transcript() != json {
             calling::set_call_transcript_json(QString::from(json.as_str()));
         }
     }
@@ -6216,7 +6483,7 @@ impl qobject::CallBackend {
             &me,
         ));
         let json = serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into());
-        if calling::call_captions_json().to_string() != json {
+        if *calling::raw_captions() != json {
             calling::set_call_captions_json(QString::from(json.as_str()));
         }
     }
@@ -7446,6 +7713,13 @@ impl qobject::CallBackend {
 
     pub fn toggle_camera(mut self: Pin<&mut Self>) {
         let on = !calling::call_camera_on();
+        // Your meeting policy turned video off (Teams' isVideoAllowedByPolicy,
+        // TASK-0642): no camera starts, whatever asks (a video call or
+        // meeting once connected, a shortcut); one on can still be turned off.
+        if on && video_policy_off() {
+            tracing::info!("camera: your meeting policy turned video off");
+            return;
+        }
         if on && calling::call_recording_consent_required() {
             self.as_mut()
                 .recording_consent_asked(QString::from("camera"));
@@ -7500,7 +7774,8 @@ impl qobject::CallBackend {
                     // A meeting: the camera starts (or stops), then the
                     // meeting is told.
                     let queue = call.queue().clone();
-                    match either!(&mut call, c => c.set_camera(on, device)) {
+                    let allowed = if on { video_allowed_now() } else { Ok(()) };
+                    match allowed.and_then(|()| either!(&mut call, c => c.set_camera(on, device))) {
                         Ok(()) => Next::Describe(describe_of(slot), queue),
                         Err(e) => Next::Done(Err(e)),
                     }
@@ -7510,7 +7785,12 @@ impl qobject::CallBackend {
                         Err(e) => Next::Done(Err(e)),
                     }
                 } else {
-                    Next::Done(either!(&mut call, c => c.set_camera(on, device)).map(|()| Some(on)))
+                    let allowed = if on { video_allowed_now() } else { Ok(()) };
+                    Next::Done(
+                        allowed
+                            .and_then(|()| either!(&mut call, c => c.set_camera(on, device)))
+                            .map(|()| Some(on)),
+                    )
                 }
             };
             let result = match next {
@@ -7573,6 +7853,13 @@ impl qobject::CallBackend {
     /// camera failed" goes.
     pub(super) fn show_call_camera(mut self: Pin<&mut Self>, on: bool) {
         calling::set_call_camera_on(on);
+        // The policy as it is now, not as it was when the camera was asked
+        // for (it may have loaded or changed meanwhile).
+        if on && video_policy_off() {
+            tracing::info!("camera: your meeting policy turned video off");
+            self.as_mut().toggle_camera();
+            return;
+        }
         if on {
             // It works (again): a busy camera's count starts over.
             self.as_mut()
@@ -7840,6 +8127,20 @@ impl qobject::CallBackend {
         kind: teams_cli::calling::screencast::Source,
     ) {
         let on = !calling::call_sharing();
+        // Your meeting policy's screen sharing, whatever asks (the call
+        // window's Share, a presentation from Main, a consent's follow-up):
+        // windows only, or nothing (TASK-0642).
+        let kind = if on {
+            match share_source_allowed(kind, &screen_sharing_mode()) {
+                Some(allowed) => allowed,
+                None => {
+                    tracing::info!("share: your meeting policy turned it off");
+                    return;
+                }
+            }
+        } else {
+            kind
+        };
         if on && calling::call_recording_consent_required() {
             let action = format!("share:{}", share_source_name(kind));
             self.as_mut()
@@ -7879,10 +8180,13 @@ impl qobject::CallBackend {
                 stop_screen().await.map(|()| false)
             };
             if let Ok(true) = result {
-                // Sharing in a meeting: it started at once.
+                // Sharing in a meeting: it started at once. The policy is
+                // checked again now it shows as sharing: it may have
+                // changed while the meeting was being told (TASK-0642).
                 let _ = qt.queue(move |_| {
                     if shown() {
-                        calling::set_call_sharing(true)
+                        calling::set_call_sharing(true);
+                        enforce_media_policy();
                     }
                 });
                 spawn_share_watch(qt.clone());
@@ -8886,6 +9190,9 @@ impl qobject::CallBackend {
     /// Show the call as over; the UI fades it out from "ended".
     pub(super) fn end_call_ui(mut self: Pin<&mut Self>) {
         teams_cli::calling::meeting_media::clear_control_role();
+        // The call's meeting capability and compliance recorders end with
+        // it (a compliance bot still recording when we left included).
+        reset_meeting_policy_state();
         // Nobody controls our screen once the call is over (the injector
         // stops now, not when the window's sharing state catches up).
         presenting::set_control_granted(false);
@@ -9899,7 +10206,14 @@ impl qobject::CallBackend {
             }
             self.as_mut().rust_mut().lobby_people = lobby;
         }
+        let viewer = core_user_mri();
+        let before = teams_cli::calling::roster::role_of(&roster, &viewer);
         teams_cli::calling::roster::apply(&mut roster, delta);
+        // Demoted to attendee: the real names given while privileged go
+        // (Codex).
+        if teams_cli::calling::roster::drop_unmasked_if_demoted(&before, &mut roster, &viewer) {
+            tracing::info!("roster: no longer a presenter; the real names shown go");
+        }
 
         let json = serde_json::to_string(&roster).unwrap_or_else(|_| "[]".into());
         let me = core_user_mri().to_ascii_lowercase();
@@ -11686,12 +12000,23 @@ pub(crate) async fn reoffer_reply(
     let mut camera_start = false;
     let step = outcome.map(|(change, taken)| calling_logic::reoffer_step(change, taken, pending));
     let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
+        // The policy as it is now: it may have changed while Teams answered.
+        Ok(ReofferStep::StartShare(_)) if !share_still_allowed() => {
+            tracing::info!("share: your meeting policy doesn't allow it");
+            Err(anyhow::anyhow!(
+                "Your meeting policy doesn't allow sharing this"
+            ))
+        }
         Ok(ReofferStep::StartShare((capture, frames))) => call
             .start_share(capture, frames)
             .map(|()| (None, Some(true))),
         Ok(ReofferStep::StartCamera) => {
             camera_start = true;
-            call.set_camera(true).map(|()| (Some(true), None))
+            // The policy as it is now: it may have changed while Teams
+            // answered.
+            video_allowed_now()
+                .and_then(|()| call.set_camera(true))
+                .map(|()| (Some(true), None))
         }
         Ok(ReofferStep::Show(camera, sharing)) => Ok((camera, sharing)),
         Ok(ReofferStep::Refused(why)) => Err(anyhow::anyhow!(why)),
@@ -11718,6 +12043,10 @@ pub(crate) async fn reoffer_reply(
                 }
                 if let Some(s) = sharing {
                     calling::set_call_sharing(s);
+                    // (Checked again now it shows as sharing: TASK-0642.)
+                    if s {
+                        enforce_media_policy();
+                    }
                 }
             });
             if sharing == Some(true) {
@@ -11957,6 +12286,228 @@ mod call_summary_copilot_tests {
                 (c.button, c.opens, c.m365, c.newer),
                 "case {i}"
             );
+        }
+    }
+}
+
+/// The main meeting's compliance recorders (the window's JSON) while the
+/// organizer visits a breakout room and the meeting is held (TASK-0642):
+/// kept from the meeting as the room's join clears the window, updated by
+/// the held meeting's own events, and shown again on return.
+pub(crate) fn held_main_compliance() -> std::sync::MutexGuard<'static, String> {
+    static HELD: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    HELD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A call's meeting capability flags and compliance recorders (TASK-0642),
+/// cleared at every call boundary: a call ending, and every new call
+/// (placed, answered, a group call or meeting joined), so none carries over.
+pub(crate) fn reset_meeting_policy_state() {
+    calling::set_call_reactions_off(false);
+    calling::set_call_presenter_limited(false);
+    calling::set_call_identities_masked(false);
+    calling::set_call_compliance_json(QString::default());
+}
+
+/// What your meeting policy allows a call now, from the account's settings
+/// (`settings_json`): whether video is off (mt.callingPolicy
+/// videoAllowedByPolicy false; Teams' isVideoAllowedByPolicy) and the
+/// screen sharing mode (screenSharingMode; Teams' ScreenSharingService,
+/// "EntireScreen" when it doesn't say) (TASK-0642).
+///
+/// Until the settings have loaded (just after sign-in, while they load, or
+/// when they couldn't) the policy isn't known, and both fail closed: video
+/// off and sharing "Disabled". Loaded, a work account always has the gates
+/// (fetched, the last one cached for the account, or Teams' own fallback);
+/// a personal account has none, and nothing is gated.
+fn media_policy_of(settings: &str) -> (bool, String) {
+    let loaded = serde_json::from_str::<serde_json::Value>(settings)
+        .ok()
+        .filter(|v| v["loaded"].as_bool() == Some(true));
+    let Some(v) = loaded else {
+        return (true, "Disabled".to_string());
+    };
+    let policy = &v["mt"]["callingPolicy"];
+    let video_off = policy["videoAllowedByPolicy"].as_bool() == Some(false);
+    let mode = policy["screenSharingMode"]
+        .as_str()
+        .unwrap_or("EntireScreen")
+        .to_string();
+    (video_off, mode)
+}
+
+/// Your meeting policy turned video off, or isn't known yet
+/// ([`media_policy_of`]): no camera starts in a call (TASK-0642).
+pub(crate) fn video_policy_off() -> bool {
+    media_policy_of(&settings::settings_json()).0
+}
+
+/// The media policy as last known on the Qt thread, for code off it (a
+/// share's picker finishing on the runtime): [`media_policy_of`] when the
+/// settings last loaded, failing closed before.
+fn media_policy_now() -> &'static std::sync::Mutex<(bool, String)> {
+    static NOW: std::sync::OnceLock<std::sync::Mutex<(bool, String)>> = std::sync::OnceLock::new();
+    NOW.get_or_init(|| std::sync::Mutex::new((true, "Disabled".to_string())))
+}
+
+/// The source kind of the screen share being started (from its picker to
+/// Teams' answer of the re-offer that carries it); None for content from a
+/// camera. The sinks that start sending check it against the policy as it
+/// is then.
+fn share_in_flight() -> &'static std::sync::Mutex<Option<teams_cli::calling::screencast::Source>> {
+    static KIND: std::sync::Mutex<Option<teams_cli::calling::screencast::Source>> =
+        std::sync::Mutex::new(None);
+    &KIND
+}
+
+/// A share of `kind` is being started ([`share_in_flight`]).
+pub(crate) fn set_share_in_flight(kind: Option<teams_cli::calling::screencast::Source>) {
+    *share_in_flight().lock().unwrap_or_else(|e| e.into_inner()) = kind;
+}
+
+/// Whether the share being started is still allowed by the meeting policy
+/// as it is now ([`media_policy_now`]), checked where sending starts:
+/// offer_capture's start in a meeting, and the start once Teams answers
+/// the re-offer (TASK-0642, Codex security review).
+pub(crate) fn share_still_allowed() -> bool {
+    match *share_in_flight().lock().unwrap_or_else(|e| e.into_inner()) {
+        Some(kind) => share_source_allowed(kind, &screen_sharing_mode_now()) == Some(kind),
+        None => true,
+    }
+}
+
+/// Err when the meeting policy as last known ([`media_policy_now`]) has
+/// video off: every point where a camera starts sending checks it, off the
+/// Qt thread too, so a camera asked for before the policy changed can't
+/// start after (TASK-0642, Codex security review).
+pub(crate) fn video_allowed_now() -> anyhow::Result<()> {
+    if media_policy_now()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .0
+    {
+        anyhow::bail!("Your meeting policy turned video off");
+    }
+    Ok(())
+}
+
+/// [`media_policy_now`]'s screen sharing mode.
+pub(crate) fn screen_sharing_mode_now() -> String {
+    media_policy_now()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .1
+        .clone()
+}
+
+/// Your meeting policy's screen sharing ([`media_policy_of`]).
+fn screen_sharing_mode() -> String {
+    media_policy_of(&settings::settings_json()).1
+}
+
+/// The policy checked again where the media is, once it's known or has
+/// changed (the settings loaded): a camera that's on with video now off by
+/// policy goes off, and a share the policy no longer allows stops. A call
+/// placed or answered before the policy was known can't keep media it
+/// forbids (TASK-0642, Codex security review).
+pub(crate) fn enforce_media_policy() {
+    *media_policy_now().lock().unwrap_or_else(|e| e.into_inner()) =
+        media_policy_of(&settings::settings_json());
+    CALL.with(|mut c| {
+        if calling::call_camera_on() && video_policy_off() {
+            tracing::info!("camera: your meeting policy turned video off");
+            c.as_mut().toggle_camera();
+        }
+        if calling::call_sharing()
+            && let Some(kind) = c.rust().presenting.kind
+            && share_source_allowed(kind, &screen_sharing_mode()) != Some(kind)
+        {
+            tracing::info!("share: your meeting policy doesn't allow it");
+            c.as_mut().share_kind(kind);
+        }
+    });
+}
+
+/// What a share of `kind` may capture under the policy's screen sharing
+/// `mode`, as Teams' isDesktopSharingAvailable (`=== "EntireScreen"`) and
+/// isAppSharingAvailable (`!== "Disabled"`) allow it: a window only for
+/// "SingleApplication" (the desktop's picker offers windows alone), none
+/// for "Disabled".
+pub(crate) fn share_source_allowed(
+    kind: teams_cli::calling::screencast::Source,
+    mode: &str,
+) -> Option<teams_cli::calling::screencast::Source> {
+    use teams_cli::calling::screencast::Source;
+    match mode {
+        "Disabled" => None,
+        "SingleApplication" => (kind != Source::Screen).then_some(Source::Window),
+        _ => Some(kind),
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod share_policy_tests {
+    use super::media_policy_of;
+    use super::share_source_allowed;
+
+    #[test]
+    fn the_media_policy_fails_closed_until_the_settings_have_loaded() {
+        // Not loaded (no settings yet, a load still running or failed):
+        // no video, no sharing.
+        for settings in [
+            "",
+            "{}",
+            "not json",
+            r#"{"loaded":false,"mt":{"callingPolicy":{"videoAllowedByPolicy":true}}}"#,
+        ] {
+            assert_eq!(
+                media_policy_of(settings),
+                (true, "Disabled".to_string()),
+                "{settings}"
+            );
+        }
+        // Loaded: the policy's own gates.
+        let work = r#"{"loaded":true,"mt":{"callingPolicy":{"videoAllowedByPolicy":false,"screenSharingMode":"SingleApplication"}}}"#;
+        assert_eq!(
+            media_policy_of(work),
+            (true, "SingleApplication".to_string())
+        );
+        let open = r#"{"loaded":true,"mt":{"callingPolicy":{"videoAllowedByPolicy":true,"screenSharingMode":"EntireScreen"}}}"#;
+        assert_eq!(media_policy_of(open), (false, "EntireScreen".to_string()));
+        // A personal account's settings carry no policy: nothing gated.
+        let personal = r#"{"loaded":true,"mt":{},"personal":{}}"#;
+        assert_eq!(
+            media_policy_of(personal),
+            (false, "EntireScreen".to_string())
+        );
+    }
+    use teams_cli::calling::screencast::Source;
+
+    #[test]
+    fn the_policy_decides_what_a_share_captures() {
+        // Entire screen (and a policy that doesn't say): anything.
+        for mode in ["EntireScreen", ""] {
+            for kind in [Source::Any, Source::Screen, Source::Window] {
+                assert_eq!(share_source_allowed(kind, mode), Some(kind));
+            }
+        }
+        // Single application: windows only; a screen is refused.
+        assert_eq!(
+            share_source_allowed(Source::Screen, "SingleApplication"),
+            None
+        );
+        assert_eq!(
+            share_source_allowed(Source::Window, "SingleApplication"),
+            Some(Source::Window)
+        );
+        assert_eq!(
+            share_source_allowed(Source::Any, "SingleApplication"),
+            Some(Source::Window)
+        );
+        // Disabled: nothing.
+        for kind in [Source::Any, Source::Screen, Source::Window] {
+            assert_eq!(share_source_allowed(kind, "Disabled"), None);
         }
     }
 }
