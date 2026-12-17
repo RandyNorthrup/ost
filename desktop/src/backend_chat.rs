@@ -5721,7 +5721,11 @@ impl qobject::ChatBackend {
         ids: Vec<String>,
         unread: Vec<String>,
         whole: Vec<teams_cli::event_hub::WholeMessages>,
-        changes: Vec<(String, teams_cli::event_hub::ListChange)>,
+        (rows, edits): (
+            Vec<teams_cli::event_hub::WholeMessages>,
+            Vec<teams_cli::event_hub::MessageChange>,
+        ),
+        mut changes: Vec<(String, teams_cli::event_hub::ListChange)>,
         horizons: Vec<(String, String)>,
         arrived: std::time::Instant,
     ) {
@@ -5772,10 +5776,10 @@ impl qobject::ChatBackend {
         }
         let current = self.rust().current_chat_id.to_string();
         // The chat list's rows brought up to date from the new messages the
-        // push carried whole (each chat's newest), as Teams does without
-        // reading the list (TASK-0492.01).
+        // push carried whole (each chat's newest; files too, TASK-0882), as
+        // Teams does without reading the list (TASK-0492.01).
         let mut applied: HashSet<String> = HashSet::new();
-        for w in whole.iter().filter(|w| w.complete) {
+        for w in rows.iter().filter(|w| w.complete) {
             if let Some(m) = w.messages.iter().max_by_key(|m| chat_logic::message_ms(m))
                 && chat_logic::apply_pushed_message(
                     &mut self.as_mut().rust_mut().chats,
@@ -5784,6 +5788,24 @@ impl qobject::ChatBackend {
                 )
             {
                 applied.insert(w.conversation_id.clone());
+            }
+        }
+        // Edits, deletes and reactions: a row settles them from the push
+        // (TASK-0882), else its chat reads the list as a thread change did.
+        // A chat they're all the push says of leaves its unread state as it
+        // was (an edit or a reaction doesn't make a chat unread).
+        let (settled_rows, unsettled) =
+            chat_logic::settle_message_changes(&mut self.as_mut().rust_mut().chats, &edits);
+        let mut edits_only: HashSet<String> = HashSet::new();
+        for e in &edits {
+            let id = &e.conversation_id;
+            if unsettled.contains(id) {
+                match changes.iter_mut().find(|(i, _)| i == id) {
+                    Some((_, c)) => *c = (*c).max(teams_cli::event_hub::ListChange::Thread),
+                    None => changes.push((id.clone(), teams_cli::event_hub::ListChange::Thread)),
+                }
+            } else if !changes.iter().any(|(i, _)| i == id) {
+                edits_only.insert(id.clone());
             }
         }
         // Whether the list needs a read, and how soon: only for what the
@@ -5832,14 +5854,22 @@ impl qobject::ChatBackend {
         }
         // A read receipt or your own read's echo leaves the unread state
         // as it is: no read-back for those (TASK-0849).
-        let quiet = quiet_pushes(&changes, &echoes);
+        let mut quiet = quiet_pushes(&changes, &echoes);
+        quiet.extend(edits_only.iter().cloned());
+        let settled = edits
+            .iter()
+            .filter(|e| !unsettled.contains(&e.conversation_id))
+            .count();
+        push_stats()
+            .settled
+            .fetch_add(settled as u64, Ordering::Relaxed);
         let mut shown_whole = false;
         if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
             shown_whole = w.complete;
             self.as_mut()
                 .show_from_push(current.clone(), w.messages, w.complete, arrived);
         }
-        let mut list_changed = !applied.is_empty();
+        let mut list_changed = !applied.is_empty() || settled_rows;
         // New notifications: refresh Activity (and its badge).
         if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
             CHAT.with(|b| b.load_activity());
@@ -11958,6 +11988,8 @@ pub(super) struct PushStats {
     pub(super) conversation: AtomicU64,
     pub(super) thread: AtomicU64,
     pub(super) message: AtomicU64,
+    /// Edits, deletes and reactions rows settled from the push (TASK-0882).
+    pub(super) settled: AtomicU64,
     pub(super) list_reads: AtomicU64,
     pub(super) unread_checks: AtomicU64,
     logged_ms: AtomicU64,
@@ -11992,6 +12024,7 @@ pub(super) fn note_push_stats() {
         conversation = take(&s.conversation),
         thread = take(&s.thread),
         message = take(&s.message),
+        settled = take(&s.settled),
         list_reads = take(&s.list_reads),
         unread_checks = take(&s.unread_checks),
         "chat pushes in the last minute"
