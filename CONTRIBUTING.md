@@ -141,7 +141,12 @@ Tab focus (`activeFocusOnTab`), Enter and Space, and an `Accessible.role` and
 `Accessible.name` ([tools/lint/qml_keyboard.py](tools/lint/qml_keyboard.py);
 its [per-file baseline](tools/lint/qml-keyboard-baseline.json) may only
 shrink: a file above it fails, one below it gets a notice, and `--update`
-lowers it). A decorative or pointer-only one says so
+lowers it). Buttons in a toolbar, the app bar or a tab list take no Tab stop
+each: the Row or Column that holds them becomes a
+[RovingRow](desktop/qml/RovingRow.qml) or a
+[RovingColumn](desktop/qml/RovingColumn.qml), one Tab stop with the arrow
+keys moving through its items, as Teams' toolbars are (they keep their role
+and name). A decorative or pointer-only one says so
 with `// keyboard: <why>` on or above its handler. CI also starts the app (offscreen, with a
 fresh profile) and fails on any Qt or QML warning or error at start-up that
 main doesn't have ([tools/perf/startup-warnings.txt](tools/perf/startup-warnings.txt),

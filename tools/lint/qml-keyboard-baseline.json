@@ -83,7 +83,7 @@
  "desktop/qml/CommunitiesView.qml": 7,
  "desktop/qml/CompactCallWindow.qml": 4,
  "desktop/qml/ComposeAppPanel.qml": 2,
- "desktop/qml/ComposeBox.qml": 42,
+ "desktop/qml/ComposeBox.qml": 41,
  "desktop/qml/ComposeSuggest.qml": 1,
  "desktop/qml/ConfirmDialog.qml": 4,
  "desktop/qml/ContactSyncQrDialog.qml": 3,
