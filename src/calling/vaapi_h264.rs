@@ -16,10 +16,10 @@
 //!
 //! Struct layouts follow libva 2.x's va.h and va_enc_h264.h.
 
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
 
-use super::vaapi::{ATTRIB_RT_FORMAT, ConfigAttrib, Device, Image, OK, PROGRESSIVE, RT_YUV420};
-use super::vaapi::{call, fourcc};
+use super::vaapi::{ATTRIB_RT_FORMAT, ConfigAttrib, Device, Image, Plain, RT_YUV420};
+use super::vaapi::{fourcc, plain_struct};
 
 const PROFILE_CONSTRAINED_BASELINE: c_int = 13;
 const ENTRYPOINT_ENC_SLICE: c_int = 6;
@@ -49,34 +49,20 @@ const INITIAL_QP: u8 = 26;
 /// The largest frame, in average frames: a keyframe is held to this so
 /// it doesn't hold up the frames after it on the wire.
 const MAX_FRAME: u32 = 4;
-/// A coded segment's slice overflow bits (va.h's
-/// VA_CODED_BUF_STATUS_SLICE_OVERFLOW_MASK): the frame didn't fit.
-const CODED_SLICE_OVERFLOW: u32 = 0xF00;
 /// The largest frame H.264's levels take (level 5.2's MaxFS, 16x16
 /// macroblocks): larger sizes are left to OpenH264.
 const MAX_FS: u32 = 36864;
 
-/// A struct whose all-zero bytes are a valid value.
-///
-/// # Safety
-/// Only for `#[repr(C)]` structs of integers and arrays of them.
-unsafe trait Zeroed: Sized {
-    fn zeroed() -> Self {
-        // SAFETY: the trait's promise: every field is an integer, for
-        // which zero is a value.
-        unsafe { std::mem::zeroed() }
+plain_struct! {
+    #[derive(Clone, Copy)]
+    struct Picture {
+        id: u32,
+        frame_idx: u32,
+        flags: u32,
+        top_order: i32,
+        bottom_order: i32,
+        reserved: [u32; 4],
     }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Picture {
-    id: u32,
-    frame_idx: u32,
-    flags: u32,
-    top_order: i32,
-    bottom_order: i32,
-    reserved: [u32; 4],
 }
 
 impl Picture {
@@ -90,98 +76,95 @@ impl Picture {
     };
 }
 
-#[repr(C)]
-struct SequenceParameter {
-    seq_parameter_set_id: u8,
-    level_idc: u8,
-    intra_period: u32,
-    intra_idr_period: u32,
-    ip_period: u32,
-    bits_per_second: u32,
-    max_num_ref_frames: u32,
-    width_in_mbs: u16,
-    height_in_mbs: u16,
-    seq_fields: u32,
-    bit_depth_luma_minus8: u8,
-    bit_depth_chroma_minus8: u8,
-    num_ref_frames_in_pic_order_cnt_cycle: u8,
-    offset_for_non_ref_pic: i32,
-    offset_for_top_to_bottom_field: i32,
-    offset_for_ref_frame: [i32; 256],
-    frame_cropping_flag: u8,
-    crop: [u32; 4],
-    vui_parameters_present_flag: u8,
-    vui_fields: u32,
-    aspect_ratio_idc: u8,
-    sar_width: u32,
-    sar_height: u32,
-    num_units_in_tick: u32,
-    time_scale: u32,
-    reserved: [u32; 4],
+plain_struct! {
+    struct SequenceParameter {
+        seq_parameter_set_id: u8,
+        level_idc: u8,
+        intra_period: u32,
+        intra_idr_period: u32,
+        ip_period: u32,
+        bits_per_second: u32,
+        max_num_ref_frames: u32,
+        width_in_mbs: u16,
+        height_in_mbs: u16,
+        seq_fields: u32,
+        bit_depth_luma_minus8: u8,
+        bit_depth_chroma_minus8: u8,
+        num_ref_frames_in_pic_order_cnt_cycle: u8,
+        offset_for_non_ref_pic: i32,
+        offset_for_top_to_bottom_field: i32,
+        offset_for_ref_frame: [i32; 256],
+        frame_cropping_flag: u8,
+        crop: [u32; 4],
+        vui_parameters_present_flag: u8,
+        vui_fields: u32,
+        aspect_ratio_idc: u8,
+        sar_width: u32,
+        sar_height: u32,
+        num_units_in_tick: u32,
+        time_scale: u32,
+        reserved: [u32; 4],
+    }
 }
-// SAFETY: integers and arrays of them.
-unsafe impl Zeroed for SequenceParameter {}
 
-#[repr(C)]
-struct PictureParameter {
-    current: Picture,
-    references: [Picture; 16],
-    coded_buf: u32,
-    pic_parameter_set_id: u8,
-    seq_parameter_set_id: u8,
-    last_picture: u8,
-    frame_num: u16,
-    pic_init_qp: u8,
-    num_ref_idx_l0_active_minus1: u8,
-    num_ref_idx_l1_active_minus1: u8,
-    chroma_qp_index_offset: i8,
-    second_chroma_qp_index_offset: i8,
-    pic_fields: u32,
-    reserved: [u32; 4],
+plain_struct! {
+    struct PictureParameter {
+        current: Picture,
+        references: [Picture; 16],
+        coded_buf: u32,
+        pic_parameter_set_id: u8,
+        seq_parameter_set_id: u8,
+        last_picture: u8,
+        frame_num: u16,
+        pic_init_qp: u8,
+        num_ref_idx_l0_active_minus1: u8,
+        num_ref_idx_l1_active_minus1: u8,
+        chroma_qp_index_offset: i8,
+        second_chroma_qp_index_offset: i8,
+        pic_fields: u32,
+        reserved: [u32; 4],
+    }
 }
-// SAFETY: integers and arrays of them.
-unsafe impl Zeroed for PictureParameter {}
 
-#[repr(C)]
-struct SliceParameter {
-    macroblock_address: u32,
-    num_macroblocks: u32,
-    macroblock_info: u32,
-    slice_type: u8,
-    pic_parameter_set_id: u8,
-    idr_pic_id: u16,
-    pic_order_cnt_lsb: u16,
-    delta_pic_order_cnt_bottom: i32,
-    delta_pic_order_cnt: [i32; 2],
-    direct_spatial_mv_pred_flag: u8,
-    num_ref_idx_active_override_flag: u8,
-    num_ref_idx_l0_active_minus1: u8,
-    num_ref_idx_l1_active_minus1: u8,
-    ref_pic_list0: [Picture; 32],
-    ref_pic_list1: [Picture; 32],
-    luma_log2_weight_denom: u8,
-    chroma_log2_weight_denom: u8,
-    luma_weight_l0_flag: u8,
-    luma_weight_l0: [i16; 32],
-    luma_offset_l0: [i16; 32],
-    chroma_weight_l0_flag: u8,
-    chroma_weight_l0: [[i16; 2]; 32],
-    chroma_offset_l0: [[i16; 2]; 32],
-    luma_weight_l1_flag: u8,
-    luma_weight_l1: [i16; 32],
-    luma_offset_l1: [i16; 32],
-    chroma_weight_l1_flag: u8,
-    chroma_weight_l1: [[i16; 2]; 32],
-    chroma_offset_l1: [[i16; 2]; 32],
-    cabac_init_idc: u8,
-    slice_qp_delta: i8,
-    disable_deblocking_filter_idc: u8,
-    slice_alpha_c0_offset_div2: i8,
-    slice_beta_offset_div2: i8,
-    reserved: [u32; 4],
+plain_struct! {
+    struct SliceParameter {
+        macroblock_address: u32,
+        num_macroblocks: u32,
+        macroblock_info: u32,
+        slice_type: u8,
+        pic_parameter_set_id: u8,
+        idr_pic_id: u16,
+        pic_order_cnt_lsb: u16,
+        delta_pic_order_cnt_bottom: i32,
+        delta_pic_order_cnt: [i32; 2],
+        direct_spatial_mv_pred_flag: u8,
+        num_ref_idx_active_override_flag: u8,
+        num_ref_idx_l0_active_minus1: u8,
+        num_ref_idx_l1_active_minus1: u8,
+        ref_pic_list0: [Picture; 32],
+        ref_pic_list1: [Picture; 32],
+        luma_log2_weight_denom: u8,
+        chroma_log2_weight_denom: u8,
+        luma_weight_l0_flag: u8,
+        luma_weight_l0: [i16; 32],
+        luma_offset_l0: [i16; 32],
+        chroma_weight_l0_flag: u8,
+        chroma_weight_l0: [[i16; 2]; 32],
+        chroma_offset_l0: [[i16; 2]; 32],
+        luma_weight_l1_flag: u8,
+        luma_weight_l1: [i16; 32],
+        luma_offset_l1: [i16; 32],
+        chroma_weight_l1_flag: u8,
+        chroma_weight_l1: [[i16; 2]; 32],
+        chroma_offset_l1: [[i16; 2]; 32],
+        cabac_init_idc: u8,
+        slice_qp_delta: i8,
+        disable_deblocking_filter_idc: u8,
+        slice_alpha_c0_offset_div2: i8,
+        slice_beta_offset_div2: i8,
+        reserved: [u32; 4],
+    }
 }
-// SAFETY: integers and arrays of them.
-unsafe impl Zeroed for SliceParameter {}
 
 /// A misc parameter buffer: its type, then the parameters.
 #[repr(C)]
@@ -190,23 +173,22 @@ struct Misc<T> {
     data: T,
 }
 
-#[repr(C)]
-struct RateControl {
-    bits_per_second: u32,
-    target_percentage: u32,
-    window_size: u32,
-    initial_qp: u32,
-    min_qp: u32,
-    basic_unit_size: u32,
-    rc_flags: u32,
-    icq_quality_factor: u32,
-    max_qp: u32,
-    quality_factor: u32,
-    target_frame_size: u32,
-    reserved: [u32; 4],
+plain_struct! {
+    struct RateControl {
+        bits_per_second: u32,
+        target_percentage: u32,
+        window_size: u32,
+        initial_qp: u32,
+        min_qp: u32,
+        basic_unit_size: u32,
+        rc_flags: u32,
+        icq_quality_factor: u32,
+        max_qp: u32,
+        quality_factor: u32,
+        target_frame_size: u32,
+        reserved: [u32; 4],
+    }
 }
-// SAFETY: integers and arrays of them.
-unsafe impl Zeroed for RateControl {}
 
 #[repr(C)]
 struct FrameRate {
@@ -229,17 +211,6 @@ struct MaxFrameSize {
     /// In bits.
     max_frame_size: u32,
     reserved: [u32; 4],
-}
-
-#[repr(C)]
-struct CodedSegment {
-    size: u32,
-    bit_offset: u32,
-    status: u32,
-    reserved: u32,
-    buf: *mut c_void,
-    next: *mut c_void,
-    va_reserved: [u32; 4],
 }
 
 /// An H.264 encoder on the GPU.
@@ -286,7 +257,7 @@ impl Encoder {
         let dev = Device::open(|d| {
             let c = config(d);
             if let Some(c) = c {
-                call!(d, destroy_config, c);
+                d.destroy_config(c);
             }
             c.is_some()
         })?;
@@ -317,55 +288,13 @@ impl Encoder {
             sps: Vec::new(),
             pps: Vec::new(),
         };
-        let none = std::ptr::null_mut();
-        if call!(
-            e.dev,
-            create_surfaces,
-            RT_YUV420,
-            width,
-            height,
-            &mut e.input,
-            1,
-            none,
-            0
-        ) != OK
-        {
-            return None;
-        }
-        let recon = e.recon.as_mut_ptr();
-        if call!(
-            e.dev,
-            create_surfaces,
-            RT_YUV420,
-            width,
-            height,
-            recon,
-            2,
-            none,
-            0
-        ) != OK
-        {
-            e.recon = [0; 2];
-            return None;
-        }
-        let (w, h) = (width as c_int, height as c_int);
-        let s = call!(
-            e.dev,
-            create_context,
-            config,
-            w,
-            h,
-            PROGRESSIVE,
-            recon,
-            2,
-            &mut e.context
-        );
-        if s != OK {
-            return None;
-        }
+        e.input = e.dev.create_surfaces::<1>(RT_YUV420, width, height)?[0];
+        let recon = e.dev.create_surfaces::<2>(RT_YUV420, width, height)?;
+        e.recon = recon;
+        e.context = e.dev.create_context_over(config, width, height, &recon)?;
         // Room for a frame no smaller than its raw size, and headers.
         let size = (width as usize * height as usize * 3 / 2) + (64 << 10);
-        e.coded = e.dev.bytes(e.context, CODED, none, size)?;
+        e.coded = e.dev.alloc(e.context, CODED, size)?;
         e.coded_size = size;
         e.sps = nal(0x67, &sps(width, height, fps));
         e.pps = nal(0x68, &pps());
@@ -401,27 +330,14 @@ impl Encoder {
         }
         let mut bufs = Vec::with_capacity(6);
         let made = self.parameters(idr, &mut bufs);
-        let n = bufs.len() as c_int;
         let (ctx, input) = (self.context, self.input);
-        let began = made.is_some() && call!(self.dev, begin_picture, ctx, input) == OK;
-        let rendered = if began {
-            call!(self.dev, render_picture, ctx, bufs.as_mut_ptr(), n)
-        } else {
-            OK
-        };
+        let began = made.is_some() && self.dev.begin_picture(ctx, input);
+        let rendered = !began || self.dev.render(ctx, &mut bufs);
         // A begun picture is always ended, so the context isn't left in
         // the middle of one (it is destroyed on the way to OpenH264).
-        let ended = if began {
-            call!(self.dev, end_picture, ctx)
-        } else {
-            OK
-        };
-        let synced = if began && rendered == OK && ended == OK {
-            call!(self.dev, sync_surface, input)
-        } else {
-            OK
-        };
-        let encoded = began && rendered == OK && ended == OK && synced == OK;
+        let ended = !began || self.dev.end_picture(ctx);
+        let synced = !(began && rendered && ended) || self.dev.sync(input);
+        let encoded = began && rendered && ended && synced;
         if !encoded {
             // What failed, for drivers other than the one measured on.
             tracing::debug!(
@@ -434,12 +350,12 @@ impl Encoder {
             );
         }
         for b in bufs {
-            call!(self.dev, destroy_buffer, b);
+            self.dev.destroy_buffer(b);
         }
         if !encoded {
             return None;
         }
-        let stream = self.coded_bytes()?;
+        let stream = self.dev.read_coded(self.coded, self.coded_size)?;
 
         let mut nals = Vec::new();
         if idr {
@@ -456,28 +372,15 @@ impl Encoder {
     /// Copy the I420 frame into the input surface (NV12).
     fn upload(&self, i420: &[u8]) -> Option<()> {
         let (w, h) = (self.width as usize, self.height as usize);
-        let mut image = Image::default();
-        if call!(self.dev, derive_image, self.input, &mut image) != OK {
-            return None;
-        }
-        let mut ptr: *mut c_void = std::ptr::null_mut();
-        let done = if image.format.fourcc == fourcc(b"NV12")
-            && call!(self.dev, map_buffer, image.buf, &mut ptr) == OK
-        {
-            let ok = !ptr.is_null() && {
-                // SAFETY: a mapped image buffer is data_size writable bytes
-                // until it is unmapped, below, after the last use of `data`.
-                let data = unsafe {
-                    std::slice::from_raw_parts_mut(ptr as *mut u8, image.data_size as usize)
-                };
-                write_nv12(&image, data, i420, w, h).is_some()
-            };
-            call!(self.dev, unmap_buffer, image.buf);
-            ok
-        } else {
-            false
-        };
-        call!(self.dev, destroy_image, image.id);
+        let image = self.dev.derive_image(self.input)?;
+        let done = image.format.fourcc == fourcc(b"NV12")
+            && self
+                .dev
+                .with_mapped_mut(&image, |data| {
+                    write_nv12(&image, data, i420, w, h).is_some()
+                })
+                .unwrap_or(false);
+        self.dev.destroy_image(image);
         done.then_some(())
     }
 
@@ -507,8 +410,8 @@ impl Encoder {
                     (mbh * 16 - self.height) / 2,
                 ];
             }
-            bufs.push(self.dev.buffer(ctx, SEQUENCE_PARAMETER, &mut seq)?);
-            let mut rate = Misc {
+            bufs.push(self.dev.buffer(ctx, SEQUENCE_PARAMETER, &seq)?);
+            let rate = Misc {
                 kind: MISC_FRAME_RATE,
                 data: FrameRate {
                     framerate: self.fps,
@@ -516,7 +419,7 @@ impl Encoder {
                     reserved: [0; 4],
                 },
             };
-            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &mut rate)?);
+            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &rate)?);
         }
         if idr || self.rate_changed {
             self.rate_changed = false;
@@ -529,14 +432,14 @@ impl Encoder {
             rc.max_qp = 51;
             // disable_frame_skip: every frame is sent.
             rc.rc_flags = 1 << 1;
-            let mut rc = Misc {
+            let rc = Misc {
                 kind: MISC_RATE_CONTROL,
                 data: rc,
             };
-            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &mut rc)?);
+            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &rc)?);
             // A quarter second's bits of buffer: a keyframe can't burst
             // far above the rate (and hold up the frames after it).
-            let mut hrd = Misc {
+            let hrd = Misc {
                 kind: MISC_HRD,
                 data: Hrd {
                     initial_buffer_fullness: bps / 8,
@@ -544,8 +447,8 @@ impl Encoder {
                     reserved: [0; 4],
                 },
             };
-            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &mut hrd)?);
-            let mut max = Misc {
+            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &hrd)?);
+            let max = Misc {
                 kind: MISC_MAX_FRAME_SIZE,
                 data: MaxFrameSize {
                     kind: MISC_MAX_FRAME_SIZE,
@@ -553,7 +456,7 @@ impl Encoder {
                     reserved: [0; 4],
                 },
             };
-            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &mut max)?);
+            bufs.push(self.dev.buffer(ctx, MISC_PARAMETER, &max)?);
         }
 
         let frame_num = self.since_idr % (1 << LOG2_MAX_FRAME_NUM);
@@ -586,7 +489,7 @@ impl Encoder {
         // idr_pic_flag, reference_pic_flag 1,
         // deblocking_filter_control_present_flag.
         pic.pic_fields = u32::from(idr) | 1 << 1 | 1 << 9;
-        bufs.push(self.dev.buffer(ctx, PICTURE_PARAMETER, &mut pic)?);
+        bufs.push(self.dev.buffer(ctx, PICTURE_PARAMETER, &pic)?);
 
         let mut slice = SliceParameter::zeroed();
         slice.num_macroblocks = mbw * mbh;
@@ -598,64 +501,26 @@ impl Encoder {
         if let Some(r) = reference {
             slice.ref_pic_list0[0] = r;
         }
-        bufs.push(self.dev.buffer(ctx, SLICE_PARAMETER, &mut slice)?);
+        bufs.push(self.dev.buffer(ctx, SLICE_PARAMETER, &slice)?);
         Some(())
-    }
-
-    /// The coded buffer's bytes (Annex B).
-    fn coded_bytes(&self) -> Option<Vec<u8>> {
-        let mut seg: *mut c_void = std::ptr::null_mut();
-        if call!(self.dev, map_buffer, self.coded, &mut seg) != OK {
-            return None;
-        }
-        let Some(first) = std::ptr::NonNull::new(seg.cast::<CodedSegment>()) else {
-            call!(self.dev, unmap_buffer, self.coded);
-            return None;
-        };
-        let mut out = Vec::new();
-        // A frame is never larger than its coded buffer: more (a driver
-        // fault, a cycle in the list) fails the frame.
-        let mut ok = true;
-        let mut next = Some(first);
-        while let Some(p) = next {
-            // SAFETY: a mapped coded buffer is a list of segments, each
-            // pointing at `size` bytes and at the next (or null), valid
-            // until the unmap below; `p` is not null.
-            let s = unsafe { p.as_ref() };
-            if s.status & CODED_SLICE_OVERFLOW != 0
-                || out.len().saturating_add(s.size as usize) > self.coded_size
-            {
-                ok = false;
-                break;
-            }
-            if !s.buf.is_null() {
-                // SAFETY: as above; `buf` is not null.
-                out.extend_from_slice(unsafe {
-                    std::slice::from_raw_parts(s.buf as *const u8, s.size as usize)
-                });
-            }
-            next = std::ptr::NonNull::new(s.next.cast::<CodedSegment>());
-        }
-        call!(self.dev, unmap_buffer, self.coded);
-        ok.then_some(out)
     }
 }
 
 impl Drop for Encoder {
     fn drop(&mut self) {
         if self.coded != 0 {
-            call!(self.dev, destroy_buffer, self.coded);
+            self.dev.destroy_buffer(self.coded);
         }
         if self.context != 0 {
-            call!(self.dev, destroy_context, self.context);
+            self.dev.destroy_context(self.context);
         }
         if self.recon[0] != 0 {
-            call!(self.dev, destroy_surfaces, self.recon.as_mut_ptr(), 2);
+            self.dev.destroy_surfaces(&self.recon);
         }
         if self.input != 0 {
-            call!(self.dev, destroy_surfaces, &mut self.input, 1);
+            self.dev.destroy_surface(self.input);
         }
-        call!(self.dev, destroy_config, self.config);
+        self.dev.destroy_config(self.config);
     }
 }
 

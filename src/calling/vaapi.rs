@@ -12,6 +12,7 @@
 //! Struct layouts follow libva 2.x's va.h.
 
 use std::ffi::{CStr, c_int, c_uint, c_void};
+use std::ptr::NonNull;
 
 pub(super) type Display = *mut c_void;
 pub(super) type Status = c_int;
@@ -263,39 +264,70 @@ impl Device {
 
     /// One `w` x `h` surface of render-target format `rt`.
     pub fn create_surface(&self, rt: c_uint, w: u16, h: u16) -> Option<u32> {
-        let mut surface = 0;
+        let [surface] = self.create_surfaces::<1>(rt, c_uint::from(w), c_uint::from(h))?;
+        Some(surface)
+    }
+
+    /// `N` surfaces of `w` x `h`, render-target format `rt`, made together.
+    pub fn create_surfaces<const N: usize>(
+        &self,
+        rt: c_uint,
+        w: c_uint,
+        h: c_uint,
+    ) -> Option<[u32; N]> {
+        let mut surfaces = [0; N];
         let s = call!(
             self,
             create_surfaces,
             rt,
-            c_uint::from(w),
-            c_uint::from(h),
-            &mut surface,
-            1,
+            w,
+            h,
+            surfaces.as_mut_ptr(),
+            N as c_uint,
             std::ptr::null_mut(),
             0
         );
-        (s == OK).then_some(surface)
+        (s == OK).then_some(surfaces)
     }
 
     pub fn destroy_surface(&self, surface: u32) {
-        let mut surface = surface;
-        call!(self, destroy_surfaces, &mut surface, 1);
+        self.destroy_surfaces(&[surface]);
+    }
+
+    pub fn destroy_surfaces(&self, surfaces: &[u32]) {
+        let mut surfaces = surfaces.to_vec();
+        call!(
+            self,
+            destroy_surfaces,
+            surfaces.as_mut_ptr(),
+            surfaces.len() as c_int
+        );
     }
 
     /// A progressive-frame context on `config` that renders to `surface`.
     pub fn create_context(&self, config: u32, w: u16, h: u16, surface: u32) -> Option<u32> {
-        let mut surface = surface;
+        self.create_context_over(config, c_uint::from(w), c_uint::from(h), &[surface])
+    }
+
+    /// A progressive-frame context on `config` that renders to `surfaces`.
+    pub fn create_context_over(
+        &self,
+        config: u32,
+        w: c_uint,
+        h: c_uint,
+        surfaces: &[u32],
+    ) -> Option<u32> {
+        let mut surfaces = surfaces.to_vec();
         let mut context = 0;
         let s = call!(
             self,
             create_context,
             config,
-            c_int::from(w),
-            c_int::from(h),
+            w as c_int,
+            h as c_int,
             PROGRESSIVE,
-            &mut surface,
-            1,
+            surfaces.as_mut_ptr(),
+            surfaces.len() as c_int,
             &mut context
         );
         (s == OK).then_some(context)
@@ -318,7 +350,13 @@ impl Device {
         self.create_buffer(context, kind, data.len(), ptr)
     }
 
-    /// `ptr` is at `len` readable bytes (the callers' slice or struct).
+    /// An empty buffer of `len` bytes, for the driver to fill (the coded
+    /// stream of an encoder).
+    pub fn alloc(&self, context: u32, kind: c_int, len: usize) -> Option<u32> {
+        self.create_buffer(context, kind, len, std::ptr::null_mut())
+    }
+
+    /// `ptr` is at `len` readable bytes, or null (an empty buffer) (the callers' slice or struct).
     fn create_buffer(
         &self,
         context: u32,
@@ -401,6 +439,141 @@ impl Device {
         r
     }
 }
+
+impl Device {
+    /// Runs `f` on the image's bytes, mapped writable for the call.
+    pub fn with_mapped_mut<R>(&self, image: &Derived, f: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
+        let mut ptr: *mut c_void = std::ptr::null_mut();
+        if call!(self, map_buffer, image.0.buf, &mut ptr) != OK {
+            return None;
+        }
+        let r = if ptr.is_null() {
+            None
+        } else {
+            let len = image.0.data_size as usize;
+            // SAFETY: a mapped image buffer is data_size writable bytes
+            // (libva's own count, from vaDeriveImage) until it is
+            // unmapped, below, after `f` (and so every use of `data`) has
+            // returned; `f` can't keep the slice, and nothing else
+            // touches the mapping meanwhile.
+            let data = unsafe { std::slice::from_raw_parts_mut(ptr.cast::<u8>(), len) };
+            Some(f(data))
+        };
+        call!(self, unmap_buffer, image.0.buf);
+        r
+    }
+
+    /// The bytes an encoder wrote into a coded buffer (`max` bytes long at
+    /// most, what the buffer was made with), the segments joined. None
+    /// when the buffer won't map, a segment overflowed (the frame didn't
+    /// fit) or the segments add up to more than `max` (a driver fault, a
+    /// cycle in the list).
+    pub fn read_coded(&self, buffer: u32, max: usize) -> Option<Vec<u8>> {
+        let mut seg: *mut c_void = std::ptr::null_mut();
+        if call!(self, map_buffer, buffer, &mut seg) != OK {
+            return None;
+        }
+        let r = match NonNull::new(seg.cast::<CodedSegment>()) {
+            // SAFETY: the buffer is mapped, so `first` is the head of its
+            // segment list, which is valid until the unmap below.
+            Some(first) => unsafe { join_segments(first, max) },
+            None => None,
+        };
+        call!(self, unmap_buffer, buffer);
+        r
+    }
+}
+
+/// libva's `VACodedBufferSegment`.
+#[repr(C)]
+pub(super) struct CodedSegment {
+    size: u32,
+    bit_offset: u32,
+    status: u32,
+    reserved: u32,
+    buf: *mut c_void,
+    next: *mut c_void,
+    va_reserved: [u32; 4],
+}
+
+/// A coded segment's slice overflow bits (va.h's
+/// VA_CODED_BUF_STATUS_SLICE_OVERFLOW_MASK): the frame didn't fit.
+const CODED_SLICE_OVERFLOW: u32 = 0xF00;
+
+/// The segments' bytes, joined.
+///
+/// # Safety
+/// `first` heads a mapped coded buffer's segment list: each segment points
+/// at `size` readable bytes (`buf`, or null) and at the next segment (or
+/// null), all valid for the call.
+unsafe fn join_segments(first: NonNull<CodedSegment>, max: usize) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut next = Some(first);
+    while let Some(p) = next {
+        // SAFETY: the caller's promise; `p` is not null.
+        let s = unsafe { p.as_ref() };
+        if s.status & CODED_SLICE_OVERFLOW != 0 || out.len().saturating_add(s.size as usize) > max {
+            return None;
+        }
+        if !s.buf.is_null() {
+            // SAFETY: the caller's promise; `buf` is not null.
+            out.extend_from_slice(unsafe {
+                std::slice::from_raw_parts(s.buf.cast::<u8>(), s.size as usize)
+            });
+        }
+        next = NonNull::new(s.next.cast::<CodedSegment>());
+    }
+    Some(out)
+}
+
+/// A struct whose all-zero bytes are a valid value: `#[repr(C)]`, made of
+/// integers and arrays of them (and of other such structs). Only
+/// [`plain_struct!`] and the impls below make one, so a parameter struct
+/// is zeroed without `unsafe` at its use.
+///
+/// # Safety
+/// Only for such types: all zeroes must be a valid value.
+pub(super) unsafe trait Plain: Sized {
+    fn zeroed() -> Self {
+        // SAFETY: the trait's promise: every field is an integer, an
+        // array or a struct of them, for which all zeroes is a value.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+// SAFETY: integers.
+unsafe impl Plain for u8 {}
+// SAFETY: integers.
+unsafe impl Plain for u16 {}
+// SAFETY: integers.
+unsafe impl Plain for u32 {}
+// SAFETY: integers.
+unsafe impl Plain for i8 {}
+// SAFETY: integers.
+unsafe impl Plain for i16 {}
+// SAFETY: integers.
+unsafe impl Plain for i32 {}
+// SAFETY: an array of values for which zero is valid.
+unsafe impl<T: Plain, const N: usize> Plain for [T; N] {}
+
+/// Defines `#[repr(C)]` structs of integers, arrays and other such structs
+/// as [`Plain`]: a field of any other type fails to compile.
+macro_rules! plain_struct {
+    ($($(#[$m:meta])* struct $name:ident { $($(#[$fm:meta])* $f:ident: $t:ty),* $(,)? })*) => {$(
+        #[repr(C)]
+        $(#[$m])*
+        struct $name { $($(#[$fm])* $f: $t),* }
+        // SAFETY: repr(C), and each field's type is `Plain` (checked by
+        // the function below, which fails to compile otherwise).
+        unsafe impl $crate::calling::vaapi::Plain for $name {}
+        const _: () = {
+            fn fields_are_plain<T: $crate::calling::vaapi::Plain>() {}
+            #[allow(dead_code)]
+            fn check() { $(fields_are_plain::<$t>();)* }
+        };
+    )*};
+}
+pub(super) use plain_struct;
 
 impl Drop for Device {
     fn drop(&mut self) {
