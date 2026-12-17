@@ -54,10 +54,39 @@ fn an_annex_b_stream_splits_into_its_nal_units() {
 
 #[test]
 fn the_level_takes_the_size_and_rate() {
-    assert_eq!(level(40 * 23, 30), 30); // 640x360
-    assert_eq!(level(80 * 45, 30), 31); // 1280x720
-    assert_eq!(level(120 * 68, 30), 40); // 1920x1080
-    assert_eq!(level(80 * 45, 60), 32);
+    assert_eq!(level(40 * 23, 30, 600), 30); // 640x360
+    assert_eq!(level(80 * 45, 30, 2500), 31); // 1280x720
+    assert_eq!(level(120 * 68, 30, 4000), 40); // 1920x1080
+    assert_eq!(level(80 * 45, 60, 2500), 32);
+}
+
+/// A small frame at a high bitrate: the size alone would pick level 1.1
+/// (MaxBR 192 kbit/s), but the stream's rate has to fit its level.
+#[test]
+fn the_level_takes_the_bitrate_too() {
+    // 320x240 at 10 fps.
+    let mbs = 20 * 15;
+    assert_eq!(level(mbs, 10, 100), 11);
+    assert_eq!(level(mbs, 10, 1500), 21);
+    for kbps in [64, 192, 384, 768, 1500, 4000, 14000, 100_000] {
+        assert!(level_kbps(level(mbs, 10, kbps)) >= kbps, "{kbps}");
+    }
+    assert_eq!(level_kbps(99), u32::MAX);
+}
+
+#[test]
+fn the_encoder_keeps_its_bitrate_within_its_level() {
+    // A shared window at the share's rate: the level takes what the
+    // sender may go up to, and a rate beyond it is held to the level's.
+    let Some(mut enc) = Encoder::new(320, 240, 10, 1500, 20) else {
+        eprintln!("skipped: no VA-API H.264 encoder");
+        return;
+    };
+    assert!(level_kbps(enc.level) >= PLANNED_KBPS);
+    enc.set_bitrate(PLANNED_KBPS);
+    assert_eq!(enc.kbps, PLANNED_KBPS);
+    enc.set_bitrate(1_000_000);
+    assert_eq!(enc.kbps, level_kbps(enc.level));
 }
 
 /// A frame with detail that moves: a diagonal pattern shifted by `t`.
@@ -208,7 +237,7 @@ fn the_sps_says_what_the_slices_are() {
     assert!(r.ends());
 
     // 1280x720 is whole macroblocks: no cropping.
-    let hd = sps(1280, 720, 30);
+    let hd = sps(1280, 720, 31);
     let mut r = Reader { data: &hd, at: 0 };
     r.u(24);
     for _ in 0..4 {

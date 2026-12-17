@@ -466,8 +466,9 @@ impl Device {
     /// The bytes an encoder wrote into a coded buffer (`max` bytes long at
     /// most, what the buffer was made with), the segments joined. None
     /// when the buffer won't map, a segment overflowed (the frame didn't
-    /// fit) or the segments add up to more than `max` (a driver fault, a
-    /// cycle in the list).
+    /// fit) or is flagged as a bad bitstream, the segments add up to more
+    /// than `max`, or there are more than MAX_SEGMENTS of them (a driver
+    /// fault, a cycle in the list).
     pub fn read_coded(&self, buffer: u32, max: usize) -> Option<Vec<u8>> {
         let mut seg: *mut c_void = std::ptr::null_mut();
         if call!(self, map_buffer, buffer, &mut seg) != OK {
@@ -500,6 +501,14 @@ pub(super) struct CodedSegment {
 /// VA_CODED_BUF_STATUS_SLICE_OVERFLOW_MASK): the frame didn't fit.
 const CODED_SLICE_OVERFLOW: u32 = 0xF00;
 
+/// A coded segment the driver flags as not a valid bitstream
+/// (VA_CODED_BUF_STATUS_BAD_BITSTREAM).
+const CODED_BAD_BITSTREAM: u32 = 0x8000;
+
+/// The most segments a coded buffer's list may have. Drivers use one; the
+/// limit keeps a cycle of empty segments from looping for ever.
+const MAX_SEGMENTS: usize = 64;
+
 /// The segments' bytes, joined.
 ///
 /// # Safety
@@ -509,10 +518,17 @@ const CODED_SLICE_OVERFLOW: u32 = 0xF00;
 unsafe fn join_segments(first: NonNull<CodedSegment>, max: usize) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut next = Some(first);
+    let mut seen = 0;
     while let Some(p) = next {
+        seen += 1;
+        if seen > MAX_SEGMENTS {
+            return None;
+        }
         // SAFETY: the caller's promise; `p` is not null.
         let s = unsafe { p.as_ref() };
-        if s.status & CODED_SLICE_OVERFLOW != 0 || out.len().saturating_add(s.size as usize) > max {
+        if s.status & (CODED_SLICE_OVERFLOW | CODED_BAD_BITSTREAM) != 0
+            || out.len().saturating_add(s.size as usize) > max
+        {
             return None;
         }
         if !s.buf.is_null() {
@@ -587,3 +603,74 @@ impl Drop for Device {
 // used by its one owner (a camera or send thread) at a time; moving it
 // to another thread changes nothing libva relies on.
 unsafe impl Send for Device {}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod tests {
+    use super::*;
+
+    fn segment(data: &[u8], status: u32) -> CodedSegment {
+        CodedSegment {
+            size: data.len() as u32,
+            bit_offset: 0,
+            status,
+            reserved: 0,
+            buf: data.as_ptr() as *mut c_void,
+            next: std::ptr::null_mut(),
+            va_reserved: [0; 4],
+        }
+    }
+
+    /// The bytes of the list headed by `segs[0]`, each linked to the next.
+    fn join(segs: &mut [CodedSegment], max: usize) -> Option<Vec<u8>> {
+        for i in 1..segs.len() {
+            let next = &mut segs[i] as *mut CodedSegment;
+            segs[i - 1].next = next.cast();
+        }
+        let first = NonNull::from(&mut segs[0]);
+        // SAFETY: each segment points at its `size` bytes, which outlive
+        // the call, and at the next one (or null), all in `segs`.
+        unsafe { join_segments(first, max) }
+    }
+
+    #[test]
+    fn segments_are_joined_in_order() {
+        let mut segs = [segment(b"ab", 0), segment(b"", 0), segment(b"cde", 0)];
+        assert_eq!(join(&mut segs, 16).as_deref(), Some(&b"abcde"[..]));
+        let mut segs = [segment(b"abc", 0), segment(b"def", 0)];
+        assert_eq!(join(&mut segs, 5), None);
+    }
+
+    #[test]
+    fn a_cycle_of_empty_segments_ends() {
+        let mut segs = [segment(b"", 0), segment(b"", 0)];
+        let a = &mut segs[0] as *mut CodedSegment;
+        let b = &mut segs[1] as *mut CodedSegment;
+        segs[0].next = b.cast();
+        segs[1].next = a.cast();
+        let first = NonNull::from(&mut segs[0]);
+        // SAFETY: both segments are empty and valid, and link to each
+        // other; the walk stops at MAX_SEGMENTS.
+        assert_eq!(unsafe { join_segments(first, 16) }, None);
+    }
+
+    #[test]
+    fn a_long_list_is_cut_off_but_a_short_one_isnt() {
+        let mut segs: Vec<_> = (0..MAX_SEGMENTS).map(|_| segment(b"x", 0)).collect();
+        assert_eq!(join(&mut segs, 1024).map(|v| v.len()), Some(MAX_SEGMENTS));
+        let mut segs: Vec<_> = (0..=MAX_SEGMENTS).map(|_| segment(b"x", 0)).collect();
+        assert_eq!(join(&mut segs, 1024), None);
+    }
+
+    #[test]
+    fn overflowing_and_bad_segments_are_refused() {
+        let mut segs = [segment(b"ab", 0)];
+        assert!(join(&mut segs, 16).is_some());
+        let mut segs = [segment(b"ab", CODED_SLICE_OVERFLOW)];
+        assert_eq!(join(&mut segs, 16), None);
+        let mut segs = [segment(b"ab", 0), segment(b"cd", CODED_BAD_BITSTREAM)];
+        assert_eq!(join(&mut segs, 16), None);
+        let mut segs = [segment(b"ab", 0x0001)];
+        assert!(join(&mut segs, 16).is_some());
+    }
+}
