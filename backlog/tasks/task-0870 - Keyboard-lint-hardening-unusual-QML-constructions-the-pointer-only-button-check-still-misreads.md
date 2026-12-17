@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T13:15:00Z'
-updated_date: '2026-12-17T13:19:00Z'
+updated_date: '2026-12-17T13:58:00Z'
 labels:
   - lint
   - qml
@@ -33,4 +33,6 @@ TASK-0857's check (tools/lint/qml_keyboard.py) reads QML with a light scanner, n
 
 <!-- SECTION:NOTES:BEGIN -->
 Tracked from #693's reviews: (1) an exemption marker inside a string (property string help: "// keyboard: sample help text") is read as an exemption, so the item's TapHandler isn't checked; exemptions should come from real comment tokens only.
+
+Tracked from #693's reviews: (2) binding lookup reads JavaScript bodies too: function metadata() { return { activeFocusOnTab: true } } counts as the item's focus; limit it to object-level QML declarations. (3) a reusable TapHandler wrapped in another component (Tapper.qml TapHandler { onTapped }, Wrapped.qml Tapper {}, Rectangle { Wrapped {} }) escapes the check; resolve inherited actions through the whole component chain.
 <!-- SECTION:NOTES:END -->
