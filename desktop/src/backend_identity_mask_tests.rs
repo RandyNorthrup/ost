@@ -1859,6 +1859,32 @@ fn the_person_a_bot_message_was_sent_for_is_masked() {
     );
 }
 
+/// A preheat's events that come while its call is still being placed are
+/// kept and noted on the call once it is: the recorder the preheat brings
+/// in is answered and recording within about a second, and its full roster
+/// entry came then and went unnoted (AC #6, measured live 2026-12-17:
+/// OST's own join bringing the recorder in showed no notice in 4 of 5).
+#[test]
+fn a_preheat_keeps_the_recorders_entry_from_while_it_is_placed() {
+    let src = include_str!("backend.rs");
+    let at = src.find("async fn on_call_event(").unwrap();
+    let event = &src[at..];
+    let event = &event[..event.find("\n}\n").unwrap()];
+    let pre = event
+        .find("if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {")
+        .unwrap();
+    let branch = &event[pre..pre + 2600];
+    assert!(branch.contains("Some(call) => call.note_compliance(&v),"));
+    assert!(branch.contains("p.early.push(v);"));
+    assert!(branch.contains("PREHEAT_EARLY_KEPT"));
+    let at = src
+        .find("let early = std::mem::take(&mut p.early);")
+        .unwrap();
+    let store = &src[at..at + 600];
+    assert!(store.contains("call.note_compliance(v);"));
+    assert!(store.contains("p.call = Some(call);"));
+}
+
 /// A recorder named in reduced form by an event that comes as the call is
 /// joined, before the joined call is in the slot, is asked about once that
 /// call is (AC #6, measured live 2026-12-16: the entry came 0.14 s after

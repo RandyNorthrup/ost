@@ -2024,7 +2024,17 @@ struct Preheat {
     /// Join now is waiting for it to be placed: closing the pre-join
     /// window mustn't withdraw it.
     joining: bool,
+    /// Its events that came while it was still being placed (no call to
+    /// note them on yet): noted on it once it is (PREHEAT_EARLY_KEPT, the
+    /// newest). Measured live 2026-12-17 (TASK-0642 AC #6): the recorder the
+    /// preheat brings in is answered and recording within about a second,
+    /// and its full roster entry (its recording state) came then and went
+    /// unnoted.
+    early: Vec<serde_json::Value>,
 }
+
+/// The most events a preheat keeps while it is being placed.
+const PREHEAT_EARLY_KEPT: usize = 32;
 
 /// How long Teams keeps a preheated call (ECS `preheatedCallTimeoutInMs`).
 const PREHEAT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -3804,6 +3814,7 @@ async fn preheat_for_prejoin(
             stop: stop.clone(),
             breakout: None,
             joining: false,
+            early: Vec::new(),
         });
     }
     let ours = |slot: &CallSlot| slot.preheat.as_ref().is_some_and(|p| p.tag == tag);
@@ -3959,6 +3970,16 @@ async fn preheat_for_prejoin(
                         let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
+                            // What came while it was being placed (the
+                            // recorder it brought in, measured live).
+                            let mut call = call;
+                            let early = std::mem::take(&mut p.early);
+                            if !early.is_empty() {
+                                tracing::info!(events = early.len(), "pre-join: events from while it was placed, noted");
+                            }
+                            for v in &early {
+                                call.note_compliance(v);
+                            }
                             p.call = Some(call);
                         }
                         expires = Some(tokio::time::Instant::now() + PREHEAT_TIMEOUT);
@@ -11586,12 +11607,19 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 p.breakout = Some(serde_json::to_string(&rooms).unwrap_or_default());
             }
             // A compliance recorder starting or stopping before Join now:
-            // kept with the call, shown when it is joined.
-            if let (Some(call), Ok(v)) = (
-                p.call.as_mut(),
-                serde_json::from_str::<serde_json::Value>(json),
-            ) {
-                call.note_compliance(&v);
+            // kept with the call, shown when it is joined; while the call
+            // is still being placed, kept for it (Preheat::early).
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
+                match p.call.as_mut() {
+                    Some(call) => call.note_compliance(&v),
+                    None if json.contains("\"28:") => {
+                        if p.early.len() >= PREHEAT_EARLY_KEPT {
+                            p.early.remove(0);
+                        }
+                        p.early.push(v);
+                    }
+                    None => {}
+                }
             }
             return;
         }
