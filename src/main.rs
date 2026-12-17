@@ -85,6 +85,17 @@ enum Commands {
         message: String,
     },
 
+    /// Find or start the 1:1 chat with someone and print its id
+    ///
+    /// Finds the chat, or creates it as Teams does when you first message
+    /// someone, so `send` can post to it. Running it again prints the same
+    /// id and creates nothing.
+    ChatWith {
+        /// Their mail address or sign-in name (someone@example.com), or
+        /// their MRI (8:orgid:<object id>)
+        who: String,
+    },
+
     /// List joined teams and their channels
     Teams,
 
@@ -230,6 +241,9 @@ async fn main() -> Result<()> {
         Commands::Send { to, message } => {
             tracing::info!("Sending message...");
             api::send_message(&to, &message).await?;
+        }
+        Commands::ChatWith { who } => {
+            api::chat_with(&who).await?;
         }
         Commands::Trouter { auto_answer } => {
             trouter::connect_and_run(auto_answer).await?;
