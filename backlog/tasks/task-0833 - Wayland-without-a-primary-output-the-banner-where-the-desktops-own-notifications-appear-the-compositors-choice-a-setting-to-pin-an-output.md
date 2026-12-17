@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-15T13:48:00Z'
-updated_date: '2026-12-17T00:36:00Z'
+updated_date: '2026-12-17T02:47:00Z'
 labels:
   - desktop
   - notifications
@@ -24,10 +24,10 @@ Issue #401 follow-up (2026-12-15): on Hyprland 0.56.2 with two monitors the bann
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 On a Wayland compositor without a primary output (no kde_output_order_v1), OST leaves the banner's output unset (LayerShellQt setWantsToBeOnActiveScreen, or ScreenFromCompositor before 6.6), so the compositor places it as its other notifications; a banner already showing stays put when the window moves
-- [ ] #2 A setting pins the banner to a named output (default: the automatic choice); the log line names the output, or the compositor's choice, and the rule
-- [ ] #3 KDE keeps its primary output and X11 RandR's primary; the leftmost output stays only where the compositor can't choose
-- [ ] #4 Checked in the headless Hyprland and sway sandboxes (the focused output changed between two banners) and on KDE; --banner-screen-test reports the rule
+- [x] #1 On a Wayland compositor without a primary output (no kde_output_order_v1), OST leaves the banner's output unset (LayerShellQt setWantsToBeOnActiveScreen, or ScreenFromCompositor before 6.6), so the compositor places it as its other notifications; a banner already showing stays put when the window moves
+- [x] #2 A setting pins the banner to a named output (default: the automatic choice); the log line names the output, or the compositor's choice, and the rule
+- [x] #3 KDE keeps its primary output and X11 RandR's primary; the leftmost output stays only where the compositor can't choose
+- [x] #4 Checked in the headless Hyprland and sway sandboxes (the focused output changed between two banners) and on KDE; --banner-screen-test reports the rule
 - [ ] #5 The #401 reporter's notification daemon and its config are matched (asked on the issue)
 <!-- AC:END -->
 
@@ -39,3 +39,15 @@ Issue #401 follow-up (2026-12-15): on Hyprland 0.56.2 with two monitors the bann
 3. backend.bannerOutput() / bannerHasPrimary(); --banner-screen-test=twice (two banners, the focused output changed between them from outside) logs the rule.
 4. Live: headless Hyprland and sway sandboxes on linuxlt (focus moved between the banners; pinned output), KDE (primary kept).
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Live, linuxlt 2026-12-17 02:35-02:47 UTC (build 02729f6b, --banner-screen-test=twice: banner 1, the focused output moved through the compositor's IPC, banner 2):
+- Hyprland sandbox (HEADLESS-2 at 0,0, HEADLESS-3 left of it; no primary): automatic: "banner output: the compositor's choice (no primary output; LayerShellQt 6.6 calls: yes)"; hyprctl layers: banner 1 on HEADLESS-2 (focused), banner 2 on HEADLESS-3 after focusmonitor HEADLESS-3. Pinned to HEADLESS-2 (desktop.json bannerOutput): "HEADLESS-2 (pinned in Settings)", both banners on HEADLESS-2 though HEADLESS-3 was focused. Pinned to NOPE-9: "the compositor's choice (no primary output; pinned NOPE-9 isn't connected)", the banners followed the focused output.
+- sway sandbox: the same three cases, the same rule lines; its tree lists no layer surfaces, so read from each output's screenshot: automatic and NOPE-9 put banner 2 on HEADLESS-1 after swaymsg focus output HEADLESS-1, pinned kept both on HEADLESS-2.
+- KWin sandbox: "Virtual-0 (KDE's primary output)", both banners there.
+- Randy's KDE session (layout recorded first and unchanged after: HDMI-A-2 primary, mirrored with eDP-1): Wayland "HDMI-A-2 (KDE's primary output)", X11 "HDMI-A-2 (X11's primary output)" at its bottom-right corner, both banners.
+- (The harness's BANNERSCREEN lines name the QWindow's screen, which Qt doesn't move with a layer surface the compositor places; the rule and the compositor's layer lists are what show the output.)
+- Not exercised: the leftmost fallback (every LayerShellQt here is 6.6). AC #5 waits on the #401 reporter.
+<!-- SECTION:NOTES:END -->
