@@ -47,7 +47,8 @@
 # Output: <out>/<theme>-<scale>/overlap-*.json/.png (the scans), comp-*.png (compositor
 # shots), ost.log; <out>/runs.tsv. The caller holds the profile's account lock for the whole run;
 # nothing is sent or changed (the scan only reads; the menus and pickers it opens are closed).
-# Exit 0 when every run finished, 1 when one failed or stopped at --until.
+# Exit 0 when every run finished and passed its pipe check (pipe-check.txt), 1 when one failed,
+# failed that check or stopped at --until.
 set -uo pipefail
 bin="" out="" profile="${OST_PROFILE:-}" themes="light,dark,highContrast" scale=1 size=1268x758 chat="" mode=full comp=0 qml="" until=0 sandbox=""
 while [ $# -gt 0 ]; do
@@ -196,7 +197,11 @@ run() { # theme
     local l; while read -r l; do envs+=("$l"); done < "$senv"
     envs+=("OST_NO_KEYRING=1")
   fi
-  env ${profile:+OST_PROFILE=$profile} ${qml:+OST_QML_DIR=$qml} QML_XHR_ALLOW_FILE_READ=1 QML_DISABLE_DISK_CACHE=1 BROWSER=/bin/true \
+  # (in a sandbox, no display connection of the caller's may reach OST: an inherited
+  # WAYLAND_SOCKET would win over the sandbox's WAYLAND_DISPLAY, as sandbox.sh's load() says)
+  local unsets=()
+  [ -n "$sandbox" ] && unsets=(-u WAYLAND_SOCKET -u DISPLAY -u XAUTHORITY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK -u I3SOCK)
+  env ${unsets[@]+"${unsets[@]}"} ${profile:+OST_PROFILE=$profile} ${qml:+OST_QML_DIR=$qml} QML_XHR_ALLOW_FILE_READ=1 QML_DISABLE_DISK_CACHE=1 BROWSER=/bin/true \
       OST_CAMERA_DEVICE="${OST_CAMERA_DEVICE:-/dev/video99}" ${envs[@]+"${envs[@]}"} \
       nice -n 10 "$bin" "--theme=$theme" "--rc-commands=$rc" "--overlap-out=$dir" >"$log" 2>&1 &
   pid=$!
@@ -209,7 +214,9 @@ run() { # theme
   if ! grep -q '"s":true' <<<"$s"; then echo "translucency-sweep: $tag never signed in (see $log)" >&2; status=1; finish; return; fi
   cmd "size $size"; sleep 2
   local id
-  id=$(ask "(chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces') && c.name === '$chat') || chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces')) || {}).id || ''" | tr -d '"')
+  # (the name as a JSON string: an apostrophe or a backslash in it stays part of the name)
+  local chat_js; chat_js=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$chat")
+  id=$(ask "(chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces') && c.name === $chat_js) || chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces')) || {}).id || ''" | tr -d '"')
   [ -n "$id" ] || { echo "translucency-sweep: $tag: no chat named '$chat'" >&2; status=1; }
   ask "({ dpr: window.screen ? window.screen.devicePixelRatio : 0, w: window.width, h: window.height, color: String(window.color), flags: window.flags })" > "$dir/window.json"
   view "chat:$id" 7
@@ -244,10 +251,12 @@ run() { # theme
     view settings 4
     local keys k i=0
     keys=$(ask "window.settingsView.pages.map(p => p.key).join(' ')" | tr -d '"')
+    # (scroll mode: General, Notifications and Privacy, by key; full mode: every page, the
+    # first three through all the states)
+    [ "$mode" = full ] || keys=$(for k in general notifications privacy; do grep -qw "$k" <<<"$keys" && echo "$k"; done)
     for k in $keys; do
       late && break
       i=$((i + 1))
-      [ "$mode" != full ] && [ $i -gt 3 ] && break
       cmd "js (window.settingsView.page = '$k', 1)"; sleep 3
       scan "settings-$k-rest-$tag"
       if [ $i -le 3 ]; then each_list "settings-$k-$tag" "$([ "$mode" = full ] && echo full || echo scroll)"
@@ -316,6 +325,53 @@ finish() {
   printf '%s\t%s\t%s\t%s\n' "$theme" "$scale" "$scans" "$(grep -a -c 'OVERLAP-SKIP' "$log" || true)" >> "$out/runs.tsv"
   # one JSON file per scan, from the "OVERLAP <name> <json>" lines
   grep -a -o 'OVERLAP [a-zA-Z0-9_.-]* {.*}' "$log" | while read -r _ name json; do printf '%s\n' "$json" > "$dir/overlap-$name.json"; done
+  pipe_check || status=1
+}
+# The run's own check that its pipe works (written to $dir/pipe-check.txt): the alpha 0.85 test
+# popup reported as a translucent surface, the opaque one not, and the alpha patch found by the
+# window grab where the window's format has alpha (none where it has none). A missing report fails.
+pipe_check() {
+  grep -a -o 'OVERLAP-FIXTURE [a-z]* [0-9,]*' "$log" > "$dir/fixtures.txt" || true
+  python3 - "$dir" "$tag" <<'PY' | tee "$dir/pipe-check.txt" >&2
+import json, os, sys
+d, tag = sys.argv[1], sys.argv[2]
+def load(n):
+    try:
+        with open(os.path.join(d, f"overlap-{n}-{tag}.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+boxes = {}
+for line in open(os.path.join(d, "fixtures.txt")):
+    p = line.split()
+    if len(p) == 3:
+        boxes[p[1]] = [float(v) for v in p[2].split(",")]
+def inside(f, box):
+    a = f["a"]
+    return box and a["x"] >= box[0] - 2 and a["y"] >= box[1] - 2 and a["x"] + a["w"] <= box[0] + box[2] + 2 and a["y"] + a["h"] <= box[1] + box[3] + 2
+see = ("translucent surface", "without a background")
+bad = []
+t, o, a = load("fixture-translucent"), load("fixture-opaque"), load("fixture-alpha")
+if not t:
+    bad.append("no report for the alpha 0.85 test popup")
+elif not any(f["kind"].startswith("translucent surface") and abs(f.get("alpha", 0) - 0.85) < 0.02 and inside(f, boxes.get("translucent")) for f in t["findings"]):
+    bad.append("the alpha 0.85 test popup wasn't reported as a translucent surface")
+if not o:
+    bad.append("no report for the opaque test popup")
+elif any(f["kind"].startswith(see) and inside(f, boxes.get("opaque")) for f in o["findings"]):
+    bad.append("the opaque test popup was reported as see-through")
+if not a or not a.get("windowAlpha"):
+    bad.append("no window grab with the alpha patch (a harness without WindowTool.alphaScan?)")
+else:
+    w = a["windowAlpha"]
+    has = (w.get("format") or {}).get("alphaBufferSize", 0) > 0
+    if has and not w.get("below"):
+        bad.append("the alpha patch wasn't found by the window grab, though the window's format has alpha")
+    if not has and w.get("below"):
+        bad.append("pixels below alpha 255 in a window whose format has none")
+print("PIPE-CHECK " + tag + (" FAIL: " + "; ".join(bad) if bad else " ok"))
+sys.exit(1 if bad else 0)
+PY
 }
 [ -f "$out/runs.tsv" ] || printf 'theme\tscale\tscans\tskipped\n' > "$out/runs.tsv"
 trap 'stripes_down; [ -n "$pid" ] && kill "$pid" 2>/dev/null' EXIT

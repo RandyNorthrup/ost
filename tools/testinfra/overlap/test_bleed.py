@@ -3,6 +3,7 @@
 """bleed.py over synthetic windows: a chat's lines of text with a popup over them, translucent
 (they show through: caught) or opaque (clear), with the popup's own text set aside.
 `python3 -m unittest tools/testinfra/overlap/test_bleed.py`."""
+import json
 import os
 import sys
 import tempfile
@@ -93,6 +94,34 @@ class Bleed(unittest.TestCase):
         img = popup(chat(), 0.85).resize((W * 2, H * 2))
         self.assertTrue(self.run_on(img, report())["shows"])
         self.assertFalse(self.run_on(popup(chat(), 1.0).resize((W * 2, H * 2)), report())["shows"])
+
+
+class Batch(unittest.TestCase):
+    def test_an_allowed_scrim_is_measured_but_never_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            popup(chat(), 0.85).save(os.path.join(d, "overlap-scrim-window.png"))
+            rep = report()
+            rep["windowAlpha"] = {"below": 0}
+            rep["surfaces"][0]["allowed"] = "a modal dialog's dimming scrim"
+            with open(os.path.join(d, "overlap-scrim.json"), "w") as f:
+                json.dump(rep, f)
+            r = bleed.measure(rep, os.path.join(d, "overlap-scrim-window.png"), True)[0]
+            self.assertTrue(r["would_show"])
+            self.assertFalse(r["shows"])
+            self.assertEqual(bleed.main(["--all", os.path.join(d, "overlap-scrim.json")]), 0)
+
+    def test_a_report_it_cannot_read_fails_the_batch(self):
+        with tempfile.TemporaryDirectory() as d:
+            popup(chat(), 1.0).save(os.path.join(d, "overlap-ok-window.png"))
+            rep = report()
+            rep["windowAlpha"] = {"below": 0}
+            with open(os.path.join(d, "overlap-ok.json"), "w") as f:
+                json.dump(rep, f)
+            with open(os.path.join(d, "overlap-bad.json"), "w") as f:
+                f.write("{ not json")
+            ok, bad = os.path.join(d, "overlap-ok.json"), os.path.join(d, "overlap-bad.json")
+            self.assertEqual(bleed.main(["--all", ok]), 0)
+            self.assertEqual(bleed.main(["--all", ok, bad]), 2)
 
 
 HEADER = {"x": 0, "y": 0, "w": W, "h": 60}
