@@ -1055,6 +1055,11 @@ pub mod chat_gate {
     /// A wait this short is waited out rather than refused.
     const WAIT_OUT: Duration = Duration::from_secs(2);
     const MAX_BACKOFF: Duration = Duration::from_secs(144);
+    /// The longest the gate stays closed after one 429: Teams' retry
+    /// policy's longest wait (`nextDelay`, 144 s, TASK-0728). A longer
+    /// `Retry-After` (seen: 180 s) is clipped, loudly: one header must not
+    /// keep every chat from loading for longer (issue #671).
+    pub const MAX_HOLD: Duration = MAX_BACKOFF;
 
     /// The gate a URL goes through: its scheme, host and port (in a test,
     /// with the test's own server, so tests running side by side don't
@@ -1135,9 +1140,15 @@ pub mod chat_gate {
             return;
         }
         let refusals = gates.get(&k).map_or(0, |g| g.refusals) + 1;
-        let wait = retry_after
-            .unwrap_or_else(|| backoff(refusals))
-            .min(super::RETRY_AFTER_CAP);
+        let asked = retry_after.unwrap_or_else(|| backoff(refusals));
+        if asked > MAX_HOLD {
+            tracing::warn!(
+                "chat service Retry-After of {} s clipped to {} s (issue #671)",
+                asked.as_secs(),
+                MAX_HOLD.as_secs()
+            );
+        }
+        let wait = asked.min(MAX_HOLD);
         tracing::warn!(
             "chat service throttled ({k}): holding calls for {} ms",
             wait.as_millis()
@@ -1231,6 +1242,147 @@ const RETRY_AFTER_CAP: std::time::Duration = std::time::Duration::from_secs(24 *
 /// The longest `Retry-After` waited for before asking again; a longer one
 /// fails the request.
 const MAX_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A URL as an error shown to the user names it (issue #671): its host,
+/// then its path with the ids in it redacted (a conversation's or a
+/// person's id as `19:…`, `8:orgid:…`; GUIDs and long numbers as `…`),
+/// without the query, so the cause after it isn't pushed out of view.
+pub fn display_url(url: &str) -> String {
+    let Ok(u) = url::Url::parse(url) else {
+        return "…".to_string();
+    };
+    let path: Vec<String> = u
+        .path_segments()
+        .map(|segs| {
+            segs.map(|seg| redact_segment(&crate::text::percent_decode(seg)))
+                .collect()
+        })
+        .unwrap_or_default();
+    format!("{}/{}", u.host_str().unwrap_or_default(), path.join("/"))
+}
+
+fn redact_segment(seg: &str) -> String {
+    let guid = |s: &str| s.len() >= 32 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    let long_number = |s: &str| s.len() >= 10 && s.chars().all(|c| c.is_ascii_digit());
+    if guid(seg) || long_number(seg) {
+        return "…".to_string();
+    }
+    // An MRI or a thread id: its kind and the first name in it
+    // (`8:orgid:…`, `19:…`); a short one such as `48:mentions` stays.
+    if seg.contains('@') || (seg.contains(':') && seg.len() > 16) {
+        let mut parts: Vec<&str> = seg.split(':').collect();
+        parts.pop();
+        let kept: Vec<&str> = parts.into_iter().take_while(|p| !guid(p)).collect();
+        return format!("{}:…", kept.join(":"));
+    }
+    seg.to_string()
+}
+
+/// An error as the user is shown it (the status bar, a pane that couldn't
+/// load; issue #671). One that names a URL: its cause first (a throttle and
+/// how long it lasts, a timeout, a refused connection, an HTTP status), then
+/// where it happened, URLs shortened and redacted (display_url), the whole
+/// at most `max` characters and cut only in the where part; before, a chat
+/// GET's URL filled the line and the cause never showed. Any other: as
+/// before, its contexts then its cause. Never a token or a body beyond the
+/// services' short error text.
+pub fn display_error(e: &anyhow::Error, max: usize) -> String {
+    // (An error that names no URL reads as before: its contexts, then its
+    // cause.)
+    let whole = format!("{e:#}");
+    if !whole.contains("http://") && !whole.contains("https://") {
+        return whole.chars().take(max).collect();
+    }
+    let cause = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<HttpError>())
+        .map(|h| {
+            if h.status == 429 {
+                match h.retry_after {
+                    Some(w) => format!(
+                        "throttled by the service (it asked to wait {} s)",
+                        w.as_secs().max(1)
+                    ),
+                    None => "throttled by the service".to_string(),
+                }
+            } else {
+                let body: String = h
+                    .body
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(80)
+                    .collect();
+                if body.trim().is_empty() {
+                    format!("HTTP {}", h.status)
+                } else {
+                    format!("HTTP {}: {}", h.status, body.trim())
+                }
+            }
+        })
+        .or_else(|| {
+            e.chain()
+                .find_map(|c| c.downcast_ref::<reqwest::Error>())
+                .map(|r| {
+                    if r.is_timeout() {
+                        "timed out".to_string()
+                    } else if r.is_connect() {
+                        "couldn't connect".to_string()
+                    } else {
+                        let mut text = r.to_string();
+                        if let Some(u) = r.url() {
+                            text = text.replace(u.as_str(), &display_url(u.as_str()));
+                        }
+                        text
+                    }
+                })
+        })
+        .unwrap_or_else(|| redact_urls(&e.root_cause().to_string()));
+    // Where: the outermost context ("Chat GET <url> failed"), when it
+    // isn't the cause itself.
+    let outer = e.to_string();
+    let place = if e.chain().count() > 1 {
+        redact_urls(&outer)
+    } else {
+        String::new()
+    };
+    let mut text = cause.clone();
+    if !place.is_empty() && place != cause {
+        let room = max.saturating_sub(cause.chars().count() + 3);
+        if room >= 8 {
+            let mut p: String = place.chars().take(room).collect();
+            if place.chars().count() > room {
+                p.pop();
+                p.push('…');
+            }
+            text = format!("{cause} ({p})");
+        }
+    }
+    text.chars().take(max).collect()
+}
+
+/// Every http(s) URL in `text` shortened and redacted (display_url).
+fn redact_urls(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("http") {
+        let tail = &rest[at..];
+        if !(tail.starts_with("https://") || tail.starts_with("http://")) {
+            out.push_str(&rest[..at + 4]);
+            rest = &rest[at + 4..];
+            continue;
+        }
+        let end = tail
+            .find(|c: char| c.is_whitespace() || c == ')' || c == '"' || c == '\'')
+            .unwrap_or(tail.len());
+        out.push_str(&rest[..at]);
+        out.push_str(&display_url(&tail[..end]));
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
 
 /// Whether `e` is a throttle (HTTP 429) under whatever context wraps it:
 /// a service's answer, or the shared chat-service gate refusing at once
@@ -1430,6 +1582,95 @@ mod tests {
         .await;
         assert!(r.is_err());
         assert_eq!(tries.get(), 1);
+    }
+
+    /// Issue #671: the chat-service gate refusing a chat open, as the
+    /// status bar shows it: the cause first, the URL shortened with its
+    /// ids redacted, nothing cut before the cause.
+    #[test]
+    fn an_error_shows_its_cause_first_with_the_url_shortened_and_redacted() {
+        let url = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3A6d498bd5-0ea3-48c9-8c67-071cff52b49f_b4f409f5-e27b-4061-9648-49d387757906%40unq.gbl.spaces/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize=200&startTime=1";
+        let refusal = anyhow::Error::new(HttpError {
+            status: 429,
+            url: url.into(),
+            body: "throttled: the chat service asked to wait 175 s more".into(),
+            retry_after: Some(Duration::from_secs(175)),
+        })
+        .context(format!("Chat GET {url} failed"));
+        let shown = display_error(&refusal, 200);
+        assert!(
+            shown.starts_with("throttled by the service (it asked to wait 175 s)"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains(
+                "amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:…/messages"
+            ),
+            "{shown}"
+        );
+        for id in ["6d498bd5", "b4f409f5", "%3A", "pageSize"] {
+            assert!(!shown.contains(id), "{id} in {shown}");
+        }
+        assert!(shown.chars().count() <= 200);
+        // A tight limit cuts the place, never the cause.
+        let short = display_error(&refusal, 60);
+        assert!(
+            short.starts_with("throttled by the service (it asked to wait 175 s)"),
+            "{short}"
+        );
+        assert!(short.chars().count() <= 60);
+        // Another status: its own short text.
+        let gone = anyhow::Error::new(HttpError {
+            status: 503,
+            url: url.into(),
+            body: "Service Unavailable".into(),
+            retry_after: None,
+        })
+        .context(format!("Chat GET {url} failed"));
+        assert!(display_error(&gone, 200).starts_with("HTTP 503: Service Unavailable ("));
+        // An error without a context is its own (redacted) text.
+        let plain = anyhow::anyhow!(
+            "no route to https://h.example/v1/users/8:orgid:2c3a7b1e-1d3c-4f9e-9f3e-0a1b2c3d4e5f/x"
+        );
+        assert_eq!(
+            display_error(&plain, 200),
+            "no route to h.example/v1/users/8:orgid:…/x"
+        );
+    }
+
+    #[test]
+    fn display_urls_keep_the_place_and_drop_the_ids() {
+        assert_eq!(
+            display_url(
+                "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:mentions/messages?view=x"
+            ),
+            "amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:mentions/messages"
+        );
+        assert_eq!(
+            display_url(
+                "https://h/v1/threads/19:abcdefabcdefabcdefabcdef@thread.v2/consumptionhorizons"
+            ),
+            "h/v1/threads/19:…/consumptionhorizons"
+        );
+        assert_eq!(
+            display_url(
+                "https://h/v1/users/ME/conversations/19:x@unq.gbl.spaces/messages/1797341555350"
+            ),
+            "h/v1/users/ME/conversations/19:…/messages/…"
+        );
+        assert_eq!(display_url("not a url"), "…");
+    }
+
+    /// Issue #671: one 429's Retry-After holds the gate at most Teams'
+    /// 144 s (it was read as up to a day), so chats can't stay unloadable.
+    #[test]
+    fn a_long_retry_after_closes_the_gate_for_at_most_144_s() {
+        let url = "https://gate-cap-test.invalid/v1/users/ME/conversations";
+        chat_gate::note(url, 429, Some(Duration::from_secs(3600)));
+        let left = chat_gate::remaining(url);
+        assert!(left <= Duration::from_secs(144), "{left:?}");
+        assert!(left > Duration::from_secs(140), "{left:?}");
+        chat_gate::note(url, 200, None);
     }
 }
 

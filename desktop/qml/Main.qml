@@ -37,9 +37,10 @@ Window {
     // "Chat | OST Test Team | General | OST", "Calendar | OST".
     title: {
         const app = rail.apps.concat(rail.extraApps).find(a => a.key === rail.current)
-        const item = rail.current !== "chat" || !conversation.visible || !chatBackend.currentChatName ? ""
-            : conversation.isChannel && conversation.teamName ? conversation.teamName + " | " + chatBackend.currentChatName
-            : chatBackend.currentChatName
+        const chatName = chatBackend.currentChatName
+        const item = rail.current !== "chat" || !conversation.visible || !chatName ? ""
+            : conversation.isChannel && conversation.teamName ? conversation.teamName + " | " + chatName
+            : chatName
         // With another account on the device each window also names its
         // account, as Teams: "Chat | Personal | <email> | …" or
         // "Chat | <org> | <email> | …".
@@ -5632,6 +5633,7 @@ Window {
         messages: window.parseMessages(chatBackend.messagesJson)
         perfTimed: true
         messagesStale: chatBackend.messagesCached
+        loadSource: chatBackend
         busy: backend.busy
         onSend: text => chatBackend.sendMessage(text)
         onCall: callBackend.startCall()

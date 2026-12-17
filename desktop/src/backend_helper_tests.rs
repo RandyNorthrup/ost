@@ -328,6 +328,51 @@ fn short_errors_are_one_line() {
     assert_eq!(short_error(&anyhow::anyhow!("")), "");
 }
 
+/// Issue #671: a chat open refused by the chat-service gate, as chat_get
+/// wraps it. The status bar shows the cause, not 200 characters of URL, and
+/// the pane asks again as the gate opens (or after a backoff for a network
+/// error).
+#[test]
+fn a_failed_chat_load_shows_its_cause_and_retries_when_it_can() {
+    use std::time::Duration;
+    use teams_cli::api::client::HttpError;
+    let url = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3A6d498bd5-0ea3-48c9-8c67-071cff52b49f_b4f409f5-e27b-4061-9648-49d387757906%40unq.gbl.spaces/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize=200&startTime=1";
+    let refused = |wait: u64| {
+        anyhow::Error::new(HttpError {
+            status: 429,
+            url: url.into(),
+            body: format!("throttled: the chat service asked to wait {wait} s more"),
+            retry_after: Some(Duration::from_secs(wait)),
+        })
+        .context(format!("Chat GET {url} failed"))
+    };
+    let shown = short_error(&refused(175));
+    assert!(
+        shown.starts_with("throttled by the service (it asked to wait 175 s)"),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("6d498bd5") && !shown.contains("b4f409f5"),
+        "{shown}"
+    );
+    assert!(shown.contains("/conversations/19:…/messages"), "{shown}");
+    // As the gate opens, and a second more; never past its longest hold.
+    assert_eq!(
+        chat::messages_retry_wait(&refused(175), 1),
+        Duration::from_secs(145)
+    );
+    assert_eq!(
+        chat::messages_retry_wait(&refused(20), 1),
+        Duration::from_secs(21)
+    );
+    // A network error: 5, 15, 30, then every 60 s.
+    let net = anyhow::anyhow!("connection reset").context(format!("Chat GET {url} failed"));
+    let waits: Vec<u64> = (1..=5)
+        .map(|n| chat::messages_retry_wait(&net, n).as_secs())
+        .collect();
+    assert_eq!(waits, [5, 15, 30, 60, 60]);
+}
+
 /// Held by the tests that move the process-wide profile card generation,
 /// so one test's request doesn't make another's answer stale.
 pub(super) static PROFILE_CARD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());

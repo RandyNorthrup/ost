@@ -7209,9 +7209,11 @@ pub(crate) fn status_request_dropped(
 /// A short, single-line error for the status bar. Never includes tokens:
 /// engine errors are built from endpoint error codes, not response bodies.
 fn short_error(e: &anyhow::Error) -> String {
-    let text = format!("{e:#}");
-    let line = text.lines().next().unwrap_or_default();
-    line.chars().take(200).collect()
+    // (Its cause first, URLs shortened and their ids redacted: a chat
+    // GET's URL used to fill the 200 characters before the cause, issue
+    // #671.)
+    let text = api::client::display_error(e, 200);
+    text.lines().next().unwrap_or_default().to_string()
 }
 
 /// Channel id → its last activity (ms), from the chat service's list.
@@ -10236,15 +10238,23 @@ async fn load_messages(
     let client = timed("load: client", TeamsClient::new()).await?;
     // One round of requests, made together (TASK-0457): the newest page,
     // the conversation (its facts and your read position), its read
-    // horizons, saved messages and pins, as Teams loads them.
+    // horizons, saved messages and pins, as Teams loads them. The page and
+    // the conversation wait out a throttle and ask again, as Teams' retry
+    // policy does, instead of failing the open (issue #671: one 429 closed
+    // the chat-service gate and every chat opened meanwhile stayed blank).
     let (page, state, horizon, rc, pinned) = tokio::join!(
         timed(
             "req: timeline page",
-            api::messages::read_timeline_page(&client, &chat_id, api::messages::PAGE_SIZE, None)
+            retry_throttled(|| api::messages::read_timeline_page(
+                &client,
+                &chat_id,
+                api::messages::PAGE_SIZE,
+                None
+            ))
         ),
         timed(
             "req: conversation",
-            api::messages::conversation_state(&client, &chat_id)
+            retry_throttled(|| api::messages::conversation_state(&client, &chat_id))
         ),
         timed(
             "req: peer read horizon",
