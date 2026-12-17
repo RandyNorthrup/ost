@@ -28,7 +28,7 @@ Item {
     }
     readonly property int secondsLeft: retryAt > 0 ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : -1
     readonly property string retryText: secondsLeft < 0 ? ""
-        : secondsLeft >= 60 ? qsTr("Trying again in %1:%2").arg(Math.floor(secondsLeft / 60)).arg(String(secondsLeft % 60).padStart(2, "0"))
+        : secondsLeft >= 60 ? qsTr("Trying again in %1:%2").arg(Math.floor(secondsLeft / 60)).arg((secondsLeft % 60 < 10 ? "0" : "") + (secondsLeft % 60))
         : qsTr("Trying again in %1 s").arg(secondsLeft)
 
     component RetryButton: Rectangle {
