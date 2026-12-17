@@ -44,6 +44,9 @@ pub struct OutgoingCall {
     joined_compliance: Vec<super::compliance::ComplianceRecording>,
     /// Recorders seen only in reduced form before the call was ours.
     reduced_bots: Vec<String>,
+    /// Recorders seen leaving before the call was ours, until seen again:
+    /// one back after leaving loses its departure state (Codex).
+    departed_bots: Vec<String>,
     skype_token: String,
     end_url: Option<String>,
     call_leg: Option<String>,
@@ -650,6 +653,23 @@ impl OutgoingCall {
         let update = super::compliance::compliance_recordings(json);
         if !update.is_empty() {
             self.joined_compliance = super::compliance::merged(&self.joined_compliance, &update);
+            for u in update.iter().filter(|u| u.state == "Left") {
+                if !self.departed_bots.contains(&u.bot) {
+                    self.departed_bots.push(u.bot.clone());
+                }
+            }
+        }
+        // A recorder back after leaving (named in reduced form again): its
+        // departure's state goes, so the participant list's answer for it
+        // counts once the call is ours, as the call shown's and a held
+        // call's do (Codex).
+        let back: Vec<String> = super::compliance::reduced_bots(json)
+            .into_iter()
+            .filter(|b| self.departed_bots.contains(b))
+            .collect();
+        if !back.is_empty() {
+            self.joined_compliance = super::compliance::rejoined(&self.joined_compliance, &back);
+            self.departed_bots.retain(|b| !back.contains(b));
         }
         // A recorder named only in reduced form: kept, to be asked about
         // once the call is ours (Codex).
@@ -6506,6 +6526,7 @@ async fn start_tagged(
             .map(super::compliance::compliance_recordings)
             .unwrap_or_default(),
         reduced_bots: Vec::new(),
+        departed_bots: Vec::new(),
         call_id: chain_id.clone(),
         call_tag: call_tag.clone(),
         tags: MediaTags::default(),
