@@ -24,6 +24,7 @@ fn main() {
         "qml/LeaveChatDialog.qml",
         "qml/Conversation.qml",
         "qml/MessagesLoadError.qml",
+        "qml/SmartReplyAsk.qml",
         "qml/Avatar.qml",
         "qml/StatusBanner.qml",
         "qml/AvailabilityBox.qml",
