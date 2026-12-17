@@ -352,6 +352,9 @@ pub fn listed_facts(id: &str) -> Option<ThreadFacts> {
     })
 }
 
+/// How long Activity waits for the start's teams list to name its channels.
+const TEAMS_LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// A thread that didn't answer (throttled, the network) isn't asked again
 /// before this (TASK-0728: each refresh asked every one again).
 const THREAD_RETRY: std::time::Duration = std::time::Duration::from_secs(120);
@@ -378,6 +381,35 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
     // Teams desktop 26304 makes no per-item thread reads for Activity).
     if let Some(known) = listed_facts(id) {
         return Some(known);
+    }
+    // A one-to-one chat has no topic, team or backroom kind to read
+    // (TASK-0873: a start read six of them; Teams reads none).
+    if id.starts_with("19:") && id.ends_with("@unq.gbl.spaces") {
+        return Some(ThreadFacts::default());
+    }
+    // (One read of a thread at a time: Activity loads side by side asked
+    // for the same thread at once, and each read it; TASK-0873.)
+    let one = {
+        static READING: std::sync::Mutex<
+            Option<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+        > = std::sync::Mutex::new(None);
+        READING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .entry(id.to_string())
+            .or_default()
+            .clone()
+    };
+    let _one = one.lock().await;
+    // (What the read just waited for found, or left to ask again later.)
+    if let Some(k) = KNOWN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(id).cloned())
+    {
+        return k;
     }
     if let Some((_, meanwhile)) = RETRY_AT
         .lock()
@@ -549,6 +581,15 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
         return;
     }
     let defs = app_definitions(client, &app_ids).await;
+    // A channel the teams list will name: the start reads it alongside
+    // Activity (TASK-0873), so its first read is waited for (8 s at most)
+    // rather than each channel's thread read.
+    if threads.iter().any(|t| {
+        (t.ends_with("@thread.tacv2") || t.ends_with("@thread.skype"))
+            && super::teams::listed_channel(t).is_none()
+    }) {
+        super::teams::teams_list_read(TEAMS_LIST_WAIT).await;
+    }
     // (two at a time: the chat service throttles a burst, and once it has,
     // the rest wait behind its shared gate rather than ask; TASK-0728)
     let mut facts: std::collections::HashMap<String, Option<ThreadFacts>> =
