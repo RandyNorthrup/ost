@@ -29,6 +29,7 @@ crate turns on.
 | `h264_fua` | H.264 RTP payloads (single NAL, FU-A) reassembled | `calling/video.rs` |
 | `h264_depacketizer` | H.264 RTP payloads (single NAL, STAP-A, FU-A) put back in order, then into access units (needs `--features video`) | `calling/webrtc_video.rs` |
 | `h264_headers` | A received H.264 stream through the GPU decoder's parsers (SPS, PPS and slice headers) and its picture buffer, checking that no surface is lost or used twice (needs `--features video`, Linux) | `calling/vaapi_h264_dec.rs` |
+| `mjpeg_headers` | A camera's MJPEG frames through the GPU decoder's JPEG header parser (needs `--features video`, Linux) | `calling/vaapi_jpeg.rs` |
 | `call_signaling` | Call invitations and callbacks (re-offers, transfers, parks) | `calling/incoming.rs`, `calling/mod.rs` |
 | `trouter_frame` | Trouter socket frames: the data frame decoded once (`DataFrame::parse`), the gzip and base64 layers, `chat_event_json`, call payloads and sync replies | `trouter/mod.rs`, `trouter/websocket.rs` |
 | `html_sanitizer` | Message HTML: `sanitize_core` through every entry point, `strip_html`, `body_for_display`, link previews, reader text | `api/messages.rs`, `api/chat.rs`, `calling/meeting_info.rs`, `api/url_preview.rs`, `api/reader_text.rs` |
@@ -56,7 +57,7 @@ cargo install cargo-fuzz --locked
 ```
 
 and the build dependencies of the engine (the desktop's `build-deb.sh
---deps-only` installs them; `h264_depacketizer` and `h264_headers` need
+--deps-only` installs them; `h264_depacketizer`, `h264_headers` and `mjpeg_headers` need
 the camera and codec ones, the `video` feature). Then, from the repository root:
 
 ```sh

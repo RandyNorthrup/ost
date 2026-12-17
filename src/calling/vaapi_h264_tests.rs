@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::calling::codec::H264Decoder;
+use crate::calling::vaapi::CodedSegment;
 
 #[test]
 fn the_structs_are_libvas_size() {

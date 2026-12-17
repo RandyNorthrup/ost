@@ -689,6 +689,13 @@ pub fn redact(data: &[u8]) {
     let _ = redact(&s, Level::Personal);
 }
 
+/// A USB camera's MJPEG frame: the header parser of the GPU decoder
+/// (`decode` opens the GPU first, so it is fuzzed on its own).
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub fn mjpeg_headers(data: &[u8]) {
+    calling::vaapi_jpeg::fuzzing::jpeg_headers(data);
+}
+
 /// A target's name and body.
 pub type Target = (&'static str, fn(&[u8]));
 
@@ -700,6 +707,8 @@ pub fn targets() -> Vec<Target> {
     all.push(("h264_depacketizer", h264_depacketizer));
     #[cfg(all(feature = "video", target_os = "linux"))]
     all.push(("h264_headers", h264_headers));
+    #[cfg(all(feature = "video", target_os = "linux"))]
+    all.push(("mjpeg_headers", mjpeg_headers));
     all
 }
 
