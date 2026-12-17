@@ -69,6 +69,13 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "layerOverlay"]
         fn layer_overlay(self: Pin<&mut WindowTool>);
+
+        /// The window's frame with its alpha (src/native.cpp ost_item_window_alpha): saved to
+        /// `path` (a PNG; empty: not saved), and as JSON where its alpha is below 255 and the
+        /// window's surface format. Empty on failure. For the overlap scan (OverlapScan.qml).
+        #[qinvokable]
+        #[cxx_name = "alphaScan"]
+        fn alpha_scan(self: Pin<&mut WindowTool>, path: &QString) -> QString;
     }
 
     // QQuickItem takes a QQuickItem parent; QML parents it.
@@ -90,6 +97,12 @@ unsafe extern "C" {
     /// Its layer-shell window: exclusive zone -1, on its QWindow's screen
     /// (src/native.cpp).
     fn ost_item_layer_overlay(item: *mut core::ffi::c_void);
+    fn ost_item_window_alpha(
+        item: *mut core::ffi::c_void,
+        path: *const core::ffi::c_char,
+        out: *mut core::ffi::c_char,
+        cap: usize,
+    ) -> usize;
     /// Anchor `item`'s layer-shell window (src/native.cpp).
     fn ost_item_layer_place(
         item: *mut core::ffi::c_void,
@@ -154,5 +167,28 @@ impl qobject::WindowTool {
     pub fn layer_overlay(self: Pin<&mut Self>) {
         // SAFETY: as in exposed.
         unsafe { ost_item_layer_overlay(self.item()) }
+    }
+
+    pub fn alpha_scan(mut self: Pin<&mut Self>, path: &QString) -> QString {
+        let Ok(path) = std::ffi::CString::new(path.to_string()) else {
+            return QString::default();
+        };
+        let mut buf: Vec<u8> = vec![0; 64 * 1024];
+        for _ in 0..2 {
+            let item = self.as_mut().item();
+            // SAFETY: as in exposed; `buf` is writable for its length, and the C++ side writes at
+            // most `cap` bytes (the JSON and its terminating zero) or nothing.
+            let n = unsafe {
+                ost_item_window_alpha(item, path.as_ptr(), buf.as_mut_ptr().cast(), buf.len())
+            };
+            if n == 0 {
+                return QString::default();
+            }
+            if n < buf.len() {
+                return QString::from(String::from_utf8_lossy(&buf[..n]).as_ref());
+            }
+            buf = vec![0; n + 1];
+        }
+        QString::default()
     }
 }
