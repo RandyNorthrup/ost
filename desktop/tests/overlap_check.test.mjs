@@ -591,3 +591,15 @@ test("a scrim at Teams' alpha carries its allowance to the pixel check; a shadow
     const pop = surfaces.find(s => s.kind === "popup");
     if (pop) assert.deepEqual(pop.own, [{ x: 316, y: 216, w: 200, h: 20 }]);
 });
+
+test("an outlined popup with no background still lets the chat through (Codex review)", () => {
+    const { view } = chat();
+    // (a full-size rectangle with a 1 px border and a clear colour: an outline, no fill)
+    const outline = item("QQuickRectangle", { width: 200, height: 120, color: { a: 0 }, border: { width: 1, color: { a: 1 } }, radius: 4, gradient: null });
+    const menu = item("QQuickPopupItem", { x: 10, y: 60, width: 200, height: 120 }, [outline, text("Pin", { x: 12, y: 100, width: 100, height: 20 })]);
+    const surfaces = [];
+    const f = findOverlaps(popupOver(view, menu), 1000, T, 80, opacityOpts({ surfaces }));
+    assert.deepEqual(f.map(x => [x.kind, x.surface]), [["surface without a background over text", "popup"]]);
+    // and its outline is masked as edges only, so the pixel check still measures inside it
+    assert.deepEqual(surfaces.find(s => s.kind === "popup").own.filter(o => !o.edge).length, 1); // (its own text)
+});

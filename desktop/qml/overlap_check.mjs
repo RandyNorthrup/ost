@@ -211,6 +211,8 @@ function surfaceOf(it, T) {
     const own = [];
     for (const p of ps) {
         if (p.fill) { if (p.r.w < box.w - 3 || p.r.h < box.h - 3) own.push({ x: p.r.x, y: p.r.y, w: p.r.w, h: p.r.h, edge: true }) }
+        // (a rectangle drawing only its border, an outline: its edges are its own, not its inside)
+        else if (isRectLike(p.it)) own.push({ x: p.r.x, y: p.r.y, w: p.r.w, h: p.r.h, edge: true });
         else if (isText(p.it)) own.push(clipTo(glyphs(p.it, T), p.r));
         // (a shadow or other effect is drawn behind the background, not over it: not its content)
         else if (!/Shadow|Effect|Blur|Glow/.test(typeOf(p.it))) own.push({ x: p.r.x, y: p.r.y, w: p.r.w, h: p.r.h });

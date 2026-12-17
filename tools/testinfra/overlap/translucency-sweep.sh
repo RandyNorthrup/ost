@@ -10,7 +10,7 @@
 #   translucency-sweep.sh --bin <harness ost-desktop> --out <dir> --profile <p>
 #        [--themes light,dark,highContrast] [--scale 1] [--size 1268x758] [--chat <name>]
 #        (the one-on-one chat with that name, else the first one-on-one)
-#        [--mode full|scroll] [--compositor] [--qml <dir>] [--until <epoch s>] [--sandbox <id>]
+#        [--mode full|scroll|views] [--compositor] [--qml <dir>] [--until <epoch s>] [--sandbox <id>]
 #
 # Each run (theme x scale), in this order:
 #  1. the pipe's own check: a test popup (OverlapScan.qml fixture) over the open chat, at alpha
@@ -19,6 +19,8 @@
 #     list on show (messages, chat list) scrolled to 0.25 / 0.5 / 0.75 of its range, each also
 #     9 px further (text straddling each sticky edge), mid-flick both ways and pulled past both
 #     ends where its bounds let a person pull it (overshoot);
+#     views mode: the chat, a group chat and a channel, each list through every scroll state, and
+#     nothing else (no popups, Settings, other views or banners; with --compositor, its shots);
 #  3. full mode: popups and bars over the messages (hover bar, ··· menu, right-click menu,
 #     reactions, chat menu, emoji, the header's hover card, a rail tooltip); a group chat and a
 #     channel; every Settings page (the nav and the first three pages through all the states,
@@ -179,16 +181,21 @@ stripes_down() { [ -n "$stripes_pid" ] && kill "$stripes_pid" 2>/dev/null; strip
 shot() { # name: OST's active window, then the whole current monitor (in a sandbox: the whole
   # layout and OST's window rectangle in it)
   if [ -n "$sandbox" ]; then
+    # OST's window and the output it's on (name x y w h scale): the shots are of that output
+    # only, so its rectangle (in the layout's points) is moved to the output's origin and scaled
+    local win o
+    win=$("$SANDBOX_SH" windows "$sandbox" 2>/dev/null | jq -c 'select((.app_id // "") | test("ost"; "i"))' | head -1)
+    o=$("$SANDBOX_SH" outputs "$sandbox" 2>/dev/null | awk -v n="$(jq -r '.output // ""' <<<"${win:-null}")" '$1 == n')
+    if [ -z "$win" ] || [ -z "$o" ]; then : > "$dir/comp-$1-rect.json"; return; fi
+    local oname ox oy _w _h os; read -r oname ox oy _w _h os <<<"$o"
     # (two shots over two solid backgrounds, green then magenta: wherever OST lets any of what's
     # behind it through, even partly, the pixel moves from one to the other; then the stripes back)
     SWAYSOCK=$sb_sock swaymsg 'output * bg #00ff00 solid_color' >/dev/null; sleep 0.5
-    "$SANDBOX_SH" shot "$sandbox" "$dir/comp-$1-mon.png" >/dev/null 2>&1
+    "$SANDBOX_SH" shot "$sandbox" "$dir/comp-$1-mon.png" "$oname" >/dev/null 2>&1
     SWAYSOCK=$sb_sock swaymsg 'output * bg #ff00ff solid_color' >/dev/null; sleep 0.5
-    "$SANDBOX_SH" shot "$sandbox" "$dir/comp-$1-mon2.png" >/dev/null 2>&1
+    "$SANDBOX_SH" shot "$sandbox" "$dir/comp-$1-mon2.png" "$oname" >/dev/null 2>&1
     SWAYSOCK=$sb_sock swaymsg "output * bg $out/stripes.png tile" >/dev/null
-    local sc; sc=$("$SANDBOX_SH" outputs "$sandbox" 2>/dev/null | awk 'NR == 1 { print $6 }')
-    "$SANDBOX_SH" windows "$sandbox" 2>/dev/null | jq -c --argjson s "${sc:-1}" 'select((.app_id // "") | test("ost"; "i")) + { scale: $s }' \
-      | head -1 > "$dir/comp-$1-rect.json"
+    jq -c --argjson ox "$ox" --argjson oy "$oy" --argjson s "$os" '. + { origin: [$ox, $oy], scale: $s }' <<<"$win" > "$dir/comp-$1-rect.json"
     return
   fi
   spectacle -b -n -a -e -S -o "$dir/comp-$1-win.png" >/dev/null 2>&1
@@ -250,17 +257,20 @@ run() { # theme
     for p in msgmenu rightmenu reactions chatmenu emoji hovercard participants dialog notify; do
       cmd "overlap-transition $p chat-tr-$p-$tag"; sleep 4
     done
-    local gid chid
+  fi
+  # a group chat and a channel (full mode: mid-way and past the end; views mode: all the scroll states)
+  if { [ "$mode" = full ] || [ "$mode" = views ]; } && ! late; then
+    local gid chid how; how=$([ "$mode" = views ] && echo scroll || echo mid)
     gid=$(ask "(chatList.chats.find(c => c.id.endsWith('@thread.v2') && !c.isMeeting) || {}).id || ''" | tr -d '"')
     # (each scanned only once it's the chat on show: a view that didn't open it would scan the last one)
     opened() { [ -n "$1" ] && [ "$(ask "chatBackend.currentChatId" | tr -d '"')" = "$1" ] \
       || { echo "OVERLAP-SKIP $2: chat $1 didn't open" >> "$dir/skipped.txt"; return 1; }; }
-    [ -n "$gid" ] && { view "chat:$gid" 6; opened "$gid" group && { scan "group-rest-$tag"; each_list "group-$tag" mid; }; }
+    [ -n "$gid" ] && { view "chat:$gid" 6; opened "$gid" group && { scan "group-rest-$tag"; each_list "group-$tag" "$how"; }; }
     chid=$(ask "((JSON.parse(chatBackend.teamsJson || '[]').find(t => (t.channels || []).length) || { channels: [{}] }).channels[0].id) || ''" | tr -d '"')
-    [ -n "$chid" ] && { view "chat:$chid" 7; opened "$chid" channel && { scan "channel-rest-$tag"; each_list "channel-$tag" mid; }; }
+    [ -n "$chid" ] && { view "chat:$chid" 7; opened "$chid" channel && { scan "channel-rest-$tag"; each_list "channel-$tag" "$how"; }; }
   fi
   # Settings: the nav and the pages
-  if ! late; then
+  if [ "$mode" != views ] && ! late; then
     view settings 4
     local keys k i=0
     keys=$(ask "window.settingsView.pages.map(p => p.key).join(' ')" | tr -d '"')
@@ -284,7 +294,7 @@ run() { # theme
   fi
   # app banners shown over the views (the field agent, 2026-12-17: the bottom status banner floats
   # over Settings' page): each on, the chat and Settings' General page scrolled under it, then off
-  if ! late; then
+  if [ "$mode" != views ] && ! late; then
     local kinds="status offline dnd note"
     [ "$mode" = full ] || kinds="status offline"
     for b in $kinds; do
