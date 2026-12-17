@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+"""Pointer-only buttons in the QML: each must also work by keyboard (TASK-0857).
+
+An Item made into a button with a TapHandler (onTapped / onSingleTapped) or a
+MouseArea (onClicked / onPressed / onReleased), instead of a Control, gets
+none of what a Control gives for free: Tab doesn't reach it, Enter and Space
+do nothing, and a screen reader doesn't know it's a button. For each such
+item (the handler's parent, or the MouseArea itself) this checks that it, or
+the component it is an instance of, has:
+
+- focus:  `activeFocusOnTab:` (not literally false), or `focusPolicy:`;
+- keys:   Enter/Return and Space handled (`Keys.onReturnPressed` or
+          `Keys.onEnterPressed`, and `Keys.onSpacePressed`, or a
+          `Keys.onPressed` / `Keys.onReleased` handler naming the keys);
+- role:   `Accessible.role:`;
+- name:   `Accessible.name:` (on the item, its component's root, or on
+          every instance of its component).
+
+Not checked: Controls (Button, ItemDelegate, MenuItem…: they handle the keys
+themselves), handlers turned off with a literal `enabled: false`, and
+handlers that don't take the left button (a right-click menu). A decorative
+or pointer-only item is exempt with a comment on the handler's line, the line
+above it, or in the item itself:
+
+    // keyboard: <why it needs no keyboard access>
+
+An exemption without a reason is a finding of its own.
+
+The count per file may only shrink: tools/lint/qml-keyboard-baseline.json
+holds each file's count, a file above it fails, and so does one below it
+until the baseline is lowered (`--update`), as qmllint's baseline works.
+
+Usage: tools/lint/qml_keyboard.py            check against the baseline
+       tools/lint/qml_keyboard.py --report   every finding, and the count by file
+       tools/lint/qml_keyboard.py --update   write the baseline from the tree
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+QML = os.path.join(ROOT, "desktop", "qml")
+BASELINE = os.path.join(ROOT, "tools", "lint", "qml-keyboard-baseline.json")
+
+# Qt Quick Controls that handle focus and keys themselves (or aren't buttons).
+CONTROLS = {
+    "AbstractButton",
+    "Button",
+    "CheckBox",
+    "CheckDelegate",
+    "ComboBox",
+    "DelayButton",
+    "ItemDelegate",
+    "MenuBarItem",
+    "MenuItem",
+    "RadioButton",
+    "RadioDelegate",
+    "RoundButton",
+    "Slider",
+    "SpinBox",
+    "Switch",
+    "SwitchDelegate",
+    "SwipeDelegate",
+    "TabButton",
+    "TextArea",
+    "TextEdit",
+    "TextField",
+    "TextInput",
+    "ToolButton",
+}
+
+EXEMPT = re.compile(r"//\s*keyboard:(.*)$", re.M)
+
+
+def scan(src):
+    """The QML objects in `src`: [{type, start, end, parent, children, inline}]
+    in source order. An object is `Type {` (a capitalised, possibly dotted name
+    before the brace); `component Name: Type {` records Name in `inline`.
+    Strings, template literals, comments and regular expressions are skipped,
+    and JavaScript braces are not objects."""
+    n, i, stack, objs = len(src), 0, [], []
+    while i < n:
+        c = src[i]
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        if c == "/":
+            k = i - 1
+            while k >= 0 and src[k] in " \t":
+                k -= 1
+            if k < 0 or src[k] in "(,=:[!&|?{};\n+-*%<>~^" or src[max(0, k - 5) : k + 1].endswith("return"):
+                j, cls = i + 1, False
+                while j < n and src[j] != "\n":
+                    if src[j] == "\\":
+                        j += 2
+                        continue
+                    if src[j] == "[":
+                        cls = True
+                    elif src[j] == "]":
+                        cls = False
+                    elif src[j] == "/" and not cls:
+                        break
+                    j += 1
+                i = j + 1
+                continue
+        if c in "\"'`":
+            i += 1
+            while i < n and src[i] != c:
+                if src[i] == "\\":
+                    i += 1
+                i += 1
+            i += 1
+            continue
+        if c == "{":
+            pre = src[max(0, i - 200) : i]
+            m = re.search(r"(?:^|[\s;:{(,\[])([A-Z]\w*(?:\.[A-Z]\w*)*)\s*$", pre)
+            obj = bool(m) and not re.search(r"(=>|\)|=)\s*$", pre)
+            inline = None
+            if obj:
+                ic = re.search(r"\bcomponent\s+(\w+)\s*:\s*" + re.escape(m.group(1)) + r"\s*$", pre)
+                inline = ic.group(1) if ic else None
+            stack.append((i, obj, m.group(1) if obj else None, inline))
+        elif c == "}" and stack:
+            start, obj, typ, inline = stack.pop()
+            if obj:
+                objs.append({"type": typ, "start": start, "end": i, "inline": inline})
+        i += 1
+    objs.sort(key=lambda o: o["start"])
+    for k, o in enumerate(objs):
+        o["parent"] = None
+        o["children"] = []
+        for j in range(k - 1, -1, -1):
+            if objs[j]["start"] < o["start"] and o["end"] < objs[j]["end"]:
+                o["parent"] = j
+                objs[j]["children"].append(k)
+                break
+    for o in objs:
+        own, pos = [], o["start"] + 1
+        for ch in o["children"]:
+            own.append(src[pos : objs[ch]["start"]])
+            pos = objs[ch]["end"] + 1
+        own.append(src[pos : o["end"]])
+        o["raw"] = "".join(own)
+        o["text"] = strip_comments(o["raw"])
+    return objs
+
+
+def strip_comments(text):
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def binding(text, name):
+    """The text of `name: …` in an object's own text (to the end of the line,
+    or of the braced block it opens), or None."""
+    m = re.search(r"(?:^|[;{\s])" + re.escape(name) + r"\s*:", text)
+    if not m:
+        return None
+    rest = text[m.end() :]
+    line = rest.split("\n", 1)[0]
+    if "{" in line:
+        depth, out = 0, []
+        for ch in rest:
+            out.append(ch)
+            depth += ch == "{"
+            depth -= ch == "}"
+            if depth == 0 and ch == "}":
+                break
+        return "".join(out)
+    return line
+
+
+def parts(text):
+    """Which of focus, keys, role and name an object's own text provides."""
+    got = set()
+    focus = binding(text, "activeFocusOnTab")
+    if (
+        (focus is not None and focus.strip().split(";")[0].strip() != "false")
+        or binding(text, "focusPolicy") is not None
+        or re.search(r"(?:^|[;{\s])KeyNavigation\.\w+\s*:", text)
+    ):
+        got.add("focus")
+    handlers = " ".join(filter(None, (binding(text, "Keys.onPressed"), binding(text, "Keys.onReleased"))))
+    enter = (
+        binding(text, "Keys.onReturnPressed") is not None
+        or binding(text, "Keys.onEnterPressed") is not None
+        or re.search(r"Key_(Return|Enter)\b", handlers)
+    )
+    space = binding(text, "Keys.onSpacePressed") is not None or re.search(r"Key_Space\b", handlers)
+    if enter and space:
+        got.add("keys")
+    if binding(text, "Accessible.role") is not None:
+        got.add("role")
+    if binding(text, "Accessible.name") is not None:
+        got.add("name")
+    return got
+
+
+def is_button_handler(o):
+    """A TapHandler or MouseArea that acts on a left click."""
+    t = o["text"]
+    if o["type"] == "TapHandler":
+        acts = binding(t, "onTapped") is not None or binding(t, "onSingleTapped") is not None
+    elif o["type"] == "MouseArea":
+        acts = any(binding(t, h) is not None for h in ("onClicked", "onPressed", "onReleased"))
+    else:
+        return False
+    if not acts:
+        return False
+    enabled = binding(t, "enabled")
+    if enabled is not None and enabled.strip().split(";")[0].strip() == "false":
+        return False
+    buttons = binding(t, "acceptedButtons")
+    if buttons is not None and "LeftButton" not in buttons and "AllButtons" not in buttons:
+        return False
+    return True
+
+
+def owner(objs, o):
+    """An enclosing object (same file) that keeps the keyboard for its items:
+    it takes focus (activeFocusOnTab, `focus: true`, or a FocusScope) and
+    handles keys (Keys.onPressed / onReleased), as MenuPopup does for its rows
+    (arrows move, Enter and Space activate)."""
+    i = o["parent"]
+    while i is not None:
+        a = objs[i]
+        t = a["text"]
+        keys = binding(t, "Keys.onPressed") is not None or binding(t, "Keys.onReleased") is not None
+        focus = (
+            a["type"] == "FocusScope" or "focus" in parts(t) or (binding(t, "focus") or "").strip().startswith("true")
+        )
+        if keys and focus:
+            return a
+        i = a["parent"]
+    return None
+
+
+def line_of(src, pos):
+    return src.count("\n", 0, pos) + 1
+
+
+class Tree:
+    """Every QML file's objects, and its components' roots (a file's root is
+    component <file name>; `component X: …` is X in that file)."""
+
+    def __init__(self, files):
+        self.files = {}
+        self.components = {}  # name -> (path, object) for file components
+        self.inline = {}  # (path, name) -> object
+        for path, src in files.items():
+            objs = scan(src)
+            self.files[path] = (src, objs)
+            roots = [o for o in objs if o["parent"] is None]
+            if roots:
+                self.components[os.path.splitext(os.path.basename(path))[0]] = (path, roots[0])
+            for o in objs:
+                if o["inline"]:
+                    self.inline[(path, o["inline"])] = o
+
+    def definition(self, path, typ):
+        """The root object of the component `typ` names in `path` (inline
+        first, then a file of the same folder), or None."""
+        if (path, typ) in self.inline:
+            return path, self.inline[(path, typ)]
+        return self.components.get(typ)
+
+    def provided(self, path, o, seen=None):
+        """What an object, with the components it is an instance of, provides;
+        and whether it is (or derives from) a Control."""
+        seen = seen or set()
+        got, control = parts(o["text"]), o["type"] in CONTROLS
+        d = self.definition(path, o["type"])
+        if d and id(d[1]) not in seen and d[1] is not o:
+            seen.add(id(d[1]))
+            more, ctl = self.provided(d[0], d[1], seen)
+            got |= more
+            control = control or ctl
+        return got, control
+
+    def instances_all_give(self, path, root, part):
+        """Whether `root` is a component root whose every instance (at least
+        one) provides `part` itself (an Accessible.name per instance, say)."""
+        names = [n for (p, n), r in self.inline.items() if r is root and p == path]
+        if not names:
+            names = [n for n, (p, r) in self.components.items() if r is root and p == path]
+        if not names:
+            return False
+        name, found = names[0], 0
+        for p, (_src, objs) in self.files.items():
+            for o in objs:
+                if o["type"] == name and o is not root and (p == path or (path, name) not in self.inline):
+                    if part not in parts(o["text"]):
+                        return False
+                    found += 1
+        return found > 0
+
+
+def findings(tree):
+    """[(path, line, kind, detail)]: one per item acting as a button."""
+    out = []
+    for path, (src, objs) in sorted(tree.files.items()):
+        done = set()
+        for h in objs:
+            if not is_button_handler(h):
+                continue
+            item_index = h["parent"] if h["type"] == "TapHandler" else objs.index(h)
+            if item_index is None:
+                continue
+            item = objs[item_index]
+            parent = objs[h["parent"]] if h["parent"] is not None else None
+            hline = line_of(src, h["start"])
+            line_start = src.rfind("\n", 0, h["start"]) + 1
+            prev_start = src.rfind("\n", 0, max(0, line_start - 1)) + 1
+            near = src[prev_start : src.find("\n", h["start"]) if src.find("\n", h["start"]) >= 0 else len(src)]
+            exempt = EXEMPT.search(near) or EXEMPT.search(item["raw"]) or EXEMPT.search(h["raw"])
+            key = item_index
+            if key in done:
+                continue
+            if exempt:
+                done.add(key)
+                if len(exempt.group(1).strip()) < 3:
+                    out.append((path, hline, "exemption", "a `// keyboard:` exemption without a reason"))
+                continue
+            got, control = tree.provided(path, item)
+            if control:
+                done.add(key)
+                continue
+            if h["type"] == "MouseArea" and parent is not None and item is h:
+                pgot, pctl = tree.provided(path, parent)
+                if pctl:
+                    done.add(key)
+                    continue
+                got |= pgot
+            if item["parent"] is None or item["inline"]:
+                for part in ("focus", "keys", "role", "name"):
+                    if part not in got and tree.instances_all_give(path, item, part):
+                        got.add(part)
+            if not {"focus", "keys"} <= got and owner(objs, item):
+                got |= {"focus", "keys"}
+            missing = [p for p in ("focus", "keys", "role", "name") if p not in got]
+            done.add(key)
+            if missing:
+                what = f"{item['type']}{' (component ' + item['inline'] + ')' if item['inline'] else ''}"
+                out.append(
+                    (path, line_of(src, item["start"]), "button", f"{what} with a {h['type']}: no {', '.join(missing)}")
+                )
+    return out
+
+
+def load_tree(folder=QML):
+    files = {}
+    for dirpath, _dirs, names in os.walk(folder):
+        for name in names:
+            if name.endswith(".qml"):
+                p = os.path.join(dirpath, name)
+                with open(p, encoding="utf-8") as f:
+                    files[os.path.relpath(p, ROOT)] = f.read()
+    return Tree(files)
+
+
+def counts(found):
+    c = {}
+    for path, *_ in found:
+        c[path] = c.get(path, 0) + 1
+    return dict(sorted(c.items()))
+
+
+def compare(current, baseline):
+    """Lines saying where the tree and the baseline disagree ("" when they don't)."""
+    out = []
+    for path in sorted(set(current) | set(baseline)):
+        now, was = current.get(path, 0), baseline.get(path, 0)
+        if now > was:
+            out.append(f"{path}: {now} pointer-only buttons, the baseline allows {was}")
+        elif now < was:
+            out.append(f"{path}: {now} pointer-only buttons, below the baseline's {was}: lower it (--update)")
+    return "\n".join(out)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--report", action="store_true", help="list every finding and the count by file")
+    ap.add_argument("--update", action="store_true", help="write the baseline from the tree")
+    args = ap.parse_args(argv)
+    found = findings(load_tree())
+    current = counts(found)
+    if args.report:
+        for path, line, _kind, detail in found:
+            print(f"{path}:{line}: {detail}")
+        for path, n in sorted(current.items(), key=lambda x: -x[1]):
+            print(f"{n:5d} {path}")
+        print(f"{len(found)} in {len(current)} files")
+        return 0
+    if args.update:
+        with open(BASELINE, "w", encoding="utf-8") as f:
+            json.dump(current, f, indent=1)
+            f.write("\n")
+        print(f"qml_keyboard: baseline written, {len(found)} in {len(current)} files")
+        return 0
+    with open(BASELINE, encoding="utf-8") as f:
+        baseline = json.load(f)
+    diff = compare(current, baseline)
+    if diff:
+        print(diff)
+        print("qml_keyboard: pointer-only buttons need focus, Enter/Space and an accessible role and name (TASK-0857)")
+        return 1
+    print(f"qml_keyboard: {len(found)} pointer-only buttons, as the baseline has")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

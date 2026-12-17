@@ -1,0 +1,165 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+"""Tests for tools/lint/qml_keyboard.py (TASK-0857): which pointer-only
+buttons it flags, what it accepts as keyboard access, and its baseline."""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import qml_keyboard as qk  # noqa: E402
+
+KEYS = """
+    activeFocusOnTab: true
+    Keys.onPressed: e => {
+        if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) b.clicked()
+    }
+    Accessible.role: Accessible.Button
+    Accessible.name: "Call"
+"""
+
+
+def run(files):
+    tree = qk.Tree({f"desktop/qml/{name}.qml": src for name, src in files.items()})
+    return [(os.path.basename(p), line, detail) for p, line, _kind, detail in qk.findings(tree)]
+
+
+class Flags(unittest.TestCase):
+    def test_a_tap_handler_button_without_keyboard_access(self):
+        found = run(
+            {
+                "A": "import QtQuick\nItem {\n    Rectangle {\n        id: b\n"
+                "        TapHandler { onTapped: b.clicked() }\n    }\n}\n"
+            }
+        )
+        self.assertEqual(found, [("A.qml", 3, "Rectangle with a TapHandler: no focus, keys, role, name")])
+
+    def test_a_mouse_area_button(self):
+        found = run({"A": "import QtQuick\nRectangle {\n    MouseArea { anchors.fill: parent; onClicked: go() }\n}\n"})
+        self.assertEqual(len(found), 1)
+        self.assertIn("MouseArea with a MouseArea: no focus, keys, role, name", found[0][2])
+
+    def test_each_part_is_named(self):
+        src = (
+            'import QtQuick\nRectangle {\n    Accessible.role: Accessible.Button\n    Accessible.name: "x"\n'
+            "    TapHandler { onTapped: go() }\n}\n"
+        )
+        self.assertEqual(run({"A": src})[0][2], "Rectangle with a TapHandler: no focus, keys")
+
+    def test_enter_without_space_is_not_enough(self):
+        src = (
+            "import QtQuick\nRectangle {\n    activeFocusOnTab: true\n    Keys.onReturnPressed: go()\n"
+            '    Accessible.role: Accessible.Button\n    Accessible.name: "x"\n    TapHandler { onTapped: go() }\n}\n'
+        )
+        self.assertEqual(run({"A": src})[0][2], "Rectangle with a TapHandler: no keys")
+
+    def test_active_focus_on_tab_false_is_no_focus(self):
+        src = (
+            "import QtQuick\nRectangle {\n"
+            + KEYS.replace("activeFocusOnTab: true", "activeFocusOnTab: false")
+            + "    TapHandler { onTapped: go() }\n}\n"
+        )
+        self.assertEqual(run({"A": src})[0][2], "Rectangle with a TapHandler: no focus")
+
+    def test_one_finding_per_item_with_two_handlers(self):
+        src = (
+            "import QtQuick\nRectangle {\n    TapHandler { onTapped: a() }\n    TapHandler { onSingleTapped: b() }\n}\n"
+        )
+        self.assertEqual(len(run({"A": src})), 1)
+
+
+class Accepts(unittest.TestCase):
+    def test_full_keyboard_access(self):
+        self.assertEqual(
+            run({"A": "import QtQuick\nRectangle {\n" + KEYS + "    TapHandler { onTapped: go() }\n}\n"}), []
+        )
+
+    def test_separate_key_handlers_and_key_navigation(self):
+        src = (
+            "import QtQuick\nRectangle {\n    KeyNavigation.right: next\n    Keys.onEnterPressed: go()\n"
+            '    Keys.onSpacePressed: go()\n    Accessible.role: Accessible.Button\n    Accessible.name: "x"\n'
+            "    TapHandler { onTapped: go() }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_controls_and_handlers_that_are_not_buttons(self):
+        src = (
+            "import QtQuick\nimport QtQuick.Controls\nItem {\n"
+            "    Button { TapHandler { onTapped: go() } }\n"
+            "    Rectangle { TapHandler { enabled: false; onTapped: go() } }\n"
+            "    Rectangle { TapHandler { acceptedButtons: Qt.RightButton; onTapped: menu.open() } }\n"
+            "    Rectangle { TapHandler { onDoubleTapped: zoom() } }\n"
+            "    Rectangle { MouseArea { anchors.fill: parent; hoverEnabled: true } }\n"
+            "}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_an_exemption_with_a_reason(self):
+        src = (
+            "import QtQuick\nItem {\n    Rectangle {\n"
+            "        // keyboard: the dimmed backdrop; Esc closes the dialog\n"
+            "        TapHandler { onTapped: close() }\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_an_exemption_without_a_reason_is_a_finding(self):
+        src = (
+            "import QtQuick\nItem {\n    Rectangle {\n        TapHandler { onTapped: close() } // keyboard:\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 4, "a `// keyboard:` exemption without a reason")])
+
+    def test_a_component_gives_its_instances_the_keyboard(self):
+        files = {
+            "Chip": "import QtQuick\nRectangle {\n    id: chip\n" + KEYS + "}\n",
+            "A": "import QtQuick\nItem {\n    Chip { TapHandler { onTapped: go() } }\n}\n",
+        }
+        self.assertEqual(run(files), [])
+
+    def test_every_instance_naming_it_names_the_component(self):
+        inline = (
+            "import QtQuick\nItem {\n    component Act: Rectangle {\n        id: act\n        signal clicked()\n"
+            "        activeFocusOnTab: true\n        Keys.onReturnPressed: act.clicked()\n"
+            "        Keys.onSpacePressed: act.clicked()\n"
+            "        Accessible.role: Accessible.Button\n        TapHandler { onTapped: act.clicked() }\n    }\n"
+            '    Act { Accessible.name: "Video call" }\n'
+        )
+        self.assertEqual(run({"A": inline + '    Act { Accessible.name: "Audio call" }\n}\n'}), [])
+        found = run({"A": inline + "    Act {}\n}\n"})
+        self.assertEqual(found, [("A.qml", 3, "Rectangle (component Act) with a TapHandler: no name")])
+
+    def test_an_owner_that_keeps_the_keyboard(self):
+        src = (
+            "import QtQuick\nFocusScope {\n    Keys.onPressed: e => root.keyPressed(e)\n    Column {\n"
+            "        Rectangle {\n            Accessible.role: Accessible.MenuItem\n"
+            '            Accessible.name: "Copy"\n'
+            "            TapHandler { onTapped: copy() }\n        }\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_strings_comments_and_code_braces_are_not_objects(self):
+        src = (
+            'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
+            "    /* Rectangle { TapHandler { onTapped: x() } } */\n"
+            "    function f() { if (Rectangle) { return { a: 1 } } }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+
+class Baseline(unittest.TestCase):
+    def test_compare_fails_above_and_below(self):
+        self.assertEqual(qk.compare({"a.qml": 2}, {"a.qml": 2}), "")
+        self.assertIn("the baseline allows 1", qk.compare({"a.qml": 2}, {"a.qml": 1}))
+        self.assertIn("below the baseline's 3: lower it", qk.compare({"a.qml": 2}, {"a.qml": 3}))
+        self.assertIn("b.qml: 0 pointer-only buttons, below", qk.compare({}, {"b.qml": 1}))
+
+    def test_the_tree_matches_its_baseline(self):
+        import json
+
+        with open(qk.BASELINE, encoding="utf-8") as f:
+            baseline = json.load(f)
+        self.assertEqual(qk.compare(qk.counts(qk.findings(qk.load_tree())), baseline), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
