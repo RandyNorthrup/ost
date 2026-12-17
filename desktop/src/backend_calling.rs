@@ -487,6 +487,11 @@ pub mod qobject {
         /// desktop's privacy settings block the camera; "" otherwise.
         #[qinvokable]
         fn camera_blocked_text(self: &CallBackend) -> QString;
+        /// The text under Teams' permission coachmark's title ("OST needs
+        /// permission to access your device. Go to … to allow it.") while
+        /// the camera is blocked; "" otherwise.
+        #[qinvokable]
+        fn camera_blocked_detail(self: &CallBackend) -> QString;
         /// How many cameras there are, for the call bar (-1 while that
         /// would mean asking the Camera portal for access).
         #[qinvokable]
@@ -2824,6 +2829,10 @@ impl qobject::CallBackend {
 
     pub fn camera_blocked_text(&self) -> QString {
         QString::from(crate::backend::camera_blocked_text().as_str())
+    }
+
+    pub fn camera_blocked_detail(&self) -> QString {
+        QString::from(crate::backend::camera_blocked_detail().as_str())
     }
 
     pub fn set_camera_device(mut self: Pin<&mut Self>, path: &QString) {

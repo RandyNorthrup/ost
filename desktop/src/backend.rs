@@ -8814,19 +8814,21 @@ fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> 
         std::env::var_os("PATH")
             .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
     };
-    // (A module that isn't part of every Plasma: its .desktop file.)
-    let has_module = |m: &str| {
-        let dirs = std::env::var("XDG_DATA_DIRS")
-            .ok()
-            .filter(|d| !d.is_empty())
-            .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-        std::env::split_paths(&dirs).any(|d| {
-            d.join("applications")
-                .join(format!("{m}.desktop"))
-                .is_file()
-        })
-    };
-    os_settings_command_in(kind, &desktop, on_path, has_module)
+    os_settings_command_in(kind, &desktop, on_path, plasma_module_installed)
+}
+
+/// Whether a System Settings module that isn't part of every Plasma is
+/// installed: its .desktop file.
+fn plasma_module_installed(m: &str) -> bool {
+    let dirs = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    std::env::split_paths(&dirs).any(|d| {
+        d.join("applications")
+            .join(format!("{m}.desktop"))
+            .is_file()
+    })
 }
 
 /// [`os_settings_command`] for `desktop` (XDG_CURRENT_DESKTOP), with the
@@ -8866,11 +8868,13 @@ fn os_settings_command_in(
 
 /// Where the desktop's settings let OST use the camera again once its
 /// privacy settings block it, as the desktop names it: KDE Plasma's and
-/// GNOME's (by XDG_CURRENT_DESKTOP); None on a desktop OST doesn't know.
-fn camera_privacy_place(desktop: &str) -> Option<&'static str> {
+/// GNOME's (by XDG_CURRENT_DESKTOP); None on a desktop OST doesn't know,
+/// and on a Plasma without Application Permissions (`kde_page`: flatpak-kcm
+/// isn't always installed; seen on linuxlt's Kubuntu 26.04).
+fn camera_privacy_place(desktop: &str, kde_page: bool) -> Option<&'static str> {
     let desktop = desktop.to_uppercase();
     if desktop.contains("KDE") {
-        Some("System Settings ▸ Application Permissions")
+        kde_page.then_some("System Settings ▸ Application Permissions")
     } else if desktop.contains("GNOME") {
         Some("Settings ▸ Privacy & Security ▸ Cameras")
     } else {
@@ -8891,16 +8895,52 @@ pub(crate) fn camera_blocked_text() -> String {
 
 /// [`camera_blocked_text`]'s text on this desktop, blocked or not.
 pub(crate) fn camera_blocked_message() -> String {
-    camera_blocked_text_for(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+    camera_blocked_text_for(&this_desktop(), camera_page_here(), false)
 }
 
-fn camera_blocked_text_for(desktop: &str) -> String {
-    match camera_privacy_place(desktop) {
-        Some(place) => teams_cli::i18n::fill(
+/// The text of Teams' permission coachmark under its title ("Allow Teams
+/// to access your camera"), as [`camera_blocked_text`] names the page;
+/// "" while the camera isn't blocked.
+pub(crate) fn camera_blocked_detail() -> String {
+    if !teams_cli::calling::camera_pw::blocked() {
+        return String::new();
+    }
+    camera_blocked_text_for(&this_desktop(), camera_page_here(), true)
+}
+
+fn this_desktop() -> String {
+    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()
+}
+
+/// Whether Plasma's Application Permissions page is there. (In the Flatpak
+/// the host's modules can't be seen: it is named, as KDE's Flatpak support
+/// brings it.)
+fn camera_page_here() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
+        || plasma_module_installed("kcm_app-permissions")
+}
+
+/// The blocked camera's text: Teams' camera toggle tooltip ("Allow Teams
+/// to access your camera. Go to your privacy settings to allow it."), or
+/// with `detail` its coachmark's text ("Teams needs permission to access
+/// your device. Go to your privacy settings to allow it", without its
+/// "then close this window and join again": OST asks again by itself).
+fn camera_blocked_text_for(desktop: &str, kde_page: bool, detail: bool) -> String {
+    match (camera_privacy_place(desktop, kde_page), detail) {
+        (Some(place), false) => teams_cli::i18n::fill(
             &tr("Allow OST to access your camera. Go to %1 to allow it."),
             &[place],
         ),
-        None => tr("Allow OST to access your camera. Go to your privacy settings to allow it."),
+        (None, false) => {
+            tr("Allow OST to access your camera. Go to your privacy settings to allow it.")
+        }
+        (Some(place), true) => teams_cli::i18n::fill(
+            &tr("OST needs permission to access your device. Go to %1 to allow it."),
+            &[place],
+        ),
+        (None, true) => tr(
+            "OST needs permission to access your device. Go to your privacy settings to allow it.",
+        ),
     }
 }
 
@@ -15176,18 +15216,32 @@ mod tests {
     #[test]
     fn a_blocked_camera_says_where_to_allow_it() {
         assert_eq!(
-            camera_blocked_text_for("KDE"),
+            camera_blocked_text_for("KDE", true, false),
             "Allow OST to access your camera. Go to System Settings ▸ Application Permissions to allow it."
         );
+        // Plasma without Application Permissions: no page to name.
         assert_eq!(
-            camera_blocked_text_for("ubuntu:GNOME"),
+            camera_blocked_text_for("KDE", false, false),
+            "Allow OST to access your camera. Go to your privacy settings to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("ubuntu:GNOME", false, false),
             "Allow OST to access your camera. Go to Settings ▸ Privacy & Security ▸ Cameras to allow it."
         );
         assert_eq!(
-            camera_blocked_text_for("Hyprland"),
+            camera_blocked_text_for("Hyprland", true, false),
             "Allow OST to access your camera. Go to your privacy settings to allow it."
         );
-        assert_eq!(camera_privacy_place(""), None);
+        assert_eq!(camera_privacy_place("", true), None);
+        // The coachmark's text under its title doesn't say the title again.
+        assert_eq!(
+            camera_blocked_text_for("KDE", true, true),
+            "OST needs permission to access your device. Go to System Settings ▸ Application Permissions to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("Hyprland", false, true),
+            "OST needs permission to access your device. Go to your privacy settings to allow it."
+        );
 
         let all = |_: &str| true;
         let none = |_: &str| false;
