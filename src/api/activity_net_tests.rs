@@ -581,3 +581,121 @@ async fn listed_conversations_are_named_without_reading_their_threads() {
     )]);
     assert_eq!(listed_facts(only_listed_as_chat), None);
 }
+
+/// TASK-0873 (OST Test 2's second start, 2026-12-17): right after the
+/// start, Activity read six one-to-one chats' threads (one of them three
+/// times at once) and the thread of a channel that the start's teams list,
+/// read alongside, named moments later. Teams 26304 reads none. Now a
+/// one-to-one chat's facts need no read, a channel's item waits for the
+/// teams list being read, and a thread asked for twice at once is read once.
+#[tokio::test]
+async fn a_start_reads_no_thread_for_one_to_one_chats_or_listed_channels() {
+    const CSA_TEAMS: &str = "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/teams";
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_login(&server);
+    let chan = "19:act873chan@thread.tacv2";
+    let chan_seg = "19%3Aact873chan%40thread.tacv2";
+    // The start's teams list, answered a moment after Activity asks.
+    server.on("GET", CSA_TEAMS, |_| {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        Reply::json(
+            200,
+            json!([{"id": "19:act873team@thread.tacv2", "displayName": "OST 873 Team", "channels": [
+                {"id": "19:act873team@thread.tacv2", "displayName": "General", "isGeneral": true},
+                {"id": chan, "displayName": "Design"}
+            ]}]),
+        )
+    });
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/properties"),
+        200,
+        json!({}),
+    );
+    server.json(
+        "GET",
+        "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/discover/preferences",
+        200,
+        json!({"preferences": []}),
+    );
+    server.json(
+        "GET",
+        &feed_url(),
+        200,
+        json!({"messages": [
+            msg("873", json!({"activityType": "mention", "activitySubtype": "person",
+                "activityTimestamp": ago(1), "sourceThreadType": "topic",
+                "sourceThreadTopic": "Team From Activity", "sourceThreadId": chan,
+                "sourceMessageId": "55", "sourceUserImDisplayName": "Bob"}), false)
+        ]}),
+    );
+    let (teams, items) = tokio::join!(super::super::teams::list_teams_csa(&client), async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        feed(&client, 20).await
+    });
+    assert!(teams.is_ok());
+    let items = items.unwrap();
+    assert_eq!(
+        (items[0].context.as_str(), items[0].channel.as_str()),
+        ("OST 873 Team", "Design")
+    );
+    assert!(
+        server
+            .requests_to(&format!("{CHAT}/v1/threads/{chan_seg}"))
+            .is_empty()
+    );
+    assert!(
+        server
+            .requests_to(&format!("{CHAT}/v1/users/ME/conversations/{chan_seg}"))
+            .is_empty()
+    );
+
+    // A one-to-one chat: nothing to read.
+    let one = "19:act873a_act873b@unq.gbl.spaces";
+    assert_eq!(
+        thread_facts(&client, one).await,
+        Some(ThreadFacts::default())
+    );
+    assert!(
+        server
+            .requests_to(&format!("{CHAT}/v1/threads/19%3Aact873a"))
+            .is_empty()
+    );
+
+    // A group chat asked for twice at once: read once.
+    let group = "19:act873group@thread.v2";
+    let seg = "19%3Aact873group%40thread.v2";
+    server.on(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/conversations/{seg}"),
+        |_| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            Reply::json(
+                200,
+                json!({"threadProperties": {"threadType": "chat", "topic": "Group 873"}}),
+            )
+        },
+    );
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/threads/{seg}"),
+        200,
+        json!({"properties": {}}),
+    );
+    let (a, b) = tokio::join!(thread_facts(&client, group), thread_facts(&client, group));
+    assert_eq!(a, b);
+    assert_eq!(a.unwrap().topic, "Group 873");
+    assert_eq!(
+        server
+            .requests_to(&format!("{CHAT}/v1/threads/{seg}"))
+            .len(),
+        1
+    );
+    assert_eq!(
+        server
+            .requests_to(&format!("{CHAT}/v1/users/ME/conversations/{seg}"))
+            .len(),
+        1
+    );
+}

@@ -3,9 +3,11 @@ id: TASK-0873
 title: >-
   Activity at start: no thread reads for one-to-one chats or channels the teams
   list names
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-17T14:37:00Z'
+updated_date: '2026-12-17T14:38:00Z'
 labels:
   - bug
   - performance

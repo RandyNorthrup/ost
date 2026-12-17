@@ -470,8 +470,46 @@ pub fn remember_listed_channels(teams: &[ListTeam]) {
     }
 }
 
+/// Teams list reads under way, and their ends.
+static TEAMS_LISTING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static TEAMS_LISTED_NOW: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// A teams list read under way (until dropped).
+struct Listing;
+
+impl Listing {
+    fn start() -> Self {
+        TEAMS_LISTING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Listing
+    }
+}
+
+impl Drop for Listing {
+    fn drop(&mut self) {
+        TEAMS_LISTING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        TEAMS_LISTED_NOW.notify_waiters();
+    }
+}
+
+/// While a teams list is being read, wait for it (at most `max`): the
+/// start reads it alongside Activity, which names its channels' items from
+/// it rather than reading each channel's thread (TASK-0873).
+pub async fn teams_list_read(max: std::time::Duration) {
+    use std::sync::atomic::Ordering;
+    let end = tokio::time::Instant::now() + max;
+    while TEAMS_LISTING.load(Ordering::SeqCst) > 0 {
+        let ended = TEAMS_LISTED_NOW.notified();
+        if TEAMS_LISTING.load(Ordering::SeqCst) == 0
+            || tokio::time::timeout_at(end, ended).await.is_err()
+        {
+            break;
+        }
+    }
+}
+
 /// Your teams and their channels as Teams' chat list has them.
 pub async fn list_teams_csa(client: &TeamsClient) -> Result<Vec<ListTeam>> {
+    let _listing = Listing::start();
     let token =
         crate::auth::oauth::access_token_for("https://chatsvcagg.teams.microsoft.com/.default")
             .await?;
