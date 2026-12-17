@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-17T01:39:00Z'
-updated_date: '2026-12-17T02:13:00Z'
+updated_date: '2026-12-17T05:56:00Z'
 labels:
   - chat
   - ux
@@ -26,10 +26,10 @@ Built so far: the hover bar and its menus (TASK-0043, HoverBar.qml, MessageHost.
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Teams desktop 26304 measured on a test PC (CDP, test accounts only): the hover region (bubble, header, avatar, the bar itself), any show or hide delay, and moving directly between adjacent messages, for your own and others' messages and for grouped consecutive messages
-- [ ] #2 The bar shows when the pointer is over the region Teams uses and not in the rest of the row; moving onto the bar keeps it
-- [ ] #3 Moving the pointer from one message to another switches the bar in the next frame: pointer-move-to-frame latency measured before and after with a sub-ms clock
-- [ ] #4 The safe zone holds a bar only as Teams does and never holds back the bar of the message the pointer is over
-- [ ] #5 A QML test: hovering the bubble shows the bar, hovering the empty row area does not, and moving between bubbles switches it within one frame
+- [x] #2 The bar shows when the pointer is over the region Teams uses and not in the rest of the row; moving onto the bar keeps it
+- [x] #3 Moving the pointer from one message to another switches the bar in the next frame: pointer-move-to-frame latency measured before and after with a sub-ms clock
+- [x] #4 The safe zone holds a bar only as Teams does and never holds back the bar of the message the pointer is over
+- [x] #5 A QML test: hovering the bubble shows the bar, hovering the empty row area does not, and moving between bubbles switches it within one frame
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -41,4 +41,11 @@ Teams desktop measured (testpc1, 2026-12-17 02:05-02:12 UTC; Teams 26334.1703.54
 - Between adjacent bubbles: the next bubble's bar in the first frame after the pointer reaches it. Moving up, the lower message's bar covers the bubble (or name line) above; on it, that bar stays.
 - Safe zone: leaving a grouped bubble at its far top corner, diagonally across empty space to the bar, kept the bar up all the way; straight up instead (away from the bar), it hid on the next frame: Fluent's triangle, not a timer.
 - The bar's root (message-actions-container, a fui-PopoverSurface) is opaque white with no backdrop; the ··· menu's MenuPopover white with shadow16.
+
+OST measured (linuxlt, 2026-12-17 05:49-05:55 UTC, debug test-harness builds from the GitHub builder, every build box being booked; PerfTest's hover step as OST Test 1 in its 1:1 with OST Test 3, six messages in view, three runs each, alternating; ms from the pointer move to the frame with that message's bar, backend clock):
+- Straight up from a bubble's top left into the one above (the old safe zone's path): main 1502.6-1505.2 ms (the 1.5 s lock, every time), this branch 2.67-4.42.
+- The run's first move to a message: main 1006-1011 ms (the lock again, set as the pointer was parked); this branch 23.0-24.0 (the first bar the process makes).
+- A message's first hover (its bar made then): main 2.7-6.5 ms, median 5.3; this branch 5.1-7.9, median 5.6.
+- Back down over bars already made: main median 2.69 ms (runs 2.64, 2.85, 2.68), this branch 2.89 (2.98, 2.80, 2.89).
+- The pointer in a row beside a bubble: main shows the bar (3 of 3), this branch doesn't (0 of 3).
 <!-- SECTION:NOTES:END -->
