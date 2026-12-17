@@ -540,22 +540,37 @@ async fn listed_conversations_are_named_without_reading_their_threads() {
     let client = server.sign_in();
     let chat = "19:actlistedchat@thread.v2";
     let channel = "19:actlistedchannel@thread.tacv2";
+    let private = "19:actlistedprivate@thread.tacv2";
     super::super::chat::remember_listed_topics([(chat.to_string(), "Planning".to_string())]);
     super::super::teams::remember_listed_channels(&[super::super::teams::ListTeam {
         name: "OST Test Team".into(),
-        channels: vec![super::super::teams::ListChannel {
-            id: channel.into(),
-            name: "Design".into(),
-            ..Default::default()
-        }],
+        channels: vec![
+            super::super::teams::ListChannel {
+                id: channel.into(),
+                name: "Design".into(),
+                ..Default::default()
+            },
+            super::super::teams::ListChannel {
+                id: private.into(),
+                name: "Leads".into(),
+                channel_type: 1,
+                ..Default::default()
+            },
+        ],
         ..Default::default()
     }]);
     let f = thread_facts(&client, chat).await.unwrap();
     assert_eq!((f.topic.as_str(), f.backroom.as_str()), ("Planning", ""));
     let f = thread_facts(&client, channel).await.unwrap();
     assert_eq!(
-        (f.team.as_str(), f.channel.as_str()),
-        ("OST Test Team", "Design")
+        (f.team.as_str(), f.channel.as_str(), f.private_channel),
+        ("OST Test Team", "Design", false)
+    );
+    // A private channel the list has reads as one (TASK-0635's wording).
+    let f = thread_facts(&client, private).await.unwrap();
+    assert_eq!(
+        (f.team.as_str(), f.channel.as_str(), f.private_channel),
+        ("OST Test Team", "Leads", true)
     );
     assert!(server.requests().is_empty(), "{:?}", server.requests());
     // A channel only the chat list had isn't named as a chat.
