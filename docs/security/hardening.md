@@ -159,7 +159,7 @@ signed in before the policy came.
 |---|---|---|
 | Sandbox | Yes: network, GPU, sound, Downloads folder only | None; OST runs with the user's full rights |
 | Sign-in storage | Sealed file under a Secret-portal secret; can't read other apps' secrets | Secret Service entry |
-| Headset call buttons (HID) | Not available | Need `/dev/hidraw*` access, which no package grants |
+| Headset call buttons (HID) | Only with `--device=all` and OST's udev rule on the host | OST's udev rule: the .deb, .rpm and AUR install it; AppImage and tarball: `packaging/install-hid-uaccess.sh` |
 | Cameras | Camera portal | Direct (PipeWire or V4L2) |
 | Updates | Re-install the bundle from the release page | Your package management |
 
@@ -190,11 +190,42 @@ For native packages:
 - Install from the release page after verifying the attestation
   (SECURITY.md, Verifying a download), or from your distribution's
   package.
-- The packages add no maintainer scripts, setuid binaries or udev rules.
+- The packages add no maintainer scripts or setuid binaries. They add one
+  udev rule (see [Headset access](#headset-access-udev-rule)).
 - Don't run `install-hfp-calls.sh` (the Bluetooth headset answer and
   hang-up setup) unless users need it. It changes the system D-Bus
   policy (its `--uninstall` puts back only a root-owned copy of what it
   replaced, kept in `/var/lib/ost-hfp-calls`).
+
+## Headset access (udev rule)
+
+A headset's call buttons (answer, hang up, mute, and their lights) are a
+HID device, and its `/dev/hidraw*` node is root's alone. The .deb, .rpm
+and AUR packages install `/usr/lib/udev/rules.d/70-ost-hid-telephony.rules`
+and its helper `/usr/lib/udev/ost-hid-telephony`; the AppImage and the
+tarball's `packaging/install-hid-uaccess.sh` installs the same rule under
+`/etc/udev/rules.d` (with sudo, after listing the change; `--uninstall`
+removes it).
+
+What it grants: `TAG+="uaccess"`, which systemd-logind turns into an ACL
+for the user of the active local session (the person at the computer),
+taken away again when that session ends or another user's becomes active.
+That user can read the device's HID input reports and write its output
+and feature reports, as browsers' WebHID and FIDO keys' rules (systemd's
+70-uaccess, libfido2's 70-u2f) allow for theirs.
+
+Why the scope is safe: the rule applies only to hidraw nodes of USB HID
+devices whose report descriptor has the Telephony usage page (0x0B), which
+`ost-hid-telephony` checks item by item (POSIX sh, reading the descriptor
+from sysfs; nothing else). Keyboards, mice, FIDO keys, game controllers
+and other HID devices keep their default permissions, so no keystrokes
+can be read through it. Remote (SSH) and inactive sessions get nothing.
+What a user gains is control of their own headset's telephony controls
+and lights, which any app they run could already reach through the audio
+stack's own mute. Where that isn't wanted, don't install the rule
+(native packages: delete it, or mask it with an empty
+`/etc/udev/rules.d/70-ost-hid-telephony.rules`); OST then just doesn't
+see the buttons, and Settings ▸ Devices says why.
 
 ## Updates
 

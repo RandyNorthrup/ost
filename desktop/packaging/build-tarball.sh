@@ -33,6 +33,7 @@ for f in LICENSE THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES-teams-cli.md BUNDLED
 done
 rm -rf "$T/squashfs-root"
 for f in install-user.sh install-hfp-calls.sh ost-hfp-calls.dbus.conf ost-hfp-calls.wireplumber.conf \
+         install-hid-uaccess.sh udev/70-ost-hid-telephony.rules udev/ost-hid-telephony \
          io.github.RandyNorthrup.ost.desktop io.github.RandyNorthrup.ost.png io.github.RandyNorthrup.ost.metainfo.xml; do
   cp "$P/$f" "$T/$N/packaging/"
 done
@@ -52,6 +53,9 @@ The terminal client is in the same file: \`./OST-$V-x86_64.AppImage teams-cli tu
 
 Bluetooth headset answer and hang-up buttons need a one-time PipeWire setup:
 \`sh packaging/install-hfp-calls.sh\` (\`--uninstall\` undoes it).
+
+USB headset call buttons (answer, hang up, mute) need access to the headset's
+HID device: \`sh packaging/install-hid-uaccess.sh\` (sudo; \`--uninstall\` undoes it).
 
 Needs 64-bit x86 Linux with glibc 2.43 or newer, FUSE 3 (\`fuse3\`), PipeWire and a
 Secret Service keyring. The release also has .deb and .rpm packages and a Flatpak
