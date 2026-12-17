@@ -47,7 +47,8 @@
 # popup, pane and dialog is scanned 40, 120 and 450 ms after it opens and after it closes.
 #
 # Output: <out>/<theme>-<scale>/overlap-*.json/.png (the scans), comp-*.png (compositor
-# shots), ost.log; <out>/runs.tsv. The caller holds the profile's account lock for the whole run;
+# shots), ost.log; <out>/runs.tsv. Each run starts that folder afresh (a run of the same theme and
+# scale into the same --out replaces the last one's). The caller holds the profile's account lock for the whole run;
 # nothing is sent or changed (the scan only reads; the menus and pickers it opens are closed).
 # Exit 0 when every run finished and passed its pipe check (pipe-check.txt), 1 when one failed,
 # failed that check or stopped at --until.
@@ -204,7 +205,10 @@ shot() { # name: OST's active window, then the whole current monitor (in a sandb
 
 run() { # theme
   local theme=$1 tag; tag="$theme-$scale"
-  dir="$out/$tag"; mkdir -p "$dir"; rc="$dir/rc.txt"; log="$dir/ost.log"; : > "$rc"; n=0
+  # (a fresh folder for each run: a theme and scale swept again into the same --out would
+  # otherwise keep the last run's scans and shots, which bleed.py and seethrough.py would then
+  # read as this run's)
+  dir="$out/$tag"; rm -rf "$dir"; mkdir -p "$dir"; rc="$dir/rc.txt"; log="$dir/ost.log"; : > "$rc"; n=0
   [ "$comp" = 1 ] && stripes_up
   local envs=()
   [ "$scale" != 1 ] && envs+=("QT_SCALE_FACTOR=$scale")
