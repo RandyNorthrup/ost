@@ -58,6 +58,7 @@ Item {
         }
         contentItem: Text {
             id: retryLabel
+            textFormat: Text.PlainText
             text: rb.text
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             font.family: rb.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rb.th.textOnBrand
