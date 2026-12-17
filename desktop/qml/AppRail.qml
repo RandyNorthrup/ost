@@ -466,8 +466,8 @@ Rectangle {
                     asynchronous: true; smooth: true
                 }
                 FluentIcon {
-                    id: railIcon
                     visible: !railItem.modelData.iconUrl && !railItem.modelData.image
+                    id: railIcon
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: root.showNames ? 8 : (parent.height - height) / 2
                     size: 24
