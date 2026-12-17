@@ -1,9 +1,10 @@
 ---
 id: TASK-0756
 title: 'Week grid: the working day''s start and end lines in #949494, as Teams 26334'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T08:17:00Z'
+updated_date: '2026-12-15T04:17:00Z'
 labels:
   - calendar
   - week-view
@@ -20,6 +21,12 @@ Teams 26334 draws the hour lines where your working hours start and end (8 AM an
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The working hours' start and end lines are #949494 on work days from today on, as Teams
-- [ ] #2 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
+- [x] #1 The working hours' start and end lines are #949494 on work days from today on, as Teams
+- [x] #2 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built (3fbc8f166, 137ed1469, db52d8962): on work days from today on, the working day's start and end lines are #949494 (8 AM and 5 PM for ost-test2), only in the columns that have them; #6B6B6B in Dark and High contrast (measured). Light live (2026-12-13 19:26-19:36 UTC / 11:26-11:36 PT): OST Test 1 in testpc2's WSL, 1600 x 852, QML disk cache off, the audit's test events (deleted after). Dark and High contrast (2026-12-14 11:33-11:40 UTC / 03:33-03:40 PT): this branch's build (cal15) in testpc2's WSL as OST Test 2, 1600 x 852, the audit's test events (deleted after), captures o6d_grid_* / o6c_grid_* (Work week, Week, Month), side by side with Teams desktop 26334's t3d_week / t3d_month / t3h_week / t3h_month (testpc2, OST Test 2, 2026-12-12, Teams' theme through teams_theme.sh). The 8 AM and 5 PM lines darker on the work days from today on, in both themes, as Teams'. Screenshots are kept by the calendar agent.
+<!-- SECTION:NOTES:END -->

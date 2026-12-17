@@ -15,8 +15,9 @@ import "html_text.mjs" as HtmlText
 // - a 235 px side pane with the month and your calendars;
 // - a 61 px toolbar: Today, previous/next, the range ▾ | the view ▾, Meet
 //   now ▾ (Join with an ID), New ▾ (Event, Channel meeting);
-// - Day, Work week and Week: 54 px day headers, the all-day strip (18 px
-//   bars 21 apart, titles centred 10/600), the grid at 80 px an hour.
+// - Day, Work week and Week: 54 px day headers, the all-day strip (none
+//   without all-day events; 18 px bars 21 apart, titles centred 10/600, a
+//   2 px line under them), the grid at 80 px an hour.
 //   Overlapping events share their day side by side (2.6 in, 12 free on the
 //   right, 4 between); an event crossing midnight is drawn in each day. In
 //   the week that holds today, today takes 30 % of the width and past days
@@ -340,8 +341,8 @@ Item {
         views.push({ label: qsTr("Save current view"), indent: true, enabled: savedViews.length < 10, act: ["saveView"] })
         return [{ label: qsTr("Day"), icon: "calendar-day-20", checked: view === "day", split: true, splitLabel: qsTr("Expand to see more Day options"), act: ["view", "day"], submenu: days },
             { label: qsTr("Work week"), icon: "calendar-work-week-20", checked: view === "workweek", act: ["view", "workweek"] },
-            { label: qsTr("Week"), icon: "calendar-week-numbers-20", checked: view === "week", act: ["view", "week"] },
-            { label: qsTr("Month"), icon: "calendar-month-20", checked: view === "month", act: ["view", "month"] },
+            { label: qsTr("Week"), icon: "calendar-3-day-20", checked: view === "week", act: ["view", "week"] },
+            { label: qsTr("Month"), icon: "calendar-ltr-20", checked: view === "month", act: ["view", "month"] },
             { separator: true },
             { label: qsTr("Split view"), icon: "square-multiple-20", checked: splitView && canSplit, enabled: canSplit, act: ["split"] },
             { separator: true },
@@ -477,6 +478,9 @@ Item {
     readonly property real hourHeight: ({ 60: 40, 30: 80, 15: 120, 10: 180, 6: 300, 5: 360 })[timeScale] || 80
     readonly property real slotHeight: hourHeight * timeScale / 60
     readonly property int gutter: 48
+    /// Right of the days, Teams 26334 keeps its grid's scrollbar: a line,
+    /// then 18 px clear, header to foot (TASK-0751).
+    readonly property int scrollGutter: 18
     /// The days shown, in order (local midnights): Day's N days, Week's
     /// seven from your first day of the week, Work week's work days of that
     /// week (not always in a row: Mon, Wed, Fri, Sun), Month's weeks.
@@ -930,7 +934,8 @@ Item {
     property var weatherCfg: ({})
     property var weather: null
     function loadWorkPlan() {
-        if (backend.personalAccount || monthView || !rangeStartIso) return
+        // (The month too: its cells show the day's place, TASK-0743.)
+        if (backend.personalAccount || !rangeStartIso) return
         calendarAction("workPlan", JSON.stringify({ start: rangeStartIso, end: rangeEndIso }))
         // (Your recurring plan once, and again while the set-up shows:
         // whether the day button sets one up.)
@@ -992,8 +997,10 @@ Item {
         if (!seg) return { visible: false, icon: "", color: calPrimary }
         if (planSetup) return { visible: today, icon: "location-add-20-filled", color: calPrimary }
         const past = pastDay(i)
+        // (Past days in their outline glyphs, grey: Teams 26334's week
+        // and month, 2026-12-12.)
         return { visible: true, color: past ? theme.textSecondary : calPrimary,
-                 icon: seg.type === "Office" ? "building-20-filled" : seg.type === "Remote" ? "home-20-filled" : past ? "location-off-20" : "location-off-20-filled" }
+                 icon: (seg.type === "Office" ? "building-20" : seg.type === "Remote" ? "home-20" : "location-off-20") + (past ? "" : "-filled") }
     }
     function planPressed(d, seg, item) { if (planSetup) openPlanSetup(item); else openPlanCard(d, seg, item) }
     function openPlanSetup(item) {
@@ -1009,6 +1016,8 @@ Item {
         const key = theme.fmtDate(d, "yyyy-MM-dd")
         return workPlan.find(p => String(p.start || "").slice(0, 10) === key) || null
     }
+    /// A day's work plan glyph's name ("December 14, My work plan: Office").
+    function planLabel(day, seg) { return qsTr("%1, My work plan: %2").arg(theme.fmtDate(day, "MMMM d")).arg(planName(seg)) }
     function planName(seg) { return !seg ? "" : seg.type === "Office" ? qsTr("Office") : seg.type === "Remote" ? qsTr("Remote") : qsTr("Add work location") }
     /// The card's top line (12 #616161 by your picture): Planned in office,
     /// Working remotely or No location (Teams on the web, 2026-12-10).
@@ -1114,6 +1123,9 @@ Item {
     function viewMonth() { return CalLayout.pickerMonth(view, focusMonth, start) }
     /// The month the date picker shows (harness: --cal-week logs it).
     function pickerMonthForTest() { return month.shown }
+    /// The month view's day in the date picker: today in its month, else
+    /// the month's 1st (Teams 26334 frames it, TASK-0752).
+    readonly property date monthPicked: now.getMonth() === focusMonth.getMonth() && now.getFullYear() === focusMonth.getFullYear() ? now : focusMonth
     function iso(d) { return d.toISOString().replace(/\.\d+Z$/, "Z") }
     /// Local time with its offset, as Teams' form sends times.
     function isoLocal(d) {
@@ -1254,19 +1266,7 @@ Item {
             const span = LocalDate.spanOfDay(s, en, d0), a = span[0], b = span[1]
             list.push({ ev: e, s: a, e: Math.max(b, a + 15), lane: 0, lanes: 1 })
         }
-        list.sort((x, y) => x.s - y.s || x.e - y.e)
-        let cluster = [], laneEnds = [], clusterEnd = -1
-        const close = () => { for (var p of cluster) p.lanes = laneEnds.length; cluster = []; laneEnds = [] }
-        for (const p of list) {
-            if (p.s >= clusterEnd) { close(); clusterEnd = -1 }
-            let lane = laneEnds.findIndex(t => t <= p.s)
-            if (lane < 0) { lane = laneEnds.length; laneEnds.push(p.e) } else laneEnds[lane] = p.e
-            p.lane = lane
-            cluster.push(p)
-            clusterEnd = Math.max(clusterEnd, p.e)
-        }
-        close()
-        return list
+        return CalLayout.layLanes(list)
     }
     /// Split view: per calendar, per day, its pieces.
     readonly property var splitPieces: {
@@ -1284,6 +1284,20 @@ Item {
         const out = []
         if (monthView) return out
         for (let i = 0; i < days; i++) out.push(layDay(shown, dayAt(i), dayEnd(i)))
+        return out
+    }
+    /// The "+N" chips (TASK-0755): per day column, its timed events wholly
+    /// above or below the hours in view, [{col, top, n, near}] (near: the
+    /// closest one's start, in minutes).
+    readonly property var moreChips: {
+        if (monthView) return []
+        const top = grid.contentY / hourHeight * 60, bottom = (grid.contentY + grid.height) / hourHeight * 60, out = []
+        for (let c = 0; c < nCols; c++) {
+            const list = splitActive ? splitPieces.filter(p => p.col === c) : (dayPieces[c] || [])
+            const above = list.filter(p => p.e <= top), below = list.filter(p => p.s >= bottom)
+            if (above.length) out.push({ col: c, top: true, n: above.length, near: Math.max(...above.map(p => p.s)) })
+            if (below.length) out.push({ col: c, top: false, n: below.length, near: Math.min(...below.map(p => p.s)) })
+        }
         return out
     }
     /// The all-day strip's bars: [{ev, c0, c1, row}].
@@ -1307,7 +1321,11 @@ Item {
         return bars
     }
     readonly property int stripRows: stripBars.reduce((m, b) => Math.max(m, b.row + 1), 0)
-    readonly property real stripHeight: Math.max(42, stripRows * 21 + 4)
+    /// Under the 54 px day headers, as Teams 26334 (TASK-0745): no strip
+    /// without all-day events, only the headers' line; with them the
+    /// headers' line moves up one, each row is 21 (18 px bars, 2 in) and a
+    /// 2 px line ends the strip.
+    readonly property real stripHeight: stripRows ? stripRows * 21 + 2 : 1
     /// A day under an all-day event that keeps you busy.
     function busyDay(i) { return stripBars.some(b => b.c0 <= i && b.c1 >= i && (b.ev.show_as === "busy" || b.ev.show_as === "oof")) }
     function pastDay(i) { return midnight(dayAt(i)) < midnight(now) && todayIndex >= 0 }
@@ -1320,7 +1338,7 @@ Item {
     /// share and the other days split the rest, a past day getting two
     /// thirds of a later one. Side-by-side events never widen a day.
     readonly property var colWidths: {
-        const W = Math.max(0, gridArea.width - gutter), n = days
+        const W = Math.max(0, gridArea.width - gutter - 1 - scrollGutter), n = days
         if (monthView) return []
         // Split view: each calendar's block of days, a day at least 100 px,
         // scrolling sideways when they don't fit.
@@ -1359,10 +1377,13 @@ Item {
     readonly property color calDay: theme.pick("#FFFFFF", "#292929", "#000000")
     readonly property color calOff: theme.pick("#FAFAFA", "#242424", "#000000")
     readonly property color calLine: theme.pick("#D1D1D1", "#5C5C5C", "#5C5C5C")
-    readonly property color calDash: theme.pick("#EBEBEB", "#141414", "#141414")
-    // A dashed line's tile: 3 px of the colour, then 3 px gap.
-    function dashTile(c) {
-        return "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="6" height="1"><rect width="3" height="1" fill="' + c.toString() + '"/></svg>')
+    readonly property color calDash: theme.pick("#EBEBEB", "#141414", "#5C5C5C")
+    /// The working day's start and end lines (Teams 26334, 2026-12-12).
+    readonly property color calWorkEdge: theme.pick("#949494", "#6B6B6B", "#6B6B6B")
+    // A dashed line's tile: 3 px of the colour, then a 3 px gap (or `gap`).
+    function dashTile(c, gap) {
+        const g = gap === undefined ? 3 : gap
+        return "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + (3 + g) + '" height="1"><rect width="3" height="1" fill="' + c.toString() + '"/></svg>')
     }
     readonly property color calPane: theme.pick("#FFFFFF", "#0F0F0F", "#000000")
     readonly property color calRange: theme.pick("#DCE0FA", "#383966", "#383966")
@@ -1389,6 +1410,8 @@ Item {
     // #FFF200 on #000000 days (measured 2026-11-23: busy #999100 and free,
     // tentative and ended #4D4900 at 90 %, text #000000 / #E6E6E6, Month
     // #FFFFFF, ended #BEBEBE; bars #FFF200 at 90 %).
+    /// Teams for personal use keeps its own toolbar spacing (TASK-0748).
+    readonly property bool personalBar: backend.personalAccount
     readonly property color calPrimary: theme.pick("#5B5FC7", "#7F85F5", "#FFF200")
     /// Away (show as Out of office): the palette's freeBusyAwayColor.
     readonly property color awayColor: theme.pick("#B4009E", "#F500D8", "#F500D8")
@@ -1636,9 +1659,13 @@ Item {
     function calendarOn(c) { return c.is_default ? showCalendar : otherSelected.indexOf(c.id) >= 0 }
     function toggleOne(c) { if (c.is_default) showCalendar = !showCalendar; else toggleCalendar(c.id) }
     /// A group's checkbox: 2 all ticked, 1 some, 0 none.
+    /// A group's checkbox over the calendars it lists (Teams 26334: My
+    /// calendars ticked while Show all keeps its unticked ones out of
+    /// sight, TASK-0752).
     function paneGroupState(g) {
-        const n = g.calendars.filter(c => calendarOn(c)).length
-        return n === 0 ? 0 : n === g.calendars.length ? 2 : 1
+        const listed = g.calendars.filter(c => showAllCalendars || c.is_default || calendarOn(c))
+        const n = listed.filter(c => calendarOn(c)).length
+        return n === 0 ? 0 : n === listed.length ? 2 : 1
     }
     /// Teams' group checkbox: all ticked unticks them, otherwise ticks all.
     function togglePaneGroup(g) {
@@ -1943,7 +1970,7 @@ Item {
                     readonly property bool today: root.sameDay(day, root.now)
                     // Day: its days; Week and Work week: the whole week
                     // row (Teams shades the week holding them).
-                    readonly property bool inRange: root.monthView ? false
+                    readonly property bool inRange: root.monthView ? root.sameDay(day, root.monthPicked)
                         : root.view === "day" ? root.dayList.some(x => root.sameDay(x, day))
                         : root.sameDay(root.weekOf(day), root.weekOf(root.start))
                     width: 28; height: 28
@@ -1963,6 +1990,25 @@ Item {
                     TapHandler { enabled: parent.shown_; onTapped: root.start = root.startFor(parent.day) }
                     Accessible.role: Accessible.Button
                     Accessible.name: theme.longDateNoYear(day)
+                }
+            }
+        }
+        // The selected day or week framed 1 px in the calendar colour over
+        // its fill (Teams 26334, TASK-0752); days over a week's end framed
+        // on each row they cover (Codex).
+        Item {
+            id: selFrame
+            readonly property int at: LocalDate.dayIndex(mg.first, root.monthView ? root.monthPicked : root.view === "day" ? root.start : root.weekOf(root.start))
+            readonly property int n: root.monthView ? 1 : root.view === "day" ? Math.max(1, root.dayList.length) : 7
+            Repeater {
+                model: selFrame.at >= 0 ? CalLayout.frameRows(selFrame.at, selFrame.n) : []
+                Rectangle {
+                    required property var modelData
+                    visible: modelData.cell < mg.weeks * 7
+                    x: mg.gx + (root.weekNumbers ? 28 : 0) + modelData.col * 28; y: 20 + Math.floor(modelData.cell / 7) * 28
+                    width: modelData.days * 28; height: 28
+                    // (#7F85F5 in dark and high contrast too: Teams 26334.)
+                    color: "transparent"; border.width: 1; border.color: theme.pick("#5B5FC7", "#7F85F5", "#7F85F5")
                 }
             }
         }
@@ -2170,34 +2216,56 @@ Item {
         property bool strong: false
         /// After the label in 400 (the range's " (Week 50)").
         property string suffix
+        /// Its label's colour: NeutralForeground2, #424242 in Light and
+        /// #D6D6D6 in Dark and High contrast, as Teams' toolbar (TASK-0837).
+        readonly property color labelColor: theme.pick("#424242", "#D6D6D6", "#D6D6D6")
         /// Teams' "Filter applied": a 0.67 #BDBDBD edge.
         property bool outlined: false
+        /// Teams 26334's calendar toolbar (Fluent v9 buttons, TASK-0748): a
+        /// 20 px icon, the label 14/600, padL/padR to the edges (12 inside
+        /// a 1 px border), 6 between icon and label and 4 before the 12 px
+        /// chevron; a primary one at least 96 wide, its content centred.
+        property bool v9: false
+        // (A v9 button's fill: the New split's ▾ has it too, purple in High
+        // contrast as Teams 26334's, not the theme's white brand fill.)
+        property bool v9Fill: v9
+        property real padL: 13
+        property real padR: 13
+        readonly property real v9Content: (icon ? 20 : 0) + (icon && label ? 6 : 0) + (label ? bbMetrics.advanceWidth + (suffix ? bbSuffix.advanceWidth : 0) : 0)
+            + (chevron && (icon || label) ? 4 : 0) + (chevron ? 12 : 0)
         signal clicked()
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         border.width: outlined ? 0.67 : 0
         border.color: theme.pick("#BDBDBD", "#666666", "#FFFFFF")
         /// Just the icon (Teams' narrow toolbar): a 32 px button, 20 px icon.
         readonly property bool iconOnly: !!icon && !label && !chevron
-        width: iconOnly ? 32 : bbRow.implicitWidth + 20; height: 32; radius: theme.radius
+        width: iconOnly ? 32 : v9 ? Math.max(primary && label ? 96 : 0, v9Content + padL + padR) : bbRow.implicitWidth + 20; height: 32; radius: theme.radius
         /// The width it takes when shown (the toolbar's overflow counts it
         /// while it is hidden too).
         readonly property real naturalWidth: {
             if (iconOnly) return 32
+            if (v9) return Math.max(primary && label ? 96 : 0, v9Content + padL + padR)
             const parts = [icon ? 16 : 0, label ? bbMetrics.advanceWidth + (suffix ? bbSuffix.advanceWidth : 0) : 0, chevron ? 12 : 0].filter(x => x > 0)
             return parts.reduce((a, b) => a + b, 0) + 6 * Math.max(0, parts.length - 1) + 20
         }
-        TextMetrics { id: bbMetrics; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong ? Font.DemiBold : Font.Normal; text: bb.label }
+        TextMetrics { id: bbMetrics; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong || bb.v9 ? Font.DemiBold : Font.Normal; text: bb.label }
         TextMetrics { id: bbSuffix; font.family: theme.font; font.pixelSize: theme.base; text: bb.suffix }
-        color: primary ? (bbh.hovered ? theme.brandHover : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
+        // (The calendar's New keeps #4F52B2 in high contrast: Teams 26334.)
+        color: primary ? (bbh.hovered ? theme.brandHover : v9Fill ? theme.pick("#5B5FC7", "#4F52B2", "#4F52B2") : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
         Row {
             id: bbRow
-            anchors.centerIn: parent; spacing: 6
-            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.iconOnly ? 20 : 16; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
+            // (An icon-only button, Meet now's and New's below a 1000 px frame:
+            // its icon centred, not at the v9 padding, Codex.)
+            x: bb.iconOnly ? (bb.width - implicitWidth) / 2 : bb.v9 && bb.width <= bb.v9Content + bb.padL + bb.padR ? bb.padL : (bb.width - (bb.v9 ? bb.v9Content : implicitWidth)) / 2
+            anchors.verticalCenter: parent.verticalCenter; spacing: bb.v9 ? 0 : 6
+            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.iconOnly || bb.v9 ? 20 : 16; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
+            Item { visible: bb.v9 && !!bb.icon && !!bb.label; width: 6; height: 1 }
             Row {
                 visible: !!bb.label
-                Text { textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong ? Font.DemiBold : Font.Normal; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
-                Text { visible: !!bb.suffix; textFormat: Text.PlainText; text: bb.suffix; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
+                Text { textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong || bb.v9 ? Font.DemiBold : Font.Normal; color: theme.onFill(bb, bb.primary ? "white" : bb.labelColor) }
+                Text { visible: !!bb.suffix; textFormat: Text.PlainText; text: bb.suffix; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(bb, bb.primary ? "white" : bb.labelColor) }
             }
+            Item { visible: bb.v9 && bb.chevron && (!!bb.icon || !!bb.label); width: 4; height: 1 }
             FluentIcon { visible: bb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
         }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
@@ -2274,7 +2342,7 @@ Item {
             // 153 in its 946 wide Calendar window, 2026-12-01.)
             Item { visible: !leftRow.narrow; width: 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: 7.5; width: 1; height: 20; color: theme.dividerSoft } }
             // Under 1000 px Today is its icon (Teams' hide-text rule).
-            BarButton2 { id: todayBtn; visible: root.toolbarShows("today"); icon: root.todayIcon; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
+            BarButton2 { id: todayBtn; v9: true; padL: 6; padR: 7; visible: root.toolbarShows("today"); icon: root.todayIcon; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
             NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
             NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-down-20" : "chevron-right-20"; iconSize: 16; onClicked: root.shift(1); tip: root.monthView ? qsTr("Go to next month") : root.view === "day" ? qsTr("Go to next day") : qsTr("Go to next week") }
             BarButton2 {
@@ -2287,13 +2355,18 @@ Item {
         }
         Row {
             id: rightRow
-            anchors.right: parent.right; anchors.rightMargin: bar.width - bar.dabX + 12
+            anchors.right: parent.right; anchors.rightMargin: bar.width - bar.dabX + (root.copilotEntries ? 12 : 10)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
+            // (Teams 26334's buttons sit edge to edge, as the overflow
+            // counts them; 4 before New.)
+            spacing: root.personalBar ? 4 : 0
             BarButton2 {
                 id: viewButton
+                v9: true
                 visible: root.toolbarShows("view")
-                icon: ({ day: "calendar-day-20", workweek: "calendar-work-week-20", week: "calendar-week-numbers-20", month: "calendar-month-20" })[root.view]
+                // (Teams 26334's glyphs: Week is Fluent's Calendar 3 Day, Month
+                // its Calendar LTR.)
+                icon: ({ day: "calendar-day-20", workweek: "calendar-work-week-20", week: "calendar-3-day-20", month: "calendar-ltr-20" })[root.view]
                 label: ({ day: qsTr("Day"), workweek: qsTr("Work week"), week: qsTr("Week"), month: qsTr("Month") })[root.view]
                 chevron: true
                 onClicked: viewMenu.open()
@@ -2313,6 +2386,7 @@ Item {
             // unchecked; in "More options" when the toolbar is short.
             BarButton2 {
                 id: filterBtn
+                v9: true
                 visible: root.filterInline
                 icon: "filter-20"; label: root.filterApplied ? qsTr("Filter applied") : qsTr("Filter"); chevron: true
                 outlined: root.filterApplied
@@ -2342,8 +2416,9 @@ Item {
                     onSubSubPicked: (i, j, k) => root.filterAct(items[i].submenu[j].submenu[k].act)
                 }
             }
-            // (A 16 px divider with the row's 4 either side.)
-            Item { width: 8; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: 3.5; width: 1; height: 20; color: theme.dividerSoft } }
+            // (A 16 px divider; Teams for personal use's with the row's 4
+            // either side.)
+            Item { width: root.personalBar ? 8 : 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: parent.width / 2 - 0.5; width: 1; height: 20; color: root.personalBar ? theme.dividerSoft : theme.pick("#E0E0E0", "#525252", "#FFFFFF") } }
             // Teams for personal use's calendar (teams.live.com, measured
             // 2026-11-28): Join with an ID, Meet now and New meeting.
             Row {
@@ -2362,10 +2437,10 @@ Item {
                 id: meetRow
                 visible: !backend.personalAccount && root.toolbarShows("meet")
                 anchors.verticalCenter: parent.verticalCenter
-                readonly property real naturalWidth: meetMain.naturalWidth + 28
-                BarButton2 { id: meetMain; icon: "video-20"; label: root.toolbarLabels ? qsTr("Meet now") : ""; onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
+                readonly property real naturalWidth: meetMain.naturalWidth + 24
+                BarButton2 { id: meetMain; v9: true; icon: "video-20"; label: root.toolbarLabels ? qsTr("Meet now") : ""; onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
                 BarButton2 {
-                    chevron: true; width: 28
+                    chevron: true; width: 24
                     onClicked: meetMenu.open()
                     Accessible.name: qsTr("More meet now options")
                     MenuPopup {
@@ -2381,15 +2456,16 @@ Item {
             // Channel meeting, then "Organization templates" (12/600
             // #616161): Webinar and Town hall open the Events app's form
             // with that template.
+            Item { visible: meetRow.visible && newRow.visible; width: 4; height: 1 }
             Row {
                 id: newRow
                 visible: !backend.personalAccount && root.toolbarShows("new")
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
                 readonly property real naturalWidth: newMain.naturalWidth + 1 + 24
-                BarButton2 { id: newMain; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openForm(null, [], null); Accessible.name: qsTr("Create a new event.") }
+                BarButton2 { id: newMain; v9: true; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openForm(null, [], null); Accessible.name: qsTr("Create a new event.") }
                 BarButton2 {
-                    primary: true; chevron: true; width: 24
+                    primary: true; chevron: true; width: 24; v9Fill: true
                     onClicked: newMenu.open()
                     Accessible.name: qsTr("More new options")
                     MenuPopup {
@@ -2407,7 +2483,8 @@ Item {
                 }
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        // (Teams 26334: the grid's #D1D1D1 under the toolbar.)
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.personalBar ? theme.dividerSoft : root.calLine }
     }
 
     // ── Day / Work week / Week ──────────────────────────────────────────
@@ -2456,8 +2533,8 @@ Item {
                     x: root.colX(index); width: root.colW(index); y: root.splitHead; height: heads.height - y
                     color: root.dayFill(root.busyDay(dayIndex), root.pastDay(dayIndex) ? root.calOff : root.calDay)
                     Rectangle { visible: parent.today; width: parent.width; height: 3; color: root.calPrimary }
-                    Text { x: 13; y: 8; textFormat: Text.PlainText; text: parent.day.getDate(); font.family: theme.font; font.pixelSize: 20; color: root.calPrimary }
-                    Text { x: 13; y: 33; textFormat: Text.PlainText; text: theme.fmtDate(parent.day, root.wideLayout ? "dddd" : "ddd"); font.family: theme.font; font.pixelSize: theme.small; color: parent.today ? root.calPrimary : theme.textSecondary }
+                    Text { id: dayNum; x: 13; y: 8; textFormat: Text.PlainText; text: parent.day.getDate(); font.family: theme.font; font.pixelSize: 20; color: root.calPrimary }
+                    Text { x: 13; y: 33; textFormat: Text.PlainText; text: theme.fmtDate(parent.day, root.wideLayout || root.view === "day" ? "dddd" : "ddd"); font.family: dayNum.font.family; font.pixelSize: theme.small; color: parent.today ? root.calPrimary : theme.textSecondary }
                     // The day's work plan and weather (20 px buttons, 2
                     // apart, 5 from the right; Teams on the web 2026-12-09).
                     Row {
@@ -2471,7 +2548,7 @@ Item {
                             icon: look.icon
                             iconColor: look.color
                             onClicked: root.planPressed(dayHead.day, seg, planBtn)
-                            Accessible.name: qsTr("%1, My work plan: %2").arg(theme.fmtDate(dayHead.day, "MMMM d")).arg(root.planName(seg))
+                            Accessible.name: root.planLabel(dayHead.day, seg)
                         }
                         HeadButton {
                             id: weatherBtn
@@ -2487,7 +2564,7 @@ Item {
                         }
                     }
                     Rectangle { width: 1; height: parent.height; color: root.calLine }
-                    Rectangle { y: 54; width: parent.width; height: 1; color: root.calLine }
+                    Rectangle { y: root.stripRows ? 53 : 54; width: parent.width; height: 1; color: root.calLine }
                 }
             }
             Repeater {
@@ -2535,7 +2612,9 @@ Item {
                     Accessible.name: qsTr("%1, all day event").arg(ev.subject || qsTr("Event"))
                 }
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.calLine }
+            Rectangle { anchors.bottom: parent.bottom; width: root.gridWidth; height: root.stripRows ? 2 : 1; color: root.calLine }
+            // (The last day's right edge; the scrollbar's room after it.)
+            Rectangle { x: root.gridWidth; y: root.splitHead; width: 1; height: parent.height - y; color: root.calLine }
         }
 
         // The grid's keyboard: the arrows move the selected time (Shift
@@ -2601,6 +2680,8 @@ Item {
                     Rectangle { width: 1; height: parent.height; color: root.calLine }
                 }
             }
+            // (The last day's right edge; the scrollbar's room after it.)
+            Rectangle { x: root.gridWidth; width: 1; height: grid.contentHeight; color: root.calLine }
             Repeater {
                 model: 24
                 Item {
@@ -2613,7 +2694,7 @@ Item {
                         text: index < 12 ? qsTr("%1 AM").arg(index % 12 === 0 ? 12 : index % 12) : qsTr("%1 PM").arg(index % 12 === 0 ? 12 : index % 12)
                         font.family: theme.font; font.pixelSize: 11; color: theme.textSecondary
                     }
-                    Rectangle { x: root.gutter; width: parent.width - root.gutter; height: 1; color: root.calLine }
+                    Rectangle { x: root.gutter; width: root.gridWidth - root.gutter; height: 1; color: root.calLine }
                     // The time scale's slots: a dashed line at each, the hour solid
                     // (one tiled picture per line: a Rectangle per dash was 5k-60k
                     // items, rebuilt on every resize; TASK-0484).
@@ -2622,12 +2703,25 @@ Item {
                         Image {
                             required property int index
                             x: root.gutter; y: (index + 1) * root.slotHeight
-                            width: Math.ceil((grid.contentWidth - root.gutter) / 6) * 6 - 3; height: 1
+                            width: root.gridWidth - root.gutter; height: 1
                             fillMode: Image.TileHorizontally; horizontalAlignment: Image.AlignLeft
                             smooth: false
-                            source: root.dashTile(root.calDash)
+                            // (3 on, 2 off: Teams 26334's slot lines.)
+                            source: root.dashTile(root.calDash, 2)
                         }
                     }
+                }
+            }
+            // Your working day's start and end lines, darker on work days
+            // that haven't passed (Teams 26334, TASK-0756).
+            Repeater {
+                // (Only the columns that have them.)
+                model: [...Array(root.nCols).keys()].filter(c => root.isWorkDay(root.dayAt(root.dayOfCol(c))) && !root.pastDay(root.dayOfCol(c)))
+                Item {
+                    required property int modelData
+                    x: root.colX(modelData); width: root.colW(modelData)
+                    Rectangle { y: root.workStartMin / 60 * root.hourHeight; width: parent.width; height: 1; color: root.calWorkEdge }
+                    Rectangle { visible: root.workEndMin < 1440; y: root.workEndMin / 60 * root.hourHeight; width: parent.width; height: 1; color: root.calWorkEdge }
                 }
             }
             // An empty slot: a click selects it (dragging selects more of
@@ -2635,7 +2729,7 @@ Item {
             // (Outlook's surface, Teams on the web 2026-12-09: there's no
             // quick-create card).
             MouseArea {
-                x: root.gutter; width: grid.contentWidth - root.gutter; height: grid.contentHeight
+                x: root.gutter; width: root.gridWidth - root.gutter; height: grid.contentHeight
                 property int anchorSlot: 0
                 function colAt(mx) { let col = 0; while (col < root.nCols - 1 && root.gutter + mx >= root.colX(col + 1)) col++; return col }
                 onPressed: m => {
@@ -2676,7 +2770,8 @@ Item {
                     readonly property bool shortOne: height < 40
                     x: root.colX(modelData.col) + 2.6 + modelData.lane * (laneW + 4)
                     width: laneW
-                    y: modelData.s / 60 * root.hourHeight + 2
+                    // (2 clear under the hour's line, 2 over the next: Teams 26334.)
+                    y: modelData.s / 60 * root.hourHeight + 3
                     height: Math.max(17, (modelData.e - modelData.s) / 60 * root.hourHeight - 5)
                     radius: 4
                     color: root.fillOf(ev)
@@ -2893,6 +2988,34 @@ Item {
                 Rectangle { x: root.colX(Math.max(0, nowLine.col)) - 5; y: -5; width: 10; height: 10; radius: 5; color: root.calPrimary }
             }
         }
+        // A day's events out of view: "+N" at the top or the foot of its
+        // column (Teams 26334, TASK-0755: 55 x 24, radius 4, #F0F0F0,
+        // 12/400 #424242, flush with the column's right edge and the grid's
+        // edge); it scrolls to the nearest of them. Made only for the
+        // chips there are (moreChips).
+        Repeater {
+            model: root.moreChips
+            Rectangle {
+                id: moreChip
+                required property var modelData
+                x: root.colX(modelData.col) + root.colW(modelData.col) - width - grid.contentX
+                y: modelData.top ? grid.y : grid.y + grid.height - height
+                width: 55; height: 24; radius: 4
+                // (The card's line colour: Teams' #F0F0F0, #141414 in Dark; its
+                // text Teams' #424242, the pane's.)
+                color: root.cardLine
+                Text {
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: "+" + moreChip.modelData.n
+                    font.family: theme.font; font.pixelSize: 12; color: root.paneText
+                }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, moreChip.modelData.near / 60 * root.hourHeight - 8)) }
+                Accessible.role: Accessible.Button
+                Accessible.name: moreChip.modelData.n === 1 ? qsTr("+1 more event") : qsTr("+%1 more events").arg(moreChip.modelData.n)
+            }
+        }
     }
 
     // How busy an event keeps you: a 4 px bar in the calendar colour (busy
@@ -2995,8 +3118,8 @@ Item {
                     const c1 = Math.min(6, LocalDate.dayIndex(d0, new Date(en - 1)))
                     items.push({ ev: e, c0: c0, c1: Math.max(c0, c1), multi: c1 > c0 || root.inStrip(e) })
                 }
-                // Multi-day first, then by start.
-                items.sort((a, b) => (b.multi - a.multi) || (root.evStart(a.ev) - root.evStart(b.ev)) || (b.c1 - b.c0) - (a.c1 - a.c0))
+                // Multi-day first, then by start, the longer first (Teams).
+                items.sort((a, b) => (b.multi - a.multi) || (root.evStart(a.ev) - root.evStart(b.ev)) || (b.c1 - b.c0) - (a.c1 - a.c0) || (root.evEnd(b.ev) - root.evEnd(a.ev)))
                 const used = Array(7).fill(0).map(() => [])
                 const bars = [], hidden = Array(7).fill(0)
                 for (const it of items) {
@@ -3038,9 +3161,23 @@ Item {
                     x: cell.today ? 4 : 8; y: 6; width: cell.today ? 22 : implicitWidth; height: cell.today ? 22 : 19
                     horizontalAlignment: cell.today ? Text.AlignHCenter : Text.AlignLeft; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: cell.day.getDate() === 1 ? theme.fmtDate(cell.day, "MMM d") : cell.day.getDate()
+                    text: cell.day.getDate() === 1 || cell.index === 0 ? theme.fmtDate(cell.day, "MMM d") : cell.day.getDate()
                     font.family: theme.font; font.pixelSize: 14; font.weight: cell.today ? Font.DemiBold : Font.Normal
                     color: theme.onFill(todayDot, cell.today ? theme.pick("#FFFFFF", "#242424", "#000000") : theme.textSecondary)
+                }
+                // The day's work location at the top right, a 16 px glyph 9 in
+                // from the edge and 8 down, as the week's headers draw it
+                // (Teams 26334's month, TASK-0743).
+                HeadButton {
+                    id: cellPlan
+                    readonly property var seg: root.planFor(cell.day)
+                    readonly property var look: root.planLook(seg, cell.index, cell.today, cellPlan)
+                    visible: look.visible
+                    x: parent.width - 7 - width; y: 6
+                    icon: look.icon; iconSize: 16
+                    iconColor: look.color
+                    onClicked: root.planPressed(cell.day, seg, cellPlan)
+                    Accessible.name: root.planLabel(cell.day, seg)
                 }
                 // (A double click opens a new event on the day, as the
                 // week's slots.)
@@ -3054,7 +3191,9 @@ Item {
                     visible: n > 0
                     x: 0; y: 31.6 + (monthArea.rowsPerCell - 1) * 26
                     width: parent.width - 8; height: 24; radius: 4
-                    color: moreH.hovered ? theme.pick("#EBEBEB", "#5C5C5C", "#1AEBFF") : theme.pick("#F0F0F0", "#141414", "#000000")
+                    // (High contrast: Teams 26334's #5C5C5C under white text, measured
+                    // 2026-12-12; OST's was black.)
+                    color: moreH.hovered ? theme.pick("#EBEBEB", "#5C5C5C", "#1AEBFF") : root.cardLine
                     Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + parent.n; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     HoverHandler { id: moreH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.view = "day"; root.start = root.startFor(cell.day) } }
@@ -3081,13 +3220,26 @@ Item {
                 color: root.fillOf(ev)
                 TileEdge { ev: mb.ev; selected: details.visible && details.ev.id === mb.ev.id }
                 ShowAsBar { ev: mb.ev; height: parent.height }
+                // The time 12/400 and the title 12/600, clipped at the
+                // item's end rather than elided (Teams 26334, TASK-0753);
+                // an all-day item's title centred.
                 Text {
-                    x: mb.allDay ? Math.max(11, (parent.width - implicitWidth) / 2) : 11
+                    id: mbTime
+                    visible: !mb.allDay
+                    x: 11; width: visible ? implicitWidth : 0
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, parent.width - 11 - (mbSeries.visible ? 26 : 9))
-                    elide: Text.ElideRight; textFormat: Text.StyledText
-                    text: (mb.allDay ? "" : theme.time(root.evStart(mb.ev)).replace(":00", "") + " ") + "<b>" + theme.esc(root.evTitle(mb.ev)) + "</b>"
+                    textFormat: Text.PlainText
+                    text: theme.time(root.evStart(mb.ev)).replace(":00", "") + " "
                     font.family: theme.font; font.pixelSize: 12; color: root.textOf(mb.ev, true)
+                }
+                Text {
+                    readonly property real room: parent.width - 11 - mbTime.width - (mbSeries.visible ? 26 : 9)
+                    x: mb.allDay ? Math.max(11, (parent.width - implicitWidth) / 2) : 11 + mbTime.width
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(0, Math.min(implicitWidth, room)); clip: true
+                    textFormat: Text.PlainText
+                    text: root.evTitle(mb.ev)
+                    font.family: mbTime.font.family; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.textOf(mb.ev, true)
                 }
                 FluentIcon {
                     id: mbSeries
@@ -3269,19 +3421,25 @@ Item {
         readonly property bool answered: ["accepted", "tentativelyAccepted", "declined", "following"].indexOf(ev.response) >= 0
         readonly property bool series: ev.event_type === "occurrence" || ev.event_type === "exception"
         readonly property bool live: !!ev.start_utc && root.now >= new Date(root.evStart(ev) - 5 * 60000) && root.now < root.evEnd(ev)
-        // Teams' card takes the keyboard (an invitation's in its message
-        // box, as Teams' card puts it there); Esc closes it and the focus
-        // goes back to its event (Teams on the web, 2026-11-29).
+        // Teams' card takes the keyboard; Esc closes it and the focus goes
+        // back to its event (Teams on the web, 2026-11-29). An invitation's
+        // card puts it on its Tentative button, with no ring until the
+        // keyboard moves it, not in its message box (Teams 26334 after a
+        // real click, document.activeElement, 2026-12-14, TASK-0777).
         focus: true
         property Item tile: null
-        // Its message box and Cancel button, once what it shows is made.
+        // Its message box, Cancel and Tentative buttons, once what it shows is made.
         property var noteRef: null
         property var cancelBtnRef: null
         /// Its button row, Join and Chat, for --cal-card-test (TASK-0742).
         property var buttonsRef: null
         property var joinRef: null
         property var chatRef: null
-        onOpened: { root.handlesFor = ev.id || ""; if (noteRef.visible && noteRef.enabled) noteRef.forceActiveFocus() }
+        property var tentativeRef: null
+        onOpened: {
+            root.handlesFor = ev.id || ""
+            if (tentativeRef && tentativeRef.visible) { tentativeRef.ringOff = true; tentativeRef.forceActiveFocus() }
+        }
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
             // (Made first: where it goes depends on its height.)
@@ -3612,7 +3770,14 @@ Item {
                         }
                         Rectangle {
                             y: rsvpHead.y + 37; width: 365; height: 54; radius: 4
-                            color: theme.menu; border.width: 1; border.color: note.activeFocus ? theme.brand : theme.stroke
+                            // (Dark and High contrast: #292929, a 1 px #666666 edge, #ADADAD
+                            // at its foot, as Teams 26334's, TASK-0777.)
+                            // (Light: theme.menu and theme.stroke.)
+                            color: theme.pick("#FFFFFF", "#292929", "#292929"); border.width: 1; border.color: note.activeFocus ? theme.brand : theme.pick("#D1D1D1", "#666666", "#666666")
+                            Rectangle {
+                                visible: !note.activeFocus
+                                anchors.bottom: parent.bottom; x: 2; width: parent.width - 4; height: 1; color: theme.pick("transparent", "#ADADAD", "#ADADAD")
+                            }
                             TextEdit {
                                 id: note
                                 x: 12; y: 6; width: parent.width - 24; height: parent.height - 12
@@ -3628,10 +3793,14 @@ Item {
                             y: rsvpHead.y + 37 + 54 + 13
                             spacing: 8
                             Repeater {
-                                model: [{ r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: "#0E700E" }, { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: "#BC2F32" }, { r: "Tentative", t: qsTr("Tentative"), icon: "question-20", c: "#6B0043" }]
+                                // (The icons keep their colours in Dark and High contrast:
+                                // Teams 26334's #54B054, #E37D80 and #ECA5D1, TASK-0777.)
+                                model: [{ r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: "#0E700E", d: "#54B054" }, { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: "#BC2F32", d: "#E37D80" }, { r: "Tentative", t: qsTr("Tentative"), icon: "question-20", c: "#6B0043", d: "#ECA5D1" }]
                                 PeekButton {
+                                    id: rsvpBtn
                                     required property var modelData
-                                    icon: modelData.icon; iconColor: theme.pick(modelData.c, theme.textStrong, "#FFFFFF"); label: modelData.t
+                                    Component.onCompleted: if (modelData.r === "Tentative") details.tentativeRef = rsvpBtn
+                                    icon: modelData.icon; iconColor: theme.pick(modelData.c, modelData.d, modelData.d); label: modelData.t
                                     onClicked: details.respond(modelData.r, details.series && details.rsvpSeries)
                                     Accessible.name: modelData.t
                                 }
@@ -3774,11 +3943,18 @@ Item {
         property string split: ""
         property real minWidth: 0
         property color iconColor: primary ? "white" : theme.textStrong
+        // (Focused without a ring, as a page focuses a button after a click,
+        // until the focus leaves it: the card's Tentative on open.)
+        property bool ringOff: false
+        onActiveFocusChanged: if (!activeFocus) ringOff = false
         signal clicked()
         width: chevronOnly ? 24 : iconOnly ? 32 : Math.max(minWidth, pkRow.implicitWidth + 25)
         height: 32; radius: split ? 0 : 4
-        color: primary ? (pkH.hovered ? theme.brandHover : theme.brandFill) : (pkH.hovered ? theme.rowHover : flat ? "transparent" : theme.menu)
-        border.width: flat ? 0 : 1; border.color: primary ? theme.brandFill : theme.stroke
+        // (High contrast: #292929 with a 1 px #666666 edge, as Teams 26334's
+        // card buttons, TASK-0777.)
+        // (Light and Dark: theme.menu and theme.stroke.)
+        color: primary ? (pkH.hovered ? theme.brandHover : theme.brandFill) : (pkH.hovered ? theme.rowHover : flat ? "transparent" : theme.pick("#FFFFFF", "#292929", "#292929"))
+        border.width: flat ? 0 : 1; border.color: primary ? theme.brandFill : theme.pick("#D1D1D1", "#666666", "#666666")
         // The split halves: round only the outer corners.
         Rectangle {
             visible: pk.split !== ""
@@ -3807,7 +3983,7 @@ Item {
         activeFocusOnTab: true
         Keys.onReturnPressed: clicked()
         Keys.onSpacePressed: clicked()
-        Rectangle { visible: pk.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 5; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
+        Rectangle { visible: pk.activeFocus && !pk.ringOff; anchors.fill: parent; anchors.margins: -2; radius: 5; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
         Accessible.role: Accessible.Button
         Accessible.name: label
     }
@@ -3872,10 +4048,11 @@ Item {
         id: hb
         property string icon
         property color iconColor: theme.textSecondary
+        property int iconSize: 20
         signal clicked()
         width: 20; height: 20; radius: 2
         color: hbH.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: hb.iconColor }
+        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: hb.iconSize; color: hb.iconColor }
         HoverHandler { id: hbH; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: hb.clicked() }
         activeFocusOnTab: true
@@ -4741,12 +4918,35 @@ Item {
     }
 
     // ── Meet now: "Start a meeting now" ─────────────────────────────────
+    // Teams 26334's calendar dialogs (Start a meeting now, Join with an
+    // ID) sit centred on the calendar area with a dialog's shadow, and
+    // only the calendar is dimmed (dialogDim, TASK-0749).
     component Dialog600: Popup {
-        anchors.centerIn: Overlay.overlay
-        modal: true; padding: 24
+        anchors.centerIn: parent
+        modal: true; dim: false; padding: 24
         width: 600
-        background: Rectangle { radius: 8; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        // (A FluentSurface's own colours: theme.menu, white edge in High contrast.)
+        background: FluentSurface { depth: 64; radius: 8 }
+    }
+    // Behind a calendar dialog: the calendar under 40 % black and its side
+    // pane under a further 28 % (Teams 26334: #FFFFFF to #999999, the
+    // pane's to #6E6E6E); Teams' title bar and app bar stay as they are.
+    // (Made only while a dialog shows: TASK-0492's rule.)
+    Loader {
+        id: dialogDim
+        z: 50
+        anchors.fill: parent
+        active: meetNowDialog.visible || joinId.visible || proposeDialog.visible
+        sourceComponent: Component {
+            // (Dark: #242424 to #121212, 50 % black; Teams 26334.)
+            Rectangle {
+                id: dimFill
+                color: theme.pick("#66000000", "#80000000", "#80000000")
+                // (The side pane a further 28 % only in Light, whose dim is 40 %.)
+                Rectangle { visible: root.paneInline && dimFill.color.a < 0.45; width: pane.width; height: dimFill.height; color: "#47000000" }
+                MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: w => w.accepted = true }
+            }
+        }
     }
     component Field600: Rectangle {
         id: f6
@@ -4767,6 +4967,8 @@ Item {
     Dialog600 {
         id: meetNowDialog
         onAboutToShow: meetNowInside.active = true
+        // (Teams': 218 tall, 35 under its buttons.)
+        bottomPadding: 35
         property bool linkOnly: false
         property string link: ""
         function openFresh() { linkOnly = false; link = ""; meetNowInside.active = true; meetNameRef.text = qsTr("Meeting with %1").arg(root.me.name || ""); open() }
@@ -4813,8 +5015,12 @@ Item {
     TextEdit { id: textCopy; visible: false }
 
     // ── Join with an ID ─────────────────────────────────────────────────
+    // (Teams 26334's: 600 x 298, 25 in on every side, the Meeting ID label
+    // 36 tall with its info button and 2 over its box, the passcode label
+    // 20 tall and 12 over its box.)
     Dialog600 {
         id: joinId
+        padding: 25
         onAboutToShow: joinIdInside.active = true
         function openFresh() { joinIdInside.active = true; idFieldRef.text = ""; passFieldRef.text = ""; open(); idFieldRef.input.forceActiveFocus() }
         // Its boxes, once what it shows is made.
@@ -4835,18 +5041,20 @@ Item {
                     }
                     Item { width: 1; height: 16 }
                     Row {
+                        height: 36
                         spacing: 2
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meeting ID"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { id: jidLabel; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meeting ID"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         NavButton {
+                            anchors.verticalCenter: parent.verticalCenter
                             icon: "info-16"; iconSize: 12; tip: qsTr("You'll find the meeting ID with the other join info near the bottom of the meeting invite.")
                             ToolTip.visible: hovered2.hovered; ToolTip.text: tip
                             HoverHandler { id: hovered2 }
                         }
                     }
-                    Item { width: 1; height: 4 }
+                    Item { width: 1; height: 2 }
                     Field600 { id: idField; hint: qsTr("Type a meeting ID"); Component.onCompleted: joinId.idFieldRef = idField }
                     Item { width: 1; height: 18 }
-                    Text { text: qsTr("Meeting passcode"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Meeting passcode"); font.family: jidLabel.font.family; font.pixelSize: 14; color: jidLabel.color }
                     Item { width: 1; height: 12 }
                     Field600 { id: passField; hint: qsTr("Type a meeting passcode"); Component.onCompleted: joinId.passFieldRef = passField }
                     Item { width: 1; height: 16 }

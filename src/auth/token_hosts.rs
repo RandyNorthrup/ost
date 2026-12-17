@@ -441,22 +441,48 @@ pub(crate) mod test_route {
     /// once. Compiled into `test-support` builds only, which no release
     /// has (CI checks the release package for these names); like a test's
     /// own server, every host resolves to it and only its authority is
-    /// trusted.
+    /// trusted. The HTTP clients ([`process_route`]) and the WebSockets
+    /// (`trouter::websocket`'s mock services route) both go there.
     #[cfg(feature = "test-support")]
     #[cfg_attr(ost_coverage, coverage(off))]
-    fn process_route() -> Option<(SocketAddr, reqwest::Certificate)> {
-        static PROCESS: std::sync::OnceLock<Option<(SocketAddr, reqwest::Certificate)>> =
+    pub(crate) fn process_services() -> Option<&'static (SocketAddr, Vec<u8>)> {
+        static PROCESS: std::sync::OnceLock<Option<(SocketAddr, Vec<u8>)>> =
             std::sync::OnceLock::new();
         PROCESS
             .get_or_init(|| {
-                let addr: SocketAddr = std::env::var("OST_MOCK_SERVICES").ok()?.parse().ok()?;
-                if !addr.ip().is_loopback() {
-                    return None;
-                }
-                let pem = std::fs::read(std::env::var("OST_MOCK_SERVICES_CA").ok()?).ok()?;
-                Some((addr, reqwest::Certificate::from_pem(&pem).ok()?))
+                services_from(
+                    std::env::var("OST_MOCK_SERVICES").ok(),
+                    std::env::var("OST_MOCK_SERVICES_CA").ok(),
+                )
             })
-            .clone()
+            .as_ref()
+    }
+
+    /// The mock services `addr` and `ca` (the file with their authority's
+    /// PEM) name: only a literal loopback address (127.0.0.0/8 or ::1; a
+    /// name such as "localhost" isn't resolved, so DNS can't point it
+    /// elsewhere) with a readable authority, else none. Every host the
+    /// route covers resolves to that address, so a request it carries, and
+    /// the token in it, never leaves the machine.
+    #[cfg(feature = "test-support")]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(super) fn services_from(
+        addr: Option<String>,
+        ca: Option<String>,
+    ) -> Option<(SocketAddr, Vec<u8>)> {
+        let addr: SocketAddr = addr?.parse().ok()?;
+        if !addr.ip().is_loopback() {
+            return None;
+        }
+        let pem = std::fs::read(ca?).ok()?;
+        Some((addr, pem))
+    }
+
+    #[cfg(feature = "test-support")]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    fn process_route() -> Option<(SocketAddr, reqwest::Certificate)> {
+        let (addr, pem) = process_services()?;
+        Some((*addr, reqwest::Certificate::from_pem(pem).ok()?))
     }
 
     #[cfg(not(feature = "test-support"))]
@@ -494,6 +520,49 @@ pub(crate) mod test_route {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// The mock services route (test-support builds only) takes a literal
+    /// loopback address and nothing else: another address, a host name or
+    /// a missing authority gives no route, so the shared clients go to the
+    /// real hosts as in a release.
+    #[cfg(feature = "test-support")]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    #[test]
+    fn the_mock_services_route_is_loopback_only() {
+        let ca = std::env::temp_dir().join(format!("ost-route-ca-{}.pem", std::process::id()));
+        std::fs::write(&ca, b"pem").unwrap();
+        let ca_path = || Some(ca.display().to_string());
+        let route = |addr: &str| test_route::services_from(Some(addr.into()), ca_path());
+        assert_eq!(route("127.0.0.1:4433").map(|(a, _)| a.port()), Some(4433));
+        assert!(route("[::1]:4433").is_some());
+        assert!(
+            route("127.8.9.10:4433").is_some(),
+            "all of 127.0.0.0/8 is loopback"
+        );
+        for elsewhere in [
+            "10.0.0.5:443",
+            "192.168.1.2:443",
+            "52.112.0.1:443",
+            "[2001:db8::1]:443",
+            "0.0.0.0:443",
+        ] {
+            assert!(route(elsewhere).is_none(), "{elsewhere} must give no route");
+        }
+        // A name isn't resolved (DNS could point it anywhere).
+        assert!(route("localhost:4433").is_none());
+        assert!(route("teams.microsoft.com:443").is_none());
+        // No authority, or one that can't be read: no route.
+        assert!(test_route::services_from(Some("127.0.0.1:4433".into()), None).is_none());
+        assert!(
+            test_route::services_from(
+                Some("127.0.0.1:4433".into()),
+                Some("/nonexistent/ca.pem".into())
+            )
+            .is_none()
+        );
+        assert!(test_route::services_from(None, ca_path()).is_none());
+        let _ = std::fs::remove_file(&ca);
+    }
 
     #[tokio::test]
     async fn the_teams_client_refuses_plain_http() {

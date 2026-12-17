@@ -80,19 +80,42 @@ Window {
         property var warming: []
         function warm() {
             if (impl || warming.length) return
+            prepareSso()
             warming = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
+        }
+        // Single sign-on through Microsoft's identity broker (TASK-0773;
+        // web_sso.rs): made when Qt WebEngine is first wanted, never at
+        // start-up. It looks for the broker in the background, ahead of
+        // the first page; without the broker nothing more happens.
+        property var sso: null
+        property Component ssoMaker: Component { WebSso {} }
+        function ssoObject() {
+            if (!sso) sso = ssoMaker.createObject(window)
+            return sso
+        }
+        function prepareSso() { const s = ssoObject(); s.prepare(backend.userMail); return s }
+        // Once a sign-in names the account, the broker's refresher follows
+        // it: a device with several broker accounts gets this account's
+        // header, and one chosen before the sign-in goes if it was another
+        // account's (web_sso.rs start(); TASK-0773, Codex).
+        property Connections ssoAccount: Connections {
+            target: backend
+            // (Signing out takes the credential out of every profile.)
+            function onSignedInChanged() { if (!webAppsProfile.sso) return; if (backend.signedIn) webAppsProfile.sso.prepare(backend.userMail); else webAppsProfile.sso.signedOut() }
+            function onUserMailChanged() { if (backend.signedIn && webAppsProfile.sso) webAppsProfile.sso.prepare(backend.userMail) }
         }
         // The renewal's page and the profile compiled in the background
         // (Qt WebEngine's import with them), then `then` (TASK-0492).
         property var renewWarm: []
         function warmRenewal(then) {
+            prepareSso()
             if (!renewWarm.length) renewWarm = (impl ? ["RenewWeb.qml"] : ["WebProfile.qml", "RenewWeb.qml"]).map(f => Qt.createComponent(f, Component.Asynchronous))
             var settled = () => renewWarm.every(c => c.status !== Component.Loading)
             if (settled()) { then(); return }
             for (var c of renewWarm) c.statusChanged.connect(() => { if (settled()) { var t = then; then = () => {}; t() } })
         }
         function shared() {
-            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend })
+            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend, sso: ssoObject() })
             return impl.shared()
         }
     }
@@ -494,6 +517,8 @@ Window {
     // Teams' Reply to message: the last message quoted in the message box.
     Shortcut { sequence: "Alt+Shift+R"; onActivated: if (conversation.visible) conversation.replyToLatest() }
     Shortcut { sequence: "Alt+Shift+O"; onActivated: if (conversation.visible) conversation.attachFile() }
+    // Teams' Record video clip (Alt+Shift+E, the recorder's {hotkey}).
+    Shortcut { sequence: "Alt+Shift+E"; onActivated: if (conversation.visible) conversation.recordClipShortcut() }
     // Teams' Mark all as read (Shift+Esc) and Collapse all sections (Alt+Q)
     // are the chat list header's commands: they act while the list shows.
     // Shift+Esc asks first (enableMAARConfirmDialog) until "Don't ask
@@ -2394,6 +2419,14 @@ Window {
     // The Meeting Recaps app on Audio recaps (the audio recap mini player's
     // View generated audio recaps).
     function openAudioRecaps() { rail.openApp("recaps"); recapsView.openTab("audio"); window.raise(); window.requestActivate() }
+    // The compose box's /workflows in a chat (the chat list's Set workflows).
+    function chatWorkflowsFor(id, name) { workflowsDialog.startChat(id, name) }
+    // The compose box's /goto: the title bar's go-to list and its pick.
+    function gotoRowsFor(q) { return titleBar.gotoRowsFor(q) }
+    function gotoPick(item) {
+        if (item.kind === "person") { if (item.chat) titleBar.openChat(item.chat, item.plain_name || item.name); else titleBar.openPerson(item.oid, item.plain_name || item.name) }
+        else if (item.kind === "chat" || item.kind === "channel" || item.kind === "team") titleBar.openChat(item.thread, item.title || "")
+    }
     function showToast(d) {
         toast.toastData = d
         toastTimer.interval = d.duration || (d.intent === "error" ? 2000 : 5000)
@@ -5732,7 +5765,7 @@ Window {
         id: chatCopilotHistory
         readonly property bool shown: conversation.visible && conversation.copilotHistoryOpen
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: findPane.left }
+        anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatDetails.left }
         width: shown ? 360 : 0
         onClosed: conversation.copilotHistoryOpen = false
     }
@@ -5752,6 +5785,34 @@ Window {
             chatBackend.selectChat(thread, c ? c.name : "")
         }
         conversation.showFound(id, [], post)
+    }
+    // A chat's details, "In this chat" (Teams' chat info pane, where Find
+    // goes: TASK-0612).
+    ChatDetailsPane {
+        id: chatDetails
+        th: theme
+        readonly property bool shown: conversation.visible && conversation.detailsPaneOpen && conversation.tab === "" && !conversation.isChannel
+        visible: shown
+        anchors { top: appBanner.bottom; bottom: statusBar.top; right: findPane.left }
+        width: shown ? theme.endSlotWidth(window.width, chatList.x + chatList.width) : 0
+        group: conversation.isGroup || conversation.isMeetingChat
+        chatId: chatBackend.currentChatId
+        members: shown ? conversation.detailsMembers() : []
+        pinned: shown ? conversation.detailsPinned() : []
+        files: shown ? conversation.detailsFiles() : []
+        onClosed: conversation.detailsPaneOpen = false
+        onFindRequested: conversation.toggleFind()
+        onSeeAllPeople: conversation.openParticipants()
+        // (A pin can be older than the loaded page: seek it, as the banner.)
+        onJumpTo: id => conversation.showMessage(id)
+        onUnpin: id => chatBackend.setMessagePinned(id, false)
+        onCopyMessageLink: id => conversation.copyLinkOf(id)
+        onOpenFile: f => conversation.openFileRequested(f)
+        onFileAction: (f, label) => conversation.fileCardAct(f, label)
+        Connections {
+            target: conversation
+            function onPinnedSeeAll() { chatDetails.view = "pinned" }
+        }
     }
     // Find in chat / channel (Teams' pane on the right).
     FindPane {

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-14T08:19:00Z'
-updated_date: '2026-12-15T08:09:00Z'
+updated_date: '2026-12-15T13:57:00Z'
 labels:
   - parity
   - desktop
@@ -34,4 +34,6 @@ Teams sends an urgent message as a notification that repeats every 2 minutes for
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (#610): an urgent message from someone else schedules up to 10 reminders, 2 minutes apart, through maybe_notify (so the notification settings apply as for the first one; claim_urgent_repeats schedules them once per message). Each reminder asks the service for your read position (my_read_horizon) and stops once it reaches the message, on any device (urgent_message_read); it reads the message and stops if it was deleted or is no longer urgent (urgent_withdrawn); none goes out while its chat is open in an active window, and an open chat in an unfocused window still gets them (urgent_reminder_due). Tests: urgent_repeats_are_claimed_once_for_twenty_minutes, urgent_reminders_stop_when_that_message_is_read_or_seen, urgent_reminders_stop_when_the_message_is_withdrawn. Still to do: the live check on testpc2 with notifycap (repeats at +2 and +4 min, none after the chat is read), booked 2026-12-15 13:30 UTC; AC #3 live (Do not disturb, Mute all).
+
+- #610 live, 2026-12-15 13:36-13:43 UTC (testpc2; OST main + #610 as test3 under WSLg Wayland, notifycap owning org.freedesktop.Notifications on its session bus; test2 sent the urgent message from OST): notified at t0+1 s ("OST Test 2 sent an urgent message"), again at t0+121 s and t0+242 s; test3 opened the chat in its active window at t0+251 s and no reminder came after (watched to t0+380 s). Teams' own repeats couldn't be watched (no Teams desktop as test3); AC #1 and #2 stay open for that side, AC #3 (Do not disturb, Mute all) for a later check.
 <!-- SECTION:NOTES:END -->

@@ -82,17 +82,36 @@ test("deeply nested link-shaped text is read in linear time", () => {
     assert.ok(Date.now() - t1 < 500, "took " + (Date.now() - t1) + " ms");
 });
 
-test("a shrinking column keeps a fixed-size image or icon whole", () => {
-    // (Codex on #617: a 36 px avatar beside a long auto line got 15.5.)
-    const w = M.columnWidths(["auto", "auto"], [36, 900], 416, 12, [36, 0]);
-    assert.equal(w[0], 36);
-    assert.ok(Math.abs(w[1] - (416 - 12 - 36)) < 1e-9);
-    // Without a least width the flex shrink alone applies.
-    const v = M.columnWidths(["auto", "auto"], [36, 900], 416, 12);
-    assert.ok(Math.abs(v[0] - 36 * 404 / 936) < 1e-9);
+test("a shrinking column follows Teams' flex; its image hangs into the gap, never past it", () => {
+    // Teams 26304 (2026-12-15): a 36 px avatar's auto column beside a long
+    // auto line shrank to 23.27, the image keeping 36 and hanging into the
+    // 12 px gap, the text starting at +51.27 (16 + 23.27 + 12).
+    const w = M.columnWidths(["auto", "auto"], [36, 589], 416, 12);
+    assert.ok(Math.abs(w[0] - 23.27) < 0.01, "avatar column " + w[0]);
+    assert.ok(Math.abs(w[0] + w[1] + 12 - 416) < 1e-9);
+    // Its content draws up to the next column: the column and the gap.
+    assert.ok(Math.abs(M.columnClip(w, [12, 0], 0) - (w[0] + 12)) < 1e-9);
+    // (Codex on #617: a column shrunk to almost nothing must not let its
+    // image cover the next column's text: it's cut at that column's edge.)
+    const far = M.columnWidths(["auto", "auto"], [36, 20000], 416, 12);
+    assert.ok(far[0] < 1);
+    assert.ok(M.columnClip(far, [12, 0], 0) < 13);
+    assert.equal(M.columnClip([100, 50], [12, 0], 1), 50);
     // A stretch column beside them shrinks too, from 50.
-    const s = M.columnWidths(["auto", "stretch", "auto"], [36, 0, 900], 416, 24, [36, 0, 0]);
-    assert.equal(s[0], 36);
+    const s = M.columnWidths(["auto", "stretch", "auto"], [36, 0, 900], 416, 24);
     assert.ok(Math.abs(s[0] + s[1] + s[2] + 24 - 416) < 1e-9);
     assert.ok(Math.abs(s[1] / s[2] - 50 / 900) < 1e-9);
+});
+
+test("one line of card HTML cut to fit, the ellipsis inside the open elements", () => {
+    const h = '<b style="font-weight:700"><a href="https://x.test" style="color:#4F52B2;font-weight:400">sample[bot]</a></b> commented &amp; more';
+    assert.equal(M.visibleLength(h), 28);
+    assert.equal(M.truncateHtml(h, 6), '<b style="font-weight:700"><a href="https://x.test" style="color:#4F52B2;font-weight:400">sample\u2026</a></b>');
+    assert.equal(M.truncateHtml(h, 13), '<b style="font-weight:700"><a href="https://x.test" style="color:#4F52B2;font-weight:400">sample[bot]</a></b> c\u2026');
+    // An entity is one character and is never split.
+    assert.equal(M.truncateHtml("a &amp; b", 3), "a &amp;\u2026");
+    assert.equal(M.truncateHtml("<br>ab", 1), "<br>a\u2026");
+    assert.equal(M.truncateHtml("x", 0), "\u2026");
+    // (Characters beyond the BMP count once.)
+    assert.equal(M.visibleLength("\u{1F600}a"), 2);
 });
