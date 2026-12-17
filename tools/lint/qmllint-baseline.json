@@ -471,7 +471,7 @@
    "unqualified": 11
   },
   "desktop/qml/FileViewer.qml": {
-   "unqualified": 20
+   "unqualified": 4
   },
   "desktop/qml/FilterMarks.qml": {
    "unqualified": 6
@@ -711,7 +711,7 @@
   },
   "desktop/qml/OneDriveView.qml": {
    "missing-property": 4,
-   "unqualified": 713,
+   "unqualified": 619,
    "use-proper-function": 2
   },
   "desktop/qml/OofPage.qml": {
