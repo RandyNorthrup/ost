@@ -429,8 +429,44 @@ pub async fn photo(
     id: &str,
     display_name: &str,
 ) -> Result<Option<Vec<u8>>> {
+    Ok(
+        match photo_versioned(client, owner, id, display_name, None).await? {
+            Picture::Bytes { bytes, .. } => Some(bytes),
+            Picture::NotModified | Picture::Absent => None,
+        },
+    )
+}
+
+/// A picture as [`photo_versioned`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Picture {
+    /// The picture, and the service's ETag for it when it sends one.
+    Bytes {
+        bytes: Vec<u8>,
+        etag: Option<String>,
+    },
+    /// The ETag asked with still names the service's picture (304).
+    NotModified,
+    /// The account has no picture.
+    Absent,
+}
+
+/// [`photo`], asked again with the ETag of the copy already kept
+/// (`if_none_match`): an unchanged picture comes back as
+/// [`Picture::NotModified`] without its bytes (TASK-0853: avatars cached on
+/// disk refresh in the background).
+pub async fn photo_versioned(
+    client: &TeamsClient,
+    owner: PhotoOwner,
+    id: &str,
+    display_name: &str,
+    if_none_match: Option<&str>,
+) -> Result<Picture> {
     if owner == PhotoOwner::SharePoint {
-        return super::sharing::user_photo(client, id).await;
+        return Ok(match super::sharing::user_photo(client, id).await? {
+            Some(bytes) => Picture::Bytes { bytes, etag: None },
+            None => Picture::Absent,
+        });
     }
     let base = client
         .middle_tier_url()
@@ -544,6 +580,10 @@ pub async fn photo(
     };
     let token = middle_tier_token().await?;
     let req = client.http().get(&url);
+    let req = match if_none_match.filter(|e| !e.is_empty()) {
+        Some(e) => req.header(reqwest::header::IF_NONE_MATCH, e),
+        None => req,
+    };
     // Teams free's pictures are read with the cookie its middle tier sets
     // (`POST {mt}/beta/imageauth/cookie`); a bearer alone gets 401.
     // (Since 2026-11 the service also wants the page's origin, as a
@@ -563,14 +603,30 @@ pub async fn photo(
     };
     let resp = req.send().await.context("Picture request")?;
     let status = resp.status();
+    if status == reqwest::StatusCode::NOT_MODIFIED {
+        return Ok(Picture::NotModified);
+    }
     if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::NO_CONTENT {
-        return Ok(None);
+        return Ok(Picture::Absent);
     }
     if !status.is_success() {
         anyhow::bail!("Picture request failed: HTTP {}", status.as_u16());
     }
+    let etag = resp
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .filter(|e| !e.is_empty())
+        .map(str::to_string);
     let bytes = resp.bytes().await.context("Picture download")?;
-    Ok((!bytes.is_empty()).then(|| bytes.to_vec()))
+    Ok(if bytes.is_empty() {
+        Picture::Absent
+    } else {
+        Picture::Bytes {
+            bytes: bytes.to_vec(),
+            etag,
+        }
+    })
 }
 
 /// Teams' group chat picture presets (Change profile picture,
