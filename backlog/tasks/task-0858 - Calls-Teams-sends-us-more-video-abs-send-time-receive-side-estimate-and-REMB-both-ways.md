@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T03:04:00Z'
+updated_date: '2026-12-17T04:04:00Z'
 labels:
   - calls
 dependencies: []
@@ -26,3 +27,9 @@ Live 2026-12-17 (testpc2, Teams desktop 26304.1215): Teams desktop's 1:1 offer c
 - [ ] #4 Live, a 90 s 1:1 call with Teams desktop sending its camera to OST, before and after: received size and fps over time, and the REMB values sent; Teams goes above 640x360
 - [ ] #5 If Teams desktop ignores REMB: the fast_bandwidth_feedback#version_3 extension's format is documented from captured RTP and supported with transport-cc feedback
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Contrast measured live 2026-12-17 (testpc2 on Wi-Fi, Teams desktop 26304.1215): in the #613 channel meeting, through the media processor (which runs transport-wide feedback with us), Teams desktop's camera reached OST at 1280x720, 29.6–30.4 fps, 0 lost, over 3 min. In a 1:1 call (peer to peer, Teams offers no IETF transport-wide extmap and we answer no feedback) it came at 320x180, later 424x240, ~7.5 fps, identical on main, +#640 and +#641+#640. Teams' 1:1 video packets carried no header extensions at all (tcpdump, 217 packets in 30 s), since our answer accepts none.
+<!-- SECTION:NOTES:END -->
