@@ -5,7 +5,7 @@
    "unqualified": 11
   },
   "desktop/qml/AccessibilityPane.qml": {
-   "unqualified": 26
+   "unqualified": 1
   },
   "desktop/qml/ActivityView.qml": {
    "unqualified": 98
@@ -181,7 +181,7 @@
    "unqualified": 22
   },
   "desktop/qml/CallsView.qml": {
-   "unqualified": 356,
+   "unqualified": 27,
    "use-proper-function": 2
   },
   "desktop/qml/CameraSettingsDialog.qml": {
@@ -304,7 +304,7 @@
    "unqualified": 4
   },
   "desktop/qml/CompanionSelection.qml": {
-   "unqualified": 23
+   "unqualified": 1
   },
   "desktop/qml/ComposeAppPanel.qml": {
    "unqualified": 8
@@ -325,7 +325,7 @@
    "unqualified": 6
   },
   "desktop/qml/ContentCameraDialog.qml": {
-   "unqualified": 81
+   "unqualified": 14
   },
   "desktop/qml/ContentStage.qml": {
    "unqualified": 24
@@ -334,7 +334,7 @@
    "unqualified": 15
   },
   "desktop/qml/ControlAlert.qml": {
-   "unqualified": 20
+   "unqualified": 1
   },
   "desktop/qml/ControlCapture.qml": {
    "missing-property": 4,
@@ -390,10 +390,10 @@
    "unqualified": 12
   },
   "desktop/qml/DeviceCartDialog.qml": {
-   "unqualified": 52
+   "unqualified": 5
   },
   "desktop/qml/DeviceDetailsDialog.qml": {
-   "unqualified": 79
+   "unqualified": 7
   },
   "desktop/qml/DiscoverView.qml": {
    "missing-property": 5,
@@ -679,7 +679,7 @@
    "unqualified": 13
   },
   "desktop/qml/NetworkPopover.qml": {
-   "unqualified": 20
+   "unqualified": 2
   },
   "desktop/qml/NewChat.qml": {
    "unqualified": 7
@@ -895,7 +895,7 @@
    "unqualified": 14
   },
   "desktop/qml/RoleChangeDialog.qml": {
-   "unqualified": 17
+   "unqualified": 1
   },
   "desktop/qml/RoomAutoExit.qml": {
    "unqualified": 13
@@ -1075,7 +1075,7 @@
    "unqualified": 6
   },
   "desktop/qml/UnparkDialog.qml": {
-   "unqualified": 20
+   "unqualified": 2
   },
   "desktop/qml/UnverifiedBadge.qml": {
    "unqualified": 6
