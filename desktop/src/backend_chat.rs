@@ -12047,12 +12047,13 @@ pub(super) fn push_list_read(
 /// Your own reads (a chat marked read here, or Mark as read or unread),
 /// for telling their echo (the conversation update the service pushes
 /// back) from another client's change (TASK-0849).
-fn own_reads() -> &'static std::sync::Mutex<HashMap<String, (std::time::Instant, Option<String>)>> {
-    static READS: OnceLock<
-        std::sync::Mutex<HashMap<String, (std::time::Instant, Option<String>)>>,
-    > = OnceLock::new();
+fn own_reads() -> &'static std::sync::Mutex<OwnReads> {
+    static READS: OnceLock<std::sync::Mutex<OwnReads>> = OnceLock::new();
     READS.get_or_init(Default::default)
 }
+
+/// Each chat's own read: when, and up to which message (if it says).
+type OwnReads = HashMap<String, (std::time::Instant, Option<String>)>;
 
 /// How long a conversation update after your own read counts as its echo.
 const OWN_READ_ECHO: std::time::Duration = std::time::Duration::from_secs(20);
