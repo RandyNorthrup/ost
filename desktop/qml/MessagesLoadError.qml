@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import QtQuick.Controls.Basic
 
 // The open chat's messages couldn't load (issue #671): why (the cause first,
 // as the status bar says it), when they're asked for again by themselves,
@@ -31,23 +32,39 @@ Item {
         : secondsLeft >= 60 ? qsTr("Trying again in %1:%2").arg(Math.floor(secondsLeft / 60)).arg((secondsLeft % 60 < 10 ? "0" : "") + (secondsLeft % 60))
         : qsTr("Trying again in %1 s").arg(secondsLeft)
 
-    component RetryButton: Rectangle {
+    // A button (TASK-0871): a Tab stop (a click doesn't take the focus),
+    // pressed by Space, Enter or Return, with Fluent's focus ring for the
+    // keyboard's focus only (visualFocus: Tab, Shift+Tab or a shortcut).
+    component RetryButton: AbstractButton {
         id: rb
         required property Theme th
         signal activated()
-        width: retryLabel.implicitWidth + 24; height: 32; radius: 4
-        color: retryHover.hovered ? rb.th.brandHover : rb.th.brandFill
-        Text {
+        text: qsTr("Retry")
+        implicitWidth: retryLabel.implicitWidth + 24; implicitHeight: 32
+        focusPolicy: Qt.TabFocus
+        hoverEnabled: true
+        onClicked: rb.activated()
+        Keys.onReturnPressed: rb.activated()
+        Keys.onEnterPressed: rb.activated()
+        background: Rectangle {
+            radius: 4
+            color: rb.hovered ? rb.th.brandHover : rb.th.brandFill
+            // Fluent's focus ring: 2 px, inside the button's edge.
+            Rectangle {
+                visible: rb.visualFocus
+                anchors.fill: parent; radius: parent.radius
+                color: "transparent"; border.width: 2; border.color: rb.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+            }
+        }
+        contentItem: Text {
             id: retryLabel
-            anchors.centerIn: parent
-            text: qsTr("Retry")
+            text: rb.text
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             font.family: rb.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rb.th.textOnBrand
         }
-        HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: rb.activated() }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
         Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Retry")
-        Accessible.onPressAction: rb.activated()
+        Accessible.name: rb.text
     }
 
     // Nothing shown: in the middle of the pane.
