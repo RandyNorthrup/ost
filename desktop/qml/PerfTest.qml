@@ -1345,8 +1345,13 @@ Item {
                     // overlap, a short message beside a long one, is skipped).
                     var lo = Math.max(ts[i].x, above.x) + 6, hi = Math.min(ts[i].x + ts[i].w, above.x + above.w) - 6
                     if (hi < lo) { log("hover_bar", "skip", "to", i - 1, "edge", "no_overlap"); later(50, edges); return }
+                    // Into the bubble above over its top, clear of the lower
+                    // message's 32 px bar (which holds the pointer: a pair
+                    // whose bubble above it covers is skipped).
+                    var y = above.y + 3
+                    if (y >= ts[i].y - 33) { log("hover_bar", "skip", "to", i - 1, "edge", "under_bar"); later(50, edges); return }
                     at(lo, ts[i].y + 3)
-                    later(300, () => timedMove(above.id, () => at(lo, above.y + above.h / 2), ms => {
+                    later(300, () => timedMove(above.id, () => at(lo, y), ms => {
                         log("hover_bar", ms, "to", i - 1, "edge", "first", 0)
                         later(300, edges)
                     }))

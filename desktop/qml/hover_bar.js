@@ -49,22 +49,28 @@ function inSafeZone(px, py, ex, ey, rx, ry, rw, rh, slack) {
 }
 
 // Whether (px, py) is in the triangle (ax, ay) (bx, by) (cx, cy), or within
-// `s` px of it (each edge's line moved out by s).
+// `s` px of one of its sides (the distance to the side itself, not to its
+// line: near a sharp corner the line runs on far past the triangle).
 function inTriangle(px, py, ax, ay, bx, by, cx, cy, s) {
     var area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-    if (area === 0)
-        return false;
-    var sign = area > 0 ? 1 : -1;
-    var edges = [[ax, ay, bx, by], [bx, by, cx, cy], [cx, cy, ax, ay]];
-    for (var i = 0; i < 3; i++) {
-        var e = edges[i];
-        var len = Math.sqrt((e[2] - e[0]) * (e[2] - e[0]) + (e[3] - e[1]) * (e[3] - e[1]));
-        // The point's signed distance from the edge, positive inside.
-        var d = sign * ((e[2] - e[0]) * (py - e[1]) - (e[3] - e[1]) * (px - e[0])) / len;
-        if (d < -s)
-            return false;
+    if (area !== 0) {
+        var d1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+        var d2 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
+        var d3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
+        if (area > 0 ? d1 >= 0 && d2 >= 0 && d3 >= 0 : d1 <= 0 && d2 <= 0 && d3 <= 0)
+            return true;
     }
-    return true;
+    return toSegment(px, py, ax, ay, bx, by) <= s || toSegment(px, py, bx, by, cx, cy) <= s
+        || toSegment(px, py, cx, cy, ax, ay) <= s;
+}
+
+// The distance from (px, py) to the segment (ax, ay) (bx, by).
+function toSegment(px, py, ax, ay, bx, by) {
+    var dx = bx - ax, dy = by - ay;
+    var len2 = dx * dx + dy * dy;
+    var t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+    var qx = ax + t * dx - px, qy = ay + t * dy - py;
+    return Math.sqrt(qx * qx + qy * qy);
 }
 
 // The message list's delegates in view: each bubble's place (window
