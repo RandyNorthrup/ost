@@ -17,6 +17,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "AdaptiveCard.qml", id: "a7005b4005", why: "a data:image/svg+xml OST builds from the icon's path data" }, // ic.svg
   { file: "AudioTestDialog.qml", id: "3aaa3fc468", why: "picture() returns bundled ../assets illustrations" }, // root.picture(...)
   { file: "Avatar.qml", id: "191bcd3b3c", why: "photo is backend.photoFor's cache file (people's photos, bot icons through the checked fetch)" }, // root.photo
+  { file: "Avatar.qml", id: "cb05d074dd", why: "canvasPhoto is root.photo, a square avatar's cache file with .round.png swapped for the .jpg beside it (TASK-0853): the same local file's original" }, // root.canvasPhoto
   { file: "BannerImageDialog.qml", id: "5c048d0210", why: PICKED }, // dlg.source
   { file: "CalendarView.qml", id: "6eceb44ddd", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash, 2)
   { file: "CalendarView.qml", id: "63c0f08ed2", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calPrimary)
