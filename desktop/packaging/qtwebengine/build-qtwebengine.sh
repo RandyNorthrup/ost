@@ -68,11 +68,11 @@ nice -n 19 ionice -c3 flatpak-builder --user --jobs="$JOBS" --ccache --disable-r
 base=ost-qtwebengine-$VERSION-$BUILD-x86_64
 cp build/files/share/ost-qtwebengine/ost-qtwebengine.tar.xz "out/$base.tar.xz"
 # The runtime and debug assets: the same files, split, with the manifest's tar options.
-T="--sort=name --mtime=@$epoch --owner=0 --group=0 --numeric-owner"
+dtar() { tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner "$@"; }
 rm -rf out/split && mkdir out/split && tar -xJf "out/$base.tar.xz" -C out/split
 (cd out/split && find . -name '*.debug' | LC_ALL=C sort > ../debug.list &&
-  tar $T -cf - --exclude='*.debug' --exclude='./libexec/webenginedriver' . | xz -T1 -9 > "../$base-runtime.tar.xz" &&
-  tar $T -cf - -T ../debug.list | xz -T1 -9 > "../$base-debug.tar.xz")
+  dtar -cf - --exclude='*.debug' --exclude='./libexec/webenginedriver' . | xz -T1 -9 > "../$base-runtime.tar.xz" &&
+  dtar -cf - -T ../debug.list | xz -T1 -9 > "../$base-debug.tar.xz")
 rm -rf out/split
 (cd out && sha256sum "$base.tar.xz" "$base-runtime.tar.xz" "$base-debug.tar.xz" > SHA256SUMS)
 {
