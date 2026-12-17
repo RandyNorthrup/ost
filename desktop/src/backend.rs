@@ -7366,6 +7366,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "created": c.created_ms,
                 "memberTitle": c.member_title,
                 "memberNames": c.member_names,
+                "memberCount": c.member_count,
                 "alone": c.alone,
                 "left": c.left,
                 "peerMri": c.peer.clone().or_else(|| outgoing::callee_mri_for_chat(&c.id, &my_oid)),

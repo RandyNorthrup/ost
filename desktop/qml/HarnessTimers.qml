@@ -102,7 +102,10 @@ QtObject {
     // accounts (not a meeting's chat), or a 1:1 chat with one.
     function testOnlyChat(c) {
         if (!c) return false
-        if (c.isGroup) return !c.meeting && (c.memberNames || []).length >= 2 && c.memberNames.every(n => /^OST /.test(n))
+        // Every member named, and each an OST test account: memberNames
+        // leaves out members whose profiles aren't known, so fewer names
+        // than memberCount fails closed.
+        if (c.isGroup) return !c.meeting && (c.memberNames || []).length >= 2 && c.memberNames.length === c.memberCount && c.memberNames.every(n => /^OST /.test(n))
         return /^OST /.test(c.name || "")
     }
     // The group chat the harness's calls, Meet nows, posts and drafts use:
@@ -121,10 +124,13 @@ QtObject {
     }
     function testGroupChatId() { const c = testGroupChat(); return c ? c.id : "" }
     function testGroupChatName() { const c = testGroupChat(); return c ? c.name : "" }
-    function selectTestGroupChat() { const c = testGroupChat(); if (c) chatBackend.selectChat(c.id, c.name); return !!c }
+    function selectTestGroupChat() { const c = testGroupChat(); if (!c) { stopNoTestChat(); return false } chatBackend.selectChat(c.id, c.name); return true }
+    // No test group chat: the mode stops here (the app quits), so none of
+    // its later steps types, posts or calls in whatever chat was open.
+    function stopNoTestChat() { console.warn("HARNESS stopped: no group chat of OST test accounts only"); Qt.quit() }
     // Each refusal is logged once (kept in a plain object: no binding
     // depends on it).
-    property var refusals: ({})
+    property var refusals: Object.create(null)
     function refuse(why) { if (!refusals[why]) { refusals[why] = true; console.warn("HARNESS refused:", why) } }
     // A picture for upload tests, made here (a blue gradient, w x h) and
     // saved to `path` (the format from its extension).
@@ -758,7 +764,7 @@ QtObject {
                 3: () => { console.warn("MD meeting", chatBackend.chatMeetingJson.slice(0, 300), "shown", conversation.meetingDetailsShown, conversation.meetingDetailsInline); grab("header") },
                 4: () => { var m = JSON.parse(chatBackend.chatMeetingJson || "{}"); console.warn("MD start", m.start); conversation.openMeetingDetails("", m.ical_uid, m.start || "") },
                 8: () => { console.warn("MD calendar", rail.current, JSON.stringify(needCalendar().pendingMeeting)); grab("calendar") },
-                9: () => { rail.current = "chat"; var g = harness.testGroupChat(); if (g) chatBackend.selectChat(g.id, g.name) },
+                9: () => { rail.current = "chat"; harness.selectTestGroupChat() },
                 11: () => conversation.openChatMenuForTest(), 12: () => grab("chatmenu"),
                 13: () => { conversation.closeChatMenuForTest(); Qt.quit() }
             }
@@ -5484,7 +5490,7 @@ QtObject {
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name) }
             else if (step === 1) callBackend.startCall()
             else if (step === 20) {
                 console.warn("GROUPCALL state", callBackend.callState, "meeting", callBackend.callMeeting, "roster", callBackend.callRosterJson)
@@ -5513,7 +5519,7 @@ QtObject {
             const want = (Qt.application.arguments.find(a => a.startsWith("--custom-emoji-name=")) || "--custom-emoji-name=ost-test").slice(20)
             const mine = () => org().find(e => e.shortcut === want)
             const add = conversation.customEmojiAddForTest(), p = conversation.funPickerForTest()
-            if (step === 0) { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name); chatBackend.loadCustomEmoji() }
+            if (step === 0) { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name); chatBackend.loadCustomEmoji() }
             else if (step === 2 && deleting) {
                 const e = mine(); console.warn("CUSTOM delete", e ? e.id : "none")
                 if (e) chatBackend.deleteCustomEmoji(e.id)
@@ -5571,7 +5577,7 @@ QtObject {
                     const ch = team ? team.channels.find(c => c.name === "OST test channel 2") : null
                     if (!ch) return
                     chatBackend.selectChat(ch.id, ch.name)
-                } else { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name) }
+                } else { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name) }
                 break
             case 2: log("state", chatBackend.composeCopilotJson, "button", box.toolModel.map(t => t.id)); box.clearForTest(); box.openCopilot(null); break
             case 3: log("empty", pop.stateForTest()); cap("empty"); pop.close(); break
@@ -5608,7 +5614,7 @@ QtObject {
             const log = (...a) => console.warn("ATTACHLINK", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const m = conversation.attachMenuForTest(), ca = conversation.cloudAttachForTest()
             switch (step) {
-            case 0: { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name); break }
+            case 0: { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name); break }
             case 2: conversation.attachFile(); break
             case 4: { const st = m.stateForTest(); if (st.loading && waited++ < 10) return; waited = 0; log("menu", st); cap("menu"); break }
             case 5: { const h = m.hits[0]; log("pick", h || null); if (!h) { Qt.quit(); return } m.close(); m.picked(h); break }
@@ -5677,7 +5683,7 @@ QtObject {
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { const ch = selfChat || channel || harness.testGroupChat(); console.warn("DELETETEST in", ch.name, ch.id); chatBackend.selectChat(ch.id, ch.name) }
+            if (step === 0) { const ch = selfChat || channel || harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } console.warn("DELETETEST in", ch.name, ch.id); chatBackend.selectChat(ch.id, ch.name) }
             else if (step - 2 < ids.length && step >= 2) { console.warn("DELETETEST", ids[step - 2]); chatBackend.deleteMessage(ids[step - 2]) }
             else if (step >= 2) { Qt.quit(); return }
             step++
@@ -5699,7 +5705,7 @@ QtObject {
             const c = conversation.composeForTest(), t = conversation.composeAppsForTest()
             const app = name => t.apps.find(a => a.name === name)
             switch (step) {
-            case 0: { const ch = harness.testGroupChat(); chatBackend.selectChat(ch.id, ch.name); break }
+            case 0: { const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } chatBackend.selectChat(ch.id, ch.name); break }
             case 2: c.openPlusForTest(); break
             case 5: log("apps", t.apps.map(a => a.name + ":" + (a.commands || []).map(k => k.type + (k.fetchTask ? "/fetch" : k.taskInfo && k.taskInfo.url ? "/page" : "")).join(","))); log("suggested", c.suggestedApps.map(a => a.name + " " + (a.count > 0 ? a.averageText + " (" + a.countText + ")" : "none") + (a.agent ? " agent" : ""))); cap("menu"); break
             case 6: c.closePlusForTest(); { const a = app("Polls"); if (a) conversation.runComposeCommand(a, a.commands[0], c) } break
@@ -5727,7 +5733,7 @@ QtObject {
         property string sentText: "OST TEST 85 loop from OST"
         property bool linkDone: false
         property bool switchDone: false
-        function ch0() { return harness.testGroupChat().id }
+        function ch0() { const c = harness.testGroupChat(); return c ? c.id : "" }
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-loop-compose-" + tag + ".png")))
             const log = (...a) => console.warn("LOOPCOMPOSE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
@@ -5738,6 +5744,7 @@ QtObject {
             case 0: {
                 const open = args.find(a => a.startsWith("--open-chat="))
                 const ch = open ? { id: open.slice(12), name: "" } : harness.testGroupChat()
+                if (!ch) { harness.stopNoTestChat(); return }
                 chatBackend.selectChat(ch.id, ch.name); break
             }
             case 2: log("allowed", c.loopAllowed, "tools", c.toolModel.map(t => t.id)); c.toolClicked("popup-semo", null); break
@@ -5795,7 +5802,7 @@ QtObject {
                 log("relinked", { description: c.loop.description, url: c.loop.url.split("?")[0], share: c.loop.shareId || "" })
                 cap("relinked"); linkDone = true; step = 10; return
             }
-            case 60: { const ch = harness.testGroupChat(); chatBackend.selectChat(ch.id, ch.name); step = 61; return }
+            case 60: { const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } chatBackend.selectChat(ch.id, ch.name); step = 61; return }
             case 61: case 62: step++; return
             case 63: log("after switch", { loop: !!c.loop, draft: chatBackend.draftJson(ch0()) || "none" }); cap("switched"); switchDone = true; Qt.quit(); return
             }
@@ -6033,6 +6040,7 @@ QtObject {
             case 0: {
                 const open = Qt.application.arguments.find(a => a.startsWith("--open-chat="))
                 const ch = open ? { id: open.slice(12), name: "" } : harness.testGroupChat()
+                if (!ch) { harness.stopNoTestChat(); return }
                 chatBackend.selectChat(ch.id, ch.name); break
             }
             case 3: {
@@ -6063,7 +6071,7 @@ QtObject {
         onTriggered: {
             const c = conversation.composeForTest()
             switch (step) {
-            case 0: { const ch = harness.testGroupChat(); chatBackend.selectChat(ch.id, ch.name); break }
+            case 0: { const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } chatBackend.selectChat(ch.id, ch.name); break }
             case 2: { let t = ""; for (let i = 1; i <= 30; i++) t += (i > 1 ? "<br>" : "") + "OST_TEST_203_line_" + i; c.focusEditor(); c.insertText(t); break }
             case 3: {
                 const p = c.mapToItem(window.contentItem, 0, 0)
@@ -6129,7 +6137,7 @@ QtObject {
                     const ch = t ? t.channels.find(x => x.name === parts[1]) : null
                     if (!ch) return
                     log("channel", ch.id); chatBackend.selectChat(ch.id, ch.name)
-                } else { const ch = harness.testGroupChat(); chatBackend.selectChat(ch.id, ch.name) }
+                } else { const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } chatBackend.selectChat(ch.id, ch.name) }
                 break
             }
             case 1: if (inChannel) { log("layout", conversation.channelLayout); conversation.posting = true } break
@@ -6212,7 +6220,7 @@ QtObject {
             const log = (...a) => console.warn("PICKERBAR", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const p = conversation.cloudPickerForTest()
             switch (step) {
-            case 0: { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name); break }
+            case 0: { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name); break }
             case 2: p.entry = "myfiles"; p.open(); break
             case 4: log("list", p.stateForTest()); cap("list"); break
             case 5: p.openForTest("view:compact"); break
@@ -6418,7 +6426,7 @@ QtObject {
                     const ch = team ? team.channels.find(c => c.name === "OST layout test") : null
                     if (!ch) return
                     chatBackend.selectChat(ch.id, ch.name)
-                } else { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name) }
+                } else { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name) }
             }
             else if (step === 2) conversation.attachFile()
             else if (step === 4) { log("menu", m.stateForTest()); cap("menu") }
@@ -6462,7 +6470,7 @@ QtObject {
             const p = conversation.cloudPickerForTest()
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("ATTACHMEDIA", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            if (step === 0) { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name); before = settingsBackend.setting("photosUxSetting") }
+            if (step === 0) { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name); before = settingsBackend.setting("photosUxSetting") }
             else if (step === 2) { p.entry = "home"; p.open() }
             else if (step === 4) p.openForTest("media")
             else if (step === 7) { log("open", p.mediaForTest("show", true)); cap("timeline") }
@@ -7310,7 +7318,7 @@ QtObject {
             const log = (...a) => console.warn("POLL", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const voteArg = Qt.application.arguments.find(a => a.startsWith("--poll-vote="))
             const card = m => (m.cards || []).findIndex(c => c.content && (c.content.actions || []).some(a => a.title === "Submit Vote"))
-            if (step === 0) { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name) }
             else if (step === 2) {
                 const m = conversation.messages.filter(m => card(m) >= 0).pop()
                 if (!m) { if (waited++ < 10) return; log("no poll"); Qt.quit(); return }
@@ -7342,7 +7350,7 @@ QtObject {
         onTriggered: {
             const p = conversation.funPickerForTest()
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 0) { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name) }
             else if (step === 2) conversation.openEmojiForTest()
             else if (step === 4) { console.warn("FUN trending", p.trending.length, "stickers", p.catalog.stickers.length); cap("all") }
             else if (step === 5) p.tab = "emoji"
@@ -7377,7 +7385,7 @@ QtObject {
         onTriggered: {
             const p = conversation.funPickerForTest()
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 0) { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name) }
             else if (step === 2) conversation.insertTextForTest("OST TEST 58 before the GIF")
             else if (step === 3) conversation.openEmojiForTest()
             else if (step === 4) p.tab = "gifs"
@@ -7464,6 +7472,7 @@ QtObject {
         property int step: 0
         onTriggered: {
             const c = harness.testGroupChat()
+            if (!c) { harness.stopNoTestChat(); return }
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             if (step === 0) { console.warn("MUTE before", c.muted); chatBackend.setChatMuted(c.id, true) }
             else if (step === 1) cap("optimistic")
@@ -7562,14 +7571,14 @@ QtObject {
             // --link-preview-privacy: with Optional connected experiences off
             // (set, then restored), no card in compose or on messages.
             if (Qt.application.arguments.indexOf("--link-preview-privacy") >= 0) {
-                if (st === 0) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const ch = harness.testGroupChat(); rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
+                if (st === 0) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
                 else if (st === 2) { conversation.focusCompose(); linkTyper.typeText(text) }
                 else if (st === 4) { console.warn("LINKPREVIEW privacy-off compose", JSON.stringify(c.urlPreview), "shown", c.previewShown, "send", JSON.stringify(c.previewForSend()), "messages shown", conversation.previewsShown); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-privacy.png")) }
                 else if (st === 5) { c.clear(); settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
                 else if (st === 7) { console.warn("LINKPREVIEW privacy restored", conversation.previewsShown); Qt.quit() }
                 return
             }
-            if (st === 0) { const ch = harness.testGroupChat(); rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
+            if (st === 0) { const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
             else if (removeOnly) {
                 // Remove the preview from your newest message that has one.
                 if (st === 2) { const m = mine(); console.warn("LINKPREVIEW removing", m ? m.id : "none"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-before-remove.png")); if (m) chatBackend.removeUrlPreview(JSON.stringify(m)) }
@@ -7607,7 +7616,7 @@ QtObject {
             const text = arg ? arg.split("=").slice(1).join("=") : "OST app card test https://en.wikipedia.org/wiki/Lighthouse "
             const c = conversation.composeForTest()
             const linkCards = () => (conversation.messages || []).filter(m => (m.cards || []).some(k => k.link_card) || m.url_preview).slice(-3)
-            if (st === 0) { const ch = harness.testGroupChat(); rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
+            if (st === 0) { const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
             else if (args.indexOf("--app-card-messages") >= 0) {
                 if (st === 3) { conversation.jumpToNewest(); for (const m of linkCards()) console.warn("APPCARD message", m.id, JSON.stringify((m.cards || []).map(k => ({ link: k.link_card, app: k.app_name, type: k.content_type, title: (k.content || {}).title }))), "preview", JSON.stringify(m.url_preview || null)); shot("app-card-messages") }
                 else if (st > 3) Qt.quit()
@@ -10249,7 +10258,7 @@ QtObject {
         function log(t) { console.warn("CALLBAR", t, step, JSON.stringify(callBackend.callState ? needCallWindow().barDumpForTest() : { state: "" })) }
         onTriggered: {
             if (step === 0) {
-                if (meetNow) { const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name) }
+                if (meetNow) { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name) }
             } else if (step === 1) { if (meetNow) callBackend.meetNow(); else callBackend.makeTestCall() }
             // (The test call's bot hangs up after about 25 s: the checks
             // come first, every 2 s.)
@@ -10684,7 +10693,7 @@ QtObject {
             else if (step === 10) needSettings().scrollForTest()
             else if (step === 11) shot("privacy-lower")
             // Optional connected experiences off: the fun picker without GIPHY.
-            else if (step === 12) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const c = harness.testGroupChat(); rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
+            else if (step === 12) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
             else if (step === 14) conversation.openEmojiForTest()
             else if (step === 15) { console.warn("PRIVACY gifsOn", conversation.funPickerForTest().gifsOn); shot("fun-no-gifs") }
             else if (step === 16) { conversation.funPickerForTest().close(); settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
@@ -10833,7 +10842,7 @@ QtObject {
             const c = conversation.composeForTest()
             const words = () => c.critiques.map(x => x.word + "@" + x.start + "→" + x.suggestions.slice(0, 3).join("/"))
             switch (step) {
-            case 0: { const g = harness.testGroupChat(); chatBackend.selectChat(g.id, g.name); break }
+            case 0: { const g = harness.testGroupChat(); if (!g) { harness.stopNoTestChat(); return } chatBackend.selectChat(g.id, g.name); break }
             case 2: c.setPlain("Thsi is a tset of teh speling"); break
             case 6: log("critiques", words()); cap("squiggles"); break
             case 7: c.critiqueCardForTest(0); break
@@ -10975,7 +10984,7 @@ QtObject {
             case 0: before = settingsBackend.setting("leaveConfirmation"); settingsBackend.setSetting("leaveConfirmation", "true"); rail.current = "settings"; needSettings().pageForTest("general"); break
             case 1: needSettings().scrollForTest(); break
             case 2: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-general.png"))); break
-            case 3: { rail.current = "chat"; const c = harness.testGroupChat(); chatBackend.selectChat(c.id, c.name); break }
+            case 3: { rail.current = "chat"; const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name); break }
             case 4: callBackend.meetNow(); break
             case 9: log("call", callBackend.callState, "meeting", needCallWindow().meeting); needCallWindow().leaveAsked(); break
             case 10: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ask.png"))); log("still in call", callBackend.callState); break
@@ -11356,7 +11365,7 @@ QtObject {
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) chatBackend.selectChat(chosen.id, chosen.name)
+            if (step === 0) { const c = chosen; if (!c || !harness.testOnlyChat(c)) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name) }
             else if (step === 1) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-header.png")))
             else if (step === 2) { if (Qt.application.arguments.indexOf("--meet-join") >= 0) callBackend.joinGroupCall(); else callBackend.meetNow() }
             else if (step === 6) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-incall.png")))
@@ -15156,6 +15165,7 @@ QtObject {
             const teams = JSON.parse(chatBackend.teamsJson)
             const team = teams.find(t => t.name === "OST Test Team")
             const group = harness.testGroupChat()
+            if (!group) { harness.stopNoTestChat(); return }
             if (step === 0) console.warn("TITLE start", window.title)
             else if (step === 1) chatBackend.selectChat(group.id, group.name)
             else if (step === 2) console.warn("TITLE chat", window.title)
@@ -17104,7 +17114,7 @@ QtObject {
             if (mode === "schedule") {
                 const c = conversation.composeBox, has = f => Qt.application.arguments.indexOf(f) >= 0
                 const mine = () => JSON.parse(chatBackend.scheduledJson || "[]").filter(x => /OST TEST 9[0-9]/.test(x.message.text || ""))
-                if (step === 1) { const ch = harness.testGroupChat(); if (!ch) { step = 0; return } rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
+                if (step === 1) { const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } if (!ch) { step = 0; return } rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
                 else if (step === 5) { console.warn("SC pending before", chatBackend.scheduledJson); c.scheduleAt = c.nextEight() + (c.nextEight() - Date.now() < 3600000 ? 86400000 : 0); conversation.input.text = "OST TEST 94 scheduled from OST"; shot("sc-compose") }
                 else if (step === 6 && has("--schedule-send")) conversation.sendCompose()
                 else if (step === 6 && has("--schedule-popup")) c.openScheduleForTest(c)
@@ -22341,7 +22351,7 @@ QtObject {
             const log = (...a) => console.warn("BANNERFOCUS", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const c = conversation.composeForTest()
             const name = f => f ? (f.Accessible.name || f.objectName || String(f).split("(")[0]) : "none"
-            if (st === 0) { rail.current = "chat"; const ch = harness.testGroupChat(); if (ch) chatBackend.selectChat(ch.id, ch.name); return }
+            if (st === 0) { rail.current = "chat"; const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } if (ch) chatBackend.selectChat(ch.id, ch.name); return }
             if (st < 6) return
             if (st === 6) { conversation.focusCompose(); log("ready", "active", window.active, "compose", conversation.input.activeFocus, "banner support", backend.bannerSupport()); return }
             if (st <= 42) {
@@ -22405,7 +22415,7 @@ QtObject {
                 for (var i = roots.length - 1; i >= 0; i--) if (roots[i] && window.within(f, roots[i])) { sec = names[i] || ("section" + i); break }
                 return sec + ":" + (f.Accessible.name || f.objectName || String(f).split("(")[0])
             }
-            if (st === 0) { rail.current = "chat"; const c = harness.testGroupChat(); if (!c) return; chatBackend.selectChat(c.id, c.name); log("start", c.name, where()) }
+            if (st === 0) { rail.current = "chat"; const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } chatBackend.selectChat(c.id, c.name); log("start", c.name, where()) }
             else if (st >= 1 && st <= 5) { const t = window.cycleSection(1); log("ctrl+f6", st, where(), "target", t ? String(t).split("(")[0] : "none", "took", !!t && t.activeFocus, "roots", window.sectionRoots().map(r => r ? String(r).split("(")[0] + (r.visible ? "" : "(hidden)") : "null")) }
             else if (st >= 6 && st <= 7) { const t = window.cycleSection(-1); log("ctrl+shift+f6", st - 5, where(), "target", t ? String(t).split("(")[0] : "none", "took", !!t && t.activeFocus) }
             else if (st === 8) { const v = window.appView(rail.current); v.forceActiveFocus(Qt.ShortcutFocusReason); log("ctrl+l", where()) }

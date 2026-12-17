@@ -1831,6 +1831,8 @@ async fn the_chat_list_as_teams_lists_it() {
         assert_eq!(group.member_title, "");
         assert!(group.member_names.contains(&"Ann Alpha".to_string()));
         assert!(group.member_names.contains(&"Ben Beta".to_string()));
+        // The roster the names came from: every known name is one of them.
+        assert!(group.member_count >= group.member_names.len() && group.member_count >= 2);
         assert_eq!(group.last_message_preview.as_deref(), Some("Sent an image"));
         assert!(group.last_message_system);
         assert_eq!(
