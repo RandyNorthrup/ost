@@ -450,6 +450,23 @@ class Accepts(unittest.TestCase):
         }
         self.assertEqual(run(files), [("A.qml", 3, "Rectangle with a Tapper: no focus, keys, role, name")])
 
+    def test_a_reusable_tap_handler_turned_off_where_it_is_used(self):
+        files = {
+            "Tapper": "import QtQuick\nTapHandler { onTapped: go() }\n",
+            "A": "import QtQuick\nItem {\n    Rectangle { Tapper { enabled: false } }\n"
+            "    Rectangle { Tapper { acceptedButtons: Qt.RightButton } }\n}\n",
+        }
+        self.assertEqual(run(files), [])
+
+    def test_keys_forwarded_to_a_child_mouse_area(self):
+        src = (
+            "import QtQuick\nRectangle {\n    activeFocusOnTab: true\n    Keys.forwardTo: [hit]\n"
+            '    Accessible.role: Accessible.Button\n    Accessible.name: "x"\n    MouseArea {\n        id: hit\n'
+            "        anchors.fill: parent\n        Keys.onReturnPressed: go()\n        Keys.onSpacePressed: go()\n"
+            "        onClicked: go()\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
