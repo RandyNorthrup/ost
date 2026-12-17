@@ -4,43 +4,11 @@ Notable changes to OST, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Releases up to 0.4.0 are
 described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/releases).
+Changes not yet released are fragments in [changelog.d](changelog.d/README.md)
+until a release assembles them here
+(`python3 tools/ci/changelog.py preview` shows them).
 
 ## [Unreleased]
-
-### Changed
-
-- Calls: your camera is sent at 1280x720 and 30 fps (was 640x360 at
-  15 fps), at up to 2.5 Mbit/s when the connection allows it; on a slower
-  connection the picture gets smaller rather than blocky, as in Teams. A
-  peer whose H.264 level takes less than that (Baseline 3.0, say) is sent
-  a smaller picture at a lower frame rate.
-
-- Calls: your camera keeps up when the computer is busy. The picture sent
-  is always the newest one (a slow moment no longer leaves it behind and
-  catching up), and when effects and encoding use most of the time between
-  frames, the camera is sent a step smaller until there is room again.
-
-### Fixed
-
-- Video effects: the background mask no longer lags behind you when the
-  computer is busy: the segmentation model always gets the newest camera
-  frame instead of one that waited while it was busy.
-
-- Video effects: with denoising on, moving no longer leaves a ghost: a
-  face moving over a dark backdrop was blended into the frames before it
-  and trailed behind.
-
-- Calls: others' cameras no longer freeze at a picture or two a second
-  when packets arrive out of order, as they do through Teams' relays and
-  at 720p, where a keyframe is a burst of a hundred packets or more. OST
-  took any packet out of sequence as a loss and dropped everything until
-  the next keyframe; it now puts packets back in order.
-
-- Calls: a meeting put on hold for another call keeps its video quality
-  when you go back to it. All calls shared one transport-wide sequence id,
-  and the other call's end reset it, so a meeting that had agreed on a
-  different id (as after being admitted from the lobby) resumed with
-  congestion feedback neither side could match (TASK-0827).
 
 ## [0.6.0] - 2026-12-15
 

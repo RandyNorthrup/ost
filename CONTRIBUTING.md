@@ -209,6 +209,12 @@ commits and pull request.
   allowed licences, and the notices regenerated.
 - Describe what changed, why, and how you tested it; include screenshots for
   UI changes.
+- A change users will notice gets a changelog entry as a file of its own,
+  `changelog.d/<pull request or task>.<added|changed|fixed|security|removed>.md`
+  ([changelog.d](changelog.d/README.md)), not a line in CHANGELOG.md, whose
+  Unreleased section CI keeps empty: every pull request editing the same
+  spot conflicted with all the others. A release assembles the fragments
+  ([releasing](docs/releasing.md)).
 - Contributions are licensed under the project's [MIT License](LICENSE).
 - Sign off your commits ([below](#developer-certificate-of-origin)).
 
@@ -232,8 +238,9 @@ an automated review; a pull request merges when:
   tests; new dependencies follow the
   [dependency policy](SECURITY.md#dependency-policy); a change to a
   [trust boundary](docs/security/threat-model.md) updates the threat model;
-- the documentation and the CHANGELOG are updated where users will notice
-  the change.
+- the documentation is updated, and a changelog fragment added
+  ([changelog.d](changelog.d/README.md)), where users will notice the
+  change.
 
 ## Developer Certificate of Origin
 
