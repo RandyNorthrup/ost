@@ -60,6 +60,7 @@ on:
       - src/api/event_form.rs
       - src/api/events_tz.rs
       - src/api/files.rs
+      - src/api/harness_guard.rs
       - src/api/ka_execute_plan.json
       - src/api/knowledge_agent.rs
       - src/api/link_unfurl.rs
@@ -263,6 +264,7 @@ on:
       - src/api/event_form.rs
       - src/api/events_tz.rs
       - src/api/files.rs
+      - src/api/harness_guard.rs
       - src/api/ka_execute_plan.json
       - src/api/knowledge_agent.rs
       - src/api/link_unfurl.rs

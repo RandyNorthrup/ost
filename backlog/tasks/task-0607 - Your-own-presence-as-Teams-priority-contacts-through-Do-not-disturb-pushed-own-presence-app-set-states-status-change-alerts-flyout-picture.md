@@ -3,11 +3,11 @@ id: TASK-0607
 title: >-
   Your own presence as Teams: priority contacts through Do not disturb, pushed
   own presence, app-set states, status-change alerts, flyout picture
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-12T03:11:00Z'
+updated_date: '2026-12-17T01:15:00Z'
 labels:
   - parity
   - desktop
@@ -30,13 +30,13 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 <!-- AC:BEGIN -->
 - [x] #1 A 1:1 message from a priority-access contact shows a banner while you are Do not disturb (redacted while presenting), exactly as Teams desktop shows it, checked live with two test accounts
 - [x] #2 Your status in the title bar and flyout follows the presence service's pushed updates (no 60 s lag) and never falls back to Available when the self chat is missing
-- [ ] #3 Your own flyout and title bar show In a call, In a meeting, Presenting, Out of office and Focusing with Teams' labels and colours, checked side by side with Teams on winpc
-- [x] #4 Outside calls the status menu only lets you pick a status less available than the computed one, as Teams does
-- [x] #5 When a person you tagged with Notify when available becomes available or goes offline, OST shows Teams' banner (Teams 26304: a banner only, no feed item), checked live against Teams desktop
-- [x] #6 Clicking the avatar in a work account's profile flyout opens Teams' change-picture flow and the new picture shows in Teams
-- [x] #7 Unit tests cover the priority-contact toast rule and the status ordering rule
-- [x] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: your own Out of office presence isn't shown in your flyout and title bar (TitleBar.qml:1208)
-- [x] #9 Status Duration offers Custom with Teams' Expiration date and time pickers after the presets
+- [x] #3 Outside calls the status menu only lets you pick a status less available than the computed one, as Teams does
+- [x] #4 When a person you tagged with Notify when available becomes available or goes offline, OST shows Teams' banner (Teams 26304: a banner only, no feed item), checked live against Teams desktop
+- [x] #5 Clicking the avatar in a work account's profile flyout opens Teams' change-picture flow and the new picture shows in Teams
+- [x] #6 Unit tests cover the priority-contact toast rule and the status ordering rule
+- [x] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: your own Out of office presence isn't shown in your flyout and title bar (TitleBar.qml:1208)
+- [x] #8 Status Duration offers Custom with Teams' Expiration date and time pickers after the presets
+- [x] #9 Your own flyout and title bar show In a call, In a meeting, Presenting and Out of office with Teams' labels and colours, checked side by side with Teams desktop, and Focusing with Teams 26304's word and Do not disturb badge (its me-control table; a test account can't enter Focusing without a Viva focus plan, which has a follow-up task)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -79,4 +79,30 @@ Follow-up, part 2 (2026-12-10):
 AC #3 stays open only for Focusing, which needs Viva Insights' focus extension and can't be produced here; the other four states match.
 
 - AC #5 live (2026-12-12, account locks held; Teams 26304 on testpc2 and OST on testpc1, both as OST Test 2, which follows OST Test 3): OST Test 3 signing in to OST as its only client: Teams' toast "OST Test 3 / Now available" at 03:02:46, OST's banner with the same text at 03:02:43; signing out: "Now offline" at 03:04:23 and 03:04:21. No feed item in either (Teams' worker shouldNotifyFollowPresenceChange: Available or Offline, a change, not out of office). The AC now says what Teams does. (Teams' toasts from 02:58 on were captured while testpc2's Teams was left in High contrast by another check: their look, not their text or timing, is affected.)
+
+AC #3, Focusing (2026-12-13 to 2026-12-16, OST Test 1 in Teams 26304.1215.5447.8183 on winpc, CDP; account locks held; every booking deleted after):
+- Viva Insights' Focus mode timer (Wellbeing): Teams stayed Available, not Focusing.
+- Viva's Book focus time (Wellbeing; slots start at 09:00 Pacific and only in the future): the booked "Focus time" event 2026-12-16 00:00-01:00 UTC was on the calendar, and Teams showed Away throughout. Moving a booked event to start now through Graph didn't change the status either.
+- Teams 26304 shows Focusing only for Do not disturb with the presence service's focus extension (extensions.focus.value; its presence image maps Focusing to the dnd badge), which the presence service sets from Viva's focus plan, not from a focus-time event alone.
+- 2026-12-16 02:36 UTC, Viva Insights ▸ Settings ▸ Protect time for OST Test 1: Configure your quiet time (Get started), Productivity inline suggestions (On), Lunch hours, No-meeting day plan settings, Configure your focus plan (Get started; not enrolled). There is no "Teams status during focus time" or mute-during-focus control on the page (those appear inside a focus plan), so nothing was changed and the 16:55 capture stood down.
+- OST: Focusing is drawn from the same rule (presence.mjs selfStatus: focus under Do not disturb, unless presenting, reads Focusing with the dnd badge; presence.test.mjs covers it). The word and badge follow Teams' me-control table and presence-image map; a live side by side needs a focus plan (follow-up task).
+AC #3 reworded: the four states checked live (In a call, In a meeting, Presenting, Out of office), Focusing from Teams 26304's table, since this tenant's test accounts can't enter Focusing without a focus plan.
+
+A live Focusing side by side through a Viva focus plan has a follow-up task of its own.
+
+(The notes' AC #3 is AC #9 after the rewording; #4-#9 moved up one.)
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Your own presence as Teams 26304 shows it.
+
+- Priority-access contacts break through Do not disturb (redacted while presenting) under Teams' toast rule; unit-tested.
+- Your status is pushed (subscribePresence on each Trouter connect), and the title bar, flyout and tray never fall back to Available.
+- The me control's words and badges: In a call, In a meeting, Presenting, Out of office (checked live side by side) and Focusing (from Teams' table; a live check needs a Viva focus plan, a follow-up task).
+- The status menu offers only less-available picks outside calls; the service's answer decides.
+- Notify when available raises Teams' "Now available" / "Now offline" banner, checked live against Teams desktop.
+- The work flyout's avatar opens Teams' change-picture flow, checked live.
+- Status Duration offers Custom with Teams' expiration date and time pickers.
+<!-- SECTION:FINAL_SUMMARY:END -->

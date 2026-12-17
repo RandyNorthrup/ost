@@ -30,6 +30,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   took any packet out of sequence as a loss and dropped everything until
   the next keyframe; it now puts packets back in order.
 
+- Calls: a meeting put on hold for another call keeps its video quality
+  when you go back to it. All calls shared one transport-wide sequence id,
+  and the other call's end reset it, so a meeting that had agreed on a
+  different id (as after being admitted from the lobby) resumed with
+  congestion feedback neither side could match (TASK-0827).
+
 ## [0.6.0] - 2026-12-15
 
 The first release after 0.5.0: 274 pull requests. The ones users notice first:

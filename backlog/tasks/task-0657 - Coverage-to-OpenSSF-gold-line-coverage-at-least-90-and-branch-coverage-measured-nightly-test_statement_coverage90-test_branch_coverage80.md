@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-15T11:02:00Z'
+updated_date: '2026-12-15T18:09:00Z'
 labels:
   - testing
   - openssf
@@ -92,4 +92,6 @@ Built so far (#517): call-handler extraction 3, own_server_mute. Keeping a roste
 Built so far (#626): the mock services program (tools/mock-services, built only with test-support) is left out as test code, as the test-only feature rule says; coverage_off.py checks that every left-out Rust file outside the measured sources belongs to a [[bin]] built only with test-only features. Main's figures move from 88.46% to 88.52% measured and 71.31% to 71.34% all (85 uncovered lines no longer counted).
 
 Built so far (#634): phase 2b part 1, the OneDrive and Files integration flow (tools/coverage/flows/files): every OneDrive view through backend.rs's drive_place and backend_files.rs (folder, Home, Shared, Favorites, Photos, Meetings, People, Libraries, recycle bin) and the file actions (restore, purge, new folder, rename, delete, favorite, download with its bytes checked, upload, Downloads, share info and link, a channel's Files tab), each change checked to end without an error. run.py: per-flow timeout and a 600 s budget; downloads in the flow's folder; the harness's watch command; Graph $batch in the mock services. A deliberately broken check failed the Coverage job once (run 49493051542) and was removed.
+
+Built so far (#660): phase 2b part 1, the chat integration flow (tools/coverage/flows/chat) with a mock Trouter (tools/mock-services/trouter.rs, frames as captured from OST's socket and Teams'): chat list, open and read, send, pushes (new message in the open chat, unread in another, typing) and the menus (reaction, Pin, Rename, Mute, Delete), each action checked to succeed. WebSockets reach the mock services in test-support builds only (loopback, the mock authority only, verification on; services_from tested). run.py: push, norequest, nolog. A deliberately broken check failed the Coverage job once (run 49604114248) and was removed. Held for the v0.6.0 tag (token_hosts.rs).
 <!-- SECTION:NOTES:END -->
