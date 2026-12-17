@@ -1917,6 +1917,28 @@ fn meeting_recaps_list_masks_each_meeting_by_its_own() {
     assert!(qobject.contains("identity_mask::recap_meetings(&answer)"));
 }
 
+/// Meeting Recaps Home keeps its list after it's shown: a masking change
+/// closes its popovers and reads the list again through the masking, an
+/// answer asked for before it dropped (Codex).
+#[test]
+fn meeting_recaps_home_reloads_when_the_masking_changes() {
+    let view = include_str!("../qml/MeetingRecapsView.qml");
+    assert!(view.contains("function onMaskingGenerationChanged() { root.reloadForMasking() }"));
+    let at = view.find("function reloadForMasking() {").unwrap();
+    let f = &view[at..];
+    let f = &f[..f.find("\n    }\n").unwrap()];
+    for step in [
+        "root.closeHomePopups()",
+        "root.listGeneration++",
+        "root.days = []",
+        "root.loadMore()",
+    ] {
+        assert!(f.contains(step), "reloadForMasking() lacks {step}");
+    }
+    let at = view.find("function loadMore() {").unwrap();
+    assert!(view[at..at + 600].contains("if (generation !== root.listGeneration) return"));
+}
+
 /// A hero or thumbnail card's sending button (messageBack, imBack, invoke,
 /// postBack) goes back to its bot as the bot sent it, not masked (Codex).
 #[test]
