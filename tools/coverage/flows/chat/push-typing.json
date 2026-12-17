@@ -1,0 +1,22 @@
+{
+ "path": "messaging",
+ "body": {
+  "time": "2026-12-15T10:02:00.000Z",
+  "type": "EventMessage",
+  "resourceType": "NewMessage",
+  "resourceLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowgroup@thread.v2/messages/1797420000000",
+  "resource": {
+   "messagetype": "Control/Typing",
+   "content": "",
+   "contenttype": "Application/Message",
+   "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+   "imdisplayname": "Flow Colleague",
+   "conversationid": "19:flowgroup@thread.v2",
+   "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowgroup@thread.v2",
+   "originalarrivaltime": "2026-12-15T10:02:00.000Z",
+   "composetime": "2026-12-15T10:02:00.000Z",
+   "type": "Message",
+   "id": "1797420000000"
+  }
+ }
+}

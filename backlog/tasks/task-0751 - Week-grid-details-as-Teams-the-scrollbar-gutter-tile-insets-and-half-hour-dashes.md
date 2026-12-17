@@ -3,9 +3,10 @@ id: TASK-0751
 title: >-
   Week grid details as Teams: the scrollbar gutter, tile insets and half-hour
   dashes
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T07:13:00Z'
+updated_date: '2026-12-15T04:17:00Z'
 labels:
   - calendar
   - week-view
@@ -21,7 +22,13 @@ Teams 26334's grid stops at x 1581, leaving the scrollbar's 19 px gutter, so its
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The grid keeps Teams' scrollbar gutter and column widths
-- [ ] #2 Tiles sit 2 px under the hour line and the half-hour dashes are Teams'
-- [ ] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
+- [x] #1 The grid keeps Teams' scrollbar gutter and column widths
+- [x] #2 Tiles sit 2 px under the hour line and the half-hour dashes are Teams'
+- [x] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built (2095c403f, db52d8962): right of the days the grid keeps its scrollbar's room (a line, then 18 px clear, so the days are 18 px narrower); timed tiles start 2 px clear of their hour's line; the half-hour lines are dashed 3 on, 2 off (High contrast's #5C5C5C, measured). Light live (2026-12-13 19:26-19:36 UTC / 11:26-11:36 PT): OST Test 1 in testpc2's WSL, 1600 x 852, QML disk cache off, the audit's test events (deleted after). Dark and High contrast (2026-12-14 11:33-11:40 UTC / 03:33-03:40 PT): this branch's build (cal15) in testpc2's WSL as OST Test 2, 1600 x 852, the audit's test events (deleted after), captures o6d_grid_* / o6c_grid_* (Work week, Week, Month), side by side with Teams desktop 26334's t3d_week / t3d_month / t3h_week / t3h_month (testpc2, OST Test 2, 2026-12-12, Teams' theme through teams_theme.sh). The gutter, the tiles' inset and the dashes match Teams' in both themes. Screenshots are kept by the calendar agent.
+<!-- SECTION:NOTES:END -->

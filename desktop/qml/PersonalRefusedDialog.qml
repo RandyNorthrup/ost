@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -14,13 +15,15 @@ import QtQuick.Controls
 // answer drops the sign-in; Teams adds no account.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 600; height: 600
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     /// The refused account: {name, upn}.
     property var account: ({})
@@ -39,14 +42,14 @@ Popup {
     Rectangle {
         x: (parent.width - width) / 2; y: 123
         width: 120; height: 120; radius: 60
-        color: theme.pick("#E0E0E0", "#3D3D3D", "#000000")
-        border.color: theme.highContrast ? "#FFFFFF" : "transparent"
+        color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
+        border.color: root.th.highContrast ? "#FFFFFF" : "transparent"
         Text {
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: root.initials(root.account.name || root.account.upn)
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.textStrong
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.textStrong
         }
         Accessible.ignored: true
     }
@@ -55,24 +58,24 @@ Popup {
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: root.account.name || ""
-        font.family: theme.font; font.pixelSize: 18; lineHeight: 24; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 18; lineHeight: 24; lineHeightMode: Text.FixedHeight
+        color: root.th.text
     }
     Text {
         y: 276; width: parent.width; horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideMiddle
         textFormat: Text.PlainText
         text: root.account.upn || ""
-        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+        color: root.th.text
     }
     Text {
         id: title
         y: 352; x: 24; width: parent.width - 48; horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         text: qsTr("Multiple personal accounts aren't supported in Teams yet.")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
+        color: root.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -80,21 +83,21 @@ Popup {
         y: 395; x: 24; width: parent.width - 48; horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         text: qsTr("To use another personal account, open Teams on the web.")
-        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+        color: root.th.text
     }
     Rectangle {
         id: openWeb
         x: (parent.width - width) / 2; y: 439
         width: 296; height: 40; radius: 4
-        color: webHover.hovered ? theme.brandHover : theme.brandFill
+        color: webHover.hovered ? root.th.brandHover : root.th.brandFill
         activeFocusOnTab: true
         Component.onCompleted: forceActiveFocus()
         Text {
             anchors.centerIn: parent
             text: qsTr("Open Teams on the web")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(openWeb, theme.textOnBrand)
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.onFill(openWeb, root.th.textOnBrand)
         }
         HoverHandler { id: webHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.answer(true) }
@@ -108,14 +111,14 @@ Popup {
         id: cancel
         x: (parent.width - width) / 2; y: 490
         width: cancelText.implicitWidth + 24; height: 32; radius: 4
-        color: cancelHover.hovered ? theme.menuHover : "transparent"
+        color: cancelHover.hovered ? root.th.menuHover : "transparent"
         activeFocusOnTab: true
         Text {
             id: cancelText
             anchors.centerIn: parent
             text: qsTr("Cancel")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(cancel, theme.text)
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.onFill(cancel, root.th.text)
         }
         HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.answer(false) }

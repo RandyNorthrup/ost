@@ -472,6 +472,12 @@ Item {
     // HTML, and bodyHtml() takes the colour out again so the saved body
     // keeps its links as they came.
     readonly property color bodyLink: theme.pick("#0000EE", "#BA7CFF", "#BA7CFF")
+    // Outlook's event page's cards in Teams 26334's themes (TASK-0812):
+    // #292929 on its #1F1F1F page in Dark and High contrast, without High
+    // contrast's white outline; in High contrast the Tracking pane and the
+    // body's card black.
+    readonly property color pageCard: theme.pick(theme.surface, "#292929", "#292929")
+    readonly property color pageCardHcBlack: theme.pick(theme.surface, "#292929", "#000000")
     property string bodyLinkSet: ""
     function setBody(html) {
         bodyLinkSet = bodyLink.toString()
@@ -1217,7 +1223,7 @@ Item {
         // dividers 12.67 wide (a 16 px #D1D1D1 line), buttons 4 apart.
         FluentSurface {
             visible: root.outlookPage
-            anchors.fill: parent; depth: 4; radius: 8; color: theme.surface
+            anchors.fill: parent; depth: 4; radius: 8; color: root.pageCard; borderColor: "transparent"
             Row {
                 id: obLeft
                 x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
@@ -1316,7 +1322,7 @@ Item {
                 OutlookBarButton {
                     id: obCancel
                     shown: root.outlookEdit
-                    icon: "calendar-cancel-20"; iconColor: theme.hc("#A4262C", "#FFFFFF"); label: qsTr("Cancel")
+                    icon: "calendar-cancel-20"; iconColor: theme.pick("#A4262C", "#DC5F63", "#DC5F63"); label: qsTr("Cancel")
                     chevron: root.seriesScoped && root.scope === "occurrence"
                     onClicked: { if (chevron) pageCancelMenu2.open(); else root.openCancel(root.seriesScoped ? root.scope : "") }
                     MenuPopup {
@@ -2489,7 +2495,7 @@ Item {
                 id: prepCard
                 visible: root.copilot
                 width: parent.width; height: visible ? prepChips.y + prepChips.height + 12 : 0
-                depth: 2; radius: 8; color: theme.surface
+                depth: 2; radius: 8; color: root.pageCard; borderColor: "transparent"
                 readonly property bool insights: false
                 readonly property var chips: root.outlookRead
                     ? [qsTr("Talking points"), qsTr("Meeting outcomes"), qsTr("Why attend?"), qsTr("What will be covered?"), qsTr("Suggest a question"), qsTr("Prep me for this")]
@@ -2558,7 +2564,7 @@ Item {
             FluentSurface {
                 id: formCard
                 width: parent.width; height: formRows.y + formRows.height + 12
-                depth: 2; radius: 8; color: theme.surface
+                depth: 2; radius: 8; color: root.pageCard; borderColor: "transparent"
                 Column {
                     id: formRows
                     y: 12; width: parent.width
@@ -2946,7 +2952,7 @@ Item {
                 id: bodyCard
                 width: parent.width
                 height: root.outlookRead ? oReadBody.y + oReadBody.height + 22 : agendaBtn.y + 40 + 12
-                depth: 2; radius: 8; color: theme.surface
+                depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent"
                 FluentIcon { x: 18; y: 22; name: "textbox-20"; size: 20; color: theme.textSecondary }
                 Item { id: oReadBody; visible: root.outlookRead; x: 52; y: 22; width: parent.width - 64; height: editor.contentHeight }
                 Rectangle {
@@ -3275,7 +3281,7 @@ Item {
         width: root.outlookPage && root.paneOpen ? 351 : root.width - x
         // (Outlook's Tracking pane: a white card, radius 8; "Tracking"
         // 16/600 15 in, a #F0F0F0 line 52 down.)
-        FluentSurface { visible: root.outlookPage && root.paneOpen; anchors.fill: parent; depth: 2; radius: 8; color: theme.surface }
+        FluentSurface { visible: root.outlookPage && root.paneOpen; anchors.fill: parent; depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent" }
         Rectangle { visible: root.outlookPage && root.paneOpen; y: 52; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
         Rectangle { visible: !root.outlookPage; width: 1; height: parent.height; color: theme.dividerSoft }
         Text {
@@ -5389,8 +5395,13 @@ Item {
         visible: shown && !folded
         property string icon
         // (Its plain glyph colour, the chevron's too.)
-        readonly property color plainColor: enabledState ? theme.textStrong : theme.disabled
-        property color iconColor: primary ? "white" : plainColor
+        // (High contrast as Dark: Teams 26334's hosted page keeps Dark's
+        // #D6D6D6 labels, #666666 outlines and #ADADAD pressed outline.)
+        readonly property color plainColor: enabledState ? theme.pick("#424242", "#D6D6D6", "#D6D6D6") : theme.disabled
+        // (A pressed Event / Series toggle's icon is NeutralForeground1, as
+        // its label: #FFFFFF in Teams 26334's Dark and High contrast.)
+        property color iconColor: radio && checked ? labelColor : primary ? "white" : plainColor
+        readonly property color labelColor: primary ? "white" : !enabledState ? theme.disabled : strong || (radio && checked) ? theme.text : plainColor
         property string label
         property string accessible: ""
         property bool chevron: false
@@ -5410,11 +5421,13 @@ Item {
             : 6.67 + 20 + (label ? 4 + labelW : 0) + (chevron ? 4 + 12 + 4.67 : 6.67)
         height: 31.33; radius: 4
         color: primary ? (obbh.hovered ? theme.brandHover : theme.brandFill)
-            : radio && checked ? theme.pick("#EBEBEB", "#383838", "#1AEBFF")
-            : outlined ? (obbh.hovered ? theme.rowHover : theme.surface)
+            // (Dark and High contrast: Teams 26334's #333333 pressed toggle and
+            // #292929 outlined buttons, TASK-0812.)
+            : radio && checked ? theme.pick("#EBEBEB", "#333333", "#333333")
+            : outlined ? (obbh.hovered ? theme.rowHover : theme.pick(theme.surface, "#292929", "#292929"))
             : obbh.hovered && enabledState ? theme.rowHover : "transparent"
         border.width: outlined || (radio && checked) ? 0.67 : 0
-        border.color: radio ? theme.textSecondary : theme.stroke
+        border.color: radio ? theme.pick("#616161", "#ADADAD", "#ADADAD") : theme.pick("#D1D1D1", "#666666", "#666666")
         FluentIcon {
             x: obb.big ? 12.67 : !obb.label && !obb.chevron ? 6 : 6.67; anchors.verticalCenter: parent.verticalCenter
             name: obb.icon; size: 20; color: theme.onFill(obb, obb.iconColor)
@@ -5425,7 +5438,7 @@ Item {
             x: obb.big ? 12.67 + 20 + 6 : 6.67 + 20 + 4; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: obb.label; font.family: theme.font; font.pixelSize: 14; font.weight: obb.strong ? Font.DemiBold : Font.Normal
-            color: theme.onFill(obb, obb.primary ? "white" : !obb.enabledState ? theme.disabled : obb.strong || (obb.radio && obb.checked) ? theme.text : theme.textStrong)
+            color: theme.onFill(obb, obb.labelColor)
         }
         FluentIcon {
             visible: obb.chevron
@@ -5446,7 +5459,9 @@ Item {
         property bool folded: false
         visible: shown && !folded
         width: 4.67; height: 31.33
-        Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 0.67; height: 16; color: theme.stroke }
+        // 1 px, as Teams 26334's (#666666 in Dark and High contrast) and the formatting bar's
+        // FmtSep: 0.67 fell between pixel centres and drew nothing.
+        Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 16; color: theme.pick("#D1D1D1", "#666666", "#666666") }
     }
     // The info bar's buttons (Outlook: 23 tall, 0.67 #D1D1D1 edge, radius
     // 4, 12 px #242424, padding 0 8).

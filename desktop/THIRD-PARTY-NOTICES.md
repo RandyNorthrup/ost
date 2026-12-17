@@ -171,13 +171,13 @@ Every crate compiled into ost-desktop:
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | ctr | 0.10.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/block-modes |
 | ctutils | 0.4.8 | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils |
-| cxx | 1.0.205 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
-| cxx-gen | 0.7.205 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
+| cxx | 1.0.206 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
+| cxx-gen | 0.7.206 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
 | cxx-qt | 0.10.0 | MIT OR Apache-2.0 | https://github.com/KDAB/cxx-qt/ |
 | cxx-qt-gen | 0.10.0 | MIT OR Apache-2.0 | https://github.com/KDAB/cxx-qt/ |
 | cxx-qt-lib | 0.10.0 | MIT OR Apache-2.0 | https://github.com/KDAB/cxx-qt/ |
 | cxx-qt-macro | 0.10.0 | MIT OR Apache-2.0 | https://github.com/KDAB/cxx-qt/ |
-| cxxbridge-macro | 1.0.205 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
+| cxxbridge-macro | 1.0.206 | MIT OR Apache-2.0 | https://github.com/dtolnay/cxx |
 | darling | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
 | darling_core | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
 | darling_macro | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
@@ -224,7 +224,7 @@ Every crate compiled into ost-desktop:
 | futures-task | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
-| getrandom | 0.4.3 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | h2 | 0.4.20 | MIT | https://github.com/hyperium/h2 |
 | half | 2.7.1 | MIT OR Apache-2.0 | https://github.com/VoidStarKat/half-rs |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
@@ -268,8 +268,8 @@ Every crate compiled into ost-desktop:
 | itertools | 0.14.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itertools | 0.15.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
-| jiff | 1.0.3 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
-| jiff-core | 1.0.2 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
+| jiff | 1.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
+| jiff-core | 1.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
 | kasuari | 0.4.13 | MIT OR Apache-2.0 | https://github.com/ratatui/kasuari |
 | keyring | 4.2.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-rs |
 | keyring-core | 1.0.1 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-core.git |
@@ -390,7 +390,7 @@ Every crate compiled into ost-desktop:
 | serde_spanned | 1.1.2 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | serde_urlencoded | 0.7.1 | MIT OR Apache-2.0 | https://github.com/nox/serde_urlencoded |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
-| sha2 | 0.11.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | sharded-slab | 0.1.7 | MIT | https://github.com/hawkw/sharded-slab |
 | signal-hook | 0.3.18 | Apache-2.0 OR MIT | https://github.com/vorner/signal-hook |
 | signal-hook-mio | 0.2.5 | MIT OR Apache-2.0 | https://github.com/vorner/signal-hook |
@@ -461,6 +461,7 @@ Every crate compiled into ost-desktop:
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-segmentation |
 | unicode-truncate | 2.0.1 | MIT OR Apache-2.0 | https://github.com/Aetf/unicode-truncate |
+| unicode-width | 0.1.14 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
 | url | 2.5.9 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/utf8_iter |
@@ -478,10 +479,10 @@ Every crate compiled into ost-desktop:
 | xattr | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zbus | 6.5.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus | 6.6.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/distronode-corporation/zbus-secret-service-keyring-store |
 | zbus_macros | 6.6.0 | MIT | https://github.com/z-galaxy/zbus/ |
-| zbus_utils | 6.1.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_utils | 6.2.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zcheapstr | 1.4.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
@@ -3642,9 +3643,9 @@ https://datatracker.ietf.org/ipr/1526/
 - async-trait 0.1.92 (by David Tolnay)
 - atomic-waker 1.1.2 (by Stjepan Glavina, Contributors to futures-rs)
 - concurrent-queue 2.5.0 (by Stjepan Glavina, Taiki Endo, John Nunley)
-- cxx 1.0.205 (by David Tolnay)
-- cxx-gen 0.7.205 (by Adrian Taylor)
-- cxxbridge-macro 1.0.205 (by David Tolnay)
+- cxx 1.0.206 (by David Tolnay)
+- cxx-gen 0.7.206 (by Adrian Taylor)
+- cxxbridge-macro 1.0.206 (by David Tolnay)
 - displaydoc 0.2.7 (by Jane Lusby)
 - dyn-clone 1.0.20 (by David Tolnay)
 - dyn-hash 1.0.0 (by David Tolnay)
@@ -3756,8 +3757,8 @@ DEALINGS IN THE SOFTWARE.
 
 - aho-corasick 1.1.5 (by Andrew Gallant)
 - byteorder 1.5.0 (by Andrew Gallant)
-- jiff 1.0.3 (by Andrew Gallant)
-- jiff-core 1.0.2 (by Andrew Gallant)
+- jiff 1.1.1 (by Andrew Gallant)
+- jiff-core 1.1.1 (by Andrew Gallant)
 - memchr 2.8.3 (by Andrew Gallant, bluss)
 - termcolor 1.4.1 (by Andrew Gallant)
 - walkdir 2.5.0 (by Andrew Gallant)
@@ -5564,7 +5565,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- getrandom 0.4.3 (by The Rand Project Developers)
+- getrandom 0.4.4 (by The Rand Project Developers)
 
 ````text
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -5691,6 +5692,7 @@ DEALINGS IN THE SOFTWARE.
 
 - heck 0.5.0
 - unicode-segmentation 1.13.3 (by kwantam, Manish Goregaokar)
+- unicode-width 0.1.14 (by kwantam, Manish Goregaokar)
 - unicode-width 0.2.3 (by kwantam, Manish Goregaokar)
 
 ````text
@@ -6534,7 +6536,7 @@ DEALINGS IN THE SOFTWARE.
 
 - md-5 0.11.0 (by RustCrypto Developers)
 - sha1 0.11.0 (by RustCrypto Developers)
-- sha2 0.11.1 (by RustCrypto Developers)
+- sha2 0.11.3 (by RustCrypto Developers)
 
 ````text
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -8831,9 +8833,9 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zbus 6.5.0 (by Zeeshan Ali Khan)
+- zbus 6.6.0 (by Zeeshan Ali Khan)
 - zbus_macros 6.6.0 (by Marc-André Lureau, Zeeshan Ali Khan)
-- zbus_utils 6.1.0 (by Zeeshan Ali Khan, turbocooler)
+- zbus_utils 6.2.0 (by Zeeshan Ali Khan, turbocooler)
 
 ````text
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -11074,6 +11076,7 @@ icons/building-factory-20.svg: 1.1.347 assets/Building Factory/SVG/ic_fluent_bui
 icons/building-home-20.svg: 1.1.347 assets/Building Home/SVG/ic_fluent_building_home_20_regular.svg
 icons/building-multiple-20.svg: 1.1.347 assets/Building Multiple/SVG/ic_fluent_building_multiple_20_regular.svg
 icons/calendar-20.svg: 1.1.347 assets/Calendar/SVG/ic_fluent_calendar_20_regular.svg
+icons/calendar-3-day-20.svg: 1.1.347 assets/Calendar 3 Day/SVG/ic_fluent_calendar_3_day_20_regular.svg
 icons/calendar-add-20.svg: 1.1.347 assets/Calendar Add/SVG/ic_fluent_calendar_add_20_regular.svg
 icons/calendar-agenda-20.svg: 1.1.347 assets/Calendar Agenda/SVG/ic_fluent_calendar_agenda_20_regular.svg
 icons/calendar-arrow-right-20.svg: 1.1.347 assets/Calendar Arrow Right/SVG/ic_fluent_calendar_arrow_right_20_regular.svg
