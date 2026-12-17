@@ -26,7 +26,7 @@
    "unqualified": 2
   },
   "desktop/qml/AgentStore.qml": {
-   "unqualified": 86
+   "unqualified": 10
   },
   "desktop/qml/AiInterpreterDialog.qml": {
    "unqualified": 1
@@ -55,7 +55,7 @@
   },
   "desktop/qml/AppDetailsDialog.qml": {
    "missing-property": 4,
-   "unqualified": 347
+   "unqualified": 68
   },
   "desktop/qml/AppIcon.qml": {
    "unqualified": 3
@@ -64,7 +64,7 @@
    "unqualified": 10
   },
   "desktop/qml/AppPermissionsDialog.qml": {
-   "unqualified": 30
+   "unqualified": 8
   },
   "desktop/qml/AppRail.qml": {
    "missing-property": 9,
@@ -590,7 +590,7 @@
    "unqualified": 845
   },
   "desktop/qml/ManageAppsView.qml": {
-   "unqualified": 85
+   "unqualified": 42
   },
   "desktop/qml/ManageChannel.qml": {
    "unqualified": 15
@@ -780,7 +780,7 @@
   },
   "desktop/qml/PersonalRefusedDialog.qml": {
    "missing-property": 1,
-   "unqualified": 22
+   "unqualified": 1
   },
   "desktop/qml/PhoneAudioDialog.qml": {
    "unqualified": 12
@@ -993,7 +993,7 @@
    "unqualified": 14
   },
   "desktop/qml/StoreView.qml": {
-   "unqualified": 226
+   "unqualified": 153
   },
   "desktop/qml/SuggestedActionsRow.qml": {
    "missing-property": 7,
@@ -1004,7 +1004,7 @@
   },
   "desktop/qml/TabConfigDialog.qml": {
    "missing-property": 1,
-   "unqualified": 108
+   "unqualified": 16
   },
   "desktop/qml/TabConversationPane.qml": {
    "unqualified": 22
