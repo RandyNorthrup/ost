@@ -25,6 +25,8 @@ extern "C" void ost_webengine_initialize() noexcept
 }
 
 #include <QtCore/QLibraryInfo>
+#include <QtCore/QMetaEnum>
+#include <QtCore/QMetaProperty>
 #include <atomic>
 #include <dlfcn.h>
 
@@ -327,6 +329,30 @@ bool loadWebSsoPlugin(const char *path)
     webSsoTakeUsed.store(reinterpret_cast<WebSsoTakeUsed>(dlsym(handle, "ost_websso_plugin_take_used")));
     return true;
 }
+
+// Session cookies (the broker's credential is one) out of crash recovery:
+// only persistent ones on disk, where Qt has that policy (6.11; Codex).
+// Set as the profile is held, when it is made and before any page of it
+// loads: changing the policy later resets the profile's network context,
+// which would break a sign-in page already loading (Codex). Read by name,
+// as OST doesn't link Qt WebEngine; an older Qt has no such key, and the
+// cookie's short stay is the guard there.
+void onlyPersistentCookies(QObject *profile)
+{
+    const QMetaObject *mo = profile->metaObject();
+    const int at = mo->indexOfProperty("persistentCookiesPolicy");
+    if (at < 0)
+        return;
+    const QMetaProperty policy = mo->property(at);
+    const QMetaEnum values = policy.enumerator();
+    bool has = false;
+    const int only = values.keyToValue("OnlyPersistentCookies", &has);
+    bool allows = false;
+    const int allow = values.keyToValue("AllowPersistentCookies", &allows);
+    if (!has || !allows || policy.read(profile).toInt() != allow)
+        return;
+    policy.write(profile, only);
+}
 } // namespace
 
 // `profile` (a web profile, QQuickWebEngineProfile) wants the header: kept
@@ -341,6 +367,7 @@ extern "C" void ost_websso_hold(void *profile) noexcept
         if (held == p)
             return;
     webSsoProfiles.append(QPointer<QObject>(p));
+    onlyPersistentCookies(p);
     if (webSsoAttach)
         webSsoAttach(p);
 }

@@ -22,9 +22,10 @@ QtObject {
         // As a browser keeps them: persistent cookies on disk
         // (Microsoft's "Stay signed in" session, which the silent
         // renewal uses), session cookies only for this run. (With the
-        // identity broker's credential, a session cookie, the sign-in
-        // plugin keeps session cookies out of crash recovery too where Qt
-        // can: src/websso_plugin.cpp.)
+        // identity broker, its credential being a session cookie, session
+        // cookies are kept out of crash recovery too where Qt can, as the
+        // profile is held before any page loads: ost_websso_hold in
+        // src/webengine.cpp.)
         persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
         httpCacheType: WebEngineProfile.DiskHttpCache
         // Every permission request reaches OST's own check (the app,
