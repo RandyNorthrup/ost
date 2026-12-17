@@ -915,6 +915,55 @@ fn save_kept_names(path: &std::path::Path, me: &str, chats: &[(String, String)])
     }
 }
 
+/// Members read for a group chat outside the chat list's own reads (the
+/// chat opened, its details shown): kept for its name and member line, and
+/// saved with the next list read (TASK-0868: named chats' members are read
+/// only then).
+fn note_title_members(thread: &str, members: &[String]) {
+    if members.is_empty()
+        || !thread.starts_with("19:")
+        || !thread.ends_with("@thread.v2")
+        || thread.starts_with("19:meeting_")
+    {
+        return;
+    }
+    let roster = ROSTER_VERSIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|r| r.get(thread).cloned())
+        .unwrap_or_default();
+    TITLE_MEMBERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(thread.to_string(), (roster, members.to_vec()));
+    TITLE_MEMBERS_NOTED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Untitled group chats' members read at most this many at a time for
+/// their names, with `TITLE_READ_GAP` between (8 a second at most).
+const TITLE_READS_AT_ONCE: usize = 4;
+const TITLE_READ_GAP: std::time::Duration = std::time::Duration::from_millis(500);
+/// The longest wait the chat service asks for that the names' reads wait
+/// out (as the gate itself does); a longer one leaves them for later.
+const TITLE_HOLD_WAITED: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The last list read left some untitled chats' members unread (the chat
+/// service asked to wait): the next list read names them.
+static TITLES_LEFT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the last chat list read left untitled chats unnamed for now
+/// (the chat service asked to wait): another list read, once it's over,
+/// names them.
+pub fn chat_names_left() -> bool {
+    TITLES_LEFT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Members were noted since the kept names were last saved.
+static TITLE_MEMBERS_NOTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Remove the kept chat names (signing out).
 pub fn forget_kept_names() {
     if let Some(p) = kept_names_path() {
@@ -1218,12 +1267,18 @@ fn batch_names(
     out
 }
 
-/// The generated names of the group chats `chats` (id, roster version)
-/// that have none of their own. Chats whose members can't be read are left
-/// out.
+/// The names made from members for the group chats `read` (id, roster
+/// version: the untitled ones, named after their members) and `known` (the
+/// named ones, whose member line go-to shows under their topic). An
+/// untitled chat's members are read when they aren't kept for its roster
+/// version; a named chat's never are: they come from what was kept (a read
+/// when the chat was opened, TASK-0868), so a first sign-in doesn't read
+/// every group chat's thread at once. Chats whose members aren't known are
+/// left out.
 async fn generated_titles(
     client: &TeamsClient,
-    chats: &[(String, String)],
+    read: &[(String, String)],
+    known: &[(String, String)],
     me: &str,
 ) -> std::collections::HashMap<String, String> {
     let kept = kept_names_path();
@@ -1237,7 +1292,7 @@ async fn generated_titles(
     let mut need: Vec<(String, String)> = Vec::new();
     {
         let cache = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
-        for (id, roster) in chats {
+        for (id, roster) in read {
             match cache
                 .as_ref()
                 .and_then(|c| c.get(id))
@@ -1249,45 +1304,76 @@ async fn generated_titles(
                 None => need.push((id.clone(), roster.clone())),
             }
         }
-    }
-    // A few at a time; the chat service throttles the burst of requests
-    // at start (429), so those are asked again after a pause.
-    let read_members = !need.is_empty();
-    for attempt in 0..3 {
-        if need.is_empty() {
-            break;
-        }
-        if attempt > 0 {
-            tokio::time::sleep(std::time::Duration::from_secs(3 * attempt)).await;
-        }
-        let mut again = Vec::new();
-        for chunk in need.chunks(4) {
-            let read = futures::future::join_all(
-                chunk.iter().map(|(id, _)| thread_member_ids(client, id)),
-            )
-            .await;
-            let mut cache = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
-            let cache = cache.get_or_insert_with(Default::default);
-            for ((id, roster), m) in chunk.iter().zip(read) {
-                match m {
-                    Ok(m) if !m.is_empty() => {
-                        cache.insert(id.clone(), (roster.clone(), m.clone()));
-                        members.insert(id.clone(), m);
-                    }
-                    Ok(_) => {}
-                    Err(e) if super::client::is_throttled(&e) => {
-                        again.push((id.clone(), roster.clone()))
-                    }
-                    Err(e) => tracing::debug!("chat members for its name: {e:#}"),
-                }
+        // (Named chats: whatever was kept, whichever roster it was read for.)
+        for (id, _) in known {
+            if let Some((_, m)) = cache.as_ref().and_then(|c| c.get(id)) {
+                members.insert(id.clone(), m.clone());
             }
         }
-        need = again;
     }
+    let chats: Vec<(String, String)> = [read, known].concat();
+    let chats = chats.as_slice();
+    // A few at a time, in the list's order (the rows shown first), paced
+    // (TASK-0868: a first sign-in read 115 threads within a minute, and the
+    // chat service held every call for over two minutes). A short wait the
+    // service asks for is waited out and the throttled reads asked again
+    // once; while a longer one runs, the rest are left for a later list
+    // read (TITLES_LEFT).
+    let read_members = !need.is_empty();
+    let gate = client.chat_service_url();
+    let mut queue: std::collections::VecDeque<(String, String)> = need.into_iter().collect();
+    let mut asked_again: std::collections::HashSet<String> = Default::default();
+    let mut left = 0;
+    let mut first = true;
+    while !queue.is_empty() {
+        if !first {
+            tokio::time::sleep(TITLE_READ_GAP).await;
+        }
+        first = false;
+        let hold = super::client::chat_gate::remaining(&gate);
+        if hold > TITLE_HOLD_WAITED {
+            left += queue.len();
+            break;
+        }
+        client.wait_for_chat_gate().await;
+        let chunk: Vec<(String, String)> = queue
+            .drain(..queue.len().min(TITLE_READS_AT_ONCE))
+            .collect();
+        let read =
+            futures::future::join_all(chunk.iter().map(|(id, _)| thread_member_ids(client, id)))
+                .await;
+        let mut cache = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = cache.get_or_insert_with(Default::default);
+        for ((id, roster), m) in chunk.into_iter().zip(read) {
+            match m {
+                Ok(m) if !m.is_empty() => {
+                    cache.insert(id.clone(), (roster, m.clone()));
+                    members.insert(id, m);
+                }
+                Ok(_) => {}
+                Err(e) if super::client::is_throttled(&e) => {
+                    if asked_again.insert(id.clone()) {
+                        queue.push_front((id, roster));
+                    } else {
+                        left += 1;
+                    }
+                }
+                Err(e) => tracing::debug!("chat members for its name: {e:#}"),
+            }
+        }
+    }
+    if left > 0 {
+        tracing::info!(
+            left,
+            "chat names left for a later list read (the chat service asked to wait)"
+        );
+    }
+    TITLES_LEFT.store(left > 0, std::sync::atomic::Ordering::SeqCst);
     // Their short profiles (one request per 50 people not known lately).
     let wanted: Vec<String> = members.values().flatten().cloned().collect();
     let read_profiles = fetch_title_profiles(client, &wanted).await;
-    if (read_members || read_profiles)
+    let noted = TITLE_MEMBERS_NOTED.swap(false, std::sync::atomic::Ordering::SeqCst);
+    if (read_members || read_profiles || noted)
         && let Some(path) = &kept
     {
         crate::auth::save_in_session(session, || save_kept_names(path, me, chats));
@@ -1555,6 +1641,7 @@ pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec
         .collect();
     tracing::debug!(thread, members = ids.len(), "chat members read");
     remember_members(thread, ids.clone());
+    note_title_members(thread, &ids);
     // A group chat's own picture (Teams' Change profile picture): its
     // `picture` property names the stored image ("URL@{address}").
     let picture = v
@@ -3155,12 +3242,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         .collect();
     let untitled_ids: std::collections::HashSet<&str> =
         untitled.iter().map(|(u, _)| u.as_str()).collect();
-    let titles = generated_titles(
-        client,
-        &[untitled.as_slice(), named_groups.as_slice()].concat(),
-        &me,
-    )
-    .await;
+    let titles = generated_titles(client, &untitled, &named_groups, &me).await;
     let mut chats = Vec::new();
     for (i, conv) in conversations.iter().enumerate() {
         let id = conv.id.as_deref().unwrap_or("").to_string();

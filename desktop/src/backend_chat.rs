@@ -6058,6 +6058,11 @@ impl qobject::ChatBackend {
                     Ok((_, chats)) => {
                         let shown = std::time::Instant::now();
                         clear_status_after_success();
+                        // (Untitled chats a throttle left unnamed: named by
+                        // a later read, TASK-0868.)
+                        if api::chat_names_left() {
+                            this.as_mut().reload_chats_soon(false);
+                        }
                         this.as_mut().rust_mut().chats = chats;
                         if this.rust().chats_failed {
                             this.as_mut().set_chats_failed(false);
