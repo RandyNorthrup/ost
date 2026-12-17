@@ -3336,9 +3336,13 @@ Rectangle {
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
-        // The pointer's moves over the list: while the safe zone holds a
-        // bar, it lets go as soon as they leave the zone (TASK-0852).
-        HoverHandler { onPointChanged: safeZone.track(point.scenePosition) }
+        // While the safe zone holds a bar, the pointer's moves over the
+        // list: it lets go as soon as they leave the zone (TASK-0852).
+        // Off otherwise, so a move costs nothing more.
+        HoverHandler {
+            enabled: safeZone.holding !== ""
+            onPointChanged: safeZone.track(point.scenePosition)
+        }
         // Teams free's start of a 1:1 you started (teams.live.com,
         // 2026-11-28): over the first message, their 96 px picture,
         // "Now chatting with {first name}" (20/28 bold) 12 under it and
