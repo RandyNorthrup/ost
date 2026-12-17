@@ -92,6 +92,34 @@ class SeeThrough(unittest.TestCase):
             window().save(os.path.join(d, "comp-menu-win.png"))  # (its monitor shot failed)
             self.assertEqual(seethrough.main([d]), 2)
 
+    def test_a_window_it_cannot_find_in_the_monitor_shot_is_incomplete(self):
+        # (Codex review: nothing compared is no evidence; a window with no detail can't be placed)
+        with tempfile.TemporaryDirectory() as d:
+            Image.new("RGBA", (400, 300), (250, 250, 250, 255)).save(os.path.join(d, "comp-rest-win.png"))
+            stripes().save(os.path.join(d, "comp-rest-mon.png"))
+            self.assertEqual(seethrough.main([d]), 2)
+
+    def test_a_partly_see_through_patch_moves_between_two_sandbox_backgrounds(self):
+        # (Codex review: 50 % white over green is (128, 255, 128), no stripe green; over a second,
+        # magenta background it moves, and that's what's measured)
+        with tempfile.TemporaryDirectory() as d:
+            for name, bg in (("mon", (0, 255, 0)), ("mon2", (255, 0, 255))):
+                mon = Image.new("RGB", (1000, 700), bg)
+                win = window()
+                ImageDraw.Draw(win).rectangle((50, 50, 150, 120), fill=(250, 250, 250, 128))
+                under = mon.crop((100, 100, 500, 400)).convert("RGBA")
+                mon.paste(Image.alpha_composite(under, win).convert("RGB"), (100, 100))
+                mon.save(os.path.join(d, f"comp-menu-{name}.png"))
+            with open(os.path.join(d, "comp-menu-rect.json"), "w") as f:
+                f.write('{"x": 100, "y": 100, "w": 400, "h": 300, "scale": 1}')
+            self.assertEqual(seethrough.main([d]), 1)
+            # opaque: nothing moves
+            for name, bg in (("mon", (0, 255, 0)), ("mon2", (255, 0, 255))):
+                mon = Image.new("RGB", (1000, 700), bg)
+                mon.paste(window().convert("RGB"), (100, 100))
+                mon.save(os.path.join(d, f"comp-menu-{name}.png"))
+            self.assertEqual(seethrough.main([d]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

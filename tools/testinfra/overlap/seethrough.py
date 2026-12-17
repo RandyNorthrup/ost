@@ -13,6 +13,9 @@ below 255 is see-through); (2) the window shot found in the monitor shot (a row 
 byte for byte) and the two compared: inside OST's window, pixels that differ are where what's
 behind OST shows through: those coloured like the stripes (green #00ff00, magenta #ff00ff) in the
 monitor shot and not in the window shot (the shots are ~0.5 s apart, so motion alone differs too).
+A sandbox's shots (comp-<state>-mon.png over a green background, -mon2.png over magenta, and
+-rect.json, OST's window): pixels in the window that moved toward magenta, even partly, show
+what's behind OST.
 One line per state,
 SEE-THROUGH or clear; exits 1 when any state is see-through, 0 when none, 2 when a state's shots
 are incomplete or nothing could be checked. Needs only Pillow.
@@ -76,6 +79,18 @@ def check(win_path, mon_path):
     return out
 
 
+def moved(over_green, over_magenta):
+    """Pixels that moved from one background to the other: red and blue up and green down by more
+    than 20 each (an alpha of 0.92 over them moves each by ~20; motion between the two shots
+    rarely moves all three that way)."""
+    r1, g1, b1 = over_green.split()
+    r2, g2, b2 = over_magenta.split()
+    up_r = ImageChops.subtract(r2, r1).point(lambda v: 255 if v > 20 else 0)
+    up_b = ImageChops.subtract(b2, b1).point(lambda v: 255 if v > 20 else 0)
+    down_g = ImageChops.subtract(g1, g2).point(lambda v: 255 if v > 20 else 0)
+    return ImageChops.multiply(ImageChops.multiply(up_r, up_b), down_g).histogram()[255]
+
+
 def stripy(img, mask):
     """Pixels under `mask` of the stripes' own green (G > 230, R and B < 60: no UI colour, not even
     a presence dot, is that green). Only the green: the overlap scan outlines its findings in
@@ -117,10 +132,17 @@ def main(argv):
         k = float(r.get("scale") or 1)  # (the window's rectangle is in the layout's points)
         box = (int(r["x"] * k), int(r["y"] * k), int((r["x"] + r["w"]) * k), int((r["y"] + r["h"]) * k))
         crop = mon.crop(box)
-        full = Image.new("L", crop.size, 255)
-        n = stripy(crop, full)
+        m2 = rp[:-10] + "-mon2.png"
+        if os.path.exists(m2):
+            # the same window over green, then over magenta: a pixel that moved toward magenta
+            # (red and blue up, green down, together) lets what's behind it through, even partly
+            n = moved(crop, Image.open(m2).convert("RGB").crop(box))
+            how = "moved"
+        else:
+            n = stripy(crop, Image.new("L", crop.size, 255))
+            how = "stripes"
         bad += n > 20
-        print(f"{'SEE-THROUGH' if n > 20 else 'clear'} {state} stripes={n} window={box}")
+        print(f"{'SEE-THROUGH' if n > 20 else 'clear'} {state} {how}={n} window={box}")
     for wp in wins:
         mp = wp[:-8] + "-mon.png"
         state = os.path.basename(wp)[5:-8]
@@ -129,6 +151,12 @@ def main(argv):
             print(f"incomplete {state} (no monitor shot)")
             continue
         r = check(wp, mp)
+        if not r["found"]:
+            # (nothing was compared: not evidence that the desktop doesn't show through)
+            incomplete += 1
+            print(f"incomplete {state} alpha<255={r['alphaBelow']} (the window wasn't found in the monitor shot)")
+            bad += r["alphaBelow"] > 0
+            continue
         checked += 1
         see = r["alphaBelow"] > 0 or r.get("stripes", 0) > 20
         bad += see
