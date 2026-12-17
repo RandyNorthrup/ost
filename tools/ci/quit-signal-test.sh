@@ -41,9 +41,18 @@ wait "$pid"; status=$?
 [ "$status" = 0 ] || fail "ost-desktop exited $status after SIGTERM, not 0"
 log=$(cat "$d/out" "$d"/state/ost/*.log 2>/dev/null)
 echo "$log" | grep 'quit: web views and profiles closed' || fail "no teardown line: SIGTERM didn't quit through the teardown"
-sleep 1
-for p in $before; do
-  [ -d "/proc/$p" ] && [ "$(cat "/proc/$p/comm" 2>/dev/null)" = QtWebEngineProc ] && fail "QtWebEngineProcess $p outlived ost-desktop"
+# Chromium's processes end once the browser's side is gone; give them up
+# to 15 s (a CI runner without the sandbox can be slow to reap them).
+left=""
+i=0
+while :; do
+  left=""
+  for p in $before; do
+    [ "$(cat "/proc/$p/comm" 2>/dev/null)" = QtWebEngineProc ] && left="$left $p:$(tr '\0' ' ' < "/proc/$p/cmdline" | grep -o -- '--type=[a-z-]*')"
+  done
+  [ -z "$left" ] && break
+  i=$((i + 1)); [ $i -lt 30 ] || fail "QtWebEngineProcess outlived ost-desktop by 15 s:$left"
+  sleep 0.5
 done
 echo "SIGTERM: ost-desktop quit through its teardown (exit 0), and its Qt WebEngine processes ended"
 rm -rf "$d"
