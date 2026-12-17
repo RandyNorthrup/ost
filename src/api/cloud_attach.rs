@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A file already in OneDrive or SharePoint attached to a message, as
 //! Teams' Attach > Attach cloud files does it (captured on winpc
 //! 2026-11-13, "OST TEST 117" in a group chat and "OST TEST 118" in a
@@ -690,6 +693,7 @@ pub fn context_message(id: &str, text: &str, sender: &str, time: &str, to: &[Str
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1011,3 +1015,7 @@ mod tests {
 #[cfg(test)]
 #[path = "cloud_attach_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "cloud_attach_access_tests.rs"]
+mod access_tests;

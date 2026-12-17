@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Cameras: the list Settings > Devices, the pre-join screen and a call's
 //! camera menu offer, and capture from the chosen one as I420 frames.
 //!
@@ -959,6 +962,7 @@ fn capture_loop(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -229,6 +229,11 @@ Sent from Teams web into "OST group test" and read back raw. Both are plain `Ric
   - x-large is 24/34.3 (lines are 1.4286 × the size).
   - Quote box: white, 0.67 #D1D1D1 border, radius 4, padding 7/15, margin 7/0, fit to its text. The bar is 2.67 wide at (3, 3), its height the box − 6, radius 1.5, #D1D1D1.
   - The empty CodeBlockEditor paragraph isn't drawn.
+  - **When a `<pre>` gets the card** (Teams 26334, CodeBlockEditorDeserializer, module 613592): Teams renders the header for the CodeBlockEditor paragraph itself. With `enableCodeBlockHeaderExtension` on, and only if that paragraph's next sibling is a `<pre>`, it draws the header (`code-block-editor-deserialized-header-element`: the language from the pre, Copy) and marks the message `isCodeBlockMessage`. A `<pre>` with no marker before it (sent by the API or another client) gets no header. It's a plain box:
+    - as wide as its longest line, the bubble keeping its own width;
+    - NeutralBackground1 (#FFFFFF, Dark #292929, High contrast #000000), a 1 px border (#D1D1D1 / #666666 / white), radius 0 0 8 8;
+    - padding 8 0 4 (the code flush left), Cascadia Mono 14/24, no line numbers;
+    - 10 under the text before it, the bubble ending 19 under it (measured on testpc2, TASK-0711).
 - **Code card** (`code-block-editor-deserialized-*`):
   - it fills the message width;
   - a 32 px header: white, radius 8 8 0 0, holding the code icon at 10.7, the language name 12/16 #616161 at 36.7 (Teams' names: Plain Text, JavaScript, C#…), and Copy (24 × 23.3, copy-20) 6 from the end;
@@ -477,6 +482,27 @@ Sent from Teams web into "OST group test" and read back raw. Both are plain `Ric
   - Urgent was not sent live: it re-notifies the recipient every 2 minutes for 20.
 - Teams web showed such cards as a loading skeleton, then hid them; the desktop client rendered a card with display elements only. Inputs could not be compared live.
 
+### Card Markdown and column widths (TASK-0813, issue #611)
+Read from Teams desktop 26334's bundles (2026-12-15):
+- A TextBlock's Markdown goes through 477354 `processMarkdown` → `rC`, a react-markdown component (hast nodes), so it reads CommonMark:
+  - A link's text may hold balanced brackets: a GitHub app's `[sample[bot]](https://github.com/apps/sample)` is one link reading "sample[bot]".
+  - Brackets around a whole link aren't a link themselves.
+  - A backslash before ASCII punctuation (`\_`, `\[`, `\*`) shows that character alone and starts no formatting.
+  - OST does this in `desktop/qml/card_markdown.mjs`, used by AdaptiveCard.qml and by ConnectorCard.qml's text.
+- A TextBlock (739952 `ac-textBlock`) has `overflow: hidden` and `text-overflow: ellipsis`:
+  - with `wrap`, `word-wrap: break-word` (and with `maxLines`, a line clamp);
+  - without `wrap`, `white-space: nowrap`, so a long line ends in an ellipsis.
+- Columns (739952 `adjustSize`) have `min-width: 0` and these flex values:
+  - auto: `0 1 auto`;
+  - stretch: `1 1 50px`;
+  - px: `0 0 auto` at its width;
+  - weighted: `1 1 <weight>%`;
+  - auto `0 0 auto` and stretch `1 0 auto` only in a ColumnSet whose `minWidth` is `auto`.
+
+  So when an auto column's content doesn't fit, it and the stretch columns shrink by their size, and nothing runs past the card. OST (`columnWidths`) shrinks auto columns by their content and stretch and weighted ones from 50. When everything fits, it shares the rest by weight as before.
+- A sized image keeps a fixed width: `small` is `width: 36px`, without a max-width. This is `applySize` in Teams desktop 26304's 927719, now testpc2's version. With `min-width: 0` on its column, Teams' CSS would let it spill over the next column. OST keeps a column at least as wide as its widest fixed-size image or icon (`fixedWidth`), and the other columns shrink instead.
+- Still to compare side by side with Teams desktop: a synthetic GitHub-style review card sent as `properties.cards` (§10) in a test chat.
+
 ## 10. Cards inside `RichText/Html` messages (`properties.cards`)
 - Used by message extensions, app link unfurls, bots that send HTML, SSO cards, code snippets, voice messages.
 - `content` holds a placeholder per card:
@@ -700,6 +726,9 @@ Sent from Teams web into "OST group test" and read back raw. Both are plain `Ric
 - Requires itemid, preview, name and mri; otherwise the default HTML is kept.
 - With `isReplyDeleted` (when `enableQuotedReplyServiceGeneration`, live true) → tombstone `data-tid="quoted-reply-deleted-tombstone"`, italic **"This message has been deleted."**, padding `5px 11px 5px 1px`.
 - **Card** (`data-tid="quoted-reply-card"`, `data-message-object="quoted-reply"`, role group, tabIndex 0). Two styles, depending on `enableStandardizedMessageChiclets` (live ?):
+  - Measured on Teams desktop 26334 (testpc2, 2026-12-12, TASK-0710), in a reply's bubble:
+    - The container is NeutralBackground1 (#FFFFFF, Dark #242424, High contrast #000000), radius 4, padding 8 8 8 16, with no border or shadow. A 2 px bar sits 4 in: #C7C7C7, Dark #757575, High contrast #1AEBFF.
+    - In it: a 16 px quote glyph (#616161) at 16; the sender's name (12 px #616161) 20 after it, the name the chat knows for the quote's MRI (Teams doesn't show the name text the quote carries); the time 8 after the name (Teams' message format: the time alone for today); and the quoted text (14 px) under them, 16 in.
 
 | style | look |
 |---|---|

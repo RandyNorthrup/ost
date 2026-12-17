@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The release workflow's check before it attaches files (release.yml):
 //
 //   node tools/ci/release-gate.mjs assets <tag> <file>...

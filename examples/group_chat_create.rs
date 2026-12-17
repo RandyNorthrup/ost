@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Start a group chat as the signed-in account (debugging aid; used for the
 //! large-chat test rig): `cargo run --example group_chat_create -- "<topic>" <oid|mri>...`.
 //! The signed-in account is added automatically.

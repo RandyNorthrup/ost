@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 import "chat_page.js" as ChatPage
@@ -126,8 +129,9 @@ Rectangle {
     function moreRingOn(id) { return root.activeFocus && root.keyboardNav && root.focusId === id && root.focusOnMore }
     function kbOn(id) { return root.activeFocus && root.keyboardNav && root.focusId === id }
     /// Fluent's colorStrokeFocus2 (Teams desktop's tree item outline:
-    /// 2 px solid #000000, radius 4; white in the dark themes).
-    readonly property color ringColor: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+    /// 2 px solid #000000, radius 4; white in Dark, Highlight #1AEBFF in
+    /// High contrast, Teams 26334 on testpc2).
+    readonly property color ringColor: theme.pick("#000000", "#FFFFFF", theme.hcHighlight)
     // A team's open state: the server's (CSA isCollapsed), or what you set.
     property var teamOpenSet: ({})
     function teamOpen(t) { const o = root.teamOpenSet[t.id]; return o === undefined ? t.expanded !== false : o }
@@ -841,6 +845,10 @@ Rectangle {
             } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.list === "blocked") {
                 if (r.ok) root.loadBlocked()
                 else root.appBackend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+            } else if ((r.op === "hide-all" || r.op === "hide" || r.op === "show") && !r.ok) {
+                // A team's Hide all channels or a channel's Hide / Show the
+                // service refused (GitHub #614: these used to fail silently).
+                root.appBackend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             }
         }
     }
@@ -1807,7 +1815,8 @@ Rectangle {
                 selected: root.copilotOpen
                 onClicked: root.openCopilot()
             }
-            Item { width: 1; height: root.showCopilot && root.pane !== "teams" ? 4 : 0 }
+            // (No gap under it: Teams 26334 puts the first section right
+            // after the Copilot row, testpc2 2026-12-12.)
             // Teams free's chat requests.
             ListRow {
                 visible: root.personal && root.requests.length > 0 && !root.filtered
@@ -2139,8 +2148,9 @@ Rectangle {
             Component.onCompleted: root.rowsForTest[sm.navKey] = sm
             Component.onDestruction: if (root.rowsForTest[sm.navKey] === sm) delete root.rowsForTest[sm.navKey]
             Rectangle {
+                id: smFill
                 x: 16; width: parent.width - 32; height: 28; radius: theme.radius
-                color: smHover.hovered ? theme.rowHover : "transparent"
+                color: theme.listRowFill(false, smHover.hovered, smTap.pressed)
                 // Fluent's keyboard focus ring (Up / Down reach it).
                 border.color: root.ringColor; border.width: root.ringOn(sm.navKey) ? 2 : 0
             }
@@ -2148,7 +2158,7 @@ Rectangle {
                 x: 36; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("See more", "simpleCollab:k3rdi2nfu")
                 font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold
-                color: theme.brand
+                color: theme.onFill(smFill, theme.brand)
             }
             Rectangle {
                 id: smBadge
@@ -2167,7 +2177,7 @@ Rectangle {
                 }
             }
             HoverHandler { id: smHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.seeMore(sm.row.kind) }
+            TapHandler { id: smTap; onTapped: root.seeMore(sm.row.kind) }
             Accessible.role: Accessible.TreeItem
             Accessible.name: sm.row.count > 0 ? qsTr("See more", "simpleCollab:k3rdi2nfu") + ", " + qsTr("%n unread", "", sm.row.count) : qsTr("See more", "simpleCollab:k3rdi2nfu")
             Accessible.onPressAction: root.seeMore(sm.row.kind)
@@ -2190,7 +2200,7 @@ Rectangle {
             Rectangle {
                 id: crFill
                 x: 16; width: parent.width - 32; height: 32; radius: theme.radius
-                color: cr.selected ? theme.selected : (crHover.hovered ? theme.rowHover : "transparent")
+                color: theme.listRowFill(cr.selected, crHover.hovered, crTap.pressed && !crMoreHover.hovered)
                 border.color: root.ringColor; border.width: root.ringOn(cr.community.id) ? 2 : 0
             }
             Avatar {
@@ -2198,18 +2208,23 @@ Rectangle {
                 size: 20; square: true; squareRadius: 2; colorful: true
                 name: cr.community.name || ""
             }
+            // (Teams' name area for chats and communities ends 58 from the
+            // list's edge, clear of the hovered ···; measured 2026-11-29.)
             Text {
+                id: crName
                 x: 64; y: 6
-                width: parent.width - x - 40
+                width: parent.width - x - 58
                 textFormat: Text.PlainText
                 text: cr.community.name || ""
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: theme.base
-                font.weight: cr.unread ? Font.DemiBold : Font.Normal
+                font.weight: cr.unread ? Font.Bold : Font.Normal
                 color: theme.onFill(crFill, cr.selected || cr.unread ? theme.text : theme.textSecondary)
                 FilterMarks { query: root.nameFilter }
             }
             function tipArgs() { return [cr.community.name || "", "", cr.width - 58, 6] }
+            readonly property Item nameForTest: crName
+            readonly property Item moreForTest: crMore
             Component.onCompleted: if (cr.community.id) root.rowsForTest[cr.community.id] = cr
             Component.onDestruction: if (cr.community.id && root.rowsForTest[cr.community.id] === cr) delete root.rowsForTest[cr.community.id]
             // Teams' "More community options" (as a chat row's ···).
@@ -2219,9 +2234,9 @@ Rectangle {
             Rectangle {
                 id: crMore
                 visible: cr.showMore
-                x: parent.width - 16 - 32; y: 4.3; width: 24; height: 23.3; radius: 4
+                x: parent.width - 16 - 32; y: 4; width: 24; height: 24; radius: 4
                 color: crMoreHover.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: crMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(crMore, theme.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: crMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill([crMore, crFill], theme.textStrong) }
                 FocusRing { visible: root.moreRingOn(cr.community.id) }
                 HoverHandler { id: crMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: cr.openMenu(0, 0, crMore) }
@@ -2273,7 +2288,7 @@ Rectangle {
                 }
             }
             HoverHandler { id: crHover; onHoveredChanged: root.rowHover(cr, hovered, ...cr.tipArgs()) }
-            TapHandler { onTapped: point => { if (!root.onButton(crMore, cr, point)) { root.keyboardNav = false; root.focusId = cr.community.id; root.openCommunity(cr.community) } } }
+            TapHandler { id: crTap; onTapped: point => { if (!root.onButton(crMore, cr, point)) { root.keyboardNav = false; root.focusId = cr.community.id; root.openCommunity(cr.community) } } }
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: ev => cr.openMenu(ev.position.x, ev.position.y) }
             Accessible.role: Accessible.TreeItem
             Accessible.name: cr.community.name || ""
@@ -2308,7 +2323,7 @@ Rectangle {
             padding: 24
             closePolicy: Popup.CloseOnEscape
             background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-            Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+            Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
             contentItem: Column {
                 spacing: 16
                 Text {
@@ -2708,7 +2723,7 @@ Rectangle {
         Rectangle {
             id: hcFill2
             x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
-            color: row.selected ? theme.selected : (hover.hovered ? theme.rowHover : "transparent")
+            color: theme.listRowFill(row.selected, hover.hovered, rowTap.pressed && !moreHover.hovered)
             // Fluent's keyboard focus ring.
             border.color: root.ringColor; border.width: root.ringOn(row.chat.id) ? 2 : 0
         }
@@ -2733,9 +2748,12 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "alert-off-20"; size: row.twoLine ? 20 : 16; color: theme.textSecondary }
         }
         // The last activity (Show time stamps), where ··· goes on hover.
+        // A call's sound-wave takes its place: Teams shows the time stamp
+        // only while the row's aside has no charm (bundles 26334, the
+        // simple-collab item's asideContent), and the two overlapped here.
         Text {
             id: rowStamp
-            visible: root.timestamps && !row.showMore && !row.reorderingThis && text.length > 0
+            visible: root.timestamps && !row.showMore && !row.reorderingThis && !liveIcon.visible && text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 28
             y: row.twoLine ? 10 : 8
             textFormat: Text.PlainText
@@ -2775,7 +2793,9 @@ Rectangle {
         Text {
             id: previewText
             visible: row.twoLine && !row.typingHere
-            readonly property real room: parent.width - x - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)
+            // (With the ··· showing on hover it ends 8 before the ···, where
+            // Teams' text area ends on a two-line row: measured 2026-12-13.)
+            readonly property real room: (row.showMore ? moreButton.x - 8 : parent.width - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)) - x
             x: 80; y: 26
             width: Math.min(implicitWidth, room - (externalTag.visible ? externalTag.implicitWidth + (text ? 4 : 0) : 0))
             // One line, as Teams (a message's line breaks read as spaces).
@@ -2798,14 +2818,16 @@ Rectangle {
             color: theme.onFill(hcFill2, row.unread ? theme.text : theme.textSecondary)
         }
         Text {
+            id: rowName
             x: row.twoLine ? 80 : 64; y: row.twoLine ? 8.7 : 6
-            width: (row.showMore ? moreButton.x - 10 : rowStamp.visible ? rowStamp.x - 8 : liveIcon.visible ? liveIcon.x - 14 : unreadDot.visible ? unreadDot.x - 14 : parent.width - 40) - x
+            width: (row.showMore ? moreButton.x - (row.twoLine ? 8 : 10) : rowStamp.visible ? rowStamp.x - 8 : liveIcon.visible ? liveIcon.x - 14 : unreadDot.visible ? unreadDot.x - 14 : parent.width - 40) - x
             textFormat: Text.PlainText
             text: row.chat.name || ""
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base
-            // Teams: bold only when unread; the open chat is just darker.
-            font.weight: row.unread ? Font.DemiBold : Font.Normal
+            // Teams: bold (700, Teams 26334) only when unread; the open chat is
+            // just darker.
+            font.weight: row.unread ? Font.Bold : Font.Normal
             color: theme.onFill(hcFill2, row.selected || row.unread ? theme.text : theme.textSecondary)
             FilterMarks { query: root.nameFilter }
         }
@@ -2819,23 +2841,30 @@ Rectangle {
             color: theme.onFill(hcFill2, theme.textSecondary)
         }
         // Unread: bold name plus a brand dot; muted chats keep the bold
-        // name but not the dot (they don't count toward badges).
+        // name but not the dot (they don't count toward badges). Teams
+        // 26334: BrandBackground (#5B5FC7, Dark #4F52B2, High contrast
+        // white), its right edge 15 from the row's.
         Rectangle {
             id: unreadDot
             visible: row.unread && !row.chat.muted && !row.showMore && !row.reorderingThis
             width: 8; height: 8; radius: 4
-            x: parent.width - 16 - 8 - 12
+            x: parent.width - 16 - 8 - 15
             y: row.twoLine ? 30 : (parent.height - height) / 2
-            color: theme.brand
+            color: theme.brandFill
         }
         readonly property bool showMore: (hover.hovered || row.menuOpen || root.kbOn(row.chat.id)) && !row.reorderingThis
         readonly property Item moreForTest: moreButton
+        readonly property Item nameForTest: rowName
+        readonly property Item previewForTest: previewText
         Rectangle {
             id: moreButton
             visible: row.showMore
-            x: parent.width - 16 - 32; y: row.twoLine ? 14.3 : 4.3; width: 24; height: 23.3; radius: 4
+            // (Teams 26334, 2026-12-13: 8 from the row's end on a one-line
+            // row, 12 on a two-line one, whose actions slot has no end
+            // padding.)
+            x: parent.width - 16 - (row.twoLine ? 36 : 32); y: row.twoLine ? 14 : 4; width: 24; height: 24; radius: 4
             color: moreHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: moreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, theme.textStrong) }
+            FluentIcon { anchors.centerIn: parent; name: moreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill([moreButton, hcFill2], theme.textStrong) }
             FocusRing { visible: root.moreRingOn(row.chat.id) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: row.openMenu(0, 0, moreButton) }
@@ -2845,6 +2874,7 @@ Rectangle {
         function tipArgs() { return [row.chat.name || "", "", row.width - 58, row.twoLine ? 8 : 6] }
         HoverHandler { id: hover; onHoveredChanged: root.rowHover(row, hovered, ...row.tipArgs()) }
         TapHandler {
+            id: rowTap
             onTapped: point => { if (!root.onButton(moreButton, row, point)) root.rowClicked(row.chat.id, row.chat.name) }
             // Teams: a double-click opens the chat in a new window.
             onDoubleTapped: point => { if (!root.onButton(moreButton, row, point)) root.popOut({ kind: "chat", chat: row.chat }) }
@@ -3200,8 +3230,9 @@ Rectangle {
         Component.onDestruction: { for (const k of [channel ? channel.id : "", "ch:" + navId, navId]) if (k && root.rowsForTest[k] === chRow) delete root.rowsForTest[k]; if (regGroup) root.unregisterDrag(regGroup, regKey, chRow) }
         width: list.width; height: flat ? 32 : 28
         Rectangle {
+            id: chFill
             x: 16; width: parent.width - 32; height: chRow.height; radius: theme.radius
-            color: chRow.selected ? theme.selected : (chHover.hovered ? theme.rowHover : "transparent")
+            color: theme.listRowFill(chRow.selected, chHover.hovered, chTap.pressed && !chMoreHover.hovered)
             border.color: root.ringColor; border.width: root.ringOn(chRow.navId) ? 2 : 0
         }
         Avatar {
@@ -3215,42 +3246,60 @@ Rectangle {
         Text {
             id: chName
             x: chRow.flat ? 64 : chRow.indent; y: chRow.flat ? 6 : 4
-            width: Math.min(implicitWidth, parent.width - x - 24 - (newBadge.visible ? newBadge.width + 8 : 0) - (privateLock.visible ? privateLock.width + 4 : 0))
+            width: Math.max(0, Math.min(implicitWidth, (chMore.visible ? chMore.x - 10 : archivedIcon.visible ? archivedIcon.x - 8 : parent.width - 24) - x - (newBadge.visible ? newBadge.width + (typeIcon.visible ? 10 : 8) : 0) - (typeIcon.visible ? typeIcon.width + 2 : 0)))
             textFormat: Text.PlainText
             text: root.channelTitle(chRow.channel, chRow.team, !!chRow.section || chRow.flat, chRow.flat)
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base
-            font.weight: chRow.unread ? Font.DemiBold : Font.Normal
+            font.weight: chRow.unread ? Font.Bold : Font.Normal
             // A hidden channel stays listed, in italics, while it's open.
             font.italic: chRow.channel.shown === false
-            color: chRow.selected || chRow.unread ? theme.text : theme.textSecondary
+            color: theme.onFill(chFill, chRow.selected || chRow.unread ? theme.text : theme.textSecondary)
             FilterMarks { query: root.nameFilter }
         }
-        // A private channel's lock after its name (Teams desktop 26304 on
-        // testpc2, 2026-12-10: private-lock-icon, 13 px, NeutralForeground3,
-        // 4 after the name, before New; hidden from the screen reader).
+        // A private channel's lock, or a shared channel's ChannelShare icon,
+        // after its name: Teams' iconAfter (private-lock-icon LockClosed,
+        // shared-channel-icon ChannelShare; one slot, the same small size and
+        // 2 px margin, bundles 26334); hidden from the screen reader. Teams
+        // desktop 26334 on testpc2 (2026-12-14, OST shared fixture, CDP
+        // geometry): 13 x 13, #616161 (NeutralForeground3), 2 after the
+        // name, 7.5 down the 28-tall row; its New badge 10 after the icon,
+        // 16 tall.
         FluentIcon {
-            id: privateLock
-            visible: (chRow.channel.channel_type || 0) === 1
-            x: chName.x + chName.width + 4; anchors.verticalCenter: parent.verticalCenter
-            size: 13; name: "lock-closed-20-filled"; color: theme.textSecondary
+            id: typeIcon
+            readonly property int kind: chRow.channel.channel_type || 0
+            visible: kind === 1 || kind === 2
+            x: chName.x + chName.width + 2; anchors.verticalCenter: parent.verticalCenter
+            size: 13; name: kind === 2 ? "channel-share-20" : "lock-closed-20-filled"; color: theme.onFill(chFill, theme.textSecondary)
             Accessible.ignored: true
         }
-        NewBadge { id: newBadge; visible: !!chRow.channel.new; x: (privateLock.visible ? privateLock.x + privateLock.width : chName.x + chName.width) + 8; anchors.verticalCenter: parent.verticalCenter }
+        NewBadge { id: newBadge; small: true; visible: !!chRow.channel.new; x: typeIcon.visible ? typeIcon.x + typeIcon.width + 10 : chName.x + chName.width + 8; anchors.verticalCenter: parent.verticalCenter }
+        // An archived channel: Teams' Archive icon at the row's end, in its
+        // aside where the time stamp goes (it takes the time stamp's place;
+        // small, the icon-after colour; bundles 26334).
+        FluentIcon {
+            id: archivedIcon
+            // (Gone while the ··· shows, as the time stamp is.)
+            visible: !!chRow.channel.archived && !chMore.visible
+            anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
+            size: 13; name: "archive-20"; color: typeIcon.color
+            Accessible.ignored: true
+        }
         Text {
-            visible: root.timestamps && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.navId) && text.length > 0
+            visible: root.timestamps && !archivedIcon.visible && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.navId) && text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: root.stamp(chRow.channel.last_active)
             font.family: theme.font; font.pixelSize: 12
             font.weight: chRow.unread ? Font.DemiBold : Font.Normal
-            color: chRow.unread ? theme.text : theme.textSecondary
+            color: theme.onFill(chFill, chRow.unread ? theme.text : theme.textSecondary)
         }
         function tipArgs() { return [chRow.channel.name || "", root.channelTypeLabel(chRow.channel), chName.x + chName.width, 4] }
         HoverHandler { id: chHover; onHoveredChanged: root.rowHover(chRow, hovered, ...chRow.tipArgs()) }
         // (Not for its ···: both TapHandlers see that click, and opening
         // the channel took the keyboard from the menu it opened.)
         TapHandler {
+            id: chTap
             onTapped: point => { if (!root.onButton(chMore, chRow, point)) root.rowClicked(chRow.channel.id, chRow.channel.name) }
             // Teams desktop (enableChannelL1ViewPopout): a double-click opens
             // the channel in a new window.
@@ -3287,13 +3336,14 @@ Rectangle {
         // channel row menu, as in the channel's header).
         readonly property bool menuOpen: channelMenu.menu.opened && channelMenu.channel.id === chRow.channel.id
         readonly property Item moreForTest: chMore
+        readonly property Item nameForTest: chName
         Rectangle {
             id: chMore
             visible: (chHover.hovered || chRow.menuOpen || root.kbOn(chRow.navId)) && !chRow.reorderingThis
             x: parent.width - 16 - 8 - 24; anchors.verticalCenter: parent.verticalCenter
             width: 24; height: 24; radius: theme.radius
             color: chMoreHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(chMore, chRow.menuOpen ? theme.brand : theme.textStrong) }
+            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill([chMore, chFill], chRow.menuOpen ? theme.brand : theme.textStrong) }
             FocusRing { visible: root.moreRingOn(chRow.navId) }
             HoverHandler { id: chMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup, chRow.underTeam) }
@@ -3350,9 +3400,12 @@ Rectangle {
     component FocusRing: Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: root.ringColor }
 
     // Teams' "New" badge: brand pill, 10/14 semibold.
+    // (small: a channel row's, Fluent's small Badge as Teams 26334 draws it
+    // there: 16 tall, 4 either side of the text; measured 2026-12-14.)
     component NewBadge: Rectangle {
         id: hcFill3
-        width: newText.implicitWidth + 12; height: 18; radius: 9
+        property bool small: false
+        width: newText.implicitWidth + (small ? 8 : 12); height: small ? 16 : 18; radius: height / 2
         color: theme.brandFill
         Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
     }
@@ -3388,14 +3441,15 @@ Rectangle {
             }
             ReorderButtons { visible: teamHeader.reorderingThis; anchors.verticalCenter: parent.verticalCenter }
             Rectangle {
+                id: teamFill
                 x: 16; width: parent.width - 32; height: 32; radius: theme.radius
-                color: teamHover.hovered ? theme.rowHover : "transparent"
+                color: theme.listRowFill(false, teamHover.hovered, teamTap.pressed && !teamMoreHover.hovered)
                 border.color: root.ringColor; border.width: root.ringOn("team:" + teamRows.team.id) ? 2 : 0
             }
             FluentIcon {
                 x: 18; y: 10
                 name: teamRows.open ? "chevron-down-12" : "chevron-right-12"; size: 12
-                color: theme.textSecondary
+                color: theme.onFill(teamFill, theme.textSecondary)
             }
             Avatar {
                 x: 32; y: 6
@@ -3407,31 +3461,33 @@ Rectangle {
             Text {
                 id: teamName
                 x: 64; y: 6
-                width: Math.min(implicitWidth, parent.width - 64 - 24 - (teamNew.visible ? teamNew.width + 8 : 0))
+                width: Math.max(0, Math.min(implicitWidth, (teamMore.visible ? teamMore.x - 10 : parent.width - 24) - 64 - (teamNew.visible ? teamNew.width + 8 : 0)))
                 textFormat: Text.PlainText
                 text: teamRows.team.name
                 elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: theme.base
-                font.weight: teamRows.unread ? Font.DemiBold : Font.Normal
-                color: teamRows.unread ? theme.text : theme.textSecondary
+                font.weight: teamRows.unread ? Font.Bold : Font.Normal
+                color: theme.onFill(teamFill, teamRows.unread ? theme.text : theme.textSecondary)
                 FilterMarks { query: root.nameFilter }
             }
             NewBadge { id: teamNew; visible: !!teamRows.team.new; x: teamName.x + teamName.width + 8; anchors.verticalCenter: parent.verticalCenter }
             function tipArgs() { return [teamRows.team.name, root.teamTypeLabel(teamRows.team), teamHeader.width - 18, 6] }
             HoverHandler { id: teamHover; onHoveredChanged: root.rowHover(teamHeader, hovered, ...teamHeader.tipArgs()) }
             // (Not for its ···, which opens the team's menu.)
-            TapHandler { onTapped: point => { if (!root.onButton(teamMore, teamMore.parent, point)) { root.keyboardNav = false; root.focusId = "team:" + teamRows.team.id; root.setTeamOpen(teamRows.team, !teamRows.userOpen) } } }
+            TapHandler { id: teamTap; onTapped: point => { if (!root.onButton(teamMore, teamMore.parent, point)) { root.keyboardNav = false; root.focusId = "team:" + teamRows.team.id; root.setTeamOpen(teamRows.team, !teamRows.userOpen) } } }
             function openKeyMenu() { root.openTeamMenu(teamRows.team, teamMore, 0, -teamMenu.menu.implicitHeight - 3) }
-            // Its menu: "More team options" (24 x 23.3, 8 from the row's
+            // Its menu: "More team options" (24 x 24, Teams 26334, 8 from the row's
             // end) on hover, or a right-click (Teams' team menu).
             readonly property bool menuOpen: teamMenu.menu.opened && teamMenu.team.id === teamRows.team.id
+            readonly property Item nameForTest: teamName
+            readonly property Item moreForTest: teamMore
             Rectangle {
                 id: teamMore
                 visible: (teamHover.hovered || parent.menuOpen || root.kbOn("team:" + teamRows.team.id)) && !teamHeader.reorderingThis
                 x: parent.width - 16 - 8 - 24; anchors.verticalCenter: parent.verticalCenter
-                width: 24; height: 23.3; radius: theme.radius
+                width: 24; height: 24; radius: theme.radius
                 color: teamMoreHover.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(teamMore, teamMore.parent.menuOpen ? theme.brand : theme.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill([teamMore, teamFill], teamMore.parent.menuOpen ? theme.brand : theme.textStrong) }
                 FocusRing { visible: root.moreRingOn("team:" + teamRows.team.id) }
                 HoverHandler { id: teamMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openTeamMenu(teamRows.team, teamMore, 0, -teamMenu.menu.implicitHeight - 3) }
@@ -3449,7 +3505,14 @@ Rectangle {
         }
         Repeater {
             model: teamRows.open ? teamRows.team.channels : []
-            ChannelRow { required property var modelData; channel: modelData; team: teamRows.team }
+            // Teams 26334: each of a team's channel rows (a level-3 tree
+            // item) is followed by 4 px (margin-bottom; testpc2 2026-12-13).
+            Column {
+                id: chUnder
+                required property var modelData
+                ChannelRow { channel: chUnder.modelData; team: teamRows.team }
+                Item { width: 1; height: 4 }
+            }
         }
         // See all channels (Teams' channel-list-item-seeall, Teams desktop
         // 26304 on testpc2, 2026-12-09): under a team with hidden channels,
@@ -3462,20 +3525,25 @@ Rectangle {
             width: list.width; height: visible ? 28 : 0
             Component.onCompleted: root.rowsForTest[navId] = seeAllCh
             Component.onDestruction: if (root.rowsForTest[navId] === seeAllCh) delete root.rowsForTest[navId]
+            // (Teams 26334: its box is 24 tall at the row's top, the label 2
+            // down in it.)
             Rectangle {
-                x: 16; width: parent.width - 32; height: 28; radius: theme.radius
-                color: seeAllChHover.hovered ? theme.hover : "transparent"
+                id: seeAllChFill
+                x: 16; width: parent.width - 32; height: 24; radius: theme.radius
+                color: theme.listRowFill(false, seeAllChHover.hovered, seeAllChTap.pressed)
                 border.color: root.ringColor; border.width: root.ringOn(seeAllCh.navId) ? 2 : 0
             }
             Text {
-                x: 64; y: 4; text: qsTr("See all channels"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
+                x: 64; y: 2; text: qsTr("See all channels"); font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(seeAllChFill, theme.brand)
                 Accessible.ignored: true
             }
             HoverHandler { id: seeAllChHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.manageTeam(teamRows.team.id) }
+            TapHandler { id: seeAllChTap; onTapped: root.manageTeam(teamRows.team.id) }
             Accessible.role: Accessible.TreeItem
             Accessible.name: qsTr("See all channels")
         }
+        // (Teams' 4 px after it, as after a channel row.)
+        Item { width: 1; height: seeAllCh.visible ? 4 : 0 }
     }
 
     // A row with an icon instead of a picture (Quick views).
@@ -3513,14 +3581,21 @@ Rectangle {
         Rectangle {
             id: lrFill
             x: 16; width: parent.width - 32; height: 32; radius: theme.radius
-            color: lr.selected ? theme.selected : (lrHover.hovered ? theme.rowHover : "transparent")
+            color: theme.listRowFill(lr.selected, lrHover.hovered, lrTap.pressed && !lrMoreHover.hovered)
             border.color: root.ringColor; border.width: lr.navId && root.ringOn(lr.navId) ? 2 : 0
         }
         FluentIcon { x: 32; y: 6; name: lr.icon; size: 20; color: theme.onFill(lrFill, lr.selected || lr.unread ? theme.text : theme.textSecondary) }
+        // Where the label (and its New badge) must end: before the count
+        // badge, else 10 before the hovered ··· (as a chat row's name), else
+        // 24 from the row's end.
+        readonly property real labelEnd: (lrBadge.visible ? lrBadge.x - 8 : lr.showMore ? lrMore.x - 10 : width - 24) - (lrNew.visible ? lrNew.width + 4 : 0)
+        readonly property Item nameForTest: lrLabel
+        readonly property Item newForTest: lrNew
+        readonly property Item moreForTest: lrMore
         Text {
             id: lrLabel
             x: 64; y: 6
-            width: Math.min(implicitWidth, (lrBadge.visible ? lrBadge.x - 8 : parent.width - 24) - x)
+            width: Math.max(0, Math.min(implicitWidth, lr.labelEnd - x))
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: lr.label
@@ -3529,13 +3604,13 @@ Rectangle {
             color: theme.onFill(lrFill, lr.selected || lr.unread || lr.strong ? theme.text : theme.textSecondary)
             FilterMarks { query: lr.marks ? root.nameFilter : "" }
         }
-        NewBadge { visible: lr.isNew; x: lrLabel.x + lrLabel.width + 4; anchors.verticalCenter: parent.verticalCenter }
+        NewBadge { id: lrNew; visible: lr.isNew; x: lrLabel.x + lrLabel.width + 4; anchors.verticalCenter: parent.verticalCenter }
         Rectangle {
             id: lrMore
             visible: lr.showMore
-            x: parent.width - 16 - 32; y: 4.3; width: 24; height: 23.3; radius: 4
+            x: parent.width - 16 - 32; y: 4; width: 24; height: 24; radius: 4
             color: lrMoreHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: lrMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(lrMore, theme.textStrong) }
+            FluentIcon { anchors.centerIn: parent; name: lrMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill([lrMore, lrFill], theme.textStrong) }
             FocusRing { visible: !!lr.navId && root.moreRingOn(lr.navId) }
             HoverHandler { id: lrMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: lr.moreRequested(lrMore, 0, 0) }
@@ -3560,7 +3635,7 @@ Rectangle {
             }
         }
         HoverHandler { id: lrHover }
-        TapHandler { onTapped: point => { if (lrMore.visible && root.onButton(lrMore, lr, point)) return; root.keyboardNav = false; if (lr.navId) root.focusId = lr.navId; lr.clicked() } }
+        TapHandler { id: lrTap; onTapped: point => { if (lrMore.visible && root.onButton(lrMore, lr, point)) return; root.keyboardNav = false; if (lr.navId) root.focusId = lr.navId; lr.clicked() } }
         TapHandler { acceptedButtons: Qt.RightButton; enabled: lr.moreLabel !== ""; onTapped: ev => lr.moreRequested(lr, ev.position.x, ev.position.y) }
         Accessible.role: Accessible.TreeItem
         Accessible.name: lr.badge > 0 ? lr.label + ", " + qsTr("%n unread", "", lr.badge) : lr.label

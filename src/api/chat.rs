@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Native Teams chat API (chatsvcagg / chat service)
 //!
 //! Uses the Skype token with `Authentication: skypetoken={token}` header,
@@ -384,6 +387,31 @@ struct NativeMessage {
     from: Option<String>,
     #[serde(default)]
     properties: Option<serde_json::Value>,
+}
+
+/// A chat row's preview of its last message: [`list_preview`], none for an
+/// empty text that isn't a system line, cut to 77 bytes and "..." past 80.
+/// The flag is `list_preview`'s (shown in italics).
+pub fn row_preview(
+    content: &str,
+    messagetype: &str,
+    properties: Option<&serde_json::Value>,
+) -> (Option<String>, bool) {
+    let (text, system) = list_preview(content, messagetype, properties);
+    let preview = Some(text).filter(|t| !t.is_empty() || system).map(|text| {
+        if text.len() > 80 {
+            let end = text
+                .char_indices()
+                .map(|(i, _)| i)
+                .take_while(|&i| i <= 77)
+                .last()
+                .unwrap_or(0);
+            format!("{}...", &text[..end])
+        } else {
+            text
+        }
+    });
+    (preview, system)
 }
 
 /// A chat's last message as the chat list previews it (Teams' messaging
@@ -1247,7 +1275,7 @@ async fn generated_titles(
                         members.insert(id.clone(), m);
                     }
                     Ok(_) => {}
-                    Err(e) if e.to_string().contains("HTTP 429") => {
+                    Err(e) if super::client::is_throttled(&e) => {
                         again.push((id.clone(), roster.clone()))
                     }
                     Err(e) => tracing::debug!("chat members for its name: {e:#}"),
@@ -1467,6 +1495,46 @@ pub(crate) fn html_escape(text: &str) -> String {
 }
 
 /// A thread's members' MRIs (lowercase), from the chat service.
+/// Group chats' own pictures as their threads last said (the stored
+/// image's address), by thread.
+static THREAD_PICTURES: std::sync::Mutex<
+    Option<std::collections::HashMap<String, Option<String>>>,
+> = std::sync::Mutex::new(None);
+
+/// Told when a group chat's thread is first read, and whenever its own
+/// picture changes (the app checks the chat's picture again).
+static THREAD_PICTURE_HOOK: std::sync::OnceLock<PictureHook> = std::sync::OnceLock::new();
+
+type PictureHook = Box<dyn Fn(&str) + Send + Sync>;
+
+/// Set what [`THREAD_PICTURE_HOOK`] calls (once).
+pub fn on_thread_picture_changed(f: impl Fn(&str) + Send + Sync + 'static) {
+    let _ = THREAD_PICTURE_HOOK.set(Box::new(f));
+}
+
+fn remember_thread_picture(thread: &str, picture: Option<String>) {
+    let changed = {
+        let mut m = THREAD_PICTURES.lock().unwrap_or_else(|e| e.into_inner());
+        let m = m.get_or_insert_with(Default::default);
+        // (The first time a thread is read counts as a change: the app
+        // checks it against the picture it has on disk.)
+        m.insert(thread.to_string(), picture.clone()) != Some(picture)
+    };
+    if changed && let Some(hook) = THREAD_PICTURE_HOOK.get() {
+        hook(thread);
+    }
+}
+
+/// A group chat's own picture (the stored image's address), when it has
+/// one; [`thread_member_ids`] reads it.
+pub fn thread_picture(thread: &str) -> Option<String> {
+    THREAD_PICTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(thread).cloned().flatten())
+}
+
 pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
@@ -1487,6 +1555,14 @@ pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec
         .collect();
     tracing::debug!(thread, members = ids.len(), "chat members read");
     remember_members(thread, ids.clone());
+    // A group chat's own picture (Teams' Change profile picture): its
+    // `picture` property names the stored image ("URL@{address}").
+    let picture = v
+        .pointer("/properties/picture")
+        .and_then(|p| p.as_str())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.rsplit('@').next().unwrap_or(p).to_string());
+    remember_thread_picture(thread, picture);
     // The thread's `cfet` (the chat list's conversations leave it out).
     let cfet = v.pointer("/properties/cfet").is_some_and(|c| {
         c.as_bool()
@@ -1619,6 +1695,32 @@ pub struct Member {
     /// person is not sharing their email in Teams.").
     #[serde(default)]
     pub mail_private: bool,
+    /// Someone from outside the organization, whom Teams' people labels
+    /// mark "(External)": federated, an extended-directory contact, or on
+    /// Teams free or Skype (Teams' shouldAddExternalTag).
+    #[serde(default)]
+    pub external: bool,
+}
+
+/// Whether a short-profile record is someone Teams labels "(External)"
+/// (shouldAddExternalTag: isFederated, or the type or user type
+/// Federated, OrgContact, PendingOrgContact, ExtendedDirectoryUser,
+/// TflConsumer or SkypeConsumer).
+pub fn is_external_record(r: &serde_json::Value) -> bool {
+    const EXTERNAL: [&str; 6] = [
+        "federated",
+        "orgcontact",
+        "pendingorgcontact",
+        "extendeddirectoryuser",
+        "tflconsumer",
+        "skypeconsumer",
+    ];
+    r["isFederated"].as_bool() == Some(true)
+        || ["type", "userType"].iter().any(|k| {
+            r[*k]
+                .as_str()
+                .is_some_and(|t| EXTERNAL.contains(&t.to_ascii_lowercase().as_str()))
+        })
 }
 
 /// A chat's members with their names and e-mail addresses, us included and
@@ -1668,6 +1770,11 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
             private.insert(mri.clone());
         }
     }
+    let external: std::collections::HashSet<String> = records
+        .iter()
+        .filter(|r| is_external_record(r))
+        .filter_map(|r| r["mri"].as_str().map(str::to_ascii_lowercase))
+        .collect();
     let profiles: std::collections::HashMap<String, (String, String)> = records
         .iter()
         .filter_map(|p| {
@@ -1692,6 +1799,9 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
     for mri in ids {
         let mut m = Member {
             me: mri == me,
+            // (A personal account's client labels people its own way.)
+            external: !client.is_personal()
+                && (external.contains(&mri) || crate::identity::is_consumer_mri(&mri)),
             ..Default::default()
         };
         if let Some((name, mail)) = profiles.get(&mri) {
@@ -2052,6 +2162,26 @@ fn thread_id_from_reply(location: Option<&str>, body: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod external_label_tests {
+    use super::is_external_record;
+    use serde_json::json;
+
+    #[test]
+    fn external_people_are_teams_labels() {
+        assert!(is_external_record(&json!({"isFederated": true})));
+        assert!(is_external_record(&json!({"type": "Federated"})));
+        assert!(is_external_record(&json!({"userType": "TflConsumer"})));
+        assert!(is_external_record(&json!({"userType": "OrgContact"})));
+        assert!(!is_external_record(
+            &json!({"type": "ADUser", "userType": "Member"})
+        ));
+        assert!(!is_external_record(&json!({"userType": "Guest"})));
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod group_chat_tests {
     use super::*;
 
@@ -2550,6 +2680,25 @@ pub fn backroom_kind(
     }
 }
 
+/// The chats the chat list last read: chat id → its topic ("" unnamed).
+/// Activity names a chat's place from it, as Teams does from its own
+/// store, rather than reading the thread (TASK-0728).
+static LISTED_TOPICS: std::sync::RwLock<Option<std::collections::HashMap<String, String>>> =
+    std::sync::RwLock::new(None);
+
+/// A chat's topic as the chat list last read it ("" unnamed); `None`
+/// when the list hasn't had the chat.
+pub fn listed_chat_topic(chat_id: &str) -> Option<String> {
+    LISTED_TOPICS.read().ok()?.as_ref()?.get(chat_id).cloned()
+}
+
+/// Remember the chats a list read (each list adds to what's kept).
+pub fn remember_listed_topics(topics: impl IntoIterator<Item = (String, String)>) {
+    if let Ok(mut m) = LISTED_TOPICS.write() {
+        m.get_or_insert_with(Default::default).extend(topics);
+    }
+}
+
 /// The backroom chats seen in the chat list: chat id → (kind, title).
 static BACKROOMS: std::sync::RwLock<Option<std::collections::HashMap<String, (String, String)>>> =
     std::sync::RwLock::new(None);
@@ -2970,9 +3119,28 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         if is_system_stream(&id, conv.thread_properties.as_ref().map(|p| &p.extra)) {
             continue;
         }
+        remember_listed_topics([(
+            id.clone(),
+            conv.thread_properties
+                .as_ref()
+                .and_then(|p| p.topic.clone())
+                .unwrap_or_default(),
+        )]);
         let unread = raw_convs
             .get(i)
             .is_some_and(|c| super::messages::is_unread(c, &me));
+        // (The read position as this list knew it: a chat opens with it if
+        // another device has read further since, TASK-0770.)
+        if let Some(p) = raw_convs.get(i).and_then(|c| {
+            super::messages::read_position(
+                c.pointer("/properties/consumptionhorizon")
+                    .and_then(|h| h.as_str()),
+                c.pointer("/properties/consumptionHorizonBookmark")
+                    .and_then(|h| h.as_str()),
+            )
+        }) {
+            super::messages::remember_read_position(&id, p);
+        }
         // OST_DEBUG_UNREAD=1: each chat's read state and what decided it
         // (TASK-0707: comparing OST's unread chats with Teams').
         if std::env::var_os("OST_DEBUG_UNREAD").is_some()
@@ -3096,25 +3264,12 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .or(msg.compose_time.as_deref())
                 .map(String::from);
             let sender = msg.im_display_name.clone();
-            let (text, system) = list_preview(
+            let (preview, system) = row_preview(
                 msg.content.as_deref().unwrap_or_default(),
                 msg.messagetype.as_deref().unwrap_or_default(),
                 msg.properties.as_ref(),
             );
             preview_system = system;
-            let preview = Some(text).filter(|t| !t.is_empty() || system).map(|text| {
-                if text.len() > 80 {
-                    let end = text
-                        .char_indices()
-                        .map(|(i, _)| i)
-                        .take_while(|&i| i <= 77)
-                        .last()
-                        .unwrap_or(0);
-                    format!("{}...", &text[..end])
-                } else {
-                    text
-                }
-            });
             (time, sender, preview)
         } else {
             (None, None, None)
@@ -3397,6 +3552,7 @@ pub async fn read_messages_data(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod name_cache_tests {
     use super::*;
     use std::time::{Duration, Instant};
@@ -3596,6 +3752,7 @@ mod name_cache_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod chat_name_tests {
     use super::other_member_oid;
 
@@ -3654,6 +3811,7 @@ fn refresh_older(older: &mut Vec<serde_json::Value>, first: &[serde_json::Value]
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod bot_chat_tests {
     use super::{Conversation, bot_one_on_one};
     use serde_json::json;
@@ -3684,6 +3842,7 @@ mod bot_chat_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod older_slice_tests {
     use super::refresh_older;
     use serde_json::json;
@@ -3710,6 +3869,7 @@ mod older_slice_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tui_message_tests {
     use super::*;
 
@@ -3805,6 +3965,7 @@ mod tui_message_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod strip_html_tests {
     use super::strip_html;
 
@@ -4422,6 +4583,7 @@ fn parse_call_log(message_id: &str, v: &serde_json::Value, me: &str) -> Option<P
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod call_log_tests {
     use super::{call_records, call_time_ms};
 
@@ -4623,6 +4785,7 @@ mod call_log_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod live_call_tests {
     use super::{live_call, thread_meeting};
 
@@ -4695,6 +4858,7 @@ mod live_call_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod list_preview_tests {
     use super::{ChatInfo, list_preview, listed_chats};
 
@@ -4917,6 +5081,7 @@ mod list_preview_tests {
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod retention_tests {
     use super::retention_horizon;
     use serde_json::json;
@@ -4946,6 +5111,7 @@ mod retention_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod typing_tests {
     #[test]
     fn typing_body_is_teams_own() {
@@ -4957,6 +5123,7 @@ mod typing_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod header_flag_tests {
     use serde_json::json;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' chat send pipeline (docs/spec/send-pipeline.md):
 //! - the optimistic message (Teams' "client lie");
 //! - the POST, with its transport retries;
@@ -1207,6 +1210,7 @@ fn load(path: &std::path::Path) -> Vec<Outgoing> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1848,3 +1852,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "outbox_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "outbox_body_tests.rs"]
+mod body_tests;

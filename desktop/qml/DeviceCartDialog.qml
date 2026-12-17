@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -35,7 +38,7 @@ Popup {
     width: 720; height: 640; padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
     readonly property var items: cart && cart.items ? cart.items : []
     readonly property real subtotal: items.reduce((s, i) => s + i.price * i.quantity, 0)
     function money(v) {

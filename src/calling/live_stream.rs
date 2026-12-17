@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A town hall's stream for its attendees (docs/spec/town-halls-and-webinars.md §5).
 //!
 //! Teams' calling stack (pluginless `handleRosterParticipant`, read
@@ -712,6 +715,7 @@ async fn fetch_as(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -937,3 +941,7 @@ mod tests {
 #[cfg(test)]
 #[path = "live_stream_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "live_stream_extension_tests.rs"]
+mod extension_tests;

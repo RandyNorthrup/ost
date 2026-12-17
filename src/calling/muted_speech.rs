@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Speaking while muted, as Teams tells (calling-pluginless'
 //! speechDetectionDiagnostics, raising the DeviceSpeakWhileMuted alert):
 //! every second (its stats poll) it notes whether the microphone's level is
@@ -43,6 +46,7 @@ impl Detector {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

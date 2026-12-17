@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! App link unfurling: links to sites that have a Teams app get that app's
 //! card instead of the plain preview (read from Teams' AppBasedLinkService
 //! and app-based-link helpers, and captured on winpc 2026-11-16 with
@@ -772,6 +775,7 @@ pub async fn unfurl_with(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

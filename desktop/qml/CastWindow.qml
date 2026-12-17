@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -39,12 +43,14 @@ import QtQuick.Controls.Basic
 // and the room added with its beacon's code, as Teams' cast does).
 Window {
     id: win
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property bool pinned: false
     property bool searching: true
     title: qsTr("Cast")
     width: 626; height: 713
     minimumWidth: 400; minimumHeight: 400
-    color: theme.hc("#1F1F1F", "#000000")
+    color: win.th.hc("#1F1F1F", "#000000")
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
     /// Cast: {room: {mri, name, code}, meeting: {subject, joinUrl} | null,
     /// content: {kind: "screen" | "window" | "ppt", file}, includeSound}.
@@ -129,7 +135,7 @@ Window {
     }
     function nextForTest() { next() }
 
-    Rectangle { anchors.fill: parent; color: theme.hc("#1F1F1F", "#000000") }
+    Rectangle { anchors.fill: parent; color: win.th.hc("#1F1F1F", "#000000") }
 
     ChildWindowTitleBar {
         id: titleRow
@@ -140,17 +146,17 @@ Window {
     // Teams' isCastHeader: grey 700, 60 tall, 6 / 20 padding.
     Rectangle {
         y: titleRow.height; width: parent.width; height: 60
-        color: theme.hc("#292929", "#000000")
+        color: win.th.hc("#292929", "#000000")
         Rectangle {
             id: hcFill1
             x: 20; y: 14; width: 32; height: 32; radius: 3
-            color: theme.hc("#4F52B2", "#FFFFFF")
-            FluentIcon { anchors.centerIn: parent; name: "cast-20"; size: 20; color: theme.onFill(hcFill1, "#FFFFFF") }
+            color: win.th.hc("#4F52B2", "#FFFFFF")
+            FluentIcon { anchors.centerIn: parent; name: "cast-20"; size: 20; color: win.th.onFill(hcFill1, "#FFFFFF") }
         }
         Text {
             x: 64; y: 18.31
             text: qsTr("Cast")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 23.4; lineHeightMode: Text.FixedHeight
+            font.family: win.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 23.4; lineHeightMode: Text.FixedHeight
             color: "#FFFFFF"
             Accessible.role: Accessible.Heading
             Accessible.name: text
@@ -172,7 +178,7 @@ Window {
                 id: roomsTitle
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("Select a nearby Teams Room")
-                font.family: theme.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                font.family: win.th.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight
                 color: "#FFFFFF"
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
@@ -188,7 +194,7 @@ Window {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(implicitWidth, win.contentItem.width - 40); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Turn on Bluetooth to automatically detect nearby rooms.")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    font.family: win.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                     color: "#FFFFFF"
                 }
             }
@@ -199,7 +205,7 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: win.searching ? qsTr("Searching for nearby Teams Rooms...") : qsTr("Didn't find any Teams Rooms nearby that we can cast to.")
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                font.family: win.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: "#FFFFFF"
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
@@ -236,7 +242,7 @@ Window {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: qsTr("Cast and join your meeting?")
-                    font.family: theme.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                    font.family: win.th.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight
                     color: "#FFFFFF"
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
@@ -245,7 +251,7 @@ Window {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(implicitWidth, win.contentItem.width - 40); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                     text: qsTr("By joining, you'll also share your screen with everyone in the meeting.")
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                    font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                     color: "#ADADAD"
                 }
             }
@@ -255,7 +261,7 @@ Window {
                 delegate: OptionItem {
                     required property var modelData
                     header: modelData ? qsTr("Cast and join") : qsTr("Just cast")
-                    content: modelData ? (modelData.allDay ? "" : theme.time(new Date(modelData.start)) + " | ") + (modelData.subject || "") : ""
+                    content: modelData ? (modelData.allDay ? "" : win.th.time(new Date(modelData.start)) + " | ") + (modelData.subject || "") : ""
                     icon: modelData ? "calendar-ltr-20" : "cast-20"
                     selected: modelData ? (!!win.meeting && win.meeting.joinUrl === modelData.joinUrl) : !win.meeting
                     onPicked: win.meeting = modelData
@@ -271,7 +277,7 @@ Window {
                 id: contentTitle
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("What do you want to cast?")
-                font.family: theme.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                font.family: win.th.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight
                 color: "#FFFFFF"
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
@@ -289,15 +295,15 @@ Window {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 37; width: 448; height: Math.min(win.pptFiles.length > 0 ? 480 : 244, parent.height - y)
                 radius: 4
-                color: theme.hc("#292929", "#000000")
-                border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
+                color: win.th.hc("#292929", "#000000")
+                border.width: win.th.highContrast ? 1 : 0; border.color: "#FFFFFF"
                 Item {
                     id: trayHead
                     width: parent.width; height: 70
                     Text {
                         x: 24; y: 34; height: 22; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Share content")
-                        font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: "#FFFFFF"
+                        font.family: win.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: "#FFFFFF"
                         Accessible.role: Accessible.Heading
                         Accessible.name: text
                     }
@@ -307,7 +313,7 @@ Window {
                         anchors.right: soundSwitch.left; anchors.rightMargin: 13
                         anchors.verticalCenter: soundSwitch.verticalCenter
                         text: qsTr("Include sound")
-                        font.family: theme.font; font.pixelSize: 12; color: "#FFFFFF"
+                        font.family: win.th.font; font.pixelSize: 12; color: "#FFFFFF"
                     }
                     Rectangle {
                         id: soundSwitch
@@ -348,7 +354,7 @@ Window {
                                     required property var modelData
                                     readonly property bool chosen: !!win.content && win.content.kind === modelData.kind
                                     spacing: 9
-                                    Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: tileCol.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                                    Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: tileCol.modelData.title; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#FFFFFF" }
                                     // The 144 x 80 tile; picked or hovered, a
                                     // 2 px ring 4.67 around it.
                                     Item {
@@ -368,7 +374,7 @@ Window {
                                                 anchors.centerIn: parent
                                                 textFormat: Text.PlainText
                                                 text: qsTr("Screen %1").arg(1)
-                                                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#D6D6D6"
+                                                font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#D6D6D6"
                                             }
                                             Image {
                                                 visible: tileCol.modelData.kind === "window"
@@ -392,11 +398,11 @@ Window {
                         Column {
                             visible: win.pptFiles.length > 0
                             width: parent.width; spacing: 2
-                            Text { text: qsTr("PowerPoint Live"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                            Text { text: qsTr("PowerPoint Live"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#FFFFFF" }
                             Text {
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: qsTr("See your notes, slides, and audience while you present.")
-                                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: "#ADADAD"
+                                font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: "#ADADAD"
                             }
                             Item { width: 1; height: 6 }
                             Repeater {
@@ -416,7 +422,7 @@ Window {
                                         x: 40; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 48; elide: Text.ElideRight
                                         textFormat: Text.PlainText
                                         text: fileRow.modelData.name || ""
-                                        font.family: theme.font; font.pixelSize: 14; color: "#FFFFFF"
+                                        font.family: win.th.font; font.pixelSize: 14; color: "#FFFFFF"
                                     }
                                     HoverHandler { id: fileHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: win.content = { kind: "ppt", file: fileRow.modelData } }
@@ -447,7 +453,7 @@ Window {
                 id: backRow
                 x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-left-12"; size: 12; color: "#FFFFFF" }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "#FFFFFF" }
             }
             HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: win.back() }
@@ -464,14 +470,14 @@ Window {
                 width: parent.width; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: win.room ? win.room.name : ""
-                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: "#FFFFFF"
+                font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: "#FFFFFF"
             }
             Text {
                 visible: win.steps.indexOf("meetings") >= 0 && win.stepIndex > win.steps.indexOf("meetings") && !!win.meeting
                 width: parent.width; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: win.meeting ? win.meeting.subject || "" : ""
-                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: "#FFFFFF"
+                font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: "#FFFFFF"
             }
         }
         // Next, or Cast on the last step.
@@ -479,12 +485,12 @@ Window {
             id: nextButton
             x: parent.width - 52 - width; y: parent.height - 20.33 - height
             width: 96; height: 32; radius: 4
-            color: !win.canNext ? theme.hc("#1F1F1F", "#000000") : nextHover.hovered ? "#4F52B2" : "#5B5FC7"
+            color: !win.canNext ? win.th.hc("#1F1F1F", "#000000") : nextHover.hovered ? "#4F52B2" : "#5B5FC7"
             Text {
                 anchors.centerIn: parent
                 text: win.lastStep ? qsTr("Cast") : qsTr("Next")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: win.canNext ? "#FFFFFF" : theme.hc("#5C5C5C", "#3FF23F")
+                font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: win.canNext ? "#FFFFFF" : win.th.hc("#5C5C5C", "#3FF23F")
             }
             HoverHandler { id: nextHover; cursorShape: win.canNext ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: win.canNext; onTapped: win.next() }
@@ -542,7 +548,7 @@ Window {
             width: parent.width - x - 44; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: oi.header
-            font.family: theme.font; font.pixelSize: 14; color: "#FFFFFF"
+            font.family: win.th.font; font.pixelSize: 14; color: "#FFFFFF"
         }
         Row {
             x: 79; y: 42; height: 14
@@ -553,7 +559,7 @@ Window {
                 width: Math.min(implicitWidth, oi.width - 79 - 44 - (oi.nearbyMark ? 16 : 0)); elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: oi.content
-                font.family: theme.font; font.pixelSize: oi.contentSize; color: oi.contentColor
+                font.family: win.th.font; font.pixelSize: oi.contentSize; color: oi.contentColor
             }
             FluentIcon { visible: oi.nearbyMark; anchors.verticalCenter: parent.verticalCenter; name: "cast-20"; size: 12; color: oi.contentColor }
         }

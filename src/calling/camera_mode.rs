@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Which of a camera's own modes (format, size, frame rate) to capture in.
 //!
 //! A camera only delivers the modes it lists. Asking for anything else
@@ -70,6 +73,7 @@ pub fn in_range(want: u32, min: u32, max: u32, step: u32) -> u32 {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use crate::calling::pixfmt;

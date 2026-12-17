@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams 26304's rule for an @ query, shared by the compose box and the
 // status-note editor: both are Teams' compose editor with the same
 // AtMentionsExtension (TASK-0430, TASK-0437). Tested by

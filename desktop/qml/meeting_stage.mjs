@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams' meeting stage rules (TASK-0601), read from Teams' own calling
 // bundles (build 26304: the modern stage layout 813237 and 2998, gallery
 // size 296162, bar sizing 78251/795066/254305, the bar strategies 108874)

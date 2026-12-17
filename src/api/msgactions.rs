@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What Teams' message ··· menu does (docs/spec/message-actions.md): copy
 //! link, save, pin, mark as unread and read receipts.
 
@@ -540,6 +543,10 @@ pub async fn mark_unread(
             &serde_json::json!({ "consumptionHorizonBookmark": value }),
         )
         .await?;
+    // (The chat opens with its line here, not at a position known before.)
+    if let Ok(position) = u64::try_from(arrival_ms - 1) {
+        super::messages::bookmark_read_position(conv, position);
+    }
     Ok(())
 }
 
@@ -993,6 +1000,7 @@ pub async fn translate_with(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1540,6 +1548,7 @@ pub async fn remove_chat_member(client: &TeamsClient, chat_id: &str, mri: &str) 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod add_members_tests {
     use super::*;
 
@@ -1596,6 +1605,7 @@ mod add_members_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod chat_link_tests {
     #[test]
     fn chat_links_are_teams_links() {

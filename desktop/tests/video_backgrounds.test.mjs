@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The background effects pane's tiles and banners as Teams builds them
 // (TASK-0641). `node --test desktop/tests/`.
 import { test } from "node:test";

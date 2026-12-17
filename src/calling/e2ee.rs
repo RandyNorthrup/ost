@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! End-to-end encryption helpers for 1:1 calls.
 //!
 //! The verification numbers Teams shows under the encryption shield are a
@@ -87,6 +90,7 @@ pub fn security_numbers(fingerprint_a: &[u8; 32], fingerprint_b: &[u8; 32]) -> V
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

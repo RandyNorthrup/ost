@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 
@@ -7,6 +11,8 @@ import QtQuick.Shapes
 // the frame. Selecting, moving and the handles are ClipEditOverlay's.
 Item {
     id: canvasLayer
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     required property var fx
     /// Items take clicks and drags (not while drawing).
     property bool interactive: true
@@ -109,8 +115,8 @@ Item {
             id: obj
             required property int index
             readonly property var it: canvasLayer.fx.items[index] || ({ kind: "", cx: 0, cy: 0, w: 0, h: 0, s: 1, sx: 1, a: 0 })
-            readonly property real boxW: it.kind === "text" ? textBody.item ? textBody.item.implicitWidth : 2 : it.w
-            readonly property real boxH: it.kind === "text" ? textBody.item ? textBody.item.implicitHeight : 2 : it.h
+            readonly property real boxW: it.kind === "text" ? textBody.item ? (textBody.item as Item).implicitWidth : 2 : it.w
+            readonly property real boxH: it.kind === "text" ? textBody.item ? (textBody.item as Item).implicitHeight : 2 : it.h
             x: it.cx - boxW / 2; y: it.cy - boxH / 2
             width: boxW; height: boxH
             transform: [

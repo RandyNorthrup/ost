@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # shellcheck shell=sh
 # Sourced by the package builds (build-deb.sh, build-rpm.sh,
 # build-appimage.sh, build-tarball.sh) so that the same source gives the

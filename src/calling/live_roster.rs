@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Who is in a chat's call when you aren't: Teams subscribes to the call's
 //! conversation without joining it (calling-pluginless `subscribeToCall`,
 //! a conversation request with no call to the liveness entry's
@@ -101,8 +104,9 @@ impl LiveRoster {
             .identity()
             .context("Signed-in user has no identity")?
             .clone();
-        let (trouter_surl, endpoint_id) =
-            crate::trouter::current_endpoint().context("Push channel is not connected")?;
+        // (Watched while the push channel connects: it's waited for, as a
+        // placed call waits, TASK-0803.)
+        let (trouter_surl, endpoint_id) = crate::trouter::endpoint_for_call().await?;
         let trouter_surl = match &tag {
             Some(t) => format!("{}/x{t}/", trouter_surl.trim_end_matches('/')),
             None => trouter_surl,

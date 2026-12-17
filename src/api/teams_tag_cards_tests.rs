@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your teams' tag cards for the To: line, against the local test server.
 
 use super::*;

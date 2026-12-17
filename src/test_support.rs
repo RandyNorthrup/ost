@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Test-only stand-ins for Microsoft's services (docs/testing/coverage.md).
 //!
 //! [`MockServer`] is a local HTTPS server with its own certificate
@@ -262,6 +265,9 @@ impl Authority {
 /// clients and configuration back.
 pub struct MockServer {
     state: Arc<State>,
+    /// Where it listens (HTTPS), and its certificate authority (PEM).
+    addr: SocketAddr,
+    ca_pem: Vec<u8>,
     /// The listeners' addresses (HTTPS, and WebSockets once asked for),
     /// to wake their accept loops when the server is dropped.
     listeners: Mutex<Vec<SocketAddr>>,
@@ -322,9 +328,22 @@ impl MockServer {
         )));
         Self {
             state,
+            addr,
+            ca_pem,
             listeners: Mutex::new(vec![addr]),
             stopped,
         }
+    }
+
+    /// Where the server listens (HTTPS, every host).
+    pub fn address(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// The server's certificate authority, PEM: what a client pointed at it
+    /// trusts (and nothing else).
+    pub fn ca_pem(&self) -> &[u8] {
+        &self.ca_pem
     }
 
     /// Answers `method` requests whose URL starts with `prefix` with
@@ -755,6 +774,7 @@ fn reason(status: u16) -> &'static str {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

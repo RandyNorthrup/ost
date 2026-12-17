@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An event's AI highlights, as Teams' Events app makes them on the
 //! event page's Highlights tab (Teams 26304: event-highlights-tab,
 //! event-highlights-organizer, services-io-collab-object,
@@ -515,6 +518,7 @@ pub async fn generate(sig: Value, ui_language: &str) -> Result<Generation> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

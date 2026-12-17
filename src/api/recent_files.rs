@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your recent files, as Teams' OneDrive app and its file pickers list
 //! them. Graph's `/me/drive/recent` is retired (it returns nothing after
 //! November 2026, with no Graph replacement); Teams never used it. Its
@@ -620,6 +623,7 @@ pub fn activity_day(t: &jiff::ZonedDateTime, now: &jiff::ZonedDateTime) -> Strin
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -869,3 +873,7 @@ mod tests {
 #[cfg(test)]
 #[path = "recent_files_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "recent_files_lists_tests.rs"]
+mod lists_tests;

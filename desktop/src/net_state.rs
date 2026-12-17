@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Whether the machine is online, as Teams' offline banner reads the OS's
 //! network state (its `isOnline()`): NetworkManager's connectivity (none
 //! or portal-free "limited" without a route counts as offline). Without
@@ -45,6 +48,7 @@ pub(crate) async fn watch(changed: impl Fn(bool)) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn only_a_disconnected_or_sleeping_machine_is_offline() {

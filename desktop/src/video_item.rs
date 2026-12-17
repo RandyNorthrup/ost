@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `VideoFrame`: a QML item that draws the newest decoded frame of a
 //! video stream ("remote" for the person you're calling), scaled to fill
 //! the item and cropped, as Teams fills its video tiles (or, with `fit`,

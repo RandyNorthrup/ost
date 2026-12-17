@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Better Together's commands from phones this PC doesn't know: refused
 //! without changing the list; a response reaches whoever waits for it.
 

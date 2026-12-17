@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Where OST's tokens may go: the one check every request that attaches a
 //! Teams, Skype, IC3 or Graph token makes on its exact destination.
 //!
@@ -413,6 +416,7 @@ fn redirect_keeps_https(was_https: bool, scheme: &str) -> bool {
 /// policy, the timeouts) but resolve every host to the test's local HTTPS
 /// server and trust only its certificate authority.
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_route {
     use std::cell::RefCell;
     use std::net::SocketAddr;
@@ -431,13 +435,49 @@ pub(crate) mod test_route {
         }
     }
 
+    /// The mock services a whole process talks to (docs/testing/coverage.md,
+    /// "Integration coverage"): `OST_MOCK_SERVICES` (a loopback address)
+    /// and `OST_MOCK_SERVICES_CA` (the file with its authority's PEM), read
+    /// once. Compiled into `test-support` builds only, which no release
+    /// has (CI checks the release package for these names); like a test's
+    /// own server, every host resolves to it and only its authority is
+    /// trusted.
+    #[cfg(feature = "test-support")]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    fn process_route() -> Option<(SocketAddr, reqwest::Certificate)> {
+        static PROCESS: std::sync::OnceLock<Option<(SocketAddr, reqwest::Certificate)>> =
+            std::sync::OnceLock::new();
+        PROCESS
+            .get_or_init(|| {
+                let addr: SocketAddr = std::env::var("OST_MOCK_SERVICES").ok()?.parse().ok()?;
+                if !addr.ip().is_loopback() {
+                    return None;
+                }
+                let pem = std::fs::read(std::env::var("OST_MOCK_SERVICES_CA").ok()?).ok()?;
+                Some((addr, reqwest::Certificate::from_pem(&pem).ok()?))
+            })
+            .clone()
+    }
+
+    #[cfg(not(feature = "test-support"))]
+    fn process_route() -> Option<(SocketAddr, reqwest::Certificate)> {
+        None
+    }
+
     pub(crate) fn set(route: Option<(SocketAddr, reqwest::Certificate)>) {
         ROUTE.with(|r| *r.borrow_mut() = route);
     }
 
-    /// `builder` pointed at this thread's test server, if one is set.
+    /// This thread's test server, if one is set.
+    pub(crate) fn addr() -> Option<SocketAddr> {
+        ROUTE.with(|r| r.borrow().as_ref().map(|(a, _)| *a))
+    }
+
+    /// `builder` pointed at this thread's test server, if one is set; else,
+    /// in a `test-support` build only, at the mock services the
+    /// environment names ([`process_route`]).
     pub(crate) fn client(builder: reqwest::ClientBuilder) -> Option<reqwest::Client> {
-        let (addr, ca) = ROUTE.with(|r| r.borrow().clone())?;
+        let (addr, ca) = ROUTE.with(|r| r.borrow().clone()).or_else(process_route)?;
         Some(
             builder
                 // (a proxy in the environment would get the requests)
@@ -451,6 +491,7 @@ pub(crate) mod test_route {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Scheduled messages, as Teams' "Schedule message" sends them (measured on
 //! winpc 2026-11-10, "OST TEST 90"): the message goes to the chat service's
 //! drafts (`POST v1/users/ME/drafts`, a `ScheduledDraft` with its send
@@ -249,6 +252,7 @@ pub async fn list(client: &TeamsClient, me: &str, own_name: &str) -> Result<Vec<
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Video clips in messages, as Teams plays them: the media store keeps the
 //! clip's transcoded MP4 (`…/views/video`) and a DASH manifest
 //! (`…/views/video.mpd`) whose renditions (720p, 480p, 360p) are Teams'
@@ -263,6 +266,7 @@ pub fn edit_graph(segments: &[Segment], music: Option<&Music>, width: u32, heigh
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

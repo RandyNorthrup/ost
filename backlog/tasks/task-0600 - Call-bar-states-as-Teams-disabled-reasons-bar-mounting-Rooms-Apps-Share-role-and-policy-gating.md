@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T10:22:00Z'
+updated_date: '2026-12-14T06:56:00Z'
 labels:
   - parity
   - desktop
@@ -54,7 +54,7 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - Built: ubar Facts.force_disabled + Arranged.disabled; rooms_shown; AV-over-IP hiding; Apps hidden in town halls; CallWindow barMounted; disabled tooltips on bar controls.
 - Live, Teams desktop 26304 on testpc1 (Windows 11, ost-test1, 2026-12-09): while a Meet now connects the meeting window has no bar controls (UIA: no microphone-button etc.), they appear once joined; disabled Mic/Camera keep their tooltips.
 - AC5 not buildable here: Teams hides the bar in a moderated meeting's Staging (enableModeratedMeeting is on in the tenant's ECS), but making such a meeting needs an org policy the test tenant hasn't got, and OST never sees that call state.
-- AC4 Share's attendee reason: the share gate of TASK-0626 (#327) owns it; wire once it lands.
+- AC4 Share's attendee reason: the share gate of a later task (#327) owns it; wire once it lands.
 
 - agy (0a436d43): More's menu controls (Language and speech, Settings, Join info) stay usable while an item in them is (their presets lack isStagingRoom/isDisconnected); View's isGreenRoomDisabled options (Speaker, Sign language) are disabled in the green room; More's Apps fill, PowerPoint Live's controls and Join room / Return follow ubar.disabled.
 

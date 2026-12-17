@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The tenant's meeting rooms for the pre-join screen's Room audio, as
 //! Teams finds them (its RoomService, read from Teams' bundles and
 //! captured from Teams desktop on winpc 2026-11-17):
@@ -295,6 +298,7 @@ pub fn beacon_data(object_id: &str, code: u16) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

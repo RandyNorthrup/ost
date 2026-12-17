@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Drafts roamed between devices, as Teams does it (read from Teams
 //! desktop 26288's code and checked against the chat service on
 //! 2026-11-16; docs/spec/messages-and-composer.md §18).
@@ -278,6 +281,7 @@ pub async fn delete(client: &TeamsClient, id: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

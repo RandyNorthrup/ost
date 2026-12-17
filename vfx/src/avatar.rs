@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' avatars: Microsoft's Avatars video app draws your avatar into
 //! the frames Teams hands it, which go out as your camera (Teams selects
 //! the avatar as its camera device). Nothing is captured: the frames are
@@ -336,6 +339,7 @@ fn run_lipsync(samples: &[i16], rate: u32) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

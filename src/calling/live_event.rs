@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Town halls and webinars in the call window (docs/spec/town-halls-and-webinars.md).
 //!
 //! A meeting made by the Events app carries its event facts in
@@ -383,6 +386,7 @@ pub fn set_layout_body(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

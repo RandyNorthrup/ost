@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Meeting Recaps app (opened from Events' View audio recaps;
 //! measured in Teams desktop 26304 on winpc 2026-11-18): Home lists your
 //! meetings that have something to recap, day by day; Audio recaps lists
@@ -2025,6 +2028,7 @@ pub async fn delete_template(client: &TeamsClient, id: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2511,3 +2515,11 @@ mod net_tests;
 #[cfg(test)]
 #[path = "recaps_hub_tests.rs"]
 mod hub_tests;
+
+#[cfg(test)]
+#[path = "recaps_resolve_tests.rs"]
+mod resolve_tests;
+
+#[cfg(test)]
+#[path = "recaps_keys_tests.rs"]
+mod keys_tests;

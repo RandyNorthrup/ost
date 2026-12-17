@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Download of a folder or of several items as one zip, as Teams' Files
 //! apps do it (docs/spec/zip-download.md): OneDrive's media service
 //! (`{mediaBaseUrl}/transform/zip`) zips the items it is given, each
@@ -136,6 +139,7 @@ pub async fn download(items: &[DriveItem], dir: &Path, name: Option<&str>) -> Re
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

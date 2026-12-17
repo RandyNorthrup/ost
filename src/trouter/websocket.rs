@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Trouter WebSocket connection and frame handling
 
 use std::time::Duration;
@@ -305,6 +308,7 @@ fn extract_socketio_ack_id(frame: &str) -> Option<u64> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod tests {
     use super::*;
     use tokio::net::TcpListener;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Rendering the recorder's edit (src/clipedit.cpp, FFmpeg): the parts of
 //! the recordings in order, cut and joined, with music under them.
 
@@ -44,6 +47,7 @@ pub fn render(graph: &str, out: &str, width: u32, height: u32) -> anyhow::Result
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

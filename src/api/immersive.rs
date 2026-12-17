@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Events ▸ Manage ▸ Manage immersive collections (Teams' immersive
 //! worlds service and Microsoft 365 groups), as Teams desktop 26304 does it
 //! (services-immersive-worlds, r_data-resolvers-immersive-worlds, the
@@ -241,6 +244,7 @@ pub async fn change_person(id: &str, user: &str, what: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

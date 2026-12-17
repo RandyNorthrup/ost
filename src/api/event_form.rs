@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Outlook's event form as Teams desktop shows it (your event's page): what
 //! the form reads and saves beyond Graph, as Outlook on the web's hosted
 //! calendar sends it (captured on winpc 2026-11-24, TASK-0274..0276).
@@ -1398,6 +1401,7 @@ fn lower_first(k: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

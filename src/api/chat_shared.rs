@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A chat's Shared tab (TASK-0639): everything shared in the chat, from
 //! Substrate's AllFiles service, as Teams 26304 asks for it (captured on
 //! winpc, 2026-12-09):
@@ -211,6 +214,7 @@ pub async fn all(client: &TeamsClient, chat: &str, pages: usize) -> Result<Vec<S
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

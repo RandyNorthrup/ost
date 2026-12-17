@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A search tab's raw reply, as the search page sends it (debugging aid):
 //! `cargo run --example search_raw -- <tab> <keywords>`.
 use teams_cli::api::{client::TeamsClient, find, search};

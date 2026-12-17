@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! PowerPoint Live's Cameo pictures (docs/spec/content-sharing.md §3):
 //! with the Cameo layout every client composites the presenter's camera
 //! into PowerPoint's frame itself — the presenter its own camera, each
@@ -161,6 +164,7 @@ fn compose(f: &teams_cli::calling::frames::Frame, w: u32, h: u32) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

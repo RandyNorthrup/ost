@@ -1,10 +1,20 @@
 [package]
 name = "teams-cli"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "Lightweight CLI client for Microsoft Teams"
 license = "MIT"
 publish = false
+# (`cargo run` without --bin: the CLI, not the integration flows' mock)
+default-run = "teams-cli"
+
+# The integration flows' stand-in for Microsoft's services
+# (docs/testing/coverage.md, "Integration coverage"): test-support builds
+# only, never a release.
+[[bin]]
+name = "ost-mock-services"
+path = "tools/mock-services/main.rs"
+required-features = ["test-support"]
 
 [dependencies]
 # hidraw ioctls (headset call controls) and usbfs (their UCQ string)
@@ -76,6 +86,8 @@ futures = "0.3"
 # WebSocket (Trouter)
 # native-tls: the WebSockets' TLS settings (trouter::websocket::tls_connector)
 native-tls = "0.2"
+# Async TLS for TURN over TLS to Teams' media relays (`turns:…:443`).
+tokio-native-tls = "0.3"
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
 uuid = { version = "1", features = ["v4"] }
 jiff = "=1.0.3"
@@ -205,3 +217,8 @@ exclude = ["vendor"]
 ksni = { path = "vendor/ksni" }
 qt-build-utils = { path = "vendor/qt-build-utils" }
 zbus-secret-service-keyring-store = { path = "vendor/zbus-secret-service-keyring-store" }
+
+[lints.rust]
+# `ost_coverage`: set by the coverage workflow only (test code is left out
+# of the measurement with `coverage(off)`; docs/testing/coverage.md).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ost_coverage)"] }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Every QML Text/Label that shows non-literal text says how to render it, and
 // rich text only where it was reviewed (desktop/tests/qml_text_format.mjs,
 // TASK-0459, security review H-05: a typed "<img src=...>" in a message must

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams links handed to OST from outside the app (TASK-0369): the
 //! browser's "Join on the Teams app" (Teams' launcher page hands the
 //! desktop an `msteams:` link), a link on the command line, or one a
@@ -477,6 +480,7 @@ impl TeamsLink {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -833,3 +837,7 @@ mod tests {
 #[cfg(test)]
 #[path = "teams_link_json_tests.rs"]
 mod json_tests;
+
+#[cfg(test)]
+#[path = "teams_link_validators_tests.rs"]
+mod validators_tests;

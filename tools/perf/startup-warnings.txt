@@ -1,0 +1,11 @@
+# Qt and QML warnings, criticals and fatals that main prints while it starts
+# (tools/perf/ci_guard.sh, CI's Build and test: offscreen, a fresh home, no
+# account). Numbers are N and addresses ADDR. Any other warning at start-up fails
+# CI. This list may only shrink: fix a warning, then rewrite it with
+# CI_GUARD_UPDATE=1 sh tools/perf/ci_guard.sh target/debug/ost-desktop
+PulseAudioService: pa_context_connect() failed
+QRhiGlesN: Failed to create context
+QRhiGlesN: Failed to create temporary context
+QVulkanInstance: Failed to initialize Vulkan
+This plugin does not support createPlatformVulkanInstance
+Unable to detect GPU vendor.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The title bar's history and slash commands, as Teams 26304 keeps and
 // lists them (TitleBar.qml, Main.qml). `node --test desktop/tests/`.
 

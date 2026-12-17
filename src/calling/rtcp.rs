@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! RTCP packet building and parsing (RFC 3550).
 //!
 //! Builds compound RTCP packets (SR/RR + SDES) for periodic reporting,
@@ -346,6 +349,7 @@ pub fn parse_rtcp(data: &[u8]) -> Vec<RtcpBlock> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

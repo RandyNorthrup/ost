@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Reading attributes out of sanitized HTML in QML (Q25 audit, TASK-0581).
 //
 // A tag's attributes are read in order and matched by their whole name, so

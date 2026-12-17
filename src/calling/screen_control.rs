@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Give control and Take control of a shared screen, as Teams does it
 //! (calling-pluginless `ScreenSharingControl`, read 2026-11-16; see
 //! docs/spec/call-and-meeting-window.md §9b and §10).
@@ -1221,6 +1224,7 @@ impl Session {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1893,3 +1897,11 @@ mod tests {
 #[cfg(test)]
 #[path = "screen_control_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "screen_control_endings_tests.rs"]
+mod endings_tests;
+
+#[cfg(test)]
+#[path = "screen_control_receive_tests.rs"]
+mod receive_tests;

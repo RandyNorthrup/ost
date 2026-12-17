@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Each conversation's last timeline, kept on disk so a chat, channel or
 //! post thread opened for the first time since start shows its messages at
 //! once while they load again, as Teams shows the messages it keeps in its
@@ -210,6 +213,7 @@ fn trim(dir: &Path, keep: usize) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -22,6 +26,8 @@ import QtQuick.Controls.Basic
 // panels slide 35 px up or down (300 ms).
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The meeting timer (callBackend.callTimerJson): {adhoc, lastEditMs,
     /// totalMs, skewMs, sequence, live}.
     property var info: null
@@ -46,8 +52,8 @@ Rectangle {
     function closeControls() { popover.close() }
 
     height: 40
-    color: theme.surface
-    Rectangle { anchors.bottom: root.bottom; width: root.width; height: 1; color: theme.pick("#D1D1D1", "#666666", "#000000") }
+    color: root.th.surface
+    Rectangle { anchors.bottom: root.bottom; width: root.width; height: 1; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
 
     readonly property var t: info && info.adhoc ? info.adhoc : ({ state: "Cancelled", remainingDuration: 300000 })
     readonly property string timerState: t.state || "Cancelled"
@@ -104,7 +110,7 @@ Rectangle {
         FluentIcon {
             anchors.centerIn: parent; size: 20
             name: ab.icon + (abh.hovered && ab.on ? "-filled" : "")
-            color: !ab.on ? theme.disabled : abh.hovered ? theme.brand : theme.textStrong
+            color: !ab.on ? root.th.disabled : abh.hovered ? root.th.brand : root.th.textStrong
         }
         HoverHandler { id: abh; cursorShape: ab.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: ab.on; onTapped: ab.clicked() }
@@ -121,11 +127,11 @@ Rectangle {
         visible: root.showSwitcher
         x: 10; y: 2 + (35 - height) / 2
         width: 21.33; height: 21.33; radius: 4
-        color: switcherMenu.opened ? theme.pick("#E0E0E0", "#1F1F1F", "#1AEBFF") : "transparent"
+        color: switcherMenu.opened ? root.th.pick("#E0E0E0", "#1F1F1F", "#1AEBFF") : "transparent"
         FluentIcon {
             anchors.centerIn: parent; size: 20
             name: "chevron-up-down-20" + (swh.hovered ? "-filled" : "")
-            color: theme.onFill(switcher, swh.hovered ? theme.brand : theme.textStrong)
+            color: root.th.onFill(switcher, swh.hovered ? root.th.brand : root.th.textStrong)
         }
         HoverHandler { id: swh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: switcherMenu.opened ? switcherMenu.close() : switcherMenu.open() }
@@ -176,16 +182,16 @@ Rectangle {
             id: trigger
             anchors.verticalCenter: parent.verticalCenter
             width: clockText.implicitWidth + 10; height: 32; radius: 8
-            color: root.viewOnly ? "transparent" : popover.opened ? theme.pick("#E0E0E0", "#1F1F1F", "#1AEBFF")
-                 : th.hovered ? theme.pick("#F5F5F5", "#333333", "#1AEBFF") : "transparent"
+            color: root.viewOnly ? "transparent" : popover.opened ? root.th.pick("#E0E0E0", "#1F1F1F", "#1AEBFF")
+                 : th.hovered ? root.th.pick("#F5F5F5", "#333333", "#1AEBFF") : "transparent"
             Text {
                 id: clockText
                 x: 5; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.display
-                font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 24; font.weight: Font.DemiBold
                 font.features: { "tnum": 1 }
-                color: theme.onFill(trigger, root.overTime ? theme.pick("#B10E1C", "#DC626D", "#FFFFFF") : theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF"))
+                color: root.th.onFill(trigger, root.overTime ? root.th.pick("#B10E1C", "#DC626D", "#FFFFFF") : root.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF"))
             }
             HoverHandler { id: th; enabled: !root.viewOnly; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !root.viewOnly; onTapped: popover.opened ? popover.close() : popover.open() }
@@ -227,10 +233,10 @@ Rectangle {
         id: track
         x: controls.x + controls.width + 10; y: 5.5
         width: panels.width - x - 2; height: 24; radius: 8
-        color: theme.pick("#EBEBEB", "#0A0A0A", "#000000")
+        color: root.th.pick("#EBEBEB", "#0A0A0A", "#000000")
         clip: true
-        readonly property color progress: theme.pick("#C5CBFA", "#7579EB")
-        readonly property color red: theme.pick("#F1BBBC", "#D13438")
+        readonly property color progress: root.th.pick("#C5CBFA", "#7579EB")
+        readonly property color red: root.th.pick("#F1BBBC", "#D13438")
         readonly property real f: root.cancelled ? 0 : Math.max(0, Math.min(1, root.elapsed / root.total))
         // Running or paused: the part left, from the right edge, its colour
         // sliding to red over the last stretch (Teams' 200 % gradient).
@@ -269,20 +275,20 @@ Rectangle {
             id: hcFill1
             visible: root.timerState === "Paused" && !root.overTime
             anchors.fill: parent; radius: 8
-            color: theme.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5))
+            color: root.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5))
             Text {
                 anchors.centerIn: parent
                 text: qsTr("Paused")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.onFill(hcFill1, "white")
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.th.onFill(hcFill1, "white")
             }
         }
         Text {
             visible: root.overTime
             anchors.centerIn: parent
             text: qsTr("Time's up!")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(hcFill1, theme.pick("#960B18", theme.text))
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.onFill(hcFill1, root.th.pick("#960B18", root.th.text))
         }
         HoverHandler { id: trackHover }
         ToolTip.visible: trackHover.hovered
@@ -306,7 +312,7 @@ Rectangle {
         x: 0; y: trigger.height
         padding: 16.67
         width: 213.33
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         property bool editing: false
         property int minutes: 5
         property int seconds: 0
@@ -364,9 +370,9 @@ Rectangle {
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
                         text: { const c = root.display.replace(":", " : "); return c }
-                        font.family: theme.font; font.pixelSize: 32; font.weight: Font.DemiBold
+                        font.family: root.th.font; font.pixelSize: 32; font.weight: Font.DemiBold
                         font.features: { "tnum": 1, "case": 1 }
-                        color: root.overTime ? theme.pick("#B10E1C", "#DC626D", "#FFFFFF") : theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
+                        color: root.overTime ? root.th.pick("#B10E1C", "#DC626D", "#FFFFFF") : root.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
                     }
                     Accessible.role: Accessible.StaticText
                     Accessible.name: root.spoken(root.remaining)
@@ -378,7 +384,7 @@ Rectangle {
                                 onEdited: v => { popover.minutes = v; root.announce(qsTr("Timer set to %1").arg(root.spoken(popover.inputMs))) } }
                     Text {
                         width: 11.72; height: 42.67; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
-                        text: ":"; font.family: theme.font; font.pixelSize: 32; font.weight: Font.DemiBold; color: theme.text
+                        text: ":"; font.family: root.th.font; font.pixelSize: 32; font.weight: Font.DemiBold; color: root.th.text
                     }
                     TimerSpin { value: popover.seconds; max: 59; label: qsTr("Seconds"); tip: qsTr("Adjust seconds for new timer")
                                 onEdited: v => { popover.seconds = v; root.announce(qsTr("Timer set to %1").arg(root.spoken(popover.inputMs))) } }
@@ -396,14 +402,14 @@ Rectangle {
                         readonly property bool on: popover.canAdd(modelData)
                         width: addText.implicitWidth + 8; height: 23.33; radius: 4
                         x: index === 0 ? -0.23 : index === 1 ? (180 - width) / 2 - 0.77 : 180 - width + 0.23
-                        color: addHover.hovered && on ? theme.menuHover : "transparent"
+                        color: addHover.hovered && on ? root.th.menuHover : "transparent"
                         Text {
                             id: addText
                             anchors.centerIn: parent
                             textFormat: Text.PlainText
                             text: qsTr("+%1 min").arg(addBtn.modelData)
-                            font.family: theme.font; font.pixelSize: 12
-                            color: theme.onFill(addBtn, addBtn.on ? theme.textStrong : theme.disabled)
+                            font.family: root.th.font; font.pixelSize: 12
+                            color: root.th.onFill(addBtn, addBtn.on ? root.th.textStrong : root.th.disabled)
                         }
                         HoverHandler { id: addHover; cursorShape: addBtn.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
                         TapHandler { enabled: addBtn.on; onTapped: popover.addMinutes(addBtn.modelData) }
@@ -422,16 +428,16 @@ Rectangle {
                     property bool on: true
                     signal clicked()
                     width: fbText.implicitWidth + 15; height: 31.33; radius: 4
-                    color: !on ? theme.hc(theme.bgDisabled, theme.hcHighlight) : primary ? (fbh.hovered ? theme.brandHover : theme.brandFill)
-                         : (fbh.hovered ? theme.menuHover : theme.surface)
-                    border.color: primary || !on ? "transparent" : theme.stroke; border.width: 0.67
+                    color: !on ? root.th.hc(root.th.bgDisabled, root.th.hcHighlight) : primary ? (fbh.hovered ? root.th.brandHover : root.th.brandFill)
+                         : (fbh.hovered ? root.th.menuHover : root.th.surface)
+                    border.color: primary || !on ? "transparent" : root.th.stroke; border.width: 0.67
                     Text {
                         id: fbText
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
                         text: fb.label
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.onFill(fb, !fb.on ? theme.disabled : fb.primary ? theme.textOnBrand : theme.text)
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.onFill(fb, !fb.on ? root.th.disabled : fb.primary ? root.th.textOnBrand : root.th.text)
                     }
                     HoverHandler { id: fbh; cursorShape: fb.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: fb.on; onTapped: fb.clicked() }

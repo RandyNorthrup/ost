@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -494,6 +497,9 @@ Item {
 
     // ── harness ─────────────────────────────────────────────────────────
     function eventBySubject(subject) { return root.events.find(e => e.subject === subject) }
+    /// The card's button row and Join as shown now (harness
+    /// --cal-card-test, TASK-0742).
+    function cardButtonsForTest() { return { open: details.opened, row: !!details.buttonsRef && details.buttonsRef.visible, join: !!details.joinRef && details.joinRef.visible } }
     function cardForTest(subject) {
         const e = eventBySubject(subject)
         if (!e) return false
@@ -1105,7 +1111,9 @@ Item {
     function midnight(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
     /// The first of the month the view is on (Month's own month, not the
     /// week before it its grid starts on).
-    function viewMonth() { const d = monthView ? focusMonth : start; return new Date(d.getFullYear(), d.getMonth(), 1) }
+    function viewMonth() { return CalLayout.pickerMonth(view, focusMonth, start) }
+    /// The month the date picker shows (harness: --cal-week logs it).
+    function pickerMonthForTest() { return month.shown }
     function iso(d) { return d.toISOString().replace(/\.\d+Z$/, "Z") }
     /// Local time with its offset, as Teams' form sends times.
     function isoLocal(d) {
@@ -3261,15 +3269,25 @@ Item {
         readonly property bool answered: ["accepted", "tentativelyAccepted", "declined", "following"].indexOf(ev.response) >= 0
         readonly property bool series: ev.event_type === "occurrence" || ev.event_type === "exception"
         readonly property bool live: !!ev.start_utc && root.now >= new Date(root.evStart(ev) - 5 * 60000) && root.now < root.evEnd(ev)
-        // Teams' card takes the keyboard (an invitation's in its message
-        // box, as Teams' card puts it there); Esc closes it and the focus
-        // goes back to its event (Teams on the web, 2026-11-29).
+        // Teams' card takes the keyboard; Esc closes it and the focus goes
+        // back to its event (Teams on the web, 2026-11-29). An invitation's
+        // card puts it on its Tentative button, with no ring until the
+        // keyboard moves it, not in its message box (Teams 26334 after a
+        // real click, document.activeElement, 2026-12-14, TASK-0777).
         focus: true
         property Item tile: null
-        // Its message box and Cancel button, once what it shows is made.
+        // Its message box, Cancel and Tentative buttons, once what it shows is made.
         property var noteRef: null
         property var cancelBtnRef: null
-        onOpened: { root.handlesFor = ev.id || ""; if (noteRef.visible && noteRef.enabled) noteRef.forceActiveFocus() }
+        /// Its button row, Join and Chat, for --cal-card-test (TASK-0742).
+        property var buttonsRef: null
+        property var joinRef: null
+        property var chatRef: null
+        property var tentativeRef: null
+        onOpened: {
+            root.handlesFor = ev.id || ""
+            if (tentativeRef && tentativeRef.visible) { tentativeRef.ringOff = true; tentativeRef.forceActiveFocus() }
+        }
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
             // (Made first: where it goes depends on its height.)
@@ -3361,7 +3379,7 @@ Item {
             sourceComponent: Component {
                 Column {
                     id: peek
-                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn }
+                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn; details.buttonsRef = peekButtons; details.joinRef = joinPart; details.chatRef = chatPart }
                     width: 389
                     spacing: 0
                     // With more than one calendar shown, the event's calendar over
@@ -3465,11 +3483,20 @@ Item {
                         id: peekButtons
                         x: 12; width: 365; topPadding: 12
                         spacing: 8
-                        visible: children.some(c => c.visible)
+                        // The buttons' own conditions, not children.some(c => c.visible):
+                        // a child's visible reads false while this row is hidden, so
+                        // that binding stayed false from the first (empty) card on and
+                        // no card showed Join, Chat or More (TASK-0742).
+                        visible: (details.teamsMeeting && !details.canceled) || details.recap
+                            || (details.invite && details.answered && !details.canceled && !details.past)
+                            || (details.ev.is_organizer === true && !details.past)
+                            || (details.canceled && !details.ev.is_organizer && !details.recap)
+                            || peekMore.items.length > 0
                         // Join ▾: Join (80, its left corners round) and a 24 px ▾
                         // part (Join Teams meeting, Copy meeting link).
                         Row {
-                            visible: details.teamsMeeting
+                            // (Not on a canceled meeting: Teams 26334 shows it only Remove event.)
+                            visible: details.teamsMeeting && !details.canceled
                             PeekButton {
                                 id: joinPart
                                 icon: "video-20"; label: qsTr("Join"); minWidth: 80; split: "left"
@@ -3483,7 +3510,9 @@ Item {
                             }
                         }
                         PeekButton {
-                            visible: details.teamsMeeting
+                            id: chatPart
+                            // (Not on a canceled meeting: Teams 26334 shows it only Remove event.)
+                            visible: details.teamsMeeting && !details.canceled
                             icon: "chat-20"; label: qsTr("Chat")
                             onClicked: { root.openMeetingChat(details.ev.join_url, details.ev.subject || qsTr("Meeting"), false); details.close() }
                             Accessible.name: qsTr("Chat with participants")
@@ -3589,7 +3618,14 @@ Item {
                         }
                         Rectangle {
                             y: rsvpHead.y + 37; width: 365; height: 54; radius: 4
-                            color: theme.menu; border.width: 1; border.color: note.activeFocus ? theme.brand : theme.stroke
+                            // (Dark and High contrast: #292929, a 1 px #666666 edge, #ADADAD
+                            // at its foot, as Teams 26334's, TASK-0777.)
+                            // (Light: theme.menu and theme.stroke.)
+                            color: theme.pick("#FFFFFF", "#292929", "#292929"); border.width: 1; border.color: note.activeFocus ? theme.brand : theme.pick("#D1D1D1", "#666666", "#666666")
+                            Rectangle {
+                                visible: !note.activeFocus
+                                anchors.bottom: parent.bottom; x: 2; width: parent.width - 4; height: 1; color: theme.pick("transparent", "#ADADAD", "#ADADAD")
+                            }
                             TextEdit {
                                 id: note
                                 x: 12; y: 6; width: parent.width - 24; height: parent.height - 12
@@ -3605,10 +3641,14 @@ Item {
                             y: rsvpHead.y + 37 + 54 + 13
                             spacing: 8
                             Repeater {
-                                model: [{ r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: "#0E700E" }, { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: "#BC2F32" }, { r: "Tentative", t: qsTr("Tentative"), icon: "question-20", c: "#6B0043" }]
+                                // (The icons keep their colours in Dark and High contrast:
+                                // Teams 26334's #54B054, #E37D80 and #ECA5D1, TASK-0777.)
+                                model: [{ r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: "#0E700E", d: "#54B054" }, { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: "#BC2F32", d: "#E37D80" }, { r: "Tentative", t: qsTr("Tentative"), icon: "question-20", c: "#6B0043", d: "#ECA5D1" }]
                                 PeekButton {
+                                    id: rsvpBtn
                                     required property var modelData
-                                    icon: modelData.icon; iconColor: theme.pick(modelData.c, theme.textStrong, "#FFFFFF"); label: modelData.t
+                                    Component.onCompleted: if (modelData.r === "Tentative") details.tentativeRef = rsvpBtn
+                                    icon: modelData.icon; iconColor: theme.pick(modelData.c, modelData.d, modelData.d); label: modelData.t
                                     onClicked: details.respond(modelData.r, details.series && details.rsvpSeries)
                                     Accessible.name: modelData.t
                                 }
@@ -3751,11 +3791,18 @@ Item {
         property string split: ""
         property real minWidth: 0
         property color iconColor: primary ? "white" : theme.textStrong
+        // (Focused without a ring, as a page focuses a button after a click,
+        // until the focus leaves it: the card's Tentative on open.)
+        property bool ringOff: false
+        onActiveFocusChanged: if (!activeFocus) ringOff = false
         signal clicked()
         width: chevronOnly ? 24 : iconOnly ? 32 : Math.max(minWidth, pkRow.implicitWidth + 25)
         height: 32; radius: split ? 0 : 4
-        color: primary ? (pkH.hovered ? theme.brandHover : theme.brandFill) : (pkH.hovered ? theme.rowHover : flat ? "transparent" : theme.menu)
-        border.width: flat ? 0 : 1; border.color: primary ? theme.brandFill : theme.stroke
+        // (High contrast: #292929 with a 1 px #666666 edge, as Teams 26334's
+        // card buttons, TASK-0777.)
+        // (Light and Dark: theme.menu and theme.stroke.)
+        color: primary ? (pkH.hovered ? theme.brandHover : theme.brandFill) : (pkH.hovered ? theme.rowHover : flat ? "transparent" : theme.pick("#FFFFFF", "#292929", "#292929"))
+        border.width: flat ? 0 : 1; border.color: primary ? theme.brandFill : theme.pick("#D1D1D1", "#666666", "#666666")
         // The split halves: round only the outer corners.
         Rectangle {
             visible: pk.split !== ""
@@ -3784,7 +3831,7 @@ Item {
         activeFocusOnTab: true
         Keys.onReturnPressed: clicked()
         Keys.onSpacePressed: clicked()
-        Rectangle { visible: pk.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 5; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
+        Rectangle { visible: pk.activeFocus && !pk.ringOff; anchors.fill: parent; anchors.margins: -2; radius: 5; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
         Accessible.role: Accessible.Button
         Accessible.name: label
     }

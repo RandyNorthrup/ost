@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The background tiles and policy banners of Teams' background effects
 // pane, as Teams builds them (TASK-0641; Teams 26304's video backgrounds
 // bundle: `_getGridContentMetaDataBasedOnPolicy` and

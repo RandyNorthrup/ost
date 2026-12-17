@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Minimal Azure AD (Microsoft identity platform) client for a public client.
 //!
 //! Teams needs exactly two OAuth2 grants: the device authorization grant
@@ -354,6 +357,7 @@ fn poll_interval(secs: u64) -> u64 {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use reqwest::StatusCode;

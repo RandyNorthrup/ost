@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
 // A release's copy of OST's VEX (docs/security/vex/ost.openvex.json, made by
 // tools/vex/build-vex.mjs): the statements whose bundled libraries this
 // release bundles at the same versions (by the purls in its

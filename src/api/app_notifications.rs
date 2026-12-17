@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Settings ▸ Notifications and activity ▸ Apps (Teams 26304's
 //! activity-settings worker, `ml` / `sa` / `wl` / `Pi`): the apps whose
 //! notifications you've had (Graph activities in your feed, their
@@ -201,6 +204,7 @@ pub fn switch_patch(app_id: &str, rows: &[Vec<&str>], on: bool) -> Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

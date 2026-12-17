@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Events app's requests against the local test server
 //! (`crate::test_support`): addresses, headers and bodies sent, answers
 //! read, and the service's refusals.

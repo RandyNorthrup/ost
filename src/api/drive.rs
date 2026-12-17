@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive and SharePoint document libraries through Microsoft Graph,
 //! for the OneDrive app: recent files, folders, files shared with you,
 //! the libraries of sites you follow, and upload, download, new folder
@@ -1752,6 +1755,7 @@ pub async fn local_copy_if(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2072,6 +2076,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod paging_tests {
     use super::*;
     use serde_json::{Value, json};

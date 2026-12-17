@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Sanitizers (docs/security/unsafe-audit.md): each week, and by hand, the
 # engine's and the desktop's tests run under AddressSanitizer (the C++
 # glue also under UndefinedBehaviorSanitizer), and the pure-Rust modules
@@ -51,6 +54,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies, clang and nightly Rust
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl clang
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"

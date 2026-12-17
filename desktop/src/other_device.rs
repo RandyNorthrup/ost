@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! "You're in <title> on another device. Want to join on this one?"
 //! (TASK-0399): the account's calls on its other devices, read from Teams'
 //! user call store (api::active_calls), and the one call every window's

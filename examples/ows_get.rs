@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! One Outlook web service request as Teams' hosted calendar sends it,
 //! through OST's code (`api::calendar::ows`), and the raw answer
 //! (debugging aid; needs the browser sign-in):

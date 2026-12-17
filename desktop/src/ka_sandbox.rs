@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The sandbox Copilot's code-mode plans run in (OneDrive's knowledge
 //! agent, TASK-0379; the host side is `teams_cli::api::knowledge_agent`).
 //!
@@ -448,8 +451,11 @@ unsafe extern "C" {
     fn tzset();
 }
 
-/// Limits, closed descriptors, the cached time zone, then the seccomp filter.
+/// Limits, closed descriptors, the cached time zone, seeded hash keys, then
+/// the seccomp filter.
 fn harden() -> Result<(), String> {
+    // Seed run_vm's HashMap keys before lockdown: glibc's first getrandom uses rt_sigprocmask.
+    let _ = std::hash::RandomState::new();
     confine();
     let prog = filter().map_err(|e| e.to_string())?;
     seccompiler::apply_filter_all_threads(&prog).map_err(|e| e.to_string())
@@ -874,6 +880,7 @@ pub fn plan_end(f: &Finish) -> teams_cli::api::knowledge_agent::PlanEnd {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

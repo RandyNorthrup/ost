@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' engagement surfaces (its first-run tips and banners): the
 //! middle tier keeps which "actions" you've done, `GET {mt}/beta/me/
 //! engagementSurfaces` (`userState.completedActions[].action`), and the
@@ -55,6 +58,7 @@ pub async fn record_action(client: &TeamsClient, action: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

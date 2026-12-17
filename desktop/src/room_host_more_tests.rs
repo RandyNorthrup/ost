@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Room mode's pure parts: when it's on, its QR link, and its answer to an
 //! invitation before and after it runs.
 

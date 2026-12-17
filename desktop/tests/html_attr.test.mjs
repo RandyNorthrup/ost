@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Attributes read out of sanitized HTML by their whole name (Q25 audit,
 // TASK-0581): a data-src or data-href marker, which html_safe keeps, never
 // stands in for src or href. `node --test desktop/tests/`.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Lint (a test): no `call_slot()` lock scope in the desktop awaits the
 //! network (review perf L4, TASK-0490).
 //!
@@ -517,3 +520,7 @@ async fn c() {
         ]
     );
 }
+
+#[cfg(test)]
+#[path = "call_slot_scopes_strip_tests.rs"]
+mod strip_tests;

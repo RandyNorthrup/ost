@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Chat domain (docs/desktop-backend.md): search (the top box's
 //! suggestions, the results page, find in a chat), people (pickers, the
 //! new chat's suggestions, Go to, contacts). QML: `chatBackend` (Main.qml).
@@ -17,6 +20,9 @@ pub mod qobject {
         /// terms, hits: [{id, parent_id, sender_mri, sender_name,
         /// sender_mail, time, text, file_name, file_type, url}]}.
         #[qproperty(QString, find_json)]
+        /// Compose boxes' file uploads: {"{chat}\n{path}": {progress 0-1,
+        /// done, error}}.
+        #[qproperty(QString, attach_uploads_json)]
         /// The search results page: {key, tab, loading, error, page:
         /// {order, terms, messages, files, images, chats, channels, people,
         /// events, …}} (api::search::Page).
@@ -1043,6 +1049,41 @@ pub mod qobject {
         /// and the next message's delivery option.
         #[qinvokable]
         fn send_files_html(self: Pin<&mut ChatBackend>, paths: &QString, editor_html: &QString);
+        /// Set a group chat's picture (Teams' Change profile picture):
+        /// `source` "preset:{name}" (one of Teams' presets),
+        /// "emoji:{id}" (a Teams emoticon), "file:{path}" (a picture from
+        /// this device, up to 4 MB) or "default" (back to the members'
+        /// merged picture). The outcome comes as group_picture_saved.
+        #[qinvokable]
+        fn set_group_picture(self: Pin<&mut ChatBackend>, chat_id: &QString, source: &QString);
+        /// Whether a group chat has a picture of its own (set with Change
+        /// profile picture), as its thread last said.
+        #[qinvokable]
+        fn has_group_picture(self: &ChatBackend, chat_id: &QString) -> bool;
+        /// Whether a 1:1 bot's chat takes messages: answers with
+        /// bot_messaging_known (a notification-only bot's doesn't).
+        #[qinvokable]
+        fn load_bot_messaging(self: Pin<&mut ChatBackend>, chat_id: &QString, bot: &QString);
+        /// A bot chat's answer to load_bot_messaging.
+        #[qsignal]
+        fn bot_messaging_known(
+            self: Pin<&mut ChatBackend>,
+            chat_id: QString,
+            notification_only: bool,
+        );
+        /// A group picture saved ("" error) or not.
+        #[qsignal]
+        fn group_picture_saved(self: Pin<&mut ChatBackend>, chat_id: QString, error: QString);
+        /// Start uploading a file attached in a compose box (Teams uploads
+        /// as it attaches, its card showing the progress: TASK-0618);
+        /// sending takes the finished upload.
+        #[qinvokable]
+        fn start_attach_upload(self: Pin<&mut ChatBackend>, chat_id: &QString, path: &QString);
+        /// A compose box's attached file removed: its upload stops, or the
+        /// uploaded file goes to the recycle bin (Teams' Remove
+        /// attachment).
+        #[qinvokable]
+        fn cancel_attach_upload(self: Pin<&mut ChatBackend>, chat_id: &QString, path: &QString);
         /// Send a formatted message (the compose editor's rich text).
         #[qinvokable]
         fn send_rich(self: Pin<&mut ChatBackend>, editor_html: &QString);
@@ -1253,6 +1294,121 @@ pub(crate) fn chat_name(id: &str) -> Option<String> {
     .flatten()
 }
 
+/// How many "changed the group profile picture" rows each chat's timeline
+/// had when it last loaded; true when a chat seen before has another.
+fn picture_updates_changed(chat: &str, count: usize) -> bool {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
+        std::sync::OnceLock::new();
+    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap();
+    let before = seen.insert(chat.to_string(), count);
+    before.is_some_and(|b| b != count)
+}
+
+/// A compose box's attached file uploading (or uploaded) before sending.
+#[derive(Default)]
+struct AttachUpload {
+    /// Which upload this entry is (a file removed and attached again is a
+    /// new one; the first one's task, still running, mustn't touch it).
+    id: u64,
+    /// The card's bar, in whole percent steps.
+    progress: f64,
+    /// Bytes the uploader has finished, exactly, of `total` (Remove's
+    /// check whether the last request can have started).
+    done: u64,
+    total: u64,
+    record: Option<serde_json::Value>,
+    error: String,
+    task: Option<tokio::task::AbortHandle>,
+}
+
+type AttachKey = (String, String);
+
+/// Note an upload's progress (`done` of `total` bytes): the exact count
+/// always, the card's bar only in whole percent steps. Whether the bar
+/// moved (the card is published again).
+fn note_attach_progress(u: &mut AttachUpload, done: u64, total: u64) -> bool {
+    u.done = done;
+    u.total = total;
+    let p = if total == 0 {
+        1.0
+    } else {
+        done as f64 / total as f64
+    };
+    if (p - u.progress).abs() >= 0.01 || p >= 1.0 {
+        u.progress = p;
+        true
+    } else {
+        false
+    }
+}
+
+fn next_attach_upload_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn attach_uploads() -> &'static std::sync::Mutex<std::collections::HashMap<AttachKey, AttachUpload>>
+{
+    static STORE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<AttachKey, AttachUpload>>,
+    > = std::sync::OnceLock::new();
+    STORE.get_or_init(Default::default)
+}
+
+/// A compose box's file as the store keys it: a local path.
+fn local_attach_path(p: &str) -> String {
+    crate::link_gate::file_url_to_path(p)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The finished upload of a file attached in `chat`, taken for its
+/// message (none: still uploading, failed, or never started).
+fn take_attach_record(
+    conversation: &str,
+    chat: &str,
+    path: &std::path::Path,
+) -> Option<serde_json::Value> {
+    let path = path.to_string_lossy().into_owned();
+    let mut store = attach_uploads().lock().unwrap();
+    // (A channel thread's box keys its uploads by the thread's conversation,
+    // "{channel};messageid={root}"; others by the chat.)
+    let key = [conversation, chat]
+        .into_iter()
+        .map(|c| (c.to_string(), path.clone()))
+        .find(|k| store.contains_key(k))?;
+    // A finished upload goes with the message; a failed one is dropped
+    // (the file is uploaded as it's sent), so it can be attached again.
+    let done = store
+        .get(&key)
+        .is_some_and(|u| u.record.is_some() || !u.error.is_empty());
+    if !done {
+        return None;
+    }
+    let record = store.remove(&key).and_then(|u| u.record);
+    drop(store);
+    publish_attach_uploads();
+    record
+}
+
+/// The uploads as JSON for QML, set on the Qt thread.
+fn publish_attach_uploads() {
+    let json = {
+        let store = attach_uploads().lock().unwrap();
+        let map: serde_json::Map<String, serde_json::Value> = store
+            .iter()
+            .map(|((chat, path), u)| {
+                (
+                    format!("{chat}\n{path}"),
+                    json!({ "progress": u.progress, "done": u.record.is_some(), "error": u.error }),
+                )
+            })
+            .collect();
+        serde_json::Value::Object(map).to_string()
+    };
+    CHAT.queue(move |o| o.set_attach_uploads_json(QString::from(json.as_str())));
+}
+
 // Plain accessors for code outside the domain (Qt thread).
 pub(crate) fn activity_json() -> QString {
     CHAT.with(|o| o.activity_json().clone()).unwrap_or_default()
@@ -1261,6 +1417,7 @@ pub(crate) fn activity_json() -> QString {
 #[derive(Default)]
 pub struct ChatRust {
     find_json: QString,
+    attach_uploads_json: QString,
     search_page_json: QString,
     search_in_json: QString,
     search_page_key: String,
@@ -1296,7 +1453,8 @@ pub struct ChatRust {
     /// An older page was read (a reload keeps what it brought).
     pub(super) activity_paged: bool,
     /// Activity items already seen (no banner for them again), once the
-    /// first read set them.
+    /// first read set them: api::activity::banner_key, so a second reply
+    /// or reaction folded into an item banners as Teams' does.
     activity_bannered: HashSet<String>,
     activity_read_once: bool,
     reminders_set_at: HashMap<String, i64>,
@@ -2531,13 +2689,18 @@ impl qobject::ChatBackend {
         let first = !self.rust().activity_read_once;
         let fresh: Vec<&api::activity::ActivityItem> = items
             .iter()
-            .filter(|i| !self.rust().activity_bannered.contains(&i.id))
+            .filter(|i| {
+                !self
+                    .rust()
+                    .activity_bannered
+                    .contains(&api::activity::banner_key(i))
+            })
             .collect();
         {
             let mut r = self.as_mut().rust_mut();
             r.activity_read_once = true;
             r.activity_bannered
-                .extend(items.iter().map(|i| i.id.clone()));
+                .extend(items.iter().map(api::activity::banner_key));
         }
         if first || fresh.is_empty() {
             return;
@@ -4026,6 +4189,14 @@ impl qobject::ChatBackend {
                 .is_some_and(|me| me.eq_ignore_ascii_case(&m.sender_mri));
         let open =
             core_window_active() && m.conversation_id == self.rust().current_chat_id.to_string();
+        // Teams sends an urgent message's notification again every 2
+        // minutes for 20 minutes until it's read (its compose option:
+        // "Recipients notified every 2 min for 20 min"; docs/spec
+        // message-types.md). Each repeat comes back here, so it follows
+        // the settings and Do not disturb as the first did (TASK-0811).
+        if m.urgent && !mine {
+            schedule_urgent_repeats(&m, qt.clone());
+        }
         // Settings ▸ Notifications and activity, as Teams applies it.
         let prefs = notify_prefs(&settings::settings_json(), &load_settings());
         // Muted for this call (More ▸ Settings ▸ Mute notifications), or
@@ -5567,13 +5738,30 @@ impl qobject::ChatBackend {
             }
         }
         let current = self.rust().current_chat_id.to_string();
+        // The chat list's rows brought up to date from the new messages the
+        // push carried whole (each chat's newest), as Teams does without
+        // reading the list (TASK-0492.01).
+        let mut applied: HashSet<String> = HashSet::new();
+        for w in whole.iter().filter(|w| w.complete) {
+            if let Some(m) = w.messages.iter().max_by_key(|m| chat_logic::message_ms(m))
+                && chat_logic::apply_pushed_message(
+                    &mut self.as_mut().rust_mut().chats,
+                    &w.conversation_id,
+                    m,
+                )
+            {
+                applied.insert(w.conversation_id.clone());
+            }
+        }
+        // Nothing else the push named: the list needs no read.
+        let settled = !applied.is_empty() && ids.iter().all(|i| applied.contains(i));
         let mut shown_whole = false;
         if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
             shown_whole = w.complete;
             self.as_mut()
                 .show_from_push(current.clone(), w.messages, w.complete, arrived);
         }
-        let mut list_changed = false;
+        let mut list_changed = !applied.is_empty();
         // New notifications: refresh Activity (and its badge).
         if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
             CHAT.with(|b| b.load_activity());
@@ -5640,7 +5828,19 @@ impl qobject::ChatBackend {
         if list_changed {
             self.as_mut().publish_chats();
         }
-        self.as_mut().reload_chats_soon();
+        if settled {
+            // A read of the list already under way began before these
+            // messages, and its rows replace these: it reads once more
+            // when done.
+            if CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
+                self.as_mut().reload_chats();
+            }
+            // (What a read of the list would also have checked: the unread
+            // state of chats whose properties changed.)
+            self.as_mut().check_unread();
+        } else {
+            self.as_mut().reload_chats_soon();
+        }
     }
 
     /// Reload the chat list once pushes settle: a burst of them (another
@@ -5728,9 +5928,8 @@ impl qobject::ChatBackend {
     /// Reload the chat list quietly (new chats, new order), keeping unread
     /// flags. Pushes arriving while a reload runs are folded into it.
     pub(super) fn reload_chats(self: Pin<&mut Self>) {
-        static RUNNING: AtomicBool = AtomicBool::new(false);
         static AGAIN: AtomicBool = AtomicBool::new(false);
-        if RUNNING.swap(true, Ordering::SeqCst) {
+        if CHAT_RELOAD_RUNNING.swap(true, Ordering::SeqCst) {
             AGAIN.store(true, Ordering::SeqCst);
             return;
         }
@@ -5740,7 +5939,7 @@ impl qobject::ChatBackend {
             let result = load_overview().await;
             let read_ms = started.elapsed().as_millis() as u64;
             let _ = qt.queue(move |mut this| {
-                RUNNING.store(false, Ordering::SeqCst);
+                CHAT_RELOAD_RUNNING.store(false, Ordering::SeqCst);
                 match result {
                     Ok((_, chats)) => {
                         let shown = std::time::Instant::now();
@@ -5817,7 +6016,18 @@ impl qobject::ChatBackend {
         // the last visit, TASK-0546.)
         kept_pages().lock().unwrap().remove(&chat_id.to_string());
         let watch = Watch::start();
-        self.as_mut().set_current_chat_name(chat_name.clone());
+        // (A chat opened without its name takes the chat list's: the
+        // conversation's header and compose box go by it, TASK-0785.)
+        let name = if chat_name.is_empty() {
+            let teams: serde_json::Value =
+                serde_json::from_str(&self.teams_json().to_string()).unwrap_or_default();
+            listed_chat_name(&self.rust().chats, &teams, &chat_id.to_string())
+                .map(|n| QString::from(n.as_str()))
+                .unwrap_or_default()
+        } else {
+            chat_name.clone()
+        };
+        self.as_mut().set_current_chat_name(name);
         mark("select: currentChatName set (QML bindings)", watch.ms(), 0);
         // The messages loaded on its last visit show at once (as Teams
         // shows its cached ones) while they load again; without their
@@ -8130,6 +8340,14 @@ impl qobject::ChatBackend {
                 }
                 match result {
                     Ok((json, last_id, has_older)) => {
+                        // Someone changed the group's picture since: the
+                        // chat's picture is read again (TASK-0611).
+                        if picture_updates_changed(
+                            &wanted,
+                            json.matches("\"PictureUpdate\"").count(),
+                        ) {
+                            with_core(|b| b.forget_photos(&format!("chat:{wanted}")));
+                        }
                         let banner = pinned_banner_json(&wanted);
                         this.as_mut()
                             .set_pinned_json(QString::from(banner.as_str()));
@@ -9509,54 +9727,13 @@ impl qobject::ChatBackend {
             channel_id.to_string(),
             arg.to_string(),
         );
-        // Your teams and channels' ops are about all your teams.
-        if !channel.ends_with("@thread.tacv2")
-            && !op.starts_with("chat-notify")
-            && !matches!(
-                op.as_str(),
-                "quick-saved"
-                    | "quick-followed"
-                    | "quick-mentions"
-                    | "quick-mention-read"
-                    | "quick-unsave"
-                    | "quick-unfollow"
-                    | "notify-tagged"
-                    | "notify-on"
-                    | "notify-off"
-                    | "people-list"
-                    | "people-list-add"
-                    | "people-list-remove"
-                    | "meeting-chat-report-info"
-                    | "chat-apps"
-                    | "channel-apps"
-                    | "chat-app-remove"
-                    | "cross-team-analytics"
-                    | "invitations"
-                    | "invitation-answer"
-                    | "create-team"
-                    | "channel-agent-offered"
-                    | "channel-agent-add"
-                    | "channel-agent-wait"
-                    | "group-people"
-                    | "team-templates"
-                    | "team-template"
-                    | "my-groups"
-                    | "teams-suggested"
-                    | "teams-find"
-                    | "team-join"
-                    | "team-join-code"
-                    | "discover-feed"
-                    | "discover-feedback"
-                    | "discover-exclude"
-                    | "discover-include"
-                    | "discover-excluded"
-            )
-        {
-            return;
-        }
         // The team's thread id and the channel's facts, from the list.
         let teams: serde_json::Value =
             serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
+        if !channel_action_reaches(&op, &channel, &teams) {
+            tracing::warn!("channel {op}: not a team's or channel's thread");
+            return;
+        }
         let team_entry = teams
             .as_array()
             .into_iter()
@@ -10797,6 +10974,216 @@ impl qobject::ChatBackend {
         self.send_files_in(chat_id.clone(), chat_id, paths, text, None);
     }
 
+    pub fn load_bot_messaging(self: Pin<&mut Self>, chat_id: &QString, bot: &QString) {
+        let (chat, bot) = (chat_id.to_string(), bot.to_string());
+        if !bot.starts_with("28:") {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let quiet = match TeamsClient::new().await {
+                Ok(client) => api::app_details::bot_is_notification_only(&client, &bot)
+                    .await
+                    .unwrap_or(false),
+                Err(_) => false,
+            };
+            let _ = qt.queue(move |this| {
+                this.bot_messaging_known(QString::from(chat.as_str()), quiet);
+            });
+        });
+    }
+
+    pub fn has_group_picture(&self, chat_id: &QString) -> bool {
+        api::thread_picture(&chat_id.to_string()).is_some()
+    }
+
+    pub fn set_group_picture(self: Pin<&mut Self>, chat_id: &QString, source: &QString) {
+        let (chat, source) = (chat_id.to_string(), source.to_string());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                // The members' merged picture again: the chat's own goes.
+                if source == "default" {
+                    return api::directory::remove_group_picture(&client, &chat).await;
+                }
+                let png = if let Some(name) = source.strip_prefix("preset:") {
+                    let url = api::directory::group_picture_preset_url(name)
+                        .context("Not one of Teams' pictures")?;
+                    let resp = client.http().get(&url).send().await?;
+                    anyhow::ensure!(resp.status().is_success(), "Picture not found");
+                    resp.bytes().await?.to_vec()
+                } else if let Some(id) = source.strip_prefix("emoji:") {
+                    // Teams' emoticon at 100 px (Teams web 2026-12-09).
+                    anyhow::ensure!(
+                        !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+                        "Not an emoticon"
+                    );
+                    let url = format!(
+                        "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/{id}/default/100_f.png"
+                    );
+                    let resp = client.http().get(&url).send().await?;
+                    anyhow::ensure!(resp.status().is_success(), "Emoticon not found");
+                    resp.bytes().await?.to_vec()
+                } else if let Some(path) = source.strip_prefix("file:") {
+                    let bytes = tokio::fs::read(path)
+                        .await
+                        .context("Cannot read the picture")?;
+                    anyhow::ensure!(
+                        bytes.len() <= 4 * 1024 * 1024,
+                        "The picture is larger than 4 MB"
+                    );
+                    anyhow::ensure!(api::emoticons::is_raster(&bytes), "Not a picture");
+                    bytes
+                } else {
+                    anyhow::bail!("No picture")
+                };
+                let own = source.starts_with("file:");
+                api::directory::set_group_picture(&client, &chat, png, own).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| {
+                let error = match &result {
+                    Ok(()) => String::new(),
+                    Err(e) => {
+                        tracing::warn!("group picture not saved: {}", short_error(e));
+                        short_error(e)
+                    }
+                };
+                if result.is_ok() {
+                    // (Read again: the chat's thread now names its picture.)
+                    with_core(|b| b.forget_photos(&format!("chat:{chat}")));
+                }
+                this.as_mut().group_picture_saved(
+                    QString::from(chat.as_str()),
+                    QString::from(error.as_str()),
+                );
+            });
+        });
+    }
+
+    pub fn start_attach_upload(self: Pin<&mut Self>, chat_id: &QString, path: &QString) {
+        let (chat, path) = (chat_id.to_string(), local_attach_path(&path.to_string()));
+        if chat.is_empty() || path.is_empty() {
+            return;
+        }
+        let key = (chat.clone(), path.clone());
+        let upload_id = next_attach_upload_id();
+        // (One that failed is tried again.)
+        if attach_uploads()
+            .lock()
+            .unwrap()
+            .get(&key)
+            .is_some_and(|u| u.error.is_empty())
+        {
+            return;
+        }
+        attach_uploads().lock().unwrap().insert(
+            key.clone(),
+            AttachUpload {
+                id: upload_id,
+                ..Default::default()
+            },
+        );
+        publish_attach_uploads();
+        let task_key = key.clone();
+        let handle = runtime().spawn(async move {
+            let watch_key = task_key.clone();
+            let progress: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync> =
+                std::sync::Arc::new(move |done: u64, total: u64| {
+                    let changed = match attach_uploads().lock().unwrap().get_mut(&watch_key) {
+                        Some(u) if u.id == upload_id => note_attach_progress(u, done, total),
+                        _ => false,
+                    };
+                    if changed {
+                        publish_attach_uploads();
+                    }
+                });
+            let result = api::files::UPLOAD_PROGRESS
+                .scope(progress, async {
+                    let client = TeamsClient::new().await?;
+                    api::files::upload_for_chat(
+                        &client,
+                        &task_key.0,
+                        std::path::Path::new(&task_key.1),
+                    )
+                    .await
+                })
+                .await;
+            // (Removed while it finished, or attached again since as a new
+            // upload: the file goes back.)
+            let orphan = {
+                let mut store = attach_uploads().lock().unwrap();
+                match (
+                    store.get_mut(&task_key).filter(|u| u.id == upload_id),
+                    result,
+                ) {
+                    (Some(u), Ok(record)) => {
+                        u.task = None;
+                        u.progress = 1.0;
+                        u.record = Some(record);
+                        None
+                    }
+                    (Some(u), Err(e)) => {
+                        u.task = None;
+                        u.error = short_error(&e);
+                        None
+                    }
+                    (None, Ok(record)) => Some(record),
+                    (None, Err(_)) => None,
+                }
+            };
+            match orphan {
+                Some(record) => {
+                    if let Ok(client) = TeamsClient::new().await {
+                        let _ = api::files::recycle_uploaded(&client, &record).await;
+                    }
+                }
+                None => publish_attach_uploads(),
+            }
+        });
+        if let Some(u) = attach_uploads().lock().unwrap().get_mut(&key)
+            && u.id == upload_id
+        {
+            u.task = Some(handle.abort_handle());
+        }
+    }
+
+    pub fn cancel_attach_upload(self: Pin<&mut Self>, chat_id: &QString, path: &QString) {
+        let key = (chat_id.to_string(), local_attach_path(&path.to_string()));
+        let Some(u) = attach_uploads().lock().unwrap().remove(&key) else {
+            return;
+        };
+        publish_attach_uploads();
+        // Stopped while its last request can't have started; else the
+        // file exists or is being made, and the task finishes, finds its
+        // entry gone and recycles it (an abort then would leave it there).
+        // A channel's upload makes its file first (channel_upload's stub),
+        // so it always finishes and is recycled.
+        // (The uploader's exact byte count: the bar's whole percent steps
+        // can lag a finished chunk, Codex on #354.)
+        let size = if u.total > 0 {
+            u.total
+        } else {
+            std::fs::metadata(&key.1).map(|m| m.len()).unwrap_or(0)
+        };
+        if let Some(t) = u.task
+            && api::channel_upload::channel_of(&key.0).is_none()
+            && api::files::upload_can_stop(size, u.done)
+        {
+            t.abort();
+        }
+        if let Some(record) = u.record {
+            runtime().spawn(async move {
+                if let Ok(client) = TeamsClient::new().await
+                    && let Err(e) = api::files::recycle_uploaded(&client, &record).await
+                {
+                    tracing::warn!("removed attachment not recycled: {}", short_error(&e));
+                }
+            });
+        }
+    }
+
     pub fn send_files_html(self: Pin<&mut Self>, paths: &QString, editor_html: &QString) {
         let chat_id = self.rust().current_chat_id.to_string();
         let html = editor_html.to_string();
@@ -10984,6 +11371,15 @@ impl qobject::ChatBackend {
                 tr("Uploading %1").replace("%1", &names.join(", ")).as_str(),
             ));
         }
+        let uploaded: Vec<(std::path::PathBuf, serde_json::Value)> = parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::Local(p) => {
+                    take_attach_record(&conversation, &chat_id, p).map(|r| (p.clone(), r))
+                }
+                _ => None,
+            })
+            .collect();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -10991,7 +11387,11 @@ impl qobject::ChatBackend {
                 let mut files = Vec::new();
                 for p in &parts {
                     files.push(match p {
-                        Part::Local(p) => api::files::upload_for_chat(&client, &chat_id, p).await?,
+                        // (Uploaded as it was attached, as Teams does.)
+                        Part::Local(p) => match uploaded.iter().find(|(q, _)| q == p) {
+                            Some((_, record)) => record.clone(),
+                            None => api::files::upload_for_chat(&client, &chat_id, p).await?,
+                        },
                         // Shared with the chat as Teams does (a channel
                         // post invites no one).
                         Part::Cloud(f) => {
@@ -11231,3 +11631,176 @@ fn last_meeting_toast() -> &'static std::sync::Mutex<Option<MeetingToast>> {
     static LAST: OnceLock<std::sync::Mutex<Option<MeetingToast>>> = OnceLock::new();
     LAST.get_or_init(|| std::sync::Mutex::new(None))
 }
+
+/// Whether `channel_action` sends `op` for `channel`: an op about all your
+/// teams (or a chat's notifications) always; any other only for a team's or
+/// channel's thread. That's a `@thread.tacv2` id, or a legacy team's
+/// `@thread.skype` one (GitHub #614), which only the team list tells from a
+/// group chat's: those share the suffix, so it counts only when `teams`
+/// (teams_json) names it as a team's thread or one of its channels.
+pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json::Value) -> bool {
+    if op.starts_with("chat-notify")
+        || matches!(
+            op,
+            "quick-saved"
+                | "quick-followed"
+                | "quick-mentions"
+                | "quick-mention-read"
+                | "quick-unsave"
+                | "quick-unfollow"
+                | "notify-tagged"
+                | "notify-on"
+                | "notify-off"
+                | "people-list"
+                | "people-list-add"
+                | "people-list-remove"
+                | "meeting-chat-report-info"
+                | "chat-apps"
+                | "channel-apps"
+                | "chat-app-remove"
+                | "cross-team-analytics"
+                | "invitations"
+                | "invitation-answer"
+                | "create-team"
+                | "channel-agent-offered"
+                | "channel-agent-add"
+                | "channel-agent-wait"
+                | "group-people"
+                | "team-templates"
+                | "team-template"
+                | "my-groups"
+                | "teams-suggested"
+                | "teams-find"
+                | "team-join"
+                | "team-join-code"
+                | "discover-feed"
+                | "discover-feedback"
+                | "discover-exclude"
+                | "discover-include"
+                | "discover-excluded"
+        )
+    {
+        return true;
+    }
+    if channel.ends_with("@thread.tacv2") {
+        return true;
+    }
+    channel.ends_with("@thread.skype")
+        && teams.as_array().into_iter().flatten().any(|t| {
+            t["thread_id"].as_str() == Some(channel)
+                || t["channels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|c| c["id"].as_str() == Some(channel))
+        })
+}
+
+/// How often, and how many more times, Teams notifies an unread urgent
+/// message: every 2 minutes for 20 minutes (TASK-0811).
+pub(super) const URGENT_REPEAT_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+pub(super) const URGENT_REPEATS: u32 = 10;
+
+/// Claim the repeats of one urgent message (`chat:id`): true the first
+/// time only, so a repeat (or an edit) doesn't schedule them again.
+pub(super) fn claim_urgent_repeats(key: &str) -> bool {
+    static CLAIMED: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    CLAIMED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key.to_string())
+}
+
+/// Whether an urgent message has been read, on any device: your read
+/// position (`my_read_horizon`) has reached it (message ids are their
+/// arrival times). A later message doesn't make it unread again.
+pub(super) fn urgent_message_read(read_position: Option<u64>, message_id: &str) -> bool {
+    matches!((read_position, message_id.parse::<u64>()), (Some(p), Ok(id)) if p >= id)
+}
+
+/// Whether an urgent message was withdrawn (deleted, or edited so it's no
+/// longer urgent): its reminders stop, as the message they repeat is gone.
+pub(super) fn urgent_withdrawn(deleted: bool, importance: &str) -> bool {
+    deleted || importance != "urgent"
+}
+
+/// Whether a reminder of an urgent message goes out: not once it's read
+/// (`read`, the service's answer, None when it couldn't be asked) or while
+/// its chat is open in front of you. Without the service's answer: while
+/// its chat is unread here, or open in a window you aren't looking at
+/// (the open chat isn't in the unread set, nor marked read unfocused).
+pub(super) fn urgent_reminder_due(
+    read: Option<bool>,
+    unread_here: bool,
+    open: bool,
+    window_active: bool,
+) -> bool {
+    if open && window_active {
+        return false;
+    }
+    match read {
+        Some(read) => !read,
+        None => unread_here || open,
+    }
+}
+
+/// Notify an urgent message again every URGENT_REPEAT_EVERY, at most
+/// URGENT_REPEATS times, until it's read (on any device) or seen;
+/// each time through maybe_notify.
+fn schedule_urgent_repeats(
+    m: &teams_cli::event_hub::PushedMessage,
+    qt: cxx_qt::CxxQtThread<qobject::ChatBackend>,
+) {
+    if !claim_urgent_repeats(&format!("{}:{}", m.conversation_id, m.message_id)) {
+        return;
+    }
+    let m = m.clone();
+    runtime().spawn(async move {
+        for _ in 0..URGENT_REPEATS {
+            tokio::time::sleep(URGENT_REPEAT_EVERY).await;
+            // (This message's own read state, not the chat's unread flag:
+            // a newer message sets that again after a read; and the message
+            // itself, which its sender may have deleted since.)
+            let (read, withdrawn) = match TeamsClient::new().await {
+                Ok(client) => (
+                    api::messages::my_read_horizon(&client, &m.conversation_id)
+                        .await
+                        .ok()
+                        .map(|position| urgent_message_read(position, &m.message_id)),
+                    api::messages::read_message(&client, &m.conversation_id, &m.message_id)
+                        .await
+                        .is_ok_and(|v| urgent_withdrawn(v.deleted, &v.importance)),
+                ),
+                Err(_) => (None, false),
+            };
+            if withdrawn {
+                break;
+            }
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let again = m.clone();
+            let qt2 = qt.clone();
+            let queued = qt.queue(move |mut this| {
+                let open = this.rust().current_chat_id.to_string() == again.conversation_id;
+                let unread_here = this.rust().unread.contains(&again.conversation_id);
+                let due = urgent_reminder_due(read, unread_here, open, core_window_active());
+                if due {
+                    tracing::info!("urgent message notified again (unread)");
+                    this.as_mut().maybe_notify(again, qt2);
+                }
+                let _ = tx.send(due);
+            });
+            if queued.is_err() || !rx.await.unwrap_or(false) {
+                break;
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+#[path = "backend_chat_reach_tests.rs"]
+mod reach_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_upload_tests.rs"]
+mod upload_tests;

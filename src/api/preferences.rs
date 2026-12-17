@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' personal settings (the `userPersonalSettings` user property, a
 //! JSON string): what the client remembers for you across devices, such as
 //! the 1:1 chat header's last call choice.
@@ -146,9 +149,13 @@ pub async fn update_call_accessibility_settings(
 
 /// Settings kept as user properties whose value is a JSON object in a
 /// string (Teams merges the changed keys into the whole object).
-pub const JSON_PROPERTIES: [&str; 7] = [
+pub const JSON_PROPERTIES: [&str; 8] = [
     PROPERTY,
     CALL_ACCESSIBILITY,
+    // Settings ▸ Chats and channels ▸ Compose: {enterKeyBehavior
+    // "Default" | "CreateNewLine"}, roamed as Teams' Settings writes it
+    // (Teams web 2026-12-09).
+    "composeUserSettings",
     "simpleCollabUserSettings",
     "suggestedRepliesSettings",
     // Settings ▸ General ▸ Keyboard shortcuts: {shortcutProfile,
@@ -833,6 +840,7 @@ pub fn automatic_replies_body(v: &serde_json::Value) -> serde_json::Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1002,8 +1010,14 @@ mod tests {
             "simpleCollabUserSettings": "{\"hasUserEnabledShowTimeStamps\":false}",
             "userPersonalSettings": "{\"chatSettings\":{\"mruChatHeaderCallOption\":\"VOICE_CALL\"}}",
             "favorites": "{\"48:notes\":1}",
+            // Teams' Enter setting, as Teams web PUT it (2026-12-09).
+            "composeUserSettings": "{\"enterKeyBehavior\":\"CreateNewLine\"}",
         });
         let p = parsed_properties(&raw);
+        assert_eq!(
+            p["composeUserSettings"]["enterKeyBehavior"],
+            "CreateNewLine"
+        );
         assert_eq!(p["messageDensity"], "COMFY");
         assert_eq!(
             p["simpleCollabUserSettings"]["hasUserEnabledShowTimeStamps"],

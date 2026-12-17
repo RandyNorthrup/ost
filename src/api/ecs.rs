@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' live settings (ECS, config.teams.microsoft.com): the flags and
 //! values Teams desktop reads for each feature, for this user and tenant.
 //!
@@ -444,6 +447,7 @@ pub fn ring() -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

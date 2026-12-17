@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Tokens minted from the stored refresh token, kept until they near
 //! expiry (TASK-0458). [`super::oauth::access_token_expiring`] and
 //! [`super::oauth::brokered_tokens`] used to ask Azure AD for a new token
@@ -109,6 +112,7 @@ impl<T: Clone> TokenCache<T> {
     /// of tests running beside it. False (clear everything) for a cache
     /// whose keys name no thread.
     #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn clear_this_threads(&self) -> bool {
         const MARK: &str = "\nThreadId(";
         let mine = format!("\n{:?}\n", std::thread::current().id());
@@ -131,6 +135,7 @@ impl<T: Clone> Default for TokenCache<T> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;

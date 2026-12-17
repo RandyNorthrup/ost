@@ -1,6 +1,6 @@
 [package]
 name = "ost-desktop"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "Native desktop client for Microsoft Teams, built on the OST engine"
 license = "MIT"
@@ -61,3 +61,8 @@ tokio = { version = "1", features = ["test-util"] }
 # Peer-to-peer D-Bus connections over a socket pair (hfp_calls_bus_tests.rs):
 # the call objects tested without a bus daemon.
 zbus = { version = "6.2", features = ["tokio", "p2p"] }
+
+[lints.rust]
+# `ost_coverage`: set by the coverage workflow only (test code is left out
+# of the measurement with `coverage(off)`; docs/testing/coverage.md).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ost_coverage)"] }
