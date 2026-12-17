@@ -242,7 +242,7 @@ Window {
         if (!win.visible) return
         // (Cleared for a new meeting: nothing of the last one stays.)
         if (!win.calls.prejoinInfoJson) {
-            win.meetingType = ""; win.alertType = ""
+            win.meetingType = ""; win.alertType = ""; win.meetingTheme = null
             win.prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
             return
         }
@@ -250,6 +250,7 @@ Window {
         if (win.titleFromDetails && i.title) win.subject = i.title
         if (!win.timesKnown) win.setTimes(i.start, i.end)
         win.meetingType = i.meetingType || ""
+        win.meetingTheme = i.theme || null
         // (Join now was waiting for these: it goes on.)
         Qt.callLater(win.checksKnown)
         // (A refusal that asked for the consent keeps asking for it.)
@@ -275,6 +276,23 @@ Window {
     /// The preheated meeting's type ("Scheduled", "Recurring", "MeetNow"…)
     /// and who's in it ({present, organizers, lobby, people}).
     property string meetingType: ""
+    /// The meeting's theme (Teams Premium's meeting customization policy,
+    /// TASK-0780: the organizer's default theme from the meeting's
+    /// brandingInfo): {name, accent, logoLight, logoDark, backgroundLight,
+    /// backgroundDark}, the pictures as file:// once fetched; null without.
+    property var meetingTheme: null
+    // Teams draws it outside High contrast (its theme is the system's there).
+    readonly property bool themed: !!meetingTheme && !theme.highContrast
+    readonly property string themeLogo: !themed ? "" : theme.dark
+        ? (meetingTheme.logoDark || meetingTheme.logoLight || "") : (meetingTheme.logoLight || meetingTheme.logoDark || "")
+    readonly property string themeBackground: !themed ? "" : theme.dark
+        ? (meetingTheme.backgroundDark || "") : (meetingTheme.backgroundLight || "")
+    // The theme's accent where Teams puts its brand colour (Join now, the
+    // toggles, the chosen radio, links); Teams' own colours otherwise.
+    readonly property color brand: themed ? meetingTheme.accent : theme.brand
+    readonly property color brandFill: themed ? meetingTheme.accent : theme.brandFill
+    readonly property color brandHover: themed ? Qt.darker(meetingTheme.accent, 1.18) : theme.brandHover
+    readonly property color brandForeground1: themed ? meetingTheme.accent : theme.brandForeground1
     /// Teams' pre-join alert for the meeting (calling-app fO;
     /// meeting_options::prejoin_alert): "preventScreenCaptureAudioOnly",
     /// "watermarkUnsupported", "watermarkAnonymous" or "".
@@ -738,6 +756,13 @@ Window {
         if (!visible) callBackend.nearbyRooms(false)
     }
     Rectangle { anchors.fill: parent; color: theme.pane }
+    // A meeting theme's background picture behind the page (TASK-0780).
+    Image {
+        anchors.fill: parent
+        visible: !!win.themeBackground
+        source: win.themeBackground
+        fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true
+    }
 
     // Teams' child-window title row: "Meeting join | <title>" and Settings
     // and more (Pin window on top, Zoom, Report a problem; Teams 26304 on
@@ -783,7 +808,7 @@ Window {
             x: 40; y: 8; width: parent.width - 52
             wrapMode: Text.Wrap
             textFormat: Text.StyledText
-            linkColor: theme.brandForeground1
+            linkColor: win.brandForeground1
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.text
             text: {
@@ -846,7 +871,7 @@ Window {
             x: parent.width - 13 - width; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 2 + 1
             text: qsTr("Change")
             font.family: theme.font; font.pixelSize: 12; font.underline: true
-            color: changeHover.hovered ? theme.brandHover : theme.brand
+            color: changeHover.hovered ? win.brandHover : win.brand
             HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: accountsDialog.open() }
             Accessible.role: Accessible.Link
@@ -948,14 +973,14 @@ Window {
             color: addHover.hovered ? theme.rowHover : "transparent"
             Rectangle {
                 x: 6; anchors.verticalCenter: parent.verticalCenter; width: 40; height: 40; radius: 20
-                color: theme.brandFill
+                color: win.brandFill
                 FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 20; color: theme.onFill(parent, "white") }
             }
             Text {
                 x: 58; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Add another account")
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.brand
+                color: win.brand
             }
             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { accountsDialog.close(); backend.addAccount() } }
@@ -974,8 +999,10 @@ Window {
         spacing: 14
         Image {
             anchors.verticalCenter: parent.verticalCenter
-            source: "../assets/logo.png"; width: 40; height: 40
-            sourceSize: Qt.size(80, 80); fillMode: Image.PreserveAspectFit; smooth: true
+            // A meeting theme's logo (44 x 44 in Teams' branded pre-join).
+            source: win.themeLogo || "../assets/logo.png"
+            width: win.themeLogo ? 44 : 40; height: width
+            sourceSize: Qt.size(88, 88); fillMode: Image.PreserveAspectFit; smooth: true
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
@@ -1007,8 +1034,10 @@ Window {
         spacing: 6
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
-            source: "../assets/logo.png"; width: 40; height: 40
-            sourceSize: Qt.size(80, 80); fillMode: Image.PreserveAspectFit; smooth: true
+            // A meeting theme's logo (44 x 44 in Teams' branded pre-join).
+            source: win.themeLogo || "../assets/logo.png"
+            width: win.themeLogo ? 44 : 40; height: width
+            sourceSize: Qt.size(88, 88); fillMode: Image.PreserveAspectFit; smooth: true
         }
         // The heading 65 under the logo's top for Meet now in the large
         // layout, 59 otherwise (Teams 26334).
@@ -1078,7 +1107,7 @@ Window {
                     onTextEdited: win.subject = text
                     font.family: theme.font; font.pixelSize: 16; font.weight: Font.Medium
                     color: theme.text
-                    selectionColor: theme.brand; selectedTextColor: theme.textOnBrand
+                    selectionColor: win.brand; selectedTextColor: theme.textOnBrand
                     clip: true
                     maximumLength: 256
                     Accessible.name: qsTr("Meeting title")
@@ -1089,7 +1118,7 @@ Window {
                     anchors.bottom: parent.bottom
                     width: parent.width; height: 2
                     bottomLeftRadius: 4; bottomRightRadius: 4
-                    color: theme.brand
+                    color: win.brand
                 }
             }
         }
@@ -1333,12 +1362,12 @@ Window {
                         id: fxRow
                         anchors.centerIn: parent
                         spacing: 8
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "video-background-effect-20"; size: 20; color: theme.onFill(hcFill1, win.connecting ? theme.disabled : win.effectsOpen ? theme.brand : theme.textStrong) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "video-background-effect-20"; size: 20; color: theme.onFill(hcFill1, win.connecting ? theme.disabled : win.effectsOpen ? win.brand : theme.textStrong) }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: win.avatarsOffered ? qsTr("Effects and avatars") : qsTr("Video effects")
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                            color: theme.onFill(hcFill1, win.connecting ? theme.disabled : win.effectsOpen ? theme.brand : theme.textStrong)
+                            color: theme.onFill(hcFill1, win.connecting ? theme.disabled : win.effectsOpen ? win.brand : theme.textStrong)
                         }
                     }
                     HoverHandler { id: fxHover; cursorShape: Qt.PointingHandCursor }
@@ -1392,7 +1421,7 @@ Window {
                                 visible: ptb.chosen || ptbHover.hovered
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 y: 40; width: ptbText.implicitWidth; height: 3; radius: 1.5
-                                color: ptb.chosen ? theme.brand : theme.strokeHover
+                                color: ptb.chosen ? win.brand : theme.strokeHover
                             }
                             HoverHandler { id: ptbHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: win.pickerTab = ptb.modelData.k }
@@ -1535,7 +1564,7 @@ Window {
                             text: qsTr("More video effects")
                             font.family: theme.font; font.pixelSize: 12
                             font.underline: mveHover.hovered
-                            color: theme.brand
+                            color: win.brand
                             HoverHandler { id: mveHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { win.effectsPaneKind = "effects"; win.effectsPaneOpen = true } }
                             Accessible.role: Accessible.Button
@@ -1630,7 +1659,7 @@ Window {
                     text: qsTr("Test mic and speaker")
                     font.family: theme.font; font.pixelSize: 14
                     font.underline: testHover.hovered
-                    color: win.lobby ? theme.disabled : theme.brandForeground1
+                    color: win.lobby ? theme.disabled : win.brandForeground1
                     HoverHandler { id: testHover; enabled: !win.lobby; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: !win.lobby; onTapped: audioTest.start() }
                     Accessible.role: Accessible.Button
@@ -1736,7 +1765,7 @@ Window {
                             visible: roomCard.selected && win.roomSuggested
                             text: qsTr("We've detected a room device.")
                             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                            color: theme.brandForeground1
+                            color: win.brandForeground1
                         }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1868,7 +1897,7 @@ Window {
             // The split button's left half: square on its right.
             Rectangle { visible: !!win.eventJoin; anchors.right: parent.right; width: theme.radius; height: parent.height; color: parent.color }
             // Disabled in the lobby (Fluent's disabled primary button).
-            color: !win.canJoin ? theme.pick("#F0F0F0", "#141414", "#000000") : jnh.hovered ? theme.brandHover : theme.brandFill
+            color: !win.canJoin ? theme.pick("#F0F0F0", "#141414", "#000000") : jnh.hovered ? win.brandHover : win.brandFill
             border.color: !win.canJoin ? theme.pick("#E0E0E0", "#424242", "#FFFFFF") : "transparent"
             Text { anchors.centerIn: parent; text: qsTr("Join now"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, !win.canJoin ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : "white") }
             HoverHandler { id: jnh; cursorShape: win.canJoin ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -1887,7 +1916,7 @@ Window {
                 visible: !!win.eventJoin
                 width: 26.67; height: 32; radius: theme.radius
                 x: parent.width
-                color: !win.canJoin ? theme.pick("#F0F0F0", "#141414", "#000000") : jmh.hovered || joinMenu.visible ? theme.brandHover : theme.brandFill
+                color: !win.canJoin ? theme.pick("#F0F0F0", "#141414", "#000000") : jmh.hovered || joinMenu.visible ? win.brandHover : win.brandFill
                 Rectangle { anchors.left: parent.left; width: theme.radius; height: parent.height; color: parent.color }
                 Rectangle { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.5) }
                 FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: "white" }
@@ -1998,7 +2027,7 @@ Window {
             anchors.fill: parent; radius: 4
             color: theme.surface
             border.color: fieldHover.hovered ? theme.strokeHover : theme.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus || roomList.opened ? 2 : 0.67; color: field.activeFocus || roomList.opened ? theme.brand : theme.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus || roomList.opened ? 2 : 0.67; color: field.activeFocus || roomList.opened ? win.brand : theme.textSecondary }
             HoverHandler { id: fieldHover }
         }
         TextInput {
@@ -2392,7 +2421,7 @@ Window {
         visible: !win.lobby
         text: qsTr("Need help?")
         font.family: theme.font; font.pixelSize: 12; font.underline: true
-        color: theme.brandForeground1
+        color: win.brandForeground1
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: backend.openExternal("https://support.microsoft.com/en-us/office/join-a-teams-meeting-078e9868-f1aa-4414-8bb9-ee88e9236ee4") }
         Accessible.role: Accessible.Link
@@ -2457,7 +2486,7 @@ Window {
                     required property var modelData
                     readonly property bool chosen: cameraFlyout.current === modelData.path
                     width: 326; height: 34.3
-                    FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; name: camRow.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: camRow.chosen ? theme.brand : theme.textSecondary }
+                    FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; name: camRow.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: camRow.chosen ? win.brand : theme.textSecondary }
                     Text {
                         x: 26; anchors.verticalCenter: parent.verticalCenter; width: 300
                         elide: Text.ElideRight

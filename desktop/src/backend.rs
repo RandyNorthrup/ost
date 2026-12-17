@@ -3674,7 +3674,18 @@ async fn preheat_for_prejoin(
                                 tracing::info!(present = %people["present"], organizers = %people["organizers"], "pre-join: people in the meeting");
                                 checks.merge(&call.join_checks());
                                 info_out = true;
+                                // The meeting's theme (Teams Premium's meeting
+                                // customization policy, TASK-0780): its colour
+                                // now, its pictures once fetched (below).
+                                let theme = api::meeting_branding::branding_info(d)
+                                    .and_then(api::meeting_branding::meeting_theme);
                                 let info = serde_json::json!({
+                                    "theme": theme.as_ref().map(|t| serde_json::json!({
+                                        "name": t.name,
+                                        "accent": t.accent,
+                                        "logoLight": "", "logoDark": "",
+                                        "backgroundLight": "", "backgroundDark": "",
+                                    })),
                                     "title": i.title,
                                     "start": i.start.map(|t| t.to_string()).unwrap_or_default(),
                                     "end": i.end.map(|t| t.to_string()).unwrap_or_default(),
@@ -3694,6 +3705,31 @@ async fn preheat_for_prejoin(
                                         .unwrap_or_default(),
                                 })
                                 .to_string();
+                                if let Some(t) = theme {
+                                    // Its pictures, then the same details again
+                                    // with them, if the pre-join still shows
+                                    // this meeting.
+                                    let (first, qt) = (info.clone(), qt.clone());
+                                    runtime().spawn(async move {
+                                        let mut v: serde_json::Value = serde_json::from_str(&first).unwrap_or_default();
+                                        for (k, uri) in [
+                                            ("logoLight", t.logo_light),
+                                            ("logoDark", t.logo_dark),
+                                            ("backgroundLight", t.background_light),
+                                            ("backgroundDark", t.background_dark),
+                                        ] {
+                                            if !uri.is_empty() {
+                                                v["theme"][k] = crate::video_effects::theme_image(&uri).await.into();
+                                            }
+                                        }
+                                        let updated = v.to_string();
+                                        let _ = qt.queue(move |_| {
+                                            if calling::prejoin_info_json().to_string() == first {
+                                                calling::set_prejoin_info_json(QString::from(updated.as_str()));
+                                            }
+                                        });
+                                    });
+                                }
                                 let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
                             }
                         }
