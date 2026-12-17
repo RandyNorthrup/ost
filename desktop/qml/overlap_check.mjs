@@ -326,9 +326,11 @@ export function badgeOnCorner(f) {
 }
 
 /** The alpha of the black Teams dims the window with behind a dialog, by OST theme: Fluent v9's
- * colorBackgroundOverlay, blackAlpha[40] in Light and blackAlpha[50] in High contrast (TASK-0806;
- * desktop/tests/dialog_overlay.test.mjs) and blackAlpha[50] in Dark (Fluent's webDarkTheme; to
- * check on Teams 26304, 2026-12-17). */
+ * colorBackgroundOverlay, blackAlpha[40] in Light and blackAlpha[50] in Dark and High contrast
+ * (TASK-0806; desktop/tests/dialog_overlay.test.mjs). Read live on Teams 26334 (testpc2,
+ * 2026-12-17, test-infra over CDP): fui-DialogSurface__backdrop rgba(0, 0, 0, 0.4) in Light, 0.5 in
+ * Dark and 0.5 in High contrast; the dialog itself, the hover bar, menus, tooltips and the emoji
+ * picker opaque in all three (rgb 255 / 41 / 0). */
 export const SCRIM = Object.freeze({ light: 0.4, dark: 0.5, highContrast: 0.5 });
 
 /** The scan's intended overlaps (OverlapScan.qml passes them). */
