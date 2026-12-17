@@ -52,6 +52,7 @@ fn main() {
         "qml/KeyboardShortcuts.qml",
         "qml/MentionsView.qml",
         "qml/PreJoin.qml",
+        "qml/CameraPermissionCoachmark.qml",
         "qml/RoomHome.qml",
         "qml/RoomAutoExit.qml",
         "qml/OneDriveView.qml",

@@ -3,11 +3,11 @@ id: TASK-0825
 title: >-
   Camera blocked by the desktop's privacy settings: say so, and where to change
   it, instead of no camera
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-15T11:27:00Z'
-updated_date: '2026-12-17T11:23:00Z'
+updated_date: '2026-12-17T15:41:00Z'
 labels:
   - calls
   - camera
@@ -58,4 +58,31 @@ When the desktop's Camera portal refuses OST (OST_CAMERA_PORTAL=1 or the Flatpak
   - linuxlt has no Application Permissions module (flatpak-kcm isn't installed), so Plasma's page is named only where it exists (or in the Flatpak), else "your privacy settings".
   - The test call's report no longer adds "None found" under "needs permission".
   - The harness keeps OST running through the allow step.
+
+- Follow-up (keyboard lint, TASK-0857 / #693): the coachmark is its own component, CameraPermissionCoachmark.qml. Its close button and "Open privacy settings" are AbstractButtons: Tab stops, Enter and Space, named buttons, and the focus outline on keyboard focus only. tst_camera_permission_coachmark.qml covers it. PreJoin.qml is back to 32 pointer-only buttons.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A camera the desktop's privacy settings block (the Camera portal refused OST: the Flatpak, or OST_CAMERA_PORTAL=1) is now said as such, in Teams' words, and comes back without a restart once it's allowed.
+
+**What it says:**
+- Settings ▸ Devices, pre-join's camera flyout and the call's video flyout say "Allow OST to access your camera. Go to <place> to allow it." instead of "No camera is connected".
+- The place depends on the desktop:
+  - KDE Plasma: System Settings ▸ Application Permissions, where flatpak-kcm provides it.
+  - GNOME: Settings ▸ Privacy & Security ▸ Cameras.
+  - Elsewhere: "your privacy settings".
+- Pre-join shows Teams' permission coachmark with "Open privacy settings" where that page exists.
+- In a call, pressing Camera puts the text in the status bar instead of "Your camera failed".
+- The test call's report no longer adds "None found".
+
+**How it comes back:** a refused portal is asked again whenever a camera list is shown or a camera is turned on, at most every 5 s and never while a request is open.
+
+**Tests:**
+- camera_pw's rate limit, the texts and settings commands per desktop, the echo report, and tst_camera_permission_coachmark.qml (keyboard).
+- `--camera-blocked-test`.
+- Live on linuxlt's KDE (2026-12-17): blocked everywhere; allowed, the camera came back in 9 s.
+
+**PRs:** #710, and the keyboard follow-up.
+<!-- SECTION:FINAL_SUMMARY:END -->
