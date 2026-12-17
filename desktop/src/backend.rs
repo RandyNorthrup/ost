@@ -8805,35 +8805,103 @@ impl AppLoadBackoff {
 const TEAMS_PERSONAL_WEB: &str = "https://teams.live.com/v2/";
 /// The desktop's own settings page for Teams' "Manage Windows settings"
 /// links: date and time ("timezone"), region and language ("region") or
-/// notifications ("notifications", its Do not disturb),
+/// notifications ("notifications", its Do not disturb), and for Teams'
+/// "Open privacy settings" the apps' camera access ("camera"),
 /// in KDE Plasma or GNOME; None elsewhere (the link is then not shown).
 fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> {
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .to_uppercase();
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let on_path = |p: &str| {
         std::env::var_os("PATH")
             .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
     };
+    // (A module that isn't part of every Plasma: its .desktop file.)
+    let has_module = |m: &str| {
+        let dirs = std::env::var("XDG_DATA_DIRS")
+            .ok()
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        std::env::split_paths(&dirs).any(|d| {
+            d.join("applications")
+                .join(format!("{m}.desktop"))
+                .is_file()
+        })
+    };
+    os_settings_command_in(kind, &desktop, on_path, has_module)
+}
+
+/// [`os_settings_command`] for `desktop` (XDG_CURRENT_DESKTOP), with the
+/// programs `on_path` and the Plasma modules `has_module` says are there.
+fn os_settings_command_in(
+    kind: &str,
+    desktop: &str,
+    on_path: impl Fn(&str) -> bool,
+    has_module: impl Fn(&str) -> bool,
+) -> Option<(&'static str, Vec<&'static str>)> {
+    let desktop = desktop.to_uppercase();
     if desktop.contains("KDE") && on_path("systemsettings") {
         let module = match kind {
             "timezone" => "kcm_clock",
             "region" => "kcm_regionandlang",
             "notifications" => "kcm_notifications",
+            // Application Permissions (Plasma's flatpak-kcm, not always
+            // installed).
+            "camera" if has_module("kcm_app-permissions") => "kcm_app-permissions",
             _ => return None,
         };
         return Some(("systemsettings", vec![module]));
     }
     if desktop.contains("GNOME") && on_path("gnome-control-center") {
         let panel = match kind {
-            "timezone" => "datetime",
-            "region" => "region",
-            "notifications" => "notifications",
+            "timezone" => vec!["datetime"],
+            "region" => vec!["region"],
+            "notifications" => vec!["notifications"],
+            // Privacy & Security ▸ Cameras (GNOME 46 on).
+            "camera" => vec!["privacy", "camera"],
             _ => return None,
         };
-        return Some(("gnome-control-center", vec![panel]));
+        return Some(("gnome-control-center", panel));
     }
     None
+}
+
+/// Where the desktop's settings let OST use the camera again once its
+/// privacy settings block it, as the desktop names it: KDE Plasma's and
+/// GNOME's (by XDG_CURRENT_DESKTOP); None on a desktop OST doesn't know.
+fn camera_privacy_place(desktop: &str) -> Option<&'static str> {
+    let desktop = desktop.to_uppercase();
+    if desktop.contains("KDE") {
+        Some("System Settings ▸ Application Permissions")
+    } else if desktop.contains("GNOME") {
+        Some("Settings ▸ Privacy & Security ▸ Cameras")
+    } else {
+        None
+    }
+}
+
+/// Teams' "Allow Teams to access your camera. Go to your privacy settings
+/// to allow it." while the desktop's privacy settings block the camera
+/// (the Camera portal refused OST), naming where on KDE Plasma and GNOME;
+/// "" while they don't.
+pub(crate) fn camera_blocked_text() -> String {
+    if !teams_cli::calling::camera_pw::blocked() {
+        return String::new();
+    }
+    camera_blocked_message()
+}
+
+/// [`camera_blocked_text`]'s text on this desktop, blocked or not.
+pub(crate) fn camera_blocked_message() -> String {
+    camera_blocked_text_for(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+}
+
+fn camera_blocked_text_for(desktop: &str) -> String {
+    match camera_privacy_place(desktop) {
+        Some(place) => teams_cli::i18n::fill(
+            &tr("Allow OST to access your camera. Go to %1 to allow it."),
+            &[place],
+        ),
+        None => tr("Allow OST to access your camera. Go to your privacy settings to allow it."),
+    }
 }
 
 /// Settings ▸ Privacy ▸ "Turn off my camera and mic when my screen locks"
@@ -15096,11 +15164,56 @@ mod toast_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name, photo_target,
-        should_notify,
+        camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones, chat_muted,
+        is_post_thread, listed_chat_name, os_settings_command_in, photo_target, should_notify,
     };
     use serde_json::json;
     use teams_cli::api::directory::PhotoOwner;
+
+    /// A camera the desktop's privacy settings block: Teams' wording, with
+    /// where to allow it on KDE Plasma and GNOME, and Teams' "Open privacy
+    /// settings" opening that page where the desktop has it.
+    #[test]
+    fn a_blocked_camera_says_where_to_allow_it() {
+        assert_eq!(
+            camera_blocked_text_for("KDE"),
+            "Allow OST to access your camera. Go to System Settings ▸ Application Permissions to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("ubuntu:GNOME"),
+            "Allow OST to access your camera. Go to Settings ▸ Privacy & Security ▸ Cameras to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("Hyprland"),
+            "Allow OST to access your camera. Go to your privacy settings to allow it."
+        );
+        assert_eq!(camera_privacy_place(""), None);
+
+        let all = |_: &str| true;
+        let none = |_: &str| false;
+        assert_eq!(
+            os_settings_command_in("camera", "KDE", all, all),
+            Some(("systemsettings", vec!["kcm_app-permissions"]))
+        );
+        // Plasma without Application Permissions (flatpak-kcm): no link.
+        assert_eq!(os_settings_command_in("camera", "KDE", all, none), None);
+        assert_eq!(
+            os_settings_command_in("camera", "ubuntu:GNOME", all, none),
+            Some(("gnome-control-center", vec!["privacy", "camera"]))
+        );
+        // (Not installed, or in the Flatpak, where neither is on PATH.)
+        assert_eq!(os_settings_command_in("camera", "GNOME", none, all), None);
+        assert_eq!(os_settings_command_in("camera", "Hyprland", all, all), None);
+        // The other pages as before.
+        assert_eq!(
+            os_settings_command_in("timezone", "KDE", all, none),
+            Some(("systemsettings", vec!["kcm_clock"]))
+        );
+        assert_eq!(
+            os_settings_command_in("region", "GNOME", all, none),
+            Some(("gnome-control-center", vec!["region"]))
+        );
+    }
 
     /// Only a channel post's thread keeps its deleted messages (Teams'
     /// post view shows their tombstones); a chat or channel window doesn't.

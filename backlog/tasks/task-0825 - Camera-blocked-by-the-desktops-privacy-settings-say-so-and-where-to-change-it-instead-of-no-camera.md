@@ -3,10 +3,11 @@ id: TASK-0825
 title: >-
   Camera blocked by the desktop's privacy settings: say so, and where to change
   it, instead of no camera
-status: To Do
+status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-15T11:27:00Z'
+updated_date: '2026-12-17T07:00:00Z'
 labels:
   - calls
   - camera
@@ -29,3 +30,12 @@ When the desktop's Camera portal refuses OST (OST_CAMERA_PORTAL=1 or the Flatpak
 - [ ] #4 Allowing the camera afterwards (or a fresh request) brings the camera back without restarting OST
 - [ ] #5 Unit tests for the state, and a live check on linuxlt's KDE with the store set to no
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. camera_pw: blocked() (portal refused), ask_again() (a refused portal asked again, at most every 5 s, on a person's camera list or camera turn; the monitor waits for it instead of ending), privacy_place() from XDG_CURRENT_DESKTOP (KDE: System Settings ▸ Application Permissions; GNOME: Settings ▸ Privacy & Security ▸ Cameras; else generic).
+2. Desktop: callBackend.cameraBlockedText() (Teams' 'Allow Teams to access your camera. Go to your privacy settings to allow it.' with the desktop's place); videoDevices asks again while blocked and says blocked; os_settings 'camera' (systemsettings kcm_app-permissions where installed, gnome-control-center privacy camera); a blocked camera turn in a call says so instead of 'Your camera failed'.
+3. QML: pre-join coachmark as Teams' (title, text, Open privacy settings, close), its camera flyout, Settings ▸ Devices' video card and the call's video flyout say blocked, not no camera.
+4. Unit tests (rate limit, place, texts); live check on linuxlt's KDE with the store set to no, then yes.
+<!-- SECTION:PLAN:END -->
