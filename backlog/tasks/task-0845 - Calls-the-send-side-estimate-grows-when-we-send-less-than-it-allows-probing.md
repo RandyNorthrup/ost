@@ -4,6 +4,7 @@ title: 'Calls: the send-side estimate grows when we send less than it allows (pr
 status: To Do
 assignee: []
 created_date: '2026-12-17T00:24:00Z'
+updated_date: '2026-12-17T00:26:00Z'
 labels:
   - calls
 dependencies: []
@@ -19,6 +20,6 @@ Live, a 1:1 call from OST to Teams on the web with transport-wide feedback (#640
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 When what we send stays under the estimate, the estimate still finds the uplink (probing at the start and while application-limited), as WebRTC does
-- [ ] #2 Live: in a 1:1 call with transport-wide feedback on a fast link, the estimate passes 2.5 Mbit/s within 10 s, and a camera fed simple content isn s held below its configured size by the estimate
-- [ ] #3 Tests: an application-limited sender\x27s estimate rises with probe feedback; probing stops at the configured maximum and on overuse
+- [ ] #2 Live: in a 1:1 call with transport-wide feedback on a fast link, the estimate passes 2.5 Mbit/s within 10 s, and a camera fed simple content is not held below its configured size by the estimate
+- [ ] #3 Tests: an application-limited sender's estimate rises with probe feedback; probing stops at the configured maximum and on overuse
 <!-- AC:END -->
