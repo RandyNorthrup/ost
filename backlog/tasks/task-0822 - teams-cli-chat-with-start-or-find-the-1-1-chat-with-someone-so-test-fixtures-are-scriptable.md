@@ -3,9 +3,10 @@ id: TASK-0822
 title: >-
   teams-cli chat-with: start (or find) the 1:1 chat with someone, so test
   fixtures are scriptable
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T06:50:00Z'
+updated_date: '2026-12-17T06:31:00Z'
 labels:
   - cli
   - testing
@@ -23,6 +24,12 @@ A 1:1 chat between two accounts can't be made from a script today: sending to th
 <!-- AC:BEGIN -->
 - [ ] #1 teams-cli chat-with <upn or 8:orgid MRI> finds the 1:1 chat with that person or creates it as Teams does (ensure_one_on_one_chat), and prints its id
 - [ ] #2 Running it again for the same person prints the same id and creates nothing
-- [ ] #3 A person teams-cli can't resolve, or yourself, is refused with a clear message and a non-zero exit
-- [ ] #4 A test covers the command against the chat service mock (created, found, refused)
+- [x] #3 A person teams-cli can't resolve, or yourself, is refused with a clear message and a non-zero exit
+- [x] #4 A test covers the command against the chat service mock (created, found, refused)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- teams-cli chat-with <who> (src/main.rs, api::chat::chat_with_client): a work account's mail address or sign-in name (directory::user_id_by_mail) or its 8:orgid: MRI, normalised to a lowercase 8:orgid: MRI; then ensure_one_on_one_chat (GET the thread, POST /v1/threads with a fixed, unique roster on a 404), printing the id. Yourself, an unknown person, a name that's neither an address nor an MRI, an MRI without an object id, and a mail address on Teams free are refused before any chat request (exit 1). Mock test chat_with_finds_or_makes_the_chat_and_refuses_anyone_else; AC #1 and #2 still want a live run (test5 for test6 should print the 2026-12-15 fixture's id and create nothing).
+<!-- SECTION:NOTES:END -->
