@@ -66,16 +66,17 @@ modules:
         url: https://files.pythonhosted.org/packages/f4/24/2a3e3df732393fed8b3ebf2ec078f05546de641fe1b667ee316ec1dcf3b7/webencodings-0.5.1-py2.py3-none-any.whl
         sha256: a0af1213f3c2226497a97e2b3aa01a7e4bee4f403f95be16fc9acd2947514a78
   # Qt itself: fetch-qt.sh downloads The Qt Company's archives and checks
-  # each against its pinned SHA-256 (the one list of them), then Qt's own
-  # prebuilt Qt WebEngine and Qt PDF are taken out, so the build below
-  # finds only its own.
+  # each against its pinned SHA-256 (the one list of them), with Qt's own
+  # prebuilt Qt WebEngine and Qt PDF (FETCH_QT_WEBENGINE=qt, not OST's
+  # build of them), which are then taken out, so the build below finds
+  # only its own.
   - name: qt
     buildsystem: simple
     build-options:
       build-args:
         - --share=network
     build-commands:
-      - sh desktop/packaging/fetch-qt.sh "$PWD/prefix" "$PWD/archives"
+      - FETCH_QT_WEBENGINE=qt sh desktop/packaging/fetch-qt.sh "$PWD/prefix" "$PWD/archives"
       - cp -a prefix/. /app/
       - find /app/lib \( -name '*.pc' -o -name '*.la' -o -name '*.prl' \) -exec sed -i "s|$PWD/prefix|/app|g" {} +
       - printf '[Paths]\nPrefix=..\n' > /app/bin/qt.conf

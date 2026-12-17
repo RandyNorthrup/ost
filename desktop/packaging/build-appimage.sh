@@ -508,6 +508,13 @@ if env HOME="$ck" XDG_RUNTIME_DIR="$ck/run" XDG_CONFIG_HOME="$ck/config" XDG_STA
   QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 \
   timeout -k 5 120 "$OUT" --check-web >"$ck/log" 2>&1; then
   grep 'check-web:' "$ck/log"
+  # Its Qt WebEngine is OST's build with proprietary codecs (fetch-qt.sh,
+  # TASK-0795): Teams' recordings, videos in chats and Stream need both.
+  if ! grep 'check-web: ok' "$ck/log" | grep -q 'H.264: probably, AAC: probably'; then
+    rm -rf "$ck"
+    echo "error: the AppImage's Qt WebEngine can't play H.264 and AAC (ost-desktop --check-web above)" >&2
+    exit 1
+  fi
   rm -rf "$ck"
 else
   status=$?

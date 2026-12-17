@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Whether a newer release of what OST's packages take from upstream is out
 # (advisories.yml runs it every day; a failure notifies the maintainers):
 #
