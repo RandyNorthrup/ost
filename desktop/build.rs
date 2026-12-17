@@ -25,6 +25,7 @@ fn main() {
         "qml/Conversation.qml",
         "qml/MessagesLoadError.qml",
         "qml/Avatar.qml",
+        "qml/StatusBanner.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
         "qml/SignInWeb.qml",

@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import QtQuick.Controls.Basic
+import QtTest
+import "../qml" as Ost
+
+// TASK-0854: OST's status line takes layout space under the top banners,
+// as Teams' app-level banners do, so a page scrolled to its end shows its
+// last line whole and nothing runs under the line (at the window's bottom
+// it sliced Settings' and Calendar's last lines: the NeoDesk field agent's
+// find on Randy's OST 0.6.0). The scene is Main.qml's frame: a title bar,
+// the app banner, the status line, and a page anchored below them, as
+// every view in Main.qml is (desktop/tests/status_banner_anchors.test.mjs
+// keeps them so). Offscreen (tools/ci/qml-tests.sh).
+Item {
+    id: root
+    width: 800
+    height: 500
+
+    Ost.Theme { id: theme }
+    QtObject { id: backend }
+
+    Rectangle { id: titleBar; width: parent.width; height: 48; color: "#EBEBEB" }
+    Rectangle {
+        id: appBanner
+        anchors { top: titleBar.bottom; left: parent.left; right: parent.right }
+        height: 36; color: "#F5F5F5"
+    }
+    Ost.StatusBanner {
+        id: statusBar
+        anchors { top: appBanner.bottom; left: parent.left; right: parent.right }
+        text: "Couldn't save your settings."
+        th: theme
+    }
+    // A Settings-like page: a scrolling column of lines.
+    ScrollView {
+        id: page
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        clip: true
+        Column {
+            id: lines
+            width: page.width
+            Repeater {
+                model: 60
+                Text { required property int index; width: lines.width; height: 24; text: "Line " + index; font.pixelSize: 14 }
+            }
+        }
+    }
+
+    TestCase {
+        name: "StatusBannerLayout"
+        when: windowShown
+
+        function rectOf(item) { const p = item.mapToItem(root, 0, 0); return Qt.rect(p.x, p.y, item.width, item.height) }
+        function intersects(a, b) { return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height }
+
+        function test_the_status_line_takes_space_and_covers_nothing() {
+            compare(statusBar.height, 24)
+            verify(statusBar.visible)
+            // at the top, under the app banner, the page below it
+            compare(rectOf(statusBar).y, titleBar.height + appBanner.height)
+            compare(rectOf(page).y, titleBar.height + appBanner.height + 24)
+            // scrolled to its end: the last line whole, inside the window
+            const flick = page.contentItem
+            flick.contentY = flick.contentHeight - flick.height
+            waitForRendering(page)
+            const last = lines.children[lines.children.length - 2]   // (the Repeater is the last child)
+            compare(last.text, "Line 59")
+            const r = rectOf(last)
+            verify(r.y >= rectOf(page).y - 0.5 && r.y + r.height <= root.height + 0.5, JSON.stringify(r))
+            // what the page draws is clipped to its viewport, which starts
+            // below the status line: no line shows under it
+            verify(page.clip)
+            verify(!intersects(rectOf(page), rectOf(statusBar)))
+            // and the line covers no part of the page
+            verify(rectOf(statusBar).y + rectOf(statusBar).height <= rectOf(page).y)
+        }
+
+        function test_no_text_no_line() {
+            statusBar.text = ""
+            compare(statusBar.height, 0)
+            verify(!statusBar.visible)
+            compare(rectOf(page).y, titleBar.height + appBanner.height)
+            statusBar.text = "Couldn't save your settings."
+        }
+    }
+}
