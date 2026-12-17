@@ -46,10 +46,10 @@ QtObject {
             if (now - walked >= 50) {
                 walked = now
                 const all = []
-                const walk = it => { if (!it || !it.visible) return; if (it.photoId !== undefined && it.picShown !== undefined && it.width > 0) all.push(it); for (const c of it.children) walk(c) }
+                const walk = it => { if (!it || !it.visible) return; if (it.photoId !== undefined && it.picShown !== undefined && it.width > 0) all.push(it); for (var c of it.children) walk(c) }
                 walk(window.contentItem)
                 const n = { photo: 0, initials: 0, unknown: 0, question: 0, glyph: 0 }
-                all.forEach(a => { const k = shows(a); n[k] = (n[k] || 0) + 1 })
+                all.forEach(a => { var k = shows(a); n[k] = (n[k] || 0) + 1 })
                 photos = n.photo
                 const s = "photo " + n.photo + " initials " + n.initials + " unknown " + n.unknown + " question " + n.question + " glyph " + n.glyph
                 if (s !== last) { last = s; console.warn("AVATARTIME", t, now, s) }
@@ -64,7 +64,7 @@ QtObject {
             if (profileAt && !profileDone) {
                 const card = window.profileCard
                 const big = []
-                const walkCard = it => { if (!it) return; if (it.photoId !== undefined && it.picShown !== undefined && it.size === 100) big.push(it); for (const c of it.children) walkCard(c) }
+                const walkCard = it => { if (!it) return; if (it.photoId !== undefined && it.picShown !== undefined && it.size === 100) big.push(it); for (var c of it.children) walkCard(c) }
                 if (card) walkCard(card.contentItem || card)
                 const ps = big.length ? shows(big[0]) + " name " + JSON.stringify(big[0].name) : "no card avatar"
                 if (ps !== profileLast) { profileLast = ps; console.warn("PROFILETIME", now - profileAt, ps) }

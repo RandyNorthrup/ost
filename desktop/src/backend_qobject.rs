@@ -3121,7 +3121,7 @@ impl qobject::Backend {
         if let Some(n) = api::messages::cached_name(&mri) {
             return QString::from(n.as_str());
         }
-        if self.as_mut().rust_mut().name_lookups.insert(mri.clone()) {
+        if name_lookup_asked(&mut self.as_mut().rust_mut().name_lookups, &mri, &asked) {
             let qt = self.qt_thread();
             runtime().spawn(async move {
                 let name = async {
@@ -3131,12 +3131,20 @@ impl qobject::Backend {
                 let _ = qt.queue(move |mut this| {
                     // (Found: asked again later reads the session's cache.
                     // Not found: not asked again this session.)
+                    // (Every id it was asked by: avatars match their own.)
                     if let Some(n) = name {
-                        this.as_mut().rust_mut().name_lookups.remove(&mri);
-                        this.as_mut().person_name_ready(
-                            QString::from(asked.as_str()),
-                            QString::from(n.as_str()),
-                        );
+                        let waiting = this
+                            .as_mut()
+                            .rust_mut()
+                            .name_lookups
+                            .remove(&mri)
+                            .unwrap_or_default();
+                        for id in waiting {
+                            this.as_mut().person_name_ready(
+                                QString::from(id.as_str()),
+                                QString::from(n.as_str()),
+                            );
+                        }
                     }
                 });
             });

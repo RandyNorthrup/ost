@@ -69,6 +69,9 @@ Rectangle {
     // initials between.)
     property string photoOwner: ""
     function ask() {
+        // (A picture its caller gives without an id, as Group picture's
+        // preview does, is theirs: never asked for nor cleared here.)
+        if (!canAsk && photoOwner.length === 0) return
         const u = canAsk ? backend.photoFor(photoId, knownName) : ""
         if (!u && canAsk && photoOwner === photoId && photo.length > 0 && !backend.photoAbsent(photoId, knownName)) return
         photo = u; photoOwner = photoId
@@ -190,6 +193,11 @@ Rectangle {
         // rounded square, a picture from elsewhere) are clipped on a canvas.
         sourceComponent: String(root.photo).indexOf(".round.png") >= 0 && !root.square ? roundPic : canvasPic
     }
+    // What the canvas draws: a square avatar of a person (a group call's
+    // faces, a call banner's backplate) the cached picture as it is, the
+    // original beside its round copy (same key and version), not the round
+    // one with its corners cut away.
+    readonly property string canvasPhoto: square ? String(photo).replace(/\.round\.png(#|$)/, ".jpg$1") : photo
     Component {
         id: roundPic
         Item {
@@ -225,7 +233,7 @@ Rectangle {
             Image {
                 id: src
                 visible: false
-                source: root.photo
+                source: root.canvasPhoto
                 asynchronous: !parent.local
                 // Decode at the canvas' resolution (sharp, and no full-size copies kept).
                 sourceSize.width: Math.ceil(pic.width * Math.max(1, Screen.devicePixelRatio))

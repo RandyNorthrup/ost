@@ -1702,8 +1702,10 @@ pub struct BackendRust {
     photos: HashMap<String, Option<String>>,
     /// Picture downloads in flight.
     photo_fetching: HashSet<String>,
-    /// person_name lookups in flight (or done without a name), by MRI.
-    name_lookups: HashSet<String>,
+    /// person_name lookups in flight (or done without a name), by MRI, with
+    /// every id the avatars asked by ("8:orgid:…", a bare object id, any
+    /// casing): each is told when the name comes (see name_lookup_asked).
+    name_lookups: HashMap<String, Vec<String>>,
     /// Files' preview pictures by link (file URL, or None for "has none"),
     /// and those downloading.
     thumbnails: HashMap<String, Option<String>>,
@@ -14516,6 +14518,29 @@ fn team_picture_changed(group: &str, etag: &str) -> bool {
     }
 }
 
+/// Note that an avatar asked for `mri`'s name by `asked`: true when no
+/// lookup for that person has started (start one), false when one has (in
+/// flight: `asked` is told with the others when it ends; or done without a
+/// name: not asked again this session).
+pub(crate) fn name_lookup_asked(
+    lookups: &mut HashMap<String, Vec<String>>,
+    mri: &str,
+    asked: &str,
+) -> bool {
+    match lookups.get_mut(mri) {
+        Some(waiting) => {
+            if !waiting.iter().any(|a| a == asked) {
+                waiting.push(asked.to_string());
+            }
+            false
+        }
+        None => {
+            lookups.insert(mri.to_string(), vec![asked.to_string()]);
+            true
+        }
+    }
+}
+
 /// A work person's MRI ("8:orgid:<oid>", lower case) from an avatar's id
 /// ("8:orgid:<oid>" or a bare object id); None for anything else (a team,
 /// a chat, a bot, Teams free, "me").
@@ -15564,10 +15589,12 @@ mod toast_tests {
 mod tests {
     use super::{
         PhotoFetched, camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones,
-        chat_muted, is_post_thread, listed_chat_name, os_settings_command_in, person_mri,
-        photo_by_id_in, photo_checked_age, photo_target, photo_url, should_notify, store_photo,
+        chat_muted, is_post_thread, listed_chat_name, name_lookup_asked, os_settings_command_in,
+        person_mri, photo_by_id_in, photo_checked_age, photo_target, photo_url, should_notify,
+        store_photo,
     };
     use serde_json::json;
+    use std::collections::HashMap;
     use teams_cli::api::directory::PhotoOwner;
 
     /// A camera the desktop's privacy settings block: Teams' wording, with
@@ -15726,6 +15753,23 @@ mod tests {
         ] {
             assert_eq!(person_mri(not), None, "{not}");
         }
+    }
+
+    // Two avatars asking for one person's name by different ids (an MRI and
+    // a bare object id in another case; Codex on #703) start one lookup, and
+    // both are told when it ends; the same id twice is told once.
+    #[test]
+    fn a_name_lookup_tells_every_id_it_was_asked_by() {
+        let mut lookups = HashMap::new();
+        let mri = person_mri(OID).unwrap();
+        let by_mri = format!("8:orgid:{OID}");
+        let by_oid = OID.to_uppercase();
+        assert!(name_lookup_asked(&mut lookups, &mri, &by_mri));
+        assert!(!name_lookup_asked(&mut lookups, &mri, &by_oid));
+        assert!(!name_lookup_asked(&mut lookups, &mri, &by_mri));
+        assert_eq!(lookups.remove(&mri), Some(vec![by_mri, by_oid]));
+        // (ended: the next ask starts a new one)
+        assert!(name_lookup_asked(&mut lookups, &mri, OID));
     }
 
     // TASK-0853: a picture is written once; a refresh that finds it unchanged
