@@ -975,7 +975,11 @@ Rectangle {
     readonly property string tabsKey: (chatId.endsWith("@thread.tacv2") || chatId.endsWith("@thread.skype")) && teamId ? teamId + "|" + chatId : ""
     onTabsKeyChanged: if (tabsKey) appHostBackend.channelTabsLoad(teamId, chatId, chatName)
     // A chat's own tabs (Add a tab's): its thread properties.
-    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0 ? chatId : ""
+    // (Never for a listed legacy @thread.skype channel, though isChannel may
+    // still hold the last conversation's: teamId, read by the id, says so,
+    // and its chat load would replace the channel's tabs.)
+    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0
+        && !(chatId.endsWith("@thread.skype") && teamId) ? chatId : ""
     onChatTabsKeyChanged: if (chatTabsKey) appHostBackend.chatTabsLoad(chatId)
     /// Teams' "+" (Add a tab): chats, meeting chats and channels.
     readonly property bool canAddTab: !backend.personalAccount && !pane && (!popout || windowTabs) && !isSelf && chatId.indexOf("19:") === 0
