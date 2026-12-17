@@ -1038,17 +1038,16 @@ Rectangle {
     // and write it as plain text.
     // Test hook: show the hover bar on this message (--actions-test).
     property string forceBarId: ""
-    // Teams' hover bar keeps a 1500 ms pointer safe zone (Fluent's
-    // safeZone timeout, 318259 `Xc`; TASK-0645): leaving a message upwards,
-    // towards its bar over the message above, keeps that bar up for 1.5 s
-    // and the message above's own bar down, so the pointer can reach ···.
-    property string safeBarId: ""
+    // Teams' hover bar keeps Fluent's safe zone (318259 `Xc`; TASK-0645,
+    // TASK-0852): leaving a message towards its bar over the message above
+    // keeps that bar up, and the message above's own bar down, while the
+    // pointer heads for the bar (at most 1.5 s), so it can reach ···.
+    SafeZone { id: safeZone }
     // Teams shows the hover bar only to a member of the chat (318259,
     // isUserMember): once its roster is in and you aren't on it (a chat
     // you left, opened from search), there's none (TASK-0645).
     readonly property bool userMember: isChannel || pane || chatMembers.length === 0
         || chatMembers.some(m => String(m.mri || "").toLowerCase() === String(backend.userMri || "").toLowerCase())
-    Timer { id: safeBarTimer; interval: 1500; onTriggered: root.safeBarId = "" }
     // The message being quoted in the compose box (Reply with quote).
     property var quoting: null
     function replyWithQuote(m) {
@@ -1605,7 +1604,7 @@ Rectangle {
     onChatIdChanged: {
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         root.deleteFailedIds = ({})
-        safeBarTimer.stop(); root.safeBarId = ""
+        safeZone.end()
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
         // A pasted file link's card and its access banner stay with the
@@ -3554,6 +3553,9 @@ Rectangle {
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
+        // The pointer's moves over the list: while the safe zone holds a
+        // bar, it lets go as soon as they leave the zone (TASK-0852).
+        HoverHandler { onPointChanged: safeZone.track(point.scenePosition) }
         // Teams free's start of a 1:1 you started (teams.live.com,
         // 2026-11-28): over the first message, their 96 px picture,
         // "Now chatting with {first name}" (20/28 bold) 12 under it and
@@ -3613,7 +3615,7 @@ Rectangle {
         onContentYChanged: {
             root.navSoon()
             // (The hover bar closes on scroll: no safe zone holds it.)
-            if (root.safeBarId !== "") { safeBarTimer.stop(); root.safeBarId = "" }
+            if (safeZone.holding !== "") safeZone.end()
             if (root.rowsDirty) return
             const i = topIndex()
             if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "" && !root.historyCut) {
@@ -4370,6 +4372,13 @@ Rectangle {
                 id: bubble
                 visible: !msg.isRow && !msg.editingThis
                 y: msg.bubbleY
+                // The hover bar's region: the bubble, as Teams (TASK-0852).
+                BubbleHover {
+                    id: msgHover
+                    messageId: msg.modelData.id || ""
+                    zone: safeZone
+                    bar: actions.item as Item
+                }
                 // Inline pictures, then GIFs and stickers.
                 readonly property var imgs: (msg.modelData.images || []).concat(msg.modelData.media || [])
                 readonly property bool imageOnly: imgs.length > 0 && msg.modelData.text === "Image"
@@ -5387,14 +5396,6 @@ Rectangle {
                 reactions: msg.reactions
                 }
             }
-            HoverHandler {
-                id: msgHover
-                // (Left upwards, towards the bar: its safe zone.)
-                onHoveredChanged: {
-                    if (hovered) { if (root.safeBarId === msg.modelData.id) { safeBarTimer.stop(); root.safeBarId = "" } }
-                    else if (actions.shown && point.position.y <= bubble.y + 4) { root.safeBarId = msg.modelData.id; safeBarTimer.restart() }
-                }
-            }
             // Fluent's focus ring on the focused message: 2 px, 2 outside
             // the bubble (Teams' ::after, inset -2), radius 4.
             Rectangle {
@@ -5502,8 +5503,8 @@ Rectangle {
             Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
-                    && (root.safeBarId === "" || root.safeBarId === msg.modelData.id) && root.userMember
-                readonly property bool wanted: can && (msgHover.hovered || root.safeBarId === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
+                    && (safeZone.holding === "" || safeZone.holding === msg.modelData.id) && root.userMember
+                readonly property bool wanted: can && (msgHover.hovered || safeZone.holding === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
                 readonly property bool shown: !!item && item.visible
                 property bool made: false
                 onWantedChanged: if (wanted) made = true
