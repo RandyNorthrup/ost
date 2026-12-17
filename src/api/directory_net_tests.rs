@@ -295,6 +295,61 @@ async fn pictures_of_people_and_teams_by_object_id() {
     assert_eq!(server.requests().len(), before);
 }
 
+// TASK-0853: a kept picture is asked for again with its ETag; an unchanged
+// one comes back as NotModified, a new one with its own ETag.
+#[tokio::test]
+async fn pictures_are_asked_again_with_their_etag() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mint(&server);
+    let person = format!("{MT}/beta/users/{ME_OID}/profilepicturev2/8:orgid:{OTHER}");
+    server.on("GET", &person, |req| {
+        if req.header("if-none-match").as_deref() == Some("\"v1\"") {
+            Reply::status(304)
+        } else {
+            Reply::bytes(200, "image/jpeg", vec![0xff, 0xd8, 0xff]).header("etag", "\"v1\"")
+        }
+    });
+    let first = photo_versioned(&client, PhotoOwner::User, OTHER, "Ann Lee", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        first,
+        Picture::Bytes {
+            bytes: vec![0xff, 0xd8, 0xff],
+            etag: Some("\"v1\"".into())
+        }
+    );
+    assert_eq!(server.requests_to(&person)[0].header("if-none-match"), None);
+    let again = photo_versioned(&client, PhotoOwner::User, OTHER, "Ann Lee", Some("\"v1\""))
+        .await
+        .unwrap();
+    assert_eq!(again, Picture::NotModified);
+    assert_eq!(
+        server.requests_to(&person)[1]
+            .header("if-none-match")
+            .as_deref(),
+        Some("\"v1\"")
+    );
+    // A service that sends none: no ETag kept, and photo() is unchanged.
+    server.on("GET", &person, |_| Reply::bytes(200, "image/jpeg", vec![7]));
+    assert_eq!(
+        photo_versioned(&client, PhotoOwner::User, OTHER, "Ann Lee", Some("\"v1\""))
+            .await
+            .unwrap(),
+        Picture::Bytes {
+            bytes: vec![7],
+            etag: None
+        }
+    );
+    assert_eq!(
+        photo(&client, PhotoOwner::User, OTHER, "Ann Lee")
+            .await
+            .unwrap(),
+        Some(vec![7])
+    );
+}
+
 #[tokio::test]
 async fn pictures_by_name_by_mail_and_of_teams_free_people() {
     let server = MockServer::start();

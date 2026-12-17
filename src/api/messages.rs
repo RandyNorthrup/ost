@@ -2491,8 +2491,9 @@ pub fn cached_name(mri: &str) -> Option<String> {
     names().lock().unwrap().get(mri).cloned()
 }
 
-/// Remember a person's display name (learnt from a lookup).
-pub(crate) fn remember_name(mri: &str, name: &str) {
+/// Remember a person's display name (learnt from a lookup, or from where
+/// the app shows it: TASK-0853).
+pub fn remember_name(mri: &str, name: &str) {
     names()
         .lock()
         .unwrap()

@@ -3050,40 +3050,24 @@ impl qobject::Backend {
             self.as_mut().rust_mut().photos.insert(id_key, None);
             return QString::default();
         };
-        // The name is part of the key: Teams draws initials pictures from it.
-        let name_hash = name.bytes().fold(0x811c9dc5u32, |h, b| {
-            (h ^ b as u32).wrapping_mul(0x01000193)
-        });
-        // Thread ids (and Teams free ids) aren't file names: they're keyed
-        // by their hash.
-        let key_source = oid.clone();
-        let oid_key = if matches!(
-            owner,
-            api::directory::PhotoOwner::Chat
-                | api::directory::PhotoOwner::Mail
-                | api::directory::PhotoOwner::Consumer
-                | api::directory::PhotoOwner::SharePoint
-        ) {
-            format!(
-                "{:08x}",
-                key_source.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32)
-                    .wrapping_mul(0x01000193))
-            )
-        } else {
-            oid.clone()
-        };
-        let key = format!(
-            "{}-{oid_key}-{name_hash:08x}",
-            match owner {
-                api::directory::PhotoOwner::Team => "team",
-                api::directory::PhotoOwner::Named => "named",
-                api::directory::PhotoOwner::User => "user",
-                api::directory::PhotoOwner::Chat => "chat",
-                api::directory::PhotoOwner::Mail => "mail",
-                api::directory::PhotoOwner::Consumer => "tfl",
-                api::directory::PhotoOwner::SharePoint => "sp",
+        // No name yet (an avatar whose person isn't named yet: a profile
+        // card opening, a list before its names load): the person's newest
+        // cached picture at once, whatever name it was asked with; it's
+        // asked for again once the name is known (TASK-0853).
+        if name.trim().is_empty() {
+            if owner != api::directory::PhotoOwner::User {
+                return QString::default();
             }
-        );
+            let found = photo_by_id_from_disk(&format!("user-{oid}-"));
+            if found.is_some() {
+                self.as_mut()
+                    .rust_mut()
+                    .photos
+                    .insert(id_key, found.clone());
+            }
+            return QString::from(found.as_deref().unwrap_or(""));
+        }
+        let key = photo_key(owner, &oid, &name);
         let (cached, fresh) = photo_from_disk(&key);
         if let Some(c) = &cached {
             self.as_mut()
@@ -3131,9 +3115,17 @@ impl qobject::Backend {
                         }
                     }
                     match result {
-                        Ok(url) => {
-                            this.as_mut().rust_mut().photos.insert(id_key, url);
-                            this.as_mut().photo_ready(QString::from(id2.as_str()));
+                        Ok(fetched) => {
+                            // (A background refresh that found the cached
+                            // picture unchanged leaves the avatars alone.)
+                            let before = this
+                                .as_mut()
+                                .rust_mut()
+                                .photos
+                                .insert(id_key, fetched.url.clone());
+                            if fetched.changed || before != Some(fetched.url) {
+                                this.as_mut().photo_ready(QString::from(id2.as_str()));
+                            }
                         }
                         Err(e) => tracing::debug!("photo unavailable: {}", short_error(&e)),
                     }
@@ -3141,6 +3133,47 @@ impl qobject::Backend {
             });
         }
         QString::from(with_picture_mark(&id, cached.flatten().as_deref().unwrap_or("")).as_str())
+    }
+
+    pub fn person_name(mut self: Pin<&mut Self>, id: &QString) -> QString {
+        let asked = id.to_string();
+        let Some(mri) = person_mri(&asked) else {
+            return QString::default();
+        };
+        if let Some(n) = api::messages::cached_name(&mri) {
+            return QString::from(n.as_str());
+        }
+        if self.as_mut().rust_mut().name_lookups.insert(mri.clone()) {
+            let qt = self.qt_thread();
+            runtime().spawn(async move {
+                let name = async {
+                    api::messages::person_name(&TeamsClient::new().await.ok()?, &mri).await
+                }
+                .await;
+                let _ = qt.queue(move |mut this| {
+                    // (Found: asked again later reads the session's cache.
+                    // Not found: not asked again this session.)
+                    if let Some(n) = name {
+                        this.as_mut().rust_mut().name_lookups.remove(&mri);
+                        this.as_mut().person_name_ready(
+                            QString::from(asked.as_str()),
+                            QString::from(n.as_str()),
+                        );
+                    }
+                });
+            });
+        }
+        QString::default()
+    }
+
+    pub fn remember_person_name(&self, id: &QString, name: &QString) {
+        let name = name.to_string();
+        if let Some(mri) = person_mri(&id.to_string())
+            && !name.trim().is_empty()
+            && name.trim() != "?"
+        {
+            api::messages::remember_name(&mri, name.trim());
+        }
     }
 
     pub fn file_thumbnail(mut self: Pin<&mut Self>, url: &QString) -> QString {

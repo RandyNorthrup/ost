@@ -200,6 +200,12 @@ unsafe extern "C" {
     /// Teams' taskbar badge on the window icon (src/native.cpp): the
     /// unread count, or with none, the presence glyph of `kind`.
     fn ost_set_taskbar_badge(count: i32, kind: *const core::ffi::c_char);
+    /// A cached picture as a round avatar PNG (src/native.cpp).
+    fn ost_round_picture(
+        src: *const core::ffi::c_char,
+        dst: *const core::ffi::c_char,
+        size: i32,
+    ) -> bool;
     /// How the banner window can be placed (src/native.cpp).
     fn ost_banner_support() -> i32;
     /// A window's committed surface alpha bits (src/native.cpp).
@@ -852,6 +858,10 @@ pub mod qobject {
         #[qsignal]
         fn photo_ready(self: Pin<&mut Backend>, id: QString);
 
+        /// A name person_name looked up has come (`id` as it was asked).
+        #[qsignal]
+        fn person_name_ready(self: Pin<&mut Backend>, id: QString, name: QString);
+
         /// A file's preview picture asked for with file_thumbnail is ready.
         #[qsignal]
         fn thumbnail_ready(self: Pin<&mut Backend>, url: QString);
@@ -906,6 +916,18 @@ pub mod qobject {
         /// a download when needed and signals photo_ready when it lands.
         #[qinvokable]
         fn photo_for(self: Pin<&mut Backend>, id: &QString, name: &QString) -> QString;
+
+        /// A person's display name ("8:orgid:<oid>" or "<oid>") if the
+        /// session knows it; else "" and a lookup (their short profile),
+        /// signalled with person_name_ready. An avatar whose name isn't
+        /// known yet draws initials from it (TASK-0853).
+        #[qinvokable]
+        fn person_name(self: Pin<&mut Backend>, id: &QString) -> QString;
+
+        /// Remember a person's name where the app shows it (the picture a
+        /// profile card opens from), so the card names them at once.
+        #[qinvokable]
+        fn remember_person_name(self: &Backend, id: &QString, name: &QString);
 
         /// Whether `id` is known to have no picture (asked for already):
         /// SharePoint's dialogs then draw their grey figure, not initials.
@@ -1662,6 +1684,8 @@ pub struct BackendRust {
     photos: HashMap<String, Option<String>>,
     /// Picture downloads in flight.
     photo_fetching: HashSet<String>,
+    /// person_name lookups in flight (or done without a name), by MRI.
+    name_lookups: HashSet<String>,
     /// Files' preview pictures by link (file URL, or None for "has none"),
     /// and those downloading.
     thumbnails: HashMap<String, Option<String>>,
@@ -14591,6 +14615,15 @@ fn team_picture_changed(group: &str, etag: &str) -> bool {
     }
 }
 
+/// A work person's MRI ("8:orgid:<oid>", lower case) from an avatar's id
+/// ("8:orgid:<oid>" or a bare object id); None for anything else (a team,
+/// a chat, a bot, Teams free, "me").
+pub(crate) fn person_mri(id: &str) -> Option<String> {
+    let oid = teams_cli::identity::work_object_id(id).unwrap_or(id);
+    (oid.len() == 36 && oid.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+        .then(|| format!("8:orgid:{}", oid.to_ascii_lowercase()))
+}
+
 /// The owner and object id behind a photo_for id.
 fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::PhotoOwner, String)> {
     use api::directory::PhotoOwner;
@@ -14653,22 +14686,162 @@ fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::Photo
     valid.then_some((owner, oid.to_ascii_lowercase()))
 }
 
+/// A picture's name in the cache (`<owner>-<id>-<name hash>`): the name is
+/// part of it, as Teams draws initials pictures from it; thread ids (and
+/// Teams free and mail ids) aren't file names and go by their hash.
+fn photo_key(owner: api::directory::PhotoOwner, oid: &str, name: &str) -> String {
+    use api::directory::PhotoOwner;
+    let fnv = |s: &str| {
+        s.bytes().fold(0x811c9dc5u32, |h, b| {
+            (h ^ b as u32).wrapping_mul(0x01000193)
+        })
+    };
+    let oid_key = if matches!(
+        owner,
+        PhotoOwner::Chat | PhotoOwner::Mail | PhotoOwner::Consumer | PhotoOwner::SharePoint
+    ) {
+        format!("{:08x}", fnv(oid))
+    } else {
+        oid.to_string()
+    };
+    let kind = match owner {
+        PhotoOwner::Team => "team",
+        PhotoOwner::Named => "named",
+        PhotoOwner::User => "user",
+        PhotoOwner::Chat => "chat",
+        PhotoOwner::Mail => "mail",
+        PhotoOwner::Consumer => "tfl",
+        PhotoOwner::SharePoint => "sp",
+    };
+    format!("{kind}-{oid_key}-{:08x}", fnv(name))
+}
+
+/// Pictures asked for ahead of their avatars (TASK-0853): the chat list's
+/// first chats as it first comes, an opened chat's senders as its messages
+/// come. Each one not cached, or not checked within PHOTO_TTL, is
+/// downloaded (four at a time) into the cache, where the avatars made for
+/// them find it at once. `people`: (avatar id, name) as the avatars ask.
+pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
+    let my_oid = teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.object_id());
+    let mut seen = HashSet::new();
+    let wanted: Vec<_> = people
+        .into_iter()
+        .filter(|(id, name)| !name.trim().is_empty() && seen.insert(id.clone()))
+        .filter_map(|(id, name)| {
+            let (owner, oid) = photo_target(&id, my_oid.as_deref())?;
+            let key = photo_key(owner, &oid, &name);
+            let (_, fresh) = photo_from_disk(&key);
+            (!fresh).then_some((owner, oid, name, key))
+        })
+        .take(40)
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    runtime().spawn(async move {
+        use futures::StreamExt;
+        let n = wanted.len();
+        let done = futures::stream::iter(wanted)
+            .map(|(owner, oid, name, key)| async move {
+                fetch_photo(owner, &oid, &name, &key).await.is_ok()
+            })
+            .buffer_unordered(4)
+            .filter(|ok| std::future::ready(*ok))
+            .count()
+            .await;
+        tracing::debug!("pictures prefetched: {done} of {n}");
+    });
+}
+
+/// A cached picture's URL: its file, with the file's write time as the
+/// fragment, so a picture the background refresh replaced is a new URL to
+/// the image cache, and one it found unchanged keeps its URL (TASK-0853).
+fn photo_url(jpg: &std::path::Path) -> String {
+    let version = jpg
+        .metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("file://{}#{version}", jpg.display())
+}
+
+/// What an avatar shows for a cached picture: a person's or group chat's as
+/// the round PNG made from it (`<key>.round.png`, made again when the
+/// picture is newer; see ost_round_picture), a team's (rounded squares) as
+/// it is; versioned as [`photo_url`].
+fn avatar_url(jpg: &std::path::Path) -> String {
+    let url = photo_url(jpg);
+    match round_picture(jpg) {
+        Some(round) => {
+            let version = url.rsplit_once('#').map(|(_, v)| v).unwrap_or("0");
+            format!("file://{}#{version}", round.display())
+        }
+        None => url,
+    }
+}
+
+/// The round PNG of a cached picture, made when missing or older than it;
+/// None for a team's picture or when it can't be made.
+fn round_picture(jpg: &std::path::Path) -> Option<std::path::PathBuf> {
+    let name = jpg.file_name()?.to_str()?;
+    if name.starts_with("team-") {
+        return None;
+    }
+    let round = jpg.with_file_name(format!("{}.round.png", name.strip_suffix(".jpg")?));
+    let at = |p: &std::path::Path| p.metadata().and_then(|m| m.modified()).ok();
+    if let (Some(r), Some(j)) = (at(&round), at(jpg))
+        && r >= j
+    {
+        return Some(round);
+    }
+    let tmp = round.with_extension("tmp.png");
+    let src = std::ffi::CString::new(jpg.to_str()?).ok()?;
+    let dst = std::ffi::CString::new(tmp.to_str()?).ok()?;
+    // SAFETY: two C strings; ost_round_picture only reads and writes files
+    // (QImage and QPainter on its own image, any thread).
+    if !unsafe { ost_round_picture(src.as_ptr(), dst.as_ptr(), 196) } {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, &round).ok()?;
+    Some(round)
+}
+
+/// When a cached picture (or its absence) was last confirmed: its own write
+/// time, or a later check that found it unchanged (`<key>.checked`).
+fn photo_checked_age(
+    dir: &std::path::Path,
+    key: &str,
+    file: &std::path::Path,
+) -> Option<std::time::Duration> {
+    let at = |p: &std::path::Path| p.metadata().and_then(|m| m.modified()).ok();
+    let last = match (at(file), at(&dir.join(format!("{key}.checked")))) {
+        (Some(a), Some(b)) => a.max(b),
+        (a, b) => a.or(b)?,
+    };
+    last.elapsed().ok()
+}
+
 /// A cached picture: Some(Some(url)) when there is one, Some(None) when
 /// the account has none; `fresh` says whether it is within PHOTO_TTL.
 fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
     let Some(dir) = photo_dir() else {
         return (None, false);
     };
-    let fresh = |p: &std::path::Path| {
-        p.metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.elapsed().ok())
-            .is_some_and(|age| age < PHOTO_TTL)
-    };
+    let fresh =
+        |p: &std::path::Path| photo_checked_age(&dir, key, p).is_some_and(|age| age < PHOTO_TTL);
     let jpg = dir.join(format!("{key}.jpg"));
     if jpg.exists() {
-        return (Some(Some(format!("file://{}", jpg.display()))), fresh(&jpg));
+        return (Some(Some(avatar_url(&jpg))), fresh(&jpg));
     }
     let none = dir.join(format!("{key}.none"));
     if none.exists() {
@@ -14677,40 +14850,128 @@ fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
     (None, false)
 }
 
-/// Download a picture into the cache; returns its file URL, or None when
-/// the account has no picture.
+/// The newest cached picture of a person whatever name it was asked with
+/// (`user-<oid>-*.jpg`): what an avatar shows at once while the name isn't
+/// known yet (TASK-0853).
+fn photo_by_id_from_disk(prefix: &str) -> Option<String> {
+    Some(avatar_url(&photo_by_id_in(&photo_dir()?, prefix)?))
+}
+
+fn photo_by_id_in(dir: &std::path::Path, prefix: &str) -> Option<std::path::PathBuf> {
+    let newest = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            n.starts_with(prefix) && n.ends_with(".jpg")
+        })
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .max_by_key(|(t, _)| *t)?;
+    Some(newest.1)
+}
+
+/// What a picture download did to the cache.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PhotoFetched {
+    /// The picture's URL, or None when the account has none.
+    pub url: Option<String>,
+    /// Whether it differs from what was cached before (a new or changed
+    /// picture, or one that went away): only then do avatars swap.
+    pub changed: bool,
+}
+
+/// Download a picture into the cache (asked with the kept copy's ETag, if
+/// any): a new or changed picture is written with its ETag, an unchanged
+/// one is only marked checked (`<key>.checked`), so its file and URL stay.
 async fn fetch_photo(
     owner: api::directory::PhotoOwner,
     oid: &str,
     name: &str,
     key: &str,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<PhotoFetched> {
     let client = TeamsClient::new().await?;
-    let bytes = api::directory::photo(&client, owner, oid, name).await?;
     let dir = photo_dir().ok_or_else(|| anyhow::anyhow!("No cache directory"))?;
-    std::fs::create_dir_all(&dir)?;
+    let jpg = dir.join(format!("{key}.jpg"));
+    let etag_file = dir.join(format!("{key}.etag"));
+    let kept_etag = jpg
+        .exists()
+        .then(|| std::fs::read_to_string(&etag_file).ok())
+        .flatten();
+    let picture =
+        api::directory::photo_versioned(&client, owner, oid, name, kept_etag.as_deref()).await?;
+    let mut fetched = store_photo(&dir, key, picture)?;
+    if fetched.url.is_some() {
+        fetched.url = Some(avatar_url(&jpg));
+    }
+    Ok(fetched)
+}
+
+/// [`fetch_photo`]'s cache side, for a picture as the service answered.
+fn store_photo(
+    dir: &std::path::Path,
+    key: &str,
+    picture: api::directory::Picture,
+) -> anyhow::Result<PhotoFetched> {
+    use api::directory::Picture;
+    std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         if let Some(ost) = dir.parent() {
             std::fs::set_permissions(ost, std::fs::Permissions::from_mode(0o700))?;
         }
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     }
     let jpg = dir.join(format!("{key}.jpg"));
     let none = dir.join(format!("{key}.none"));
-    match bytes {
-        Some(b) => {
-            let tmp = dir.join(format!("{key}.tmp"));
-            write_private(&tmp, &b)?;
-            std::fs::rename(&tmp, &jpg)?;
-            let _ = std::fs::remove_file(&none);
-            Ok(Some(format!("file://{}", jpg.display())))
+    let etag_file = dir.join(format!("{key}.etag"));
+    let checked = dir.join(format!("{key}.checked"));
+    match picture {
+        Picture::NotModified if jpg.exists() => {
+            write_private(&checked, b"")?;
+            Ok(PhotoFetched {
+                url: Some(photo_url(&jpg)),
+                changed: false,
+            })
         }
-        None => {
+        // (304 with nothing kept: the ETag went with its file)
+        Picture::NotModified => anyhow::bail!("Picture unchanged but not kept"),
+        Picture::Bytes { bytes, etag } => {
+            let same = std::fs::read(&jpg).is_ok_and(|old| old == bytes);
+            match &etag {
+                Some(e) => write_private(&etag_file, e.as_bytes())?,
+                None => {
+                    let _ = std::fs::remove_file(&etag_file);
+                }
+            }
+            let _ = std::fs::remove_file(&none);
+            if same {
+                write_private(&checked, b"")?;
+                return Ok(PhotoFetched {
+                    url: Some(photo_url(&jpg)),
+                    changed: false,
+                });
+            }
+            let tmp = dir.join(format!("{key}.tmp"));
+            write_private(&tmp, &bytes)?;
+            std::fs::rename(&tmp, &jpg)?;
+            let _ = std::fs::remove_file(&checked);
+            Ok(PhotoFetched {
+                url: Some(photo_url(&jpg)),
+                changed: true,
+            })
+        }
+        Picture::Absent => {
+            let had = jpg.exists() || !none.exists();
             write_private(&none, b"")?;
             let _ = std::fs::remove_file(&jpg);
-            Ok(None)
+            let _ = std::fs::remove_file(&etag_file);
+            let _ = std::fs::remove_file(&checked);
+            Ok(PhotoFetched {
+                url: None,
+                changed: had,
+            })
         }
     }
 }
@@ -15542,6 +15803,131 @@ mod tests {
             listed_chat_name(&chats, &json!(null), "19:general@thread.tacv2"),
             None
         );
+    }
+
+    #[test]
+    fn person_mris_are_work_users_only() {
+        let want = Some(format!("8:orgid:{}", OID.to_ascii_lowercase()));
+        assert_eq!(person_mri(&format!("8:orgid:{OID}")), want);
+        assert_eq!(person_mri(&OID.to_uppercase()), want);
+        for not in [
+            "me",
+            "",
+            "team:x",
+            "19:abc@thread.v2",
+            "28:bot",
+            "8:live:.cid.1",
+        ] {
+            assert_eq!(person_mri(not), None, "{not}");
+        }
+    }
+
+    // TASK-0853: a picture is written once; a refresh that finds it unchanged
+    // (the same bytes, or 304 for its ETag) keeps its file and URL, so avatars
+    // don't swap; a changed one is a new URL; one that went away is None.
+    #[test]
+    fn the_picture_cache_swaps_only_changed_pictures() {
+        use api::directory::Picture;
+        let root = std::env::temp_dir().join(format!("ost-photo-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let photos = root.join("photos");
+        let key = format!("user-{OID}-0000abcd");
+        let first = store_photo(
+            &photos,
+            &key,
+            Picture::Bytes {
+                bytes: vec![1, 2, 3],
+                etag: Some("\"a\"".into()),
+            },
+        )
+        .unwrap();
+        assert!(first.changed);
+        let url = first.url.clone().unwrap();
+        assert!(
+            url.starts_with("file://") && url.contains(&format!("{key}.jpg#")),
+            "{url}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(photos.join(format!("{key}.etag"))).unwrap(),
+            "\"a\""
+        );
+        // (the next write is a later time, as a day later)
+        let jpg = photos.join(format!("{key}.jpg"));
+        let back = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&jpg)
+            .unwrap()
+            .set_modified(back)
+            .unwrap();
+        let url = photo_url(&jpg);
+        let same = store_photo(
+            &photos,
+            &key,
+            Picture::Bytes {
+                bytes: vec![1, 2, 3],
+                etag: Some("\"a\"".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            same,
+            PhotoFetched {
+                url: Some(url.clone()),
+                changed: false
+            }
+        );
+        assert_eq!(
+            store_photo(&photos, &key, Picture::NotModified).unwrap(),
+            PhotoFetched {
+                url: Some(url.clone()),
+                changed: false
+            }
+        );
+        // checked just now: fresh, though the file itself is an hour old
+        assert!(
+            photo_checked_age(&photos, &key, &jpg).unwrap() < std::time::Duration::from_secs(60)
+        );
+        let changed = store_photo(
+            &photos,
+            &key,
+            Picture::Bytes {
+                bytes: vec![9],
+                etag: None,
+            },
+        )
+        .unwrap();
+        assert!(changed.changed);
+        assert_ne!(changed.url.as_deref(), Some(url.as_str()));
+        assert!(!photos.join(format!("{key}.etag")).exists());
+        // found by the person's id alone, whatever name it was asked with
+        assert_eq!(
+            photo_by_id_in(&photos, &format!("user-{OID}-")),
+            Some(jpg.clone())
+        );
+        assert_eq!(
+            photo_by_id_in(&photos, "user-00000000-0000-0000-0000-000000000000-"),
+            None
+        );
+        let gone = store_photo(&photos, &key, Picture::Absent).unwrap();
+        assert_eq!(
+            gone,
+            PhotoFetched {
+                url: None,
+                changed: true
+            }
+        );
+        assert!(!jpg.exists() && photos.join(format!("{key}.none")).exists());
+        assert_eq!(
+            store_photo(&photos, &key, Picture::Absent).unwrap(),
+            PhotoFetched {
+                url: None,
+                changed: false
+            }
+        );
+        // 304 for a picture no longer kept: an error, nothing cached
+        assert!(store_photo(&photos, &key, Picture::NotModified).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

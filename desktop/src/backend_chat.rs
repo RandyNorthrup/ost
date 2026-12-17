@@ -3403,6 +3403,13 @@ impl qobject::ChatBackend {
                 c
             })
             .collect();
+        // The list's first chats' pictures, asked for ahead of their rows
+        // the first time it comes (TASK-0853).
+        static PICTURES_ASKED: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        if !list.is_empty() && !PICTURES_ASKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            super::prefetch_photos(list.iter().take(40).filter_map(chat_picture_id).collect());
+        }
         let text = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
         self.as_mut().set_chats_json(QString::from(text.as_str()));
         // (Kept for the next start: at most every 30 s.)
@@ -8596,6 +8603,9 @@ impl qobject::ChatBackend {
                         let n = json.len() as i64;
                         this.as_mut()
                             .set_messages_json(QString::from(json.as_str()));
+                        // The chat's senders' pictures, ahead of the
+                        // avatars made as it scrolls (TASK-0853).
+                        super::prefetch_photos(message_senders(&json));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
                         // (A message shown from a push after this load kept
                         // its timeline is in the kept one, not in `json`.)
@@ -12390,6 +12400,48 @@ pub(crate) fn poll_presence_now() {
     presence_now().notify_one();
 }
 
+/// The picture a chat list row asks for (ChatList.qml's avatar): the 1:1
+/// person's, or a group chat's merged one (not a meeting's), with its name.
+fn chat_picture_id(c: &serde_json::Value) -> Option<(String, String)> {
+    let name = c["name"].as_str().unwrap_or_default().to_string();
+    let id = c["id"].as_str().unwrap_or_default();
+    // (ChatList.qml's isMeeting: a truthy `meeting`, or a meeting's id)
+    let meeting = match &c["meeting"] {
+        serde_json::Value::Null => false,
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::String(s) => !s.is_empty(),
+        _ => true,
+    } || id.starts_with("19:meeting_");
+    match c["peerMri"].as_str().filter(|m| !m.is_empty()) {
+        Some(mri) => Some((mri.to_string(), name)),
+        None if c["isGroup"].as_bool() == Some(true) && !meeting && !id.is_empty() => {
+            Some((format!("chat:{id}"), name))
+        }
+        None => None,
+    }
+}
+
+/// A chat's senders (newest first, people only) with their names, as its
+/// message avatars ask for their pictures.
+fn message_senders(json: &str) -> Vec<(String, String)> {
+    let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    list.iter()
+        .rev()
+        .filter(|m| m["sender_app"].as_str().unwrap_or_default().is_empty())
+        .filter_map(|m| {
+            let mri = m["sender_mri"]
+                .as_str()
+                .filter(|s| s.starts_with("8:orgid:"))?;
+            Some((
+                mri.to_string(),
+                m["sender"].as_str().unwrap_or_default().to_string(),
+            ))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
 mod reach_tests;
@@ -12397,3 +12449,57 @@ mod reach_tests;
 #[cfg(test)]
 #[path = "backend_chat_upload_tests.rs"]
 mod upload_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod picture_prefetch_tests {
+    use super::*;
+
+    // TASK-0853: the pictures asked for ahead are the ones the rows and the
+    // message avatars ask for.
+    #[test]
+    fn prefetched_pictures_are_the_rows_and_senders() {
+        let p = "8:orgid:4287e791-1b98-4963-8b94-281c50472683";
+        assert_eq!(
+            chat_picture_id(
+                &json!({"id": "19:a_b@unq.gbl.spaces", "name": "Ann Lee", "peerMri": p})
+            ),
+            Some((p.to_string(), "Ann Lee".to_string()))
+        );
+        assert_eq!(
+            chat_picture_id(&json!({"id": "19:g@thread.v2", "name": "Crew", "isGroup": true})),
+            Some(("chat:19:g@thread.v2".to_string(), "Crew".to_string()))
+        );
+        // a meeting's chat keeps its glyph; a channel or a row without a
+        // person has no picture to ask for
+        assert_eq!(
+            chat_picture_id(&json!({"id": "19:meeting_x@thread.v2", "isGroup": true})),
+            None
+        );
+        assert_eq!(
+            chat_picture_id(
+                &json!({"id": "19:g@thread.v2", "isGroup": true, "meeting": {"id": "m"}})
+            ),
+            None
+        );
+        assert_eq!(chat_picture_id(&json!({"id": "19:c@thread.tacv2"})), None);
+        let msgs = json!([
+            {"sender_mri": p, "sender": "Ann Lee"},
+            {"sender_mri": "28:bot", "sender": "Bot"},
+            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000001", "sender": "Bo", "sender_app": "x"},
+            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000002", "sender": "Cy"}
+        ])
+        .to_string();
+        assert_eq!(
+            message_senders(&msgs),
+            vec![
+                (
+                    "8:orgid:00000000-0000-0000-0000-000000000002".to_string(),
+                    "Cy".to_string()
+                ),
+                (p.to_string(), "Ann Lee".to_string())
+            ]
+        );
+        assert!(message_senders("not json").is_empty());
+    }
+}
