@@ -7242,6 +7242,11 @@ impl qobject::ChatBackend {
             .map(|o| o.arrival_ms)
             .max();
         let last = last_server.max(last_lie);
+        // The outbox can't tell a listed legacy channel by its id alone.
+        let thread = conversation
+            .split_once(";messageid=")
+            .map_or(conversation.as_str(), |(c, _)| c);
+        let in_channel = self.is_channel_conversation(thread);
         api::outbox::Outgoing {
             conversation_id: conversation,
             client_message_id: api::outbox::new_client_message_id(),
@@ -7280,6 +7285,7 @@ impl qobject::ChatBackend {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            in_channel,
         }
     }
 
@@ -11217,7 +11223,7 @@ impl qobject::ChatBackend {
         text: &QString,
     ) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -11240,7 +11246,7 @@ impl qobject::ChatBackend {
         quote_json: &QString,
     ) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
