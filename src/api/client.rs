@@ -1117,6 +1117,18 @@ pub mod chat_gate {
         Duration::from_millis(250 + u64::from(nanos % 1_750_000_000) / 1_000_000)
     }
 
+    /// A test server gone: its gates go with it, so another test's server
+    /// given its port later doesn't find one closed (a 144 s hold left by
+    /// one test refused another test's request on #694).
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn forget_test_server(addr: std::net::SocketAddr) {
+        let end = format!("@{addr}");
+        if let Some(gates) = GATES.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            gates.retain(|k, _| !k.ends_with(&end));
+        }
+    }
+
     /// How long the gate for `url` stays closed from now (zero: open).
     pub fn remaining(url: &str) -> Duration {
         let now = Instant::now();
