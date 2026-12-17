@@ -132,7 +132,12 @@ jobs:
               done
               feat=$(IFS=,; echo "${feats[*]}")
               echo "tests-bin: ${args[*]}${feat:+ --features $feat}"
-              cargo test --locked --release --no-run "${args[@]}" ${feat:+--features "$feat"} --tests \
+              # Release with 16 codegen units instead of the profile's 1: the
+              # test executables of all three packages, each built as one unit
+              # at once, ran the runner out of memory (exit 137 on
+              # ost-desktop's). Optimised the same, just split for codegen.
+              CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+                cargo test --locked --release --no-run "${args[@]}" ${feat:+--features "$feat"} --tests \
                 --message-format=json-render-diagnostics > out/tests-bin.json
               mkdir -p out/tests-bin
               # (One line per test executable: the compiler-artifact messages
