@@ -539,7 +539,7 @@ async fn a_message_loss_reads_the_delta_for_chats_made_while_away() {
     assert_eq!(d[0].header("x-ms-synctoken"), Some("token-1"));
     assert_eq!(with_state(|s| s.token.clone()).as_deref(), Some("token-2"));
     // Its first page read: the next loss finds those known.
-    chat_recovered(&client, made);
+    chat_recovered(&client, made, crate::auth::session());
     server.json(
         "GET",
         DELTA,
@@ -607,8 +607,12 @@ async fn a_chat_the_start_up_delta_found_is_read_at_the_loss() {
     // profile's file) gives it again (Codex on #486).
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     assert_eq!(new_chats_after_loss(&client).await, [made]);
+    // Read for a sign-in that has ended since: nothing changes (its file
+    // went with the sign-out; Codex on #486).
+    chat_recovered(&client, made, crate::auth::session().wrapping_add(1));
+    assert_eq!(new_chats_after_loss(&client).await, [made]);
     // Read: not again.
-    chat_recovered(&client, made);
+    chat_recovered(&client, made, crate::auth::session());
     assert!(new_chats_after_loss(&client).await.is_empty());
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     assert!(new_chats_after_loss(&client).await.is_empty());

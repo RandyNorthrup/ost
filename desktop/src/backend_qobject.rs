@@ -1186,13 +1186,19 @@ impl qobject::Backend {
                 if matches!(ev.kind, EventKind::BetterTogether | EventKind::RoomRemote) {
                     continue;
                 }
-                // (parsed once for everything read from it below)
-                let push = teams_cli::event_hub::ChatPush::parse(&ev.json);
                 // A message read back after a message loss (TASK-0707) is
                 // history, not news: it notifies nothing, and whether its
                 // chat is unread is read back from the chat's read horizon
-                // (it may have been read on another device meanwhile).
-                let recovered = api::messages::is_recovered_push(&ev.json);
+                // (it may have been read on another device meanwhile). One
+                // read back for a sign-in that has ended since is dropped:
+                // nothing of it is kept after the sign-out (Codex on #486).
+                let recovered_in = api::messages::recovered_push_session(&ev.json);
+                if recovered_in.is_some_and(|s| s != teams_cli::auth::session()) {
+                    continue;
+                }
+                let recovered = recovered_in.is_some();
+                // (parsed once for everything read from it below)
+                let push = teams_cli::event_hub::ChatPush::parse(&ev.json);
                 // A call started or ended in one of our chats: maybe on
                 // another device of ours (the banner).
                 if push.call_activity() {
@@ -1222,7 +1228,10 @@ impl qobject::Backend {
                 // the chat service's lists leave out: kept, so it still
                 // reads unread after a restart, as in Teams (TASK-0707).
                 for (id, m) in push.quiet_messages() {
-                    api::quiet_chats::note_pushed(&id, &m, &me);
+                    match recovered_in {
+                        Some(session) => api::quiet_chats::note_recovered(&id, &m, &me, session),
+                        None => api::quiet_chats::note_pushed(&id, &m, &me),
+                    }
                 }
                 let unread = if recovered {
                     // (Its check reads past the latest hundred chats.)
@@ -5822,8 +5831,14 @@ async fn resync_lost_chats() {
     if client.is_personal() {
         return;
     }
+    // (The sign-in this is for: what it reads is kept only while it holds.)
+    let session = teams_cli::auth::session();
     for id in api::new_chats_after_loss(&client).await {
-        match api::messages::first_page(&client, &id).await {
+        let page = api::messages::first_page(&client, &id).await;
+        if teams_cli::auth::session() != session {
+            return;
+        }
+        match page {
             Ok(messages) => {
                 tracing::info!(
                     messages = messages.len(),
@@ -5835,10 +5850,10 @@ async fn resync_lost_chats() {
                 for m in messages.iter().rev() {
                     teams_cli::event_hub::publish(
                         teams_cli::event_hub::EventKind::Chat,
-                        api::messages::as_new_message_push(&id, m),
+                        api::messages::as_new_message_push(&id, m, session),
                     );
                 }
-                api::chat_recovered(&client, &id);
+                api::chat_recovered(&client, &id, session);
             }
             Err(e) => {
                 tracing::warn!("reading a chat made while away failed: {}", short_error(&e));
@@ -5848,7 +5863,7 @@ async fn resync_lost_chats() {
                     .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
                     .is_some_and(|h| matches!(h.status, 403 | 404))
                 {
-                    api::chat_recovered(&client, &id);
+                    api::chat_recovered(&client, &id, session);
                 }
             }
         }

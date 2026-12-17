@@ -1129,11 +1129,14 @@ fn take_pending(s: &mut SyncState) -> Vec<String> {
     out
 }
 
-/// A chat [`new_chats_after_loss`] gave has had its first page read: it
-/// isn't given again.
-pub fn chat_recovered(client: &TeamsClient, id: &str) {
+/// A chat [`new_chats_after_loss`] gave has had its first page read, in
+/// sign-in `session`: it isn't given again. Nothing, once that sign-in has
+/// ended (its kept file is gone with it).
+pub fn chat_recovered(client: &TeamsClient, id: &str, session: u64) {
+    if crate::auth::session() != session {
+        return;
+    }
     let me = client.self_mri().unwrap_or_default();
-    let session = crate::auth::session();
     let snap = with_state(|s| {
         load_kept(s, &me);
         s.pending_new.remove(id).then(|| kept_snapshot(s)).flatten()

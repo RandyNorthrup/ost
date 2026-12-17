@@ -566,7 +566,7 @@ fn a_message_loss_resync_burst_reads_the_chat_list_once() {
         for (n, id) in chats.iter().enumerate() {
             // (Oldest first, as resync_lost_chats publishes them.)
             for m in page(id, n as u64).iter().rev() {
-                let push = api::messages::as_new_message_push(id, m);
+                let push = api::messages::as_new_message_push(id, m, teams_cli::auth::session());
                 let changes = ChatPush::parse(&push).list_changes();
                 let read = chat::push_list_read(&changes, &HashSet::new(), &known, &HashSet::new());
                 assert_ne!(read, chat::ListRead::None, "{push}");
