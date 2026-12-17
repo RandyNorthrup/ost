@@ -80,10 +80,17 @@ class SeeThrough(unittest.TestCase):
             mon.save(os.path.join(d, "comp-rest-mon.png"))
             with open(os.path.join(d, "comp-rest-rect.json"), "w") as f:
                 f.write('{"app_id": "io.github.RandyNorthrup.ost", "x": 100, "y": 100, "w": 400, "h": 300, "scale": 2}')
+            # (the second shot, over magenta, missing: incomplete, not clear; Codex review)
+            self.assertEqual(seethrough.main([d]), 2)
+            mon2 = Image.new("RGB", (2000, 1400), (255, 0, 255))
+            mon2.paste(win.convert("RGB"), (200, 200))
+            mon2.save(os.path.join(d, "comp-rest-mon2.png"))
             self.assertEqual(seethrough.main([d]), 0)
-            # a hole in it: the stripes' green shows through
+            # a hole in it: what's behind shows in both shots, green then magenta
             ImageDraw.Draw(mon).rectangle((400, 400, 500, 450), fill=(0, 255, 0))
             mon.save(os.path.join(d, "comp-rest-mon.png"))
+            ImageDraw.Draw(mon2).rectangle((400, 400, 500, 450), fill=(255, 0, 255))
+            mon2.save(os.path.join(d, "comp-rest-mon2.png"))
             self.assertEqual(seethrough.main([d]), 1)
 
     def test_an_incomplete_pair_fails_the_check(self):
