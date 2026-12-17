@@ -62,11 +62,13 @@ thread_local! {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn with<T>(f: impl FnOnce(&mut Quiet) -> T) -> T {
     QUIET.with(|q| f(q.borrow_mut().get_or_insert_with(Default::default)))
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn reset() {
     QUIET.with(|q| *q.borrow_mut() = None);
 }
@@ -310,6 +312,7 @@ pub fn newest_of(client: &TeamsClient, chat_id: &str) -> Option<(String, String)
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;
