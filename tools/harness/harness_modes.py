@@ -379,6 +379,16 @@ def list_parts(text):
     return lines[: start + 1], [norm(lines[c:e]) for c, s, e in spans], lines[end:]
 
 
+def rebuild(head, items, tail):
+    """A file from the lines up to its list, its blocks and the rest."""
+    out = list(head)
+    for k, b in enumerate(items):
+        part = b.split("\n")
+        part[-1] = with_comma(part[-1]) if k < len(items) - 1 else without_comma(part[-1])
+        out += [""] + part
+    return "\n".join(out + list(tail))
+
+
 def port(qml, base_text, mine_text):
     """Brings a change made to HarnessTimers.qml before the split (BASE to
     MINE) over to the split tree in `qml`. Returns the lines left to look at."""
@@ -388,58 +398,59 @@ def port(qml, base_text, mine_text):
 
     bh, bb, bt = list_parts(base_text)
     mh, mb, mt = list_parts(mine_text)
-    path = os.path.join(qml, TIMERS)
     notes = []
-    # Where each block lives now: HarnessTimers.qml or a mode file.
+    # Each file's blocks, to find where a block lives now.
     files = [TIMERS] + sorted(n for n in os.listdir(qml) if n.startswith(PREFIX) and n.endswith(".qml"))
-    texts = {n: read(os.path.join(qml, n)) for n in files}
+    parts = {n: list_parts(read(os.path.join(qml, n))) for n in files}
+    changed = set()
 
     def where(block):
         for n in files:
-            if block in texts[n]:
-                return n
-        return None
+            if block in parts[n][1]:
+                return n, parts[n][1].index(block)
+        return None, None
 
     added = []
-    ops = difflib.SequenceMatcher(a=bb, b=mb, autojunk=False).get_opcodes()
-    for tag, i1, i2, j1, j2 in ops:
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=bb, b=mb, autojunk=False).get_opcodes():
         if tag == "equal":
             continue
         old, new = bb[i1:i2], mb[j1:j2]
         for k in range(max(len(old), len(new))):
             o = old[k] if k < len(old) else None
             n = new[k] if k < len(new) else None
-            if o is not None:
-                f = where(o)
-                if f is None:
-                    notes.append(
-                        f"a block this change {'edited' if n else 'removed'} isn't in the tree any more: "
-                        f"{o.splitlines()[-1].strip()[:60]!r} ...; bring it over by hand"
-                    )
-                    if n is not None:
-                        added.append(n)
-                    continue
-                if n is None:
-                    texts[f] = drop_block(texts[f], o)
-                else:
-                    texts[f] = texts[f].replace(o, n, 1)
-            else:
+            if o is None:
                 added.append(n)
-    for n, t in texts.items():
-        write_if_changed(os.path.join(qml, n), t)
+                continue
+            f, i = where(o)
+            if f is None:
+                first = next((ln.strip() for ln in o.split("\n") if ln.strip()), "")
+                notes.append(
+                    f"a block this change {'edited' if n is not None else 'removed'} isn't in the tree any more "
+                    f"({first[:70]!r}): bring it over by hand"
+                )
+                if n is not None:
+                    added.append(n)
+                continue
+            if n is None:
+                del parts[f][1][i]
+            else:
+                parts[f][1][i] = n
+            changed.add(f)
+    for n in changed - {TIMERS}:
+        write_if_changed(os.path.join(qml, n), rebuild(*parts[n]))
     # The lines outside the list: a three-way merge of the split file's own
     # with the change's.
-    cur = read(path).split("\n")
-    ch, cb, ct = list_parts("\n".join(cur))
+    ch, cb, ct = parts[TIMERS]
+    merged = []
     with tempfile.TemporaryDirectory() as tmp:
-        merged = []
-        for name, (c, b, m) in {"head": (ch, bh, mh), "tail": (ct, bt, mt)}.items():
-            pc, pb, pm = (os.path.join(tmp, f"{name}.{x}") for x in ("cur", "base", "mine"))
-            for p, part in ((pc, c), (pb, b), (pm, m)):
-                with open(p, "w", encoding="utf-8") as f:
+        for name, (c, b, m) in (("header", (ch, bh, mh)), ("end", (ct, bt, mt))):
+            paths = []
+            for x, part in (("cur", c), ("base", b), ("mine", m)):
+                paths.append(os.path.join(tmp, f"{name}.{x}"))
+                with open(paths[-1], "w", encoding="utf-8") as f:
                     f.write("\n".join(part) + "\n")
             run = subprocess.run(
-                ["git", "merge-file", "-p", "-L", "main (split)", "-L", "before", "-L", "this change", pc, pb, pm],
+                ["git", "merge-file", "-p", "-L", "main (split)", "-L", "before", "-L", "this change", *paths],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -448,44 +459,25 @@ def port(qml, base_text, mine_text):
                 raise Problem(f"git merge-file failed: {run.stderr.strip()}")
             if run.returncode:
                 notes.append(
-                    f"{run.returncode} conflict(s) in HarnessTimers.qml's {'header' if name == 'head' else 'end'}"
-                    " (marked <<<<<<<): resolve them by hand"
+                    f"{run.returncode} conflict(s) in HarnessTimers.qml's {name} (marked <<<<<<<): resolve them"
                 )
-            merged.append(run.stdout[:-1] if run.stdout.endswith("\n") else run.stdout)
-    # Rebuild HarnessTimers.qml: merged header, its current blocks plus the
-    # change's new ones (split then moves those to their mode files), tail.
-    body = []
-    for k, b in enumerate(cb + added):
-        part = b.split("\n")
-        if k < len(cb) + len(added) - 1:
-            part[-1] = with_comma(part[-1])
-        body += [""] + part
-    write_if_changed(path, "\n".join(merged[0].split("\n") + body + merged[1].split("\n")))
+            merged.append(run.stdout[:-1].split("\n") if run.stdout.endswith("\n") else run.stdout.split("\n"))
+    # HarnessTimers.qml: the merged header, its blocks plus the change's new
+    # ones (split then moves those to their mode files), the merged end.
+    write_if_changed(os.path.join(qml, TIMERS), rebuild(merged[0], cb + added, merged[1]))
     split(qml)
     return notes
-
-
-def drop_block(text, block):
-    """text without `block` (and its list comma and the blank line before it)."""
-    i = text.index(block)
-    j = i + len(block)
-    if text[j : j + 1] == ",":
-        j += 1
-    if text[max(0, i - 1) : i] == "\n" and text[max(0, i - 2) : i] == "\n\n":
-        i -= 1
-    out = text[:i] + text[j:]
-    # (a removed last block leaves the one before it with the list's comma)
-    return re.sub(r"\},(\s*\n    \])", r"}\1", out)
 
 
 def resolve(qml):
     """`port` from the index's conflict stages of HarnessTimers.qml."""
     import subprocess
 
-    rel = os.path.relpath(os.path.join(qml, TIMERS), ROOT)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(qml)))  # (desktop/qml's checkout)
+    rel = os.path.relpath(os.path.join(qml, TIMERS), root)
 
     def stage(n):
-        run = subprocess.run(["git", "-C", ROOT, "show", f":{n}:{rel}"], capture_output=True, text=True, check=False)
+        run = subprocess.run(["git", "-C", root, "show", f":{n}:{rel}"], capture_output=True, text=True, check=False)
         return run.stdout if run.returncode == 0 else None
 
     base, two, three = stage(1), stage(2), stage(3)

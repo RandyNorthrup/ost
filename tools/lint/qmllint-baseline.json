@@ -510,9 +510,14 @@
   "desktop/qml/GreetingDialog.qml": {
    "unqualified": 1
   },
-  "desktop/qml/HarnessTimers.qml": {
-   "missing-property": 40,
-   "unused-imports": 4
+  "desktop/qml/HarnessMode_feedback_test.qml": {
+   "missing-property": 2
+  },
+  "desktop/qml/HarnessMode_post_edit_test.qml": {
+   "missing-property": 32
+  },
+  "desktop/qml/HarnessMode_room_audio_test.qml": {
+   "missing-property": 1
   },
   "desktop/qml/HelpView.qml": {
    "unqualified": 13
