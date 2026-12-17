@@ -202,6 +202,8 @@ unsafe extern "C" {
     fn ost_set_taskbar_badge(count: i32, kind: *const core::ffi::c_char);
     /// How the banner window can be placed (src/native.cpp).
     fn ost_banner_support() -> i32;
+    /// A window's committed surface alpha bits (src/native.cpp).
+    fn ost_window_alpha_bits(title: *const core::ffi::c_char) -> i32;
     /// Make the banner window a layer-shell surface (src/native.cpp).
     fn ost_banner_prepare(title: *const core::ffi::c_char) -> bool;
     /// Let the banner window take the keyboard, or refuse it (src/native.cpp).
@@ -1262,6 +1264,11 @@ pub mod qobject {
         /// with a layer shell, 0 (the desktop's notifications instead).
         #[qinvokable]
         fn banner_support(self: &Backend) -> i32;
+        /// The surface alpha bits the window titled `title` committed (-2:
+        /// no such window): 0 for OST's opaque windows, 8 for its
+        /// see-through overlays (TASK-0860; the harness checks it).
+        #[qinvokable]
+        fn window_alpha_bits(self: &Backend, title: &QString) -> i32;
         /// Make the (not yet shown) banner window a layer-shell surface.
         #[qinvokable]
         fn prepare_banner_window(self: &Backend) -> bool;

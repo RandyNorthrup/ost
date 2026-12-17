@@ -5033,6 +5033,12 @@ impl qobject::Backend {
         });
     }
 
+    pub fn window_alpha_bits(&self, title: &QString) -> i32 {
+        let t = std::ffi::CString::new(title.to_string()).unwrap_or_default();
+        // SAFETY: on the Qt thread; the title is a C string.
+        unsafe { ost_window_alpha_bits(t.as_ptr()) }
+    }
+
     pub fn banner_support(&self) -> i32 {
         if banners_available() {
             // SAFETY: on the Qt thread.
