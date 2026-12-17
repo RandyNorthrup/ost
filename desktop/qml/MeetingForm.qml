@@ -1622,13 +1622,43 @@ Item {
             BarButton2 {
                 id: showAsBtn
                 label: qsTr("Show as: %1").arg(root.showAsLabels[root.showAs] || qsTr("Busy")); chevron: true
-                enabledState: !root.readOnly && !(root.existing && root.channel)
+                // (Teams' page beside Activity lets an invitation's show-as
+                // change, saved at once as Outlook's form does: Teams 26304 on
+                // testpc2, 2026-12-16, "Show as: Tentative ▾" then Category.)
+                enabledState: (!root.readOnly && !(root.existing && root.channel)) || (root.teamsPage && !!root.event.id && !root.event.is_cancelled)
                 onClicked: showAsMenu.open()
                 MenuPopup {
                     id: showAsMenu
                     y: showAsBtn.height
                     items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.showAsLabels[k], checked: root.showAs === k }))
-                    onPicked: i => { root.showAs = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.markDirty() }
+                    onPicked: i => {
+                        const k = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]
+                        root.showAs = k
+                        if (root.teamsPage && root.readOnly) root.barCommand("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k])
+                        else root.markDirty()
+                    }
+                }
+            }
+            // Category ▾ after Show as on Teams' page beside Activity (its
+            // categories, saved at once).
+            BarButton2 {
+                id: pageCategoryBtn
+                visible: root.teamsPage && !!root.event.id && !root.event.is_cancelled
+                label: qsTr("Category: %1").arg(root.eventCategories.length ? root.eventCategories.join(", ") : qsTr("None")); chevron: true
+                accessible: qsTr("Categories") + (root.eventCategories.length ? ", " + root.eventCategories.join(", ") : "")
+                onClicked: pageCategoryMenu.open()
+                MenuPopup {
+                    id: pageCategoryMenu
+                    y: pageCategoryBtn.height
+                    items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTagOf ? root.categoryTagOf(c.color) : undefined, checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
+                    onPicked: i => {
+                        const c = (root.categories || [])[i]
+                        if (!c) return
+                        const l = root.eventCategories.slice(), k = l.indexOf(c.name)
+                        if (k >= 0) l.splice(k, 1); else l.push(c.name)
+                        root.eventCategories = l
+                        root.barCommand("cat:" + c.name)
+                    }
                 }
             }
             // A new event's Reminder ▾, Categories ▾ and Private ▾ (Teams'
@@ -4508,13 +4538,21 @@ Item {
         property bool notify: true
         readonly property real hourPx: 80
         readonly property real meetingStart: Date.parse(root.event.start_utc || "")
-        // (The view starts half an hour before the meeting, on the quarter hour.)
-        readonly property real from: isNaN(meetingStart) ? Date.now() : Math.floor((meetingStart - 30 * 60000) / (15 * 60000)) * 15 * 60000
+        /// When the popover opened.
+        property real openedAt: Date.now()
+        // (A meeting today: the view starts an hour before now, Teams 26304 on
+        // testpc2, 2026-12-16; another day's half an hour before the meeting,
+        // on the quarter hour.)
+        readonly property bool today: !isNaN(meetingStart) && new Date(meetingStart).toDateString() === new Date(openedAt).toDateString()
+        readonly property real from: today ? openedAt - 3600000
+            : isNaN(meetingStart) ? openedAt : Math.floor((meetingStart - 30 * 60000) / (15 * 60000)) * 15 * 60000
         readonly property real until: from + 220 / hourPx * 3600000
         /// The events the view shows, side by side where they overlap.
         readonly property var blocks: {
             const evs = (root.dayEvents.length ? root.dayEvents : [root.event]).filter(e => !e.is_all_day && !e.is_cancelled)
-                .map(e => ({ subject: e.subject || qsTr("(No title)"), place: e.location || "", s: Date.parse(e.start_utc || ""), e: Date.parse(e.end_utc || ""), own: e.id === root.event.id }))
+                .map(e => ({ subject: e.subject || qsTr("(No title)"), place: e.location || "", s: Date.parse(e.start_utc || ""), e: Date.parse(e.end_utc || ""), own: e.id === root.event.id,
+                             // (Not answered yet, or tentative: its edge hatched, as the calendar's.)
+                             hatch: e.show_as === "tentative" || (!e.is_organizer && ["notResponded", "none", "tentativelyAccepted"].indexOf(e.response || "none") >= 0) }))
                 .filter(b => !isNaN(b.s) && !isNaN(b.e) && b.e > rsvpPop.from && b.s < rsvpPop.until)
                 .sort((a, b) => a.s - b.s || b.e - a.e)
             const ends = []
@@ -4534,15 +4572,19 @@ Item {
             font: root.th.font, color: root.th.textSecondary, line: root.th.dividerSoft }))
         readonly property var blockRows: rsvpPop.blocks.map(b => {
             var colW = (323 - 52 - 4) / b.cols, top = Math.max(b.s, rsvpPop.from), bottom = Math.min(b.e, rsvpPop.until)
+            // (Teams 26304, Light: the invitation #E8EBFA with a 4 px brand
+            // edge, the day's other events #F0F0F0 with a #616161 one. Dark
+            // and High contrast as before until they're measured.)
             return { x: 52 + b.col * colW, y: (top - rsvpPop.from) / 3600000 * rsvpPop.hourPx, w: colW - 2,
                      h: Math.max(20, (bottom - top) / 3600000 * rsvpPop.hourPx - 1), subject: b.subject, place: b.place,
-                     fill: root.th.pick("#E8EBFA", "#2F2F4A", "#000000"), bar: root.th.brand, edge: root.th.highContrast,
+                     fill: b.own ? root.th.pick("#E8EBFA", "#2F2F4A", "#000000") : root.th.pick("#F0F0F0", "#2F2F4A", "#000000"),
+                     bar: b.own ? root.th.brand : root.th.pick("#616161", root.th.brand, root.th.brand), hatch: b.hatch, edge: root.th.highContrast,
                      text: root.th.text, sub: root.th.textSecondary, font: root.th.font }
         })
         function openFor(btn) {
             const p = btn.mapToItem(null, 0, btn.height + 4)
             x = Math.max(8, Math.min(p.x, rsvpPop.parent.width - width - 8)); y = p.y
-            notify = true; rsvpMail.text = ""
+            notify = true; rsvpMail.text = ""; openedAt = Date.now()
             open()
         }
         function answer(r, btn) {
@@ -4575,7 +4617,7 @@ Item {
             }
             Rectangle {
                 width: parent.width; height: 220; radius: 4; clip: true
-                color: root.th.surface; border.width: 1; border.color: root.th.stroke
+                color: root.th.pick("#FAFAFA", root.th.surface, root.th.surface); border.width: 1; border.color: root.th.stroke
                 // the hours and the events, laid out here (a delegate reads only
                 // its own model)
                 Repeater {
@@ -4597,9 +4639,25 @@ Item {
                         radius: 2
                         color: rsvpBlock.modelData.fill
                         border.width: rsvpBlock.modelData.edge ? 1 : 0; border.color: rsvpBlock.modelData.text
-                        Rectangle { width: 3; height: rsvpBlock.height; color: rsvpBlock.modelData.bar }
+                        Rectangle { visible: !rsvpBlock.modelData.hatch; width: 4; height: rsvpBlock.height; color: rsvpBlock.modelData.bar }
+                        // (The calendar's tentative hatch: the edge's colour with
+                        // the tile's in diagonal stripes.)
+                        Canvas {
+                            id: rsvpHatch
+                            visible: !!rsvpBlock.modelData.hatch
+                            width: 4; height: rsvpBlock.height
+                            onPaint: {
+                                const c = getContext("2d")
+                                c.clearRect(0, 0, width, height)
+                                c.fillStyle = rsvpBlock.modelData.bar; c.fillRect(0, 0, width, height)
+                                c.strokeStyle = rsvpBlock.modelData.fill; c.lineWidth = 1.5
+                                for (let y = -4; y < height + 4; y += 3) { c.beginPath(); c.moveTo(0, y + 4); c.lineTo(width, y); c.stroke() }
+                            }
+                            onHeightChanged: requestPaint()
+                            onVisibleChanged: if (visible) requestPaint()
+                        }
                         Column {
-                            x: 8; y: 2; width: rsvpBlock.width - 10
+                            x: 9; y: 2; width: rsvpBlock.width - 11
                             Text { width: rsvpBlock.width - 10; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: rsvpBlock.modelData.text }
                             Text { visible: !!rsvpBlock.modelData.place; width: rsvpBlock.width - 10; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.place; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; color: rsvpBlock.modelData.sub }
                         }
