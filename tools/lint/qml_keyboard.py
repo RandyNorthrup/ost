@@ -451,7 +451,15 @@ class Tree:
         if not d or not (d[1]["parent"] is None or d[1]["inline"]):
             return False
         dbase, dtext = self.base(d[0], d[1])
-        return dbase == "TapHandler" and is_button_handler(d[1], dbase, dtext)
+        if dbase != "TapHandler" or not is_button_handler(d[1], dbase, dtext):
+            return False
+        # The action comes from the component; the instance's own `enabled` and
+        # `acceptedButtons` win (a use site can turn it off or right-click only).
+        text = o["text"] + "\n" + dtext
+        acting = dict(
+            o, text=o["text"] + "\n" + "\n".join(f"{h}: x" for h in ACTIONS["TapHandler"] if binding(dtext, h))
+        )
+        return is_button_handler(acting, "TapHandler", text)
 
     def enables_inherited(self, path, o, base, text):
         """Whether `o` is an instance whose own `enabled` / `acceptedButtons`
@@ -569,7 +577,11 @@ def findings(tree):
                 # Keys reach the focused item and then its ancestors, not its
                 # children: the MouseArea's own key handlers count only when
                 # it takes the focus itself; the parent's count either way.
-                keys = "keys" in pgot or {"keys", "focus"} <= got
+                # (Or the parent forwards its keys to it: `Keys.forwardTo: [hit]`.)
+                mid = re.search(r"(?:^|[;{\s])id\s*:\s*(\w+)", item["text"])
+                fwd = binding(parent["text"], "Keys.forwardTo") or ""
+                forwarded = bool(mid) and re.search(r"\b" + re.escape(mid.group(1)) + r"\b", fwd) is not None
+                keys = "keys" in pgot or ("keys" in got and ("focus" in got or forwarded))
                 got = (got | pgot) - {"keys"} | ({"keys"} if keys else set())
             if item["parent"] is None or item["inline"]:
                 for part in ("focus", "keys", "role", "name"):
