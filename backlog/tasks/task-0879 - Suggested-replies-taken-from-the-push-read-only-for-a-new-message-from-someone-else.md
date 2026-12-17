@@ -3,9 +3,11 @@ id: TASK-0879
 title: >-
   Suggested replies: taken from the push, read only for a new message from
   someone else
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-17T19:19:00Z'
+updated_date: '2026-12-17T19:20:00Z'
 labels:
   - performance
   - 0.6.1
