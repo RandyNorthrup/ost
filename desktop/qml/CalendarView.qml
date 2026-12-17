@@ -5861,6 +5861,10 @@ Item {
     /// own, 1225 x 712 and titled "New meeting", closed by the window
     /// (Teams 26334, TASK-0758).
     function openChannelMeetingForm() {
+        // (One form: while its window is open, Channel meeting again
+        // brings that window back, its draft kept, rather than resetting
+        // the form under it.)
+        if (formPopout) { formPopout.raise(); formPopout.requestActivate(); return }
         openForm(null, [], null)
         form.channelForm = true
         popOutForm(qsTr("New meeting"), 1225, 712)
