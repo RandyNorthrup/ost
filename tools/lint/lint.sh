@@ -46,10 +46,15 @@ lint_qml() {
   # In CI (GitHub sets CI=true) a qmllint other than the baseline's fails
   # instead of warning; locally another Qt only warns.
   if [ "${CI:-}" = true ]; then
-    python3 tools/lint/qmllint.py --strict --jobs "$jobs"
+    python3 tools/lint/qmllint.py --strict --jobs "$jobs" || return 1
   else
-    python3 tools/lint/qmllint.py --jobs "$jobs"
+    python3 tools/lint/qmllint.py --jobs "$jobs" || return 1
   fi
+  # Pointer-only buttons (a TapHandler or MouseArea instead of a Control)
+  # must work by keyboard too; the count per file may only shrink (TASK-0857).
+  echo "== keyboard access of pointer-only buttons"
+  python3 -m unittest tools/lint/test_qml_keyboard.py || return 1
+  python3 tools/lint/qml_keyboard.py
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
