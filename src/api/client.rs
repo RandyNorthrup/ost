@@ -1079,8 +1079,9 @@ pub mod chat_gate {
     pub const MAX_HOLD: Duration = MAX_BACKOFF;
 
     /// The gate a URL goes through: its scheme, host and port (in a test,
-    /// with the test's own server, so tests running side by side don't
-    /// share one).
+    /// with the test's own server and the route it was set under, so tests
+    /// running side by side, or one after another on a port the first
+    /// freed, never share one).
     fn key(url: &str) -> String {
         let k = url::Url::parse(url)
             .map(|u| {
@@ -1093,8 +1094,8 @@ pub mod chat_gate {
             })
             .unwrap_or_default();
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(addr) = crate::auth::token_hosts::test_route::addr() {
-            return format!("{k}@{addr}");
+        if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+            return format!("{k}@{addr}#{id}");
         }
         k
     }
@@ -1123,9 +1124,9 @@ pub mod chat_gate {
     #[cfg(any(test, feature = "test-support"))]
     #[cfg_attr(ost_coverage, coverage(off))]
     pub fn forget_test_server(addr: std::net::SocketAddr) {
-        let end = format!("@{addr}");
+        let at = format!("@{addr}#");
         if let Some(gates) = GATES.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            gates.retain(|k, _| !k.ends_with(&end));
+            gates.retain(|k, _| !k.contains(&at));
         }
     }
 
