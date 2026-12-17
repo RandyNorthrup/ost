@@ -25,3 +25,12 @@ test("nothing is anchored to the status line's top, or keeps it at the window's 
     const block = main.slice(main.indexOf("id: statusBar"), main.indexOf("id: statusBar") + 300);
     assert.doesNotMatch(block, /bottom:\s*parent\.bottom/);
 });
+
+// Issue #671's dismiss, carried onto the line at the top (#694 had its own
+// button on the bottom line): Main's StatusBanner is dismissible and its
+// button clears the line through the backend.
+test("the status line can be dismissed, through the backend", () => {
+    const block = main.slice(main.indexOf("id: statusBar"), main.indexOf("id: statusBar") + 600);
+    assert.match(block, /\bdismissible:\s*true\b/);
+    assert.match(block, /onDismissRequested:\s*backend\.dismissStatus\(\)/);
+});
