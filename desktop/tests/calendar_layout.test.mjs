@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The calendar's layout rules (desktop/qml/calendar_layout.js, TASK-0407),
 // with Node's own test runner: `node --test desktop/tests/`. The cases are
 // what Teams showed for ost-test1's calendar on 2026-11-29 (Teams on the
@@ -10,7 +13,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, OVERFLOW_PADDING });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, layLanes, frameRows, OVERFLOW_PADDING });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -256,4 +259,34 @@ test("labels and the folded pane follow the frame's width", () => {
     assert.equal(L.paneOverlay(691, false, 1), true);
     assert.equal(L.paneOverlay(1079, true, 7), true);
     assert.equal(L.paneOverlay(1080, true, 7), false);
+});
+
+test("The date picker shows the month view's month when its grid starts in the month before", () => {
+    // December 2026's grid starts on Sun Nov 29; Teams' picker shows December (TASK-0744).
+    assert.equal(day(L.pickerMonth("month", new Date(2026, 11, 1), new Date(2026, 10, 29))), "2026-12-1");
+});
+
+test("The date picker shows the month of the week's first day outside the month view", () => {
+    assert.equal(day(L.pickerMonth("week", new Date(2026, 11, 1), new Date(2026, 10, 29))), "2026-11-1");
+    assert.equal(day(L.pickerMonth("workweek", new Date(2026, 10, 1), new Date(2026, 11, 14))), "2026-12-1");
+});
+
+test("Events that start together are laid out longer first, as Teams 26334", () => {
+    // Wed Dec 16 2026: overlap A 10:00-11:00, recurring 10:00-10:30, overlap B 10:30-11:30.
+    // Teams: A in the first lane, recurring in the second with B under it.
+    const laid = L.layLanes([
+        { id: "recurring", s: 600, e: 630 }, { id: "A", s: 600, e: 660 }, { id: "B", s: 630, e: 690 }]);
+    assert.deepEqual(laid.map(p => [p.id, p.lane, p.lanes]), [["A", 0, 2], ["recurring", 1, 2], ["B", 1, 2]]);
+});
+
+test("Events apart get a lane of their own", () => {
+    const laid = L.layLanes([{ id: "x", s: 540, e: 600 }, { id: "y", s: 660, e: 690 }]);
+    assert.deepEqual(laid.map(p => [p.id, p.lane, p.lanes]), [["x", 0, 1], ["y", 0, 1]]);
+});
+
+test("The date picker frames each row a range of days covers", () => {
+    // A week: one row. Three days from a Saturday (cell 6): Saturday, then Sunday and Monday on the next row.
+    assert.deepEqual(L.frameRows(7, 7), [{ col: 0, cell: 7, days: 7 }]);
+    assert.deepEqual(L.frameRows(6, 3), [{ col: 6, cell: 6, days: 1 }, { col: 0, cell: 7, days: 2 }]);
+    assert.deepEqual(L.frameRows(10, 1), [{ col: 3, cell: 10, days: 1 }]);
 });

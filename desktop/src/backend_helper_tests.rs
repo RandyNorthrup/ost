@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Tests of backend.rs' free helpers (outside the Backend QObject): the
 //! JSON shaped for QML, settings readers, keys and text helpers. None of
 //! them needs Qt's event loop or a signed-in account.
@@ -849,6 +852,21 @@ fn share_sources_by_name() {
     assert_eq!(share_source_name(Source::Any), "any");
 }
 
+/// The pages' harness guard is there in a harness run only: a normal run
+/// gets no script (TASK-0841).
+#[test]
+fn the_pages_harness_guard_is_for_harness_runs_only() {
+    assert_eq!(harness_guard_source(false, &[]), "");
+    let s = harness_guard_source(true, &["ost.personal.x@outlook.example".to_string()]);
+    assert!(s.contains("OST harness: refused"), "{s}");
+    // (The extra test accounts in place of the placeholder.)
+    assert!(!s.contains("__OST_HARNESS_ACCOUNTS__"));
+    assert!(
+        s.contains(r#"const EXTRA = ["ost.personal.x@outlook.example"];"#),
+        "{s}"
+    );
+}
+
 /// The media gate script carries its key, quoted, in place of the
 /// placeholder; the allow script calls it with the same key.
 #[test]
@@ -1447,3 +1465,59 @@ fn a_busy_camera_shows_from_its_fifth_failed_start_in_the_call() {
 // backend.rs' network helpers against the engine's test server.
 #[path = "backend_net_tests.rs"]
 mod net_tests;
+
+/// An urgent message's repeats are scheduled once (TASK-0811), every 2
+/// minutes, 10 more times: Teams' "Recipients notified every 2 min for 20
+/// min".
+#[test]
+fn urgent_repeats_are_claimed_once_for_twenty_minutes() {
+    assert!(chat::claim_urgent_repeats("19:urgent-test@thread.v2:1"));
+    assert!(!chat::claim_urgent_repeats("19:urgent-test@thread.v2:1"));
+    assert!(chat::claim_urgent_repeats("19:urgent-test@thread.v2:2"));
+    assert_eq!(chat::URGENT_REPEAT_EVERY.as_secs(), 120);
+    assert_eq!(
+        chat::URGENT_REPEAT_EVERY.as_secs() * u64::from(chat::URGENT_REPEATS),
+        20 * 60
+    );
+}
+
+#[test]
+fn urgent_reminders_stop_when_the_message_is_withdrawn() {
+    // Deleted by its sender, or edited so it's no longer urgent.
+    assert!(chat::urgent_withdrawn(true, "urgent"));
+    assert!(chat::urgent_withdrawn(false, "high"));
+    assert!(chat::urgent_withdrawn(false, ""));
+    assert!(!chat::urgent_withdrawn(false, "urgent"));
+}
+
+#[test]
+fn urgent_reminders_stop_when_that_message_is_read_or_seen() {
+    // Read on any device: the read position reached the message.
+    assert!(chat::urgent_message_read(
+        Some(1_700_000_000_500),
+        "1700000000500"
+    ));
+    assert!(chat::urgent_message_read(
+        Some(1_700_000_000_900),
+        "1700000000500"
+    ));
+    assert!(!chat::urgent_message_read(
+        Some(1_700_000_000_499),
+        "1700000000500"
+    ));
+    assert!(!chat::urgent_message_read(None, "1700000000500"));
+    assert!(!chat::urgent_message_read(Some(1), "not-a-time"));
+    // The service's answer decides, whatever the chat's unread flag says
+    // (a newer message sets it again after a read).
+    assert!(!chat::urgent_reminder_due(Some(true), true, false, false));
+    assert!(chat::urgent_reminder_due(Some(false), false, false, true));
+    // The open chat in a window you aren't looking at still gets them...
+    assert!(chat::urgent_reminder_due(Some(false), false, true, false));
+    assert!(chat::urgent_reminder_due(None, false, true, false));
+    // ...but not while you're looking at it.
+    assert!(!chat::urgent_reminder_due(Some(false), true, true, true));
+    assert!(!chat::urgent_reminder_due(None, true, true, true));
+    // Without the service's answer: the chat's unread flag here.
+    assert!(chat::urgent_reminder_due(None, true, false, true));
+    assert!(!chat::urgent_reminder_due(None, false, false, false));
+}

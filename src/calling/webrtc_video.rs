@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Receiving H.264 video from WebRTC peers (Teams web and the conference
 //! server): RTP payloads (RFC 6184: single NAL units, STAP-A, FU-A) are
 //! reassembled into access units on a dedicated thread, decoded with
@@ -1530,6 +1533,7 @@ pub fn pli(sender: u32, media: u32) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1918,3 +1922,7 @@ mod tests {
 #[cfg(test)]
 #[path = "webrtc_video_tests.rs"]
 mod sender_tests;
+
+#[cfg(test)]
+#[path = "webrtc_video_depacketizer_tests.rs"]
+mod depacketizer_tests;

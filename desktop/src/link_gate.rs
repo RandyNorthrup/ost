@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The one gate for links OST hands to the desktop (issue #34).
 //!
 //! Links come from content other people control: cards from bots,
@@ -276,6 +279,7 @@ fn mime_association_files() -> Vec<PathBuf> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Send-side bandwidth estimation, as Teams' clients do it for Call
 //! health's "Teams send limit" (network-sent-bw-estimate) and their video
 //! encoder: every RTP packet we send carries a transport-wide sequence
@@ -43,9 +46,11 @@ pub fn current_bps() -> u64 {
 /// reader.
 pub type Shared = Arc<Mutex<SendSide>>;
 
-pub fn shared() -> Shared {
+/// A call's send side, stamping the transport-wide sequence under `id`
+/// (the id its SDP negotiated).
+pub fn shared(id: u8) -> Shared {
     CURRENT.store(START_BPS as u64, Ordering::Relaxed);
-    Arc::new(Mutex::new(SendSide::new()))
+    Arc::new(Mutex::new(SendSide::new(id)))
 }
 
 /// Call ended: no estimate.
@@ -59,20 +64,24 @@ struct Sent {
 }
 
 pub struct SendSide {
+    /// The call's transport-wide sequence extension id.
+    id: u8,
     next_seq: u64,
     history: BTreeMap<u64, Sent>,
     estimator: Estimator,
 }
 
+/// A send side under our own offers' id (`twcc::EXTENSION_ID`).
 impl Default for SendSide {
     fn default() -> Self {
-        Self::new()
+        Self::new(super::twcc::EXTENSION_ID)
     }
 }
 
 impl SendSide {
-    pub fn new() -> Self {
+    pub fn new(id: u8) -> Self {
         SendSide {
+            id,
             next_seq: 1,
             history: BTreeMap::new(),
             estimator: Estimator::new(START_BPS),
@@ -84,7 +93,7 @@ impl SendSide {
     pub fn stamp(&mut self, rtp: &mut Vec<u8>, now: Instant) {
         let seq = self.next_seq;
         self.next_seq += 1;
-        if add_extension(rtp, seq as u16) {
+        if add_extension(rtp, self.id, seq as u16) {
             self.history.insert(
                 seq,
                 Sent {
@@ -145,9 +154,9 @@ fn unwrap_seq(seq: u16, latest: u64) -> u64 {
         .unwrap_or(u64::from(seq))
 }
 
-/// Append a one-byte header extension (the call's id, two bytes) to a packet
-/// without extensions. False when the packet already has some.
-pub fn add_extension(rtp: &mut Vec<u8>, seq: u16) -> bool {
+/// Append a one-byte header extension (the call's `id`, two bytes) to a
+/// packet without extensions. False when the packet already has some.
+pub fn add_extension(rtp: &mut Vec<u8>, id: u8, seq: u16) -> bool {
     if rtp.len() < 12 || rtp[0] & 0x10 != 0 {
         return false;
     }
@@ -162,7 +171,7 @@ pub fn add_extension(rtp: &mut Vec<u8>, seq: u16) -> bool {
         0xDE,
         0x00,
         0x01,
-        (super::twcc::extension_id() << 4) | 1,
+        (id << 4) | 1,
         (seq >> 8) as u8,
         seq as u8,
         0x00,
@@ -496,16 +505,18 @@ pub fn feedback_counts(rtcp: &[u8]) -> (usize, usize) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
     #[test]
     fn extension_is_added_as_teams_reads_it() {
         let mut p = vec![0x80, 111, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0xAA, 0xBB];
-        assert!(add_extension(&mut p, 0x1234));
-        assert_eq!(super::super::twcc::sequence_number(&p), Some(0x1234));
+        assert!(add_extension(&mut p, 5, 0x1234));
+        assert_eq!(super::super::twcc::sequence_number(&p, 5), Some(0x1234));
+        assert_eq!(super::super::twcc::sequence_number(&p, 3), None);
         assert_eq!(&p[p.len() - 2..], &[0xAA, 0xBB]);
-        assert!(!add_extension(&mut p, 1), "only once");
+        assert!(!add_extension(&mut p, 5, 1), "only once");
     }
 
     /// A feedback packet: base 100, 4 packets (received, received,

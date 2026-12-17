@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Headset call controls over HID telephony, as Teams' HID service drives
 //! them (Settings ▸ Devices ▸ "Sync device buttons").
 //!
@@ -1602,6 +1605,7 @@ fn run_linux(rx: mpsc::Receiver<Cmd>, on_action: Box<dyn Fn(Action) + Send>) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

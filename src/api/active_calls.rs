@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your calls on your other devices: Teams' user call store.
 //!
 //! Teams' ActiveCallsOnEndpointsService (Teams 26304 on winpc, 2026-11-29)
@@ -185,6 +188,7 @@ pub async fn user_calls(client: &TeamsClient) -> Result<Vec<UserCall>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

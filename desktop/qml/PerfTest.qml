@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // --perf-test (TASK-0458, TASK-0476): times what using OST feels like, for
@@ -28,10 +31,14 @@ import QtQuick
 //   send      --perf-send-runs (5) messages "OST perf <nonce>" to the first
 //             --perf-chats chat: send_delivered (sent to the server's id);
 //             each is deleted again
-//   receive   for --perf-receive-secs (120), in --perf-receive-chat=<name>:
-//             receive_latency for each "OST perf ping <epoch ms>" that
-//             arrives (tools/perf/ping.sh sends them), to the frame that
-//             shows it ("model": to the timeline that has it)
+//   receive   for --perf-receive-secs (120), in --perf-receive-chat=<name>
+//             (default "OST perf chat 18", tools/perf/targets.json
+//             receive_chat): receive_latency for each "OST perf ping
+//             <epoch ms>" that arrives (tools/perf/ping.sh sends them), to
+//             the frame that shows it ("model": to the timeline that has it)
+//             send and receive only use a chat whose members are all OST
+//             test accounts (testOnlyChat); any other is refused:
+//             send_delivered / receive_latency refused "<name>"
 //   teams     switch_teams: in the unified Chat and Teams view, a team
 //             (--perf-switch-team, default --perf-channel's team) chosen
 //             to its channels shown, --perf-switch-runs (5) times; in the
@@ -61,6 +68,11 @@ import QtQuick
 //             connected: join_meeting; leaves after 5 s
 //   call      Teams' echo-bot test call: call_connect; call_cpu_start /
 //             call_cpu_end mark 15 s of the call for CPU sampling
+//   callwin   two echo-bot test calls 70 s apart: call_window_frame and
+//             call_connect for each, and pane_open (People, Video effects,
+//             the camera's options: each first open, clicked 300 ms after a
+//             frame) 6 s into each, then pane_open_random (each reopened
+//             twice, 0-1000 ms after a frame at random)
 //   chats20   open 20 chats 1.5 s apart (--perf-chats20=<id>|…, else the
 //             first 20), then chats20_done (RAM sampling)
 //   gifs      in the first --perf-chats chat, each GIF and sticker played
@@ -68,7 +80,9 @@ import QtQuick
 //             memory playing them kept, MB), gifs, decoded_mb (all their
 //             frames decoded) and looped (how many started over)
 //   idle      idle_start, --perf-idle-secs (600) later idle_sample, 60 s
-//             later idle_end (RAM and CPU sampling)
+//             later idle_end (RAM and CPU sampling); idle_activity <what>
+//             for each banner, call state or other-device call in between
+//             (the run is then not a clean idle)
 // --perf-startup: only qml_ready and first_frame (or "first_frame timeout"
 // at --perf-startup-deadline), then quit (CI guard; no
 // sign-in needed). Quits at the end unless --perf-stay. Nothing is changed
@@ -144,7 +158,10 @@ Item {
     property real lastFrame: 0
     property var frameLog: null
     Connections {
-        target: perf.win
+        // (null until HarnessTests sets the window: a Connections whose
+        // target is undefined falls back to its parent, PerfTest, which has
+        // no frameSwapped, and warns about this handler as it is created.)
+        target: perf.win || null
         function onFrameSwapped() {
             const now = Date.now()
             if (perf.frameLog && perf.lastFrame > 0) perf.frameLog.push(now - perf.lastFrame)
@@ -171,6 +188,20 @@ Item {
         const cs = chats()
         return cs.find(c => c.name === n) || cs.find(c => (c.name || "").indexOf(n) >= 0) || null
     }
+    // A chat whose members are all OST test accounts, the only kind send and
+    // receive use: "OST group test", their old default, has a real person in
+    // it since, and each perf message and ping there reached him
+    // (2026-12-15). Your own notes; a group chat of two or more members,
+    // every name, yours included, "OST ..."; a 1:1 with an "OST ..." account;
+    // never a meeting's chat. (Members whose profile isn't known yet aren't
+    // named, so the list read is the one checked; the harness's test group
+    // chat is chosen the same way.)
+    function testOnlyChat(c) {
+        if (!c || c.meeting) return false
+        if (c.isSelf) return true
+        if (c.isGroup) return (c.memberNames || []).length >= 2 && c.memberNames.every(n => /^OST /.test(n))
+        return /^OST /.test(c.name || "")
+    }
     function wantedChats() {
         return arg("--perf-chats").split("|").filter(s => s.length > 0)
     }
@@ -180,7 +211,10 @@ Item {
         // is always the i-th --perf-chats name.)
         if (want.length > 0) return want.map(findChat)
         const open = chatBe.currentChatId
-        return chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 3)
+        // (Chats with a message to show: an open is timed until its
+        // messages show, and a chat with none, such as ost-test1's with OST
+        // Test Room after test calls, timed out at 60 s.)
+        return chats().filter(c => c.id !== open && !c.id.startsWith("48:") && !c.empty && !!c.preview).slice(0, 3)
     }
     function pickChannel() {
         let teams = []
@@ -420,6 +454,7 @@ Item {
     function step_send(done) {
         const c = pickChats()[0]
         if (!c) { log("send_delivered none"); done(); return }
+        if (!testOnlyChat(c)) { log("send_delivered refused", JSON.stringify(c.name), "not only OST test accounts", JSON.stringify(c.memberNames || [])); done(); return }
         const runs = Number(arg("--perf-send-runs", "5"))
         var i = 0
         // Every test message is deleted, a late one (the outbox retries a
@@ -465,12 +500,13 @@ Item {
     }
 
     function step_receive(done) {
-        const c = findChat(arg("--perf-receive-chat", "OST group test"))
+        const c = findChat(arg("--perf-receive-chat", "OST perf chat 18"))
         if (!c) { log("receive_latency nochat"); done(); return }
+        if (!testOnlyChat(c)) { log("receive_latency refused", JSON.stringify(c.name), "not only OST test accounts", JSON.stringify(c.memberNames || [])); done(); return }
         const seen = {}, pings = []
         const secs = Number(arg("--perf-receive-secs", "120"))
         openTimed(c.id, c.name, () => {
-            log("receive_chat", JSON.stringify(c.id))
+            log("receive_chat", JSON.stringify(c.id), "members", JSON.stringify(c.memberNames || []))
             var end = Date.now() + secs * 1000
             // Each new "OST perf ping <epoch ms>" from someone else, timed
             // when the timeline that has it is set (one parse a change,
@@ -681,7 +717,11 @@ Item {
             ["new_items", () => cl.openNewItemsForTest(), () => cl.newItemsMenuForTest().opened, () => cl.newItemsMenuForTest().close()],
             ["list_menu", () => cl.openListMenuForTest(), () => cl.listMenuForTest().opened, () => cl.listMenuForTest().close()],
             ["emoji_picker", () => conv.funPickerForTest().open(), () => conv.funPickerForTest().opened, () => conv.funPickerForTest().close()],
-            ["profile_card", () => win.needProfileCard().show(be.userMri), () => win.needProfileCard().opened, () => win.needProfileCard().close()]
+            ["profile_card", () => win.needProfileCard().show(be.userMri), () => win.needProfileCard().opened, () => win.needProfileCard().close()],
+            // The chat list's New section dialog and a chat's agent picker
+            // (where the build has their hooks).
+            ["section_dialog", () => cl.sectionDialogForTest().create("", ""), () => cl.sectionDialogForTest().opened, () => cl.sectionDialogForTest().close()],
+            ["agent_store", () => refs.kAgentStore.show(chatId, false), () => refs.kAgentStore.opened, () => refs.kAgentStore.close()]
         ]
         var i = 0
         var one = () => {
@@ -1057,6 +1097,103 @@ Item {
         })
     }
 
+    // callwin: the call window's first frame for a call placed (Teams' Echo
+    // test call), twice: the first call, then a second one 70 s after the
+    // first has ended and its window closed (a build that frees the call
+    // window after a call makes it again for the second; TASK-0492).
+    // call_window_frame <ms> call <1|2>: from the Call to the first frame
+    // the call window presents after it shows.
+    function step_callwin(done) {
+        var n = 0
+        var one = () => {
+            n++
+            var start = Date.now()
+            callBe.makeTestCall()
+            waitFor(() => !!refs.kCallWindow && refs.kCallWindow.visible, 30000, ok => {
+                if (!ok) { log("call_window_frame", "timeout", "call", n); endCall(done); return }
+                var w = refs.kCallWindow
+                var shown = Date.now()
+                // (When the window drew lately, for pane_open's frames_1s and
+                // since_frame.)
+                var swaps = []
+                var count = () => { swaps.push(Date.now()); if (swaps.length > 300) swaps.shift() }
+                w.frameSwapped.connect(count)
+                var f = () => {
+                    w.frameSwapped.disconnect(f)
+                    log("call_window_frame", Date.now() - start, "call", n, "shown_at", shown - start)
+                }
+                w.frameSwapped.connect(f)
+                w.requestUpdate()
+                waitFor(() => callBe.callState === "connected", 60000, ok2 => {
+                    log("call_connect", ok2 ? Date.now() - start : "timeout", "call", n)
+                    var next = () => endCall(() => {
+                        w.frameSwapped.disconnect(count)
+                        if (n < 2) later(70000, one)
+                        else done()
+                    })
+                    // pane_open <what> <ms> call <n>: 6 s into the call, the
+                    // People and Video effects panes' and the camera options'
+                    // first opens, each from the click to the next frame,
+                    // clicked 300 ms after a frame the window drew: the
+                    // call's timer draws once a second from the connect, and
+                    // a click 6 s after it came within 10 ms of that frame,
+                    // just before it (drawn with it, 2-3 ms) or just after
+                    // (the next frame waits a refresh, ~20 ms), whichever a
+                    // few ms of the build's own work decided.
+                    // pane_open_random ... offset <ms>: then each again twice,
+                    // 0-1000 ms after a frame at random, as a user's click
+                    // falls. Each also logs the frames the window drew in the
+                    // second before the click, the ms since its last frame
+                    // and how many of its parts were still being made
+                    // (measurement only).
+                    var click = (label, what, act, undo, k, extra) => {
+                        var t0 = Date.now()
+                        var recent = swaps.filter(t => t0 - t <= 1000).length
+                        var since = swaps.length ? t0 - swaps[swaps.length - 1] : -1
+                        var loading = w.lazyLoadingForTest ? w.lazyLoadingForTest() : 0
+                        var f = () => {
+                            w.frameSwapped.disconnect(f)
+                            log(label, what, Date.now() - t0, "call", n, ...extra, "frames_1s", recent, "since_frame", since, "loading", loading)
+                            undo()
+                            later(700, k)
+                        }
+                        w.frameSwapped.connect(f)
+                        act()
+                        w.requestUpdate()
+                    }
+                    var afterNextFrame = (offset, cb) => {
+                        var fired = false
+                        var g = () => {
+                            if (fired) return
+                            fired = true
+                            w.frameSwapped.disconnect(g)
+                            later(offset, cb)
+                        }
+                        w.frameSwapped.connect(g)
+                        later(1500, g)
+                    }
+                    var panes = [
+                        ["people", () => { w.side = "people" }, () => { w.side = "" }],
+                        ["video", () => { w.side = "video" }, () => { w.side = "" }],
+                        ["camera_options", () => w.videoOptionsForTest(), () => w.videoFlyoutForTest().close()]
+                    ]
+                    var opens = panes.map(p => ["pane_open", 300, p])
+                    for (var r = 0; r < 2; r++)
+                        opens = opens.concat(panes.map(p => ["pane_open_random", Math.floor(Math.random() * 1000), p]))
+                    var go = j => {
+                        if (j >= opens.length) { later(1000, next); return }
+                        var o = opens[j]
+                        afterNextFrame(o[1], () => click(o[0], o[2][0], o[2][1], o[2][2], () => go(j + 1),
+                                                         o[0] === "pane_open" ? [] : ["offset", o[1]]))
+                    }
+                    if (!ok2) { later(3000, next); return }
+                    later(6000, () => go(0))
+                })
+            })
+        }
+        one()
+    }
+
     function step_chats20(done) {
         const open = chatBe.currentChatId
         // --perf-chats20=<id>|<id>|…: the chats Teams' side opens too
@@ -1164,12 +1301,31 @@ Item {
     }
 
     function step_idle(done) {
+        // The account's own activity while it idles: a banner (a message, a
+        // call), the call state moving, or a call on another of its devices
+        // (ost_bench also counts the backend's chat push lines). The account
+        // lock keeps other runs from signing in as it, not other accounts
+        // from messaging or calling it; a run with any of these is not a
+        // clean idle, and ost_bench marks its results invalid (TASK-0492.01).
+        // idle_activity <what> [detail]
+        const onBanner = () => log("idle_activity", "banner")
+        const onCall = () => { if (callBe.callState) log("idle_activity", "call", callBe.callState) }
+        const onOther = () => { if (callBe.otherDeviceCallJson) log("idle_activity", "other_device_call") }
+        be.bannerRequested.connect(onBanner)
+        callBe.callStateChanged.connect(onCall)
+        callBe.otherDeviceCallJsonChanged.connect(onOther)
         log("idle_start")
         later(Number(arg("--perf-idle-secs", "600")) * 1000, () => {
             log("idle_sample")
             // (3 s for the runner to read the end counters before the app
             // and its helpers quit.)
-            later(60000, () => { log("idle_end"); later(3000, done) })
+            later(60000, () => {
+                log("idle_end")
+                be.bannerRequested.disconnect(onBanner)
+                callBe.callStateChanged.disconnect(onCall)
+                callBe.otherDeviceCallJsonChanged.disconnect(onOther)
+                later(3000, done)
+            })
         })
     }
 

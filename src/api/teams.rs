@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Microsoft Graph API: joined teams and channels
 
 use anyhow::{Context, Result};
@@ -421,6 +424,35 @@ pub fn list_teams_from(v: &serde_json::Value) -> Vec<ListTeam> {
         .collect()
 }
 
+/// The channels the teams list last read: channel thread → (team name,
+/// channel name). Activity names a channel's place from it, as Teams does
+/// from its own store, rather than reading the thread (TASK-0728).
+static LISTED_CHANNELS: std::sync::RwLock<
+    Option<std::collections::HashMap<String, (String, String)>>,
+> = std::sync::RwLock::new(None);
+
+/// A channel's team and name as the teams list last read them.
+pub fn listed_channel(thread_id: &str) -> Option<(String, String)> {
+    LISTED_CHANNELS
+        .read()
+        .ok()?
+        .as_ref()?
+        .get(thread_id)
+        .cloned()
+}
+
+/// Remember the channels of a teams list.
+pub fn remember_listed_channels(teams: &[ListTeam]) {
+    if let Ok(mut m) = LISTED_CHANNELS.write() {
+        let m = m.get_or_insert_with(Default::default);
+        for t in teams {
+            for c in &t.channels {
+                m.insert(c.id.clone(), (t.name.clone(), c.name.clone()));
+            }
+        }
+    }
+}
+
 /// Your teams and their channels as Teams' chat list has them.
 pub async fn list_teams_csa(client: &TeamsClient) -> Result<Vec<ListTeam>> {
     let token =
@@ -440,6 +472,7 @@ pub async fn list_teams_csa(client: &TeamsClient) -> Result<Vec<ListTeam>> {
         .json()
         .await?;
     let mut teams = list_teams_from(&v);
+    remember_listed_channels(&teams);
     // Teams' order: the order you set (the teamsOrder preference), the rest
     // as the service lists them (a stable sort, as Teams' sortBy).
     let order = teams_order(client, &token, &csa).await.unwrap_or_default();
@@ -586,6 +619,7 @@ pub fn is_my_tag(id: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn note_tags_for_test(tags: &[TeamTag]) {
     note_tags(tags)
 }
@@ -1121,6 +1155,7 @@ pub async fn tag_people(client: &TeamsClient, mris: &[String]) -> Vec<TagPerson>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tag_tests {
     use super::*;
 
@@ -1183,6 +1218,7 @@ mod tag_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod list_tests {
     use super::*;
 

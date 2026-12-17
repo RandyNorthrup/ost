@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Write BUNDLED-LIBRARIES.md for an AppImage: every library it bundles, by
 # the Ubuntu package each file came from, with that package's version and
 # source package (the corresponding source, which the release attaches as

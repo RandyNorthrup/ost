@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Roamed drafts against the local test server: the drafts list, and a
 //! draft's create, update and delete requests.
 

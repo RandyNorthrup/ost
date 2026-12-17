@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Network plumbing shared by OST's HTTP requests: timing logs for
 //! requests, new connections and token mints (TASK-0458).
 //!
@@ -322,6 +325,7 @@ impl reqwest::dns::Resolve for PublicDns {
 
 /// A local HTTP server for tests of capped and timed reads.
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod mock {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -370,6 +374,7 @@ pub(crate) mod mock {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

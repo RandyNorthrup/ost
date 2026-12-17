@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive's knowledge agent in the Copilot pane (TASK-0379): what Teams'
 //! OneDrive app does as the chat page's host when your OneDrive's page
 //! context enables it (OneDrive odsp-web-prod_2026-11-13.013, its chunks
@@ -1519,6 +1522,7 @@ pub fn progress(rec: &CallRecord, finished: bool) -> Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2005,3 +2009,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "knowledge_agent_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "knowledge_agent_plan_tests.rs"]
+mod plan_tests;

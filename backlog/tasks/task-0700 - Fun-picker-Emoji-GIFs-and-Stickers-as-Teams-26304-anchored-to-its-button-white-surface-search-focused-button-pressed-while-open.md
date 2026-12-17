@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:06:00Z'
-updated_date: '2026-12-12T04:55:00Z'
+updated_date: '2026-12-14T06:57:00Z'
 labels:
   - parity
   - desktop
@@ -52,7 +52,7 @@ OST today:
 - PR #428. MessageHost.openEmojiFor() finds the box's Emoji, GIFs and Stickers button on show (funButtonOf) and places the picker with its 1 px ring's right edge on the button's right edge and its bottom on the button's top. The position is worked out in the box's coordinates and only rounded to whole pixels in the window's, so it holds at any zoom (Codex review). The box's funOpen keeps the button pressed while the picker is open.
 - FunPicker: Teams' 1 px ring (body colour; white in High contrast) through negative insets; the focused search field's 2 px underline (#5B5FC7 / #7579EB / #1AEBFF, with a 1 px border in High contrast); NeutralForeground4 placeholder; Dark panel #242424, body #292929, field #1F1F1F.
 - ComposeBox.ToolButton32: pressed in High contrast is black on a #1AEBFF fill.
-- Live check (testpc2, Teams desktop 26334, OST test2 under the account and Teams locks, 2026-12-12 00:43-00:56): in the compose box OST's panel is at (852, 302) under its button at (1136.6, 788.4), and Teams' at (851, 302) under (1136, 788). The 0.6 px is the compose box's own fractional y, fixed by TASK-0708. Panel, body, field, underline, placeholder, tabs and pressed button match in Light, Dark and High contrast.
+- Live check (testpc2, Teams desktop 26334, OST test2 under the account and Teams locks, 2026-12-12 00:43-00:56): in the compose box OST's panel is at (852, 302) under its button at (1136.6, 788.4), and Teams' at (851, 302) under (1136, 788). The 0.6 px is the compose box's own fractional y, fixed by a later task. Panel, body, field, underline, placeholder, tabs and pressed button match in Light, Dark and High contrast.
 - Still to check live: the picker in a reply box (channel post) - AC #1 stays open until then.
 
 Built so far: #428 places the picker on its button (whole pixels, any zoom), presses the button while it's open, gives the focused search field Teams' underline, uses Teams' Dark colours and adds the 1 px ring, all checked live in the compose box. Still open: AC #1's reply-box case (a channel post's reply box) against Teams.

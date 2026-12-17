@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The meeting-wide actions of Teams' People pane "More actions" menu, and
 //! the state they change, as Teams' calling stack does them:
 //!
@@ -453,6 +456,7 @@ pub fn utf16le_with_bom(text: &str) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

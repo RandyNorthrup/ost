@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Network tests for chat files: uploads, sharing, records, downloads.
 
 use super::*;

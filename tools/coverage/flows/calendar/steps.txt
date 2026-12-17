@@ -1,0 +1,7 @@
+# The calendar's week (backend_calendar.rs's load_calendar): Graph's
+# calendarView read, its events in calendarJson.
+timeout 90
+rc js calendarBackend.loadCalendar("2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z")
+wait 45 calendar loaded events=2
+expect 10 JSON.parse(calendarBackend.calendarJson).map(e => e.subject) == ["Flow check: design review","Flow check: lunch"]
+request GET https://graph.microsoft.com/v1.0/me/calendarView?

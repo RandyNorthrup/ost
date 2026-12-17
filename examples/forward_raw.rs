@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Forward one message and print the service's raw reply (debugging aid):
 //! `cargo run --example forward_raw -- <source conv> <message id> <target conv>`.
 use teams_cli::api::client::TeamsClient;

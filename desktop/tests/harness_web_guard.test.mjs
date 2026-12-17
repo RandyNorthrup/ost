@@ -1,0 +1,148 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+// The test harness's guard in embedded pages (desktop/src/harness_web_guard.js,
+// TASK-0841): in a harness run, a page OST hosts can't change a calendar
+// (fetch, XMLHttpRequest, sendBeacon); its reads, its boot and other sites'
+// requests go through untouched. Node's own test runner, no packages:
+// `node --test desktop/tests/*.test.mjs`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const SOURCE = readFileSync(new URL("../src/harness_web_guard.js", import.meta.url), "utf8");
+
+// A page's window with recording fetch, XMLHttpRequest and sendBeacon,
+// the guard run in it.
+function page() {
+    const sent = [];
+    class XMLHttpRequest {
+        open(method, url) { this.m = method; this.u = url; }
+        setRequestHeader() {}
+        send() { sent.push(["xhr", this.m, this.u]); }
+    }
+    const window = {
+        fetch: (input, init) => { sent.push(["fetch", (init && init.method) || (input && input.method) || "GET", String(input && input.url || input)]); return Promise.resolve("ok"); },
+        XMLHttpRequest,
+        navigator: { sendBeacon: (url) => { sent.push(["beacon", "POST", url]); return true; } },
+    };
+    const sandbox = { window, URL, URLSearchParams, TextDecoder, Request, Blob, location: { href: "https://outlook.office.com/hosted/calendar/" }, console: { warn() {} } };
+    sandbox.XMLHttpRequest = XMLHttpRequest;
+    vm.createContext(sandbox);
+    vm.runInContext(SOURCE, sandbox);
+    return { window, sent };
+}
+
+const SVC = a => `https://outlook.office.com/owa/service.svc?action=${a}&app=Calendar`;
+const post = (body, extra = {}) => Object.assign({ method: "POST", body: JSON.stringify(body) }, extra);
+const TEST = { EmailAddress: "ost-test5@scnetsolutions.com", Name: "OST Test 5" };
+const REAL = { EmailAddress: "someone@example.com", Name: "Someone" };
+const newEvent = who => ({ Body: { Items: [{ __type: "CalendarItem:#Exchange", Subject: "x", RequiredAttendees: [{ Mailbox: who }] }] } });
+
+test("a page's new event naming only test accounts goes through; anyone else is refused", async () => {
+    const { window, sent } = page();
+    assert.equal(await window.fetch(SVC("CreateCalendarEvent"), post(newEvent(TEST))), "ok");
+    await assert.rejects(window.fetch(SVC("CreateCalendarEvent"), post(newEvent(REAL))), /refused/);
+    // (A person known only by their Teams id can't be checked.)
+    await assert.rejects(window.fetch(SVC("CreateCalendarEvent"), post({ attendees: [{ address: "", mri: "8:live:x" }] })), /refused/);
+    // (The body in Outlook's x-owa-urlpostdata header.)
+    await assert.rejects(window.fetch(SVC("CreateCalendarEvent"), { method: "POST", headers: { "x-owa-urlpostdata": encodeURIComponent(JSON.stringify(newEvent(REAL))) } }), /refused/);
+    // An action this script doesn't know is held to the same rule.
+    await assert.rejects(window.fetch(SVC("MadeUpAction"), post({ To: [{ address: "someone@example.com" }] })), /refused/);
+    assert.equal(await window.fetch(SVC("MadeUpAction"), post({ Setting: 1 })), "ok");
+    assert.equal(sent.length, 2);
+});
+
+test("a change to an existing event is refused from a page: its people can't be read there", async () => {
+    const { window } = page();
+    const upd = { Body: { ItemChanges: [{ ItemId: { __type: "ItemId:#Exchange", Id: "AAkX" }, Updates: [] }] } };
+    await assert.rejects(window.fetch(SVC("UpdateCalendarEvent"), post(upd)), /refused/);
+    await assert.rejects(window.fetch(SVC("CancelCalendarEvent"), post({ Body: { EventId: { __type: "ItemId:#Exchange", Id: "AAkY" } } })), /refused/);
+    // (A calendar group's id is no event.)
+    assert.equal(await window.fetch(SVC("RenameCalendarGroup"), post({ groupId: { __type: "ItemId:#Exchange", Id: "G" }, newGroupName: "n" })), "ok");
+});
+
+test("Outlook's reads, boot, settings and other sites go through", async () => {
+    const { window } = page();
+    assert.equal(await window.fetch(SVC("GetCalendarView"), post(newEvent(REAL))), "ok");
+    assert.equal(await window.fetch(SVC("LogDatapoint"), { method: "POST" }), "ok");
+    assert.equal(await window.fetch("https://outlook.office.com/owa/startupdata.ashx?app=Calendar&n=0", { method: "POST" }), "ok");
+    assert.equal(await window.fetch("https://outlook.office.com/ows/v1/OutlookCloudSettings/settings", { method: "POST" }), "ok");
+    assert.equal(await window.fetch("https://example.com/form", post({ to: "someone@example.com" })), "ok");
+});
+
+test("the gateway's queries go through, its mutations are held to the rule", async () => {
+    const { window } = page();
+    const gw = "https://outlook.office.com/outlookgatewayb2/graphql";
+    assert.equal(await window.fetch(gw, post([{ operationName: "GetScheduleWithLocationFWH", query: "query G { a }", variables: { schedules: ["someone@example.com"] } }])), "ok");
+    await assert.rejects(window.fetch(gw, post([{ operationName: "U", query: "mutation U { a }", variables: { to: ["someone@example.com"] } }])), /refused/);
+});
+
+test("Graph's and the middle tier's calendar writes: new and test-only go through, existing events are refused", async () => {
+    const { window } = page();
+    const tests = { attendees: [{ emailAddress: { address: "ost-test5@scnetsolutions.com" } }] };
+    const real = { attendees: [{ emailAddress: { address: "someone@example.com" } }] };
+    assert.equal(await window.fetch("https://graph.microsoft.com/v1.0/me/events", post(tests)), "ok");
+    await assert.rejects(window.fetch("https://graph.microsoft.com/v1.0/me/events", post(real)), /refused/);
+    await assert.rejects(window.fetch("https://graph.microsoft.com/v1.0/me/events/AAMk1", { method: "PATCH", body: JSON.stringify(tests) }), /refused/);
+    await assert.rejects(window.fetch("https://graph.microsoft.com/v1.0/me/onlineMeetings", post({ participants: { attendees: [{ identity: { user: { id: "u" } } }] } })), /refused/);
+    assert.equal(await window.fetch("https://teams.live.com/api/mt/v2.0/me/calendars/events", post({ attendees: [{ address: "ost-test2@scnetsolutions.com" }] })), "ok");
+    await assert.rejects(window.fetch("https://teams.microsoft.com/api/mt/amer/v2.0/me/calendars/events/x/cancel", { method: "PUT" }), /refused/);
+    assert.equal(await window.fetch("https://graph.microsoft.com/v1.0/me/calendar/getSchedule", post(real)), "ok");
+    assert.equal(await window.fetch("https://graph.microsoft.com/v1.0/chats/19:a@thread.v2/messages", post(real)), "ok");
+});
+
+test("XMLHttpRequest and sendBeacon are held to the same rule", () => {
+    const { window, sent } = page();
+    const x = new window.XMLHttpRequest();
+    x.open("POST", SVC("CreateCalendarEvent"));
+    x.setRequestHeader("x-owa-urlpostdata", encodeURIComponent(JSON.stringify(newEvent(REAL))));
+    assert.throws(() => x.send(""), /refused/);
+    const r = new window.XMLHttpRequest();
+    r.open("POST", SVC("CreateCalendarEvent"));
+    r.send(JSON.stringify(newEvent(TEST)));
+    assert.equal(window.navigator.sendBeacon(SVC("ForwardCalendarEvent"), JSON.stringify({ To: [REAL] })), false);
+    assert.equal(window.navigator.sendBeacon(SVC("LogDatapoint")), true);
+    assert.deepEqual(sent.map(s => s[0]), ["xhr", "beacon"]);
+});
+
+test("the extra test accounts OST fills in count as test accounts", async () => {
+    const extra = SOURCE.replace("\"__OST_HARNESS_ACCOUNTS__\"", JSON.stringify(["ost.personal.x@outlook.example"]));
+    const sandbox = { window: { fetch: () => Promise.resolve("ok") }, URL, location: { href: "https://outlook.office.com/" }, console: { warn() {} } };
+    vm.createContext(sandbox);
+    vm.runInContext(extra, sandbox);
+    const w = sandbox.window;
+    assert.equal(await w.fetch(SVC("CreateCalendarEvent"), post(newEvent({ EmailAddress: "OST.Personal.X@outlook.example" }))), "ok");
+    await assert.rejects(w.fetch(SVC("CreateCalendarEvent"), post(newEvent({ EmailAddress: "x@outlook.example" }))), /refused/);
+});
+
+test("a body the guard can read later or not at all: Request and Blob bodies are read, unreadable ones refused", async () => {
+    const { window, sent } = page();
+    const real = JSON.stringify(newEvent(REAL)), tests = JSON.stringify(newEvent(TEST));
+    // fetch reads a Request's own body and a Blob, as they'll be sent.
+    await assert.rejects(window.fetch(new Request(SVC("CreateCalendarEvent"), { method: "POST", body: real })), /refused/);
+    assert.equal(await window.fetch(new Request(SVC("CreateCalendarEvent"), { method: "POST", body: tests })), "ok");
+    await assert.rejects(window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: new Blob([real]) }), /refused/);
+    assert.equal(await window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: new Blob([tests]) }), "ok");
+    assert.equal(await window.fetch(SVC("CreateCalendarEvent"), { method: "POST", body: new TextEncoder().encode(tests) }), "ok");
+    // XMLHttpRequest and sendBeacon can't wait for a Blob: refused.
+    const x = new window.XMLHttpRequest();
+    x.open("POST", SVC("CreateCalendarEvent"));
+    assert.throws(() => x.send(new Blob([tests])), /refused/);
+    assert.equal(window.navigator.sendBeacon(SVC("CreateCalendarEvent"), new Blob([tests])), false);
+    // (Anything else with a Blob goes through.)
+    assert.equal(window.navigator.sendBeacon("https://example.com/b", new Blob(["x"])), true);
+    assert.equal(sent.filter(s => s[0] === "fetch").length, 3);
+});
+
+test("headers in any form fetch takes are read: pairs, a Headers, an object", async () => {
+    const { window } = page();
+    const real = encodeURIComponent(JSON.stringify(newEvent(REAL)));
+    const svc = "https://outlook.office.com/owa/service.svc";
+    await assert.rejects(window.fetch(svc, { method: "POST", headers: [["Action", "CreateCalendarEvent"], ["X-OWA-UrlPostData", real]] }), /refused/);
+    await assert.rejects(window.fetch(svc, { method: "POST", headers: new Headers({ action: "CreateCalendarEvent", "x-owa-urlpostdata": real }) }), /refused/);
+    await assert.rejects(window.fetch(svc, { method: "POST", headers: { Action: "CreateCalendarEvent", "X-OWA-UrlPostData": real } }), /refused/);
+    const tests = encodeURIComponent(JSON.stringify(newEvent(TEST)));
+    assert.equal(await window.fetch(svc, { method: "POST", headers: [["action", "CreateCalendarEvent"], ["x-owa-urlpostdata", tests]] }), "ok");
+});

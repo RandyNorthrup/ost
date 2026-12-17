@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The chat sync against the local test server: the clean sync, the delta
 //! with its token, refusals and their waits, and the communities.
 //!

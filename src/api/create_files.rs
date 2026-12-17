@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Create or upload's new files, as Teams' Files apps make them
 //! (TASK-0638, docs/spec/file-actions.md "Create or upload"). Measured in
 //! Teams 26304 on testpc1 (2026-12-09):
@@ -342,6 +345,7 @@ pub async fn created_item(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 use super::*;
 
 /// The stored mode reads back as the check-in's mode; banners go to the

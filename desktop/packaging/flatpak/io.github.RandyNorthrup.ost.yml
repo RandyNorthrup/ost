@@ -4,10 +4,9 @@
 #     desktop/packaging/flatpak/io.github.RandyNorthrup.ost.yml
 #   flatpak build-bundle repo OST-<version>-x86_64.flatpak io.github.RandyNorthrup.ost
 #
-# It builds the checkout it sits in. cargo-sources.json lists the crates in
-# Cargo.lock (flatpak-cargo-generator); regenerate it whenever Cargo.lock
-# changes:
-#   flatpak-cargo-generator.py Cargo.lock -o desktop/packaging/flatpak/cargo-sources.json
+# It builds the checkout it sits in. cargo-sources.json, the crates in
+# Cargo.lock, is generated, not committed: write it first with
+#   just flatpak-sources    (sh desktop/packaging/flatpak/cargo-sources.sh)
 id: io.github.RandyNorthrup.ost
 runtime: org.kde.Platform
 runtime-version: '6.11'
@@ -82,6 +81,13 @@ finish-args:
   # The tray icon (StatusNotifierItem) and the launcher's unread badge.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=com.canonical.Unity
+  # Microsoft's identity broker (microsoft-identity-broker, on Linux
+  # devices that Intune enrolled): single sign-on for OST's web pages with
+  # the device's account, the Linux equivalent of Teams using WAM on
+  # Windows (desktop/src/web_sso.rs, TASK-0773). OST talks to the broker
+  # only when it exists, and calls only getAccounts and
+  # acquirePrtSsoCookie. Without the broker, nothing changes.
+  - --talk-name=com.microsoft.identity.broker1
   # No KWin access (org.kde.KWin): its scripting interface runs scripts
   # outside the sandbox. Inside the Flatpak OST doesn't keep its annotation
   # window out of screen shares on KDE Plasma (the .deb, .rpm and AppImage
@@ -155,6 +161,7 @@ modules:
       - cargo --offline build --release --locked -p ost-desktop
       - cargo --offline build --release --locked --bin teams-cli --features audio
       - install -Dm755 target/release/ost-desktop /app/bin/ost-desktop
+      - install -Dm755 target/release/libost-websso.so /app/lib/ost-desktop/libost-websso.so
       - install -Dm755 target/release/teams-cli /app/bin/teams-cli
       - install -Dm644 desktop/packaging/${FLATPAK_ID}.desktop /app/share/applications/${FLATPAK_ID}.desktop
       - install -Dm644 desktop/packaging/${FLATPAK_ID}.png /app/share/icons/hicolor/256x256/apps/${FLATPAK_ID}.png

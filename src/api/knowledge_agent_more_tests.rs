@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Knowledge agent primitives' errors and Teams' citation types.
 
 use super::*;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Async backend: bridges the sync TUI event loop with async API calls.
 //!
 //! Uses an mpsc channel pair. The TUI sends `BackendCommand` values, and a
@@ -245,6 +248,7 @@ fn new_from_others(json: &str, me: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

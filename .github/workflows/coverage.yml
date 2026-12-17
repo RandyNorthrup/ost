@@ -1,7 +1,13 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Statement coverage of the Rust code's unit tests (CONTRIBUTING.md "Test":
 # the target is 80%): the engine (teams-cli), the desktop backend
 # (ost-desktop) and the video effects (ost-vfx), with the same features CI
-# tests, measured by cargo-llvm-cov. The totals go in the run's summary and
+# tests, measured by cargo-llvm-cov. Only app code is measured: the tests
+# themselves (`*_tests.rs` files, the test harness, and every `#[cfg(test)]`
+# module and function, marked `coverage(off)` under the `ost_coverage` cfg
+# this workflow sets) are left out. The totals go in the run's summary and
 # the full report in an lcov.info artifact. It fails when line coverage is
 # below COVERAGE_FLOOR (docs/testing/coverage.md: how it's measured, and
 # the files left out and why). Runs on every push to main, every week, by hand, and on a pull
@@ -50,17 +56,39 @@ env:
   LLVM_COV: /usr/bin/llvm-cov-21
   LLVM_PROFDATA: /usr/bin/llvm-profdata-21
   CARGO_LLVM_COV_VERSION: 0.9.1
+  # Test code isn't measured: `#[cfg(test)]` items carry
+  # `#[cfg_attr(ost_coverage, coverage(off))]` (the crate roots enable the
+  # attribute under the same cfg), and the files that hold only tests are
+  # left out by name (COVERAGE_TEST_CODE).
+  RUSTFLAGS: --cfg ost_coverage
+  # Files that are test code: the tests kept in files of their own, the
+  # engine's test harness, the desktop's call-slot lint (a test), and the
+  # QML cache key (build.rs's, compiled into the desktop for its tests only),
+  # the test harness's own checks (net_guard_test, video_item_test,
+  # websso_redirect_test: test-harness builds only, a feature no release
+  # enables), and the integration flows' mock services (tools/mock-services:
+  # a program built only with test-support; tools/lint/coverage_off.py checks
+  # that).
+  COVERAGE_TEST_CODE: '(_tests|/src/test_support|/tools/mock-services/[^/]+|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test)\.rs$'
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
-  COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast
-  # The lowest line coverage (percent) the run passes with, on the figure
-  # with COVERAGE_IGNORE's files left out: raise it as coverage grows,
-  # never lower it to pass.
-  COVERAGE_FLOOR: "87"
+  # The unit tests and the integration flows' app share one build: the
+  # same features for both (the test harness and teams-cli's test-support,
+  # code no release enables and the measurement leaves out as test code,
+  # docs/testing/coverage.md), so the app's build reuses every crate the
+  # tests' build compiled.
+  COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast,teams-cli/test-support,ost-desktop/test-harness
+  # The same set as teams-cli's alone (dev-hooks is what test-harness turns
+  # on), for building ost-mock-services in that build too.
+  MOCK_FEATURES: audio,video,screencast,test-support,dev-hooks
+  # The lowest line coverage (percent, to 0.1) the run passes with, on the
+  # app-code figure with COVERAGE_IGNORE's files left out: raise it as
+  # coverage grows, never lower it to pass.
+  COVERAGE_FLOOR: "87.2"
   # Files that only run against hardware, a desktop portal, a live service
   # or the Qt thread with a signed-in account, each listed with its size
-  # and reason in docs/testing/coverage.md. The run reports the figure
-  # with nothing left out too.
-  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|hfp_calls|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|camera_pw|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
+  # and reason in docs/testing/coverage.md. The run reports the app-code
+  # figure with none of these left out too.
+  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|hfp_calls|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
   # Branch coverage's nightly, dated so a run is reproducible and a new
   # nightly can't break it unnoticed; move it forward by hand with
   # sanitizers.yml's and fuzz.yml's.
@@ -78,14 +106,32 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 150
+    env:
+      # `coverage(off)` (test code left out, see RUSTFLAGS) is unstable:
+      # the distribution's stable rustc takes it for OST's own crates only.
+      RUSTC_BOOTSTRAP: teams_cli,ost_desktop,ost_vfx
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install build dependencies and LLVM 21's tools
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends llvm-21
+      # The device fixtures' packages (tools/coverage/fixtures.sh), kept
+      # between runs so installing them costs seconds.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fixture-debs
+          key: fixture-debs-ubuntu26.04-${{ hashFiles('tools/coverage/fixtures.sh') }}
+      - name: Install the device fixtures (PipeWire, WirePlumber, a session bus)
+        run: |
+          mkdir -p fixture-debs/partial
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
+      - name: Self-test the mock portal's app registration
+        run: python3 -I tools/coverage/test_mock_portal.py
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage
@@ -97,28 +143,65 @@ jobs:
       - name: Run the unit tests with coverage
         run: |
           cargo llvm-cov --locked $COVERAGE_PACKAGES \
-            --features "$COVERAGE_FEATURES" --lib --bins --no-report
+            --features "$COVERAGE_FEATURES" --lib --bins --no-report -- --skip fixture_tests
+          # The device tests (fixture_tests) on their own, against
+          # tools/coverage/fixtures.sh's PipeWire camera on a private session
+          # bus, which no other test sees; their coverage adds to the rest.
+          # Its mock portal refuses camera requests from a connection that
+          # hasn't named OST first, as KDE's does in effect (TASK-0819).
+          eval "$(OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
+          cargo llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --no-report -- fixture_tests
+          # Again, the cameras reached through the desktop portal (as in the
+          # Flatpak): the fixtures' mock Camera portal.
+          OST_CAMERA_PORTAL=1 cargo llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --no-report -- fixture_tests
+          sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
+      # The integration flows (tools/coverage/flows; docs/testing/coverage.md,
+      # "Integration coverage"): ost-desktop built with the test harness and
+      # teams-cli's test-support mock-services route, run offscreen against
+      # ost-mock-services, each flow's checks real (a miss fails the job).
+      # The app runs under `cargo llvm-cov run --no-report`, so its profile
+      # joins the unit tests' in the report below.
+      - name: Integration flows
+        run: |
+          start=$(date +%s)
+          # (in the tests' build: only the binaries themselves compile here)
+          cargo llvm-cov run --no-report --locked -p teams-cli --bin ost-mock-services --features "$MOCK_FEATURES" -- --help || true
+          app="cargo llvm-cov run --no-report --locked -p ost-desktop --bin ost-desktop --features $COVERAGE_FEATURES --"
+          $app --version
+          # The release check (tools/ci/no-test-support.sh) must find this
+          # build's test-support code.
+          if sh tools/ci/no-test-support.sh target/llvm-cov-target/debug/ost-desktop; then
+            echo "::error::tools/ci/no-test-support.sh passed a test-support build"; exit 1
+          fi
+          built=$(date +%s)
+          python3 tools/coverage/flows/run.py --app "$app" --mock target/llvm-cov-target/debug/ost-mock-services \
+            --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/settings tools/coverage/flows/calendar tools/coverage/flows/files tools/coverage/flows/chat
+          end=$(date +%s)
+          echo "Integration flows: $((end - start)) s in all, $((built - start)) s of it building, $((end - built)) s running the flows" | tee -a "$GITHUB_STEP_SUMMARY"
       # The report needs the packages again: without them it covers only the
       # root package's (teams-cli's) files and leaves the desktop out.
       - name: Coverage summary
         run: |
-          cargo llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --lcov --output-path lcov.info
-          cargo llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --summary-only > summary.txt
-          # The same run with nothing left out, reported next to it.
-          cargo llvm-cov report $COVERAGE_PACKAGES --summary-only > summary-all.txt
+          cargo llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE|$COVERAGE_TEST_CODE" --lcov --output-path lcov.info
+          cargo llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE|$COVERAGE_TEST_CODE" --summary-only > summary.txt
+          # All app code (none of COVERAGE_IGNORE's files left out), reported
+          # next to it.
+          cargo llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_TEST_CODE" --summary-only > summary-all.txt
           # Columns: regions, missed, cover, functions, missed, executed, lines, missed, cover, ...
           lines=$(grep '^TOTAL' summary.txt | awk '{print $10}')
           regions=$(grep '^TOTAL' summary.txt | awk '{print $4}')
           all=$(grep '^TOTAL' summary-all.txt | awk '{print $10}')
-          echo "Line (statement) coverage: $lines with COVERAGE_IGNORE's files left out (floor: $COVERAGE_FLOOR%), $all with nothing left out; region coverage: $regions"
+          echo "Line (statement) coverage of app code: $lines with COVERAGE_IGNORE's files left out (floor: $COVERAGE_FLOOR%), $all with none left out; region coverage: $regions"
           {
             echo "## Rust statement coverage"
             echo
-            echo "Lines: **$lines** with the files docs/testing/coverage.md lists left out (device, portal and Qt-thread code), **$all** with nothing left out. Regions: $regions."
+            echo "Lines of app code (tests not counted): **$lines** with the files docs/testing/coverage.md lists left out (device, portal and Qt-thread code), **$all** with none left out. Regions: $regions."
             echo
             echo "Floor: $COVERAGE_FLOOR% of lines, on the first figure (target: 80%; CONTRIBUTING.md \"Test\")."
             echo
-            echo '<details><summary>Per file, nothing left out</summary>'
+            echo '<details><summary>Per file, all app code</summary>'
             echo
             echo '```'
             cat summary-all.txt
@@ -128,11 +211,14 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           # The floor, compared in hundredths of a percent.
           got=$(echo "$lines" | tr -d '%' | awk '{printf "%d", $1 * 100 + 0.5}')
-          if [ "$got" -lt $((COVERAGE_FLOOR * 100)) ]; then
+          floor=$(echo "$COVERAGE_FLOOR" | awk '{printf "%d", $1 * 100 + 0.5}')
+          if [ "$got" -lt "$floor" ]; then
             echo "::error::Line coverage $lines is below the floor of $COVERAGE_FLOOR%"
             exit 1
           fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # (also when the floor fails, to see which files moved)
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-lcov
           path: |
@@ -161,6 +247,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies and nightly Rust with its LLVM tools
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"
@@ -171,6 +258,17 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustup" toolchain install "$BRANCH_TOOLCHAIN" --profile minimal \
             --component llvm-tools
+      # The device fixtures' packages (tools/coverage/fixtures.sh), kept
+      # between runs so installing them costs seconds.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fixture-debs
+          key: fixture-debs-ubuntu26.04-${{ hashFiles('tools/coverage/fixtures.sh') }}
+      - name: Install the device fixtures (PipeWire, WirePlumber, a session bus)
+        run: |
+          mkdir -p fixture-debs/partial
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage-branch
@@ -186,10 +284,17 @@ jobs:
           tools="$(rustc +"$BRANCH_TOOLCHAIN" --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin"
           export LLVM_COV="$tools/llvm-cov" LLVM_PROFDATA="$tools/llvm-profdata"
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
-            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report
-          cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --lcov --output-path branch-lcov.info
-          cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --summary-only > branch-summary.txt
-          cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --summary-only > branch-summary-all.txt
+            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- --skip fixture_tests
+          # The device tests on their own against the fixtures (as the line job).
+          eval "$(OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
+          cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- fixture_tests
+          OST_CAMERA_PORTAL=1 cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- fixture_tests
+          sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
+          cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE|$COVERAGE_TEST_CODE" --lcov --output-path branch-lcov.info
+          cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE|$COVERAGE_TEST_CODE" --summary-only > branch-summary.txt
+          cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_TEST_CODE" --summary-only > branch-summary-all.txt
       - name: Branch coverage summary
         run: |
           # Columns: regions, missed, cover, functions, missed, executed,
@@ -201,15 +306,15 @@ jobs:
             echo "::error::The report counted no branches: was the nightly's -Zcoverage-options=branch applied?"
             exit 1
           fi
-          echo "Branch coverage: $bcover ($bmissed of $branches branches missed) with COVERAGE_IGNORE's files left out, $ball with nothing left out; lines in this build: $lines"
+          echo "Branch coverage of app code: $bcover ($bmissed of $branches branches missed) with COVERAGE_IGNORE's files left out, $ball with none left out; lines in this build: $lines"
           {
             echo "## Rust branch coverage ($BRANCH_TOOLCHAIN)"
             echo
-            echo "Branches: **$bcover** ($bmissed of $branches missed) with the files docs/testing/coverage.md lists left out, **$ball** with nothing left out. Lines in the same build: $lines."
+            echo "Branches of app code (tests not counted): **$bcover** ($bmissed of $branches missed) with the files docs/testing/coverage.md lists left out, **$ball** with none left out. Lines in the same build: $lines."
             echo
             echo "OpenSSF gold's bar (test_branch_coverage80) is 80%; no floor is enforced yet."
             echo
-            echo '<details><summary>Per file, nothing left out</summary>'
+            echo '<details><summary>Per file, all app code</summary>'
             echo
             echo '```'
             cat branch-summary-all.txt

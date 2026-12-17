@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A file's Version history as Teams' Files apps show it
 //! (docs/spec/version-history.md): SharePoint's list item versions, and
 //! its RestoreByLabel and RecycleByLabel.
@@ -108,6 +111,7 @@ pub async fn act(site: &str, file_url: &str, label: &str, restore: bool) -> Resu
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

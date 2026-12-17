@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 .pragma library
 // The calendar's layout rules, as Teams' hosted Outlook calendar applies
 // them (read from its bundle, owa.HostedCalendarFunctionalBoot and the
@@ -252,4 +255,53 @@ function toolbarLabels(frameWidth) { return frameWidth >= 1000; }
 function paneOverlay(frameWidth, month, columns) {
     if (month) return frameWidth < 1080;
     return columns >= 4 ? frameWidth < 1000 : frameWidth < 692;
+}
+
+/// The month the date picker shows (TASK-0744): the month view's month,
+/// else the month of the view's first day. It takes the view's name, not
+/// CalendarView's monthView: in onViewChanged that binding may not have
+/// caught up yet, and December 2026's grid starts on Sun Nov 29, so the
+/// picker stayed on November.
+function pickerMonth(view, focusMonth, start) {
+    const d = view === "month" ? focusMonth : start;
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
+/// The date picker's frames for `n` days from its cell `at` (a 7-day
+/// grid): one per row they cover, {col, cell, days} (TASK-0752; a Day
+/// view of several days over a week's end, Codex).
+function frameRows(at, n) {
+    const rows = [];
+    let cell = at, left = n;
+    while (left > 0) {
+        const col = cell % 7, days = Math.min(7 - col, left);
+        rows.push({ col: col, cell: cell, days: days });
+        cell += days; left -= days;
+    }
+    return rows;
+}
+
+/// A day's timed pieces ({s, e} in minutes) side by side, as Teams lays
+/// them: by start, the longer first when they start together (TASK-0746:
+/// 10:00-11:00 before 10:00-10:30), each in the first lane free by its
+/// start; every piece of a cluster of overlapping ones gets the cluster's
+/// lane count. Sorts the list in place and returns it.
+function layLanes(list) {
+    list.sort(function (x, y) { return x.s - y.s || y.e - x.e; });
+    let cluster = [], laneEnds = [], clusterEnd = -1;
+    function close() {
+        for (let i = 0; i < cluster.length; i++) cluster[i].lanes = laneEnds.length;
+        cluster = []; laneEnds = [];
+    }
+    for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        if (p.s >= clusterEnd) { close(); clusterEnd = -1; }
+        let lane = laneEnds.findIndex(function (t) { return t <= p.s; });
+        if (lane < 0) { lane = laneEnds.length; laneEnds.push(p.e); } else laneEnds[lane] = p.e;
+        p.lane = lane;
+        cluster.push(p);
+        clusterEnd = Math.max(clusterEnd, p.e);
+    }
+    close();
+    return list;
 }

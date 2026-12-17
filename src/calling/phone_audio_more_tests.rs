@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A meeting's dial-in details as the call window shows them: numbers as
 //! Teams writes them, the conference ID in threes, the links'
 //! screen-reader names, and where in a reply the details are found.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call waiting's decisions (call_waiting.rs), apart from the CallBackend
 //! QObject's invokables, the live calls and the Qt-thread glue that run
 //! them, so they're measured and unit-tested: when a second call can

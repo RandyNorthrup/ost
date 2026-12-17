@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Cameras from PipeWire, as Chromium (and so Teams on the web) and other
 //! current Linux apps get them: PipeWire's Video/Source camera nodes cover
 //! UVC webcams (WirePlumber's V4L2 monitor) and cameras only libcamera can
@@ -270,6 +273,9 @@ fn portal_remote() -> Result<std::os::fd::OwnedFd> {
         anyhow::bail!("Camera access was denied");
     }
     portal_runtime()?.block_on(async {
+        // OST named to the portal first, or KDE's camera portal cancels
+        // an unsandboxed OST's request (TASK-0819).
+        super::global_shortcuts::register_host_app().await;
         let camera = tokio::time::timeout(PORTAL_TIMEOUT, ashpd::desktop::camera::Camera::new())
             .await
             .context("The desktop's camera portal didn't answer")?
@@ -1254,6 +1260,11 @@ fn stream(
 }
 
 #[cfg(test)]
+#[path = "camera_pw_fixture_tests.rs"]
+mod fixture_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

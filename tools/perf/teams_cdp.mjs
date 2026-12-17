@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
 // teams_cdp.mjs: time Microsoft Teams (web in Chrome, or desktop through its WebView2) over the
 // Chrome DevTools Protocol, for docs/perf/benchmarks.md. Node 24, no npm dependencies.
 //
@@ -580,7 +582,7 @@ async function startup() {
 }
 
 // ---------------------------------------------------------------- receive_latency
-// receive --sender-host H [--secs 150] [--chat name]: open the chat (targets.json group_chat) and time
+// receive --sender-host H [--secs 150] [--chat name]: open the chat (targets.json receive_chat) and time
 // each new "OST perf ping <epoch ms>" until it is shown in the open chat + one frame.
 // The epoch is the sender's clock (tools/perf/ping.sh on H, e.g. linuxlt as OST Test 2), the page's
 // Date.now() is Teams' machine's: both are put on this machine's clock with offsets measured over
@@ -612,7 +614,7 @@ for l in sys.stdin: print(int(time.time()*1000), flush=True)'`], { stdio: ['pipe
 async function receive(c) {
   const host = opt['sender-host'] || 'linuxlt';
   const secs = Number(opt.secs || 150);
-  const chat = opt.chat || T.group_chat;
+  const chat = opt.chat || T.receive_chat;
   await neutral(c); await goChat(c, chat, 3000);
   const clock = hostClock(host); await clock.ask(); // (the ssh session is up)
   const offsets = async () => ({

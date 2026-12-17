@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Trouter WebSocket connection and frame handling
 
 use std::time::Duration;
@@ -38,6 +41,12 @@ where
 {
     #[cfg(any(test, feature = "test-support"))]
     let request = crate::test_support::ws_route(request.into_client_request()?);
+    #[cfg(feature = "test-support")]
+    if let Some((addr, ca)) = crate::auth::token_hosts::test_route::process_services()
+        && request.uri().scheme_str() == Some("wss")
+    {
+        return connect_to_mock_services(request, *addr, ca).await;
+    }
     let connect = tokio_tungstenite::connect_async_tls_with_config(
         request,
         None,
@@ -46,6 +55,48 @@ where
     );
     match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
         Ok(r) => r.map_err(anyhow::Error::from),
+        Err(_) => anyhow::bail!(
+            "WebSocket connection timed out after {} s",
+            CONNECT_TIMEOUT.as_secs()
+        ),
+    }
+}
+
+/// A `wss://` socket in a `test-support` build whose process has mock
+/// services (docs/testing/coverage.md, "Integration coverage";
+/// `token_hosts::test_route::process_services`): the connection goes to
+/// their loopback address, and its TLS trusts their authority (`ca`, PEM)
+/// and nothing else, the built-in roots off. Verification stays on: the
+/// address keeps its host, so the server's certificate must name it.
+/// Compiled into `test-support` builds only, which no release has.
+#[cfg(feature = "test-support")]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) async fn connect_to_mock_services(
+    request: tokio_tungstenite::tungstenite::handshake::client::Request,
+    addr: std::net::SocketAddr,
+    ca: &[u8],
+) -> Result<(WsStream, Response)> {
+    let tls = native_tls::TlsConnector::builder()
+        .min_protocol_version(Some(native_tls::Protocol::Tlsv12))
+        .disable_built_in_roots(true)
+        .add_root_certificate(
+            native_tls::Certificate::from_pem(ca).context("the mock services' authority")?,
+        )
+        .build()
+        .context("WebSocket TLS setup")?;
+    let connect = async {
+        let tcp = tokio::net::TcpStream::connect(addr).await?;
+        tokio_tungstenite::client_async_tls_with_config(
+            request,
+            tcp,
+            None,
+            Some(tokio_tungstenite::Connector::NativeTls(tls)),
+        )
+        .await
+        .map_err(anyhow::Error::from)
+    };
+    match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
+        Ok(r) => r,
         Err(_) => anyhow::bail!(
             "WebSocket connection timed out after {} s",
             CONNECT_TIMEOUT.as_secs()
@@ -305,6 +356,7 @@ fn extract_socketio_ack_id(frame: &str) -> Option<u64> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod tests {
     use super::*;
     use tokio::net::TcpListener;

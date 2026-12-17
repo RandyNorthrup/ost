@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Image sources the QML remote-picture lint (qml_remote_image.mjs) accepts
 // without the engine's checked fetch: each was traced to a value that is
 // always local (a file Rust wrote into OST's cache, a file the user picked,
@@ -13,11 +16,12 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "AudioTestDialog.qml", id: "3aaa3fc468", why: "picture() returns bundled ../assets illustrations" }, // root.picture(...)
   { file: "Avatar.qml", id: "191bcd3b3c", why: "photo is backend.photoFor's cache file (people's photos, bot icons through the checked fetch)" }, // root.photo
   { file: "BannerImageDialog.qml", id: "5c048d0210", why: PICKED }, // dlg.source
-  { file: "CalendarView.qml", id: "d3df7e278b", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash)
+  { file: "CalendarView.qml", id: "6eceb44ddd", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash, 2)
   { file: "CalendarView.qml", id: "63c0f08ed2", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calPrimary)
   { file: "CalendarView.qml", id: "986ebae146", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDay)
-  { file: "CallQualitySurvey.qml", id: "473fac4096", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
+  { file: "CallQualitySurvey.qml", id: "a20243d9a7", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
   { file: "CallWindow.qml", id: "dcdffe824b", why: "reactionUrl() goes through backend.cardImage" }, // win.reactionUrl(parent.modelData.n, false)
+  { file: "CallsView.qml", id: "9f549341d1", why: "thumb_local: " + CACHE + "; only ever OST's own cache file: parsed empty, set solely by localize_recap (cached_image's file:// path), which load_call_recap runs as the chat recap card's path does" }, // recapPane.rec.thumb_local
   { file: "CaptchaDialog.qml", id: "ce15bb0a9c", why: "a data: URL Rust builds from the CAPTCHA challenge it fetched (join_checks::CaptchaChallenge::data_url)" }, // root.captcha.dataUrl
   { file: "CallWindow.qml", id: "fcd194a666", why: "a meeting app's icon from win.appPicture(), which returns backend.appPicture's cache file (the app icon fetched through the checked download)" }, // cell.modelData.iconSource (newGridItems: appPicture(t.icon))
   { file: "CallWindow.qml", id: "158f2845ca", why: "a meeting app's icon from win.appPicture(), which returns backend.appPicture's cache file (the app icon fetched through the checked download)" }, // ap.picture (set from win.appPicture(t.icon))
@@ -43,8 +47,11 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "FileActions.qml", id: "148ff5399d", why: "drive::location_picture's site logo, " + CACHE }, // locRow.pic.path
   { file: "FileActions.qml", id: "78c565f181", why: THUMB }, // pt.thumb
   { file: "FileCard.qml", id: "f62e000c0f", why: "callers pass backend.fileThumbnail (a cache file)" }, // root.thumbnail
+  { file: "GroupPictureDialog.qml", id: "fbad9b0214", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of the picked preset's URL" }, // dlg.app.picture(dlg.presetUrl(dlg.picked))
+  { file: "GroupPictureDialog.qml", id: "c5221d0bde", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of the picked picture's source" }, // dlg.app.picture(dlg.pickedSource())
+  { file: "GroupPictureDialog.qml", id: "46ef5cd252", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of a preset's URL" }, // dlg.app.picture(dlg.presetUrl(choice.modelData))
   { file: "ImageLightbox.qml", id: "acb1cb30e4", why: "local_path: " + CACHE }, // root.current.local_path
-  { file: "LoopChromeBar.qml", id: "42cd39269d", why: "loopGlyph(): a data:image/svg+xml from the bundled glyph list" }, // root.loopGlyph(...)
+  { file: "LoopChromeBar.qml", id: "78a28192ce", why: "loopGlyph(): a data:image/svg+xml from the bundled glyph list" }, // root.loopGlyph(...)
   { file: "LoopCommandingSurface.qml", id: "c34e593422", why: "iconSource(): a data:image/svg+xml from the bundled glyph list" }, // pop.iconSource(...)
   { file: "MeetingRecapsView.qml", id: "15b604a266", why: "recordingThumb: " + CACHE }, // preview.thumb
   { file: "MeetingRecapsView.qml", id: "8638e74708", why: "recordingThumb: " + CACHE }, // root.thumbs[...]

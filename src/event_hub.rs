@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! In-process hub for Trouter push events, so embedders (the desktop app)
 //! receive them as data instead of only seeing them printed.
 //!
@@ -574,6 +577,7 @@ fn typing_events_in(events: &[Value]) -> Vec<Typing> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
 
     #[test]

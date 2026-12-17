@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' media control plane (MCP): JSON messages to and from a meeting's
 //! media processor over the call's "main-channel" data channel. Video
 //! subscriptions (source requests), bandwidth estimates, dominant speaker
@@ -492,6 +495,7 @@ fn dominant_speakers(m: &Value) -> Vec<i64> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

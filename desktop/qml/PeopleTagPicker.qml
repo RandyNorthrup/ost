@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' people picker in its small dialogs (Fluent TagPicker, measured on
@@ -6,6 +10,8 @@ import QtQuick
 // pills (a 24 px picture, the name, a dismiss); matches drop down under it.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     width: 368.7
     height: control.height
     property string placeholder: qsTr("Enter name")
@@ -34,7 +40,7 @@ Item {
     function bold(s, q) {
         const t = String(s || "")
         const i = q ? t.toLowerCase().indexOf(q.toLowerCase()) : -1
-        const esc = x => theme.esc(x)
+        const esc = x => root.th.esc(x)
         if (i < 0) return esc(t)
         return esc(t.slice(0, i)) + "<b>" + esc(t.slice(i, i + q.length)) + "</b>" + esc(t.slice(i + q.length))
     }
@@ -44,7 +50,7 @@ Item {
         width: parent.width
         height: root.picked.length > 0 ? 38.7 : 33.3
         radius: 4
-        color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+        color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
         Flow {
             id: tags
             x: 12.6; width: parent.width - 24
@@ -53,14 +59,15 @@ Item {
             Repeater {
                 model: root.picked
                 Rectangle {
+                    id: chip
                     required property var modelData
                     required property int index
                     width: 31 + nameText.implicitWidth + 4 + 19; height: 25.3; radius: height / 2
-                    color: theme.surface
+                    color: root.th.surface
                     Avatar { x: 1; anchors.verticalCenter: parent.verticalCenter; size: 24; name: parent.modelData.name; photoId: parent.modelData.mri }
-                    Text { id: nameText; x: 33; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                    FluentIcon { x: nameText.x + nameText.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: theme.textStrong }
-                    TapHandler { onTapped: root.picked = root.picked.filter((_, i) => i !== index) }
+                    Text { id: nameText; x: 33; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong }
+                    FluentIcon { x: nameText.x + nameText.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: root.th.textStrong }
+                    TapHandler { onTapped: root.picked = root.picked.filter((_, i) => i !== chip.index) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1").arg(modelData.name)
                 }
@@ -70,14 +77,14 @@ Item {
                 width: Math.max(80, tags.width - (root.picked.length ? 160 : 0))
                 height: 32
                 verticalAlignment: TextInput.AlignVCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 selectByMouse: true
                 Text {
                     visible: !field.text && root.picked.length === 0
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: root.placeholder
-                    font: field.font; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                    font: field.font; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                 }
                 Keys.onDownPressed: if (root.results.length) root.current = (root.current + 1) % root.results.length
                 Keys.onUpPressed: if (root.results.length) root.current = (root.current - 1 + root.results.length) % root.results.length
@@ -92,7 +99,7 @@ Item {
         Rectangle {
             visible: field.activeFocus
             anchors.bottom: parent.bottom; width: parent.width; height: 2
-            color: theme.brand
+            color: root.th.brand
         }
     }
     // The matches: white, rounded 4, a menu shadow; rows 50 tall from 4 in,
@@ -102,7 +109,7 @@ Item {
         y: control.height
         width: root.width; height: 4 + root.results.length * 52 - 2 + 4
         z: 10
-        FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.surface }
+        FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface }
         Column {
             x: 4; y: 4; spacing: 2
             Repeater {
@@ -112,10 +119,10 @@ Item {
                     required property var modelData
                     required property int index
                     width: 346.7; height: 50; radius: 4
-                    color: index === root.current || rowHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                    color: index === root.current || rowHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     Avatar { x: 12; y: 9; size: 32; name: parent.modelData.name; photoId: parent.modelData.mri }
-                    Text { x: 60; y: 6.5; height: 20; verticalAlignment: Text.AlignVCenter; width: 280; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.name, root.query); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-                    Text { x: 60; y: 27.5; height: 16; verticalAlignment: Text.AlignVCenter; width: 280; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.sub, root.query); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, theme.textSecondary) }
+                    Text { x: 60; y: 6.5; height: 20; verticalAlignment: Text.AlignVCenter; width: 280; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.name, root.query); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill1, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    Text { x: 60; y: 27.5; height: 16; verticalAlignment: Text.AlignVCenter; width: 280; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.sub, root.query); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill1, root.th.textSecondary) }
                     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.pick(parent.modelData) }
                     Accessible.role: Accessible.ListItem

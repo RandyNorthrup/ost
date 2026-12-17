@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams' jump buttons and Ctrl+J in a chat (desktop/qml/timeline_nav.mjs,
 // TASK-0614). `node --test desktop/tests/`.
 import { test } from "node:test";

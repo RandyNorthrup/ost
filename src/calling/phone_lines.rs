@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your Teams Phone lines (TASK-0631): the Calls app's tabs and the numbers
 //! you can call from, made as Teams 26304's Calls app makes them (its
 //! `calls-app-multiline-tabs` and `calls-app-phone-numbers` resolvers) from
@@ -148,6 +151,7 @@ pub fn has_line_choice(user_numbers: &Value, multiline: bool) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # E2E test: send a message then read it back via `teams-cli read`.
 #
 # Prerequisites:

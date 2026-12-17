@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The token clients' redirect policy on real redirects (the local test
 //! server): followed within Microsoft's services, stopped where the
 //! request's token may not go, and given up after ten.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The send pipeline against the local test server (src/test_support.rs):
 //! the POST and its retries, replays, Retry and the queue's states.
 

@@ -1,9 +1,13 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import com.ost.desktop
 import "local_date.mjs" as LocalDate
 import "html_attr.mjs" as HtmlAttr
+import "command_bar.mjs" as CommandBar
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -64,6 +68,43 @@ Item {
     /// "private", "reminder:<min>", "patch:<json>", "delete", "apps",
     /// "options", "popout").
     signal command(string act)
+    /// The page bar's commands (its buttons, its menus and what it folds
+    /// under …): sent as command(act), or held in commandLogForTest while a
+    /// test has it set (barFoldTestForTest: nothing reaches the server).
+    property var commandLogForTest: null
+    function barCommand(act) {
+        if (root.commandLogForTest) root.commandLogForTest.push(act)
+        else root.command(act)
+    }
+    /// Test hook (--cal-bar-fold-test): with the bar folded, a pick from its
+    /// … does what the bar's own button or menu does: Print (a plain item),
+    /// the first category under Categories and Private (submenus). Each
+    /// is run both ways with the commands held and the form's categories
+    /// and privacy put back after. {fold, folded, cases: [{name, bar, fold,
+    /// same}]} (same: the commands and the form's state match, and there
+    /// was a command).
+    function barFoldTestForTest() {
+        var cases = []
+        function run(name, viaBar, viaFold) {
+            var cats = root.eventCategories.slice(), sens = root.sensitivity
+            var out = []
+            for (var k = 0; k < 2; k++) {
+                root.commandLogForTest = []
+                if (k === 0) viaBar(); else viaFold()
+                out.push({ log: root.commandLogForTest.slice(), cats: root.eventCategories.slice(), sens: root.sensitivity })
+                root.eventCategories = cats
+                root.sensitivity = sens
+            }
+            root.commandLogForTest = null
+            cases.push({ name: name, bar: out[0], fold: out[1], same: JSON.stringify(out[0]) === JSON.stringify(out[1]) && out[0].log.length > 0 })
+        }
+        var f = obMoreMenu.foldedItems
+        var at = it => f.findIndex(x => x.item === it)
+        if (at(obPrint) >= 0) run("print", () => obPrint.clicked(), () => obMoreMenu.picked(at(obPrint)))
+        if (at(obCats) >= 0 && (root.categories || []).length) run("categories", () => obCatsMenu.picked(0), () => obMoreMenu.subPicked(at(obCats), 0))
+        if (at(obPrivate) >= 0) run("private", () => obPrivateMenu.picked(0), () => obMoreMenu.subPicked(at(obPrivate), 0))
+        return JSON.stringify({ fold: obLeft.fold, folded: f.map(x => x.label), cases: cases })
+    }
     /// Copilot with a prompt (a Prepare chip, Add a room); "" opens it.
     signal copilotPrompt(string label)
 
@@ -431,6 +472,12 @@ Item {
     // HTML, and bodyHtml() takes the colour out again so the saved body
     // keeps its links as they came.
     readonly property color bodyLink: theme.pick("#0000EE", "#BA7CFF", "#BA7CFF")
+    // Outlook's event page's cards in Teams 26334's themes (TASK-0812):
+    // #292929 on its #1F1F1F page in Dark and High contrast, without High
+    // contrast's white outline; in High contrast the Tracking pane and the
+    // body's card black.
+    readonly property color pageCard: theme.pick(theme.surface, "#292929", "#292929")
+    readonly property color pageCardHcBlack: theme.pick(theme.surface, "#292929", "#000000")
     property string bodyLinkSet: ""
     function setBody(html) {
         bodyLinkSet = bodyLink.toString()
@@ -1176,16 +1223,31 @@ Item {
         // dividers 12.67 wide (a 16 px #D1D1D1 line), buttons 4 apart.
         FluentSurface {
             visible: root.outlookPage
-            anchors.fill: parent; depth: 4; radius: 8; color: theme.surface
+            anchors.fill: parent; depth: 4; radius: 8; color: root.pageCard; borderColor: "transparent"
             Row {
+                id: obLeft
                 x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                // Too narrow for all of it, the bar's last items go under
+                // its "…", as Outlook's command bar folds them: Print, Apps,
+                // Private, Categories, Reminder, Busy, Duplicate, Share
+                // (CommandBar.barFold, from the items' own widths; the "…"
+                // kept at the end). Items say `shown`; folded ones hide.
+                readonly property real room: parent.width - obRight.width - 24
+                readonly property int fold: {
+                    let w = -spacing
+                    for (const c of children) if (c.shown === true) w += c.width + spacing
+                    if (w <= room) return 0
+                    const gap = x => x.shown ? x.width + spacing : 0
+                    return CommandBar.barFold(w, room - (obMore.shown ? 0 : obMore.width + spacing),
+                        [gap(obPrint), gap(obApps) + gap(obAppsSep), gap(obPrivate), gap(obCats), gap(obReminder), gap(obShowAs) + gap(obSepB), gap(obDup), gap(obShare) + gap(obSepA)])
+                }
                 // An answered invitation: one menu with your answer
                 // (Teams' event page on testpc2 as OST Test 2, 2026-11-29:
                 // "✓ Accepted ▾", 112 wide; its menu the other answers, then
                 // RSVP with note and Propose new time).
                 OutlookBarButton {
                     id: obAnswer
-                    visible: root.outlookRead && !!root.outlookAnswer
+                    shown: root.outlookRead && !!root.outlookAnswer
                     icon: ({ accepted: "checkmark-20", tentativelyAccepted: "question-20", declined: "dismiss-20" })[root.event.response] || ""
                     iconColor: ({ accepted: theme.hc("#498205", "#3FF23F"), tentativelyAccepted: theme.textStrong, declined: theme.hc("#A4262C", "#FFFFFF") })[root.event.response] || theme.textStrong
                     label: root.outlookAnswer; chevron: true
@@ -1208,7 +1270,7 @@ Item {
                                 if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = obAnswer; seriesMenu.y = obAnswer.height + 4; seriesMenu.open() }
                                 else root.respond(r, true, "", false)
                             } else if (i === answers.length) rsvpDialog.openFor()
-                            else root.command("owa:Propose new time")
+                            else root.barCommand("owa:Propose new time")
                         }
                     }
                 }
@@ -1229,11 +1291,11 @@ Item {
                         }
                     }
                 }
-                OutlookBarButton { visible: root.outlookRead && !root.outlookAnswer; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
-                OutlookBarButton { visible: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.command("owa:Propose new time") }
+                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
+                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.barCommand("owa:Propose new time") }
                 OutlookBarButton {
                     id: obRespMore
-                    visible: root.outlookRead && !root.outlookAnswer
+                    shown: root.outlookRead && !root.outlookAnswer
                     icon: "chevron-down-20"; accessible: qsTr("More options")
                     onClicked: obRespMoreMenu.open()
                     MenuPopup {
@@ -1243,24 +1305,24 @@ Item {
                         onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.respond("Tentative", true, "", false) }
                     }
                 }
-                ObSep { visible: root.outlookRead }
-                OutlookBarButton { visible: root.outlookRead; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.command("delete") }
+                ObSep { shown: root.outlookRead }
+                OutlookBarButton { shown: root.outlookRead; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.barCommand("delete") }
                 // Your one-off event: Event | Series.
                 OutlookBarButton {
-                    visible: root.outlookEdit && !root.isSeries
+                    shown: root.outlookEdit && !root.isSeries
                     radio: true; checked: !root.recurrence; icon: "calendar-empty-20-filled"; label: qsTr("Event")
                     onClicked: if (root.recurrence) { root.recurrence = null; root.markDirty() }
                 }
                 OutlookBarButton {
-                    visible: root.outlookEdit && !root.isSeries
+                    shown: root.outlookEdit && !root.isSeries
                     radio: true; checked: !!root.recurrence; icon: "arrow-repeat-all-20"; label: qsTr("Series")
                     onClicked: if (!root.recurrence) { root.recurrence = root.defaultSeries(); root.markDirty(); root.timeOpen = true }
                 }
-                ObSep { visible: root.outlookEdit && !root.isSeries }
+                ObSep { shown: root.outlookEdit && !root.isSeries }
                 OutlookBarButton {
                     id: obCancel
-                    visible: root.outlookEdit
-                    icon: "calendar-cancel-20"; iconColor: theme.hc("#A4262C", "#FFFFFF"); label: qsTr("Cancel")
+                    shown: root.outlookEdit
+                    icon: "calendar-cancel-20"; iconColor: theme.pick("#A4262C", "#DC5F63", "#DC5F63"); label: qsTr("Cancel")
                     chevron: root.seriesScoped && root.scope === "occurrence"
                     onClicked: { if (chevron) pageCancelMenu2.open(); else root.openCancel(root.seriesScoped ? root.scope : "") }
                     MenuPopup {
@@ -1272,6 +1334,7 @@ Item {
                 }
                 OutlookBarButton {
                     id: obShare
+                    folded: obLeft.fold > 7
                     icon: "arrow-forward-20"; iconColor: theme.hc("#0078D4", "#FFFFFF"); chevron: true; accessible: qsTr("Share")
                     onClicked: obShareMenu.open()
                     MenuPopup {
@@ -1279,15 +1342,16 @@ Item {
                         y: obShare.height + 1
                         items: [{ label: qsTr("Forward this event"), icon: "arrow-forward-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }]
                             .concat(root.event.join_url ? [{ label: qsTr("Copy join link"), icon: "link-20" }] : [])
-                        onPicked: i => root.command(i === 0 ? "owa:Forward" : "copy")
+                        onPicked: i => root.barCommand(i === 0 ? "owa:Forward" : "copy")
                     }
                 }
-                OutlookBarButton { icon: "square-multiple-20"; accessible: qsTr("Duplicate event"); onClicked: root.command("owa:Duplicate") }
-                ObSep {}
+                OutlookBarButton { id: obDup; folded: obLeft.fold > 6; icon: "square-multiple-20"; accessible: qsTr("Duplicate event"); onClicked: root.barCommand("owa:Duplicate") }
+                ObSep { id: obSepA; folded: obLeft.fold > 7 }
                 // Busy ▾ (show as), Reminder ▾, Categories ▾, Private ▾:
                 // saved as they're picked, as Outlook does.
                 OutlookBarButton {
                     id: obShowAs
+                    folded: obLeft.fold > 5
                     icon: "calendar-pattern-20"; label: root.outlookShowAs[root.showAs] || qsTr("Busy"); chevron: true
                     enabledState: root.personalEditable
                     onClicked: obShowAsMenu.open()
@@ -1296,11 +1360,12 @@ Item {
                         y: obShowAs.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.outlookShowAs[k], checked: root.showAs === k }))
-                        onPicked: i => { const k = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.showAs = k; root.command("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k]) }
+                        onPicked: i => { const k = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.showAs = k; root.barCommand("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k]) }
                     }
                 }
                 OutlookBarButton {
                     id: obReminder
+                    folded: obLeft.fold > 4
                     icon: "clock-alarm-20"; chevron: true; enabledState: root.personalEditable
                     accessible: qsTr("Reminder, %1 selected").arg(root.reminderLabel(root.reminder))
                     onClicked: obReminderMenu.open()
@@ -1311,13 +1376,14 @@ Item {
                         items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
                             .concat([{ separator: true }, { label: root.emailReminders.length ? qsTr("Edit email reminder") : qsTr("Add email reminder") }])
                         onPicked: i => {
-                            if (i < root.reminderChoices.length) { root.reminder = root.reminderChoices[i]; root.command("reminder:" + root.reminder) }
+                            if (i < root.reminderChoices.length) { root.reminder = root.reminderChoices[i]; root.barCommand("reminder:" + root.reminder) }
                             else emailReminderDialog.openFor(root.emailReminders)
                         }
                     }
                 }
                 OutlookBarButton {
                     id: obCats
+                    folded: obLeft.fold > 3
                     icon: "tag-20"; chevron: true; enabledState: root.personalEditable; accessible: qsTr("Categories")
                     onClicked: obCatsMenu.open()
                     MenuPopup {
@@ -1332,12 +1398,13 @@ Item {
                             const l = root.eventCategories.slice(), k = l.indexOf(c.name)
                             if (k >= 0) l.splice(k, 1); else l.push(c.name)
                             root.eventCategories = l
-                            root.command("cat:" + c.name)
+                            root.barCommand("cat:" + c.name)
                         }
                     }
                 }
                 OutlookBarButton {
                     id: obPrivate
+                    folded: obLeft.fold > 2
                     icon: root.sensitivity === "private" ? "lock-closed-20" : "lock-open-20"; chevron: true
                     enabledState: root.personalEditable && root.scope !== "occurrence"
                     accessible: root.sensitivity === "private" ? qsTr("Private") : qsTr("Not private")
@@ -1347,31 +1414,50 @@ Item {
                         y: obPrivate.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
-                        onPicked: i => { const s = i === 0 ? "private" : "normal"; if (s !== root.sensitivity) { root.sensitivity = s; root.command("private") } }
+                        onPicked: i => { const s = i === 0 ? "private" : "normal"; if (s !== root.sensitivity) { root.sensitivity = s; root.barCommand("private") } }
                     }
                 }
-                ObSep {}
+                ObSep { id: obSepB; folded: obLeft.fold > 5 }
                 // A Teams meeting's Apps (its meeting apps) and divider.
-                OutlookBarButton { visible: !!root.event.join_url; icon: "app-folder-20"; accessible: qsTr("Apps"); onClicked: root.command("apps") }
-                ObSep { visible: !!root.event.join_url }
-                OutlookBarButton { icon: "print-20"; accessible: qsTr("Print"); onClicked: root.command("owa:Print") }
+                OutlookBarButton { id: obApps; shown: !!root.event.join_url; folded: obLeft.fold > 1; icon: "app-folder-20"; accessible: qsTr("Apps"); onClicked: root.barCommand("apps") }
+                ObSep { id: obAppsSep; shown: !!root.event.join_url; folded: obLeft.fold > 1 }
+                OutlookBarButton { id: obPrint; folded: obLeft.fold > 0; icon: "print-20"; accessible: qsTr("Print"); onClicked: root.barCommand("owa:Print") }
                 // (Answered, the bar has room for Save as .ics; otherwise
                 // it waits under ···.)
-                OutlookBarButton { visible: root.outlookRead && !!root.outlookAnswer; icon: "arrow-download-20"; accessible: qsTr("Save as .ics"); onClicked: root.command("owa:Save as .ics") }
+                OutlookBarButton { shown: root.outlookRead && !!root.outlookAnswer; icon: "arrow-download-20"; accessible: qsTr("Save as .ics"); onClicked: root.barCommand("owa:Save as .ics") }
                 OutlookBarButton {
                     id: obMore
-                    visible: (root.outlookRead && !root.outlookAnswer) || (!root.outlookRead && !!root.event.join_url)
+                    shown: (root.outlookRead && !root.outlookAnswer) || (!root.outlookRead && !!root.event.join_url)
+                    visible: shown || obLeft.fold > 0
                     icon: "more-horizontal-20"; accessible: qsTr("More options")
                     onClicked: obMoreMenu.open()
                     MenuPopup {
                         id: obMoreMenu
                         y: obMore.height + 1
-                        items: root.outlookRead ? [{ label: qsTr("Save as .ics"), icon: "arrow-download-20" }] : [{ label: qsTr("Breakout rooms"), icon: "people-community-20" }]
-                        onPicked: i => root.command(root.outlookRead ? "owa:Save as .ics" : "owa:Breakout rooms")
+                        // What the bar folded, first, in its order (a menu
+                        // as its submenu), then the "…"'s own.
+                        readonly property var foldedItems: [
+                            { item: obShare, label: qsTr("Share"), icon: "arrow-forward-20", menu: obShareMenu },
+                            { item: obDup, label: qsTr("Duplicate event"), icon: "square-multiple-20", cmd: "owa:Duplicate" },
+                            { item: obShowAs, label: obShowAs.label, icon: "calendar-pattern-20", menu: obShowAsMenu },
+                            { item: obReminder, label: qsTr("Reminder"), icon: "clock-alarm-20", menu: obReminderMenu },
+                            { item: obCats, label: qsTr("Categories"), icon: "tag-20", menu: obCatsMenu },
+                            { item: obPrivate, label: obPrivate.accessible, icon: obPrivate.icon, menu: obPrivateMenu },
+                            { item: obApps, label: qsTr("Apps"), icon: "app-folder-20", cmd: "apps" },
+                            { item: obPrint, label: qsTr("Print"), icon: "print-20", cmd: "owa:Print" }
+                        ].filter(f => f.item.shown && f.item.folded)
+                        items: foldedItems.map(f => f.menu ? { label: f.label, icon: f.icon, submenu: f.menu.items, enabled: f.item.enabledState } : { label: f.label, icon: f.icon, enabled: f.item.enabledState })
+                            .concat(!obMore.shown ? [] : root.outlookRead ? [{ label: qsTr("Save as .ics"), icon: "arrow-download-20" }] : [{ label: qsTr("Breakout rooms"), icon: "people-community-20" }])
+                        onPicked: i => {
+                            if (i < foldedItems.length) { if (foldedItems[i].cmd) root.barCommand(foldedItems[i].cmd) }
+                            else root.barCommand(root.outlookRead ? "owa:Save as .ics" : "owa:Breakout rooms")
+                        }
+                        onSubPicked: (i, j) => { if (foldedItems[i] && foldedItems[i].menu) foldedItems[i].menu.picked(j) }
                     }
                 }
             }
             Row {
+                id: obRight
                 anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
                 OutlookBarButton {
                     visible: root.outlookEdit && (root.primaryKind === "send" || root.primaryKind === "save")
@@ -1883,8 +1969,10 @@ Item {
             Column {
                 width: parent.width
                 spacing: 6
+                // (A narrow window wraps the row: the duration and All day go
+                // on a second line instead of past the form's edge, 800 px.)
                 FieldRow {
-                    icon: "clock-20"; height: 32
+                    icon: "clock-20"; height: root.readOnly ? 32 : timeFlow.height
                     Text {
                         visible: root.readOnly
                         anchors.verticalCenter: parent.verticalCenter
@@ -1893,8 +1981,10 @@ Item {
                             : theme.fmtDate(root.startAt, "ddd M/d/yyyy") + " " + root.fmtTime(root.startAt) + " - " + root.fmtTime(root.endAt)
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                     }
-                    Row {
+                    Flow {
+                        id: timeFlow
                         visible: !root.readOnly
+                        width: parent.width
                         spacing: 10
                         DatePickerField {
                             id: startDate
@@ -1912,7 +2002,10 @@ Item {
                             onOpenList: timeList.show(startTime, false)
                             onTyped: t => { const d = root.parseTime(t, root.startAt); if (d) root.setStart(d) }
                         }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-right-20"; size: 20; color: theme.textSecondary }
+                        Item {
+                            width: 20; height: 32
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-right-20"; size: 20; color: theme.textSecondary }
+                        }
                         DatePickerField {
                             id: endDate
                             width: 134; height: 32
@@ -1932,14 +2025,14 @@ Item {
                         }
                         Text {
                             visible: !root.allDay
-                            anchors.verticalCenter: parent.verticalCenter
+                            height: 32; verticalAlignment: Text.AlignVCenter
                             textFormat: Text.PlainText
                             text: root.durLabel(root.durationMin)
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.Medium; color: theme.textSecondary
                             Accessible.name: qsTr("Meeting duration %1").arg(root.durSpoken(root.durationMin))
                         }
                         Row {
-                            anchors.verticalCenter: parent.verticalCenter
+                            height: 32
                             spacing: 8
                             SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.allDay; outline: true; accessible: qsTr("All day"); onToggled: { root.allDay = !root.allDay; root.markDirty() } }
                             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("All day"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Medium; color: theme.textSecondary }
@@ -2213,15 +2306,17 @@ Item {
                 Rectangle {
                     id: detailsBox
                     width: scroller.fieldW
-                    height: (root.readOnly ? 0 : 32) + Math.max(83, editor.contentHeight + 24)
+                    height: (root.readOnly ? 0 : fmtBar.height) + Math.max(83, editor.contentHeight + 24)
                     radius: 4
                     color: theme.inputFilled
-                    Row {
+                    // (A narrow window wraps the formatting buttons onto a
+                    // second line instead of past the box's edge, 800 px.)
+                    Flow {
                         id: fmtBar
                         // (Outlook's form: above its attachments toolbar.)
                         parent: root.outlookEdit ? oFmtSlot : detailsBox
                         visible: !root.readOnly
-                        height: 32
+                        width: parent ? parent.width : 0
                         FmtButton { icon: "fmt-bold"; tip: qsTr("Bold"); onClicked: root.wrapSelection("<b>", "</b>") }
                         FmtButton { icon: "fmt-italic"; tip: qsTr("Italic"); onClicked: root.wrapSelection("<i>", "</i>") }
                         FmtButton { icon: "fmt-underline"; tip: qsTr("Underline"); onClicked: root.wrapSelection("<u>", "</u>") }
@@ -2266,7 +2361,7 @@ Item {
                         // Outlook's form: in its body card (black text; an
                         // invitation's #616161, read-only).
                         parent: root.outlookEdit ? oBodySlot : root.outlookRead ? oReadBody : detailsBox
-                        x: root.outlookPage ? 0 : 12; y: root.outlookPage ? 0 : fmtBar.visible ? 44 : 12
+                        x: root.outlookPage ? 0 : 12; y: root.outlookPage ? 0 : fmtBar.visible ? fmtBar.height + 12 : 12
                         width: parent.width - (root.outlookPage ? 0 : 24)
                         textFormat: TextEdit.RichText
                         wrapMode: TextEdit.Wrap
@@ -2400,7 +2495,7 @@ Item {
                 id: prepCard
                 visible: root.copilot
                 width: parent.width; height: visible ? prepChips.y + prepChips.height + 12 : 0
-                depth: 2; radius: 8; color: theme.surface
+                depth: 2; radius: 8; color: root.pageCard; borderColor: "transparent"
                 readonly property bool insights: false
                 readonly property var chips: root.outlookRead
                     ? [qsTr("Talking points"), qsTr("Meeting outcomes"), qsTr("Why attend?"), qsTr("What will be covered?"), qsTr("Suggest a question"), qsTr("Prep me for this")]
@@ -2469,7 +2564,7 @@ Item {
             FluentSurface {
                 id: formCard
                 width: parent.width; height: formRows.y + formRows.height + 12
-                depth: 2; radius: 8; color: theme.surface
+                depth: 2; radius: 8; color: root.pageCard; borderColor: "transparent"
                 Column {
                     id: formRows
                     y: 12; width: parent.width
@@ -2857,7 +2952,7 @@ Item {
                 id: bodyCard
                 width: parent.width
                 height: root.outlookRead ? oReadBody.y + oReadBody.height + 22 : agendaBtn.y + 40 + 12
-                depth: 2; radius: 8; color: theme.surface
+                depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent"
                 FluentIcon { x: 18; y: 22; name: "textbox-20"; size: 20; color: theme.textSecondary }
                 Item { id: oReadBody; visible: root.outlookRead; x: 52; y: 22; width: parent.width - 64; height: editor.contentHeight }
                 Rectangle {
@@ -2963,11 +3058,12 @@ Item {
                     Rectangle {
                         id: strip
                         x: 0.67; y: 6.67 + edBox.chipsH + edBox.area; width: parent.width - 1.34
-                        height: 46.5 + (root.formatOpen ? 40 : 0)
+                        // (The formatting buttons' rows, one unless a narrow window wraps them.)
+                        height: 46.5 + (root.formatOpen ? fmtBar.height + 8 : 0)
                         radius: 4; color: theme.inputFilled
-                        Item { id: oFmtSlot; visible: root.formatOpen; x: 7; y: 8; width: parent.width - 14; height: 32 }
+                        Item { id: oFmtSlot; visible: root.formatOpen; x: 7; y: 8; width: parent.width - 14; height: fmtBar.height }
                         Row {
-                            x: 7; y: (root.formatOpen ? 40 : 0) + 8.5; spacing: 4
+                            x: 7; y: (root.formatOpen ? fmtBar.height + 8 : 0) + 8.5; spacing: 4
                             // Attach ▾ (Outlook's "Attach from": Browse this
                             // computer, OneDrive, Upload and share).
                             OutlookToolButton {
@@ -3185,7 +3281,7 @@ Item {
         width: root.outlookPage && root.paneOpen ? 351 : root.width - x
         // (Outlook's Tracking pane: a white card, radius 8; "Tracking"
         // 16/600 15 in, a #F0F0F0 line 52 down.)
-        FluentSurface { visible: root.outlookPage && root.paneOpen; anchors.fill: parent; depth: 2; radius: 8; color: theme.surface }
+        FluentSurface { visible: root.outlookPage && root.paneOpen; anchors.fill: parent; depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent" }
         Rectangle { visible: root.outlookPage && root.paneOpen; y: 52; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
         Rectangle { visible: !root.outlookPage; width: 1; height: parent.height; color: theme.dividerSoft }
         Text {
@@ -5293,8 +5389,19 @@ Item {
     // #616161 edge).
     component OutlookBarButton: Rectangle {
         id: obb
+        // (The page bar's: shown when it applies; folded under "…".)
+        property bool shown: true
+        property bool folded: false
+        visible: shown && !folded
         property string icon
-        property color iconColor: primary ? "white" : enabledState ? theme.textStrong : theme.disabled
+        // (Its plain glyph colour, the chevron's too.)
+        // (High contrast as Dark: Teams 26334's hosted page keeps Dark's
+        // #D6D6D6 labels, #666666 outlines and #ADADAD pressed outline.)
+        readonly property color plainColor: enabledState ? theme.pick("#424242", "#D6D6D6", "#D6D6D6") : theme.disabled
+        // (A pressed Event / Series toggle's icon is NeutralForeground1, as
+        // its label: #FFFFFF in Teams 26334's Dark and High contrast.)
+        property color iconColor: radio && checked ? labelColor : primary ? "white" : plainColor
+        readonly property color labelColor: primary ? "white" : !enabledState ? theme.disabled : strong || (radio && checked) ? theme.text : plainColor
         property string label
         property string accessible: ""
         property bool chevron: false
@@ -5305,18 +5412,22 @@ Item {
         property bool checked: false
         property bool enabledState: true
         signal clicked()
-        readonly property real labelW: obbText.visible ? obbText.implicitWidth : 0
+        // (From its text, not from whether it shows: a folded button keeps
+        // its width, so folding can't change what decides it.)
+        readonly property real labelW: obb.label ? obbText.implicitWidth : 0
         readonly property bool big: outlined || primary
         width: big ? 12.67 + 20 + 6 + labelW + 12.67
             : !label && !chevron ? 32
             : 6.67 + 20 + (label ? 4 + labelW : 0) + (chevron ? 4 + 12 + 4.67 : 6.67)
         height: 31.33; radius: 4
         color: primary ? (obbh.hovered ? theme.brandHover : theme.brandFill)
-            : radio && checked ? theme.pick("#EBEBEB", "#383838", "#1AEBFF")
-            : outlined ? (obbh.hovered ? theme.rowHover : theme.surface)
+            // (Dark and High contrast: Teams 26334's #333333 pressed toggle and
+            // #292929 outlined buttons, TASK-0812.)
+            : radio && checked ? theme.pick("#EBEBEB", "#333333", "#333333")
+            : outlined ? (obbh.hovered ? theme.rowHover : theme.pick(theme.surface, "#292929", "#292929"))
             : obbh.hovered && enabledState ? theme.rowHover : "transparent"
         border.width: outlined || (radio && checked) ? 0.67 : 0
-        border.color: radio ? theme.textSecondary : theme.stroke
+        border.color: radio ? theme.pick("#616161", "#ADADAD", "#ADADAD") : theme.pick("#D1D1D1", "#666666", "#666666")
         FluentIcon {
             x: obb.big ? 12.67 : !obb.label && !obb.chevron ? 6 : 6.67; anchors.verticalCenter: parent.verticalCenter
             name: obb.icon; size: 20; color: theme.onFill(obb, obb.iconColor)
@@ -5327,12 +5438,12 @@ Item {
             x: obb.big ? 12.67 + 20 + 6 : 6.67 + 20 + 4; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: obb.label; font.family: theme.font; font.pixelSize: 14; font.weight: obb.strong ? Font.DemiBold : Font.Normal
-            color: theme.onFill(obb, obb.primary ? "white" : !obb.enabledState ? theme.disabled : obb.strong || (obb.radio && obb.checked) ? theme.text : theme.textStrong)
+            color: theme.onFill(obb, obb.labelColor)
         }
         FluentIcon {
             visible: obb.chevron
             x: obb.width - 4.67 - 12; y: 10.33
-            name: "chevron-down-12"; size: 12; color: theme.onFill(obb, obb.enabledState ? theme.textStrong : theme.disabled)
+            name: "chevron-down-12"; size: 12; color: theme.onFill(obb, obb.plainColor)
         }
         HoverHandler { id: obbh; enabled: obb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: obb.enabledState; onTapped: obb.clicked() }
@@ -5344,8 +5455,13 @@ Item {
     // A command bar divider: 12.67 between its neighbours (4 + 4.67 + 4),
     // a 0.67 x 16 #D1D1D1 line.
     component ObSep: Item {
+        property bool shown: true
+        property bool folded: false
+        visible: shown && !folded
         width: 4.67; height: 31.33
-        Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 0.67; height: 16; color: theme.stroke }
+        // 1 px, as Teams 26334's (#666666 in Dark and High contrast) and the formatting bar's
+        // FmtSep: 0.67 fell between pixel centres and drew nothing.
+        Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 16; color: theme.pick("#D1D1D1", "#666666", "#666666") }
     }
     // The info bar's buttons (Outlook: 23 tall, 0.67 #D1D1D1 edge, radius
     // 4, 12 px #242424, padding 0 8).

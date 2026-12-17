@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' live meeting transcript (the Transcript side pane).
 //!
 //! - **Live.** The media processor sends the meeting's speech recognition
@@ -565,6 +568,7 @@ pub fn merge(into: &mut Vec<Entry>, rows: Vec<Entry>) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

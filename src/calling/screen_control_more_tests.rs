@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More of remote control's protocol and keys:
 //! - a Qt key event as the Windows virtual-key code Teams' viewer sends
 //!   (`keys::vk_from_qt`), for keys without a native scan code (a remote

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """The paths that run the Fuzz corpus workflow (.github/workflows/fuzz-replay.yml).
 
 Every source file the fuzz crate's code can reach, worked out from the code

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Log capture for TUI mode
 //!
 //! Provides a ring buffer that implements `MakeWriter` so tracing-subscriber
@@ -122,6 +125,7 @@ impl<'a> MakeWriter<'a> for LogBuffer {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::io::Write;

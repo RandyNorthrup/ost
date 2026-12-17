@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Loop host's calls against the test server (TASK-0532): its tokens,
 //! where pages and compose components are made, their links, access and
 //! shared locations, plus the parsers' remaining cases.

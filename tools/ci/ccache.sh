@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # The compiler cache for the C++ that CI's build scripts compile (TASK-0668):
 # above all desktop/build.rs's, which compiles qmlcachegen's C++ for every
 # QML file, the same bytes from one run to the next for every QML file a

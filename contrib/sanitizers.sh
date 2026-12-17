@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Run OST's tests under the sanitizers (docs/security/unsafe-audit.md).
 #
 #   contrib/sanitizers.sh asan   # Rust + C/C++ under AddressSanitizer, the

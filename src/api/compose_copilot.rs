@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' "Write with Copilot" in the compose box: Copilot's rewrites of
 //! a draft, over Office's AugLoop service as Teams desktop asks for them
 //! (captured on winpc 2026-11-16, docs/spec/messages-and-composer.md §17
@@ -461,6 +464,7 @@ pub fn streaming_text(html: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-11T19:05:00Z'
+updated_date: '2026-12-15T18:09:00Z'
 labels:
   - testing
   - openssf
@@ -66,4 +66,32 @@ Built so far (#394): Better Together's decisions moved into tested better_togeth
 Built so far (#397): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
 
 Built so far (#409): batch 6: the room remote's controller side against the test server (session start, the room's acceptance, pairing with the beacon's salt, commands, the room's updates, ending), room devices' PipeWire endpoints (mapping extracted, tested), Better Together's commands from unknown phones, and edge cases in messages (names, compose media, the edit box), calendar (another calendar, team events, all-day dates), chat call logs, search queries and bodies, suggestions (files, people, channels), status notes, JS strings, OAuth renewal and small backend helpers.
+
+Built so far (#459): call-handler extraction 1, take_transfer. Its decisions are tested functions in backend_calling_logic.rs (the transfer call's chat and extras, who the window names, the completion codes) and CallSlot (the carried mute, the hand-over); the handler moves verbatim to backend_calling.rs as Qt glue. Live transfer checks with test accounts: connected with Teams desktop answering (OST on linuxlt), and the failure path.
+
+Built so far (#469): call-handler extraction 2, reoffer_reply. What a re-offer's answer does (start the share or camera, show a change, refused, spatial audio's renegotiation) is calling_logic::reoffer_step, tested arm by arm; the handler moves verbatim to backend_calling.rs as Qt glue, with the camera-start path unchanged. Live check: camera on and off in a call between test accounts.
+
+Built so far (#415): coverage measures app code only (Randy's decision, 2026-12-11): test code (every #[cfg(test)] item via #[cfg_attr(ost_coverage, coverage(off))], the *_tests.rs files, the test server and the call-slot lint) is left out of both the line and branch figures; the floor is the app-code figure, to 0.1.
+
+#562: added coverage(off) to sign_in_page_address_tests and cancelled_call_tests, which merged while #415 was queued; covoff_pr_check.sh now guards the merge loop
+
+Built so far (#563): one PR for the coverage tests of #412, #413, #414, #416 and #417 (branch tests batches 1-4 and batch 8, closed as included), plus the tests written since and the two fixes they found: GIFs and pictures without credentials go through a test's server too (api::emoticons), and a lone < no longer repeats a quote preview's or an outgoing message's text (api::messages).
+
+Built so far (#564): device fixtures, phase 1's pilot. tools/coverage/fixtures.sh starts a private D-Bus session bus, PipeWire and WirePlumber with a videotestsrc camera; camera_pw's fixture tests run against it in the Coverage jobs (cached packages, every other test run apart with --skip fixture_tests): camera_pw 42.45% to 84.39% of lines, still left out until it clears the measured bar.
+
+Built so far (#565): integration coverage, phase 2a. In test-support builds only, the shared HTTP clients can be routed to ost-mock-services (OST_MOCK_SERVICES, loopback, its own authority only); the Coverage job runs the app offscreen under cargo llvm-cov against it through tools/coverage/flows (settings' read receipts, the calendar's week), each flow failing on any miss. Code behind features no release enables (test-support, test-harness, dev-hooks, fuzzing) counts as test code. A release check unpacks every package and fails on the route's names.
+
+Built so far (#589): the integration flows share the unit tests' build (one feature set, COVERAGE_FEATURES with teams-cli/test-support and ost-desktop/test-harness; ost-mock-services built in the same llvm-cov target), so the Coverage job no longer builds everything twice.
+
+Built so far (#625): device fixtures, batch 2. A mock Camera portal (tools/coverage/mock_portal.py) on the fixtures' bus; the camera tests also run through it (OST_CAMERA_PORTAL=1, as the Flatpak), and camera_pw.rs comes back into the measurement, over the bar.
+
+Built so far (#625, also): the mock portal's host app registry (org.freedesktop.host.portal.Registry.Register, as xdg-desktop-portal: once per connection, before any portal call, OST's app ID only). With OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 a Camera call without registration is refused, for TASK-0819 to switch on; tools/coverage/test_mock_portal.py checks the rules in the Coverage job.
+
+Built so far (#517): call-handler extraction 3, own_server_mute. Keeping a rosterUpdate that comes before the join (CallSlot::keep_early_roster), the ones the joined call replays (early_rosters_for) and when the meeting's mute counts toward Teams' alert (alerts_muted_remotely) are tested functions; own_server_mute and replay_early_rosters move verbatim to backend_calling.rs as Qt glue. Live check: a Teams meeting's organizer muted OST and OST unmuted itself.
+
+Built so far (#626): the mock services program (tools/mock-services, built only with test-support) is left out as test code, as the test-only feature rule says; coverage_off.py checks that every left-out Rust file outside the measured sources belongs to a [[bin]] built only with test-only features. Main's figures move from 88.46% to 88.52% measured and 71.31% to 71.34% all (85 uncovered lines no longer counted).
+
+Built so far (#634): phase 2b part 1, the OneDrive and Files integration flow (tools/coverage/flows/files): every OneDrive view through backend.rs's drive_place and backend_files.rs (folder, Home, Shared, Favorites, Photos, Meetings, People, Libraries, recycle bin) and the file actions (restore, purge, new folder, rename, delete, favorite, download with its bytes checked, upload, Downloads, share info and link, a channel's Files tab), each change checked to end without an error. run.py: per-flow timeout and a 600 s budget; downloads in the flow's folder; the harness's watch command; Graph $batch in the mock services. A deliberately broken check failed the Coverage job once (run 49493051542) and was removed.
+
+Built so far (#660): phase 2b part 1, the chat integration flow (tools/coverage/flows/chat) with a mock Trouter (tools/mock-services/trouter.rs, frames as captured from OST's socket and Teams'): chat list, open and read, send, pushes (new message in the open chat, unread in another, typing) and the menus (reaction, Pin, Rename, Mute, Delete), each action checked to succeed. WebSockets reach the mock services in test-support builds only (loopback, the mock authority only, verification on; services_from tested). run.py: push, norequest, nolog. A deliberately broken check failed the Coverage job once (run 49604114248) and was removed. Held for the v0.6.0 tag (token_hosts.rs).
 <!-- SECTION:NOTES:END -->

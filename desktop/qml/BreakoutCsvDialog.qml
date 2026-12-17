@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -15,13 +19,15 @@ import QtQuick.Dialogs
 // #616161) at 476 over three bullets (12/16).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 610; height: 579.67
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     signal downloadTemplate()
     signal picked(string path)
@@ -31,14 +37,14 @@ Popup {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         text: qsTr("Import CSV file to assign participants to breakout rooms")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+        color: root.th.text
     }
     Rectangle {
         id: hcFill1
         x: 553.33; y: 24.67; width: 32; height: 31.33; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button
@@ -50,23 +56,23 @@ Popup {
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         // Teams' link isn't underlined.
         textFormat: Text.RichText
-        text: qsTr("Your CSV should include one column for breakout room names and one column for participant email addresses.") + " <a href=\"template\" style=\"text-decoration:none; color:" + theme.brandForeground1 + "\">" + qsTr("Download CSV template") + "</a>"
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.text
+        text: qsTr("Your CSV should include one column for breakout room names and one column for participant email addresses.") + " <a href=\"template\" style=\"text-decoration:none; color:" + root.th.brandForeground1 + "\">" + qsTr("Download CSV template") + "</a>"
+        font.family: root.th.font; font.pixelSize: 14
+        color: root.th.text
         onLinkActivated: root.downloadTemplate()
         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
     }
     Rectangle {
         id: zone
         x: 24.67; y: 124; width: 560.67; height: 332; radius: 2
-        color: drop.containsDrag ? theme.menuHover : "transparent"
+        color: drop.containsDrag ? root.th.menuHover : "transparent"
         // Fluent's dashed edge.
         Canvas {
             anchors.fill: parent
             onPaint: {
                 const c = getContext("2d")
                 c.clearRect(0, 0, width, height)
-                c.strokeStyle = theme.divider
+                c.strokeStyle = root.th.divider
                 c.lineWidth = 2
                 c.setLineDash([3, 3])
                 c.strokeRect(1, 1, width - 2, height - 2)
@@ -74,21 +80,21 @@ Popup {
         }
         Item {
             x: 216.33; y: 32; width: 128; height: 128
-            FluentIcon { anchors.centerIn: parent; name: "arrow-upload-20"; size: 48; color: theme.onFill(zone, theme.textSecondary) }
+            FluentIcon { anchors.centerIn: parent; name: "arrow-upload-20"; size: 48; color: root.th.onFill(zone, root.th.textSecondary) }
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Upload icon")
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter; y: 190
             text: drop.containsDrag ? qsTr("Drop your file here") : qsTr("Drag and drop a CSV file here, or select one to import")
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.onFill(zone, theme.text)
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.onFill(zone, root.th.text)
         }
         Rectangle {
             id: hcFill2
             x: 180.33; y: 240; width: 200; height: 31.33; radius: 4
-            color: importHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Import"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.textOnBrand) }
+            color: importHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Import"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.textOnBrand) }
             HoverHandler { id: importHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: fileDialog.open() }
             Accessible.role: Accessible.Button
@@ -107,8 +113,8 @@ Popup {
     Text {
         x: 24.67; y: 476; height: 16
         text: qsTr("Tips:")
-        font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-        color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+        color: root.th.textSecondary
     }
     Column {
         x: 34.67; y: 492
@@ -123,8 +129,8 @@ Popup {
                 width: 550.67; height: 16
                 textFormat: Text.PlainText
                 text: modelData
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.textSecondary
             }
         }
     }

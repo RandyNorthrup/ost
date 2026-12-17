@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Every `backend.X` and `<domain>Backend.X` QML reads, writes or calls is a
 // member its QObject exposes: a #[qproperty] (and its xChanged signal), a
 // #[qinvokable] or a #[qsignal] in the cxx-qt bridge. A call to anything

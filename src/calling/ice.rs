@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! ICE implementation — candidate parsing, STUN binding, connectivity checks.
 //!
 //! Implements enough of RFC 5389 (STUN) and RFC 8445 (ICE) for direct UDP
@@ -46,9 +49,6 @@ const STUN_HEADER_SIZE: usize = 20;
 
 /// FINGERPRINT XOR constant per RFC 5389.
 const FINGERPRINT_XOR: u32 = 0x5354554e;
-
-/// Default public STUN server for server-reflexive candidate gathering.
-pub const DEFAULT_STUN_SERVER: &str = "stun.l.google.com:19302";
 
 /// ICE connectivity check timeout per attempt.
 const CHECK_TIMEOUT: Duration = Duration::from_millis(500);
@@ -760,62 +760,67 @@ pub fn gather_host_candidates(local_addr: SocketAddr) -> Vec<IceCandidate> {
     candidates
 }
 
-/// Gather a server-reflexive candidate by sending a STUN Binding Request to a public
-/// STUN server. Returns None if the STUN server is unreachable.
-pub async fn gather_srflx_candidate(socket: &UdpSocket, stun_server: &str) -> Option<IceCandidate> {
-    // Resolve STUN server address
-    let server_addr: SocketAddr = match tokio::net::lookup_host(stun_server).await {
+/// Gather a server-reflexive candidate: a STUN Binding Request from
+/// `socket` to `server` (host, port), and our address as its answer names
+/// it. The request is sent again at doubling intervals from 250 ms (RFC
+/// 5389 7.2.1, WebRTC's STUN_INITIAL_RTO) until `timeout`; only the
+/// server's answer to our transaction counts. None if it never answers.
+pub async fn gather_srflx_candidate(
+    socket: &UdpSocket,
+    server: (&str, u16),
+    timeout: Duration,
+) -> Option<IceCandidate> {
+    let host = server.0.trim_start_matches('[').trim_end_matches(']');
+    let server_addr: SocketAddr = match tokio::net::lookup_host((host, server.1)).await {
         Ok(mut addrs) => addrs.next()?,
         Err(e) => {
-            tracing::debug!("Failed to resolve STUN server {}: {}", stun_server, e);
+            tracing::debug!("Failed to resolve STUN server {}: {}", host, e);
             return None;
         }
     };
 
     let txn_id = generate_transaction_id();
     let request = build_stun_binding_request(&txn_id);
-
-    // Send request and wait for response
-    for attempt in 0..2 {
+    let deadline = tokio::time::Instant::now() + timeout;
+    let mut rto = Duration::from_millis(250);
+    let mut buf = [0u8; 512];
+    while tokio::time::Instant::now() < deadline {
         if let Err(e) = socket.send_to(&request, server_addr).await {
             tracing::debug!("STUN send to {} failed: {}", server_addr, e);
             return None;
         }
-
-        let mut buf = [0u8; 256];
-        match tokio::time::timeout(Duration::from_secs(2), socket.recv_from(&mut buf)).await {
-            Ok(Ok((len, _from))) => {
-                let data = &buf[..len];
-                if is_stun_response(data) {
-                    // Verify transaction ID matches
-                    if let Some(resp_txn) = get_transaction_id(data)
-                        && resp_txn == txn_id
-                        && let Some(mapped_addr) = parse_binding_response(data)
-                    {
-                        let local_addr = socket.local_addr().ok()?;
-                        return Some(IceCandidate {
-                            foundation: "2".into(),
-                            component: 1,
-                            transport: Transport::Udp,
-                            priority: compute_priority(CandidateType::ServerReflexive, 1, 1),
-                            address: mapped_addr.ip().to_string(),
-                            port: mapped_addr.port(),
-                            candidate_type: CandidateType::ServerReflexive,
-                            raddr: Some(local_addr.ip().to_string()),
-                            rport: Some(local_addr.port()),
-                        });
-                    }
-                }
+        let resend = (tokio::time::Instant::now() + rto).min(deadline);
+        rto *= 2;
+        loop {
+            let Ok(got) = tokio::time::timeout_at(resend, socket.recv_from(&mut buf)).await else {
+                break;
+            };
+            let Ok((len, from)) = got else {
+                continue;
+            };
+            let data = &buf[..len];
+            if from != server_addr || !is_stun_response(data) {
+                continue;
             }
-            Ok(Err(e)) => {
-                tracing::debug!("STUN recv error (attempt {}): {}", attempt, e);
-            }
-            Err(_) => {
-                tracing::debug!("STUN timeout (attempt {})", attempt);
+            if get_transaction_id(data) == Some(txn_id)
+                && let Some(mapped_addr) = parse_binding_response(data)
+            {
+                let local_addr = socket.local_addr().ok()?;
+                return Some(IceCandidate {
+                    foundation: "2".into(),
+                    component: 1,
+                    transport: Transport::Udp,
+                    priority: compute_priority(CandidateType::ServerReflexive, 1, 1),
+                    address: mapped_addr.ip().to_string(),
+                    port: mapped_addr.port(),
+                    candidate_type: CandidateType::ServerReflexive,
+                    raddr: Some(local_addr.ip().to_string()),
+                    rport: Some(local_addr.port()),
+                });
             }
         }
     }
-
+    tracing::debug!(server = %server_addr, "STUN: no answer");
     None
 }
 
@@ -880,6 +885,20 @@ pub fn is_signed_check(data: &[u8], local_pwd: &str) -> bool {
     is_stun_request(data) && verify_message_integrity(data, local_pwd.as_bytes())
 }
 
+/// The answer to the peer's check in `data` (from `from`), when it is
+/// signed with our password.
+pub fn check_answer(data: &[u8], from: SocketAddr, local_pwd: &str) -> Option<Vec<u8>> {
+    if !is_signed_check(data, local_pwd) {
+        return None;
+    }
+    let txn = get_transaction_id(data)?;
+    Some(build_binding_response(
+        &txn,
+        from,
+        Some(local_pwd.as_bytes()),
+    ))
+}
+
 /// Answer the peer's check in `data` (from `from`) if it is signed with
 /// our password; whether it was.
 pub async fn answer_check(
@@ -888,13 +907,9 @@ pub async fn answer_check(
     from: SocketAddr,
     local_pwd: &str,
 ) -> bool {
-    if !is_signed_check(data, local_pwd) {
-        return false;
-    }
-    let Some(txn) = get_transaction_id(data) else {
+    let Some(response) = check_answer(data, from, local_pwd) else {
         return false;
     };
-    let response = build_binding_response(&txn, from, Some(local_pwd.as_bytes()));
     if let Err(e) = socket.send_to(&response, from).await {
         tracing::debug!("Failed to send STUN response to {}: {}", from, e);
     }
@@ -1144,6 +1159,7 @@ impl IceAgent {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn checks_from_another_fork_are_not_the_peer() {
@@ -1566,3 +1582,7 @@ a=candidate:1 1 UDP 2130706431 10.0.0.1 14606 typ host\r\n";
 #[cfg(test)]
 #[path = "ice_tests.rs"]
 mod agent_tests;
+
+#[cfg(test)]
+#[path = "ice_attributes_tests.rs"]
+mod attributes_tests;

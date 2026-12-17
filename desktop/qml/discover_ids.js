@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 .pragma library
 // Discover's request ids (feed pages, polls, preference changes), one
 // counter for every Discover view: the main window's and its own window's

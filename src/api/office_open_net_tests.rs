@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Opening Word, Excel and PowerPoint files as Teams does, against the
 //! test server (TASK-0532).
 

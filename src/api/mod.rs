@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! API client module for Microsoft Teams
 
 pub mod active_calls;
@@ -55,6 +58,7 @@ pub mod files;
 pub mod find;
 pub mod folders;
 pub mod funstuff;
+pub mod harness_guard;
 pub mod hubble;
 pub mod immersive;
 pub mod item_details;
@@ -139,9 +143,10 @@ pub use chat::{
     CallParticipant, CallRecord, CallVoicemail, LiveCall, Member, ThreadMeeting, call_history,
     call_history_service, call_time_ms, chat_meeting, chat_members, create_group_chat,
     ensure_one_on_one_chat, ensure_unique_chat, forget_kept_names, known_member_ids,
-    list_chats_data, listed_chats, notes_name, read_messages_data, remove_call, report_call,
-    send_html_with_client, send_message_with_client, send_typing, start_external_chat, strip_html,
-    thread_live_call, thread_meeting, thread_member_ids, user_display_name,
+    list_chats_data, listed_chats, notes_name, on_thread_picture_changed, read_messages_data,
+    remove_call, report_call, row_preview, send_html_with_client, send_message_with_client,
+    send_typing, start_external_chat, strip_html, thread_live_call, thread_meeting,
+    thread_member_ids, thread_picture, user_display_name,
 };
 pub use me::whoami_data;
 pub use presence::get_presence_data;
@@ -287,6 +292,7 @@ pub async fn list_teams() -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod path_segment_tests {
     use super::path_segment;
 
@@ -311,6 +317,7 @@ mod path_segment_tests {
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tag_attr_tests {
     use super::tag_attr;
 
@@ -335,3 +342,7 @@ mod tag_attr_tests {
         assert_eq!(tag_attr("", "src"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "mod_tag_attr_tests.rs"]
+mod tag_attr_edge_tests;

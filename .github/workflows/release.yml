@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # OST's releases: a pushed vX.Y.Z tag (or vX.Y.Z-something, a pre-release),
 # signed by a key in .github/release-tag-signers on main (the version job
 # refuses any other), builds every package in a container of the
@@ -222,6 +225,7 @@ jobs:
           persist-credentials: false
       - name: Build dependencies
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           # LayerShellQt for the AppImage; the rest builds the pinned
           # linuxdeploy-plugin-qt (desktop/packaging/build-appimage.sh); the
@@ -252,6 +256,10 @@ jobs:
           mv appimage/OST-"$V"-x86_64.AppImage out/
       - name: Tarball
         run: sh desktop/packaging/build-tarball.sh "$V" out/OST-"$V"-x86_64.AppImage out
+      # No release carries teams-cli's test-support code (the integration
+      # flows' mock-services route): each artifact unpacked and scanned.
+      - name: No test-support code in the .debs, the AppImage and the tarball
+        run: sh tools/ci/no-test-support.sh out/*.deb out/*.AppImage out/*.tar.gz
       - name: Check the AppImage's plugins resolve inside it
         run: |
           cd out && ./OST-"$V"-x86_64.AppImage --appimage-extract >/dev/null
@@ -304,6 +312,7 @@ jobs:
         run: |
           # apt's deb-src entries, so apt-get source fetches from the
           # archive's signed indexes.
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
           apt-get -o Acquire::Retries=3 update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates curl jq
@@ -460,7 +469,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sh desktop/packaging/build-deb.sh --deps-only
+      - run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
+          sh desktop/packaging/build-deb.sh --deps-only
       # Dry runs only (see the ubuntu job).
       - if: needs.version.outputs.dry_run == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -470,6 +481,8 @@ jobs:
       - run: sh desktop/packaging/build-deb.sh "$V" out
       - name: Install the .debs and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      - name: No test-support code in the .debs
+        run: sh tools/ci/no-test-support.sh out/*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -514,6 +527,10 @@ jobs:
       - run: mkdir out && cp rpm/RPMS/*/*.rpm out/
       - name: Install the .rpms and start the app headless
         run: sh desktop/packaging/test-rpm-install.sh out
+      - name: No test-support code in the .rpms
+        run: |
+          command -v cpio >/dev/null || { command -v dnf >/dev/null && dnf install -y -q cpio || zypper -n -q install cpio; }
+          sh tools/ci/no-test-support.sh out/*.rpm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -532,11 +549,6 @@ jobs:
     env:
       V: ${{ needs.version.outputs.version }}
       MANIFEST: desktop/packaging/flatpak/io.github.RandyNorthrup.ost.yml
-      # flatpak-cargo-generator.py at an exact commit of flatpak-builder-tools,
-      # and its SHA-256; its Python dependencies are locked with hashes in
-      # desktop/packaging/flatpak/cargo-generator-requirements.txt.
-      GENERATOR_URL: https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/41c20aa10819cdb2a4f3ca171758a96d1955c018/cargo/flatpak-cargo-generator.py
-      GENERATOR_SHA256: 0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380
       # The SHA-256 of Flathub's repository signing key (fingerprint
       # 6E5C05D979C76DAF93C081354184DD4D907A7CAE, expires 2027-06-14) as
       # flathub.flatpakrepo carries it. The runtimes, the SDK extensions
@@ -551,17 +563,9 @@ jobs:
         run: '[ -f "$MANIFEST" ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::no Flatpak manifest yet: skipped"'
       - if: steps.has.outputs.yes == 'true'
         name: The crates' sources from Cargo.lock
-        run: |
-          G=/tmp/gen
-          mkdir -p "$G/bin"
-          curl -fsSL --retry 3 -o "$G/bin/flatpak-cargo-generator.py" "$GENERATOR_URL"
-          echo "$GENERATOR_SHA256  $G/bin/flatpak-cargo-generator.py" | sha256sum -c -
-          python3 -I -m venv "$G/venv"
-          # -I: the image's PYTHONPATH (its own site-packages) stays out.
-          "$G/venv/bin/python" -I -m pip install -q --require-hashes --only-binary :all: \
-            -r desktop/packaging/flatpak/cargo-generator-requirements.txt
-          "$G/venv/bin/python" -I "$G/bin/flatpak-cargo-generator.py" Cargo.lock -o desktop/packaging/flatpak/cargo-sources.json
-          rm -rf "$G"
+        # (desktop/packaging/flatpak/cargo-sources.sh: the pinned
+        # flatpak-cargo-generator.py; the file is generated, not committed.)
+        run: sh desktop/packaging/flatpak/cargo-sources.sh
       # Dry runs only (see the ubuntu job).
       - if: steps.has.outputs.yes == 'true' && needs.version.outputs.dry_run == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -621,6 +625,21 @@ jobs:
           if grep -E -i 'error while loading shared libraries|cannot open shared object|Cannot load library|Could not (load|find) the Qt platform plugin|module "[^"]*" is not installed|plugin cannot be loaded|failed to load component' "$log"; then
             echo "::error::the Flatpak's ost-desktop is missing a library, plugin or QML module"; exit 1
           fi
+          # A local page in Qt WebEngine, with script run in it (ost-desktop
+          # --check-web, TASK-0794): its helper process and resources work.
+          set +e
+          timeout -k 5 120 flatpak run --user --command=ost-desktop \
+            --env=QT_QPA_PLATFORM=offscreen --env=QTWEBENGINE_DISABLE_SANDBOX=1 --env=BROWSER=/bin/true \
+            --no-talk-name=org.freedesktop.portal.Desktop "$app" --check-web >"$T/check-web.log" 2>&1
+          status=$?
+          set -e
+          echo "== the Flatpak's ost-desktop --check-web: exit $status"
+          grep 'check-web:' "$T/check-web.log" || cat "$T/check-web.log"
+          [ "$status" = 0 ] || { echo "::error::the Flatpak's ost-desktop can't show a page in Qt WebEngine (--check-web: exit $status)"; exit 1; }
+      - if: steps.has.outputs.yes == 'true'
+        name: No test-support code in the bundle
+        # (its files as installed from the bundle above)
+        run: sh tools/ci/no-test-support.sh "$(flatpak info --user --show-location io.github.RandyNorthrup.ost)/files"
       - if: steps.has.outputs.yes == 'true' && always()
         name: Uninstall the bundle
         run: flatpak uninstall --user --noninteractive io.github.RandyNorthrup.ost || true
@@ -729,8 +748,10 @@ jobs:
           cp docs/security/keys/ost-release-mldsa87.pub.pem dist/
           # Pinned by digest (see the top of this file): the image that sees
           # the key.
-          docker run --name ost-signer ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd sh -c \
-            'apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openssl >/dev/null && openssl version'
+          # (Azure's Ubuntu mirror for its one package: tools/ci/apt-mirror.sh.)
+          docker run --name ost-signer -e GITHUB_ACTIONS=true -v "$PWD/tools:/t:ro" \
+            ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd sh -c \
+            '{ [ ! -f /t/ci/apt-mirror.sh ] || sh /t/ci/apt-mirror.sh; } && apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openssl >/dev/null && openssl version'
           docker commit ost-signer ost-signer >/dev/null
           docker rm ost-signer >/dev/null
           docker run --rm --network none --user "$(id -u):$(id -g)" -v "$k:/k:ro" -v "$PWD/dist:/d" -v "$PWD/tools:/t:ro" \
@@ -1017,6 +1038,7 @@ jobs:
         name: Its list of bundled libraries
         run: |
           cp rel/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md BUNDLED-LIBRARIES.md
+          if [ -f ost/tools/ci/apt-mirror.sh ]; then sh ost/tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree; apt uses the image's own sources"; fi
           apt-get -o Acquire::Retries=3 update -q
           apt-get install -y -q --no-install-recommends ca-certificates curl jq
       - if: needs.backfill-plan.outputs.rebuild == 'true'

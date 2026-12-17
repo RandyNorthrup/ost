@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -44,7 +48,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.ui.surface }
-    Overlay.modal: Rectangle { color: root.ui.hc("#66000000", "#000000") }
+    Overlay.modal: Rectangle { color: root.ui.hc("#66000000", "#80000000") }
 
     // The focus starts where Fluent's dialog puts it (Teams desktop 26304,
     // 2026-12-11): on the first control, the icon button, in Create and
@@ -229,18 +233,32 @@ Popup {
         modal: false; focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: FluentSurface { depth: 16; radius: 4; color: root.ui.surface }
-        onOpened: iconPanel.reset()
+        // Its emoji panel: made 150 ms after the dialog first opens, so
+        // the dialog's own open doesn't make it and the picker's first open
+        // finds it made; or at once if the picker opens first (TASK-0492:
+        // made at start, each dialog's panel held 120-odd objects).
+        onAboutToShow: pickerInside.active = true
+        onOpened: if (root.iconPanelRef) root.iconPanelRef.reset()
         onClosed: if (root.opened) iconButton.forceActiveFocus()
-        contentItem: EmojiPanel {
-            id: iconPanel
-            active: iconPicker.visible
-            iconPick: true
-            customSection: true
-            onPicked: (key, on) => root.emoji = key
-            onAddCustomEmoji: { iconPicker.close(); root.customEmojiAddNow().start() }
-            onDone: iconPicker.close()
+        contentItem: Loader {
+            id: pickerInside
+            active: false
+            sourceComponent: Component {
+                EmojiPanel {
+                    id: iconPanel
+                    Component.onCompleted: root.iconPanelRef = iconPanel
+                    active: iconPicker.visible
+                    iconPick: true
+                    customSection: true
+                    onPicked: (key, on) => root.emoji = key
+                    onAddCustomEmoji: { iconPicker.close(); root.customEmojiAddNow().start() }
+                    onDone: iconPicker.close()
+                }
+            }
         }
     }
+    property var iconPanelRef: null
+    Timer { interval: 150; running: root.opened && !pickerInside.active; onTriggered: pickerInside.active = true }
     Component { id: customEmojiAddC; CustomEmojiAdd { } }
     property var customEmojiAddObj: null
     function customEmojiAddNow() { if (!customEmojiAddObj) customEmojiAddObj = customEmojiAddC.createObject(root.Overlay.overlay); return customEmojiAddObj }

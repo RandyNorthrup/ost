@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -14,6 +18,8 @@ import QtQuick.Controls
 // a ··· menu with Remove.
 Item {
     id: tile
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// "none", "blur", "add", "showall" or "image".
     property string kind: "image"
     property string label: ""
@@ -41,11 +47,11 @@ Item {
         visible: tile.selected || hover.hovered
         x: -2; y: -2; width: tile.width + 4; height: tile.height + 4; radius: 4
         color: "transparent"
-        border.color: theme.brand; border.width: 2
+        border.color: tile.th.brand; border.width: 2
     }
     Rectangle {
         anchors.fill: parent; radius: 2
-        color: theme.effectTile
+        color: tile.th.effectTile
     }
     Image {
         visible: tile.kind === "image"
@@ -65,19 +71,19 @@ Item {
         visible: tile.kind === "none" || tile.kind === "showall" || tile.kind === "add"
         x: (tile.width - 16) / 2; y: tile.glyphY
         name: tile.kind === "none" ? "prohibited-20" : tile.kind === "add" ? "arrow-upload-20" : "more-horizontal-20-filled"
-        size: 16; color: theme.text
+        size: 16; color: tile.th.text
     }
     FluentIcon {
         visible: tile.kind === "blur"
         x: tile.width / 2 + 4 - 20; y: tile.glyphY
-        name: "video-background-effect-20"; size: 16; color: theme.text
+        name: "video-background-effect-20"; size: 16; color: tile.th.text
     }
     Rectangle {
         id: chev
         visible: tile.kind === "blur"
         x: tile.width / 2 + 4; y: tile.glyphY; width: 16; height: 16; radius: 4
-        color: chevHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 14; color: theme.onFill(chev, theme.textStrong) }
+        color: chevHover.hovered ? tile.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 14; color: tile.th.onFill(chev, tile.th.textStrong) }
         HoverHandler { id: chevHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: blurMenu.opened ? blurMenu.close() : blurMenu.open() }
         Accessible.role: Accessible.ButtonMenu
@@ -90,15 +96,15 @@ Item {
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: tile.label
-        font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: tile.th.font; font.pixelSize: 10; font.weight: Font.DemiBold
+        color: tile.th.text
     }
     // Teams' Checkmark12: its filled part under its outline.
     Item {
         visible: tile.selected
         x: tile.width - 17.7; y: 1; width: 16; height: 16
         // Measured: the filled part #8A8A8A, the outline white.
-        FluentIcon { anchors.fill: parent; name: "tile-check-filled"; size: 16; color: theme.hc("#8A8A8A", "#FFFFFF") }
+        FluentIcon { anchors.fill: parent; name: "tile-check-filled"; size: 16; color: tile.th.hc("#8A8A8A", "#FFFFFF") }
         FluentIcon { anchors.fill: parent; name: "tile-check-outline"; size: 16; color: "white" }
     }
 
@@ -108,8 +114,8 @@ Item {
         id: more
         visible: tile.removable && (hover.hovered || removeMenu.opened)
         x: tile.width - 19.8; y: 3.5; width: 16; height: 16; radius: 4
-        color: moreHover.hovered ? theme.menuHover : theme.surface
-        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: theme.onFill(more, theme.textStrong) }
+        color: moreHover.hovered ? tile.th.menuHover : tile.th.surface
+        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: tile.th.onFill(more, tile.th.textStrong) }
         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: removeMenu.opened ? removeMenu.close() : removeMenu.open() }
         Accessible.role: Accessible.ButtonMenu
@@ -126,7 +132,7 @@ Item {
         id: removeMenu
         parent: Overlay.overlay
         width: 136.67; height: 40; padding: 4
-        background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+        background: FluentSurface { depth: 16; radius: 4; color: tile.th.menu }
         onAboutToShow: {
             const p = more.mapToItem(Overlay.overlay, 0, 0)
             x = p.x + 4.9 - 4; y = p.y + more.height + 4.5 - 4
@@ -134,13 +140,13 @@ Item {
         Rectangle {
             id: hcFill1
             width: 128.67; height: 32; radius: 4
-            color: rmHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { x: 6; y: 6; name: "delete-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: rmHover.hovered ? tile.th.menuHover : "transparent"
+            FluentIcon { x: 6; y: 6; name: "delete-20"; size: 20; color: tile.th.onFill(hcFill1, tile.th.textStrong) }
             Text {
                 x: 30; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Remove")
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.onFill(hcFill1, theme.textStrong)
+                font.family: tile.th.font; font.pixelSize: 14
+                color: tile.th.onFill(hcFill1, tile.th.textStrong)
             }
             HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { removeMenu.close(); tile.removeRequested() } }
@@ -156,7 +162,7 @@ Item {
         id: blurMenu
         parent: Overlay.overlay
         width: 128.67; height: 74; padding: 4
-        background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+        background: FluentSurface { depth: 16; radius: 4; color: tile.th.menu }
         onAboutToShow: {
             const p = chev.mapToItem(Overlay.overlay, 0, 0)
             x = p.x + 4.9; y = p.y + chev.height + 4.8 - 4
@@ -168,14 +174,14 @@ Item {
                     id: bm
                     required property var modelData
                     width: 120.67; height: 32; radius: 4
-                    color: bmHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { x: 6; y: 8; visible: tile.blurKind === bm.modelData.k; name: "checkmark-16"; size: 16; color: theme.onFill(bm, theme.textStrong) }
+                    color: bmHover.hovered ? tile.th.menuHover : "transparent"
+                    FluentIcon { x: 6; y: 8; visible: tile.blurKind === bm.modelData.k; name: "checkmark-16"; size: 16; color: tile.th.onFill(bm, tile.th.textStrong) }
                     Text {
                         x: 26; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: bm.modelData.t
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.onFill(bm, theme.textStrong)
+                        font.family: tile.th.font; font.pixelSize: 14
+                        color: tile.th.onFill(bm, tile.th.textStrong)
                     }
                     HoverHandler { id: bmHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { blurMenu.close(); tile.blurPicked(bm.modelData.k) } }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' "Test mic and speaker" (the pre-join's audio test wizard, read in
 //! Teams' calling code 2026-11-27): the speaker step loops Teams' test
 //! sound (`evergreen-assets/audio/teams_test_audio_tone_loop.wav`, 48 kHz
@@ -235,6 +238,7 @@ pub fn meter() -> Option<Running> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

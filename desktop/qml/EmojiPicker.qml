@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -5,12 +9,14 @@ import QtQuick.Controls.Basic
 // recently used emoji first.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     signal picked(string emoji)
     width: 360; height: 380
     padding: 0
     property string query: ""
     property var recent: []
-    background: Rectangle { radius: 8; color: theme.menu; border.color: theme.dividerSoft }
+    background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft }
 
     // [emoji, search words] by category, in Teams' order.
     readonly property var categories: [
@@ -74,19 +80,19 @@ Popup {
     contentItem: Item {
         Rectangle {
             id: searchBox
-            x: 12; y: 12; width: parent.width - 24; height: 32; radius: theme.radius
-            color: theme.input
-            border.color: search.activeFocus ? theme.brand : theme.stroke
-            FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: theme.textSecondary }
+            x: 12; y: 12; width: parent.width - 24; height: 32; radius: root.th.radius
+            color: root.th.input
+            border.color: search.activeFocus ? root.th.brand : root.th.stroke
+            FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: root.th.textSecondary }
             TextInput {
                 id: search
                 x: 32; width: parent.width - 40
                 anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: theme.base
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: root.th.base
+                color: root.th.text
                 clip: true
                 onTextChanged: root.query = text.trim().toLowerCase()
-                Text { visible: !search.text; text: qsTr("Search emoji"); color: theme.textTertiary; font: search.font }
+                Text { visible: !search.text; text: qsTr("Search emoji"); color: root.th.textTertiary; font: search.font }
                 Accessible.name: qsTr("Search emoji")
             }
         }
@@ -101,8 +107,8 @@ Popup {
                 Rectangle {
                     required property var modelData
                     required property int index
-                    width: 36; height: 32; radius: theme.radius
-                    color: ch.hovered ? theme.rowHover : "transparent"
+                    width: 36; height: 32; radius: root.th.radius
+                    color: ch.hovered ? root.th.rowHover : "transparent"
                     Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData.icon; font.family: "Noto Color Emoji"; font.pixelSize: 18 }
                     HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: grid.positionViewAtIndex(parent.index + (root.recent.length ? 1 : 0), ListView.Beginning) }
@@ -126,15 +132,15 @@ Popup {
                 required property var modelData
                 width: grid.width
                 spacing: 4
-                Text { textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold; color: theme.textSecondary }
+                Text { textFormat: Text.PlainText; text: parent.modelData.name; font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold; color: root.th.textSecondary }
                 Flow {
                     width: parent.width
                     Repeater {
                         model: parent.parent.modelData.items
                         Rectangle {
                             required property var modelData
-                            width: 41; height: 36; radius: theme.radius
-                            color: eh.hovered ? theme.rowHover : "transparent"
+                            width: 41; height: 36; radius: root.th.radius
+                            color: eh.hovered ? root.th.rowHover : "transparent"
                             Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: "Noto Color Emoji"; font.pixelSize: 22 }
                             HoverHandler { id: eh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.choose(parent.modelData[0]) }

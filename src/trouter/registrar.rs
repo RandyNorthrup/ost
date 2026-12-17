@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Trouter registrar — registers our endpoint with the Teams notification service
 
 use anyhow::{Context, Result};
@@ -471,6 +474,7 @@ pub async fn register_personal_calling(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod tests {
     use super::*;
 

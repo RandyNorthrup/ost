@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The channel and team requests against the local test server
 //! (src/test_support.rs): what each sends and how it reads the answers.
 
@@ -2322,4 +2325,50 @@ async fn folding_a_team_saves_its_collapsed_property() {
     assert!(sent[0].url.starts_with(&url), "{}", sent[0].url);
     assert_eq!(sent[0].json(), json!({"collapsed": "true"}));
     assert_eq!(sent[1].json(), json!({"collapsed": "false"}));
+}
+
+/// A legacy team (GitHub #614): its thread ends in `@thread.skype`. Hide
+/// all channels, Leave team and its General's Hide each reach the service
+/// for it, and a refusal is an error (the desktop then says so).
+#[tokio::test]
+async fn a_legacy_teams_hide_all_leave_and_general_hide_reach_the_service() {
+    const LEGACY: &str = "19:0123456789abcdef0123456789abcdef@thread.skype";
+    let (server, client) = start();
+
+    let hide = format!("{PROV}/team/{}/hide", enc(LEGACY));
+    server.on("PUT", &hide, |_| Reply::status(200));
+    hide_all_channels(&client, LEGACY).await.unwrap();
+    bearer(&server.requests_to(&hide)[0]);
+    server.on("PUT", &hide, |_| Reply::status(403));
+    assert!(
+        err(hide_all_channels(&client, LEGACY).await.unwrap_err()).contains("Hide all channels")
+    );
+
+    let members = format!("{MT}/beta/teams/{}/members", enc(LEGACY));
+    server.json("PUT", &members, 200, json!({}));
+    assert_eq!(leave_team(&client, LEGACY, GROUP).await.unwrap(), None);
+    let r = server.requests_to(&members).pop().unwrap().json();
+    assert_eq!(r["updateType"], "DemotedAndLeft");
+    assert_eq!(r["groupId"], GROUP);
+
+    let me = client.self_mri().unwrap();
+    let member = format!(
+        "{}/members/{}",
+        thread(LEGACY),
+        super::super::path_segment(&me)
+    );
+    server.on("PUT", &conv(LEGACY), |_| Reply::status(200));
+    server.on("PUT", &member, |_| Reply::status(200));
+    set_hidden(&client, LEGACY, true, true).await.unwrap();
+    assert_eq!(
+        server.requests_to(&member)[0].json(),
+        json!({"interest": "NotInterested"})
+    );
+    assert!(
+        sent(&server)
+            .iter()
+            .any(|r| r.url.starts_with(&conv(LEGACY))
+                && r.json() == json!({"isGeneralChannelFavorite": "false"})),
+        "General's favourite written for the legacy team"
+    );
 }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Who is speaking in a meeting, as Teams shows it with the voice-level
 //! outline: a participant speaks while their audio source is one of the
 //! contributing sources (RTP CSRCs) of the mix the media processor sends.
@@ -57,6 +60,7 @@ pub fn csrcs(rtp: &[u8]) -> Vec<u32> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

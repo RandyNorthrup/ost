@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Make or delete a calendar of your own (test aid for Split view):
 //! `cargo run --example calendar_admin -- create 'OST TEST …'`, `… -- delete <id>`,
 //! `… -- list`.

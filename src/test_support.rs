@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Test-only stand-ins for Microsoft's services (docs/testing/coverage.md).
 //!
 //! [`MockServer`] is a local HTTPS server with its own certificate
@@ -143,10 +146,14 @@ struct Route {
     handler: Handler,
 }
 
+/// What answers WebSockets opened under a URL prefix ([`MockServer::socket`]).
+type SocketHandler = Arc<dyn Fn(WsPeer) + Send + Sync>;
+
 #[derive(Default)]
 struct State {
     routes: Mutex<Vec<Route>>,
     requests: Mutex<Vec<Request>>,
+    sockets: Mutex<Vec<(String, SocketHandler)>>,
 }
 
 impl State {
@@ -262,6 +269,9 @@ impl Authority {
 /// clients and configuration back.
 pub struct MockServer {
     state: Arc<State>,
+    /// Where it listens (HTTPS), and its certificate authority (PEM).
+    addr: SocketAddr,
+    ca_pem: Vec<u8>,
     /// The listeners' addresses (HTTPS, and WebSockets once asked for),
     /// to wake their accept loops when the server is dropped.
     listeners: Mutex<Vec<SocketAddr>>,
@@ -322,9 +332,22 @@ impl MockServer {
         )));
         Self {
             state,
+            addr,
+            ca_pem,
             listeners: Mutex::new(vec![addr]),
             stopped,
         }
+    }
+
+    /// Where the server listens (HTTPS, every host).
+    pub fn address(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// The server's certificate authority, PEM: what a client pointed at it
+    /// trusts (and nothing else).
+    pub fn ca_pem(&self) -> &[u8] {
+        &self.ca_pem
     }
 
     /// Answers `method` requests whose URL starts with `prefix` with
@@ -340,6 +363,22 @@ impl MockServer {
             prefix: prefix.to_string(),
             handler: Arc::new(handler),
         });
+        self
+    }
+
+    /// Answers the WebSockets opened at `wss://` addresses under `prefix`
+    /// on this server's own HTTPS port (its certificate authority, a
+    /// certificate for the host asked for) with `handler`, called on the
+    /// connection's thread. For clients that reach the server through the
+    /// mock services route (`trouter::websocket::connect_to_mock_services`);
+    /// a test's own sockets use [`Self::websocket`]. The opening request
+    /// is recorded with the others, its URL `wss://…`.
+    pub fn socket(&self, prefix: &str, handler: impl Fn(WsPeer) + Send + Sync + 'static) -> &Self {
+        self.state
+            .sockets
+            .lock()
+            .unwrap()
+            .push((prefix.to_string(), Arc::new(handler)));
         self
     }
 
@@ -417,7 +456,7 @@ impl MockServer {
         accept_loop(listener, self.stopped.clone(), move |stream| {
             let mut headers = Vec::new();
             let accepted = tokio_tungstenite::tungstenite::accept_hdr(
-                stream,
+                Box::new(stream) as Box<dyn WsIo>,
                 |req: &tokio_tungstenite::tungstenite::handshake::server::Request, resp| {
                     for (k, v) in req.headers() {
                         headers.push((
@@ -518,8 +557,27 @@ pub struct WsPeer {
     pub url: String,
     /// Header names in lower case.
     pub headers: Vec<(String, String)>,
-    ws: tokio_tungstenite::tungstenite::WebSocket<TcpStream>,
+    ws: tokio_tungstenite::tungstenite::WebSocket<Box<dyn WsIo>>,
 }
+
+/// How long [`WsPeer::poll`] waits for a frame on a socket
+/// [`MockServer::socket`] answers.
+pub const SOCKET_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// What [`WsPeer::poll`] found.
+#[derive(Debug, PartialEq)]
+pub enum WsPoll {
+    Text(String),
+    /// Nothing yet (or a ping, or a binary frame).
+    Idle,
+    Closed,
+}
+
+/// A WebSocket's transport: plain TCP ([`MockServer::websocket`]) or the
+/// server's TLS ([`MockServer::socket`]).
+trait WsIo: Read + Write + Send {}
+
+impl<T: Read + Write + Send> WsIo for T {}
 
 impl WsPeer {
     pub fn header(&self, name: &str) -> Option<&str> {
@@ -530,15 +588,35 @@ impl WsPeer {
             .map(|(_, v)| v.as_str())
     }
 
+    /// The next text frame, if one comes within [`SOCKET_POLL`], on a socket
+    /// [`MockServer::socket`] answers (one from [`MockServer::websocket`]
+    /// waits for it): for a handler that sends between the client's frames.
+    pub fn poll(&mut self) -> WsPoll {
+        use tokio_tungstenite::tungstenite::{Error, Message};
+        match self.ws.read() {
+            Ok(Message::Text(t)) => WsPoll::Text(t.as_str().to_string()),
+            Ok(Message::Close(_)) => WsPoll::Closed,
+            Ok(_) => WsPoll::Idle,
+            Err(Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                WsPoll::Idle
+            }
+            Err(_) => WsPoll::Closed,
+        }
+    }
+
     /// The next text frame (pings and binary frames skipped); `None` once
     /// the client closes the socket.
     pub fn recv_text(&mut self) -> Option<String> {
-        use tokio_tungstenite::tungstenite::Message;
         loop {
-            match self.ws.read() {
-                Ok(Message::Text(t)) => return Some(t.as_str().to_string()),
-                Ok(Message::Close(_)) | Err(_) => return None,
-                Ok(_) => {}
+            match self.poll() {
+                WsPoll::Text(t) => return Some(t),
+                WsPoll::Closed => return None,
+                WsPoll::Idle => {}
             }
         }
     }
@@ -676,6 +754,46 @@ fn serve(acceptor: &SslAcceptor, stream: TcpStream, state: &State) {
             body
         };
         let host = find("host").unwrap_or_else(|| host.clone());
+        if find("upgrade").is_some_and(|v| v.eq_ignore_ascii_case("websocket")) {
+            let url = format!("wss://{host}{target}");
+            let handler = state
+                .sockets
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .find(|(prefix, _)| url.starts_with(prefix.as_str()))
+                .map(|(_, h)| h.clone());
+            if let (Some(handler), Some(key)) = (handler, find("sec-websocket-key")) {
+                state.requests.lock().unwrap().push(Request {
+                    method,
+                    url: url.clone(),
+                    headers: headers.clone(),
+                    body,
+                });
+                let accept =
+                    tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes());
+                let read_ahead = reader.buffer().to_vec();
+                let mut tls = reader.into_inner();
+                let switched = format!(
+                    "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: {accept}\r\n\r\n"
+                );
+                if tls.write_all(switched.as_bytes()).is_err() || tls.flush().is_err() {
+                    return;
+                }
+                // (A handler can wait for the client and do other things
+                // between: WsPeer::poll.)
+                let _ = tls.get_ref().set_read_timeout(Some(SOCKET_POLL));
+                let ws = tokio_tungstenite::tungstenite::WebSocket::from_partially_read(
+                    Box::new(tls) as Box<dyn WsIo>,
+                    read_ahead,
+                    tokio_tungstenite::tungstenite::protocol::Role::Server,
+                    None,
+                );
+                handler(WsPeer { url, headers, ws });
+                return;
+            }
+        }
         let req = Request {
             method,
             url: format!("https://{host}{target}"),
@@ -755,6 +873,7 @@ fn reason(status: u16) -> &'static str {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

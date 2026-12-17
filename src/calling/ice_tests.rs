@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! ICE agents checking each other over local UDP sockets, a fake STUN
 //! server for the reflexive candidate, and the parsers' edge cases.
 
@@ -205,7 +208,8 @@ async fn the_reflexive_candidate_is_what_the_stun_server_saw() {
     })
     .await;
     let s = socket().await;
-    let c = gather_srflx_candidate(&s, &server.to_string())
+    let ip = server.ip().to_string();
+    let c = gather_srflx_candidate(&s, (ip.as_str(), server.port()), Duration::from_secs(5))
         .await
         .unwrap();
     assert_eq!(c.candidate_type, CandidateType::ServerReflexive);
@@ -230,16 +234,26 @@ async fn the_reflexive_candidate_is_what_the_stun_server_saw() {
 async fn a_silent_or_unknown_stun_server_gives_no_candidate() {
     let (server, task) = stun_server(|_, _| Vec::new()).await;
     let s = socket().await;
+    let ip = server.ip().to_string();
+    // Sent at 0, 250 and 750 ms within 1.2 s (the retransmission
+    // intervals double).
     assert!(
-        gather_srflx_candidate(&s, &server.to_string())
+        gather_srflx_candidate(
+            &s,
+            (ip.as_str(), server.port()),
+            Duration::from_millis(1200)
+        )
+        .await
+        .is_none()
+    );
+    drop(s);
+    assert_eq!(task.await.unwrap(), 3);
+    let s = socket().await;
+    assert!(
+        gather_srflx_candidate(&s, ("not a host", 3478), Duration::from_secs(1))
             .await
             .is_none()
     );
-    // Two tries.
-    drop(s);
-    assert_eq!(task.await.unwrap(), 2);
-    let s = socket().await;
-    assert!(gather_srflx_candidate(&s, "not a host").await.is_none());
 }
 
 #[test]

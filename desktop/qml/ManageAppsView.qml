@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -23,6 +26,8 @@ import QtQuick.Dialogs
 // Upload an app opens "Upload an app" (600 wide): Submit an app to your org.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     signal back()
     signal getMoreApps()
     signal viewDetails(string appId)
@@ -56,38 +61,38 @@ Item {
             }
         }
     }
-    Rectangle { anchors.fill: parent; color: theme.surface }
+    Rectangle { anchors.fill: parent; color: root.th.surface }
 
     // Header.
     Rectangle {
         id: backBtn
         x: 12; y: 14.8; width: 32; height: 31.3; radius: 4
-        color: backHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: theme.textStrong }
+        color: backHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.textStrong }
         HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.back() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
     }
     Rectangle {
-        x: 52; y: 14.2; width: 32; height: 32; radius: 4; color: theme.brandFill
-        FluentIcon { anchors.centerIn: parent; name: "settings-20-filled"; size: 20; color: theme.textOnBrand }
+        x: 52; y: 14.2; width: 32; height: 32; radius: 4; color: root.th.brandFill
+        FluentIcon { anchors.centerIn: parent; name: "settings-20-filled"; size: 20; color: root.th.textOnBrand }
     }
-    Text { x: 92; y: 17.2; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Manage your apps"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+    Text { x: 92; y: 17.2; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Manage your apps"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
     Item {
         x: 260.8; y: 2; width: 48.3; height: 56.3
-        Text { anchors.centerIn: parent; text: qsTr("Apps"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-        Rectangle { anchors.bottom: parent.bottom; x: 8; width: parent.width - 16; height: 3; radius: 1.5; color: theme.brand }
+        Text { anchors.centerIn: parent; text: qsTr("Apps"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+        Rectangle { anchors.bottom: parent.bottom; x: 8; width: parent.width - 16; height: 3; radius: 1.5; color: root.th.brand }
         Accessible.role: Accessible.PageTab; Accessible.name: qsTr("Apps"); Accessible.selected: true
     }
-    Rectangle { y: 60.3; width: parent.width; height: 0.67; color: theme.divider }
+    Rectangle { y: 60.3; width: parent.width; height: 0.67; color: root.th.divider }
 
     // Toolbar.
     StoreButton { x: 20; y: 73.7; height: 32; label: qsTr("Get more apps"); icon: "add-20"; onClicked: root.getMoreApps() }
     Rectangle {
         id: uploadBtn
         x: 175.8; y: 73.7; width: uploadRow.implicitWidth + 24; height: 32; radius: 4
-        color: uploadHover.hovered ? theme.menuHover : "transparent"
-        Row { id: uploadRow; anchors.centerIn: parent; spacing: 8; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-upload-20"; size: 18; color: theme.textStrong } Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload an app"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong } }
+        color: uploadHover.hovered ? root.th.menuHover : "transparent"
+        Row { id: uploadRow; anchors.centerIn: parent; spacing: 8; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-upload-20"; size: 18; color: root.th.textStrong } Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload an app"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textStrong } }
         HoverHandler { id: uploadHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: uploadDialog.open() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Upload an app")
@@ -95,8 +100,8 @@ Item {
     Rectangle {
         id: sortBtn
         x: parent.width - 341; y: 73.7; width: 96; height: 32; radius: 4
-        color: sortHover.hovered || sortMenu.opened ? theme.menuHover : "transparent"
-        Row { anchors.centerIn: parent; spacing: 8; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-sort-20"; size: 20; color: sortMenu.opened ? theme.brand : theme.textStrong } Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sort"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: sortMenu.opened ? theme.brand : theme.textStrong } }
+        color: sortHover.hovered || sortMenu.opened ? root.th.menuHover : "transparent"
+        Row { anchors.centerIn: parent; spacing: 8; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-sort-20"; size: 20; color: sortMenu.opened ? root.th.brand : root.th.textStrong } Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sort"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: sortMenu.opened ? root.th.brand : root.th.textStrong } }
         HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { sortMenu.parent = sortBtn; sortMenu.y = sortBtn.height + 2; sortMenu.open() } }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Sort")
@@ -110,16 +115,16 @@ Item {
     }
     Rectangle {
         x: parent.width - 230; y: 73.7; width: 210; height: 32; radius: 3
-        color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+        color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
         TextInput {
             id: findBox
             x: 12; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
-            Text { visible: !findBox.text; text: qsTr("Find by name"); font: findBox.font; color: theme.textSecondary }
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
+            Text { visible: !findBox.text; text: qsTr("Find by name"); font: findBox.font; color: root.th.textSecondary }
             Keys.onEscapePressed: text = ""
             Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Find by name")
         }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10.7; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: theme.textStrong }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10.7; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: root.th.textStrong }
     }
 
     // The list.
@@ -138,18 +143,18 @@ Item {
             Item {
                 id: rowItem
                 width: parent.width; height: 65
-                Rectangle { x: 1; width: parent.width; height: 0.67; color: theme.stroke }
-                Rectangle { anchors.fill: parent; anchors.leftMargin: 1; color: rowHover.hovered ? theme.rowHover : "transparent" }
-                FluentIcon { x: 41; y: 25; name: entry.open ? "caret-down-12-filled" : "caret-right-12-filled"; size: 14; color: theme.textStrong }
+                Rectangle { x: 1; width: parent.width; height: 0.67; color: root.th.stroke }
+                Rectangle { anchors.fill: parent; anchors.leftMargin: 1; color: rowHover.hovered ? root.th.rowHover : "transparent" }
+                FluentIcon { x: 41; y: 25; name: entry.open ? "caret-down-12-filled" : "caret-right-12-filled"; size: 14; color: root.th.textStrong }
                 Item {
                     x: 63; y: 13.6; width: 36; height: 36
-                    Rectangle { anchors.fill: parent; radius: 18; color: theme.pick("#FAFAFA", "#292929", "#000000") }
+                    Rectangle { anchors.fill: parent; radius: 18; color: root.th.pick("#FAFAFA", "#292929", "#000000") }
                     Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(entry.modelData.icon || "") }
                         sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
-                    RoundedCorners { anchors.fill: parent; radius: 18; background: rowHover.hovered ? theme.rowHover : theme.surface }
+                    RoundedCorners { anchors.fill: parent; radius: 18; background: rowHover.hovered ? root.th.rowHover : root.th.surface }
                 }
-                Text { x: 106; y: 15.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                Text { x: 106; y: 35.6; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.developer; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { x: 106; y: 15.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
+                Text { x: 106; y: 35.6; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.developer; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 HoverHandler { id: rowHover }
                 TapHandler {
                     onTapped: { const e = Object.assign({}, root.expanded); e[entry.modelData.id] = !entry.open; root.expanded = e }
@@ -157,8 +162,8 @@ Item {
                 Rectangle {
                     id: moreBtn
                     x: 1119.7 * parent.width / 1196; y: 24.6; width: 31.3; height: 16; radius: 4
-                    color: moreHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.textStrong }
+                    color: moreHover.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.textStrong }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { rowMenu.parent = moreBtn; rowMenu.y = moreBtn.height + 4; rowMenu.x = moreBtn.width - 129; rowMenu.open() } }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("More options")
@@ -176,15 +181,15 @@ Item {
             Column {
                 visible: entry.open
                 width: parent.width
-                Rectangle { x: 1; width: parent.width; height: 0.67; color: theme.stroke }
+                Rectangle { x: 1; width: parent.width; height: 0.67; color: root.th.stroke }
                 Item {
                     width: parent.width; height: 52
                     Row {
                         x: 90; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Recently used"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Recently used"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
                         Item {
                             width: 20; height: 20
-                            FluentIcon { anchors.centerIn: parent; name: "info-12"; size: 12; color: theme.textStrong }
+                            FluentIcon { anchors.centerIn: parent; name: "info-12"; size: 12; color: root.th.textStrong }
                             HoverHandler { id: infoHover }
                             ToolTip.visible: infoHover.hovered; ToolTip.delay: 300
                             ToolTip.text: qsTr("Shows where the app was recently used, except for chats and meetings.")
@@ -205,12 +210,12 @@ Item {
                         }
                         Image { visible: !!place.modelData.personal; x: 90; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: { backend.emoticonsVersion; return backend.appPicture(entry.modelData.icon || "") }
                             asynchronous: true; sourceSize: Qt.size(40, 40); smooth: true }
-                        Text { x: place.modelData.personal ? 118 : 122; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: place.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: place.modelData.personal ? 118 : 122; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: place.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Rectangle {
                             id: rmBtn
                             x: parent.width - 52.3; anchors.verticalCenter: parent.verticalCenter; width: 21.3; height: 21.3; radius: 4
-                            color: rmHover.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: theme.textStrong }
+                            color: rmHover.hovered ? root.th.menuHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.textStrong }
                             HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: removeDialog.start(entry.modelData, place.modelData) }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove")
@@ -222,11 +227,11 @@ Item {
     }
     Text {
         visible: root.loading && root.apps.length === 0
-        x: 20; y: 140; text: qsTr("Loading…"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+        x: 20; y: 140; text: qsTr("Loading…"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
     }
     Text {
         visible: !!root.error
-        x: 20; y: 140; textFormat: Text.PlainText; text: root.error; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3
+        x: 20; y: 140; textFormat: Text.PlainText; text: root.error; font.family: root.th.font; font.pixelSize: 14; color: root.th.redForeground3
     }
 
     // Remove: Teams asks first.
@@ -252,27 +257,27 @@ Item {
         modal: true; focus: true
         width: 600; height: 216.7; padding: 0
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
-        Text { x: 24.7; y: 24.7; height: 31.3; verticalAlignment: Text.AlignVCenter; text: qsTr("Upload an app"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Text { x: 24.7; y: 24.7; height: 31.3; verticalAlignment: Text.AlignVCenter; text: qsTr("Upload an app"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
         Rectangle {
             id: upClose
             x: 543.3; y: 24.7; width: 32; height: 31.3; radius: 4
-            color: upCloseHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
+            color: upCloseHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
             HoverHandler { id: upCloseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: uploadDialog.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
         }
         Item {
             x: 32; y: 88; width: 536; height: 96
-            FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: subHover.hovered ? theme.menuHover : theme.surface; borderColor: theme.stroke }
+            FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: subHover.hovered ? root.th.menuHover : root.th.surface; borderColor: root.th.stroke }
             Rectangle {
-                x: 20.7; y: 16; width: 64; height: 64; radius: 4; color: theme.pick("#E8EBFA", "#2B2B40", "#000000")
-                FluentIcon { anchors.centerIn: parent; name: "arrow-upload-20"; size: 40; color: theme.brandForeground1 }
+                x: 20.7; y: 16; width: 64; height: 64; radius: 4; color: root.th.pick("#E8EBFA", "#2B2B40", "#000000")
+                FluentIcon { anchors.centerIn: parent; name: "arrow-upload-20"; size: 40; color: root.th.brandForeground1 }
             }
-            Text { x: 116.7; y: 18; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Submit an app to your org"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-            Text { x: 116.7; y: 46; width: 398.7; wrapMode: Text.Wrap; lineHeight: 16; lineHeightMode: Text.FixedHeight; text: qsTr("Submit an app to your IT admin for approval and check the status of your submissions."); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; color: theme.text }
+            Text { x: 116.7; y: 18; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Submit an app to your org"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
+            Text { x: 116.7; y: 46; width: 398.7; wrapMode: Text.Wrap; lineHeight: 16; lineHeightMode: Text.FixedHeight; text: qsTr("Submit an app to your IT admin for approval and check the status of your submissions."); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Light; color: root.th.text }
             HoverHandler { id: subHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { uploadDialog.close(); root.submitApp() } }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Submit an app to your org")

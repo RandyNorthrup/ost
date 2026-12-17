@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! H.264 encode/decode wrappers around the `openh264` crate (v0.9 API).
 //!
 //! Encoder: takes I420 YUV frames, produces H.264 NAL units.

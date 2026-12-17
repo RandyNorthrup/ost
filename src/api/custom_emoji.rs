@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your organisation's custom emoji (docs/spec/custom-emoji.md): listed,
 //! added and deleted on the chat service aggregator
 //! (`{csa}/api/v1/customemoji/metadata`, AAD token for chatsvcagg), with the
@@ -324,6 +327,7 @@ pub fn find_bool(v: &serde_json::Value, key: &str) -> Option<bool> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

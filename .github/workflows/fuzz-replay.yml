@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # The fuzz corpus on every pull request that changes code the fuzz targets
 # reach (docs/fuzzing.md, TASK-0591): fuzz/tests/replay.rs runs each target's
 # seeds and the minimized inputs of fixed findings through it, on the
@@ -57,6 +60,7 @@ on:
       - src/api/event_form.rs
       - src/api/events_tz.rs
       - src/api/files.rs
+      - src/api/harness_guard.rs
       - src/api/ka_execute_plan.json
       - src/api/knowledge_agent.rs
       - src/api/link_unfurl.rs
@@ -130,6 +134,7 @@ on:
       - src/calling/display.rs
       - src/calling/e2ee.rs
       - src/calling/frames.rs
+      - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
       - src/calling/incoming.rs
       - src/calling/join_checks.rs
@@ -137,6 +142,7 @@ on:
       - src/calling/live_stream.rs
       - src/calling/mcp.rs
       - src/calling/media.rs
+      - src/calling/media_socket.rs
       - src/calling/meeting_info.rs
       - src/calling/meeting_media.rs
       - src/calling/meeting_notes.rs
@@ -154,6 +160,7 @@ on:
       - src/calling/recorder.rs
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
+      - src/calling/relays.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -256,6 +263,7 @@ on:
       - src/api/event_form.rs
       - src/api/events_tz.rs
       - src/api/files.rs
+      - src/api/harness_guard.rs
       - src/api/ka_execute_plan.json
       - src/api/knowledge_agent.rs
       - src/api/link_unfurl.rs
@@ -329,6 +337,7 @@ on:
       - src/calling/display.rs
       - src/calling/e2ee.rs
       - src/calling/frames.rs
+      - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
       - src/calling/incoming.rs
       - src/calling/join_checks.rs
@@ -336,6 +345,7 @@ on:
       - src/calling/live_stream.rs
       - src/calling/mcp.rs
       - src/calling/media.rs
+      - src/calling/media_socket.rs
       - src/calling/meeting_info.rs
       - src/calling/meeting_media.rs
       - src/calling/meeting_notes.rs
@@ -353,6 +363,7 @@ on:
       - src/calling/recorder.rs
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
+      - src/calling/relays.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -416,9 +427,10 @@ permissions:
   contents: read
 
 concurrency:
-  # A pull request's newer push cancels its older run; main's runs (one
-  # group per commit) never cancel each other.
-  group: fuzz-replay-${{ github.event.pull_request.number || github.sha }}
+  # A pull request's newer push cancels its older run. On main, one group
+  # for every push: the run in progress finishes and only the newest waiting
+  # run is kept, so a burst of merges replays once, not once per merge.
+  group: fuzz-replay-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -441,6 +453,7 @@ jobs:
       # and codec libraries: the build dependencies, as CI installs them.
       - name: Install build dependencies
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3
       - name: This workflow's paths cover every file the fuzz targets reach

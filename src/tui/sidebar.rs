@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Sidebar widget: Teams hierarchy with collapsible teams/channels and Chats list.
 
 use ratatui::{
