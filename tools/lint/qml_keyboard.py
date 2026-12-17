@@ -336,7 +336,11 @@ def owner(objs, o):
     onReleased handler naming them); or one marked `// keyboard-group: <how>`
     whose handler the check can't read (MenuPopup: the arrows move, Enter and
     Space activate the row). Any other key handler (a shortcut, Escape) isn't
-    enough."""
+    enough. The walk stops at an inline component's root: what encloses its
+    declaration isn't where its instances live (their own groups count, see
+    Tree.instances_all_give)."""
+    if o["inline"]:
+        return None
     i = o["parent"]
     while i is not None:
         a = objs[i]
@@ -354,6 +358,8 @@ def owner(objs, o):
         )
         if arrows and focus:
             return a
+        if a["inline"]:
+            break
         i = a["parent"]
     return None
 

@@ -343,6 +343,21 @@ class Accepts(unittest.TestCase):
         )
         self.assertEqual(run({"A": src}), [("A.qml", 4, "HitArea with a HitArea: no focus, keys, role, name")])
 
+    def test_an_inline_component_declared_inside_a_group_but_used_outside(self):
+        parts_qml = (
+            "import QtQuick\nFocusScope {\n    // keyboard-group: arrows move between the chips\n"
+            "    Keys.onPressed: e => root.keys(e)\n    component Chip: Rectangle {\n"
+            '        Accessible.role: Accessible.Button\n        Accessible.name: "Chip"\n'
+            "        TapHandler { onTapped: go() }\n    }\n}\n"
+        )
+        loose = "import QtQuick\nItem {\n    Parts.Chip {}\n}\n"
+        self.assertEqual(
+            run({"Parts": parts_qml, "A": loose}),
+            [("Parts.qml", 5, "Rectangle (component Chip) with a TapHandler: no focus, keys")],
+        )
+        grouped = "import QtQuick\nRovingGroup {\n    Parts.Chip {}\n}\n"
+        self.assertEqual(run({"Parts": parts_qml, "A": grouped}), [])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
