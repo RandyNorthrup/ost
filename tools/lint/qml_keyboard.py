@@ -535,6 +535,11 @@ def findings(tree):
         done = set()
         for h in objs:
             base, text = tree.base(path, h)
+            if h["inline"] and base == "TapHandler":
+                # (An inline TapHandler's definition makes no handler where it is
+                # declared; its instances are checked in their items. An inline
+                # MouseArea is itself the item, so it is checked as defined.)
+                continue
             if (
                 not is_button_handler(h, base, text)
                 and not tree.enables_inherited(path, h, base, text)

@@ -467,6 +467,13 @@ class Accepts(unittest.TestCase):
         )
         self.assertEqual(run({"A": src}), [])
 
+    def test_an_inline_tap_handler_definition_is_no_button_where_declared(self):
+        src = (
+            "import QtQuick\nItem {\n    component Tapper: TapHandler { onTapped: go() }\n"
+            "    Rectangle {\n" + KEYS + "        Tapper {}\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
