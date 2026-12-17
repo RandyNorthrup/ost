@@ -215,6 +215,18 @@ class Accepts(unittest.TestCase):
         )
         self.assertEqual(run({"A": src}), [("A.qml", 4, "Button with a TapHandler: no focus, keys, role, name")])
 
+    def test_a_focus_policy_counts_only_when_tab_can_reach_it(self):
+        for policy, found in (
+            ("Qt.NoFocus", True),
+            ("Qt.ClickFocus", True),
+            ("Qt.StrongFocus", False),
+            ("Qt.TabFocus", False),
+        ):
+            src = "import QtQuick\nRectangle {\n" + KEYS.replace("activeFocusOnTab: true", "focusPolicy: " + policy)
+            src += "    TapHandler { onTapped: go() }\n}\n"
+            want = [("A.qml", 2, "Rectangle with a TapHandler: no focus")] if found else []
+            self.assertEqual(run({"A": src}), want, policy)
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'

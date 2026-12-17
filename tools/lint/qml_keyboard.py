@@ -197,9 +197,11 @@ def parts(text):
     """Which of focus, keys, role and name an object's own text provides."""
     got = set()
     focus = binding(text, "activeFocusOnTab")
+    policy = binding(text, "focusPolicy")
     if (
         (focus is not None and focus.strip().split(";")[0].strip() != "false")
-        or binding(text, "focusPolicy") is not None
+        # (A focus policy counts when it lets Tab in: not NoFocus, ClickFocus or WheelFocus.)
+        or (policy is not None and re.search(r"\bQt\.(TabFocus|StrongFocus)\b", policy))
         or re.search(r"(?:^|[;{\s])KeyNavigation\.\w+\s*:", text)
     ):
         got.add("focus")
