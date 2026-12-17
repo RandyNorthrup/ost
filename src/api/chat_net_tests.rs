@@ -950,6 +950,62 @@ async fn a_group_chat_is_made_and_its_id_read_back() {
 }
 
 #[tokio::test]
+async fn chat_with_finds_or_makes_the_chat_and_refuses_anyone_else() {
+    // teams-cli chat-with (TASK-0822).
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let oid = "53100000-0000-0000-0000-0000000000c4";
+    let id = super::super::directory::one_on_one_chat_id(ME_OID, oid);
+    let threads = format!("{CHAT_SVC}/v1/threads");
+    let posts = |server: &MockServer| {
+        server
+            .requests_to(&threads)
+            .into_iter()
+            .filter(|r| r.method == "POST")
+            .count()
+    };
+    // By mail address, before the chat exists: the directory's object id
+    // (any case), and the chat is made with them.
+    server.json(
+        "GET",
+        "https://graph.microsoft.com/v1.0/users/ann%40x.test",
+        200,
+        json!({"id": oid.to_ascii_uppercase()}),
+    );
+    server.json("GET", &thread_url(&id), 404, json!({}));
+    server.json("POST", &threads, 201, json!({}));
+    assert_eq!(chat_with_client(&client, " ann@x.test ").await.unwrap(), id);
+    assert_eq!(posts(&server), 1);
+    let made = server.requests_to(&threads).pop().unwrap().json();
+    assert_eq!(made["members"][1]["id"], format!("8:orgid:{oid}"));
+    // Again, by MRI, once it exists: the same id, nothing made.
+    server.json("GET", &thread_url(&id), 200, json!({"id": id}));
+    let mri = format!("8:orgid:{}", oid.to_ascii_uppercase());
+    assert_eq!(chat_with_client(&client, &mri).await.unwrap(), id);
+    assert_eq!(posts(&server), 1);
+    // Refused before any chat request: yourself, someone the directory
+    // doesn't have, a name that's neither an address nor an MRI, and an
+    // MRI without an object id.
+    server.json(
+        "GET",
+        "https://graph.microsoft.com/v1.0/users?$filter",
+        200,
+        json!({"value": []}),
+    );
+    let asked = server.requests_to(&threads).len();
+    for (who, why) in [
+        (me_mri(), "That's you"),
+        ("nobody@x.test".to_string(), "Can't find nobody@x.test"),
+        ("ann".to_string(), "Give a mail address"),
+        ("8:orgid:ann".to_string(), "isn't a work account's MRI"),
+    ] {
+        let e = chat_with_client(&client, &who).await.unwrap_err();
+        assert!(format!("{e:#}").contains(why), "{who}: {e:#}");
+    }
+    assert_eq!(server.requests_to(&threads).len(), asked);
+}
+
+#[tokio::test]
 async fn a_one_on_one_chat_is_found_or_made() {
     let server = MockServer::start();
     let client = server.sign_in();

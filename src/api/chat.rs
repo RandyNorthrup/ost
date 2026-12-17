@@ -1800,6 +1800,54 @@ pub async fn ensure_one_on_one_chat(client: &TeamsClient, me: &str, other: &str)
     ensure_unique_chat(client, &id, me, other, Some("2")).await
 }
 
+/// `teams-cli chat-with`: the 1:1 chat with `who`, found or created as
+/// Teams does (TASK-0822); prints its id.
+pub async fn chat_with(who: &str) -> Result<()> {
+    let client = TeamsClient::new().await?;
+    println!("{}", chat_with_client(&client, who).await?);
+    Ok(())
+}
+
+/// The 1:1 chat with `who` (a work account's mail address or sign-in name,
+/// or its `8:orgid:<object id>` MRI), found or created as Teams does
+/// (`ensure_one_on_one_chat`); its id. Yourself, or someone the directory
+/// doesn't have, is refused before any chat request.
+pub async fn chat_with_client(client: &TeamsClient, who: &str) -> Result<String> {
+    let me = client
+        .self_mri()
+        .context("No signed-in account (run teams-cli login)")?;
+    let who = who.trim();
+    let other = if let Some(oid) = crate::identity::work_object_id(who) {
+        anyhow::ensure!(
+            crate::identity::is_guid(oid),
+            "{who} isn't a work account's MRI (8:orgid:<object id>)"
+        );
+        format!("8:orgid:{}", oid.to_ascii_lowercase())
+    } else if who.contains('@') {
+        anyhow::ensure!(
+            !client.is_personal(),
+            "Teams free has no directory to look {who} up in: give their MRI"
+        );
+        let oid = super::directory::user_id_by_mail(client, who)
+            .await
+            .with_context(|| format!("Can't find {who} in your organisation's directory"))?;
+        anyhow::ensure!(
+            crate::identity::is_guid(&oid),
+            "The directory gave {who} an id that isn't an object id"
+        );
+        format!("8:orgid:{}", oid.to_ascii_lowercase())
+    } else {
+        anyhow::bail!(
+            "Give a mail address (someone@example.com) or a work account's MRI (8:orgid:<object id>), not {who:?}"
+        );
+    };
+    anyhow::ensure!(
+        !other.eq_ignore_ascii_case(&me),
+        "That's you: a 1:1 chat is with someone else"
+    );
+    ensure_one_on_one_chat(client, &me, &other).await
+}
+
 /// Make sure the 1:1 chat `id` between `me` and `other` (a person or a
 /// bot, `28:…`) exists, creating it as Teams does when it doesn't.
 /// Teams' test call creates its chat with the Echo bot this way (no

@@ -269,6 +269,11 @@ pub async fn send_message(to: &str, message: &str) -> Result<()> {
     chat::send_message(to, message).await
 }
 
+/// Find or start the 1:1 chat with someone and print its id (native Teams API)
+pub async fn chat_with(who: &str) -> Result<()> {
+    chat::chat_with(who).await
+}
+
 /// Get current presence status
 pub async fn get_presence() -> Result<()> {
     presence::get_presence().await
