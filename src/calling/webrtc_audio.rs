@@ -4481,6 +4481,7 @@ async fn forward_video(
     let health = super::call_health::current().stream(kind, ssrc);
     let (mut packets, mut octets, mut last_ts) = (0u32, 0u32, 0u32);
     let mut last_pt: Option<u8> = None;
+    let mut last_seq = 0u16;
     // Whether the last packet sent ended a frame (the marker bit): probes
     // go between frames, never inside one.
     let mut frame_done = false;
@@ -4515,6 +4516,9 @@ async fn forward_video(
                 }
                 last_pt = p.get(1).map(|b| b & 0x7f);
                 frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
+                if let Some(b) = p.get(2..4) {
+                    last_seq = u16::from_be_bytes([b[0], b[1]]);
+                }
             }
         }
         // A probe, between frames: nothing waits behind it.
@@ -4527,7 +4531,17 @@ async fn forward_video(
                 .unwrap_or_else(|e| e.into_inner())
                 .probe_due(std::time::Instant::now());
             if let Some(cluster) = due {
-                send_probe(cluster, line, pt, last_ts, &socket, peer, &srtp, b).await;
+                last_seq = send_probe(
+                    cluster,
+                    line,
+                    pt,
+                    (last_seq, last_ts),
+                    &socket,
+                    peer,
+                    &srtp,
+                    b,
+                )
+                .await;
             }
         }
         if last_report.elapsed() >= Duration::from_secs(1) && packets > 0 {
@@ -4556,26 +4570,36 @@ async fn forward_video(
 }
 
 /// Send probe `cluster` as padding on the camera's line, spaced to its
-/// rate, each packet stamped for transport-wide feedback.
+/// rate, each packet stamped for transport-wide feedback and numbered on
+/// from `after` (the last packet sent: sequence number, RTP timestamp).
+/// It stops early once the camera numbers another packet, so media never
+/// waits behind padding numbered after it. Returns the last sequence
+/// number sent.
 #[cfg(feature = "video")]
 #[allow(clippy::too_many_arguments)]
 async fn send_probe(
     cluster: super::send_bwe::ProbeCluster,
     line: &super::webrtc_video::RtpLine,
     pt: u8,
-    timestamp: u32,
+    after: (u16, u32),
     socket: &MediaSocket,
     peer: Route,
     srtp: &Mutex<Option<srtp::SrtpStreams>>,
     bwe: &super::send_bwe::Shared,
-) {
+) -> u16 {
+    let (mut last, timestamp) = after;
     let size = super::send_bwe::PROBE_PADDING + 12 + 8 + 16;
     let gap = cluster.spacing(size);
     let start = tokio::time::Instant::now();
+    let mut sent = 0;
     for i in 0..cluster.packets {
+        let Some(seq) = line.take_seq_after(last) else {
+            break;
+        };
+        last = seq;
         let mut p = super::webrtc_video::padding_packet(
             pt,
-            line.take_seq(),
+            seq,
             timestamp,
             line.ssrc(),
             super::send_bwe::PROBE_PADDING,
@@ -4589,16 +4613,22 @@ async fn send_probe(
         if let Some(sealed) = sealed {
             let _ = socket.send_to(&sealed, peer).await;
         }
+        sent += 1;
         // Paced to the cluster's rate (from its start, so timer slack
         // doesn't add up).
         tokio::time::sleep_until(start + gap * (i as u32 + 1)).await;
     }
+    bwe.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .probe_cut_short(&cluster, sent);
     tracing::debug!(
         id = cluster.id,
         kbps = (cluster.bps / 1000.0) as u64,
-        packets = cluster.packets,
+        packets = sent,
+        of = cluster.packets,
         "bandwidth probe sent"
     );
+    last
 }
 
 async fn send_loop(mut ctx: SendCtx) {

@@ -150,6 +150,25 @@ fn sending_near_the_estimate_does_not_probe() {
     }
 }
 
+/// A probe that couldn't go (or went as too few packets to measure) is
+/// tried again at the same rate; one cut short but measurable waits for
+/// its feedback.
+#[test]
+fn a_probe_cut_short_is_tried_again() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    s.stamp(&mut media(), t0);
+    let c = s.probe_due(t0).unwrap();
+    s.probe_cut_short(&c, 0);
+    let again = s.probe_due(t0).expect("tried again");
+    assert_eq!(again.bps, c.bps);
+    assert_ne!(again.id, c.id);
+    s.probe_cut_short(&c, 0);
+    assert_eq!(s.probe_due(t0), None, "only its own cluster is cut");
+    s.probe_cut_short(&again, PROBE_MIN_PACKETS);
+    assert_eq!(s.probe_due(t0), None, "measurable: waits for feedback");
+}
+
 /// At the maximum there's nothing to probe for.
 #[test]
 fn no_probe_at_the_maximum() {
