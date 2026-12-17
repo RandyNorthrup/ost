@@ -291,6 +291,66 @@ extern "C" void ost_quit_application() noexcept
     QGuiApplication::exit(0);
 }
 
+#include <QtCore/QSocketNotifier>
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <unistd.h>
+
+// SIGTERM, SIGINT and SIGHUP (a session logging out, systemctl stopping
+// OST's scope, kill <pid>, Ctrl+C in a terminal) quit OST as its own Quit
+// does, so the teardown after the event loop runs (TASK-0864): web views
+// and profiles close while QML can take Chromium's replies, a signed-out
+// account's web storage is wiped, an added account's profile removed, the
+// instance socket released, and Qt WebEngine ends its zygote and renderers
+// and writes its cookies and storage. Killed outright, OST skipped all of
+// it. A second signal while quitting ends OST at once, as the signal's
+// default does.
+static int quitPipe[2] = {-1, -1};
+static volatile sig_atomic_t quitSignalled = 0;
+
+extern "C" void ostQuitSignalHandler(int sig)
+{
+    if (quitSignalled) {
+        // Async-signal-safe: back to the default action, which ends OST.
+        std::signal(sig, SIG_DFL);
+        std::raise(sig);
+        return;
+    }
+    quitSignalled = 1;
+    const int saved = errno;
+    const char byte = 1;
+    // Async-signal-safe: one byte to a non-blocking pipe the GUI thread
+    // watches (a full pipe already has a quit pending).
+    [[maybe_unused]] const auto written = ::write(quitPipe[1], &byte, 1);
+    errno = saved;
+}
+
+extern "C" bool ost_quit_on_signals() noexcept
+{
+    if (!onGuiThread())
+        return false;
+    if (quitPipe[0] >= 0)
+        return true;
+    if (::pipe2(quitPipe, O_CLOEXEC | O_NONBLOCK) != 0)
+        return false;
+    auto *notifier = new QSocketNotifier(quitPipe[0], QSocketNotifier::Read, QCoreApplication::instance());
+    QObject::connect(notifier, &QSocketNotifier::activated, notifier, [notifier] {
+        char buf[16];
+        while (::read(quitPipe[0], buf, sizeof buf) > 0) {
+        }
+        notifier->setEnabled(false);
+        QGuiApplication::exit(0);
+    });
+    struct sigaction action {};
+    action.sa_handler = ostQuitSignalHandler;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART;
+    for (const int sig : {SIGTERM, SIGINT, SIGHUP})
+        sigaction(sig, &action, nullptr);
+    return true;
+}
+
 #include <QtCore/QMargins>
 #include <QtCore/QPointer>
 #include <QtGui/QScreen>
