@@ -87,6 +87,8 @@ fn main() {
         "qml/EmojiPicker.qml",
         "qml/PresenceBadge.qml",
         "qml/MenuPopup.qml",
+        "qml/RovingRow.qml",
+        "qml/RovingColumn.qml",
         "qml/FluentSurface.qml",
         "qml/Emoticon.qml",
         "qml/QuoteCard.qml",
