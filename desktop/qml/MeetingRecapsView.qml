@@ -98,6 +98,26 @@ Rectangle {
             cb(v)
         }
     }
+    // A meeting's masking changed (TASK-0642): the list it kept (speakers,
+    // mentions) was masked as it was then, so its popovers close and it is
+    // read again through the masking as it is now (Codex). A list still
+    // loading is let go too (its answer, asked before, goes).
+    Connections {
+        target: Backends.chat
+        function onMaskingGenerationChanged() { root.reloadForMasking() }
+    }
+    /// The list's generation: an answer asked for before a masking change
+    /// goes.
+    property int listGeneration: 0
+    function reloadForMasking() {
+        root.closeHomePopups()
+        if (root.days.length === 0 && !root.loading) return
+        root.listGeneration++
+        root.loading = false
+        root.days = []
+        root.next = 0
+        root.loadMore()
+    }
     // Teams' meeting recap list (useMeetingRecapList, meetingRecapList with
     // maxDays 30): today and the 30 days before it, read a few days at a
     // time; "Loaded all meetings in the last 30 days." once all are in.
@@ -106,7 +126,9 @@ Rectangle {
     function loadMore() {
         if (loading || next > maxDays) return
         loading = true
+        const generation = root.listGeneration
         call("recapMeetings", { from: next, days: Math.min(14, maxDays + 1 - next) }, v => {
+            if (generation !== root.listGeneration) return
             loading = false
             if (v.error) return
             days = days.concat(v.days || []); next = v.next || next + 14
