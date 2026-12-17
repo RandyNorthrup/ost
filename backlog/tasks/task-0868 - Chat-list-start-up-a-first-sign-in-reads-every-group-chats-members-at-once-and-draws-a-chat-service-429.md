@@ -3,9 +3,11 @@ id: TASK-0868
 title: >-
   Chat list start-up: a first sign-in reads every group chat's members at once
   and draws a chat-service 429
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-17T12:19:00Z'
+updated_date: '2026-12-17T12:22:00Z'
 labels:
   - bug
   - performance

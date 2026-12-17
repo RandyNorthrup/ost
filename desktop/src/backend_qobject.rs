@@ -1639,6 +1639,11 @@ impl qobject::Backend {
                         }
                         this.as_mut().set_signed_in(true);
                         chat::set_chats_failed(false);
+                        // (Untitled chats a throttle left unnamed: named by
+                        // a later list read, TASK-0868.)
+                        if api::chat_names_left() {
+                            CHAT.with(|c| c.reload_chats_soon(false));
+                        }
                         let personal = teams_cli::config::Config::load()
                             .ok()
                             .and_then(|c| c.identity().map(|i| i.is_personal()))
