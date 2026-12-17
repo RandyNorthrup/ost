@@ -20,9 +20,17 @@ test("the default surface format asks for no alpha, before the application", () 
     const native = readFileSync(new URL("../src/native.cpp", import.meta.url), "utf8");
     assert.match(native, /void ost_opaque_surfaces\(\) noexcept\s*\{[^}]*setAlphaBufferSize\(0\)[^}]*setDefaultFormat/);
     // Qt's Wayland EGL windows ask for alpha wherever Qt may draw their
-    // decorations: turned off where the compositor decorates windows.
-    assert.match(native, /QT_WAYLAND_DISABLE_WINDOWDECORATION[\s\S]*compositor_decorates_windows\(\)/);
-    assert.match(native, /"zxdg_decoration_manager_v1"/);
+    // decorations: turned off where the compositor decorates windows, as
+    // it answers a window asked as Qt asks (wayland_decorations.h:
+    // unset_mode, then only a server-side answer), and never asked over an
+    // inherited WAYLAND_SOCKET (Qt's connection).
+    assert.match(native, /#include "wayland_decorations\.h"/);
+    assert.match(native, /QT_WAYLAND_DISABLE_WINDOWDECORATION[\s\S]*ost_wayland_decorations::compositor_decorates_windows\(\)/);
+    const probe = readFileSync(new URL("../src/wayland_decorations.h", import.meta.url), "utf8");
+    assert.match(probe, /"zxdg_decoration_manager_v1"/);
+    assert.match(probe, /marshal\(decoration, 2\);\s*\/\/ unset_mode/);
+    assert.match(probe, /return mode_the_compositor_picks\(\) == server_side;/);
+    assert.match(probe, /getenv\("WAYLAND_SOCKET"\)[\s\S]*if \(\(socket && \*socket\)/);
     const call = main.indexOf("ost_opaque_surfaces() }");
     const app = main.indexOf("QGuiApplication::new()");
     assert.ok(call > 0 && app > call, "ost_opaque_surfaces runs before QGuiApplication::new");
