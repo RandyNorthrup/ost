@@ -486,9 +486,21 @@ jobs:
       # dragging and clicking (src/webengine.cpp).
       - name: The C++ glue's QML items work (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --glue-test
+      # Every harness mode file loads (TASK-0866): HarnessTimers.qml makes
+      # each HarnessMode_*.qml HarnessModes.qml lists, as a run with its
+      # flag would, and exits 1 naming any that doesn't load.
+      - name: Every harness mode file loads (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          rc=0
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --harness-modes-check 2>&1) || rc=$?
+          echo "$out" | grep -E "HARNESS-MODES|HarnessMode_" || true
+          echo "$out" | grep -q "HARNESS-MODES ok " && [ "$rc" = 0 ] || { echo "::error::a harness mode file didn't load (exit $rc; above)"; exit 1; }
       # The sign-in page waits for the identity broker's look (TASK-0773):
       # with the real WebSso and the look pending, the page must still show
-      # (qml/HarnessTimers.qml --sso-wait-test). Its own profile. The whole
+      # (qml/HarnessMode_sso_wait_test.qml). Its own profile. The whole
       # window loads, Qt WebEngine with it, so it runs as the startup guard
       # (tools/perf/ci_guard.sh) runs the window on the runner: without
       # Chromium's sandbox.
@@ -595,7 +607,7 @@ jobs:
           out=target/release/build
           grep -rqs --include='*.qrc' 'qml/Main.qml' $out/ost-desktop-*/out \
             || { echo "::error::found no QML module resource list to check"; exit 1; }
-          if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'HarnessTimers.qml' -e 'HarnessTests.qml' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
+          if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'HarnessTimers.qml' -e 'HarnessTests.qml' -e 'HarnessMode' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
                -e 'MenuKeysTest.qml' -e 'ThreadOpenTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' -e 'OpenPerfTest.qml' -e 'PerfTest.qml' -e 'DrivePerfTest.qml' -e 'VideoItemTest.qml' $out/ost-desktop-*/out; then
             echo "::error::a release build compiled the test harness's QML"; exit 1
           fi
