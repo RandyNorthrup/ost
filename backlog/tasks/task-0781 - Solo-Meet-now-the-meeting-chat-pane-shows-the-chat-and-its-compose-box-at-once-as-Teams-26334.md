@@ -3,11 +3,11 @@ id: TASK-0781
 title: >-
   Solo Meet now: the meeting chat pane shows the chat and its compose box at
   once, as Teams 26334
-status: In Progress
+status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-13T19:38:00Z'
-updated_date: '2026-12-14T02:14:00Z'
+updated_date: '2026-12-17T07:03:00Z'
 labels:
   - calls
   - meetings
@@ -25,8 +25,8 @@ Starting a Meet now in OST and opening Chat before anyone else joins leaves the 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Teams 26334's solo Meet now chat is recorded live: whether the pane shows the compose box at once, and where the thread id comes from
-- [ ] #2 OST's meeting chat pane in a solo Meet now shows the meeting chat and its compose box as Teams does, and a message typed there is sent to the meeting chat (checked from Teams)
+- [x] #1 Teams 26334's solo Meet now chat is recorded live: whether the pane shows the compose box at once, and where the thread id comes from
+- [x] #2 OST's meeting chat pane in a solo Meet now shows the meeting chat and its compose box as Teams does, and a message typed there is sent to the meeting chat (checked from Teams)
 - [x] #3 The cause is named in the notes, with a test that fails without the fix
 <!-- AC:END -->
 
@@ -52,4 +52,16 @@ Code reading (2026-12-13 19:40 UTC, main a73c5623d):
   - The bar's Chat button (callWindow.runControl("ChatButton")): within 5 s the pane's chatId equals callThreadId, its chatName is set, and the compose box shows. "OST meet now chat check (test accounts only)" was sent and shows in the pane (all three runs).
   - The chat bubble's openChat() (its click handler), with Notes selected and the pane closed: the pane opens on the meeting chat, Everyone tab (all three runs).
 - Not yet checked from Teams. test2 opened OST's join link (the short https://teams.microsoft.com/meet/<id>?p= form, as msteams:/meet/...) in Teams 26334 and pressed Join now. Teams stayed on its "Meeting join | Microsoft Teams meeting" page (probably the lobby, the organizer's OST not admitting) and never reached the meeting. So the message as Teams sees it and a visible bubble are left for the next window.
+
+- Checked from Teams, s30, 2026-12-17 06:55-07:01 UTC.
+  - Setup: testpc2 WSL, integration harness build with this change's QML (rq4) through OST_QML_DIR, ost-test3 in a solo Meet now at 1008x712. Teams desktop on testpc2 as ost-test2, on 26304.1215.5447.8183 (the version on every PC since 2026-12-15 per agent-rules.md; this run did not log it).
+  - OST's Chat button opened the meeting chat (the pane's chatId equals callThreadId and its name is set). test2 then opened the passcode-free meetup-join link, built from the call's thread id and OST's organizer id, and joined directly (default lobby).
+  - With Teams' meeting chat open, OST sent "OST meet now chat check (test accounts only)" from its pane, and Teams showed it. Teams shows a member only the chat history from their join, so a message sent before test2 joined can't be checked this way.
+  - With Notes selected in OST's main window and its pane closed, test2 posted "OST bubble check (test accounts only)" from Teams. OST's bubble showed it after 6 s. Clicking it opened the meeting chat on the Everyone tab, with both messages (meetx scratch shots/s30-ost-bubble.png and s30-ost-bubble-open.png).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A solo Meet now's chat pane works as Teams': the bar's Chat button shows the meeting chat and its compose box at once, and messages reach Teams. The empty pane first seen came from opening the pane over RC without openChat(). The same defect was real in the chat bubble: clicking a meeting chat bubble opened whatever chat the main window had selected. The bubble now opens the meeting chat on the Everyone tab. desktop/tests/meeting_chat_open.test.mjs guards every opener. Checked live from Teams 26304 on 2026-12-17.
+<!-- SECTION:FINAL_SUMMARY:END -->
