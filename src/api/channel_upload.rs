@@ -298,6 +298,8 @@ async fn fill(
         .await?;
     ok_or_bail(s, v, "Uploading")?;
     let mut offset = first.len();
+    // (A compose box's file card shows how far it got.)
+    super::files::report_progress(offset as u64, total as u64);
     while offset < total {
         let end = (offset + CHUNK).min(total);
         let (s, v) = session
@@ -310,6 +312,7 @@ async fn fill(
             .await?;
         ok_or_bail(s, v, "Uploading")?;
         offset = end;
+        super::files::report_progress(offset as u64, total as u64);
     }
     let (s, v) = session
         .call(

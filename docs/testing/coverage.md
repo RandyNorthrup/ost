@@ -61,8 +61,8 @@ coverage of OST, so both are left out:
   test-only module) and the QML cache key (`desktop/src/qml_cache_key.rs`:
   build.rs's own code, compiled into the desktop only for the tests that
   recompute it), and the test harness's own checks
-  (`desktop/src/net_guard_test.rs`, `desktop/src/video_item_test.rs`:
-  `test-harness` builds only). The same check fails on a test-only module in a file
+  (`desktop/src/net_guard_test.rs`, `desktop/src/video_item_test.rs`,
+  `desktop/src/websso_redirect_test.rs`: `test-harness` builds only). The same check fails on a test-only module in a file
   of its own (`#[cfg(test)] mod x;`) that the pattern doesn't match.
 
 It runs on every push to `main`, every Monday, by hand, and on pull
@@ -82,7 +82,7 @@ RUSTFLAGS="--cfg ost_coverage" RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx \
 LLVM_COV=/usr/bin/llvm-cov-21 LLVM_PROFDATA=/usr/bin/llvm-profdata-21 \
 cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only \
-  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$'
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test)\.rs$'
 ```
 
 ## Branch coverage
@@ -121,7 +121,7 @@ Run it locally with a nightly that has the `llvm-tools` component:
 RUSTFLAGS="--cfg ost_coverage" \
 cargo +nightly llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --branch --summary-only \
-  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$'
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test)\.rs$'
 ```
 
 ## Testing network code
@@ -214,10 +214,23 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   (`signed_in_config`): example.test addresses, placeholder ids, and tokens
   that say `ost-mock-…-not-a-real-token`. No real tenant, person or token
   is in any flow.
+- **Teams' push channel.** The mock services include a mock Trouter
+  (`tools/mock-services/trouter.rs`): the negotiate and socket.io session
+  replies, then the socket itself, its frames as captured from OST's own
+  socket and Teams' (cited in the file): `trouter.connected`, one
+  `trouter.message_loss` per tag (a socket.io client gets no stored
+  notifications at a reconnect, even under the same endpoint id), acks of
+  the activity reports, echoed heartbeats. A flow's `push <secs> <file>`
+  step has it send a notification (`{"path": "messaging", "body": …}`) as
+  Trouter does, an HTTP request on the socket, and fails unless the app
+  confirms its delivery (200) in time.
 - **The route.** In a `test-support` build only (compiled in, not switched
   by an environment variable alone), `OST_MOCK_SERVICES` (a loopback
   address) and `OST_MOCK_SERVICES_CA` point every shared HTTP client at the
-  mock services, trusting only their authority. Any other client goes
+  mock services, trusting only their authority; WebSockets
+  (`trouter::websocket::connect_with_timeout`) go there too, over TLS with
+  the built-in roots off and only that authority added, certificates still
+  checked against the host asked for. Any other client goes
   through a proxy that doesn't exist, so it fails rather than reaching the
   network. No release has the route: CI unpacks every package and fails
   if any file names `OST_MOCK_SERVICES` (`tools/ci/no-test-support.sh`,
@@ -229,7 +242,8 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   works through the steps, and quits the app through its harness. Steps
   drive the app with harness commands (`rc js …`), wait for log lines,
   check values the app shows (`expect … == <JSON>`) and check the requests
-  the services got (`request`). `rc watch <backend> <signal>,…` logs a
+  the services got (`request`; `norequest` for one that must not be sent,
+  `nolog` for a log line that must not appear). `rc watch <backend> <signal>,…` logs a
   backend's signals (an action's answer) for a wait. Any miss fails the
   flow, and any failed flow fails the job.
 - **Time.** Each flow names its own limit (`timeout <secs>`, its first
@@ -253,7 +267,11 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   Home, Shared with you and by you, Favorites, Photos and videos,
   Meetings, People, Libraries, the recycle bin), the actions on a file
   (new folder, rename, delete, favorite, restore and delete for good,
-  download, upload, who has access, a new link) and a channel's Files tab.
+  download, upload, who has access, a new link) and a channel's Files tab;
+  and chats: the chat list, a chat opened and read, a message sent, pushes
+  on the push channel (a new message in the open chat, one in another chat
+  that turns it unread, someone typing) and the open chat's menus (a
+  reaction, Pin, Rename, Mute, Delete).
 
 ## Left out of the measurement
 

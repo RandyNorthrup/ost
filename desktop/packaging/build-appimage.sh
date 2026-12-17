@@ -179,12 +179,25 @@ done
 mkdir -p AppDir/usr/plugins/wayland-graphics-integration-client AppDir/usr/plugins/wayland-shell-integration
 cp "$QTP/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" AppDir/usr/plugins/wayland-graphics-integration-client/
 cp "$QTP/wayland-shell-integration/liblayer-shell.so" AppDir/usr/plugins/wayland-shell-integration/
+# The identity broker's sign-in plugin (TASK-0773; desktop/src/web_sso.rs):
+# ost-desktop loads it by path from usr/lib/ost-desktop, only on a device
+# where Microsoft's identity broker gives a cookie.
+mkdir -p AppDir/usr/lib/ost-desktop
+cp "$SRC/target/release/libost-websso.so" AppDir/usr/lib/ost-desktop/
 # Their own dependencies come from the bundle too (linuxdeploy sets their
 # RUNPATH).
 LD_LIBRARY_PATH="$FF/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
   --deploy-deps-only AppDir/usr/plugins/wayland-graphics-integration-client \
-  --deploy-deps-only AppDir/usr/plugins/wayland-shell-integration
+  --deploy-deps-only AppDir/usr/plugins/wayland-shell-integration \
+  --deploy-deps-only AppDir/usr/lib/ost-desktop
+# The plugin is in the bundle and every library it needs is too (or is one
+# the system provides by design, EXCLUDES above): without it the broker
+# sign-in for web pages silently does nothing.
+[ -s AppDir/usr/lib/ost-desktop/libost-websso.so ] \
+  || { echo "error: AppDir/usr/lib/ost-desktop/libost-websso.so is missing (desktop/build.rs builds it with Qt WebEngine's headers)" >&2; exit 1; }
+plugin_missing=$(LD_LIBRARY_PATH="$PWD/AppDir/usr/lib" ldd AppDir/usr/lib/ost-desktop/libost-websso.so | grep 'not found' || true)
+[ -z "$plugin_missing" ] || { echo "error: libost-websso.so lacks libraries in the bundle:" >&2; echo "$plugin_missing" >&2; exit 1; }
 
 # Qt Design Studio's metadata for the Controls styles isn't used at run time.
 rm -rf AppDir/usr/qml/QtQuick/Controls/designer

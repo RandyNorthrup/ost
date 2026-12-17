@@ -40,6 +40,13 @@ while [ "$prefix" != / ] && [ "${prefix%/}" != "$prefix" ]; do prefix=${prefix%/
 dest=${DESTDIR:-}
 data=$dest$data
 install -Dm755 "$bin" "$dest$prefix/bin/ost-desktop"
+# The identity broker's sign-in plugin (TASK-0773), built beside the binary
+# where Qt WebEngine's headers were found; ost-desktop looks for it in
+# lib/ost-desktop beside bin.
+plugin=$(dirname "$bin")/libost-websso.so
+if [ -f "$plugin" ]; then
+  install -Dm755 "$plugin" "$dest$prefix/lib/ost-desktop/libost-websso.so"
+fi
 # The menu entry starts the binary by its full path (GitHub #288): the
 # desktop session's PATH often lacks ~/.local/bin or $PREFIX/bin, and GLib
 # then hides an entry whose command it can't find. Only /usr, where the
