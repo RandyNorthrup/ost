@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T00:49:00Z'
-updated_date: '2026-12-17T18:42:00Z'
+updated_date: '2026-12-17T20:32:00Z'
 labels:
   - calls
   - linux
@@ -25,10 +25,10 @@ Field report (Randy's own device, Arch, OST 0.6.0): teams_cli::calling::hid_tele
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A udev rule (e.g. 70-ost-hid-telephony.rules) grants TAG+="uaccess" only to hidraw nodes of USB HID devices whose report descriptor has the Telephony usage page (0x0B), not to every HID device; how it detects the page (a helper or hwdb match) is written down
-- [ ] #2 The .deb and .rpm install it (udev reloaded or a reboot note), the AUR PKGBUILD installs it, and docs cover AppImage and the Flatpak (what to install by hand, and the Flatpak's device permission)
-- [ ] #3 A security note: what uaccess exposes (the active local session's user reads and writes the headset's HID reports, as browsers' WebHID and FIDO rules allow), why the scope is safe, and the assurance case, hardening and threat-model docs updated
-- [ ] #4 When a Telephony HID device is present but can't be opened (EACCES), Settings > Devices and the log say so in plain words, naming the rule or the fix, instead of a silent failure
+- [x] #1 A udev rule (e.g. 70-ost-hid-telephony.rules) grants TAG+="uaccess" only to hidraw nodes of USB HID devices whose report descriptor has the Telephony usage page (0x0B), not to every HID device; how it detects the page (a helper or hwdb match) is written down
+- [x] #2 The .deb and .rpm install it (udev reloaded or a reboot note), the AUR PKGBUILD installs it, and docs cover AppImage and the Flatpak (what to install by hand, and the Flatpak's device permission)
+- [x] #3 A security note: what uaccess exposes (the active local session's user reads and writes the headset's HID reports, as browsers' WebHID and FIDO rules allow), why the scope is safe, and the assurance case, hardening and threat-model docs updated
+- [x] #4 When a Telephony HID device is present but can't be opened (EACCES), Settings > Devices and the log say so in plain words, naming the rule or the fix, instead of a silent failure
 - [ ] #5 Checked on a real headset (a Jabra or similar) on a test machine: without the rule the hint shows; with it, mute, answer and hang up work
 <!-- AC:END -->
 
@@ -42,3 +42,20 @@ Field report (Randy's own device, Arch, OST 0.6.0): teams_cli::calling::hid_tele
 5. In-app: hid_telephony keeps "a Telephony device was found but can't be opened (EACCES)"; Settings > Devices shows a hint naming the fix, and the log says it once.
 6. Live check: an emulated Telephony HID device (uhid) on linuxlt, without the rule (hint, EACCES), then with it (opened, the session user's ACL); a real headset if one is on a test machine.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Live check on linuxlt, 2026-12-17 20:29–20:32 UTC (after three runs that set up nothing testable: the rig's dummy_hcd was for an older kernel, rebuilt for 7.0.0-44; then the mic choice).
+  - USB-gadget headset, Jabra 0b0e:2400, Telephony descriptor; the rig's own rule removed.
+  - Without OST's rule:
+    - /dev/hidraw0 was crw------- root, tags :seat:, no ACL;
+    - the helper said yes for its descriptor under sh and dash;
+    - OST logged once at warn "headset: can't read its buttons: Permission denied (os error 13); OST's udev rule (70-ost-hid-telephony.rules) gives …";
+    - Settings ▸ Devices showed the hint (status unreadable "Jabra Jabra Headset (emulated)", why "permission").
+  - With OST's rule (install-hid-uaccess.sh --yes, replugged):
+    - crw-rw----+ with user:randy:rw-, tags :uaccess:seat:;
+    - OST opened it (device "Jabra Jabra Headset (emulated)", driver HookProtect, no hint).
+  - Everything undone by the EXIT trap, with a root systemd backstop timer armed: no rule, no gadget, modules unloaded, the device settings' mic restored.
+- AC #5 stays open: no real headset on any test machine (coordinator, 2026-12-17). The gadget is a real USB device to udev, so the run certifies the rule and the hint.
+<!-- SECTION:NOTES:END -->
