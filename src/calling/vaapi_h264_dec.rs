@@ -29,11 +29,9 @@
 //! parsers have run in CI's fuzzing for a while and had a security
 //! review. `OST_VAAPI=0` turns the GPU off for everything.
 
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::c_int;
 
-use super::vaapi::{
-    ATTRIB_RT_FORMAT, ConfigAttrib, Device, Image, OK, PROGRESSIVE, RT_YUV420, call, fourcc,
-};
+use super::vaapi::{ATTRIB_RT_FORMAT, ConfigAttrib, Device, Image, RT_YUV420, fourcc};
 
 const PROFILE_MAIN: c_int = 6;
 const PROFILE_HIGH: c_int = 7;
@@ -1762,7 +1760,7 @@ impl Decoder {
         let dev = Device::open(|d| {
             let c = open_config(d, PROFILE_HIGH);
             if let Some(c) = c {
-                call!(d, destroy_config, c);
+                d.destroy_config(c);
             }
             c.is_some()
         })?;
@@ -1871,15 +1869,10 @@ impl Decoder {
 
     fn end_session(&mut self) {
         self.drop_pictures();
-        if let Some(mut s) = self.session.take() {
-            call!(self.dev, destroy_context, s.context);
-            call!(
-                self.dev,
-                destroy_surfaces,
-                s.surfaces.as_mut_ptr(),
-                s.surfaces.len() as c_int
-            );
-            call!(self.dev, destroy_config, s.config);
+        if let Some(s) = self.session.take() {
+            self.dev.destroy_context(s.context);
+            self.dev.destroy_surfaces(&s.surfaces);
+            self.dev.destroy_config(s.config);
         }
     }
 
@@ -2077,45 +2070,16 @@ impl Decoder {
             || sps.profile_idc == 66
             || sps.poc_type == 2;
         let (reorder, count) = buffer_size(sps);
-        let mut surfaces = vec![0u32; count];
         let (w, h) = (sps.mb_width * 16, sps.mb_height * 16);
-        if call!(
-            self.dev,
-            create_surfaces,
-            RT_YUV420,
-            w,
-            h,
-            surfaces.as_mut_ptr(),
-            count as c_uint,
-            std::ptr::null_mut(),
-            0
-        ) != OK
-        {
-            call!(self.dev, destroy_config, config);
+        let Some(surfaces) = self.dev.create_surface_list(RT_YUV420, w, h, count) else {
+            self.dev.destroy_config(config);
             return Err(Error::Gpu("surfaces"));
-        }
-        let mut context = 0;
-        let s = call!(
-            self.dev,
-            create_context,
-            config,
-            w as c_int,
-            h as c_int,
-            PROGRESSIVE,
-            surfaces.as_mut_ptr(),
-            count as c_int,
-            &mut context
-        );
-        if s != OK {
-            call!(
-                self.dev,
-                destroy_surfaces,
-                surfaces.as_mut_ptr(),
-                count as c_int
-            );
-            call!(self.dev, destroy_config, config);
+        };
+        let Some(context) = self.dev.create_context_over(config, w, h, &surfaces) else {
+            self.dev.destroy_surfaces(&surfaces);
+            self.dev.destroy_config(config);
             return Err(Error::Gpu("context"));
-        }
+        };
         self.session = Some(Session {
             config,
             context,
@@ -2209,7 +2173,7 @@ impl Decoder {
             | (pps.deblocking_control as u32) << 8
             | (pps.redundant_pic_cnt_present as u32) << 9
             | ((h.nal_ref_idc != 0) as u32) << 10;
-        let mut pic = PictureParameter {
+        let pic = PictureParameter {
             curr: VaPicture {
                 picture_id: surface,
                 frame_idx: h.frame_num,
@@ -2254,29 +2218,23 @@ impl Decoder {
         let ctx = session.context;
         let mut bufs: Vec<u32> = Vec::with_capacity(2 + 2 * cur.slices.len());
         let made = (|| {
-            bufs.push(self.dev.buffer(ctx, PICTURE_PARAMETER, &mut pic)?);
-            bufs.push(self.dev.buffer(ctx, IQ_MATRIX, &mut iq)?);
+            bufs.push(self.dev.buffer(ctx, PICTURE_PARAMETER, &pic)?);
+            bufs.push(self.dev.buffer(ctx, IQ_MATRIX, &iq)?);
             for s in &cur.slices {
-                let mut sp = slice_parameter(s);
-                bufs.push(self.dev.buffer(ctx, SLICE_PARAMETER, &mut sp)?);
-                bufs.push(self.dev.bytes(
-                    ctx,
-                    SLICE_DATA,
-                    s.nal.as_ptr() as *mut c_void,
-                    s.nal.len(),
-                )?);
+                let sp = slice_parameter(s);
+                bufs.push(self.dev.buffer(ctx, SLICE_PARAMETER, &sp)?);
+                bufs.push(self.dev.bytes(ctx, SLICE_DATA, &s.nal)?);
             }
             Some(())
         })();
-        let n = bufs.len() as c_int;
-        let began = made.is_some() && call!(self.dev, begin_picture, ctx, surface) == OK;
-        let rendered = began && call!(self.dev, render_picture, ctx, bufs.as_mut_ptr(), n) == OK;
+        let began = made.is_some() && self.dev.begin_picture(ctx, surface);
+        let rendered = began && self.dev.render(ctx, &mut bufs);
         // A begun picture is always ended, so a failed render leaves the
         // context ready for the next one.
-        let ended = began && call!(self.dev, end_picture, ctx) == OK;
-        let ok = rendered && ended && call!(self.dev, sync_surface, surface) == OK;
+        let ended = began && self.dev.end_picture(ctx);
+        let ok = rendered && ended && self.dev.sync(surface);
         for b in bufs {
-            call!(self.dev, destroy_buffer, b);
+            self.dev.destroy_buffer(b);
         }
         if ok {
             Ok(())
@@ -2287,23 +2245,12 @@ impl Decoder {
 
     /// The decoded surface as cropped I420.
     fn read(&self, surface: u32, sps: &Sps) -> Option<Picture> {
-        let mut image = Image::default();
-        if call!(self.dev, derive_image, surface, &mut image) != OK {
-            return None;
-        }
-        let mut ptr: *mut c_void = std::ptr::null_mut();
-        let pic = if call!(self.dev, map_buffer, image.buf, &mut ptr) == OK && !ptr.is_null() {
-            // SAFETY: the mapped image buffer is `data_size` bytes long
-            // and stays mapped until the unmap below.
-            let data =
-                unsafe { std::slice::from_raw_parts(ptr as *const u8, image.data_size as usize) };
-            let p = nv12_to_i420(&image, data, sps);
-            call!(self.dev, unmap_buffer, image.buf);
-            p
-        } else {
-            None
-        };
-        call!(self.dev, destroy_image, image.id);
+        let image = self.dev.derive_image(surface)?;
+        let pic = self
+            .dev
+            .with_mapped(&image, |data| nv12_to_i420(&image, data, sps))
+            .flatten();
+        self.dev.destroy_image(image);
         pic
     }
 }
