@@ -404,7 +404,7 @@ mod tests {
     fn nothing_is_kept_for_a_sign_in_that_ended() {
         let dir = fresh_dir();
         let me = "8:orgid:me";
-        let gone = crate::auth::session().wrapping_add(1);
+        let gone = crate::auth::session().wrapping_sub(1);
         note(
             "19:late@thread.v2",
             &add_member("100", "8:orgid:other"),

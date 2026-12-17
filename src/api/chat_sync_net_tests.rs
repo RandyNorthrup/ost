@@ -609,7 +609,7 @@ async fn a_chat_the_start_up_delta_found_is_read_at_the_loss() {
     assert_eq!(new_chats_after_loss(&client).await, [made]);
     // Read for a sign-in that has ended since: nothing changes (its file
     // went with the sign-out; Codex on #486).
-    chat_recovered(&client, made, crate::auth::session().wrapping_add(1));
+    chat_recovered(&client, made, crate::auth::session().wrapping_sub(1));
     assert_eq!(new_chats_after_loss(&client).await, [made]);
     // Read: not again.
     chat_recovered(&client, made, crate::auth::session());
@@ -618,4 +618,40 @@ async fn a_chat_the_start_up_delta_found_is_read_at_the_loss() {
     assert!(new_chats_after_loss(&client).await.is_empty());
     KEPT_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// Codex on #486: a sync's answer that comes after a sign-out changes
+// nothing (apply_in_session: an ended sign-in is an earlier session, which
+// never comes back), and the next account starts from none of another
+// account's state (load_kept).
+#[tokio::test]
+async fn an_answer_after_a_sign_out_and_another_accounts_state_are_not_kept() {
+    let _turn = turn().await;
+    let ended = crate::auth::session().wrapping_sub(1);
+    let applied = apply_in_session(ended, |s| {
+        s.token = Some("late".into());
+        s.kinds.insert("19:late@thread.v2".into(), String::new());
+    });
+    assert_eq!(applied, None);
+    with_state(|s| {
+        assert_eq!(s.token, None);
+        assert!(s.kinds.is_empty());
+    });
+    // Account A's synced state, then account B: none of A's is B's.
+    with_state(|s| {
+        s.loaded_for = Some("8:orgid:a".into());
+        s.synced_at = Some(Instant::now());
+        s.token = Some("token-a".into());
+        s.kinds.insert("19:a@thread.v2".into(), String::new());
+        s.pending_new.insert("19:a-new@thread.v2".into());
+    });
+    with_state(|s| load_kept(s, "8:orgid:B"));
+    with_state(|s| {
+        assert_eq!(s.loaded_for.as_deref(), Some("8:orgid:b"));
+        assert_eq!(s.token, None);
+        assert_eq!(s.synced_at, None);
+        assert!(s.kinds.is_empty());
+        assert!(s.pending_new.is_empty());
+    });
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }

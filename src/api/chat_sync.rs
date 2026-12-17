@@ -99,6 +99,10 @@ fn load_kept(s: &mut SyncState, me: &str) {
     if me.is_empty() || s.loaded_for.as_deref() == Some(me.as_str()) {
         return;
     }
+    if s.loaded_for.is_some() {
+        // (Another account's: none of it is this one's. Codex on #486.)
+        *s = SyncState::default();
+    }
     s.loaded_for = Some(me.clone());
     if s.synced_at.is_some() {
         // (This session synced already: what it has is newer.)
@@ -368,6 +372,17 @@ fn with_state<T>(f: impl FnOnce(&mut SyncState) -> T) -> T {
         .get_or_insert_with(Default::default))
 }
 
+/// [`with_state`] for a sync's answer: only while the sign-in `session`
+/// the sync began in still holds, holding it (a sign-out clears the state
+/// under it). An answer that comes after a sign-out changes nothing, so
+/// none of that account's syncs reach the next one's state or kept file
+/// (Codex on #486). None once it has ended.
+fn apply_in_session<T>(session: u64, apply: impl FnOnce(&mut SyncState) -> T) -> Option<T> {
+    let mut out = None;
+    crate::auth::save_in_session(session, || out = Some(with_state(apply)));
+    out
+}
+
 /// A sync's meeting chats' members (each chat's `members[].mri`,
 /// lowercase), by chat id.
 pub(crate) fn members_from(v: &serde_json::Value) -> HashMap<String, Vec<String>> {
@@ -566,7 +581,7 @@ pub(crate) async fn meeting_kinds(
     let delta = token.is_some();
     let answer = sync(client, token.as_deref()).await;
     let mut snap = None;
-    let out = with_state(|s| {
+    let Some(out) = apply_in_session(session, |s| {
         let now = Instant::now();
         match answer {
             Ok(v) => {
@@ -627,7 +642,9 @@ pub(crate) async fn meeting_kinds(
             }
         }
         pick(s)
-    });
+    }) else {
+        return HashMap::new();
+    };
     write_kept(snap, session);
     out
 }
@@ -665,7 +682,7 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
     let delta = token.is_some();
     let answer = sync(client, token.as_deref()).await;
     let mut snap = None;
-    let out = with_state(|s| {
+    let Some(out) = apply_in_session(session, |s| {
         let now = Instant::now();
         match answer {
             Ok(v) => {
@@ -711,7 +728,9 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 }
             }
         }
-    });
+    }) else {
+        return Ok(Vec::new());
+    };
     write_kept(snap, session);
     out
 }
@@ -1076,7 +1095,7 @@ pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
     };
     let answer = sync(client, Some(&token)).await;
     let mut snap = None;
-    let new = with_state(|s| {
+    let Some(new) = apply_in_session(session, |s| {
         let now = Instant::now();
         match answer {
             Ok(v) => {
@@ -1116,7 +1135,9 @@ pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
                 take_pending(s)
             }
         }
-    });
+    }) else {
+        return Vec::new();
+    };
     write_kept(snap, session);
     new
 }
