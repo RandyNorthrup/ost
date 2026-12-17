@@ -42,7 +42,15 @@ Item {
                     { type: "Column", width: "auto", items: [{ type: "TextBlock", wrap: true, text: "**" + root.bot + "** commented on this pull request in [octo-org/a-repository-with-a-rather-long-name](https://github.com/octo-org/a-repository-with-a-rather-long-name)" }] }
                 ] },
                 { type: "TextBlock", size: "medium", weight: "bolder", text: root.title },
-                { type: "TextBlock", wrap: true, text: "Review on \\_private\\_ helpers: \\[nit\\] keep \\*one\\* blank line" }
+                { type: "TextBlock", wrap: true, text: "Review on \\_private\\_ helpers: \\[nit\\] keep \\*one\\* blank line" },
+                // (Codex on #647: explicit breaks in a block without wrap.)
+                { type: "TextBlock", text: "First line\nsecond line" },
+                // (Codex on #647: stretch columns shrink under a small image.)
+                { type: "ColumnSet", columns: [
+                    { type: "Column", width: "350px", items: [{ type: "TextBlock", text: "fixed" }] },
+                    { type: "Column", width: "stretch", items: [{ type: "Image", url: "https://avatars.example.test/u/2", size: "small" }] },
+                    { type: "Column", width: "stretch", items: [{ type: "TextBlock", wrap: true, text: "after" }] }
+                ] }
             ]
         })
     }
@@ -125,6 +133,27 @@ Item {
             while (box && !box.clip) box = box.parent
             verify(box, "the avatar's column clips what hangs over")
             verify(box.mapToItem(adaptive, 0, 0).x + box.width <= ax + 0.5, "the avatar never reaches the text: " + (box.mapToItem(adaptive, 0, 0).x + box.width) + " / " + ax)
+        }
+
+        function test_oneLineBlocksShowOneLine() {
+            const t = shown(adaptive, "First line")[0]
+            verify(t, "the two-line block without wrap")
+            verify(String(t.text).indexOf("second") < 0 && String(t.text).indexOf("<br") < 0, "only its first line: " + t.text)
+            verify(t.cutShort && String(t.text).indexOf("\u2026") > 0, "the ellipsis after it: " + t.text)
+            verify(t.height <= 20.5, "one line tall: " + t.height)
+        }
+
+        function test_shrunkStretchColumnsDontLetAnImageCoverTheNext() {
+            const after = shown(adaptive, "after")[0]
+            verify(after, "the third column's text")
+            const x = after.mapToItem(adaptive, 0, 0).x
+            let pic = null
+            ;(function find(it) { if (!it || pic) return; if (String(it).indexOf("QQuickImage") === 0 && it.width === 36 && it.mapToItem(adaptive, 0, 0).x > 300) { pic = it; return } for (let i = 0; i < it.children.length; i++) find(it.children[i]) })(adaptive)
+            verify(pic, "the small image in the stretch column")
+            let box = pic.parent
+            while (box && !box.clip) box = box.parent
+            verify(box, "its column clips")
+            verify(box.mapToItem(adaptive, 0, 0).x + box.width <= x + 0.5, "it stops at the next column: " + (box.mapToItem(adaptive, 0, 0).x + box.width) + " / " + x)
         }
 
         function test_linksAre400() {

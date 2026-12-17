@@ -287,7 +287,12 @@ Item {
             // the ellipsis (fit); one with maxLines is styled text, elided.
             readonly property bool clamp: e.wrap === true && e.maxLines > 0
             readonly property bool oneLine: e.wrap !== true
-            readonly property string html: card.markdown(e.text)
+            // One line only: its first line of text, the ellipsis after it
+            // when more lines follow (rich text has no maximumLineCount;
+            // Codex on #647).
+            readonly property var lines: String(e.text === undefined || e.text === null ? "" : e.text).split(/\r?\n/).filter(l => l.trim() !== "")
+            readonly property bool more: oneLine && lines.length > 1
+            readonly property string html: card.markdown(oneLine ? (lines[0] || "") : e.text)
             /// The characters that fit with the ellipsis (-1: all fit).
             property int fitCount: -1
             /// Cut short to fit (one line).
@@ -300,13 +305,14 @@ Item {
                 if (!oneLine) return
                 const css = card.th.linkCss(linkColor)
                 const fits = h => { fitMeasure.text = css + h; return fitMeasure.implicitWidth <= width + 0.5 }
-                if (width <= 0 || fits(html)) { fitCount = -1; return }
+                if (!more && (width <= 0 || fits(html))) { fitCount = -1; return }
                 let lo = 0, hi = CardMd.visibleLength(html)
                 while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fits(CardMd.truncateHtml(html, mid))) lo = mid; else hi = mid - 1 }
                 fitCount = lo
             }
             onWidthChanged: fit()
             onHtmlChanged: fit()
+            onMoreChanged: fit()
             Component.onCompleted: fit()
             Text {
                 id: fitMeasure
@@ -608,11 +614,9 @@ Item {
             readonly property real gaps: { let g = 0; for (let i = 1; i < cols.length; i++) g += card.spacingOf(cols[i]); return g }
             property var autoWidths: ({})
             readonly property var widths: CardMd.columnWidths(cols.map(c => c.width), cols.map((c, i) => autoWidths[i] || 0), inner, gaps)
-            // The gap after each column (none after the last), and whether
-            // the columns shrank under their content: their content then
-            // draws only up to the next column (columnClip).
+            // The gap after each column (none after the last): a column's
+            // content draws only up to the next column (columnClip).
             readonly property var gapsAfter: cols.map((c, i) => i + 1 < cols.length ? card.spacingOf(cols[i + 1]) : 0)
-            readonly property bool shrunk: cols.some((c, i) => String(c.width).toLowerCase() === "auto" && (widths[i] || 0) < (autoWidths[i] || 0) - 0.5)
             width: parent ? parent.width : 0
             height: row.height + 2 * pad
             color: styled ? card.styleBg(myStyle) : "transparent"
@@ -641,11 +645,13 @@ Item {
                             // A fixed-size image keeps its size in a column
                             // shrunk under it and hangs into the gap after it, as
                             // Teams' (26304: a 36 px avatar in a 23.27 px
-                            // column), but never over the next column.
+                            // column), but never over the next column, whatever
+                            // the column's kind (Codex on #647: stretch columns
+                            // shrink too).
                             Item {
                                 width: CardMd.columnClip(cs.widths, cs.gapsAfter, colSlot.index)
                                 height: colBox.height
-                                clip: cs.shrunk
+                                clip: true
                                 ElementList {
                                     id: colItems
                                     x: colBox.cpad; width: Math.max(0, colBox.width - 2 * colBox.cpad)
