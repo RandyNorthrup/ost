@@ -3902,6 +3902,7 @@ Rectangle {
                     visible: videoCard.blocked !== ""
                     width: 600
                     text: videoCard.blocked
+                    textFormat: Text.PlainText
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                 }
