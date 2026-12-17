@@ -7499,6 +7499,52 @@ fn unread_to_check() -> &'static std::sync::Mutex<HashSet<String>> {
     SET.get_or_init(Default::default)
 }
 
+/// Chats a message loss's resync read back (TASK-0707): their unread
+/// check reads past the service's latest hundred until they come, as they
+/// may have changed before more than a hundred others did while OST was
+/// closed (Codex on #486). Taken by the check that covers them.
+fn unread_check_beyond_latest() -> &'static std::sync::Mutex<HashSet<String>> {
+    static SET: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(Default::default)
+}
+
+/// Of the chats a check reads (`ids`), those whose state may lie past the
+/// latest hundred ([`unread_check_beyond_latest`]), taken from that set.
+fn take_beyond_latest(ids: &[String]) -> HashSet<String> {
+    let Ok(mut set) = unread_check_beyond_latest().lock() else {
+        return HashSet::new();
+    };
+    ids.iter().filter(|id| set.remove(*id)).cloned().collect()
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod beyond_latest_tests {
+    use super::*;
+
+    // Codex on #486: a check takes the chats it covers from the set of
+    // those read back after a message loss; the others wait for theirs.
+    #[test]
+    fn a_check_takes_only_the_read_back_chats_it_reads() {
+        unread_check_beyond_latest().lock().unwrap().extend([
+            "19:beyond-a@thread.v2".to_string(),
+            "19:beyond-b@thread.v2".to_string(),
+        ]);
+        let ids = vec![
+            "19:beyond-a@thread.v2".to_string(),
+            "19:pushed@thread.v2".to_string(),
+        ];
+        assert_eq!(
+            take_beyond_latest(&ids),
+            HashSet::from(["19:beyond-a@thread.v2".to_string()])
+        );
+        // Taken once.
+        assert!(take_beyond_latest(&ids).is_empty());
+        let rest = vec!["19:beyond-b@thread.v2".to_string()];
+        assert_eq!(take_beyond_latest(&rest).len(), 1);
+    }
+}
+
 /// Messages deleted from this app since it started. Teams shows its
 /// "This message has been deleted" placeholder only to the person who just
 /// deleted it; once reloaded, deleted messages are simply gone (from a chat:
