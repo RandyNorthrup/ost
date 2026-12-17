@@ -24,7 +24,8 @@ Teams 26304/26334 1:1 chat header (seen live on testpc2, 2026-12-17): a sticky A
 <!-- AC:BEGIN -->
 - [ ] #1 Hover tooltips on Audio/Video call and More call options match Teams (text, delay, placement), checked live against Teams
 - [ ] #2 The participants button's name, icon and tooltip match Teams ("View and add participants, N participant")
-- [ ] #3 Side-by-side shots of OST and Teams headers (light, dark) and tests for focus order and the menu
+- [ ] #3 The More call options dropdown's items (order, labels, icons, shortcut text, width and placement) match Teams, checked live
+- [ ] #4 Side-by-side shots of OST and Teams headers (light, dark) and tests for the dropdown's items and the participants button's name
 <!-- AC:END -->
 
 ## Implementation Notes
