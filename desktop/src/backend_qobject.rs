@@ -972,6 +972,12 @@ impl qobject::Backend {
         }
     }
 
+    pub fn dismiss_status(mut self: Pin<&mut Self>) {
+        if !self.rust().status_text.is_empty() {
+            self.as_mut().set_status_text(QString::default());
+        }
+    }
+
     pub fn sign_out(mut self: Pin<&mut Self>) {
         let _ = teams_cli::config::record_account(None);
         // As Teams: remove this presence endpoint before the tokens go
@@ -1122,7 +1128,7 @@ impl qobject::Backend {
                         tracing::warn!("missed {n} push events; reloading");
                         let _ = qt.queue(|mut this| {
                             this.as_mut().reload_messages();
-                            this.as_mut().reload_chats_soon();
+                            this.as_mut().reload_chats_soon(true);
                         });
                         continue;
                     }
@@ -1188,8 +1194,14 @@ impl qobject::Backend {
                     .filter(|w| !w.messages.is_empty())
                     .collect();
                 let arrived = std::time::Instant::now();
-                let _ = qt
-                    .queue(move |mut this| this.as_mut().on_chat_push(ids, unread, whole, arrived));
+                // (What it changed of each conversation: whether the chat
+                // list needs a read, TASK-0849.)
+                let changes = push.list_changes();
+                let horizons = push.conversation_horizons();
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut()
+                        .on_chat_push(ids, unread, whole, changes, horizons, arrived)
+                });
             }
         });
     }

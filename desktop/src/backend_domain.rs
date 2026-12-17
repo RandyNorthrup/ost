@@ -56,6 +56,14 @@ impl<T: Threading + 'static> Slot<T> {
         *self.thread.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
+    /// The object's address on the Qt thread; null when it doesn't exist
+    /// (yet, any more, or this isn't the Qt thread). For QML's typed
+    /// reference to it (backends_registry.rs), which Qt only reads on the
+    /// Qt thread.
+    pub(crate) fn ptr(&self) -> *mut T {
+        self.object.with(Cell::get)
+    }
+
     /// Run `f` on the object, on the Qt thread; None when it doesn't exist
     /// (yet, any more, or this isn't the Qt thread).
     pub(crate) fn with<R>(&self, f: impl FnOnce(Pin<&mut T>) -> R) -> Option<R> {
