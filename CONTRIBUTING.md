@@ -140,7 +140,8 @@ TapHandler or a MouseArea, rather than a Control, must work by keyboard too:
 Tab focus (`activeFocusOnTab`), Enter and Space, and an `Accessible.role` and
 `Accessible.name` ([tools/lint/qml_keyboard.py](tools/lint/qml_keyboard.py);
 its [per-file baseline](tools/lint/qml-keyboard-baseline.json) may only
-shrink, and `--update` lowers it). A decorative or pointer-only one says so
+shrink: a file above it fails, one below it gets a notice, and `--update`
+lowers it). A decorative or pointer-only one says so
 with `// keyboard: <why>` on or above its handler. CI also starts the app (offscreen, with a
 fresh profile) and fails on any Qt or QML warning or error at start-up that
 main doesn't have ([tools/perf/startup-warnings.txt](tools/perf/startup-warnings.txt),
