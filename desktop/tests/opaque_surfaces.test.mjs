@@ -19,6 +19,10 @@ test("the default surface format asks for no alpha, before the application", () 
     const main = readFileSync(new URL("../src/main.rs", import.meta.url), "utf8");
     const native = readFileSync(new URL("../src/native.cpp", import.meta.url), "utf8");
     assert.match(native, /void ost_opaque_surfaces\(\) noexcept\s*\{[^}]*setAlphaBufferSize\(0\)[^}]*setDefaultFormat/);
+    // Qt's Wayland EGL windows ask for alpha wherever Qt may draw their
+    // decorations: turned off where the compositor decorates windows.
+    assert.match(native, /QT_WAYLAND_DISABLE_WINDOWDECORATION[\s\S]*compositor_decorates_windows\(\)/);
+    assert.match(native, /"zxdg_decoration_manager_v1"/);
     const call = main.indexOf("ost_opaque_surfaces() }");
     const app = main.indexOf("QGuiApplication::new()");
     assert.ok(call > 0 && app > call, "ost_opaque_surfaces runs before QGuiApplication::new");
