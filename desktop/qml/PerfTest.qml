@@ -1341,8 +1341,12 @@ Item {
                 var edges = () => {
                     if (e >= edge.length) { row(); return }
                     var g = edge[e++], i = g[0], above = g[1]
-                    at(ts[i].x + 6, ts[i].y + 3)
-                    later(300, () => timedMove(above.id, () => at(ts[i].x + 6, above.y + above.h / 2), ms => {
+                    // Straight up at an x inside both bubbles (a pair with no
+                    // overlap, a short message beside a long one, is skipped).
+                    var lo = Math.max(ts[i].x, above.x) + 6, hi = Math.min(ts[i].x + ts[i].w, above.x + above.w) - 6
+                    if (hi < lo) { log("hover_bar", "skip", "to", i - 1, "edge", "no_overlap"); later(50, edges); return }
+                    at(lo, ts[i].y + 3)
+                    later(300, () => timedMove(above.id, () => at(lo, above.y + above.h / 2), ms => {
                         log("hover_bar", ms, "to", i - 1, "edge", "first", 0)
                         later(300, edges)
                     }))
