@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-15T11:27:00Z'
-updated_date: '2026-12-17T15:41:00Z'
+updated_date: '2026-12-17T17:49:00Z'
 labels:
   - calls
   - camera
@@ -59,7 +59,7 @@ When the desktop's Camera portal refuses OST (OST_CAMERA_PORTAL=1 or the Flatpak
   - The test call's report no longer adds "None found" under "needs permission".
   - The harness keeps OST running through the allow step.
 
-- Follow-up (keyboard lint, TASK-0857 / #693): the coachmark is its own component, CameraPermissionCoachmark.qml. Its close button and "Open privacy settings" are AbstractButtons: Tab stops, Enter and Space, named buttons, and the focus outline on keyboard focus only. tst_camera_permission_coachmark.qml covers it. PreJoin.qml is back to 32 pointer-only buttons.
+- Follow-up (#693's keyboard lint): the coachmark is its own component, CameraPermissionCoachmark.qml. Its close button and "Open privacy settings" are AbstractButtons: Tab stops, Enter and Space, named buttons, and the focus outline on keyboard focus only. tst_camera_permission_coachmark.qml covers it. PreJoin.qml is back to 32 pointer-only buttons.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
