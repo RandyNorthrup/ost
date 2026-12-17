@@ -10,7 +10,7 @@
 #   translucency-sweep.sh --bin <harness ost-desktop> --out <dir> --profile <p>
 #        [--themes light,dark,highContrast] [--scale 1] [--size 1268x758] [--chat <name>]
 #        (the one-on-one chat with that name, else the first one-on-one)
-#        [--mode full|scroll] [--compositor] [--qml <dir>] [--until <epoch s>]
+#        [--mode full|scroll] [--compositor] [--qml <dir>] [--until <epoch s>] [--sandbox <id>]
 #
 # Each run (theme x scale), in this order:
 #  1. the pipe's own check: a test popup (OverlapScan.qml fixture) over the open chat, at alpha
@@ -30,6 +30,15 @@
 #     striped window kept BEHIND OST: OST's active window and the whole monitor, at rest, pulled
 #     past both ends, mid-flick, and while a menu, a pane and a dialog open and close; any
 #     pixel of OST's window where the stripes show through is window-level alpha (seethrough.py).
+# --sandbox <id>: run OST in that headless sway sandbox (../compositor-sandbox/sandbox.sh start sway
+# --id <id> --out 2600x1600@0,0*2: an output larger than the window at the scale), off the real
+# screen and away from its pointer (a resting pointer opens hover bars and profile cards). OST gets
+# the sandbox's whole environment (its runtime dir and D-Bus: nothing reaches the session's portals)
+# and OST_NO_KEYRING=1, so the profile must have been signed in that way (its tokens in its file;
+# ost-signin ost <account> --host <machine> --port <QTWEBENGINE_REMOTE_DEBUGGING port> works there).
+# Every window floats, so "size" holds; the compositor's shots are grim's of the sandbox, with the
+# stripes as its outputs' background and OST's window rectangle beside each (comp-*-rect.json).
+# (On a loaded machine OST can take a minute to show its window: the sign-in wait allows two.)
 # Every scan also grabs the window's own frame with its alpha (overlap-<name>-window.png and the
 # report's windowAlpha: where alpha is below 255, and the surface format), the pipe's check
 # includes a patch that writes alpha 0.5 (fixture-alpha: it must show), and in full mode each
@@ -40,12 +49,12 @@
 # nothing is sent or changed (the scan only reads; the menus and pickers it opens are closed).
 # Exit 0 when every run finished, 1 when one failed or stopped at --until.
 set -uo pipefail
-bin="" out="" profile="${OST_PROFILE:-}" themes="light,dark,highContrast" scale=1 size=1268x758 chat="" mode=full comp=0 qml="" until=0
+bin="" out="" profile="${OST_PROFILE:-}" themes="light,dark,highContrast" scale=1 size=1268x758 chat="" mode=full comp=0 qml="" until=0 sandbox=""
 while [ $# -gt 0 ]; do
   case $1 in
     --bin) bin=$2; shift 2;; --out) out=$2; shift 2;; --profile) profile=$2; shift 2;; --themes) themes=$2; shift 2;;
     --scale) scale=$2; shift 2;; --size) size=$2; shift 2;; --chat) chat=$2; shift 2;; --mode) mode=$2; shift 2;;
-    --compositor) comp=1; shift;; --qml) qml=$2; shift 2;; --until) until=$2; shift 2;;
+    --compositor) comp=1; shift;; --qml) qml=$2; shift 2;; --until) until=$2; shift 2;; --sandbox) sandbox=$2; shift 2;;
     *) echo "translucency-sweep: unknown option $1" >&2; exit 2;;
   esac
 done
@@ -55,6 +64,25 @@ mkdir -p "$out"
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
 export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
 export XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-KDE} KDE_FULL_SESSION=true XDG_SESSION_DESKTOP=KDE
+SANDBOX_SH=${SANDBOX_SH:-$(cd "$(dirname "$0")/../compositor-sandbox" 2>/dev/null && pwd)/sandbox.sh}
+sb_wayland="" sb_sock="" senv=""
+if [ -n "$sandbox" ]; then
+  senv=${XDG_STATE_HOME:-$HOME/.local/state}/ost-sandbox/$sandbox/env
+  [ -f "$senv" ] || { echo "translucency-sweep: no sandbox '$sandbox' (sandbox.sh start sway --id $sandbox)" >&2; exit 2; }
+  sb_wayland="$(sed -n 's/^XDG_RUNTIME_DIR=//p' "$senv")/$(sed -n 's/^WAYLAND_DISPLAY=//p' "$senv")"
+  sb_sock=$(sed -n 's/^SWAYSOCK=//p' "$senv")
+  [ -S "$sb_wayland" ] && [ -S "$sb_sock" ] || { echo "translucency-sweep: sandbox '$sandbox' isn't a running sway one" >&2; exit 2; }
+  # (floating, so OST keeps the size it's given; the stripes as the background behind every window)
+  SWAYSOCK=$sb_sock swaymsg 'for_window [app_id=".*"] floating enable' >/dev/null
+  python3 - "$out/stripes.png" <<'PY'
+import sys
+from PIL import Image, ImageDraw
+im = Image.new("RGB", (64, 64), (0, 255, 0)); d = ImageDraw.Draw(im)
+for i in range(-64, 128, 16): d.line([(i, 0), (i + 64, 64)], fill=(255, 0, 255), width=7)
+im.save(sys.argv[1])
+PY
+  SWAYSOCK=$sb_sock swaymsg "output * bg $out/stripes.png tile" >/dev/null
+fi
 status=0
 late() { [ "$until" -gt 0 ] && [ "$(date +%s)" -ge "$until" ]; }
 
@@ -121,6 +149,7 @@ view() { cmd "view $1"; sleep "${2:-5}"; }
 
 stripes_pid=""
 stripes_up() {
+  [ -n "$sandbox" ] && return  # (the sandbox's background is the stripes already)
   # a striped window kept behind every other one (a desktop-type window), over the whole screen
   # (Tk through XWayland: its display and auth from the running Xwayland)
   local xw; xw=$(pgrep -a Xwayland | head -1)
@@ -142,7 +171,15 @@ PY
   sleep 2
 }
 stripes_down() { [ -n "$stripes_pid" ] && kill "$stripes_pid" 2>/dev/null; stripes_pid=""; }
-shot() { # name: OST's active window, then the whole current monitor
+shot() { # name: OST's active window, then the whole current monitor (in a sandbox: the whole
+  # layout and OST's window rectangle in it)
+  if [ -n "$sandbox" ]; then
+    "$SANDBOX_SH" shot "$sandbox" "$dir/comp-$1-mon.png" >/dev/null 2>&1
+    local sc; sc=$("$SANDBOX_SH" outputs "$sandbox" 2>/dev/null | awk 'NR == 1 { print $6 }')
+    "$SANDBOX_SH" windows "$sandbox" 2>/dev/null | jq -c --argjson s "${sc:-1}" 'select((.app_id // "") | test("ost"; "i")) + { scale: $s }' \
+      | head -1 > "$dir/comp-$1-rect.json"
+    return
+  fi
   spectacle -b -n -a -e -S -o "$dir/comp-$1-win.png" >/dev/null 2>&1
   spectacle -b -n -m -o "$dir/comp-$1-mon.png" >/dev/null 2>&1
 }
@@ -153,6 +190,12 @@ run() { # theme
   [ "$comp" = 1 ] && stripes_up
   local envs=()
   [ "$scale" != 1 ] && envs+=("QT_SCALE_FACTOR=$scale")
+  # (in a sandbox: all of its environment, its own runtime dir and D-Bus too, so nothing reaches
+  # the real session's portals or screen; tokens then come from the profile's file, OST_NO_KEYRING)
+  if [ -n "$sandbox" ]; then
+    local l; while read -r l; do envs+=("$l"); done < "$senv"
+    envs+=("OST_NO_KEYRING=1")
+  fi
   env ${profile:+OST_PROFILE=$profile} ${qml:+OST_QML_DIR=$qml} QML_XHR_ALLOW_FILE_READ=1 QML_DISABLE_DISK_CACHE=1 BROWSER=/bin/true \
       OST_CAMERA_DEVICE="${OST_CAMERA_DEVICE:-/dev/video99}" ${envs[@]+"${envs[@]}"} \
       nice -n 10 "$bin" "--theme=$theme" "--rc-commands=$rc" "--overlap-out=$dir" >"$log" 2>&1 &

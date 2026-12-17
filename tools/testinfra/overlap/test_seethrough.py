@@ -71,6 +71,21 @@ class SeeThrough(unittest.TestCase):
             self.assertEqual(r["stripes"], 0)
             self.assertEqual(seethrough.main([d]), 0)
 
+    def test_a_sandbox_shot_with_the_window_rectangle(self):
+        # (grim's shot of a scale-2 sandbox, OST's window rectangle from sway in points)
+        with tempfile.TemporaryDirectory() as d:
+            mon = stripes().resize((2000, 1400))
+            win = window().resize((800, 600))
+            mon.paste(win.convert("RGB"), (200, 200))
+            mon.save(os.path.join(d, "comp-rest-mon.png"))
+            with open(os.path.join(d, "comp-rest-rect.json"), "w") as f:
+                f.write('{"app_id": "io.github.RandyNorthrup.ost", "x": 100, "y": 100, "w": 400, "h": 300, "scale": 2}')
+            self.assertEqual(seethrough.main([d]), 0)
+            # a hole in it: the stripes' green shows through
+            ImageDraw.Draw(mon).rectangle((400, 400, 500, 450), fill=(0, 255, 0))
+            mon.save(os.path.join(d, "comp-rest-mon.png"))
+            self.assertEqual(seethrough.main([d]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

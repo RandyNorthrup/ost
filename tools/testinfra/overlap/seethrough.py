@@ -18,6 +18,7 @@ SEE-THROUGH or clear; exits 1 when any state is see-through, 0 when none, 2 when
 found. Needs only Pillow.
 """
 import glob
+import json
 import os
 import sys
 
@@ -92,10 +93,31 @@ def main(argv):
         return 2
     d = argv[0]
     wins = sorted(glob.glob(os.path.join(d, "comp-*-win.png")))
-    if not wins:
-        print(f"seethrough: no comp-*-win.png in {d}", file=sys.stderr)
+    rects = sorted(glob.glob(os.path.join(d, "comp-*-rect.json")))
+    if not wins and not rects:
+        print(f"seethrough: no comp-*-win.png or comp-*-rect.json in {d}", file=sys.stderr)
         return 2
     bad = 0
+    # (a sandbox's shots: the whole layout and OST's window rectangle in it; the stripes' own green
+    # inside that rectangle is the desktop behind OST showing through)
+    for rp in rects:
+        mp = rp[:-10] + "-mon.png"
+        state = os.path.basename(rp)[5:-10]
+        try:
+            with open(rp) as f:
+                r = json.loads(f.read() or "null")
+            mon = Image.open(mp).convert("RGB")
+        except (OSError, ValueError):
+            continue
+        if not r:
+            continue
+        k = float(r.get("scale") or 1)  # (the window's rectangle is in the layout's points)
+        box = (int(r["x"] * k), int(r["y"] * k), int((r["x"] + r["w"]) * k), int((r["y"] + r["h"]) * k))
+        crop = mon.crop(box)
+        full = Image.new("L", crop.size, 255)
+        n = stripy(crop, full)
+        bad += n > 20
+        print(f"{'SEE-THROUGH' if n > 20 else 'clear'} {state} stripes={n} window={box}")
     for wp in wins:
         mp = wp[:-8] + "-mon.png"
         state = os.path.basename(wp)[5:-8]
