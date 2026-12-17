@@ -805,7 +805,7 @@ const IDS_ONLY: [&str; 9] = [
 /// attendance views, directory and contact searches (nobody's meeting),
 /// and toasts and status lines (fixed text). The meeting views use none of
 /// the name caches here (`meeting_views_look_up_no_cached_names`).
-const NO_PEOPLE: [&str; 153] = [
+const NO_PEOPLE: [&str; 154] = [
     "agent_search_json",
     "agent_store_json",
     "app_about_json",
@@ -816,6 +816,7 @@ const NO_PEOPLE: [&str; 153] = [
     "app_request_json",
     "app_reviews_json",
     "app_similar_json",
+    "attach_uploads_json",
     "attendance_json",
     "audio_test_json",
     "buildings_json",
@@ -972,7 +973,7 @@ const PEOPLE_SIGNALS: [&str; 6] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 87] = [
+const NO_PEOPLE_SIGNALS: [&str; 89] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -980,6 +981,7 @@ const NO_PEOPLE_SIGNALS: [&str; 87] = [
     "avatars_app_ready",
     "better_together_changed",
     "better_together_pair_request",
+    "bot_messaging_known",
     "breakout_action_done",
     "breakout_return_waiting",
     "breakout_returned",
@@ -1007,6 +1009,7 @@ const NO_PEOPLE_SIGNALS: [&str; 87] = [
     "global_shortcut",
     "group_call_failed",
     "group_chat_created",
+    "group_picture_saved",
     "headset_prejoin_mute",
     "headset_teams_button",
     "headset_transfer_prompt",
@@ -1905,8 +1908,11 @@ fn a_recorder_back_after_leaving_is_asked_about_anew() {
     note_compliance_departures(held, one);
     assert_eq!(compliance_departures_of(call, &bot), 2);
     assert_eq!(compliance_departures_of(held, &bot), 1);
-    assert!(compliance_returns(call, one).is_empty());
+    // Each call's return is its own.
     assert_eq!(compliance_returns(held, one), one);
+    assert!(compliance_returns(held, one).is_empty());
+    assert_eq!(compliance_returns(call, one), one);
+    assert!(compliance_returns(call, one).is_empty());
     let src = include_str!("backend.rs");
     let at = src.find("async fn on_call_event(").unwrap();
     let event = &src[at..];
