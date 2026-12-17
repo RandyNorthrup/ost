@@ -532,10 +532,17 @@ impl qobject::CalendarBackend {
                 Err(e) => {
                     tracing::warn!("calendar window failed: {}", short_error(&e));
                     // (Its answer all the same, {error}, so what waits on
-                    // it (Activity's meeting lookup) can say so.)
+                    // it (Activity's meeting lookup) can say so; a window
+                    // that has its events already keeps them through a
+                    // failed refresh: the next one brings them up to date.)
                     let error = short_error(&e);
                     let _ = qt.queue(move |mut this| {
                         if this.rust().calendar_window_ranges.get(&key) != Some(&range) {
+                            return;
+                        }
+                        if backend_calendar_logic::keeps_events_on_failure(
+                            this.rust().calendar_window_events.get(&key),
+                        ) {
                             return;
                         }
                         this.as_mut()

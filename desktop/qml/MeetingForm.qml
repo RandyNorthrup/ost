@@ -4488,15 +4488,10 @@ Item {
         }
         /// The hour lines' places and labels, and the blocks' boxes and colours
         /// (the day view is 323 wide: 52 for the hours, then the events).
-        readonly property var hourRows: {
-            const first = Math.ceil(rsvpPop.from / 3600000) * 3600000, rows = []
-            for (let i = 0; i < 4; i++) {
-                const at = first + i * 3600000
-                rows.push({ y: (at - rsvpPop.from) / 3600000 * rsvpPop.hourPx, label: Qt.locale().toString(new Date(at), "h AP"),
-                            font: root.th.font, color: root.th.textSecondary, line: root.th.dividerSoft })
-            }
-            return rows
-        }
+        // (On local whole hours: a zone half an hour off UTC labels its own.)
+        readonly property var hourRows: LocalDate.hourLines(rsvpPop.from, 4).map(at => ({
+            y: (at - rsvpPop.from) / 3600000 * rsvpPop.hourPx, label: Qt.locale().toString(new Date(at), "h AP"),
+            font: root.th.font, color: root.th.textSecondary, line: root.th.dividerSoft }))
         readonly property var blockRows: rsvpPop.blocks.map(b => {
             var colW = (323 - 52 - 4) / b.cols, top = Math.max(b.s, rsvpPop.from), bottom = Math.min(b.e, rsvpPop.until)
             return { x: 52 + b.col * colW, y: (top - rsvpPop.from) / 3600000 * rsvpPop.hourPx, w: colW - 2,
