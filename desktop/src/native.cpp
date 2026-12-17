@@ -815,16 +815,17 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
     QString rule;
     QScreen *screen = banner_screen(pinned, can_unset, &compositor, &rule);
     // (Logged when the output it picks changes.)
-    const QString line = QStringLiteral("%1 (%2%3)")
-                                 .arg(compositor ? QStringLiteral("the compositor's choice")
-                                                 : screen ? screen->name()
-                                                          : QStringLiteral("none"),
-                                      rule,
-                                      ls ? QStringLiteral("; LayerShellQt 6.6 calls: %1")
-                                                   .arg(ls->setScreen && ls->setWantsToBeOnActiveScreen
-                                                                ? QStringLiteral("yes")
-                                                                : QStringLiteral("no"))
-                                         : QString());
+    QString where = QStringLiteral("none");
+    if (compositor)
+        where = QStringLiteral("the compositor's choice");
+    else if (screen)
+        where = screen->name();
+    QString calls;
+    if (ls) {
+        const bool both = ls->setScreen && ls->setWantsToBeOnActiveScreen;
+        calls = QStringLiteral("; LayerShellQt 6.6 calls: %1").arg(both ? QStringLiteral("yes") : QStringLiteral("no"));
+    }
+    const QString line = QStringLiteral("%1 (%2%3)").arg(where, rule, calls);
     if (line.toUtf8() != banner_output_line()) {
         banner_output_line() = line.toUtf8();
         qInfo("banner output: %s", banner_output_line().constData());
