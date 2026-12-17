@@ -12009,33 +12009,42 @@ pub(super) enum ListRead {
 
 /// One refresh at a time (issue #671): a call while one waits for the
 /// chat service or runs asks for one more after it, however many come.
-pub(super) struct OneAtATime {
-    running: AtomicBool,
-    again: AtomicBool,
-}
+/// One atomic state (idle, running, running with one more asked for), so a
+/// call as a run ends is never lost between the two (Codex on #694).
+pub(super) struct OneAtATime(std::sync::atomic::AtomicU8);
 
 impl OneAtATime {
+    const IDLE: u8 = 0;
+    const RUNNING: u8 = 1;
+    const AGAIN: u8 = 2;
+
     pub(super) const fn new() -> Self {
-        Self {
-            running: AtomicBool::new(false),
-            again: AtomicBool::new(false),
-        }
+        Self(std::sync::atomic::AtomicU8::new(Self::IDLE))
     }
 
     /// Whether this call runs now; else the one running is followed by one
     /// more.
     pub(super) fn start(&self) -> bool {
-        if self.running.swap(true, Ordering::SeqCst) {
-            self.again.store(true, Ordering::SeqCst);
-            return false;
+        let mut now = self.0.load(Ordering::SeqCst);
+        loop {
+            let (next, runs) = match now {
+                Self::IDLE => (Self::RUNNING, true),
+                _ => (Self::AGAIN, false),
+            };
+            match self
+                .0
+                .compare_exchange(now, next, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => return runs,
+                Err(seen) => now = seen,
+            }
         }
-        true
     }
 
-    /// The run ended: whether one more is due (asked for while it ran).
+    /// The run ended: whether one more is due (asked for while it ran). That
+    /// one starts as any call does, so a call meanwhile may run it instead.
     pub(super) fn finish(&self) -> bool {
-        self.running.store(false, Ordering::SeqCst);
-        self.again.swap(false, Ordering::SeqCst)
+        self.0.swap(Self::IDLE, Ordering::SeqCst) == Self::AGAIN
     }
 }
 

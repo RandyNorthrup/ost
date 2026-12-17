@@ -665,6 +665,41 @@ fn feed_pushes_during_a_hold_read_activity_once_then_once_more() {
     assert!(!reads.finish());
 }
 
+/// A refresh asked for just as the one running ends is never lost: some
+/// run starts after every call (Codex on #694: with two flags, a call that
+/// saw the run going and a run that ended before the call asked for more
+/// both did nothing). Four threads ask 20,000 times in all; each run reads
+/// how many calls there have been, and the last run read them all.
+#[test]
+fn a_refresh_asked_for_as_one_ends_is_not_lost() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    let reads = Arc::new(chat::OneAtATime::new());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::new(AtomicUsize::new(0));
+    let threads: Vec<_> = (0..4)
+        .map(|_| {
+            let (reads, asked, seen) = (reads.clone(), asked.clone(), seen.clone());
+            std::thread::spawn(move || {
+                for _ in 0..5_000 {
+                    asked.fetch_add(1, Ordering::SeqCst);
+                    // A call runs, or asks the running one for one more,
+                    // which runs as a call of its own (load_activity's).
+                    let mut runs = reads.start();
+                    while runs {
+                        seen.fetch_max(asked.load(Ordering::SeqCst), Ordering::SeqCst);
+                        runs = reads.finish() && reads.start();
+                    }
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    assert_eq!(seen.load(Ordering::SeqCst), 20_000);
+}
+
 /// Held by the tests that move the process-wide profile card generation,
 /// so one test's request doesn't make another's answer stale.
 pub(super) static PROFILE_CARD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());

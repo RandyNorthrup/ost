@@ -10092,6 +10092,55 @@ fn keep_timeline(key: &str) {
     }
 }
 
+/// What a chat's open reads, each read's answer or error.
+pub(crate) type OpenReads = (
+    anyhow::Result<api::messages::TimelinePage>,
+    anyhow::Result<(api::messages::ConversationFacts, Option<u64>)>,
+    anyhow::Result<Option<api::messages::SeenRule>>,
+    anyhow::Result<api::msgactions::RcMetadata>,
+    anyhow::Result<Vec<String>>,
+);
+
+/// A chat's open: one round of requests, made together (TASK-0457): the
+/// newest page, the conversation (its facts and your read position), its
+/// read horizons, saved messages and pins, as Teams loads them. Each waits
+/// out a throttle and asks again, as Teams' retry policy does: the page and
+/// the conversation instead of failing the open (issue #671: one 429 closed
+/// the chat-service gate and every chat opened meanwhile stayed blank), the
+/// others instead of giving it none (Codex on #694: a chat opened while the
+/// gate was closed showed no pins, saved messages or read receipts until
+/// its next load).
+pub(crate) async fn open_reads(client: &TeamsClient, chat_id: &str) -> OpenReads {
+    use crate::open_timing::timed;
+    tokio::join!(
+        timed(
+            "req: timeline page",
+            retry_throttled(|| api::messages::read_timeline_page(
+                client,
+                chat_id,
+                api::messages::PAGE_SIZE,
+                None
+            ))
+        ),
+        timed(
+            "req: conversation",
+            retry_throttled(|| api::messages::conversation_state(client, chat_id))
+        ),
+        timed(
+            "req: peer read horizon",
+            retry_throttled(|| api::messages::peer_read_horizon(client, chat_id))
+        ),
+        timed(
+            "req: rc metadata",
+            retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
+        ),
+        timed(
+            "req: pinned ids",
+            retry_throttled(|| api::msgactions::pinned_ids(client, chat_id))
+        ),
+    )
+}
+
 /// A chat's timeline: the newest page, under the older pages already
 /// loaded; with the newest message's ids and whether older ones remain.
 /// `tombstones`: a posts channel keeps everyone's deleted messages (Teams'
@@ -10108,39 +10157,7 @@ async fn load_messages(
     // (Messages pushed after this aren't on the page: kept, with_pushed.)
     let asked = std::time::Instant::now();
     let client = timed("load: client", TeamsClient::new()).await?;
-    // One round of requests, made together (TASK-0457): the newest page,
-    // the conversation (its facts and your read position), its read
-    // horizons, saved messages and pins, as Teams loads them. The page and
-    // the conversation wait out a throttle and ask again, as Teams' retry
-    // policy does, instead of failing the open (issue #671: one 429 closed
-    // the chat-service gate and every chat opened meanwhile stayed blank).
-    let (page, state, horizon, rc, pinned) = tokio::join!(
-        timed(
-            "req: timeline page",
-            retry_throttled(|| api::messages::read_timeline_page(
-                &client,
-                &chat_id,
-                api::messages::PAGE_SIZE,
-                None
-            ))
-        ),
-        timed(
-            "req: conversation",
-            retry_throttled(|| api::messages::conversation_state(&client, &chat_id))
-        ),
-        timed(
-            "req: peer read horizon",
-            api::messages::peer_read_horizon(&client, &chat_id)
-        ),
-        timed(
-            "req: rc metadata",
-            api::msgactions::rc_metadata(&client, &chat_id)
-        ),
-        timed(
-            "req: pinned ids",
-            api::msgactions::pinned_ids(&client, &chat_id)
-        ),
-    );
+    let (page, state, horizon, rc, pinned) = open_reads(&client, &chat_id).await;
     let page = page?;
     let merge_watch = Watch::start();
     let (facts, position) = state.unwrap_or_else(|e| {

@@ -1034,3 +1034,60 @@ async fn teams_free_people_are_contacts_and_blocked_names() {
     );
     assert!(personal_people_json(&client, String::new()).await.is_err());
 }
+
+/// Issue #671 (Codex on #694): every read a chat's open makes waits out a
+/// throttle and asks again, so a chat opened while the chat service asks
+/// OST to wait also gets its pins, saved messages and read receipts, not
+/// none. (A wait of 50 ms: the chat-service gate holds no other test.)
+#[tokio::test]
+async fn every_read_of_a_chat_open_asks_again_after_a_throttle() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    // (A 1:1 chat: its members come from its id.)
+    let chat = "19:aaaaaaaa-0000-4000-8000-000000000694_bbbbbbbb-0000-4000-8000-000000000694@unq.gbl.spaces";
+    let seg = "19%3Aaaaaaaaa-0000-4000-8000-000000000694_bbbbbbbb-0000-4000-8000-000000000694%40unq.gbl.spaces";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    // Each read is throttled once, then answered.
+    let throttled_once = |prefix: &str, body: serde_json::Value| {
+        let asked = AtomicUsize::new(0);
+        server.on("GET", prefix, move |_| {
+            if asked.fetch_add(1, Ordering::SeqCst) == 0 {
+                Reply::json(429, json!({ "errorCode": 429 })).header("Retry-After", "0.05")
+            } else {
+                Reply::json(200, body.clone())
+            }
+        });
+    };
+    let page = format!("{conv}/messages");
+    let state = format!("{conv}?");
+    let horizons = format!("{thread}/consumptionhorizons");
+    let rc = format!("{conv}/rcmetadata");
+    let pins = format!("{thread}?");
+    throttled_once(&page, json!({ "messages": [], "_metadata": {} }));
+    throttled_once(&state, json!({ "id": chat, "properties": {} }));
+    throttled_once(
+        &horizons,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    throttled_once(
+        &rc,
+        json!({ "rcMetadataList": [{ "rootMessageId": "500", "rcMetadata": { "s": 1 } }] }),
+    );
+    throttled_once(
+        &pins,
+        json!({ "properties": { "pinnedItems": "[{\"itemId\":\"501\",\"itemType\":\"Message\"}]" } }),
+    );
+
+    let (page_read, state_read, horizon_read, rc_read, pins_read) = open_reads(&client, chat).await;
+    assert!(page_read.is_ok(), "{:?}", page_read.err());
+    assert!(state_read.is_ok(), "{:?}", state_read.err());
+    assert!(horizon_read.is_ok(), "{:?}", horizon_read.err());
+    let (saved, _, _, _) = rc_read.unwrap();
+    assert!(saved.contains("500"), "{saved:?}");
+    assert_eq!(pins_read.unwrap(), vec!["501".to_string()]);
+    for prefix in [&page, &state, &horizons, &rc, &pins] {
+        assert_eq!(server.requests_to(prefix).len(), 2, "{prefix}");
+    }
+}
