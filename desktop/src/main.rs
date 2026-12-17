@@ -67,6 +67,8 @@ unsafe extern "C" {
     /// sets it (src/webengine.cpp; Qt WebEngine itself is loaded when a web
     /// page is first shown).
     fn ost_webengine_initialize();
+    /// Opaque windows ask for no alpha channel (src/native.cpp, TASK-0860).
+    fn ost_opaque_surfaces();
     /// Qt WebEngine's libraries opened on the calling thread (its QML
     /// plugin, at Qt's QML path), ahead of the silent renewal; true once
     /// they are (src/webengine.cpp).
@@ -1146,6 +1148,12 @@ fn main() {
     // SAFETY: no arguments; on the main thread, once, before the
     // QGuiApplication exists, as the graphics API must be chosen.
     unsafe { ost_webengine_initialize() };
+    // Before the application: OST's windows commit no alpha channel (only
+    // its see-through overlays ask for one), so no compositor shows the
+    // desktop through them (TASK-0860).
+    // SAFETY: no arguments; on the main thread, once, before the
+    // QGuiApplication exists, as Qt wants the default surface format set.
+    unsafe { ost_opaque_surfaces() };
     let mut app = QGuiApplication::new();
     // A logout, systemctl stop or kill quits as Quit does: the teardown
     // below runs, so Qt WebEngine ends its zygote and renderers first

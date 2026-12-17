@@ -353,6 +353,7 @@ extern "C" bool ost_quit_on_signals() noexcept
 #include <QtCore/QMargins>
 #include <QtCore/QPointer>
 #include <QtGui/QScreen>
+#include <QtGui/QSurfaceFormat>
 #include <QtGui/qguiapplication_platform.h>
 #include <cstdint>
 #include <cstdlib>
@@ -774,6 +775,37 @@ void x11_give_keyboard(QWindow *to, QWindow *from)
 // How OST can place its banner window: 2 on X11 (it moves it), 1 on
 // Wayland with a layer shell, 0 where it can't (then the desktop's own
 // notifications are used).
+// OST's windows are opaque (TASK-0860): their surfaces ask for no alpha
+// channel, so the compositor gets XRGB and nothing an item draws with
+// alpha below 255 shows the desktop through. Asked for nothing (-1), Mesa's
+// GL on KDE Wayland gave every window ARGB8888 (test-infra's window grab,
+// 2026-12-17), and a compositor that ignores opaque regions (Randy's
+// MacBook's) blends such a surface over the wallpaper. A window with a
+// translucent colour keeps its alpha: QQuickWindow::setColor asks for 8 bits
+// for a colour that isn't opaque (the banners, the share border, the
+// annotation overlay, the sharing control bar, the call monitor suggestion:
+// their color is "transparent"). Before the QGuiApplication exists, as Qt
+// wants for the default format.
+extern "C" void ost_opaque_surfaces() noexcept
+{
+    QSurfaceFormat f = QSurfaceFormat::defaultFormat();
+    f.setAlphaBufferSize(0);
+    QSurfaceFormat::setDefaultFormat(f);
+}
+
+// The window titled `title`'s surface alpha bits as committed (its actual
+// format once created; -2 when there's no such window): the harness checks
+// opaque windows commit none and the overlays 8 (TASK-0860).
+extern "C" int ost_window_alpha_bits(const char *title) noexcept
+{
+    if (!onGuiThread())
+        return -2;
+    QWindow *w = window_titled(title);
+    if (!w)
+        return -2;
+    return w->format().alphaBufferSize();
+}
+
 extern "C" int ost_banner_support() noexcept
 {
     if (!onGuiThread())

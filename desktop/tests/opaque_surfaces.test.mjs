@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+// TASK-0860: OST's windows are opaque and commit no alpha channel. The
+// default surface format asks for none before the application exists
+// (main.rs, native.cpp's ost_opaque_surfaces), and only a window whose
+// colour is see-through asks for one (QQuickWindow::setColor gives a colour
+// with alpha below 255 eight bits). So every top-level window's colour here
+// is opaque, except the five overlays that show what's behind them.
+// `node --test desktop/tests/`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+
+const qml = new URL("../qml/", import.meta.url);
+const SEE_THROUGH = ["AnnotationOverlay.qml", "CallMonitorSuggestion.qml", "NotificationBanners.qml", "ShareBorder.qml", "SharingControlBar.qml"];
+
+test("the default surface format asks for no alpha, before the application", () => {
+    const main = readFileSync(new URL("../src/main.rs", import.meta.url), "utf8");
+    const native = readFileSync(new URL("../src/native.cpp", import.meta.url), "utf8");
+    assert.match(native, /void ost_opaque_surfaces\(\) noexcept\s*\{[^}]*setAlphaBufferSize\(0\)[^}]*setDefaultFormat/);
+    const call = main.indexOf("ost_opaque_surfaces() }");
+    const app = main.indexOf("QGuiApplication::new()");
+    assert.ok(call > 0 && app > call, "ost_opaque_surfaces runs before QGuiApplication::new");
+});
+
+test("only the see-through overlays have a window colour with alpha", () => {
+    const seeThrough = [];
+    for (const f of readdirSync(qml).filter(f => f.endsWith(".qml"))) {
+        const text = readFileSync(new URL(f, qml), "utf8");
+        if (!/^(Window|ApplicationWindow) \{/m.test(text)) continue;
+        const color = (text.match(/^    color: (.*)$/m) || [])[1] || "";
+        if (/transparent|Qt\.rgba|#[0-9a-fA-F]{8}\b/.test(color)) seeThrough.push(f);
+    }
+    assert.deepEqual(seeThrough.sort(), SEE_THROUGH);
+});
