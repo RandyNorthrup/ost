@@ -13,7 +13,15 @@
 //!   trendline filter against an adaptive threshold (overuse cuts to 85 %
 //!   of what got through, normal grows 8 % a second, underuse holds);
 //! - loss-based: under 2 % loss grows 5 %, over 10 % cuts by half the loss;
-//! - the estimate is the lower of the two.
+//! - the estimate is the lower of the two;
+//! - probing (TASK-0845, as WebRTC's ProbeController and
+//!   ProbeBitrateEstimator): the estimate only grows to 1.5 times what
+//!   actually gets through, so a sender that uses less than it may (simple
+//!   pictures, a size held down by the CPU) would never learn the uplink.
+//!   A short burst of padding at a target rate (a probe cluster) is sent at
+//!   the start, again higher while each answers, and every few seconds
+//!   while we send less than the estimate allows; the rate its packets
+//!   arrived at raises the estimate.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,6 +40,21 @@ const TREND_GAIN: f64 = 4.0;
 const SMOOTHING: f64 = 0.9;
 /// How long send history is kept for matching feedback.
 const HISTORY: Duration = Duration::from_secs(5);
+/// Probing: the first cluster's rate (times the start), a cluster's least
+/// packets and length, the padding each packet carries (RTP padding is at
+/// most 255 bytes), how long to wait for its feedback, when an answer is
+/// good enough to probe higher, and when we count as using less than the
+/// estimate allows (application-limited) and probe again.
+const PROBE_FIRST: f64 = 3.0;
+const PROBE_MIN_PACKETS: usize = 5;
+const PROBE_LENGTH: Duration = Duration::from_millis(15);
+pub const PROBE_PADDING: usize = 255;
+const PROBE_WAIT: Duration = Duration::from_secs(1);
+const PROBE_FURTHER: f64 = 0.7;
+const PROBE_MIN_RECEIVED: f64 = 0.8;
+const ALR_RATIO: f64 = 0.65;
+const ALR_HOLD: Duration = Duration::from_secs(1);
+const ALR_EVERY: Duration = Duration::from_secs(5);
 
 /// The estimate for this process's call (bit/s; 0 when nothing yet): Call
 /// health and the video encoder read it.
@@ -61,6 +84,47 @@ pub fn reset() {
 struct Sent {
     at: Instant,
     size: usize,
+    /// The probe cluster it belongs to.
+    probe: Option<u32>,
+}
+
+/// A probe to send now: `packets` padding packets of `PROBE_PADDING`
+/// bytes, spaced to `bps` (stamped with [`SendSide::stamp_probe`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProbeCluster {
+    pub id: u32,
+    pub bps: f64,
+    pub packets: usize,
+}
+
+impl ProbeCluster {
+    /// The gap between the cluster's packets of `size` bytes on the wire.
+    pub fn spacing(&self, size: usize) -> Duration {
+        Duration::from_secs_f64(size as f64 * 8.0 / self.bps.max(1.0))
+    }
+}
+
+/// A cluster sent and waiting for its feedback.
+struct Pending {
+    cluster: ProbeCluster,
+    started: Instant,
+    sent: usize,
+    /// What the feedback says of its packets: (sent, arrival µs, size).
+    got: Vec<(Instant, i64, usize)>,
+}
+
+/// When to probe, and what the answers say (WebRTC's ProbeController and
+/// ProbeBitrateEstimator, simplified).
+#[derive(Default)]
+struct Prober {
+    next_id: u32,
+    started: bool,
+    pending: Option<Pending>,
+    last: Option<Instant>,
+    /// Since when we've sent less than the estimate allows.
+    alr_since: Option<Instant>,
+    /// The next rate to try after a good answer.
+    further: Option<f64>,
 }
 
 pub struct SendSide {
@@ -69,6 +133,7 @@ pub struct SendSide {
     next_seq: u64,
     history: BTreeMap<u64, Sent>,
     estimator: Estimator,
+    prober: Prober,
 }
 
 /// A send side under our own offers' id (`twcc::EXTENSION_ID`).
@@ -85,12 +150,27 @@ impl SendSide {
             next_seq: 1,
             history: BTreeMap::new(),
             estimator: Estimator::new(START_BPS),
+            prober: Prober::default(),
         }
     }
 
     /// Give an RTP packet (no extensions yet, as ours are built) its
     /// transport-wide sequence number and remember when it went.
     pub fn stamp(&mut self, rtp: &mut Vec<u8>, now: Instant) {
+        self.stamp_as(rtp, now, None);
+    }
+
+    /// [`SendSide::stamp`] for a packet of probe cluster `cluster`.
+    pub fn stamp_probe(&mut self, rtp: &mut Vec<u8>, now: Instant, cluster: u32) {
+        if let Some(p) = self.prober.pending.as_mut()
+            && p.cluster.id == cluster
+        {
+            p.sent += 1;
+        }
+        self.stamp_as(rtp, now, Some(cluster));
+    }
+
+    fn stamp_as(&mut self, rtp: &mut Vec<u8>, now: Instant, probe: Option<u32>) {
         let seq = self.next_seq;
         self.next_seq += 1;
         if add_extension(rtp, self.id, seq as u16) {
@@ -99,6 +179,7 @@ impl SendSide {
                 Sent {
                     at: now,
                     size: rtp.len(),
+                    probe,
                 },
             );
         }
@@ -109,6 +190,128 @@ impl SendSide {
                 break;
             }
         }
+    }
+
+    /// What we sent (media, not probes) over the last second, in bit/s.
+    fn sent_bps(&self, now: Instant) -> f64 {
+        let bytes: usize = self
+            .history
+            .values()
+            .rev()
+            .take_while(|s| now.saturating_duration_since(s.at) <= Duration::from_secs(1))
+            .filter(|s| s.probe.is_none())
+            .map(|s| s.size)
+            .sum();
+        bytes as f64 * 8.0
+    }
+
+    /// This call's estimate (bit/s).
+    fn estimate(&self) -> f64 {
+        self.estimator
+            .delay_bps
+            .min(self.estimator.loss_bps)
+            .clamp(MIN_BPS, MAX_BPS)
+    }
+
+    /// A probe to send now, if one is due: the first once anything has
+    /// gone, a higher one after each good answer, and another every
+    /// `ALR_EVERY` while we send under `ALR_RATIO` of the estimate. None
+    /// while a cluster waits for its feedback.
+    pub fn probe_due(&mut self, now: Instant) -> Option<ProbeCluster> {
+        if self.history.is_empty() {
+            return None;
+        }
+        if let Some(p) = &self.prober.pending {
+            if now.saturating_duration_since(p.started) < PROBE_WAIT {
+                return None;
+            }
+            // No answer in time: given up.
+            self.prober.pending = None;
+        }
+        let estimate = self.estimate();
+        let limited = self.sent_bps(now) < ALR_RATIO * estimate;
+        let alr_since = if limited {
+            *self.prober.alr_since.get_or_insert(now)
+        } else {
+            self.prober.alr_since = None;
+            now
+        };
+        let target = if !self.prober.started {
+            self.prober.started = true;
+            PROBE_FIRST * START_BPS
+        } else if let Some(t) = self.prober.further.take() {
+            t
+        } else if limited
+            && now.saturating_duration_since(alr_since) >= ALR_HOLD
+            && self
+                .prober
+                .last
+                .is_none_or(|t| now.saturating_duration_since(t) >= ALR_EVERY)
+        {
+            2.0 * estimate
+        } else {
+            return None;
+        };
+        let target = target.min(MAX_BPS);
+        if target <= estimate * 1.05 {
+            return None;
+        }
+        let wire = (PROBE_PADDING + 12 + 8 + 16) as f64;
+        let packets = ((target * PROBE_LENGTH.as_secs_f64() / 8.0 / wire).ceil() as usize)
+            .max(PROBE_MIN_PACKETS);
+        self.prober.next_id += 1;
+        let cluster = ProbeCluster {
+            id: self.prober.next_id,
+            bps: target,
+            packets,
+        };
+        self.prober.pending = Some(Pending {
+            cluster,
+            started: now,
+            sent: 0,
+            got: Vec::new(),
+        });
+        self.prober.last = Some(now);
+        Some(cluster)
+    }
+
+    /// The probe cluster's result once enough of its feedback is in: the
+    /// lower of the rate it was sent at and the rate it arrived at.
+    fn probe_result(&mut self) -> Option<f64> {
+        let p = self.prober.pending.as_ref()?;
+        // (What the sender managed to send of it; all of it normally.)
+        let expected = if p.sent > 0 {
+            p.sent
+        } else {
+            p.cluster.packets
+        };
+        if p.got.len() < PROBE_MIN_PACKETS
+            || (p.got.len() as f64) < PROBE_MIN_RECEIVED * expected as f64
+        {
+            return None;
+        }
+        let p = self.prober.pending.take()?;
+        let mut by_send = p.got.clone();
+        by_send.sort_by_key(|g| g.0);
+        let mut by_arrival = p.got;
+        by_arrival.sort_by_key(|g| g.1);
+        let total: usize = by_send.iter().map(|g| g.2).sum();
+        let send_s = by_send
+            .last()?
+            .0
+            .duration_since(by_send.first()?.0)
+            .as_secs_f64();
+        let recv_s = (by_arrival.last()?.1 - by_arrival.first()?.1) as f64 / 1e6;
+        if send_s <= 0.0 || recv_s <= 0.0 {
+            return None;
+        }
+        let send_bps = (total - by_send.last()?.2) as f64 * 8.0 / send_s;
+        let recv_bps = (total - by_arrival.first()?.2) as f64 * 8.0 / recv_s;
+        let result = send_bps.min(recv_bps);
+        if result >= PROBE_FURTHER * p.cluster.bps && p.cluster.bps < MAX_BPS {
+            self.prober.further = Some((2.0 * result).min(MAX_BPS));
+        }
+        Some(result)
     }
 
     /// Feed a decrypted RTCP compound packet; returns the new estimate
@@ -130,10 +333,24 @@ impl SendSide {
                         size: s.size,
                         arrival_us: arrival,
                     });
+                    if let (Some(id), Some(p)) = (s.probe, self.prober.pending.as_mut())
+                        && p.cluster.id == id
+                    {
+                        p.got.push((s.at, arrival, s.size));
+                    }
                 }
             }
             if !results.is_empty() {
                 updated = Some(self.estimator.update(&results, now));
+            }
+            if let Some(bps) = self.probe_result() {
+                self.estimator.probe(bps);
+                tracing::debug!(
+                    kbps = (bps / 1000.0) as u64,
+                    estimate_kbps = (self.estimate() / 1000.0) as u64,
+                    "bandwidth probe result"
+                );
+                updated = Some(self.estimate());
             }
         }
         if let Some(b) = updated {
@@ -451,6 +668,14 @@ impl Estimator {
         };
     }
 
+    /// A probe found the network takes `bps`: the delay-based estimate
+    /// goes up to it at once (a loss-based cut still holds).
+    fn probe(&mut self, bps: f64) {
+        if bps > self.delay_bps {
+            self.delay_bps = bps.min(MAX_BPS);
+        }
+    }
+
     fn rate_control(&mut self, now: Instant) {
         let dt = self
             .last_increase
@@ -602,3 +827,7 @@ mod tests {
 #[cfg(test)]
 #[path = "send_bwe_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "send_bwe_probe_tests.rs"]
+mod probe_tests;
