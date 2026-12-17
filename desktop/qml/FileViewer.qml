@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -17,6 +18,8 @@ import QtQuick.Controls.Basic
 // Esc or Close returns to the conversation.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     visible: !!file
     /// The message's file (parse_files' entry), or null.
     property var file: null
@@ -71,8 +74,8 @@ Item {
     Rectangle {
         id: header
         width: parent.width; height: 61
-        color: theme.surface
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        color: root.th.surface
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
         FluentIcon { x: 20; y: 20; size: 20; name: root.file ? root.typeIcon(root.file.file_type) : "" }
         Text {
             x: 60; y: 17.5
@@ -80,18 +83,18 @@ Item {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.file ? root.file.name : ""
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 23.4; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Rectangle {
             id: closeButton
             x: parent.width - 39 - 96; y: 14.17; width: 96; height: 32; radius: 4
-            color: closeTap.pressed ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : closeHover.hovered ? theme.menuHover : theme.surface
-            border.width: 0.67; border.color: closeHover.hovered ? theme.pick("#C7C7C7", "#757575", "#1AEBFF") : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-            Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(closeButton, theme.text) }
+            color: closeTap.pressed ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : closeHover.hovered ? root.th.menuHover : root.th.surface
+            border.width: 0.67; border.color: closeHover.hovered ? root.th.pick("#C7C7C7", "#757575", "#1AEBFF") : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+            Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(closeButton, root.th.text) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { id: closeTap; onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -100,8 +103,8 @@ Item {
         Rectangle {
             id: moreButton
             x: parent.width - 2 - 32; y: 14.17; width: 32; height: 32; radius: 4
-            color: moreHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; size: 16; name: "more-horizontal-16"; color: theme.onFill(moreButton, moreHover.hovered ? theme.brand : theme.textStrong) }
+            color: moreHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; size: 16; name: "more-horizontal-16"; color: root.th.onFill(moreButton, moreHover.hovered ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: if (root.file) root.menuRequested(root.file, moreButton) }
             ToolTip.visible: moreHover.hovered
@@ -113,7 +116,7 @@ Item {
     }
     Rectangle {
         y: header.height; width: parent.width; height: parent.height - header.height
-        color: theme.surface
+        color: root.th.surface
         PreviewBody {
             id: body
             anchors.fill: parent

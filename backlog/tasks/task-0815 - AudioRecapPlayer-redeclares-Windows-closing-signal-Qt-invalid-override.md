@@ -1,11 +1,11 @@
 ---
 id: TASK-0815
 title: 'AudioRecapPlayer redeclares Window''s closing signal (Qt: invalid override)'
-status: In Progress
+status: Done
 assignee:
   - '@lint-debt-agent'
 created_date: '2026-12-15T04:20:00Z'
-updated_date: '2026-12-15T04:23:00Z'
+updated_date: '2026-12-15T13:37:00Z'
 labels:
   - qml
   - bug
@@ -42,3 +42,11 @@ AudioRecapPlayer.qml is a Window and declares its own signal closing(), which Wi
 - Both new tests fail on main (the invalid-override warning, no close event, no dismissed) and pass with the fix. Node tests 414 pass; qmltestrunner (laptop, Qt 6.11) 4/4.
 - Not a Teams behaviour: an internal signal name, so no Teams comparison applies.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+AudioRecapPlayer's own signal is `dismissed` (merged as #618): it no longer redeclares Window's `closing(close)`, so Qt's "Duplicate signal name: invalid override" warning is gone from every audio recap, and the player keeps Window's own closing. RecapWindow connects to `dismissed` to drop and destroy the player, as before.
+
+Tests: tst_audio_recap_player.qml (hiding sends dismissed once; close() sends Window's closing with its event and dismissed once; no invalid-override warning) and window_signals.test.mjs (no Window-rooted file redeclares one of Window's signals). Both failed on main and pass with the fix.
+<!-- SECTION:FINAL_SUMMARY:END -->

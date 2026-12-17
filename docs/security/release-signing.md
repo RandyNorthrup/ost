@@ -102,10 +102,11 @@ sha512sum -c --ignore-missing SHA512SUMS
 
 ## Signed tags
 
-Release tags (`v*`) from 0.5.1 on are signed with an SSH key, so anyone can
+Release tags (`v*`) from v0.6.0 on are signed with an SSH key, so anyone can
 check that a tag was made by the maintainer and not just pushed by someone
 with access to the repository. Tags up to v0.5.0 were annotated but not
-signed, and stay that way (release tags can't be moved or replaced).
+signed, and stay that way (release tags can't be moved or replaced):
+`verify-tag` says `error: no signature found` for them.
 
 - **The keys** allowed to sign a release tag are in
   [`.github/release-tag-signers`](../../.github/release-tag-signers)
@@ -134,11 +135,11 @@ signed, and stay that way (release tags can't be moved or replaced).
 
   ```sh
   git clone https://github.com/RandyNorthrup/ost && cd ost
-  git -c gpg.ssh.allowedSignersFile=.github/release-tag-signers verify-tag v0.5.1
+  git -c gpg.ssh.allowedSignersFile=.github/release-tag-signers verify-tag v0.6.0
   ```
 
   It prints `Good "git" signature for randy.northrup@gmail.com with
-  ED25519 key SHA256:OLTGrX/…`.
+  ED25519 key SHA256:OLTGrX/p0vds944AUztHhIEPOM80JwLsPaE+rgib6U8`.
 - **Adding or replacing a signer** (a new maintainer, a new machine, a
   lost key) is a pull request that changes `.github/release-tag-signers`;
   remove a lost or leaked key the same way, and say so in CHANGELOG.md.

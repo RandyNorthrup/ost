@@ -268,8 +268,8 @@ Every crate compiled into ost-desktop:
 | itertools | 0.14.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itertools | 0.15.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
-| jiff | 1.0.3 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
-| jiff-core | 1.0.2 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
+| jiff | 1.1.0 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
+| jiff-core | 1.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
 | kasuari | 0.4.13 | MIT OR Apache-2.0 | https://github.com/ratatui/kasuari |
 | keyring | 4.2.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-rs |
 | keyring-core | 1.0.1 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-core.git |
@@ -390,7 +390,7 @@ Every crate compiled into ost-desktop:
 | serde_spanned | 1.1.2 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | serde_urlencoded | 0.7.1 | MIT OR Apache-2.0 | https://github.com/nox/serde_urlencoded |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
-| sha2 | 0.11.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | sharded-slab | 0.1.7 | MIT | https://github.com/hawkw/sharded-slab |
 | signal-hook | 0.3.18 | Apache-2.0 OR MIT | https://github.com/vorner/signal-hook |
 | signal-hook-mio | 0.2.5 | MIT OR Apache-2.0 | https://github.com/vorner/signal-hook |
@@ -478,10 +478,10 @@ Every crate compiled into ost-desktop:
 | xattr | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zbus | 6.5.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus | 6.6.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/distronode-corporation/zbus-secret-service-keyring-store |
 | zbus_macros | 6.6.0 | MIT | https://github.com/z-galaxy/zbus/ |
-| zbus_utils | 6.1.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_utils | 6.2.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zcheapstr | 1.4.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
@@ -3756,8 +3756,8 @@ DEALINGS IN THE SOFTWARE.
 
 - aho-corasick 1.1.5 (by Andrew Gallant)
 - byteorder 1.5.0 (by Andrew Gallant)
-- jiff 1.0.3 (by Andrew Gallant)
-- jiff-core 1.0.2 (by Andrew Gallant)
+- jiff 1.1.0 (by Andrew Gallant)
+- jiff-core 1.1.1 (by Andrew Gallant)
 - memchr 2.8.3 (by Andrew Gallant, bluss)
 - termcolor 1.4.1 (by Andrew Gallant)
 - walkdir 2.5.0 (by Andrew Gallant)
@@ -6534,7 +6534,7 @@ DEALINGS IN THE SOFTWARE.
 
 - md-5 0.11.0 (by RustCrypto Developers)
 - sha1 0.11.0 (by RustCrypto Developers)
-- sha2 0.11.1 (by RustCrypto Developers)
+- sha2 0.11.3 (by RustCrypto Developers)
 
 ````text
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -8831,9 +8831,9 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zbus 6.5.0 (by Zeeshan Ali Khan)
+- zbus 6.6.0 (by Zeeshan Ali Khan)
 - zbus_macros 6.6.0 (by Marc-André Lureau, Zeeshan Ali Khan)
-- zbus_utils 6.1.0 (by Zeeshan Ali Khan, turbocooler)
+- zbus_utils 6.2.0 (by Zeeshan Ali Khan, turbocooler)
 
 ````text
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -10849,6 +10849,7 @@ Paths are relative to desktop/assets.
 | `icons/fmt-discard.svg`, `icons/fmt-rule.svg`, `icons/call-recording-ring.svg`, `icons/flyout-mic-off-16.svg` | [Fluent UI](https://github.com/microsoft/fluentui) Northstar's TrashCan, HorizontalRule, CallRecording and MicOff icons, as Teams draws them in its formatting bar, meeting bar and device flyout: their paths are those of `@fluentui/react-icons-northstar` 0.71.4 (microsoft/fluentui commit 461eb5e4be0dd97b55fec08589048f091a2d67a8). No Fluent UI System Icons file draws them the same | MIT, see `icons/LICENSE-fluentui` (its note on fonts and icons that Fluent UI React references points to Microsoft's Fluent UI assets licence) |
 | `icons/eyedropper-cursor.svg` | Green Screen's colour picker cursor as Teams draws it: an eyedropper like Fluent's, larger and with a white barrel. No Fluent UI System Icons file draws it the same; copied from the Teams client. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/ai-copilot.svg`, `icons/ai-facilitator.svg` | The Copilot and Facilitator glyphs of Teams' "Meeting AI" menu, copied from the Teams client so the menu looks the same. The Copilot mark is Microsoft's. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `icons/slash-status-20.svg`, `icons/slash-meet-now-20.svg` | The status and Meet now glyphs of Teams' compose slash commands (/available, /away, /brb, /busy, /dnd, /offline, /reset and /meetnow), copied from the Teams client so the command list looks the same. No Fluent UI System Icons file draws them the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/window-pop-in-20.svg` | The Pop in glyph of Teams' popped-out live captions window, copied from the Teams client so the window looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `lobby/guest-*.svg` | The eight avatars Teams gives a guest its join shield flagged, copied from the Teams web client so the lobby looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `dialogs/meeting-lock*.svg`, `dialogs/meeting-unlock.svg` | The illustration of Teams' "Lock the meeting?" / "Unlock the meeting" dialog, copied from the Teams client so the dialog looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -10856,6 +10857,8 @@ Paths are relative to desktop/assets.
 | `fonts/CascadiaMono-Regular.ttf` | [Cascadia Code](https://github.com/microsoft/cascadia-code) 2407.24 (the code font Teams uses) | SIL Open Font License 1.1, see `fonts/CASCADIA-LICENSE.txt` |
 | `logo.svg`, `logo.png`, `../packaging/io.github.RandyNorthrup.ost.png`, `../../docs/logo_ost.png` | The OST app icon: a wide, centred "OST" plate in front of three people (one at each side, one in the middle), shaded with soft gradients in Fluent UI's brand purples, the people in pale lavender; drawn for this project by `make_logo.py` (the wordmark is Selawik Bold, outlined). It is OST's own mark, not Microsoft's: no Teams logo artwork, letterform or exact logo colours are used | MIT, as the rest of OST |
 | `../../src/api/app_permission_strings.json`, `../../src/api/app_permission_categories.json`, `../../src/api/app_locales.json` | Teams' app permission sentences (en-us), its permission category map and its locale names table, copied from the Teams client so the app details dialog reads the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `illustrations/chat-info-pane-search-keywords.svg`, `illustrations/chat-info-pane-pin.svg`, `illustrations/chat-info-pane-document-add.svg` | The pictures of Teams' chat details pane ("In this chat": Find in chat, Pin messages, Create and share content), downloaded from Teams' public asset store (`evergreen-assets/messaging/`) so the pane looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `illustrations/compose-drop.svg` | The picture of Teams' "Share in this chat" drop zone (files dragged over a chat), copied from the Teams client so the drop zone looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/followed-threads.png`, `illustrations/saved-items.png`, `illustrations/mentions.png` | Teams' Followed threads, Saved and Mentions pictures (shown until an item is picked), copied from the Teams client so those quick views look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/outlook-logo-20.svg` | The Outlook logo of Teams for personal use's Settings ▸ People ▸ Synced contacts, copied from the Teams client so the page looks the same. Outlook's logo is Microsoft's. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/calendar-clock-l-standard.svg`, `illustrations/calendar-clock-d-standard.svg` | Teams' calendar-and-clock illustration (light and dark), shown by a channel's Meetings pane when it finds none, copied from the Teams client's illustration CDN so the pane looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -11071,6 +11074,7 @@ icons/building-factory-20.svg: 1.1.347 assets/Building Factory/SVG/ic_fluent_bui
 icons/building-home-20.svg: 1.1.347 assets/Building Home/SVG/ic_fluent_building_home_20_regular.svg
 icons/building-multiple-20.svg: 1.1.347 assets/Building Multiple/SVG/ic_fluent_building_multiple_20_regular.svg
 icons/calendar-20.svg: 1.1.347 assets/Calendar/SVG/ic_fluent_calendar_20_regular.svg
+icons/calendar-3-day-20.svg: 1.1.347 assets/Calendar 3 Day/SVG/ic_fluent_calendar_3_day_20_regular.svg
 icons/calendar-add-20.svg: 1.1.347 assets/Calendar Add/SVG/ic_fluent_calendar_add_20_regular.svg
 icons/calendar-agenda-20.svg: 1.1.347 assets/Calendar Agenda/SVG/ic_fluent_calendar_agenda_20_regular.svg
 icons/calendar-arrow-right-20.svg: 1.1.347 assets/Calendar Arrow Right/SVG/ic_fluent_calendar_arrow_right_20_regular.svg
@@ -11413,6 +11417,7 @@ icons/frame-20.svg: 1.1.347 assets/Frame/SVG/ic_fluent_frame_20_regular.svg
 icons/full-screen-maximize-16.svg: 1.1.347 assets/Full Screen Maximize/SVG/ic_fluent_full_screen_maximize_16_regular.svg
 icons/full-screen-maximize-20.svg: 1.1.347 assets/Full Screen Maximize/SVG/ic_fluent_full_screen_maximize_20_regular.svg
 icons/gallery-20.svg: 1.1.347 assets/Grid/SVG/ic_fluent_grid_20_regular.svg
+icons/gif-20.svg: 1.1.347 assets/GIF/SVG/ic_fluent_gif_20_regular.svg
 icons/glance-20.svg: 1.1.347 assets/Glance/SVG/ic_fluent_glance_20_regular.svg
 icons/glance-horizontal-20.svg: 1.1.347 assets/Glance Horizontal/SVG/ic_fluent_glance_horizontal_20_regular.svg
 icons/glasses-20.svg: 1.1.347 assets/Glasses/SVG/ic_fluent_glasses_20_regular.svg
@@ -11637,6 +11642,7 @@ icons/people-20-filled.svg: 1.1.347 assets/People/SVG/ic_fluent_people_20_filled
 icons/people-20.svg: 1.1.347 assets/People/SVG/ic_fluent_people_20_regular.svg
 icons/people-add-20-filled.svg: 1.1.347 assets/People Add/SVG/ic_fluent_people_add_20_filled.svg
 icons/people-add-20.svg: 1.1.347 assets/People Add/SVG/ic_fluent_people_add_20_regular.svg
+icons/people-chat-20.svg: 1.1.347 assets/People Chat/SVG/ic_fluent_people_chat_20_regular.svg
 icons/people-checkmark-20.svg: 1.1.347 assets/People Checkmark/SVG/ic_fluent_people_checkmark_20_regular.svg
 icons/people-community-20.svg: 1.1.231 assets/People Community/SVG/ic_fluent_people_community_20_regular.svg
 icons/people-community-24-filled.svg: 1.1.347 assets/People Community/SVG/ic_fluent_people_community_24_filled.svg

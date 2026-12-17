@@ -1,9 +1,10 @@
 ---
 id: TASK-0752
 title: 'Date picker: the selected week framed as Teams, and My calendars ticked'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T07:13:00Z'
+updated_date: '2026-12-15T04:17:00Z'
 labels:
   - calendar
   - date-picker
@@ -19,7 +20,13 @@ Teams 26334 draws the selected week (or day) in the left date picker as #DCE0FA 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The selected week and day have Teams' frame
-- [ ] #2 My calendars' box is ticked when Teams' is
-- [ ] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
+- [x] #1 The selected week and day have Teams' frame
+- [x] #2 My calendars' box is ticked when Teams' is
+- [x] #3 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built (9a31ccc82, d70592322, db52d8962): the date picker frames the picked week or day (1 px #5B5FC7 over #DCE0FA; #7F85F5 in Dark and High contrast, measured); in Month it frames today in its own month, else the month's 1st; a group's checkbox counts the calendars it lists, so My calendars is ticked while Show all hides its unticked ones (mixed when they show), as Teams'. Light live (2026-12-13 19:26-19:36 UTC / 11:26-11:36 PT): OST Test 1 in testpc2's WSL, 1600 x 852, QML disk cache off, the audit's test events (deleted after). The picker frames the week; My calendars is ticked. Dark and High contrast (2026-12-14 11:33-11:40 UTC / 03:33-03:40 PT): this branch's build (cal15) in testpc2's WSL as OST Test 2, 1600 x 852, the audit's test events (deleted after), captures o6d_grid_* / o6c_grid_* (Work week, Week, Month), side by side with Teams desktop 26334's t3d_week / t3d_month / t3h_week / t3h_month (testpc2, OST Test 2, 2026-12-12, Teams' theme through teams_theme.sh). The week's frame #7F85F5 over its fill, My calendars ticked, as Teams'. (The Month capture's picker shows November: main's TASK-0744, fixed by #475.) Screenshots are kept by the calendar agent.
+<!-- SECTION:NOTES:END -->

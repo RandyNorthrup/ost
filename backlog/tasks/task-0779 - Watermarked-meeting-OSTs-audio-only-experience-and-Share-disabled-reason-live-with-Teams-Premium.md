@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T19:05:00Z'
-updated_date: '2026-12-14T01:19:00Z'
+updated_date: '2026-12-17T02:22:00Z'
 labels:
   - calls
   - meetings
@@ -37,4 +37,8 @@ TASK-0626 built the Share disabled reasons from Teams 26304's ShareButton rules,
   - No watermark rows and no end-to-end encryption. The meeting policy isn't why: the tenant's Global policy already has AllowWatermarkForScreenSharing and AllowWatermarkForCameraVideo True, according to the test-infra agent. A test-only "OST-TEST watermark" policy granted to test2 on 2026-12-14 reads back identical to Global. Still to find: whether Teams offers watermarks for a Meet now at all (or only for scheduled meetings), and Teams' own gate in its meeting-options code, before the next try.
 
 - Teams 26334's Meeting options form comes from the service. Its client chunks (calling-meeting-options-form, meeting-options-app, meeting-options-panel, on Microsoft's CDN) hold no watermark, green-room or verify-info keys or labels, only MeetingOptions GraphQL fragments. So the service decides per meeting which rows show. Next try: a meeting scheduled by test2 from its calendar (not a Meet now), opening its Meeting options, to see whether the watermark rows appear there.
+
+- 2026-12-17 02:12 UTC, OST only (int build in testpc2's WSL, as ost-test2 with Teams Premium): a meeting test2 scheduled ("OST watermark check (test accounts only)"), joined, then cancelled at 02:15.
+  - Its options, as OST reads them in the call (callWindow.controlsOptions), carry the protection keys: WatermarkVbssEnabled and WatermarkVideoEnabled (both false; pattern "tiled", opacity 30), MeetingEndToEndEncryption, PreventScreenCapture, IsCopyRestrictionEnforced and DetectSensitiveContentDuringScreenSharing (all false), and EnableMeetingBranding true with AppliedMeetingTheme (the tenant's test theme).
+  - So a scheduled meeting can carry a watermark. Next try: turn WatermarkVbssEnabled and WatermarkVideoEnabled on for a test-only scheduled meeting, then join it from Teams (which enforces it) and from OST (which can't), side by side, for AC #1 and #2.
 <!-- SECTION:NOTES:END -->

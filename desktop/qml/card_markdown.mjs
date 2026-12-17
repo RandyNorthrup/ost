@@ -120,10 +120,11 @@ export function plainText(s) {
 /// Adaptive Cards' flex basis, more than there is), the renderer's flex
 /// layout shrinks the auto and stretch columns by their size ("0 1 auto",
 /// "1 1 50px"; min-width 0), and px columns keep theirs ("0 0 auto"): no
-/// column runs past the card. `minimums` (by index) keeps a column at least
-/// as wide as a fixed-size image or icon in it, which Teams' CSS would let
-/// spill over the next column.
-export function columnWidths(specs, natural, inner, gaps, minimums) {
+/// column runs past the card. A fixed-size image keeps its size in a column
+/// shrunk under it and hangs into the gap after it, as Teams' (26304,
+/// measured: a 36 px avatar in a 23.27 px column); AdaptiveCard.qml clips it
+/// there, at the next column's edge (columnClip).
+export function columnWidths(specs, natural, inner, gaps) {
     const kinds = specs.map((spec, i) => {
         const w = spec === undefined || spec === null ? "stretch" : String(spec).toLowerCase();
         if (/px$/.test(w)) return { px: parseFloat(w) || 0 };
@@ -141,20 +142,61 @@ export function columnWidths(specs, natural, inner, gaps, minimums) {
         const rest = Math.max(0, room - auto);
         return kinds.map(k => k.px !== undefined ? k.px : k.auto !== undefined ? k.auto : rest * k.wt / Math.max(weights, 1));
     }
-    // Shrink by size; a column that would go under its least (a fixed-size
-    // image or icon in it) keeps that, and the rest shrink again.
-    const least = kinds.map((k, i) => k.px !== undefined ? k.px : Math.max(0, Number((minimums || [])[i]) || 0));
-    const out = kinds.map(k => k.px !== undefined ? k.px : null);
-    for (;;) {
-        let basis = 0, held = 0;
-        kinds.forEach((k, i) => { if (out[i] === null) basis += k.auto !== undefined ? k.auto : 50; else if (k.px === undefined) held += out[i]; });
-        const keep = basis > 0 ? Math.max(0, room - held) / basis : 0;
-        let again = false;
-        kinds.forEach((k, i) => {
-            if (out[i] !== null) return;
-            const w = (k.auto !== undefined ? k.auto : 50) * keep;
-            if (w < least[i]) { out[i] = least[i]; again = true; }
-        });
-        if (!again) return kinds.map((k, i) => out[i] !== null ? out[i] : (k.auto !== undefined ? k.auto : 50) * keep);
+    const basis = auto + 50 * flexible;
+    const keep = basis > 0 ? Math.max(0, room) / basis : 0;
+    return kinds.map(k => k.px !== undefined ? k.px : (k.auto !== undefined ? k.auto : 50) * keep);
+}
+
+/// How far a column's content may draw: its width and the gap after it (the
+/// last column, to the set's edge), so a fixed-size image hangs into the gap
+/// as in Teams but never over the next column's content, however far the
+/// column shrinks.
+export function columnClip(widths, gapsAfter, index) {
+    return Math.max(0, (Number(widths[index]) || 0) + (Number(gapsAfter[index]) || 0));
+}
+
+// One piece of a line of card HTML: a tag, an entity or a character.
+const PIECE = /<[^>]*>|&[#a-zA-Z0-9]{1,10};|[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g;
+const VOID = /^<(br|img|hr)\b/i;
+
+// The pieces in order (QML's JavaScript has no String.prototype.matchAll).
+function pieces(html) {
+    const out = [];
+    const re = new RegExp(PIECE.source, "g");
+    const s = String(html);
+    let m;
+    while ((m = re.exec(s)) !== null) out.push(m[0]);
+    return out;
+}
+
+/// The characters a line of card HTML shows (an entity is one).
+export function visibleLength(html) {
+    let n = 0;
+    for (const p of pieces(html)) if (p[0] !== "<" || p.length === 1) n++;
+    return n;
+}
+
+/// One line of card HTML cut to its first `count` characters, then an
+/// ellipsis inside the elements still open there (so it takes a link's
+/// colour, as Teams' text-overflow: ellipsis does), which are then closed.
+/// For a TextBlock without wrap: Qt elides no rich text (TASK-0813).
+export function truncateHtml(html, count) {
+    let out = "", seen = 0;
+    const open = [];
+    for (const p of pieces(html)) {
+        if (p[0] === "<" && p.length > 1) {
+            if (seen >= count) break;
+            out += p;
+            const t = /^<(\/)?([a-zA-Z][a-zA-Z0-9]*)/.exec(p);
+            if (t && !VOID.test(p) && !p.endsWith("/>")) {
+                if (t[1]) { const at = open.lastIndexOf(t[2].toLowerCase()); if (at >= 0) open.splice(at, 1); }
+                else open.push(t[2].toLowerCase());
+            }
+            continue;
+        }
+        if (seen >= count) break;
+        out += p;
+        seen++;
     }
+    return out + "\u2026" + open.reverse().map(t => "</" + t + ">").join("");
 }

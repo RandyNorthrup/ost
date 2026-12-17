@@ -1,11 +1,11 @@
 ---
 id: TASK-0816
 title: qmllint can't see desktop/qml's QML singletons (Mri, Presence, IconCache)
-status: In Progress
+status: Done
 assignee:
   - '@lint-debt-agent'
 created_date: '2026-12-15T04:28:00Z'
-updated_date: '2026-12-15T08:20:00Z'
+updated_date: '2026-12-15T13:37:00Z'
 labels:
   - qml
   - lint
@@ -44,3 +44,11 @@ IconCache, Mri and Presence are QML singletons (pragma Singleton; desktop/build.
 - Rebased after the 14 lint-debt PRs, #618, #623 and #532 (main 26b9d2fce); full tree again with CI's qmllint 6.10.2 on the MacBook (1 min 37 s): 15157 -> 15021, 29 files lower, none higher; import 60 -> 0, missing-property 576 -> 504.
 - test_the_build_registers_exactly_the_files_that_say_pragma_singleton skips where desktop/build.rs is absent (qmllint_pr_check's archive); CI's Lint job has it.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+qmllint reads desktop/qml's QML singletons (IconCache, Mri, Presence) as singletons (merged as #621): tools/lint/qmllint.py gives its scratch copy of the directory the qmldir the build gives it, made from the files (each type; pragma Singleton files as singletons).
+
+Baseline with CI's qmllint 6.10.2 over the whole tree: 15157 -> 15021 (import 60 -> 0, missing-property 576 -> 504), 29 files lower, none higher. Tests: the qmldir's content, a real qmllint run reading a singleton's property and function (fails without it), and desktop/build.rs registering exactly the pragma Singleton files.
+<!-- SECTION:FINAL_SUMMARY:END -->
