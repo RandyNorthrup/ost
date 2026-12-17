@@ -5945,8 +5945,9 @@ Item {
                             reminder: typeof f.reminder === "number" ? f.reminder : 15, isPrivate: !!f.isPrivate
                         }
                         // (A channel meeting's page sends its place chips and the
-                        // rooms it keeps.)
-                        if (f.locations) { out.locations = f.locations; if (f.rooms) out.rooms = f.rooms }
+                        // rooms it keeps; Outlook's page the rooms alone.)
+                        if (f.locations) out.locations = f.locations
+                        if (f.rooms) out.rooms = f.rooms
                         if (f.recurrence) {
                             const r = f.recurrence, pattern = { patternType: r.patternType }
                             for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]

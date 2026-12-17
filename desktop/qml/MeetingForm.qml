@@ -388,6 +388,8 @@ Item {
     property bool hideAttendees: false
     property string sensitivity: "normal"
     property var eventCategories: []
+    /// A category's colour tag for the menus (the calendar's categoryTagOf).
+    function categoryTag(color) { return categoryTagOf ? categoryTagOf(color) : undefined }
     /// The Prepare card's second row of chips (More suggestions).
     property bool moreSuggestions: false
     /// The time row's panel (Start date, times, All day, Recurring).
@@ -1483,7 +1485,7 @@ Item {
                         id: obCatsMenu
                         y: obCats.height + 1
                         radioColumn: true; radioLabelX: 50
-                        items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTagOf ? root.categoryTagOf(c.color) : undefined, checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
+                        items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
                             .concat([{ separator: true }, { label: qsTr("New category") }])
                         onPicked: i => {
                             const c = (root.categories || [])[i]
@@ -1625,7 +1627,7 @@ Item {
                 // (Teams' page beside Activity lets an invitation's show-as
                 // change, saved at once as Outlook's form does: Teams 26304 on
                 // testpc2, 2026-12-16, "Show as: Tentative ▾" then Category.)
-                enabledState: (!root.readOnly && !(root.existing && root.channel)) || (root.teamsPage && !!root.event.id && !root.event.is_cancelled)
+                enabledState: (!root.readOnly && !(root.existing && root.channel)) || (root.teamsPage && root.readOnly && !!root.event.id && !root.event.is_cancelled)
                 onClicked: showAsMenu.open()
                 MenuPopup {
                     id: showAsMenu
@@ -1643,14 +1645,14 @@ Item {
             // categories, saved at once).
             BarButton2 {
                 id: pageCategoryBtn
-                visible: root.teamsPage && !!root.event.id && !root.event.is_cancelled
+                visible: root.teamsPage && root.readOnly && !!root.event.id && !root.event.is_cancelled
                 label: qsTr("Category: %1").arg(root.eventCategories.length ? root.eventCategories.join(", ") : qsTr("None")); chevron: true
                 accessible: qsTr("Categories") + (root.eventCategories.length ? ", " + root.eventCategories.join(", ") : "")
                 onClicked: pageCategoryMenu.open()
                 MenuPopup {
                     id: pageCategoryMenu
                     y: pageCategoryBtn.height
-                    items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTagOf ? root.categoryTagOf(c.color) : undefined, checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
+                    items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
                     onPicked: i => {
                         const c = (root.categories || [])[i]
                         if (!c) return
@@ -1687,7 +1689,7 @@ Item {
                 MenuPopup {
                     id: categoryMenu
                     y: categoryBtn.height
-                    items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTagOf ? root.categoryTagOf(c.color) : undefined, checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
+                    items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
                     onPicked: i => {
                         const c = (root.categories || [])[i]
                         if (!c) return
