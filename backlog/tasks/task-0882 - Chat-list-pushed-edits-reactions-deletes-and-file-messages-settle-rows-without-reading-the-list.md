@@ -1,0 +1,32 @@
+---
+id: TASK-0882
+title: >-
+  Chat list: pushed edits, reactions, deletes and file messages settle rows
+  without reading the list
+status: To Do
+assignee: []
+created_date: '2026-12-17T20:06:00Z'
+labels:
+  - performance
+  - 0.6.1
+dependencies: []
+references:
+  - src/event_hub.rs
+  - desktop/src/backend_chat.rs
+  - desktop/src/backend_chat_logic.rs
+priority: medium
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+TASK-0849's re-measure (2026-12-17 19:05 UTC, OST Test 2 receiving a 5-minute scripted burst in a 1:1 chat): OST read the chat list 6 times (18 requests: CSA, the aggregator and the chat service each time); Teams 26304 read it 0 times. Each followed a push the list read decision (push_list_read) leaves to a read: an edit, a reaction or a delete (MessageUpdate, the Thread class: a read at most every 30 s) and a new file message (not carried whole: a read within 10 s). The push carries what the row would show: a reaction changes nothing a row shows, an edit or a delete of an older message leaves the row's newest message as it is, an edit of the newest message carries its new content, and a file message carries what the row's preview is made from (row_preview).
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A pushed reaction, or an edit or a delete of a message older than the row's newest, reads nothing for the list
+- [ ] #2 A pushed edit of the row's newest message updates its preview from the push, as a list read would show it, and reads nothing
+- [ ] #3 A new file message carried in a push updates its row as a text message does (time, sender, preview, order) and reads nothing
+- [ ] #4 Anything else a row shows (a topic, members, a delete of the newest message, a hide or a mute elsewhere) still reads the list as before; tests cover each case
+<!-- AC:END -->
