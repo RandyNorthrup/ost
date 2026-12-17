@@ -139,7 +139,7 @@ def scan(src):
             continue
         if c == "{":
             # (A comment between the type and its brace is whitespace.)
-            pre = re.sub(r"//[^\n]*", " ", re.sub(r"/\*.*?\*/", " ", src[max(0, i - 400) : i], flags=re.S))
+            pre = strip_comments(src[max(0, i - 400) : i])
             m = re.search(r"(?:^|[\s;:{(,\[])([A-Z]\w*(?:\.[A-Z]\w*)*)\s*$", pre)
             obj = bool(m) and not re.search(r"(=>|\)|=)\s*$", pre)
             inline = None
@@ -357,7 +357,7 @@ def owner(objs, o):
         focus = (
             a["type"] == "FocusScope" or "focus" in parts(t) or (binding(t, "focus") or "").strip().startswith("true")
         )
-        if arrows and focus:
+        if arrows and focus and not keys_off(t):
             return a
         if a["inline"]:
             break
@@ -411,6 +411,8 @@ class Tree:
             texts.append(d[1]["text"])
             p, typ = d[0], d[1]["type"]
             d = self.definition(p, typ)
+        if "." in typ and typ.rsplit(".", 1)[-1] in ACTIONS:
+            typ = typ.rsplit(".", 1)[-1]  # (`QQ.TapHandler` through `import QtQuick as QQ`)
         return typ, "\n".join(texts)
 
     def enables_inherited(self, path, o, base, text):

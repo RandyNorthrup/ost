@@ -381,6 +381,34 @@ class Accepts(unittest.TestCase):
         )
         self.assertEqual(run({"A": src}), [("A.qml", 4, "Rectangle with a TapHandler: no focus, keys, role, name")])
 
+    def test_a_url_before_a_handler_on_the_same_line(self):
+        src = (
+            "import QtQuick\nItem {\n"
+            '    Rectangle { property string help: "https://example.com"; TapHandler { onTapped: go() } }\n}\n'
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 3, "Rectangle with a TapHandler: no focus, keys, role, name")])
+
+    def test_an_owner_with_its_keys_off_is_no_group(self):
+        src = (
+            "import QtQuick\nItem {\n    activeFocusOnTab: true\n    Keys.onLeftPressed: prev()\n"
+            "    Keys.enabled: false\n    Rectangle {\n        Accessible.role: Accessible.Button\n"
+            '        Accessible.name: "x"\n        TapHandler { onTapped: go() }\n    }\n}\n'
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 6, "Rectangle with a TapHandler: no focus, keys")])
+
+    def test_handlers_through_a_qtquick_import_qualifier(self):
+        src = (
+            "import QtQuick as QQ\nQQ.Item {\n    QQ.Rectangle { QQ.TapHandler { onTapped: go() } }\n"
+            "    QQ.MouseArea { onClicked: go() }\n}\n"
+        )
+        self.assertEqual(
+            run({"A": src}),
+            [
+                ("A.qml", 3, "QQ.Rectangle with a QQ.TapHandler: no focus, keys, role, name"),
+                ("A.qml", 4, "QQ.MouseArea with a QQ.MouseArea: no focus, keys, role, name"),
+            ],
+        )
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
