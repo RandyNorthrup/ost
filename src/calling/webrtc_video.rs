@@ -1187,9 +1187,24 @@ impl RtpLine {
     }
 
     /// The next packet's sequence number (unique even while an old sender
-    /// is still finishing beside a new one; probe padding takes them too).
+    /// is still finishing beside a new one).
     pub(crate) fn take_seq(&self) -> u16 {
         self.next_seq.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// The sequence number after `last`, if nothing has taken it yet: a
+    /// probe numbers on from the last packet sent only while no other
+    /// packet has been numbered, so it never overtakes media waiting to go.
+    pub(crate) fn take_seq_after(&self, last: u16) -> Option<u16> {
+        let next = last.wrapping_add(1);
+        self.next_seq
+            .compare_exchange(
+                next,
+                next.wrapping_add(1),
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
+            .ok()
     }
 
     /// The RTP timestamp now (90 kHz from when the line was set up).

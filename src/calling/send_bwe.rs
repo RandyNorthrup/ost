@@ -287,6 +287,22 @@ impl SendSide {
         Some(cluster)
     }
 
+    /// Probe `cluster` went out as only `sent` packets (the camera numbered
+    /// media first): too few to measure, it's forgotten and the same rate
+    /// is tried at the next chance.
+    pub fn probe_cut_short(&mut self, cluster: &ProbeCluster, sent: usize) {
+        if sent < PROBE_MIN_PACKETS
+            && self
+                .prober
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.cluster.id == cluster.id)
+        {
+            self.prober.pending = None;
+            self.prober.further = Some(cluster.bps);
+        }
+    }
+
     /// The probe cluster's result once enough of its feedback is in: the
     /// lower of the rate it was sent at and the rate it arrived at.
     fn probe_result(&mut self) -> Option<f64> {

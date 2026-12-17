@@ -1345,8 +1345,9 @@ async fn received_video(peer: &UdpSocket, srtp: &mut srtp::SrtpStreams) -> (usiz
 
 /// On the camera's line, the first frame is followed by a bandwidth probe:
 /// padding-only packets on the camera's SSRC, numbered after the frame and
-/// carrying the transport-wide sequence (TASK-0845). Never inside a frame:
-/// only after the packet with the marker bit.
+/// carrying the transport-wide sequence (TASK-0845). Never inside a frame
+/// (only after the packet with the marker bit), and never numbered past
+/// media the camera has numbered but not yet sent.
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
@@ -1382,16 +1383,24 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
     ))
     .unwrap();
     assert_eq!(received_video(&peer, &mut peer_srtp).await, (1, vec![]));
-    // Its last (marker set): the probe follows.
+    // Its last (marker set), but the camera has already numbered the next
+    // frame's packet: no probe, or padding would overtake it.
     let last = line.take_seq();
-    let mut end = rtp::encode(PT_H264_OFFER, last, 90_000, OUR_VIDEO, &[0x7c; 50]);
-    end[1] |= 0x80;
-    tx.send(end).unwrap();
+    let next = line.take_seq();
+    let frame = |seq| {
+        let mut p = rtp::encode(PT_H264_OFFER, seq, 90_000, OUR_VIDEO, &[0x7c; 50]);
+        p[1] |= 0x80;
+        p
+    };
+    tx.send(frame(last)).unwrap();
+    assert_eq!(received_video(&peer, &mut peer_srtp).await, (1, vec![]));
+    // That frame sent, nothing else numbered: the probe follows it.
+    tx.send(frame(next)).unwrap();
     let (media, seqs) = received_video(&peer, &mut peer_srtp).await;
     assert_eq!(media, 1);
     assert!(seqs.len() >= 5, "probe packets {}", seqs.len());
     let want: Vec<u16> = (1..=seqs.len() as u16)
-        .map(|i| last.wrapping_add(i))
+        .map(|i| next.wrapping_add(i))
         .collect();
     assert_eq!(seqs, want, "numbered on after the frame");
     drop(tx);
