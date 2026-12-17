@@ -241,6 +241,35 @@ fn a_quiet_stream_releases_everything_held_past_several_holes() {
     assert_eq!(order(&mut r, &[2]), [2]);
 }
 
+/// Codex's reproduction: a burst with 32 holes, then a camera recovering
+/// at 10 fps (a picture every 9000 ticks). The first packet that takes
+/// what's held past the window releases everything held, hole after hole,
+/// with the recovery IDR; not one hole per packet that comes (3.2 s at
+/// 10 fps, with the IDR held all along).
+#[test]
+fn a_late_packet_past_the_window_goes_on_past_every_hole() {
+    let mut r = Reorder::default();
+    let mut out = Vec::new();
+    r.push(pkt(0, 1000, false, &[0x41]), &mut out);
+    // 2, 4 .. 64 arrive; 1, 3 .. 63 are lost (32 holes).
+    for s in (2..=64u16).step_by(2) {
+        r.push(pkt(s, 1000, false, &[0x41]), &mut out);
+    }
+    assert_eq!(out.len(), 1);
+    // The recovery IDR 100 ms later: still inside the 120 ms window.
+    r.push(pkt(65, 1000 + 9000, true, &[0x65]), &mut out);
+    assert_eq!(out.len(), 1);
+    // The next picture, 100 ms after that: past it. Everything held goes
+    // on now, the IDR and this picture with it.
+    r.push(pkt(66, 1000 + 18_000, true, &[0x41]), &mut out);
+    let seqs: Vec<u16> = out.iter().map(|p| p.seq).collect();
+    let mut want: Vec<u16> = vec![0];
+    want.extend((2..=64u16).step_by(2));
+    want.extend([65, 66]);
+    assert_eq!(seqs, want);
+    assert_eq!(r.counts.gaps, 32);
+}
+
 /// `give_up` (a size or age limit in `push`) still goes on only to the
 /// next hole.
 #[test]

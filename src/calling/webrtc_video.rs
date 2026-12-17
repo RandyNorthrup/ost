@@ -117,15 +117,25 @@ impl Reorder {
         }
         self.counts.early += 1;
         self.held.push(p);
-        let base = self.held[0].timestamp;
+        // The missing packet isn't coming: go on past hole after hole
+        // until what's still held is back inside the window (not one hole
+        // per packet that comes, which would hold a picture behind several
+        // losses for as many packets).
+        while self.over_limits() && self.give_up(out) {}
+    }
+
+    /// What's held is more than the window allows: too many packets, or
+    /// spanning more than `REORDER_TICKS` of the stream.
+    fn over_limits(&self) -> bool {
+        let Some(first) = self.held.first() else {
+            return false;
+        };
+        let base = first.timestamp;
         let (lo, hi) = self.held.iter().fold((0i32, 0i32), |(lo, hi), h| {
             let d = h.timestamp.wrapping_sub(base) as i32;
             (lo.min(d), hi.max(d))
         });
-        if self.held.len() > REORDER_PACKETS || hi.abs_diff(lo) > REORDER_TICKS {
-            // The missing packet isn't coming.
-            self.give_up(out);
-        }
+        self.held.len() > REORDER_PACKETS || hi.abs_diff(lo) > REORDER_TICKS
     }
 
     /// Goes on after the gap: the held packets from the oldest on (the
