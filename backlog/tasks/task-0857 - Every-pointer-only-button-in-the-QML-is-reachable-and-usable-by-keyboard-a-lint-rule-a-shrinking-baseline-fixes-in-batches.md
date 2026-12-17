@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-17T02:56:00Z'
+updated_date: '2026-12-17T10:06:00Z'
 labels:
   - qml
   - lint
@@ -38,4 +38,8 @@ OST's chat header call button (Conversation.qml's HeaderAction, a Rectangle plus
 
 <!-- SECTION:NOTES:BEGIN -->
 Teams' keyboard model: the walk (UI Automation, focus keys only: Tab, Shift+Tab, F6, arrows, Home, End, Esc; no Enter, Space or typing) is booked on testpc1 (teams-testpc1 + acct-ost-test1) 2026-12-17 06:55-07:25 UTC (22:55 Pacific). testpc1's Teams auto-updated to 26334.1703 tonight, so this walk measures 26334, not the 26304 reference; the log records the version it read.
+
+Walk 1 (testpc1, 2026-12-17 06:55-06:58 UTC, Teams 26334.1703.5459.7547, focus keys only). Chat view: Tab cycles 19 stops: app bar (one stop) > chat list header toolbar > filter toolbar > More filters > chat list tree (one stop) > the item's More chat options > Teams and channels (Jump to) > chat participants > tab list > chat header actions toolbar (one stop) > message list > compose box > formatting toolbar (one stop) > send toolbar > title bar: Collapse app bar, Back, Search, Settings and more, Profile; Shift+Tab reverses. F6 cycles chat list header > chat header > compose > search > app bar; Shift+F6 reverses. Chat list tree: Down/Up move and open, Home first item, End last, Right into the item's ··· button, Left back. Not measured yet (walk 2, 12:05 UTC): app bar arrows, message hover bar, compose toolbar arrows, calendar grid.
+
+Stray, per the stray-message rule: testpc1's Teams was signed in as OST Test 3, not test1, while walk 1 held acct-ost-test1. Two Down presses in its chat list selected and so opened two of test3's unread group chats ('OST meet now check 3', 'OST group test'), which are probably marked read now. Nothing was sent or changed otherwise. Walk 2 holds acct-ost-test3.
 <!-- SECTION:NOTES:END -->
