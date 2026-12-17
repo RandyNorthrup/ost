@@ -917,6 +917,18 @@ impl qobject::Backend {
         crate::mem_trim::heap_in_use_mb()
     }
 
+    pub fn clock_us(&self) -> f64 {
+        if !cfg!(feature = "test-harness") {
+            return -1.0;
+        }
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+            * 1e6
+    }
+
     pub fn perf_mark(&self, stage: &QString, took_ms: f64, count: i32) {
         crate::open_timing::mark(&stage.to_string(), took_ms, i64::from(count));
     }
@@ -957,6 +969,12 @@ impl qobject::Backend {
                 "couldn't change where the sign-in is kept: {}",
                 short_error(&e)
             );
+        }
+    }
+
+    pub fn dismiss_status(mut self: Pin<&mut Self>) {
+        if !self.rust().status_text.is_empty() {
+            self.as_mut().set_status_text(QString::default());
         }
     }
 
@@ -1110,7 +1128,7 @@ impl qobject::Backend {
                         tracing::warn!("missed {n} push events; reloading");
                         let _ = qt.queue(|mut this| {
                             this.as_mut().reload_messages();
-                            this.as_mut().reload_chats_soon();
+                            this.as_mut().reload_chats_soon(true);
                         });
                         continue;
                     }
@@ -1176,8 +1194,14 @@ impl qobject::Backend {
                     .filter(|w| !w.messages.is_empty())
                     .collect();
                 let arrived = std::time::Instant::now();
-                let _ = qt
-                    .queue(move |mut this| this.as_mut().on_chat_push(ids, unread, whole, arrived));
+                // (What it changed of each conversation: whether the chat
+                // list needs a read, TASK-0849.)
+                let changes = push.list_changes();
+                let horizons = push.conversation_horizons();
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut()
+                        .on_chat_push(ids, unread, whole, changes, horizons, arrived)
+                });
             }
         });
     }
@@ -5145,14 +5169,41 @@ impl qobject::Backend {
             c @ ("BR" | "TR" | "BL" | "TL") => std::ffi::CString::new(c).unwrap_or_default(),
             _ => c"BR".to_owned(),
         };
-        // SAFETY: on the Qt thread; both are C strings.
+        // The output Settings ▸ Notifications pins the banner to where the
+        // desktop has no primary output (desktop.json `bannerOutput`, an
+        // output's name; empty: the compositor's choice).
+        let output = with_settings(|m| {
+            m.get("bannerOutput")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
+        });
+        let output = std::ffi::CString::new(output).unwrap_or_default();
+        // SAFETY: on the Qt thread; all three are C strings.
         unsafe {
             ost_banner_place(
                 BANNER_WINDOW_TITLE.as_ptr(),
                 corner.as_ptr(),
                 BANNER_EDGE_MARGIN,
+                output.as_ptr(),
             )
         }
+    }
+
+    pub fn banner_output(&self) -> QString {
+        // SAFETY: on the Qt thread; native.cpp's line stays valid until the
+        // next placement, and is copied here at once.
+        let line = unsafe { ost_banner_output() };
+        if line.is_null() {
+            return QString::default();
+        }
+        // SAFETY: a NUL-terminated string from native.cpp (see above).
+        QString::from(&*unsafe { std::ffi::CStr::from_ptr(line) }.to_string_lossy())
+    }
+
+    pub fn banner_has_primary(&self) -> bool {
+        // SAFETY: on the Qt thread.
+        unsafe { ost_banner_has_primary() }
     }
 
     pub fn open_from_notification(

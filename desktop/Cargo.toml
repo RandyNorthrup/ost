@@ -38,6 +38,11 @@ qrcode = { version = "0.15", default-features = false }
 rquickjs = "=0.15.0"
 seccompiler = "0.5"
 libc = "0.2"
+# The broker cookie's expiry (a JWT's claims; web_sso.rs).
+base64 = "0.23"
+# --websso-redirect-test's stand-in HTTPS server (test-harness builds only;
+# the version the engine already uses).
+openssl = { version = "0.10", optional = true }
 
 [features]
 # The desktop test harness (docs/desktop.md "Test harness"): the
@@ -47,7 +52,7 @@ libc = "0.2"
 # traffic-dump variables (teams-cli's dev-hooks). For development and CI
 # only; release packages never enable it, and a build without it refuses
 # those flags at launch.
-test-harness = ["teams-cli/dev-hooks"]
+test-harness = ["teams-cli/dev-hooks", "dep:openssl"]
 
 [build-dependencies]
 cxx-qt-build = "0.10"

@@ -38,9 +38,10 @@ Window {
     // "Chat | OST Test Team | General | OST", "Calendar | OST".
     title: {
         const app = rail.apps.concat(rail.extraApps).find(a => a.key === rail.current)
-        const item = rail.current !== "chat" || !conversation.visible || !chatBackend.currentChatName ? ""
-            : conversation.isChannel && conversation.teamName ? conversation.teamName + " | " + chatBackend.currentChatName
-            : chatBackend.currentChatName
+        const chatName = chatBackend.currentChatName
+        const item = rail.current !== "chat" || !conversation.visible || !chatName ? ""
+            : conversation.isChannel && conversation.teamName ? conversation.teamName + " | " + chatName
+            : chatName
         // With another account on the device each window also names its
         // account, as Teams: "Chat | Personal | <email> | …" or
         // "Chat | <org> | <email> | …".
@@ -81,19 +82,42 @@ Window {
         property var warming: []
         function warm() {
             if (impl || warming.length) return
+            prepareSso()
             warming = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
+        }
+        // Single sign-on through Microsoft's identity broker (TASK-0773;
+        // web_sso.rs): made when Qt WebEngine is first wanted, never at
+        // start-up. It looks for the broker in the background, ahead of
+        // the first page; without the broker nothing more happens.
+        property var sso: null
+        property Component ssoMaker: Component { WebSso {} }
+        function ssoObject() {
+            if (!sso) sso = ssoMaker.createObject(window)
+            return sso
+        }
+        function prepareSso() { const s = ssoObject(); s.prepare(backend.userMail); return s }
+        // Once a sign-in names the account, the broker's refresher follows
+        // it: a device with several broker accounts gets this account's
+        // header, and one chosen before the sign-in goes if it was another
+        // account's (web_sso.rs start(); TASK-0773, Codex).
+        property Connections ssoAccount: Connections {
+            target: backend
+            // (Signing out takes the credential out of every profile.)
+            function onSignedInChanged() { if (!webAppsProfile.sso) return; if (backend.signedIn) webAppsProfile.sso.prepare(backend.userMail); else webAppsProfile.sso.signedOut() }
+            function onUserMailChanged() { if (backend.signedIn && webAppsProfile.sso) webAppsProfile.sso.prepare(backend.userMail) }
         }
         // The renewal's page and the profile compiled in the background
         // (Qt WebEngine's import with them), then `then` (TASK-0492).
         property var renewWarm: []
         function warmRenewal(then) {
+            prepareSso()
             if (!renewWarm.length) renewWarm = (impl ? ["RenewWeb.qml"] : ["WebProfile.qml", "RenewWeb.qml"]).map(f => Qt.createComponent(f, Component.Asynchronous))
             var settled = () => renewWarm.every(c => c.status !== Component.Loading)
             if (settled()) { then(); return }
             for (var c of renewWarm) c.statusChanged.connect(() => { if (settled()) { var t = then; then = () => {}; t() } })
         }
         function shared() {
-            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend })
+            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend, sso: ssoObject() })
             return impl.shared()
         }
     }
@@ -124,6 +148,8 @@ Window {
     }
     // The app's theme (call windows keep their own, see callsDark).
     readonly property QtObject appTheme: theme
+    // The app-wide error line's dismiss (issue #671).
+    function dismissStatus() { backend.dismissStatus() }
     /// The call backend (Rust registers it), for this window's new code.
     readonly property var calls: callBackend
     /// Teams' "Always use dark theme for calls and meetings" (its
@@ -5637,6 +5663,7 @@ Window {
         messages: window.parseMessages(chatBackend.messagesJson)
         perfTimed: true
         messagesStale: chatBackend.messagesCached
+        loadSource: chatBackend
         busy: backend.busy
         onSend: text => chatBackend.sendMessage(text)
         onCall: callBackend.startCall()
@@ -5859,11 +5886,33 @@ Window {
         visible: height > 0
         color: theme.unreadTint
         Text {
+            id: statusLine
             x: 12; anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x - statusDismiss.width - 8
+            elide: Text.ElideRight
             textFormat: Text.PlainText
             text: backend.statusText
             font.family: theme.font; font.pixelSize: theme.small
             color: theme.danger
+        }
+        // Dismiss (issue #671: the line had no way to go; it also goes by
+        // itself once a load or a read of the chat list works).
+        Rectangle {
+            id: statusDismiss
+            anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+            width: 20; height: 20; radius: 4
+            color: statusDismissHover.hovered ? Qt.rgba(statusLine.color.r, statusLine.color.g, statusLine.color.b, 0.15) : "transparent"
+            Text {
+                anchors.centerIn: parent
+                text: "\u2715"
+                font.family: statusLine.font.family; font.pixelSize: 12
+                color: statusLine.color
+            }
+            HoverHandler { id: statusDismissHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: window.dismissStatus() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Dismiss")
+            Accessible.onPressAction: window.dismissStatus()
         }
     }
     // Room mode: OST runs as a Teams Rooms device; its front-of-room home

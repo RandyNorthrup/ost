@@ -130,6 +130,16 @@ jobs:
       # build dependencies).
       - name: Task files name no later task
         run: sh tools/lint/lint.sh tasks
+      # Changelog entries are fragments (changelog.d/README.md): a pull
+      # request into main that adds an entry to CHANGELOG.md's Unreleased
+      # section, which every pull request used to edit at the same spot,
+      # fails with the way to add a fragment instead, and one that changes
+      # the version must have assembled them. (A backport into another
+      # branch isn't checked; the release's own assembly only empties
+      # Unreleased.)
+      - name: Changelog entries are fragments in changelog.d
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: sh tools/lint/lint.sh changelog
   audit:
     # The dependency policy (SECURITY.md, "Dependency policy";
     # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
@@ -291,7 +301,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest"
+          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest"
           # shellcheck disable=SC2086  # one package per word
           if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends $linters; fi
           # shellcheck disable=SC2086  # one package per word
@@ -476,6 +486,33 @@ jobs:
       # dragging and clicking (src/webengine.cpp).
       - name: The C++ glue's QML items work (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --glue-test
+      # The sign-in page waits for the identity broker's look (TASK-0773):
+      # with the real WebSso and the look pending, the page must still show
+      # (qml/HarnessTimers.qml --sso-wait-test). Its own profile. The whole
+      # window loads, Qt WebEngine with it, so it runs as the startup guard
+      # (tools/perf/ci_guard.sh) runs the window on the runner: without
+      # Chromium's sandbox.
+      - name: The sign-in page shows while the broker is looked for (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --sso-wait-test 2>&1) || true
+          echo "$out" | grep -a SSOWAIT || true
+          echo "$out" | grep -aq "SSOWAIT PASS" || { echo "::error::the sign-in page didn't show while the broker was looked for; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
+      # The identity broker's credential header reaches
+      # https://login.microsoftonline.com and nothing else, redirects
+      # included (TASK-0773): the real sign-in plugin, local servers behind
+      # the real host names (qml/WebSsoRedirectTest.qml). As above, the
+      # window runs without Chromium's sandbox on the runner.
+      - name: The broker's credential stays on Microsoft's sign-in host, redirects included (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 180 target/debug/ost-desktop --websso-redirect-test 2>&1) || true
+          echo "$out" | grep -a WEBSSOREDIRECT || true
+          echo "$out" | grep -aq "WEBSSOREDIRECT PASS" || { echo "::error::the broker's credential test didn't pass; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)

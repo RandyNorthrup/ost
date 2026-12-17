@@ -9,6 +9,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "sign_in_nav.mjs" as SignInNav
+import "sign_in_sso.mjs" as SignInSso
 import "overlap_check.mjs" as OverlapCheck
 import "web_auth.mjs" as WebAuth
 
@@ -267,16 +268,87 @@ QtObject {
             var wh = arg.split("x").map(Number)
             window.width = wh[0]; window.height = wh[1]
         } else if (cmd === "view") {
-            // view <app> | chat:<chat id> (that chat open) | chat-unnamed[:<chat id>] (a chat
+            // view <app> | chat:<chat or channel id> (that chat open) | chat-unnamed[:<chat id>] (a chat
             // opened with an empty name, as a call, a toast or a link opens it; the first chat
             // in the list when no id is given)
             var c = arg.indexOf(":"), app = c < 0 ? arg : arg.slice(0, c), id = c < 0 ? "" : arg.slice(c + 1)
             if (app === "chat-unnamed" || (app === "chat" && id)) {
                 rail.current = "chat"
                 var row = id ? chatList.chats.find(x => x.id === id) : chatList.chats[0]
+                // (a channel isn't in the chat list: its team's entry in teamsJson names it)
+                if (!row && id) {
+                    var vteams = []
+                    try { vteams = JSON.parse(chatBackend.teamsJson || "[]") } catch (e) {}
+                    for (var vt = 0; vt < vteams.length && !row; vt++) row = (vteams[vt].channels || []).find(ch => ch.id === id) || null
+                }
                 if (row) chatBackend.selectChat(row.id, app === "chat" ? row.name : "")
                 console.warn("RC view", app, row ? row.id : "no chat")
             } else rail.current = app
+        } else if (cmd === "overlap-scroll") {
+            // overlap-scroll <name> <json>: scroll the list under "scroll.at" and scan
+            // (OverlapScan.qml scanScrolled: to, dy, by, v, after)
+            if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+            var sp2 = arg.indexOf(" ")
+            var o2 = Object.assign({ theme: theme.mode }, sp2 < 0 ? {} : JSON.parse(arg.slice(sp2 + 1)))
+            var st = overlapScanner ? overlapScanner.scanScrolled(window, sp2 < 0 ? arg : arg.slice(0, sp2), overlapDir, o2) : null
+            console.warn("RC overlap-scroll", arg.split(" ")[0], st ? JSON.stringify(st) : "skipped")
+        } else if (cmd === "overlap-transition") {
+            // overlap-transition <what> <name>: open what (as overlap-open), scan 40, 120 and 450 ms
+            // later, close it, scan again as often (the moments a popup, pane or dialog opens and
+            // closes: <name>-open40 ... <name>-close450)
+            if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+            var tw = arg.split(" ")
+            if (overlapScanner) overlapScanner.transition(window, tw[1] || tw[0], overlapDir, { theme: theme.mode },
+                () => harness.overlapCommand("overlap-open", tw[0]), () => harness.overlapCommand("overlap-open", "close"))
+        } else if (cmd === "overlap-lists") {
+            // overlap-lists: log the lists on show (OVERLAP-LISTS <json>) for a sweep to scroll
+            if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+            if (overlapScanner) overlapScanner.lists(window)
+        } else if (cmd === "overlap-fixture") {
+            // overlap-fixture translucent|opaque|alpha|none: the scan's own test popup (alpha: a
+            // patch that writes alpha 0.5 into the window's frame)
+            if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
+            if (overlapScanner) overlapScanner.fixture(window, arg)
+        } else if (cmd === "overlap-open") {
+            // overlap-open hoverbar|msgmenu|rightmenu|reactions|chatmenu|emoji|hovercard|railtip|
+            // participants|dialog|notify|close:
+            // a popup or bar over the open chat, on the message nearest the middle of its list
+            var ml = conversation.listForTest(), mid = null, best = 1e9
+            for (var mi = 0; ml && mi < ml.count; mi++) {
+                var md = ml.itemAtIndex(mi)
+                if (!md || !md.visible || md.isRow || !md.modelData || !md.modelData.id) continue
+                var mc = md.mapToItem(ml, 0, md.height / 2).y
+                if (mc > 0 && mc < ml.height && Math.abs(mc - ml.height / 2) < best) { best = Math.abs(mc - ml.height / 2); mid = md }
+            }
+            var mid2 = mid ? mid.modelData.id : ""
+            if (arg === "hoverbar") conversation.forceBarId = mid2
+            else if (arg === "msgmenu" && mid) {
+                conversation.forceBarId = mid2
+                Qt.callLater(() => { var b = conversation.hoverBarForTest(mid2); conversation.openMessageMenu(mid.modelData, b && b.moreButtonForTest ? b.moreButtonForTest : mid, false, 0, 0, "chat") })
+            } else if (arg === "rightmenu" && mid) conversation.openMessageMenu(mid.modelData, mid, true, mid.width / 2, mid.height / 2, "chat")
+            else if (arg === "reactions" && mid) {
+                conversation.forceBarId = mid2
+                Qt.callLater(() => conversation.openReactionPicker(mid2, conversation.hoverBarForTest(mid2) || mid))
+            } else if (arg === "chatmenu") conversation.openChatMenuForTest()
+            else if (arg === "emoji") conversation.openEmojiForTest()
+            else if (arg === "hovercard") conversation.hoverTitleForTest(true)
+            else if (arg === "railtip") { var rt = rail.itemForTest(1); if (rt) rt.tipShownForTest = true }
+            else if (arg === "participants") conversation.openParticipantsForTest()
+            else if (arg === "dialog") conversation.leaveAskForTest().open()
+            else if (arg === "notify") { var cm = conversation.chatMenuForTest(); cm.open(); conversation.showChatNotify(cm.contentItem) }
+            else if (arg === "close") {
+                conversation.forceBarId = ""
+                try { conversation.closeChatMenuForTest() } catch (e) {}
+                try { conversation.closeMessageMenuForTest() } catch (e) {}
+                try { conversation.closePickerForTest() } catch (e) {}
+                try { conversation.funPickerForTest().close() } catch (e) {}
+                try { conversation.hoverTitleForTest(false) } catch (e) {}
+                try { conversation.closeParticipantsForTest() } catch (e) {}
+                try { if (conversation.leaveAskForTest().opened) conversation.leaveAskForTest().close() } catch (e) {}
+                try { conversation.chatNotifyForTest().close() } catch (e) {}
+                for (var rk = 0; rk < 12; rk++) { var ri = rail.itemForTest(rk); if (ri) ri.tipShownForTest = false }
+            }
+            console.warn("RC overlap-open", arg, mid2 || "no message")
         } else return false
         return true
     }
@@ -444,6 +516,59 @@ QtObject {
     // (A list, not a default property: a document's root can't take
     // children through a default property it declares itself.)
     property list<QtObject> timers: [
+
+    // --sso-wait-test (TASK-0773; no sign-in, no network): the sign-in
+    // page's wait for the identity broker (sign_in_sso.mjs), run as
+    // SignIn.qml runs it with a real WebSso object whose look is still
+    // pending (a new one, never asked to look; the window's own has
+    // looked by now): the wait must take the pending path, the page must
+    // be shown within its 3 s, and no member it uses may be missing.
+    // Logs SSOWAIT PASS or SSOWAIT FAIL, then quits. CI runs it.
+    Timer {
+        running: Qt.application.arguments.indexOf("--sso-wait-test") >= 0
+        interval: 250; repeat: true
+        property int ticks: 0
+        property int shows: 0
+        property string how: ""
+        property Timer wait: Timer { interval: 3000 }
+        onTriggered: {
+            ticks++
+            if (ticks === 1) {
+                const sso = webAppsProfile.ssoMaker.createObject(harness)
+                console.warn("SSOWAIT members lookedUp:", typeof sso.lookedUp, "lookedUpChanged:", typeof (sso.lookedUpChanged && sso.lookedUpChanged.connect))
+                try {
+                    how = SignInSso.whenLookedUp(sso, () => shows++, wait)
+                } catch (e) {
+                    console.warn("SSOWAIT FAIL the wait threw:", e)
+                    Qt.quit()
+                }
+            } else if (shows > 0) {
+                console.warn(how === "waiting" ? "SSOWAIT PASS" : "SSOWAIT FAIL the look wasn't pending", how, "shown after", ticks * 250, "ms")
+                Qt.quit()
+            } else if (ticks > 20) {
+                console.warn("SSOWAIT FAIL the page wasn't shown within 5 s", how)
+                Qt.quit()
+            }
+        }
+    },
+
+    // --websso-redirect-test (TASK-0773; no sign-in): the identity broker's
+    // credential header goes to https://login.microsoftonline.com and
+    // nowhere else, redirects included (WebSsoRedirectTest.qml, with the
+    // local servers of src/websso_redirect_test.rs). CI runs it.
+    Timer {
+        running: Qt.application.arguments.indexOf("--websso-redirect-test") >= 0
+        interval: 500
+        onTriggered: {
+            const c = Qt.createComponent("WebSsoRedirectTest.qml")
+            if (c.status !== Component.Ready) {
+                console.warn("WEBSSOREDIRECT FAIL", c.errorString())
+                Qt.quit()
+                return
+            }
+            c.createObject(window.contentItem, { sso: webAppsProfile.ssoMaker.createObject(harness) })
+        }
+    },
 
     // --calls-history-test with --shots=<dir> (TASK-0355): the Calls app's history
     // as Teams desktop shows it: logs CALLS <row> for every row, then
@@ -5114,6 +5239,24 @@ QtObject {
             else if ((arg("cal-outlook-language") || arg("cal-mailbox-settings")) && step === 3) calendarBackend.calendarAction(arg("cal-outlook-language") ? "outlookLanguage" : "mailboxSettings", "{}")
             else if (arg("cal-outlook-language") && arg("cal-mailbox-settings") && step === 6) calendarBackend.calendarAction("mailboxSettings", "{}")
             else if ((arg("cal-outlook-language") || arg("cal-mailbox-settings")) && step === 9) Qt.quit()
+            // --cal-slot-new=<YYYY-MM-DDTHH:MM> (local): a 30-minute slot
+            // selected there and opened as its double click does (New event
+            // at that slot's times, TASK-0740); its compose link logged.
+            else if (arg("cal-slot-new") && step === 4) {
+                const c = needCalendar(), d = new Date(arg("cal-slot-new"))
+                c.selDate = d; c.selStart = d.getHours() * 60 + d.getMinutes(); c.selEnd = c.selStart + 30
+                c.openFormAtSelection()
+                console.warn("CALTEST slot-new", c.selCol, decodeURIComponent(c.composeUrl))
+            } else if (arg("cal-slot-new") && step === 12) { cap("slot-new"); Qt.quit() }
+            // --cal-window-close=<subject>: the event's window shut by Esc's
+            // action and by its Close, untouched (shuts at once) and after a
+            // change (Discard event first; its OK shuts it), TASK-0739.
+            else if (arg("cal-window-close") && [2, 8, 14].indexOf(step) >= 0) console.warn("CALTEST window-close open", step, needCalendar().pageForTest(arg("cal-window-close")), needCalendar().formShownForTest())
+            else if (arg("cal-window-close") && step === 5) { needCalendar().pageFormForTest().requestClose(); Qt.callLater(() => console.warn("CALTEST window-close esc untouched shown", needCalendar().formShownForTest())) }
+            else if (arg("cal-window-close") && step === 11) { needCalendar().pageFormForTest().stripCloseForTest(); Qt.callLater(() => console.warn("CALTEST window-close close untouched shown", needCalendar().formShownForTest())) }
+            else if (arg("cal-window-close") && step === 17) { const f = needCalendar().pageFormForTest(); f.dirty = true; f.stripCloseForTest(); Qt.callLater(() => console.warn("CALTEST window-close close changed discard", f.discardShownForTest(), "shown", needCalendar().formShownForTest())) }
+            else if (arg("cal-window-close") && step === 19) { cap("window-discard"); needCalendar().pageFormForTest().discardOkForTest(); Qt.callLater(() => console.warn("CALTEST window-close discard ok shown", needCalendar().formShownForTest())) }
+            else if (arg("cal-window-close") && step === 21) Qt.quit()
             else if (arg("cal-cancel") && step === 2) {
                 // --cal-cancel=<subject> [--cal-cancel-note=<text>]: the event page's Cancel meeting.
                 console.warn("CALTEST cancel page", needCalendar().pageForTest(arg("cal-cancel")))
@@ -5282,6 +5425,15 @@ QtObject {
                 ]
                 if (step >= 2 && step - 2 < seq.length) seq[step - 2]()
             }
+            else if (arg("cal-peek-tile")) {
+                // --cal-peek-tile=<subject>: the card as a click on the
+                // event's tile opens it (TASK-0757: right of the tile, 16
+                // apart, or left when it doesn't fit; its top 56 over the
+                // tile's, 28 clear of the foot), in root's coordinates.
+                if (step === 2) console.warn("CALTEST peek-tile tile", needCalendar().cardFromTileForTest(arg("cal-peek-tile")), "root", needCalendar().width, needCalendar().height)
+                else if (step === 4) { const d = needCalendar().detailsForTest; console.warn("CALTEST peek-tile card", JSON.stringify([Math.round(d.x), Math.round(d.y), Math.round(d.width), Math.round(d.height)]), d.opened, d.parent === needCalendar()); cap("peek-tile") }
+                else if (step === 6) Qt.quit()
+            }
             else if (args.indexOf("--cal-event-form") >= 0) {
                 // New ▸ Event's form, kept open for --cal-wait seconds (drive
                 // it over QTWEBENGINE_REMOTE_DEBUGGING), then the calendar.
@@ -5415,7 +5567,7 @@ QtObject {
                 ]
                 if (step >= 1 && step - 1 < seq.length) seq[step - 1]()
             }
-            else if (!arg("cal-respond") && !arg("cal-delete") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && !arg("cal-outlook-language") && !arg("cal-mailbox-settings") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
+            else if (!arg("cal-respond") && !arg("cal-slot-new") && !arg("cal-window-close") && !arg("cal-delete") && !arg("cal-schedule") && !arg("cal-cancel") && !arg("cal-card-cancel") && !arg("cal-page-cancel") && !arg("cal-page") && !arg("cal-joinid") && !arg("cal-edit") && !arg("cal-buttons") && !arg("cal-repeat") && !arg("cal-audience") && !arg("cal-following") && !arg("cal-norepeat") && !arg("cal-channel-header") && !arg("cal-rsvp-note") && !arg("cal-propose") && !arg("cal-proposals") && !arg("cal-outlook-language") && !arg("cal-mailbox-settings") && args.indexOf("--cal-event-form") < 0 && args.indexOf("--cal-live") < 0) {
                 // Pictures: the views, the card and page of --cal-peek, the form and dialogs.
                 const peek = arg("cal-peek")
                 const seq = [
@@ -22143,30 +22295,48 @@ QtObject {
     // the screen each window is on. (On Wayland the compositor places
     // windows: move the main window from outside.) BANNERSCREEN lines.
     // =hold: nothing moved here; the banner stays up 40 s for moves and
-    // screenshots from outside.
+    // screenshots from outside. =twice: two banners, each up 15 s with 15 s
+    // between them, for the focused output to be changed from outside in
+    // between (where the compositor places the banner). Each banner's line
+    // names its output rule (backend.bannerOutput: the output, or the
+    // compositor's choice, and why).
     Timer {
         readonly property bool hold: Qt.application.arguments.indexOf("--banner-screen-test=hold") >= 0
-        running: Qt.application.arguments.indexOf("--banner-screen-test") >= 0 || hold
+        readonly property bool twice: Qt.application.arguments.indexOf("--banner-screen-test=twice") >= 0
+        running: Qt.application.arguments.indexOf("--banner-screen-test") >= 0 || hold || twice
         interval: 1500; repeat: true
         property int step: 0
         onTriggered: {
             const st = step++
             const log = (...a) => console.warn("BANNERSCREEN", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const where = w => (w.screen ? w.screen.name : "") + " " + w.x + "," + w.y + " " + w.width + "x" + w.height
+            const toast = (id, secs) => ({ id: id, kind: "standard", title: "OST Test", text: "Banner screen check", chatId: "", messageId: "", senderMri: "", senderName: "OST Test", quickReply: false, seconds: secs, silent: true })
+            // =twice: banner 1 at 3 s, gone at 18 s; banner 2 at 33 s, gone
+            // at 48 s; each logged while up.
+            if (twice) {
+                if (st === 0) { log("desktop", "screens", Array.from(Application.screens, sc => sc.name + " " + sc.virtualX + "," + sc.virtualY + " " + sc.width + "x" + sc.height).join(" | "), "banner support", backend.bannerSupport(), "has primary", backend.bannerHasPrimary()); return }
+                if (st === 2) { banners.add(toast("bs-1", 60)); return }
+                if (st === 22) { banners.add(toast("bs-2", 60)); return }
+                if ((st > 2 && st < 12) || (st > 22 && st < 32)) { log(st < 12 ? "banner 1" : "banner 2", where(banners), "visible", banners.visible, "rule", backend.bannerOutput()); return }
+                if (st === 12) { banners.dismiss("bs-1"); log("banner 1 dismissed: change the focused output now"); return }
+                if (st === 32) { banners.dismiss("bs-2"); return }
+                if (st === 33) { log("done"); Qt.quit() }
+                return
+            }
             // =hold: the banner stays up 40 s, both windows logged at each
             // step, so the main window can be moved and photographed around it.
             if (hold && st >= 4) {
-                if (st < 30) { log("hold", st, "main", where(window), "banner", where(banners), "visible", banners.visible); return }
+                if (st < 30) { log("hold", st, "main", where(window), "banner", where(banners), "visible", banners.visible, "rule", backend.bannerOutput()); return }
                 banners.dismiss("bs-1"); log("done"); Qt.quit(); return
             }
             if (st === 0) {
-                log("desktop", window.screen.desktopAvailableWidth + "x" + window.screen.desktopAvailableHeight, "banner support", backend.bannerSupport())
+                log("desktop", window.screen.desktopAvailableWidth + "x" + window.screen.desktopAvailableHeight, "banner support", backend.bannerSupport(), "has primary", backend.bannerHasPrimary())
                 window.x = window.screen.desktopAvailableWidth - window.width - 60; window.y = 60
             } else if (st === 1) {
                 log("main", where(window))
-                banners.add({ id: "bs-1", kind: "standard", title: "OST Test", text: "Banner screen check", chatId: "", messageId: "", senderMri: "", senderName: "OST Test", quickReply: false, seconds: hold ? 120 : 60, silent: true })
+                banners.add(toast("bs-1", hold ? 120 : 60))
             } else if (st === 3) {
-                log("banner", where(banners))
+                log("banner", where(banners), "rule", backend.bannerOutput())
                 if (!hold) { window.x = 60; window.y = 60 }
             } else if (st === 5) {
                 log("main", where(window))

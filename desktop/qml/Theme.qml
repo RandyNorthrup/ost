@@ -400,6 +400,11 @@ QtObject {
     readonly property color icon: pick("#424242", "#D6D6D6", "#FFFFFF")
     // High contrast: a white badge with black text (Teams, measured).
     readonly property color badge: highContrast ? "#FFFFFF" : "#C4314B"
+    // The app bar's count badges (Teams 26304's fui-CounterBadge on Chat,
+    // rgb(218,59,1), measured on winpc 2026-12-17; Fluent's
+    // colorPaletteDarkOrangeBackground3, the same in its light and dark
+    // themes). The chat list's own counts and unread dots are brand.
+    readonly property color railBadge: highContrast ? "#FFFFFF" : "#DA3B01"
     readonly property color danger: pick("#C4314B", "#E37D80", "#FFFFFF")
     readonly property color redForeground1: pick("#BC2F32", "#E37D80", "#FFFFFF")  // colorPaletteRedForeground1 (failed sends)
     readonly property color redForeground3: pick("#D13438", "#E37D80", "#FFFFFF")  // colorPaletteRedForeground3 (required marks)
