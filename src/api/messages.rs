@@ -7404,7 +7404,7 @@ pub fn favorites_from_properties(json: &str) -> Vec<String> {
 /// past the service's latest hundred, OST TEST 348 invite or "Event
 /// group: Quarterly all-hands", was read in OST and unread in Teams).
 pub async fn unread_chat_ids(client: &TeamsClient) -> Result<Vec<String>> {
-    Ok(chat_unread_pages(client, ALL_CONVERSATION_PAGES)
+    Ok(chat_unread_pages(client, ALL_CONVERSATION_PAGES, None)
         .await?
         .into_iter()
         .filter_map(|(id, unread)| unread.then_some(id))
@@ -7419,14 +7419,31 @@ const ALL_CONVERSATION_PAGES: usize = 20;
 /// whether each is unread by Teams' rule (`is_unread`): what a change
 /// pushed for some chats needs (they're among the latest).
 pub async fn chat_unread_states(client: &TeamsClient) -> Result<Vec<(String, bool)>> {
-    chat_unread_pages(client, 1).await
+    chat_unread_pages(client, 1, None).await
+}
+
+/// [`chat_unread_states`] read on through older slices until every chat in
+/// `wanted` has come (at most [`ALL_CONVERSATION_PAGES`]): for chats that
+/// needn't be among the latest hundred, as one a message loss's resync read
+/// back after more than a hundred others changed while OST was closed
+/// (Codex on #486).
+pub async fn chat_unread_states_covering(
+    client: &TeamsClient,
+    wanted: &std::collections::HashSet<String>,
+) -> Result<Vec<(String, bool)>> {
+    chat_unread_pages(client, ALL_CONVERSATION_PAGES, Some(wanted)).await
 }
 
 /// [`chat_unread_states`] over up to `pages` slices: the service hands the
 /// conversations out latest-changed first, its `_metadata.backwardLink`
-/// the older ones. The first slice failing is an error; a later one ends
-/// the read with what came.
-async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(String, bool)>> {
+/// the older ones; with `wanted`, no further than the slice that brings
+/// the last of those chats. The first slice failing is an error; a later
+/// one ends the read with what came.
+async fn chat_unread_pages(
+    client: &TeamsClient,
+    pages: usize,
+    wanted: Option<&std::collections::HashSet<String>>,
+) -> Result<Vec<(String, bool)>> {
     let mut url = format!(
         "{}/v1/users/ME/conversations?view=msnp24Equivalent&pageSize=100",
         client.chat_service_url()
@@ -7465,6 +7482,9 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
             {
                 convs.push(c.clone());
             }
+        }
+        if wanted.is_some_and(|w| w.iter().all(|id| seen.contains(id))) {
+            break;
         }
         let back = v
             .pointer("/_metadata/backwardLink")

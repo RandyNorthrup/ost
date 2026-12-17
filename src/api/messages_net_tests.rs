@@ -1084,6 +1084,77 @@ async fn a_chat_listed_empty_reads_by_the_message_it_was_told_of() {
     );
 }
 
+// Codex on #486: a chat a message loss's resync read back (made while OST
+// was closed) can be older than the latest hundred, when more than a
+// hundred other chats changed meanwhile. Its unread check reads on through
+// the slices until it comes, and no further; a pushed change's check still
+// reads the first slice only.
+#[tokio::test]
+async fn a_recovered_chat_past_the_latest_hundred_is_read_back() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let me = client.self_mri().unwrap_or_default();
+    let url = format!("{CHAT}/v1/users/ME/conversations");
+    let made = "19:made-while-away@thread.v2";
+    // 120 chats changed after it, the latest first: a hundred in the first
+    // slice, twenty and then the recovered chat in the second, and an
+    // older slice past it.
+    let changed = |n: usize| {
+        json!({ "id": format!("19:changed-{n}@thread.v2"),
+                "lastMessage": { "id": format!("{}", 1900 - n), "from": "x/contacts/8:orgid:a" },
+                "properties": { "consumptionhorizon": format!("{};1;c", 1900 - n) } })
+    };
+    let first = json!({
+        "conversations": (0..100).map(changed).collect::<Vec<_>>(),
+        "_metadata": { "backwardLink": format!("{url}?view=msnp24Equivalent&syncState=second") }
+    });
+    let mut older: Vec<serde_json::Value> = (100..120).map(changed).collect();
+    older.push(json!({ "id": made, "lastMessage": {},
+                       "properties": { "isemptyconversation": "True" } }));
+    let second = json!({
+        "conversations": older,
+        "_metadata": { "backwardLink": format!("{url}?view=msnp24Equivalent&syncState=third") }
+    });
+    let third = json!({ "conversations": [changed(200)], "_metadata": {} });
+    server.on("GET", &url, move |req| {
+        Reply::json(
+            200,
+            match req.query("syncState").as_deref() {
+                Some("second") => second.clone(),
+                Some("third") => third.clone(),
+                _ => first.clone(),
+            },
+        )
+    });
+    // Its AddMember, as the resync's push kept it.
+    crate::api::quiet_chats::note_pushed(
+        made,
+        &json!({ "id": "1797300000001", "messagetype": "ThreadActivity/AddMember",
+                 "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+                 "from": format!("x/contacts/{made}"),
+                 "originalarrivaltime": "2026-12-17T10:00:00.001Z" }),
+        &me,
+    );
+    // A pushed change's check: the latest hundred, without it.
+    let latest = chat_unread_states(&client).await.unwrap();
+    assert_eq!(latest.len(), 100);
+    assert!(latest.iter().all(|(id, _)| id != made));
+    assert_eq!(server.requests_to(&url).len(), 1);
+    // The recovered chat's: on to the slice that has it, unread.
+    let wanted = std::collections::HashSet::from([made.to_string()]);
+    let states = chat_unread_states_covering(&client, &wanted).await.unwrap();
+    assert_eq!(states.len(), 121);
+    assert!(states.contains(&(made.to_string(), true)));
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[2].query("syncState").as_deref(), Some("second"));
+    // A chat no slice has: on to the last slice, and no further.
+    let gone = std::collections::HashSet::from(["19:gone@thread.v2".to_string()]);
+    let states = chat_unread_states_covering(&client, &gone).await.unwrap();
+    assert_eq!(states.len(), 122);
+    assert_eq!(server.requests_to(&url).len(), 6);
+}
+
 #[tokio::test]
 async fn unread_chats_come_from_every_slice() {
     let server = MockServer::start();

@@ -5998,6 +5998,9 @@ impl qobject::ChatBackend {
             }
             return;
         }
+        // (A chat read back after a message loss can be older than the
+        // latest hundred: read on until it comes.)
+        let beyond = take_beyond_latest(&ids);
         // Where each chat stood as the request went out.
         let marks = self.rust().unread.marks(ids);
         push_stats().unread_checks.fetch_add(1, Ordering::Relaxed);
@@ -6006,7 +6009,11 @@ impl qobject::ChatBackend {
                 let client = TeamsClient::new().await?;
                 // (Not while the service has asked OST to wait: after it.)
                 client.wait_for_chat_gate().await;
-                api::messages::chat_unread_states(&client).await
+                if beyond.is_empty() {
+                    api::messages::chat_unread_states(&client).await
+                } else {
+                    api::messages::chat_unread_states_covering(&client, &beyond).await
+                }
             }
             .await;
             let again = |qt: &cxx_qt::CxxQtThread<qobject::ChatBackend>| {

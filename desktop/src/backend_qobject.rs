@@ -1225,6 +1225,10 @@ impl qobject::Backend {
                     api::quiet_chats::note_pushed(&id, &m, &me);
                 }
                 let unread = if recovered {
+                    // (Its check reads past the latest hundred chats.)
+                    if let Ok(mut s) = unread_check_beyond_latest().lock() {
+                        s.extend(ids.iter().cloned());
+                    }
                     Vec::new()
                 } else {
                     push.unread_conversation_ids(&me)
