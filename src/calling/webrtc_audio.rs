@@ -2939,7 +2939,7 @@ impl WebRtcAudioSession {
             super::call_health::Kind::ShareSend,
             v.ssrc,
             v.bwe.clone(),
-            None,
+            Some(v.rtp.clone()),
         ));
         self.share = Some((sender, fwd));
         Ok(())
@@ -4463,9 +4463,10 @@ fn tone_packet(tone: &Tone, step: u32) -> Option<(bool, [u8; 4])> {
 /// Seal and send what a camera or screen sender produced, counting it for
 /// Call health, with an RTCP sender report each second (as WebRTC sends
 /// for video: the processor's receiver reports on it then carry the
-/// round-trip time). On the camera's line (`probe_line`), bandwidth probes
-/// go out whenever the call's send side asks for one and nothing is waiting
-/// to be sent (TASK-0845).
+/// round-trip time). On a line given as `probe_line` (the camera's and the
+/// shared screen's), bandwidth probes go out between frames whenever the
+/// call's send side asks for one and nothing is waiting to be sent
+/// (TASK-0845); with both lines sending, whichever asks first sends it.
 #[cfg(feature = "video")]
 #[allow(clippy::too_many_arguments)]
 async fn forward_video(
@@ -4569,11 +4570,11 @@ async fn forward_video(
     }
 }
 
-/// Send probe `cluster` as padding on the camera's line, spaced to its
-/// rate, each packet stamped for transport-wide feedback and numbered on
-/// from `after` (the last packet sent: sequence number, RTP timestamp).
-/// It stops early once the camera numbers another packet, so media never
-/// waits behind padding numbered after it. Returns the last sequence
+/// Send probe `cluster` as padding on `line` (a camera's or a shared
+/// screen's), spaced to its rate, each packet stamped for transport-wide
+/// feedback and numbered on from `after` (the last packet sent: sequence
+/// number, RTP timestamp). It stops early once the line's sender numbers
+/// another packet, so media never waits behind padding numbered after it. Returns the last sequence
 /// number sent.
 #[cfg(feature = "video")]
 #[allow(clippy::too_many_arguments)]
