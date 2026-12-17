@@ -1031,20 +1031,26 @@ fn video_kbps_of(bps: u64) -> u32 {
 /// 463 kbit/s): there a sender keeps its own rate, as on main, until the
 /// estimate has been above that rate, and from then on the cap follows
 /// the estimate, down as well.
-struct EstimateCap {
+pub(crate) struct EstimateCap {
     /// Waiting for the estimate to rise above the sender's own rate (1:1
     /// calls).
     floored: bool,
 }
 
 impl EstimateCap {
+    /// The cap for a sender with `control`: floored in a 1:1 call, as the
+    /// call's own controls say (every sender in a call has one).
+    pub(crate) fn for_sender(control: Option<&SendControl>) -> Self {
+        Self::new(control.is_some_and(|c| c.one_to_one))
+    }
+
     fn new(one_to_one: bool) -> Self {
         Self {
             floored: one_to_one,
         }
     }
 
-    fn apply(&mut self, kbps: u32, bps: u64) -> u32 {
+    pub(crate) fn apply(&mut self, kbps: u32, bps: u64) -> u32 {
         if bps == 0 {
             return kbps;
         }
@@ -1102,9 +1108,20 @@ pub struct SendLimits {
 #[derive(Default)]
 pub struct SendControl {
     limits: std::sync::Mutex<Option<SendLimits>>,
+    /// A 1:1 call (no media processor): the sender keeps its own rate
+    /// until the send-side estimate has been above it (`EstimateCap`).
+    one_to_one: bool,
 }
 
 impl SendControl {
+    /// A call's control for one of its senders; `meeting` as the call is.
+    pub fn for_call(meeting: bool) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            one_to_one: !meeting,
+            ..Self::default()
+        })
+    }
+
     pub fn set(&self, l: SendLimits) {
         *self.limits.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
     }
@@ -1367,7 +1384,7 @@ fn send_loop(
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
-    let mut estimate_cap = EstimateCap::new(control.is_none());
+    let mut estimate_cap = EstimateCap::for_sender(control.as_deref());
     while !stop.load(Ordering::Relaxed) {
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());

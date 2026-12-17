@@ -575,6 +575,32 @@ async fn a_one_to_one_call_takes_its_data_line_in_its_dtls_session() {
     assert_eq!(b.data_source_id(), None);
 }
 
+/// The 1:1 floor through a call's own set-up: every sender in a call has
+/// a control (`set_camera` and `start_share` pass it), so the floor has to
+/// come from the call, not from whether there is one. In a 1:1 call the
+/// camera and the shared screen keep their own rate while the estimate is
+/// at its start (608 kbit/s, which would cap them at 462); a meeting's
+/// senders follow the estimate from the start.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_one_to_one_calls_senders_keep_their_rate_while_the_estimate_is_at_its_start() {
+    use super::super::webrtc_video::{EstimateCap, SendControl};
+    let (la, lb) = (local(41, true).await, local(42, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let parsed = WebRtcOffer::parse(&offer_sdp).unwrap();
+    let answer_sdp = lb.answer_sdp_with(&parsed, true);
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    for session in [&a, &b] {
+        for control in [&session.send_control, &session.share_control] {
+            let mut cap = EstimateCap::for_sender(Some(control));
+            assert_eq!(cap.apply(600, 608_000), 600, "the camera's rate");
+            assert_eq!(cap.apply(1500, 608_000), 1500, "a share's rate");
+        }
+    }
+    let mut meeting = EstimateCap::for_sender(Some(&SendControl::for_call(true)));
+    assert_eq!(meeting.apply(600, 608_000), 462);
+}
+
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {

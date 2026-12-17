@@ -3218,9 +3218,9 @@ impl WebRtcAudioSession {
         let keyframe_req: KeyframeSlot = Default::default();
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
-        let send_control: Arc<super::webrtc_video::SendControl> = Arc::default();
+        let send_control = super::webrtc_video::SendControl::for_call(local.meeting);
         #[cfg(feature = "video")]
-        let share_control: Arc<super::webrtc_video::SendControl> = Arc::default();
+        let share_control = super::webrtc_video::SendControl::for_call(local.meeting);
         #[cfg(feature = "video")]
         let share_keyframe_req: KeyframeSlot = Default::default();
         // The peer's video, when the answer accepted it.
