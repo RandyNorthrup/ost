@@ -13771,31 +13771,57 @@ async fn fetch_compliance_of_call(
     bots: Vec<String>,
     tag: Option<String>,
 ) {
-    let until = std::time::Instant::now() + COMPLIANCE_CALL_WAIT;
+    // (A call can be out of the slot for a moment while a request of its
+    // own is under way: asked about again then, not dropped; measured live
+    // 2026-12-17.)
+    let asked = until_asked(COMPLIANCE_CALL_WAIT, COMPLIANCE_CALL_POLL, || {
+        let (qt, bots, tag) = (qt.clone(), bots.clone(), tag.clone());
+        async move {
+            let stored = {
+                let slot = call_slot().lock().await;
+                match (&slot.outgoing, &slot.active, tag.as_deref()) {
+                    (Some(c), _, Some(t)) => c.call_tag() == t,
+                    (None, Some(a), Some(t)) => a.call_tag() == Some(t),
+                    (Some(_), _, None) | (None, Some(_), None) => true,
+                    (None, None, _) => false,
+                }
+            };
+            stored && fetch_compliance_of(&qt, bots).await
+        }
+    })
+    .await;
+    if !asked {
+        tracing::info!(
+            bots = bots.len(),
+            "compliance: the reduced recorders' call never showed"
+        );
+    }
+}
+
+/// How often a reduced recorder's lookup looks for its call again.
+const COMPLIANCE_CALL_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// `ask` (whether it could ask: its call in the slot) tried every `poll`
+/// until it could, or `wait` is up: the recorder lookup's retry while its
+/// call is out of the slot. Whether it asked.
+pub(crate) async fn until_asked<F, Fut>(
+    wait: std::time::Duration,
+    poll: std::time::Duration,
+    mut ask: F,
+) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let until = tokio::time::Instant::now() + wait;
     loop {
-        let stored = {
-            let slot = call_slot().lock().await;
-            match (&slot.outgoing, &slot.active, tag.as_deref()) {
-                (Some(c), _, Some(t)) => c.call_tag() == t,
-                (None, Some(a), Some(t)) => a.call_tag() == Some(t),
-                (Some(_), _, None) | (None, Some(_), None) => true,
-                (None, None, _) => false,
-            }
-        };
-        // (A call can be out of the slot for a moment while a request of
-        // its own is under way: asked about again then, not dropped;
-        // measured live 2026-12-17.)
-        if stored && fetch_compliance_of(qt, bots.clone()).await {
-            return;
+        if ask().await {
+            return true;
         }
-        if std::time::Instant::now() >= until {
-            tracing::info!(
-                bots = bots.len(),
-                "compliance: the reduced recorders' call never showed"
-            );
-            return;
+        if tokio::time::Instant::now() >= until {
+            return false;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        tokio::time::sleep(poll).await;
     }
 }
 

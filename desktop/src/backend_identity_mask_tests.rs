@@ -1882,7 +1882,8 @@ fn a_reduced_recorder_seen_while_joining_is_asked_about_once_the_call_is_stored(
     assert!(wait.contains("COMPLIANCE_CALL_WAIT"));
     // Asked again while the call is out of the slot for a request of its
     // own (measured live 2026-12-17: the lookup went silent), never dropped.
-    assert!(wait.contains("if stored && fetch_compliance_of(qt, bots.clone()).await {"));
+    assert!(wait.contains("stored && fetch_compliance_of(&qt, bots).await"));
+    assert!(wait.contains("until_asked(COMPLIANCE_CALL_WAIT, COMPLIANCE_CALL_POLL,"));
     let at = src.find("async fn fetch_compliance_of(").unwrap();
     let fetch = &src[at..];
     let fetch = &fetch[..fetch.find("\n}\n").unwrap()];
@@ -1899,6 +1900,74 @@ fn a_reduced_recorder_seen_while_joining_is_asked_about_once_the_call_is_stored(
         2,
         "only its definition and fetch_compliance_of_call"
     );
+}
+
+/// The recorder lookup's call out of its slot for a moment (a request of its
+/// own under way, as measured live 2026-12-17): the lookup tries again and
+/// asks once the call is back, never dropping the recorder; a call that
+/// never comes back ends it after the wait.
+#[tokio::test(start_paused = true)]
+async fn compliance_lookup_retries_while_its_call_is_out_of_the_slot() {
+    use crate::backend::until_asked;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    // The slot: the call (its tag) is out of it for the first two looks,
+    // then back.
+    let slot: Arc<Mutex<Option<&str>>> = Arc::new(Mutex::new(None));
+    let looks = Arc::new(Mutex::new(0));
+    let asked: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let (s, l, a) = (slot.clone(), looks.clone(), asked.clone());
+    let done = until_asked(
+        Duration::from_secs(15),
+        Duration::from_millis(250),
+        move || {
+            let (s, l, a) = (s.clone(), l.clone(), a.clone());
+            async move {
+                let mut n = l.lock().unwrap();
+                *n += 1;
+                if *n == 3 {
+                    *s.lock().unwrap() = Some("tag-1");
+                }
+                // As fetch_compliance_of: no call in the slot, nothing asked.
+                let Some(call) = *s.lock().unwrap() else {
+                    return false;
+                };
+                a.lock().unwrap().push(format!("{call}:28:rec"));
+                true
+            }
+        },
+    )
+    .await;
+    assert!(done);
+    assert_eq!(
+        *looks.lock().unwrap(),
+        3,
+        "asked again until the call was back"
+    );
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["tag-1:28:rec"],
+        "asked once, not dropped"
+    );
+    // A call that never comes back: the lookup ends after its wait.
+    let start = tokio::time::Instant::now();
+    let tries = Arc::new(Mutex::new(0));
+    let t = tries.clone();
+    let done = until_asked(
+        Duration::from_secs(15),
+        Duration::from_millis(250),
+        move || {
+            let t = t.clone();
+            async move {
+                *t.lock().unwrap() += 1;
+                false
+            }
+        },
+    )
+    .await;
+    assert!(!done);
+    assert!(start.elapsed() >= Duration::from_secs(15));
+    assert!(*tries.lock().unwrap() > 50);
 }
 
 /// A recorder that leaves is asked about anew when it comes back in reduced
