@@ -63,7 +63,7 @@ Popup {
         tab = avatarsOffered && ((videoEffects.avatarCamera && cameraOn) || (d.devices || []).length === 0) ? "avatars" : "effects"
         cameras = d.devices || []
         current = d.current || ""
-        blocked = cameras.length ? "" : d.blocked || ""
+        root.blocked = root.cameras.length ? "" : d.blocked || ""
         videoEffects.load()
         // Teams previews the camera in the flyout while video is off.
         previewing = !cameraOn && (cameras.length > 0 || videoEffects.avatarCamera) && callBackend.setCameraPreview(true)

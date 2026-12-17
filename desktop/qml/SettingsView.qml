@@ -3784,7 +3784,7 @@ Rectangle {
                         const d = JSON.parse(callBackend.videoDevices())
                         cameras = d.devices || []
                         currentCamera = d.opens || ""
-                        blocked = cameras.length ? "" : d.blocked || ""
+                        videoCard.blocked = videoCard.cameras.length ? "" : d.blocked || ""
                         previewing = callBackend.callState !== "connected" && cameras.length > 0 && callBackend.setCameraPreview(true)
                     } else {
                         if (picking) { picking = false; backend.setGreenScreenPicking(false) }
@@ -3929,22 +3929,20 @@ Rectangle {
                 // (not as no camera), with where to allow it and Teams'
                 // "Open privacy settings" where the desktop has that page.
                 // The cameras come back on their own once it's allowed.
-                Text {
+                // (SettingsParts' plain 14 px text, which wraps.)
+                SettingsParts.SubHeading {
                     visible: videoCard.blocked !== ""
                     width: 600
                     text: videoCard.blocked
-                    wrapMode: Text.Wrap
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                 }
-                SettingsParts.Gap { visible: videoCard.blocked !== "" && settingsBackend.hasOsSettings("camera"); size: 8 }
+                SettingsParts.Gap { visible: videoCard.blocked !== "" && root.sb.hasOsSettings("camera"); size: 8 }
                 SettingsParts.Link {
-                    visible: videoCard.blocked !== "" && settingsBackend.hasOsSettings("camera")
+                    visible: videoCard.blocked !== "" && root.sb.hasOsSettings("camera")
                     text: qsTr("Open privacy settings"); font.pixelSize: 14
                     height: 16.1; verticalAlignment: Text.AlignVCenter
-                    onClicked: settingsBackend.openOsSettings("camera")
+                    onClicked: root.sb.openOsSettings("camera")
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                 }
