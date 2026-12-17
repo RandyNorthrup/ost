@@ -1180,9 +1180,17 @@ fn shown_ui(r: &calling::CallRust) -> Ui {
 fn hold_shown(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     slot: &mut CallSlot,
-    ui: Ui,
+    mut ui: Ui,
     first: bool,
 ) -> Ui {
+    // Its recorders whose state is still to come (a lookup out as it goes
+    // on hold, whose answer would be for a call no longer shown): asked
+    // about again on its way back (Codex).
+    for b in unresolved_of_shown(slot) {
+        if !ui.reduced_bots.contains(&b) {
+            ui.reduced_bots.push(b);
+        }
+    }
     // The first call's mic as it is now (before its hold below
     // touches it): it may have been muted or unmuted while the hold
     // was out, after the window's state was saved.

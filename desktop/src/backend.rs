@@ -12622,6 +12622,20 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // The compliance-recording bots' states (TASK-0642): Teams' org-policy
     // recording notice.
     let event = serde_json::from_str::<serde_json::Value>(json).ok();
+    // The call the event's recorders are kept under: its own callback tag,
+    // else the call shown's (a rosterUpdate names none); "" while the
+    // joined call isn't stored yet (the lookup files those under it once
+    // it is: rekey_compliance).
+    let compliance_key = match call_tag.clone() {
+        Some(t) => t,
+        None if event
+            .as_ref()
+            .is_some_and(|v| v.pointer("/body/participants").is_some()) =>
+        {
+            compliance_call_key(&*call_slot().lock().await).unwrap_or_default()
+        }
+        None => String::new(),
+    };
     if let Some(bots) = event
         .as_ref()
         .map(teams_cli::calling::compliance::compliance_recordings)
@@ -12633,7 +12647,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             .filter(|b| b.state == "Left")
             .map(|b| b.bot.clone())
             .collect();
-        note_compliance_departures(call_tag.as_deref().unwrap_or_default(), &left);
+        note_compliance_departures(&compliance_key, &left);
+        let said: Vec<String> = bots.iter().map(|b| b.bot.clone()).collect();
+        compliance_resolved(&compliance_key, &said);
         publish_compliance(qt, bots);
     }
     // A bot named only in its reduced form (no endpoints, so no recording
@@ -12650,7 +12666,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     {
         // A recorder back after leaving (named reduced again): its
         // departure's state goes, so the new answer counts (Codex).
-        let back = compliance_returns(call_tag.as_deref().unwrap_or_default(), &reduced);
+        let back = compliance_returns(&compliance_key, &reduced);
         if !back.is_empty() {
             let _ = qt.queue(move |_| {
                 use teams_cli::calling::compliance;
@@ -12669,6 +12685,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             tagged = call_tag.is_some(),
             "compliance: recorders named only in reduced form"
         );
+        note_compliance_unresolved(&compliance_key, &reduced);
         let (qt, tag) = (qt.clone(), call_tag.clone());
         runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, tag).await });
     }
@@ -13747,6 +13764,101 @@ fn held_compliance_rejoins(
     (v != window).then_some(v)
 }
 
+/// The recorders named in reduced form whose state is still to come, by
+/// call (its callback tag): from when one is named until its state is
+/// published into that call (the participant list's answer, or a full
+/// roster entry). A call put on hold takes its own with it, to be asked
+/// about again on its way back: an answer that comes while it's held is
+/// for a call no longer shown and goes (Codex).
+static COMPLIANCE_UNRESOLVED: std::sync::Mutex<Vec<(String, String)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// `bots` named in reduced form in call `call`: their state still to come.
+fn note_compliance_unresolved(call: &str, bots: &[String]) {
+    let mut u = COMPLIANCE_UNRESOLVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    for b in bots {
+        if !u.iter().any(|(c, m)| c == call && m == b) {
+            if u.len() >= COMPLIANCE_DEPARTURES_KEPT {
+                u.remove(0);
+            }
+            u.push((call.to_string(), b.clone()));
+        }
+    }
+}
+
+/// `bots`' bookkeeping filed under call `from` ("": named before the joined
+/// call was stored) filed under `to`, the call they turned out to be in.
+fn rekey_compliance(from: &str, to: &str, bots: &[String]) {
+    if from == to {
+        return;
+    }
+    {
+        let mut u = COMPLIANCE_UNRESOLVED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for e in u.iter_mut().filter(|(c, m)| c == from && bots.contains(m)) {
+            e.0 = to.to_string();
+        }
+        let mut seen = std::collections::HashSet::new();
+        u.retain(|e| seen.insert(e.clone()));
+    }
+    let mut d = COMPLIANCE_DEPARTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let moved: Vec<(String, String, u64, bool)> = d
+        .iter()
+        .filter(|(c, m, _, _)| c == from && bots.contains(m))
+        .cloned()
+        .collect();
+    d.retain(|(c, m, _, _)| !(c == from && bots.contains(m)));
+    for (_, bot, n, gone) in moved {
+        match d.iter_mut().find(|(c, m, _, _)| c == to && *m == bot) {
+            Some(e) => {
+                e.2 += n;
+                e.3 |= gone;
+            }
+            None => d.push((to.to_string(), bot, n, gone)),
+        }
+    }
+}
+
+/// `bots`' state has come in call `call`.
+fn compliance_resolved(call: &str, bots: &[String]) {
+    COMPLIANCE_UNRESOLVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|(c, m)| !(c == call && bots.contains(m)));
+}
+
+/// The recorders of the call in `slot` (the one going on hold) whose state
+/// is still to come: taken out of its bookkeeping (asked about again on
+/// its way back, not "asked already"), for the held call's own list.
+fn unresolved_of_shown(slot: &CallSlot) -> Vec<String> {
+    compliance_call_key(slot).map_or_else(Vec::new, |call| take_unresolved(&call))
+}
+
+/// Call `call`'s recorders whose state is still to come, taken out of its
+/// bookkeeping (and out of its asked list, so they're asked about again).
+fn take_unresolved(call: &str) -> Vec<String> {
+    let mut u = COMPLIANCE_UNRESOLVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let bots: Vec<String> = u
+        .iter()
+        .filter(|(c, _)| c == call)
+        .map(|(_, m)| m.clone())
+        .collect();
+    u.retain(|(c, _)| c != call);
+    drop(u);
+    let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked.0 == call {
+        asked.1.retain(|a| !bots.contains(a));
+    }
+    bots
+}
+
 /// How often `bot` has left call `call` (compliance_departures).
 fn compliance_departures_of(call: &str, bot: &str) -> u64 {
     COMPLIANCE_DEPARTURES
@@ -13848,6 +13960,8 @@ async fn fetch_compliance_of(
         if asked.0 != call {
             *asked = (call.clone(), Vec::new());
         }
+        // (Named before this call was stored: filed under it now.)
+        rekey_compliance("", &call, &bots);
         let new: Vec<String> = bots.into_iter().filter(|b| !asked.1.contains(b)).collect();
         if new.is_empty() {
             tracing::info!("compliance: the reduced recorders were asked about already");
@@ -13907,8 +14021,14 @@ async fn fetch_compliance_of(
                         })
                         .collect();
                 if !found.is_empty() {
-                    // Only into the call it was asked for (Codex).
-                    publish_compliance_in(&qt, found, Some(generation));
+                    // Only into the call it was asked for (Codex); its
+                    // recorders resolved only once there (a call put on
+                    // hold meanwhile asks again on its way back).
+                    let said: Vec<String> = found.iter().map(|b| b.bot.clone()).collect();
+                    let call = call.clone();
+                    publish_compliance_then(&qt, found, Some(generation), move || {
+                        compliance_resolved(&call, &said)
+                    });
                 }
             }
             Err(e) => tracing::info!("compliance: participant list: {}", short_error(&e)),
@@ -13935,6 +14055,17 @@ fn publish_compliance_in(
     update: Vec<teams_cli::calling::compliance::ComplianceRecording>,
     generation: Option<u64>,
 ) {
+    publish_compliance_then(qt, update, generation, || {});
+}
+
+/// publish_compliance_in, with `published` run in the Qt thread once the
+/// update is in its call (not when it's dropped for another call).
+fn publish_compliance_then(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    update: Vec<teams_cli::calling::compliance::ComplianceRecording>,
+    generation: Option<u64>,
+    published: impl FnOnce() + Send + 'static,
+) {
     use teams_cli::calling::compliance;
     tracing::info!(
         bots = update.len(),
@@ -13958,6 +14089,7 @@ fn publish_compliance_in(
         if held != v {
             calling::set_call_compliance_json(QString::from(v.as_str()));
         }
+        published();
     });
 }
 
