@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T19:19:00Z'
-updated_date: '2026-12-17T19:20:00Z'
+updated_date: '2026-12-17T20:18:00Z'
 labels:
   - performance
   - 0.6.1
@@ -26,7 +26,16 @@ TASK-0849's re-measure (2026-12-17 19:05 UTC, OST Test 2, the open 1:1 receiving
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Suggested replies carried by a pushed conversation update (properties.quickReplyAugmentation) of the open chat are shown with no read
-- [ ] #2 The conversation is read for them only when the newest message from someone else is a new one (its id), never after an edit, a delete or a reaction
-- [ ] #3 Tests cover the push carrying them and the read asked only for a new message
+- [x] #1 Suggested replies carried by a pushed conversation update (properties.quickReplyAugmentation) of the open chat are shown with no read
+- [x] #2 The conversation is read for them only when the newest message from someone else is a new one (its id), never after an edit, a delete or a reaction
+- [x] #3 Tests cover the push carrying them and the read asked only for a new message
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- event_hub ChatPush::suggested_replies (ConversationUpdate properties.quickReplyAugmentation); the open chat shows the set from the push (on_pushed_suggested_replies, the same parse as a read).
+- SmartReplyAsk.qml holds the ask rule: only after a new message id from someone else, at most 3 asks, none once the push brought that message's set; none for an edit, a delete, a reaction, your own message, a channel, or the newest message on opening.
+- Tests: a_conversation_update_carries_its_suggested_replies; desktop/tests/tst_smart_reply_ask.qml (5 cases). GitHub: clippy clean, 4427 tests pass.
+- Re-measure: in TASK-0849's 2026-12-17 21:38 UTC run.
+<!-- SECTION:NOTES:END -->
