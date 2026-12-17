@@ -6552,17 +6552,7 @@ impl ConversationFacts {
 /// `properties.chatModalityType`), which members can read before they've
 /// opened the channel (their own conversation of it doesn't exist yet).
 pub async fn thread_modality(client: &TeamsClient, thread_id: &str) -> Result<Option<String>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(thread_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Thread reply")?;
+    let v = super::thread_read::thread_view(client, thread_id).await?;
     Ok(v.pointer("/properties/chatModalityType")
         .and_then(|m| m.as_str())
         .filter(|m| !m.is_empty())
