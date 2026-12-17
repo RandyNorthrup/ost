@@ -3,11 +3,11 @@ id: TASK-0818
 title: >-
   QML unit tests stub the Rust backends with typed stand-ins made from the
   bridges
-status: In Progress
+status: Done
 assignee:
   - '@lint-debt-agent'
 created_date: '2026-12-15T05:04:00Z'
-updated_date: '2026-12-15T05:06:00Z'
+updated_date: '2026-12-15T13:37:00Z'
 labels:
   - qml
   - testing
@@ -45,3 +45,11 @@ The QML unit tests stand in for the Rust backends (backend, chatBackend, …) wi
 - test_qmllint.py: stand-in members equal the description's for every object, parameter and return types included; all QML tests pass (8 files) with the module on the import path.
 - No drift: the stand-ins come from the same parse of desktop/src as the lint description, which CI's Build and test checks against the build's plugin.qmltypes (#408).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The QML unit tests get the Rust backends' stand-ins (merged as #623): tools/lint/backend_qmltypes.py --mocks writes a QML-only com.ost.desktop with a stand-in for each of the 14 bridge objects, made from the same parse of desktop/src as the lint's description (which CI checks against the build's plugin.qmltypes), so a stand-in has exactly the real type's members and types. A test sets properties, emits signals, chooses returns (mockReturns) and reads calls (mockCalls). tools/ci/qml-tests.sh makes the module on every run; tst_join_team_code.qml uses ChatBackend's stand-in; docs/testing/qml-tests.md says how.
+
+Tests: members and types equal the description for every object (test_qmllint.py); tst_backend_mocks.qml makes all 14 and uses each feature.
+<!-- SECTION:FINAL_SUMMARY:END -->

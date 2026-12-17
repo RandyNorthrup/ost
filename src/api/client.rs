@@ -5,6 +5,7 @@
 //!
 //! Wraps reqwest::Client with automatic token injection and refresh.
 
+use super::harness_guard::GuardedSend;
 use anyhow::{Context, Result, bail};
 
 use crate::auth::TokenStore;
@@ -314,7 +315,7 @@ impl TeamsClient {
             .post(&url)
             .bearer_auth(&token)
             .json(body)
-            .send_timed()
+            .send_timed_guarded()
             .await
             .with_context(|| format!("Graph POST {} failed", url))?;
 
@@ -337,7 +338,7 @@ impl TeamsClient {
         }
         .bearer_auth(&token);
         let resp = req
-            .send_timed()
+            .send_timed_guarded()
             .await
             .with_context(|| format!("Graph beta {} failed", url))?;
         check_response(resp, &url).await
@@ -359,7 +360,7 @@ impl TeamsClient {
             .bearer_auth(&token)
             .header(reqwest::header::CONTENT_TYPE, content_type)
             .body(body)
-            .send_timed()
+            .send_timed_guarded()
             .await
             .with_context(|| format!("Graph {} failed", url))?;
         check_response(resp, &url).await
@@ -379,7 +380,7 @@ impl TeamsClient {
             .patch(&url)
             .bearer_auth(&token)
             .json(body)
-            .send_timed()
+            .send_timed_guarded()
             .await
             .with_context(|| format!("Graph beta {} failed", url))?;
         check_response(resp, &url).await
@@ -399,7 +400,7 @@ impl TeamsClient {
             .patch(&url)
             .bearer_auth(&token)
             .json(body)
-            .send_timed()
+            .send_timed_guarded()
             .await
             .with_context(|| format!("Graph PATCH {} failed", url))?;
         check_response(resp, &url).await
@@ -425,7 +426,7 @@ impl TeamsClient {
             req = req.header(*k, *v);
         }
         let resp = req
-            .send_timed()
+            .send_timed_guarded()
             .await
             .with_context(|| format!("Graph change {} failed", url))?;
         check_response(resp, &url).await
@@ -440,7 +441,7 @@ impl TeamsClient {
             .http
             .delete(&url)
             .bearer_auth(&token)
-            .send_timed()
+            .send_timed_guarded()
             .await
             .with_context(|| format!("Graph DELETE {} failed", url))?;
         check_response(resp, &url).await
@@ -461,7 +462,7 @@ impl TeamsClient {
             .bearer_auth(&token)
             .header("Content-Type", content_type)
             .body(bytes)
-            .send_timed()
+            .send_timed_guarded()
             .await
             .with_context(|| format!("Graph PUT {} failed", url))?;
         check_response(resp, &url).await

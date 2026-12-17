@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -12,6 +13,8 @@ import QtQuick
 // and 8 apart, at the end.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property int count: 0
     signal cancelled()
     signal next()
@@ -19,16 +22,16 @@ Rectangle {
     readonly property real padTop: width >= 1024 ? 32 : width >= 480 ? 24 : 16
     readonly property real padBottom: width >= 1024 ? 24 : width >= 480 ? 20 : 12
     height: padTop + 32 + padBottom + 1
-    color: theme.surface
-    Rectangle { width: parent.width; height: 1; color: theme.pick(Qt.rgba(0, 0, 0, 0.05), Qt.rgba(1, 1, 1, 0.1), "#FFFFFF") }
+    color: root.th.surface
+    Rectangle { width: parent.width; height: 1; color: root.th.pick(Qt.rgba(0, 0, 0, 0.05), Qt.rgba(1, 1, 1, 0.1), "#FFFFFF") }
     Row {
         x: root.padX; y: 1 + root.padTop; height: 32; spacing: 8
-        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "share-forward-20"; size: 20; color: theme.text }
+        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "share-forward-20"; size: 20; color: root.th.text }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: qsTr("%1 selected").arg(root.count)
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
             Accessible.role: Accessible.StaticText
             Accessible.name: text
         }
@@ -38,8 +41,8 @@ Rectangle {
         Rectangle {
             id: hcFill1
             width: Math.max(65, cancelText.implicitWidth + 24); height: 32; radius: 4
-            color: cancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-            Text { id: cancelText; anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+            color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+            Text { id: cancelText; anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.cancelled() }
             Accessible.role: Accessible.Button
@@ -50,8 +53,8 @@ Rectangle {
             id: hcFill2
             readonly property bool on: root.count > 0
             width: Math.max(65, nextText.implicitWidth + 24); height: 32; radius: 4
-            color: !on ? theme.hc(theme.bgDisabled, theme.hcHighlight) : nextHover.hovered ? theme.brandHover : theme.checkedFill
-            Text { id: nextText; anchors.centerIn: parent; text: qsTr("Next"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, parent.on ? "white" : theme.disabledStrong) }
+            color: !on ? root.th.hc(root.th.bgDisabled, root.th.hcHighlight) : nextHover.hovered ? root.th.brandHover : root.th.checkedFill
+            Text { id: nextText; anchors.centerIn: parent; text: qsTr("Next"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, parent.on ? "white" : root.th.disabledStrong) }
             HoverHandler { id: nextHover; cursorShape: parent.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: hcFill2.on; onTapped: root.next() }
             Accessible.role: Accessible.Button
