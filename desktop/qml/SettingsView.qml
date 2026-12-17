@@ -3738,6 +3738,9 @@ Rectangle {
                 /// The camera that opens (its preview and controls): "" while
                 /// the chosen one is missing, so no other camera is touched.
                 property string currentCamera: ""
+                /// Why there's no camera when the desktop's privacy
+                /// settings block it (and where to allow it), else "".
+                property string blocked: ""
                 /// Teams' switch: your choice, else the camera's own state.
                 function autoCamera() {
                     const chosen = root.local("autoCameraControls", "")
@@ -3749,6 +3752,7 @@ Rectangle {
                         const d = JSON.parse(callBackend.videoDevices())
                         cameras = d.devices || []
                         currentCamera = d.opens || ""
+                        blocked = cameras.length ? "" : d.blocked || ""
                         previewing = callBackend.callState !== "connected" && cameras.length > 0 && callBackend.setCameraPreview(true)
                     } else {
                         if (picking) { picking = false; backend.setGreenScreenPicking(false) }
@@ -3768,12 +3772,15 @@ Rectangle {
                     }
                 }
                 // No camera yet (the camera portal still asking, or none
-                // plugged in): look again each second while shown.
+                // plugged in, or the desktop's privacy settings blocking
+                // it, which a look asks about again every few seconds):
+                // look again each second while shown.
                 Timer {
                     interval: 1000; repeat: true
                     running: videoCard.showing && videoCard.cameras.length === 0
                     onTriggered: {
                         const d = JSON.parse(callBackend.videoDevices())
+                        videoCard.blocked = (d.devices || []).length ? "" : d.blocked || ""
                         if (!(d.devices || []).length) return
                         videoCard.cameras = d.devices
                         videoCard.currentCamera = d.opens || ""
@@ -3886,6 +3893,30 @@ Rectangle {
                 }
                 SettingsParts.SubHeading { text: qsTr("Camera") }
                 SettingsParts.Gap { size: 10.7 }
+                // Blocked by the desktop's privacy settings: said as such
+                // (not as no camera), with where to allow it and Teams'
+                // "Open privacy settings" where the desktop has that page.
+                // The cameras come back on their own once it's allowed.
+                Text {
+                    visible: videoCard.blocked !== ""
+                    width: 600
+                    text: videoCard.blocked
+                    wrapMode: Text.Wrap
+                    font.family: theme.font; font.pixelSize: 14
+                    color: theme.text
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+                SettingsParts.Gap { visible: videoCard.blocked !== "" && settingsBackend.hasOsSettings("camera"); size: 8 }
+                SettingsParts.Link {
+                    visible: videoCard.blocked !== "" && settingsBackend.hasOsSettings("camera")
+                    text: qsTr("Open privacy settings"); font.pixelSize: 14
+                    height: 16.1; verticalAlignment: Text.AlignVCenter
+                    onClicked: settingsBackend.openOsSettings("camera")
+                    Accessible.role: Accessible.Link
+                    Accessible.name: text
+                }
+                SettingsParts.Gap { visible: videoCard.blocked !== ""; size: 10.7 }
                 OutlineDropdown {
                     id: cameraDropdown
                     width: 292.7; height: 30
