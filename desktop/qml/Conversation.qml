@@ -1642,7 +1642,7 @@ Rectangle {
         requestBusy = false
         meetingsOpen = false
         smartReplies = null
-        smartReplyAskedFor = newestMessage ? newestMessage.id : ""
+        smartReplyAsk.reset()
         if (chatId && !isChannel) chatBackend.loadSmartReplies(chatId)
         postViewRoot = ""
         channelAttendance = null
@@ -5793,26 +5793,14 @@ Rectangle {
         target: chatBackend
         function onSmartRepliesReady(chatId, json) { if (chatId === root.chatId) root.smartReplies = JSON.parse(json) }
     }
-    // The service writes suggestions a moment after a message lands and
-    // pushes them (onSmartRepliesReady from the push, TASK-0879): ask on
-    // opening the chat, and shortly after a new message from someone else
-    // unless the push brought them; never after an edit, a delete or a
-    // reaction (the newest message changed, not which one it is).
-    property string smartReplyAskedFor: ""
-    onNewestMessageChanged: if (newestMessage && !newestMessage.mine && !isChannel && newestMessage.id !== smartReplyAskedFor) {
-        smartReplyAskedFor = newestMessage.id
-        smartReplyRetry.count = 0; smartReplyRetry.restart()
-    }
-    Timer {
-        id: smartReplyRetry
-        property int count: 0
-        interval: count === 0 ? 2500 : 5000
-        onTriggered: {
-            // (The push brought this message's set already.)
-            if (root.smartReplies && root.newestMessage && root.smartReplies.target === root.newestMessage.id) return
-            chatBackend.loadSmartReplies(root.chatId)
-            if (++count < 3) restart()
-        }
+    // Ask for suggested replies only for a new message from someone else,
+    // unless the push brought them (TASK-0879).
+    SmartReplyAsk {
+        id: smartReplyAsk
+        newestMessage: root.newestMessage
+        smartReplies: root.smartReplies
+        asking: !root.isChannel
+        onAsk: chatBackend.loadSmartReplies(root.chatId)
     }
     // A suggestion chip (Teams' small Fluent button with the cardButton and
     // smartAction styles): 24 tall, radius 4, a 1 px BrandForeground1 edge,
