@@ -127,6 +127,18 @@ class SeeThrough(unittest.TestCase):
                 mon.save(os.path.join(d, f"comp-menu-{name}.png"))
             self.assertEqual(seethrough.main([d]), 0)
 
+    def test_a_window_on_an_output_left_of_the_first_is_found_at_its_place_in_that_output(self):
+        # (Codex review: the sandbox's second output starts at x -1920; the shots are of the
+        # window's own output, so its rectangle is moved to that output's origin)
+        with tempfile.TemporaryDirectory() as d:
+            for name, bg in (("mon", (0, 255, 0)), ("mon2", (255, 0, 255))):
+                mon = Image.new("RGB", (1000, 700), bg)
+                mon.paste(window().convert("RGB"), (100, 100))
+                mon.save(os.path.join(d, f"comp-left-{name}.png"))
+            with open(os.path.join(d, "comp-left-rect.json"), "w") as f:
+                f.write('{"x": -1820, "y": 100, "w": 400, "h": 300, "origin": [-1920, 0], "scale": 1}')
+            self.assertEqual(seethrough.main([d]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

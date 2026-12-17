@@ -129,8 +129,12 @@ def main(argv):
             print(f"incomplete {state} (no window rectangle or no shot)")
             continue
         checked += 1
-        k = float(r.get("scale") or 1)  # (the window's rectangle is in the layout's points)
-        box = (int(r["x"] * k), int(r["y"] * k), int((r["x"] + r["w"]) * k), int((r["y"] + r["h"]) * k))
+        # (the window's rectangle is in the layout's points; the shots are of the output it's on,
+        # whose origin is `origin` and scale `scale`)
+        k = float(r.get("scale") or 1)
+        ox, oy = (r.get("origin") or [0, 0])[:2]
+        x0, y0 = r["x"] - ox, r["y"] - oy
+        box = (int(x0 * k), int(y0 * k), int((x0 + r["w"]) * k), int((y0 + r["h"]) * k))
         crop = mon.crop(box)
         m2 = rp[:-10] + "-mon2.png"
         try:
