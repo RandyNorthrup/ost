@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T07:09:00Z'
-updated_date: '2026-12-15T23:48:00Z'
+updated_date: '2026-12-17T02:08:00Z'
 labels:
   - calendar
   - event-form
@@ -36,4 +36,6 @@ Teams 26334's New (and New ▾ ▸ Event) opens "New event" in the same 1122 x 7
 Built (d0a92fd43, 92ae16866): the toolbar's New and New ▸ Event open Outlook's New event (the hosted calendar's compose page) in the event page's window; a slot's double click (or Enter) opens it at that slot's time (the compose deep link's startdt and enddt); Teams for personal use keeps its New meeting form. Light live (2026-12-13 19:26-19:36 UTC / 11:26-11:36 PT): this branch in testpc2's WSL as OST Test 1, 1600 x 852, QML disk cache off, the audit's test events (deleted after). New opens Outlook's New event in the same window. Left: AC #2 (Series, the time panel and the time zone pickers saving the same event), #3 and #6 (Close with and without changes), #4 (Dark and High contrast of New event beside Teams'). Screenshots are kept by the calendar agent. A 10 AM slot's double click live (2026-12-15 14:52-14:53 UTC / 06:52-06:53 PT): this branch's build (cal32) in testpc2's WSL as OST Test 2 (--cal-slot-new=2026-12-15T10:00): the New event window opened on Outlook's compose with startdt 2026-12-15T10:00:00-08:00 and enddt 10:30:00-08:00, the slot's half hour as Teams'. AC #5 checked.
 
 Teams' New event, observed (2026-12-15 23:2x UTC, Teams desktop 26304.1215.5447.8183 on testpc2, OST Test 2): New opens the form inside the calendar's own frame (a dialog: 'New event', Event | Series, Busy, Save, the time 4:00 PM - 4:30 PM, Scheduler, Microsoft Teams meeting, Add an agenda), not a page of its own; the harness's Close lookup found no Close there, so what Close asks with and without a change (AC #3, #6) is still to be read. Also checked live (2026-12-15 23:26-23:28 UTC, this branch's build cal34 at 1008 x 712): More options' Channel meeting opens its own window (formPopout 'New meeting') and clears it when the window closes.
+
+Built so far: the toolbar's New and New ▸ Event (and More options' New) open Outlook's New event (the hosted calendar's compose page) in the event page's window; a slot's double click opens it at that slot's time (checked live 2026-12-15 14:52 UTC); a harness run's hosted save with a test-only attendee works (2026-12-15 23:43 UTC). Open: AC #2 (Series, the time panel and the time zone pickers saving the same event), #3 and #6 (what Close asks with and without a change: Teams' New event is a dialog in the calendar's own frame, still to be read), #4 (Light, Dark and High contrast beside Teams').
 <!-- SECTION:NOTES:END -->
