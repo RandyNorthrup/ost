@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-security'
 created_date: '2026-12-09T15:02:00Z'
-updated_date: '2026-12-12T01:32:00Z'
+updated_date: '2026-12-17T01:17:00Z'
 labels:
   - security
 dependencies: []
@@ -41,7 +41,7 @@ Found by the VEX triage (TASK-0653, docs/security/vex/ost.openvex.json). The App
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-- PR B A/B on linuxlt (2026-12-12 00:20-01:32), each AppImage's own library stack, same test-harness app code (29a4f616f + TASK-0667), B's binary linked as PR B links it (FFmpeg 9.1 throughout). Cold starts (10 each, medians, ms): qml_ready A 1308 / B 1284, first frame 1706 / 1692, chat list 1826 / 1797. Idle 10 min x 3, alternating (medians, MB): PSS 266.5 / 268.9, private 264.1 / 266.1, RSS 275.3 / 279.0, committed 413.4 / 404.2, accountable 396.6 / 386.4; CPU equal.
+- PR B A/B on linuxlt (2026-12-12 00:20-01:32), each AppImage's own library stack, same test-harness app code (29a4f616f plus the QML type-loader fix from #393), B's binary linked as PR B links it (FFmpeg 9.1 throughout). Cold starts (10 each, medians, ms): qml_ready A 1308 / B 1284, first frame 1706 / 1692, chat list 1826 / 1797. Idle 10 min x 3, alternating (medians, MB): PSS 266.5 / 268.9, private 264.1 / 266.1, RSS 275.3 / 279.0, committed 413.4 / 404.2, accountable 396.6 / 386.4; CPU equal.
 - An earlier A/B (2026-12-11) showed B +120 ms and +37 MB committed: my B test binary linked the distribution's libavfilter.so.11 beside FFmpeg 9.1, which loaded Ubuntu's whole FFmpeg 8 at run time (the shipped binary doesn't). build-appimage.sh now refuses such a soname.
 - Visual check (linuxlt, spatest): --flyouts-test 0 failures on both stacks, same rendering; --quick-views-check flaky on live data the same way on both.
 - Web-app and renewal timings to add after #361 (their suites live there).
