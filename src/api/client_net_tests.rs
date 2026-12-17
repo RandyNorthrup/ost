@@ -706,6 +706,42 @@ async fn a_chat_service_429_holds_back_every_caller() {
     assert!(chat_gate::remaining(&b) > Duration::from_secs(25));
 }
 
+// Issue #671 (Randy's 0.6.0): a 429 asking for 180 s held every chat GET
+// that long, and opening a chat then failed at once as "Chat GET <url>
+// failed", its cause past the status bar's 200 characters. The gate now
+// holds at most Teams' 144 s, and the error shows its cause first, the
+// URL's ids redacted.
+#[tokio::test]
+async fn issue_671_a_long_throttle_is_capped_and_a_refused_open_shows_why() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let list = CHAT.to_string();
+    let open = format!(
+        "{CHAT}/19%3A6d498bd5-0ea3-48c9-8c67-071cff52b49f_b4f409f5-e27b-4061-9648-49d387757906%40unq.gbl.spaces/messages"
+    );
+    server.on("GET", &list, |_| {
+        Reply::text(429, "slow down").header("retry-after", "180")
+    });
+    server.json("GET", &open, 200, json!({ "messages": [] }));
+    assert!(client.chat_get(&list).await.is_err());
+    let left = chat_gate::remaining(&open);
+    assert!(
+        left <= Duration::from_secs(144) && left > Duration::from_secs(140),
+        "{left:?}"
+    );
+    // A chat opened meanwhile: refused, nothing sent, and its error says
+    // why before where.
+    let e = client.chat_get(&open).await.unwrap_err();
+    assert!(server.requests_to(&open).is_empty());
+    let shown = display_error(&e, 200);
+    assert!(
+        shown.starts_with("throttled by the service (it asked to wait 14"),
+        "{shown}"
+    );
+    assert!(shown.contains("/conversations/19:…/messages"), "{shown}");
+    assert!(!shown.contains("6d498bd5"), "{shown}");
+}
+
 // A wait of two seconds or less is waited out, and an answer opens the
 // gate again; with no Retry-After, Teams' backoff.
 #[tokio::test]
