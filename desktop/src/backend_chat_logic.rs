@@ -150,6 +150,20 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
     true
 }
 
+/// Where a card's messageBack display text goes: a channel post's card
+/// answers in the post's thread (`<channel>;messageid=<post>`), any other
+/// card in its own conversation.
+pub(crate) fn display_message_conversation(thread: &str, reply_root: &str) -> String {
+    if thread.ends_with("@thread.tacv2")
+        && !reply_root.is_empty()
+        && reply_root.bytes().all(|b| b.is_ascii_digit())
+    {
+        format!("{thread};messageid={reply_root}")
+    } else {
+        thread.to_string()
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -361,5 +375,22 @@ mod tests {
             &message("2026-12-13T15:59:00Z", "older")
         ));
         assert_eq!(chats, rows());
+    }
+
+    #[test]
+    fn a_post_cards_display_text_answers_in_the_posts_thread() {
+        let channel = "19:c@thread.tacv2";
+        assert_eq!(
+            display_message_conversation(channel, "1700000000123"),
+            "19:c@thread.tacv2;messageid=1700000000123"
+        );
+        // A chat's card, or no post: its own conversation.
+        assert_eq!(display_message_conversation(channel, ""), channel);
+        assert_eq!(
+            display_message_conversation("19:chat@thread.v2", "1700000000123"),
+            "19:chat@thread.v2"
+        );
+        // (Only a post id: nothing else is put into the conversation id.)
+        assert_eq!(display_message_conversation(channel, "1;x"), channel);
     }
 }

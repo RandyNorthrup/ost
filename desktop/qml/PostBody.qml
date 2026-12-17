@@ -65,9 +65,15 @@ Column {
             readonly property var attachment: (parent as AttachmentLoader).attachment
             readonly property string cardKey: root.message.id + ":" + attachment.index
             cardWidth: Math.min(root.width, 448)
-            content: root.actions.cardOverrides[cardKey] || attachment.card.content
+            // (With what was filled in on it before the post was drawn again.)
+            content: Body.withInputs(root.actions.cardOverrides[ac.cardKey] || ac.attachment.card.content, root.actions.cardInputs[ac.cardKey])
             onAction: (a, inputs) => root.actions.cardAction(root.message, attachment.index, a, inputs, root.postId)
-            Component.onCompleted: root.actions.maybeRefreshCard(root.message, attachment.index, attachment.card.content)
+            onValuesChanged: root.actions.keepInputs(ac.cardKey, ac.values)
+            Component.onCompleted: {
+                const kept = root.actions.cardInputs[ac.cardKey]
+                if (kept) ac.values = Object.assign({}, kept)
+                root.actions.maybeRefreshCard(root.message, attachment.index, attachment.card.content)
+            }
             bottomExtra: response.result ? 28.67 : 0
             Response { id: response; cardKey: ac.cardKey }
         }

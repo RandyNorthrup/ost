@@ -41,6 +41,21 @@ function appendFlow(out, flow, imgs, videos) {
     }
 }
 
+// A card's content with what was filled in on it (input id: value) as its
+// inputs' values, for a card drawn again (a rebuilt post).
+export function withInputs(content, values) {
+    if (!values || !Object.keys(values).length) return content;
+    const walk = v => {
+        if (Array.isArray(v)) return v.map(walk);
+        if (!v || typeof v !== "object") return v;
+        const o = {};
+        for (const k of Object.keys(v)) o[k] = walk(v[k]);
+        if (/^input\./i.test(String(o.type || "")) && o.id && Object.prototype.hasOwnProperty.call(values, o.id)) o.value = values[o.id];
+        return o;
+    };
+    return walk(content);
+}
+
 export function parts(message, imgs = images(message)) {
     if (!message) return [];
     if (message.deleted) return [{ deleted: true }];

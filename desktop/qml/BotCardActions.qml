@@ -30,11 +30,18 @@ QtObject {
     property var cardOverrides: ({})
     property var cardFooters: ({})
     property var cardRefreshed: ({})
+    // What was filled in on each card (by its key), kept outside the posts'
+    // delegates: a post list rebuilt by new activity shows it again.
+    // (Changed in place, so a card doesn't re-read it as you type.)
+    property var cardInputs: ({})
+    function keepInputs(key, values) { root.cardInputs[key] = values }
     readonly property string cardInvokeTag: "card-invoke-" + Math.floor(Math.random() * 1e9) + ":"
     function setCardFooter(key, state) { const f = Object.assign({}, root.cardFooters); if (state) f[key] = state; else delete f[key]; root.cardFooters = f }
-    function cardTarget(m) {
+    // (A post's card: reply_root, its post, so that a messageBack's display
+    // text is a reply in the post's thread, as imBack's.)
+    function cardTarget(m, postId) {
         return { thread_id: root.threadId, server_message_id: m.id, client_message_id: m.client_message_id || "",
-                 bot_mri: m.sender_mri || "", app_id: "", message_type: "RichText/Media_Card" }
+                 bot_mri: m.sender_mri || "", app_id: "", message_type: "RichText/Media_Card", reply_root: postId || "" }
     }
     function cardAction(m, index, a, inputs, postId) {
         const t = String(a.type || "").toLowerCase()
@@ -50,7 +57,7 @@ QtObject {
         } else if (t !== "action.execute" && t !== "messageback") return
         if (!String(m.sender_mri || "").startsWith("28:")) return
         root.setCardFooter(key, { busy: true, text: "" })
-        root.chatApi.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
+        root.chatApi.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
     }
     function maybeRefreshCard(m, index, content) {
         const r = content && content.refresh
@@ -73,6 +80,8 @@ QtObject {
             const v = result ? JSON.parse(result) : null
             if (v && v.kind === "card") {
                 const o = Object.assign({}, root.cardOverrides); o[key] = v.card; root.cardOverrides = o
+                // (A new card: what was filled in on the old one goes.)
+                delete root.cardInputs[key]
                 if (!refresh) root.setCardFooter(key, null)
                 return
             }

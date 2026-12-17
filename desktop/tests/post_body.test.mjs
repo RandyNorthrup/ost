@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parts } from "../qml/post_body.mjs";
+import { parts, withInputs } from "../qml/post_body.mjs";
 
 const adaptive = {
     content_type: "application/vnd.microsoft.card.adaptive",
@@ -46,4 +46,26 @@ test("unsupported or empty cards keep their preview, and deleted posts keep thei
     ]);
     assert.deepEqual(parts({ deleted: true, cards: [adaptive] }), [{ deleted: true }]);
     assert.deepEqual(parts(null), []);
+});
+
+test("a card drawn again shows what was filled in on it", () => {
+    const content = {
+        type: "AdaptiveCard",
+        body: [
+            { type: "Input.Text", id: "name", value: "" },
+            { type: "Container", items: [{ type: "Input.Toggle", id: "ok", valueOn: "yes" }] },
+            { type: "Input.ChoiceSet", id: "pick", choices: [] },
+            { type: "TextBlock", id: "name", text: "not an input" },
+        ],
+    };
+    const out = withInputs(content, { name: "Ada", ok: "yes", pick: "a,b" });
+    assert.equal(out.body[0].value, "Ada");
+    assert.equal(out.body[1].items[0].value, "yes");
+    assert.equal(out.body[2].value, "a,b");
+    assert.equal(out.body[3].value, undefined);
+    // The card's own content is left as it was.
+    assert.equal(content.body[0].value, "");
+    // Nothing filled in: the same content.
+    assert.equal(withInputs(content, {}), content);
+    assert.equal(withInputs(content, undefined), content);
 });
