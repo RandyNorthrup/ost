@@ -319,8 +319,81 @@ def manifest(qml):
     )
 
 
-def split(qml):
+def all_js_modules(qml):
+    """{alias: import line} of every JavaScript module any harness file imports."""
+    out = {}
+    for n in [TIMERS] + sorted(f for f in os.listdir(qml) if f.startswith(PREFIX) and f.endswith(".qml")):
+        out.update(js_modules_of(read(os.path.join(qml, n)).split("\n")))
+    return out
+
+
+def with_imports(text, needed):
+    """text with each of the `needed` import lines it lacks, after its last import."""
+    lines = text.split("\n")
+    missing = [i for i in needed.split("\n") if i and i not in lines]
+    if not missing:
+        return text
+    last = max(k for k, ln in enumerate(lines) if ln.startswith("import "))
+    return "\n".join(lines[: last + 1] + missing + lines[last + 1 :])
+
+
+def with_flags(text):
+    """A mode file's text with its harness-flags line worked out from its blocks."""
+    lines = text.split("\n")
+    _, _, spans = blocks(lines)
+    bs = [Block(lines, c, s, e, {}) for c, s, e in spans]
+    return re.sub(r"(?m)^// harness-flags: .*$", "// harness-flags: " + flags_line(bs), text, count=1)
+
+
+def needed_imports(bare, js):
+    return imports_for(bare, js)
+
+
+def cross_file_ids(qml):
+    """[(mode file, block index, id, where)]: a mode file's block whose id
+    another file uses (mode files can't see each other's ids)."""
     lines, start, end, spans, tb, header, modes = analyse(qml)
+    texts = [(TIMERS, b.bare) for b in tb] + [(name, b.bare) for name, _, bs in modes for b in bs]
+    out = []
+    for name, _, bs in modes:
+        for k, b in enumerate(bs):
+            for i in sorted(b.ids):
+                pat = re.compile(rf"\b{re.escape(i)}\b")
+                users = ([TIMERS] if pat.search(header) else []) + [f for f, t in texts if f != name and pat.search(t)]
+                if users:
+                    out.append((name, k, i, users[0]))
+                    break
+    return out
+
+
+def promote(qml):
+    """Moves each mode file block whose id another file uses back into
+    HarnessTimers.qml (and that file's imports with it). Returns how many."""
+    n = 0
+    while True:
+        hits = cross_file_ids(qml)
+        if not hits:
+            return n
+        name, k, _, _ = hits[0]
+        path = os.path.join(qml, name)
+        mh, mb, mt = list_parts(read(path))
+        block = mb.pop(k)
+        if mb:
+            write_if_changed(path, with_flags(rebuild(mh, mb, mt)))
+        else:
+            os.remove(path)
+        tpath = os.path.join(qml, TIMERS)
+        js = all_js_modules(qml) | js_modules_of(mh)
+        th, tbl, tt = list_parts(read(tpath))
+        text = rebuild(th, tbl + [block], tt)
+        write_if_changed(tpath, with_imports(text, needed_imports(strip_code(block), js)))
+        n += 1
+
+
+def split(qml):
+    promote(qml)
+    lines, start, end, spans, tb, header, modes = analyse(qml)
+    js = all_js_modules(qml)
     keep = shared(tb, header, modes)
     moved = [k for k in range(len(tb)) if k not in keep]
     groups = {}
@@ -330,26 +403,19 @@ def split(qml):
     for flag, ks in groups.items():
         name = mode_file_name(flag)
         new = [tb[k] for k in ks]
+        bare = "\n".join(b.bare for b in new)
         if name in existing:
             ml, bs = existing[name]
-            _, mend, _ = blocks(ml)
-            body = ml[:mend]
-            last = max(i for i in range(len(body)) if body[i].strip())
-            body[last] = with_comma(body[last])
-            add = []
-            for b in new:
-                add += [""] + b.text
-            add[-1] = without_comma(add[-1])
-            text = "\n".join(body + add + ml[mend:])
-            text = re.sub(r"(?m)^// harness-flags: .*$", "// harness-flags: " + flags_line(bs + new), text, count=1)
+            mh, mb, mt = list_parts("\n".join(ml))
+            text = rebuild(mh, mb + [norm(b.text) for b in new], mt)
+            text = with_flags(with_imports(text, needed_imports(bare, js)))
         else:
             body = []
             for b in new:
                 body += [""] + b.text
             body = body[1:]
             body[-1] = without_comma(body[-1])
-            bare = "\n".join(b.bare for b in new)
-            text = MODE_HEAD.format(flags=flags_line(new), imports=imports_for(bare, js_modules_of(lines)))
+            text = MODE_HEAD.format(flags=flags_line(new), imports=needed_imports(bare, js))
             text += "\n" + "\n".join(body) + "\n" + MODE_TAIL
         write_if_changed(os.path.join(qml, name), text)
     if moved:
@@ -363,6 +429,12 @@ def split(qml):
             out += [""] + part
         out += lines[end:]
         write_if_changed(os.path.join(qml, TIMERS), "\n".join(out))
+    # Every mode file has the imports its blocks need.
+    for name in sorted(f for f in os.listdir(qml) if f.startswith(PREFIX) and f.endswith(".qml")):
+        path = os.path.join(qml, name)
+        text = read(path)
+        _, mb, _ = list_parts(text)
+        write_if_changed(path, with_imports(text, needed_imports(strip_code("\n".join(mb)), js)))
     write_if_changed(os.path.join(qml, MODES), manifest(qml))
     return len(moved), len(groups)
 
@@ -437,7 +509,7 @@ def port(qml, base_text, mine_text):
                 parts[f][1][i] = n
             changed.add(f)
     for n in changed - {TIMERS}:
-        write_if_changed(os.path.join(qml, n), rebuild(*parts[n]))
+        write_if_changed(os.path.join(qml, n), with_flags(rebuild(*parts[n])))
     # The lines outside the list: a three-way merge of the split file's own
     # with the change's.
     ch, cb, ct = parts[TIMERS]
@@ -521,11 +593,22 @@ def check(qml):
                     f"desktop/qml/{name}: a {b.type} here may run without its flags ({b.primary or 'none'}): "
                     "make its running: start with its flag's test, or set the file's harness-flags to always"
                 )
-            elif not set(b.gate) & set(declared):
+            elif not set(b.gate) <= set(declared):
                 problems.append(
-                    f"desktop/qml/{name}: a {b.type} here runs for {' '.join(b.gate)}, which its harness-flags "
-                    f"line ({' '.join(declared)}) doesn't name"
+                    f"desktop/qml/{name}: a {b.type} here runs for {' '.join(sorted(set(b.gate) - set(declared)))}, "
+                    f"which its harness-flags line ({' '.join(declared)}) doesn't name"
                 )
+    for name, _k, i, user in cross_file_ids(qml):
+        problems.append(
+            f"desktop/qml/{name}: its id {i} is used in {user}, and mode files can't see each other's ids: "
+            "run tools/harness/harness_modes.py split (it moves the block back to HarnessTimers.qml)"
+        )
+    js = all_js_modules(qml)
+    for name, ml, bs in modes:
+        need = needed_imports("\n".join(b.bare for b in bs), js).split("\n")
+        missing = [i for i in need if i not in ml]
+        if missing:
+            problems.append(f"desktop/qml/{name} lacks {'; '.join(missing)}: run tools/harness/harness_modes.py split")
     try:
         want = manifest(qml)
         have = read(os.path.join(qml, MODES)) if os.path.exists(os.path.join(qml, MODES)) else ""

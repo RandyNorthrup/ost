@@ -191,6 +191,99 @@ class Split(unittest.TestCase):
         self.assertTrue(any("no '// harness-flags" in p for p in hm.check(self.qml)))
 
 
+class Incremental(unittest.TestCase):
+    """split and port after the first split (Codex's review of #719)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.qml = self.tmp.name
+        with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
+            f.write(TIMERS)
+        hm.split(self.qml)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def read(self, name):
+        with open(os.path.join(self.qml, name)) as f:
+            return f.read()
+
+    def add_to_timers(self, block):
+        timers = self.read(hm.TIMERS)
+        with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
+            f.write(timers.replace("    }\n    ]\n}", "    },\n\n" + block + "\n    ]\n}"))
+
+    def test_a_block_appended_to_a_mode_file_brings_its_imports(self):
+        self.add_to_timers(
+            "    // --edit-test, a step that watches the WebAuthn dialog.\n    Timer {\n"
+            '        running: Qt.application.arguments.indexOf("--edit-test") >= 0\n'
+            "        onTriggered: WebAuth.watch(d => console.warn(d))\n    }"
+        )
+        hm.split(self.qml)
+        edit = self.read("HarnessMode_edit_test.qml")
+        self.assertIn('import "web_auth.mjs" as WebAuth', edit)
+        self.assertIn("WebAuth.watch", edit)
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_a_block_whose_id_another_mode_uses_goes_back_to_harness_timers(self):
+        self.add_to_timers(
+            "    // --solo-test: has an id.\n    Timer {\n        id: soloTimer\n"
+            '        running: Qt.application.arguments.indexOf("--solo-test") >= 0\n    }'
+        )
+        hm.split(self.qml)
+        self.assertIn("id: soloTimer", self.read("HarnessMode_solo_test.qml"))
+        self.add_to_timers(
+            "    // --user-test: restarts the other mode's timer.\n    Timer {\n"
+            '        running: Qt.application.arguments.indexOf("--user-test") >= 0\n'
+            "        onTriggered: soloTimer.restart()\n    }"
+        )
+        self.assertTrue(any("can't see each other's ids" in p for p in hm.check(self.qml)))
+        hm.split(self.qml)
+        self.assertIn("id: soloTimer", self.read(hm.TIMERS))
+        self.assertFalse(os.path.exists(os.path.join(self.qml, "HarnessMode_solo_test.qml")))
+        self.assertIn("soloTimer.restart()", self.read("HarnessMode_user_test.qml"))
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_a_mode_file_using_another_files_id_fails_the_check(self):
+        path = os.path.join(self.qml, "HarnessMode_who.qml")
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write(text.replace("interval: 100", "interval: 100\n        id: whoTimer"))
+        edit = os.path.join(self.qml, "HarnessMode_edit_test.qml")
+        with open(edit) as f:
+            text = f.read()
+        with open(edit, "w") as f:
+            f.write(text.replace("interval: 500", "interval: 500\n        onTriggered: whoTimer.stop()"))
+        self.assertTrue(any("can't see each other's ids" in p for p in hm.check(self.qml)))
+
+    def test_port_recomputes_a_mode_files_flags(self):
+        base = TIMERS
+        mine = TIMERS.replace(
+            'running: Qt.application.arguments.indexOf("--edit-test") >= 0 && backend.signedIn',
+            'running: (Qt.application.arguments.indexOf("--edit-test") >= 0 || '
+            'Qt.application.arguments.indexOf("--new-test") >= 0) && backend.signedIn',
+        )
+        self.assertEqual(hm.port(self.qml, base, mine), [])
+        self.assertIn("// harness-flags: --edit-test --new-test\n", self.read("HarnessMode_edit_test.qml"))
+        self.assertIn('["HarnessMode_edit_test.qml", ["--edit-test", "--new-test"]],', self.read(hm.MODES))
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_the_check_wants_every_flag_a_block_runs_for(self):
+        path = os.path.join(self.qml, "HarnessMode_edit_test.qml")
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write(
+                text.replace(
+                    'running: Qt.application.arguments.indexOf("--edit-test") >= 0 && backend.signedIn',
+                    'running: (Qt.application.arguments.indexOf("--edit-test") >= 0 || '
+                    'Qt.application.arguments.indexOf("--new-test") >= 0) && backend.signedIn',
+                )
+            )
+        self.assertTrue(any("--new-test, which its harness-flags line" in p for p in hm.check(self.qml)))
+
+
 class Gating(unittest.TestCase):
     def gate(self, running, extra=""):
         lines = ["    Timer {", f"        running: {running}", extra, "    }"]
