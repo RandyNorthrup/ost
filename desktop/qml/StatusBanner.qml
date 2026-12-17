@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import QtQuick.Controls.Basic
 
 // OST's status line (Main.qml's statusBar: "Loading…", "Saving…", an
 // error), 24 px while there's text, nothing otherwise. It takes layout
@@ -13,7 +14,8 @@ import QtQuick
 //   text         what it says; "" hides it (height 0)
 //   kind         "error" (Teams' error tint, the text in danger red; the
 //                default) or "info" (neutral, the text in secondary)
-//   dismissible  shows a 16 px dismiss button at the right
+//   dismissible  shows a 16 px dismiss button at the right (a Tab stop;
+//                Enter or Space presses it; Accessible "Dismiss")
 //   dismissRequested()  the button was pressed (the owner clears `text`)
 Rectangle {
     id: root
@@ -35,17 +37,38 @@ Rectangle {
         font.family: root.th.font; font.pixelSize: root.th.small
         color: root.error ? root.th.danger : root.th.textSecondary
     }
-    Rectangle {
+    // The dismiss button: a Tab stop (a click doesn't take the focus),
+    // Space or Enter presses it, and Fluent's focus ring shows for the
+    // keyboard only (visualFocus: Tab, Shift+Tab or a shortcut).
+    AbstractButton {
         id: dismiss
+        objectName: "dismissButton"
         visible: root.dismissible
         anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
-        width: 20; height: 20; radius: 4
-        color: dismissHover.hovered ? root.th.hover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.textSecondary }
-        HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.dismissRequested() }
+        width: 20; height: 20
+        padding: 0
+        focusPolicy: Qt.TabFocus
+        hoverEnabled: true
+        text: qsTr("Dismiss")
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Dismiss")
-        Accessible.onPressAction: root.dismissRequested()
+        Keys.onReturnPressed: root.dismissRequested()
+        Keys.onEnterPressed: root.dismissRequested()
+        onClicked: root.dismissRequested()
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        background: Rectangle {
+            radius: 4
+            color: dismiss.hovered ? root.th.hover : "transparent"
+            // Fluent's focus ring: 2 px, inside the button's edge.
+            Rectangle {
+                objectName: "focusRing"
+                visible: dismiss.visualFocus
+                anchors.fill: parent; radius: parent.radius
+                color: "transparent"; border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+            }
+        }
+        contentItem: Item {
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.textSecondary }
+        }
     }
 }
