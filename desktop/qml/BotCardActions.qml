@@ -19,7 +19,10 @@ QtObject {
             root.appApi.showToast(qsTranslate("DiscoverView", "Message is too large to send."), "error")
             return
         }
-        root.chatApi.sendThreadReply(threadId, postId, html, "[]", "", false)
+        // Nothing staged by an earlier send (a link preview, an app card, a
+        // Loop) goes with it, as Discover's reply box clears them.
+        root.chatApi.setNextUrlPreview(""); root.chatApi.setNextAppCard(""); root.chatApi.setNextLoop("")
+        root.chatApi.sendThreadReply(root.threadId, postId, html, "[]", "", false)
     }
 
     // Bot cards' actions (api::bot_invoke, docs/spec/messages-and-composer.md
@@ -33,7 +36,7 @@ QtObject {
     // What was filled in on each card (by its key), kept outside the posts'
     // delegates: a post list rebuilt by new activity shows it again.
     // (Changed in place, so a card doesn't re-read it as you type.)
-    property var cardInputs: ({})
+    property var cardInputs: Object.create(null)
     function keepInputs(key, values) { root.cardInputs[key] = values }
     readonly property string cardInvokeTag: "card-invoke-" + Math.floor(Math.random() * 1e9) + ":"
     function setCardFooter(key, state) { const f = Object.assign({}, root.cardFooters); if (state) f[key] = state; else delete f[key]; root.cardFooters = f }
