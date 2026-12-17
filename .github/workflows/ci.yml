@@ -62,6 +62,7 @@ jobs:
       checks: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      tidy: ${{ steps.tidy.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,6 +101,26 @@ jobs:
             else echo "previous head ${BEFORE:0:8}: $ok/8 jobs passed, tested on base ${prev_base:0:8} vs now ${BASE:0:8}; running everything"; fi
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+      # The .cpp files Lint's clang-tidy checks (tools/lint/lint.sh,
+      # TIDY_FILES): on a pull request, those it adds or changes ("none" if
+      # none), or all of them when it changes what every file is checked
+      # against: a desktop/src header (clang-tidy reports in them too),
+      # .clang-tidy, lint.sh, this workflow or the build dependencies (the
+      # Qt and FFmpeg headers). Main, tags and every other run check all of
+      # them, so main still gets the full check after each merge.
+      - id: tidy
+        run: |
+          files=all
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(git rev-list --no-walk --parents HEAD | wc -w)" = 3 ]; then
+            # (CI checks out the pull request merged onto its base: its
+            # first parent is the base.)
+            changed=$(git diff --no-renames --diff-filter=d --name-only HEAD^1 HEAD)
+            if ! printf '%s\n' "$changed" | grep -qE '^(desktop/src/.*\.(h|hh|hpp|hxx|inc)|desktop/src/\.clang-tidy|tools/lint/lint\.sh|\.github/workflows/ci\.yml|desktop/packaging/debian/control)$'; then
+              files=$(printf '%s\n' "$changed" | grep -E '^desktop/src/[^/]*\.cpp$' | tr '\n' ' ' | sed 's/ $//')
+              [ -n "$files" ] || files=none
+            fi
+          fi
+          echo "files=$files" | tee -a "$GITHUB_OUTPUT"
       # AGENTS.md: "Never reference future tasks (only tasks with id < current
       # task id)": an added task-file line naming a higher-numbered task fails
       # (tools/lint/task_refs.py, TASK-0810; Done tasks' older mentions are
@@ -293,6 +314,10 @@ jobs:
         run: sh tools/ci/qml-tests.sh
       - name: C++ (clang-format, clang-tidy)
         if: ${{ !cancelled() }}
+        env:
+          # (Through the environment, never pasted into the script: the
+          # names come from the pull request. lint.sh checks every one.)
+          TIDY_FILES: ${{ needs.changes.outputs.tidy }}
         run: sh tools/lint/lint.sh cpp
       - name: JavaScript (ESLint)
         if: ${{ !cancelled() }}
