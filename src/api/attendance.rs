@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Meeting attendance reports, as Teams' Attendance view reads them
 //! (captured from Teams desktop on 2026-11-11):
 //! - `GET https://teams.microsoft.com/api/attendancereport/prod/attendancereport/history
@@ -201,6 +204,7 @@ fn file_name(cd: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

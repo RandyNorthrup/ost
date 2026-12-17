@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Search Microsoft's stock content as the clip recorder's panels do.
 //! usage: cargo run --example hubble_search -- <images|videos|stickers> [query] [sticker category]
 use teams_cli::api::hubble::{EMOJI, STOCK_IMAGES, STOCK_VIDEOS, Search, search};

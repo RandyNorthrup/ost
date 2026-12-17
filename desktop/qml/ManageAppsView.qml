@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -253,7 +256,7 @@ Item {
         width: 600; height: 216.7; padding: 0
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
         Text { x: 24.7; y: 24.7; height: 31.3; verticalAlignment: Text.AlignVCenter; text: qsTr("Upload an app"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
         Rectangle {
             id: upClose

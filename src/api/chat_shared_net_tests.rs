@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The chat Shared tab's list against the local test server
 //! (docs/testing/coverage.md).
 

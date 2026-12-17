@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The C++ glue's boundary (docs/security/unsafe-audit.md): how a QObject
 //! is handed to it as a `void *`, and how its calls into Rust keep a panic
 //! from ending the app.
@@ -49,6 +52,7 @@ pub fn guard<R>(name: &str, fallback: R, body: impl FnOnce() -> R) -> R {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! String helpers that are safe on any input, including text from the
 //! network (message HTML, service replies, addresses).
 //!
@@ -64,6 +67,7 @@ pub fn percent_decode_strict(s: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

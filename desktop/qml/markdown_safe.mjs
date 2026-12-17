@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Markdown from a service (Copilot's meeting notes and template previews)
 // made safe for Text.MarkdownText (TASK-0459, security review H-05; Q25,
 // TASK-0566): it never shows a picture or raw HTML, because Qt's Markdown

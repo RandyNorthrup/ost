@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Test tone generation and echo detection for call testing.
 //!
 //! Generates a 1kHz sine wave as PCMU audio frames, and detects echo
@@ -135,6 +138,7 @@ pub fn detect_echo(received: &[i16], tone_freq: f64, sample_rate: f64) -> EchoRe
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

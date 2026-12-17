@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # teams_desktop.ps1: Teams desktop (new Teams, MSTeams_8wekyb3d8bbwe) helper for the perf benchmark,
 # run on the Windows test PC (testpc1). Driven from the laptop by teams_desktop.sh, which scp's this
 # file to C:\Users\<user>\ost-perf\ and calls it over ssh (remote shell is PowerShell).

@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- The page --webauthn-key-test drives (HarnessTimers.qml, issue #402):
+     WebAuthn with a security key on its own origin (http://localhost, a
+     secure context), resident keys and user verification required, so the
+     key asks for its PIN. op('create', name) makes a credential for name;
+     op('get') asks for any of this site's. Results as KEYTEST page lines. -->
+<meta charset="utf-8">
+<title>OST security key test</title>
+<p>OST security key test page</p>
+<script>
+const rp = { id: location.hostname, name: "OST security key test" };
+const challenge = () => crypto.getRandomValues(new Uint8Array(32));
+async function op(kind, name) {
+  try {
+    if (kind === "create") {
+      await navigator.credentials.create({ publicKey: {
+        rp, challenge: challenge(), timeout: 120000, attestation: "none",
+        user: { id: new TextEncoder().encode(name), name, displayName: name },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+        authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" } } });
+      console.log("KEYTEST page created " + name);
+    } else {
+      const a = await navigator.credentials.get({ publicKey: {
+        rpId: rp.id, challenge: challenge(), timeout: 120000, userVerification: "required" } });
+      console.log("KEYTEST page got " + new TextDecoder().decode(a.response.userHandle));
+    }
+  } catch (e) {
+    console.log("KEYTEST page error " + e.name);
+  }
+}
+</script>

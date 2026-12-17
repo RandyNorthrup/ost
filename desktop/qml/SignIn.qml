@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // Sign-in, as Teams: Microsoft's sign-in page (Teams on the web's sign-in,
@@ -25,7 +28,7 @@ Rectangle {
         id: signInView
         anchors.fill: parent
         visible: root.page.length > 0
-        Component.onCompleted: setSource("SignInWeb.qml", { signIn: root, backend: backend, window_: window })
+        Component.onCompleted: setSource("SignInWeb.qml", { signIn: root, backend: backend, window_: window, theme: root.theme })
     }
 
     // While the sign-in is redeemed, or after it failed: OST's card.

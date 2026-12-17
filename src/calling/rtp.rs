@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! RTP packet encoding/decoding and G.711 mu-law (PCMU) codec.
 //!
 //! RTP header format (RFC 3550):
@@ -403,6 +406,7 @@ pub fn silence_payload() -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
 
     #[test]
@@ -552,3 +556,7 @@ mod tests {
         assert!(decoded.abs() < 4, "silence decoded to: {}", decoded);
     }
 }
+
+#[cfg(test)]
+#[path = "rtp_headers_tests.rs"]
+mod headers_tests;

@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # link_order_profile.sh <ost-desktop> <out dir>: desktop/link-order.txt.gz's profile (TASK-0589).
 # Intel PT traces (every branch, not samples) of OST's start-up (its first 8 s, cold) and of 4
 # minutes idle after the away trim; <out dir>/order.txt lists the binary's functions each ran,

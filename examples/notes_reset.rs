@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Put a channel's Notes tab back to its first-opening state, to test the
 //! Notes provisioning again (docs/spec/app-host.md): the tab's thread
 //! property pointed at OneNote's ChannelNotes page with entityId NOTES (in

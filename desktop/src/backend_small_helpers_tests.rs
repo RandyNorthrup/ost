@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Small backend helpers: your presence for the header, the policy's
 //! refusal of the signed-in account, the system's zone, Edge on the PATH.
 

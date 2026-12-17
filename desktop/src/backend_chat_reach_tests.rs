@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! Which threads `channel_action` sends a team's or channel's op for
+//! (GitHub #614: a legacy team's `@thread.skype` thread).
+
+use super::channel_action_reaches;
+use serde_json::json;
+
+/// The synthetic legacy team from GitHub #614.
+const LEGACY: &str = "19:0123456789abcdef0123456789abcdef@thread.skype";
+/// A legacy team's other channel.
+const LEGACY_CHANNEL: &str = "19:fedcba9876543210fedcba9876543210@thread.skype";
+/// A group chat with the same suffix, which no team lists.
+const CHAT: &str = "19:00112233445566778899aabbccddeeff@thread.skype";
+
+fn teams() -> serde_json::Value {
+    json!([
+        {"id": "0f0e0d0c-0b0a-0908-0706-050403020100", "name": "Old team", "thread_id": LEGACY,
+         "channels": [{"id": LEGACY, "name": "General", "general": true},
+                      {"id": LEGACY_CHANNEL, "name": "Plans"}]},
+        {"id": "1f0e0d0c-0b0a-0908-0706-050403020100", "name": "New team",
+         "thread_id": "19:abc@thread.tacv2",
+         "channels": [{"id": "19:abc@thread.tacv2", "name": "General", "general": true}]}
+    ])
+}
+
+#[test]
+fn a_legacy_teams_hide_all_leave_and_general_hide_reach_the_service() {
+    let t = teams();
+    for op in ["hide-all", "team-leave", "hide", "show", "team-archive"] {
+        assert!(
+            channel_action_reaches(op, LEGACY, &t),
+            "{op} on the legacy team"
+        );
+    }
+    assert!(channel_action_reaches("hide", LEGACY_CHANNEL, &t));
+}
+
+#[test]
+fn a_chat_with_the_legacy_suffix_isnt_a_team() {
+    let t = teams();
+    for op in ["hide-all", "team-leave", "hide"] {
+        assert!(
+            !channel_action_reaches(op, CHAT, &t),
+            "{op} on a group chat"
+        );
+    }
+    // Nor anything when the team list hasn't loaded.
+    assert!(!channel_action_reaches("hide-all", LEGACY, &json!([])));
+    assert!(!channel_action_reaches(
+        "hide-all",
+        LEGACY,
+        &serde_json::Value::Null
+    ));
+}
+
+#[test]
+fn new_teams_and_all_teams_ops_are_unchanged() {
+    let t = teams();
+    assert!(channel_action_reaches(
+        "hide-all",
+        "19:abc@thread.tacv2",
+        &t
+    ));
+    // A new team's thread needn't be listed yet (a team just made).
+    assert!(channel_action_reaches(
+        "hide-all",
+        "19:new@thread.tacv2",
+        &json!([])
+    ));
+    // Ops about all your teams or a chat's notifications carry no team thread.
+    assert!(channel_action_reaches("create-team", "", &t));
+    assert!(channel_action_reaches("chat-notify-mute", CHAT, &t));
+    assert!(!channel_action_reaches("hide-all", "", &t));
+}

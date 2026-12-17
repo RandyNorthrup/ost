@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Meeting chats' kinds (a town hall's "Event group", a meeting's
 //! "Planning group") as Teams learns them: from its chat sync, not from
 //! each meeting's thread.
@@ -633,6 +636,7 @@ pub fn known_communities() -> Vec<Community> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

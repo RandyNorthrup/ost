@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! SDP compression/decompression for Microsoft Teams.
 //!
 //! Teams compresses SDP blobs using raw DEFLATE (zlib windowBits=-15) with a
@@ -168,6 +171,7 @@ fn raw_deflate(data: &[u8], dictionary: Option<&[u8]>) -> Result<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

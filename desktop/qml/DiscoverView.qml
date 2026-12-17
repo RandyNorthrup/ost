@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 import "hover_bar.js" as HoverPlace
@@ -397,7 +400,7 @@ Rectangle {
         y: flick.y + 10; z: 3
         // (12 padding inside a 1 px transparent border.)
         width: Math.max(96, nuRow.implicitWidth + 26); height: 32; radius: 4
-        color: nuTap.pressed ? theme.pick("#383966", "#383966", "#1AEBFF")
+        color: nuTap.pressed ? theme.brandPressed
              : nuHover.hovered ? theme.pick("#4F52B2", "#5B5FC7", "#1AEBFF")
              : theme.brandFill
         Row {

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Better Together: a Teams phone paired with the desktop
 //! (Settings ▸ Devices ▸ Manage devices), as Teams does it. Read from
 //! Teams' bundles (its TransportConnectionHandler, TransportCommandRouter
@@ -611,6 +614,7 @@ pub fn acknowledgement(body: &str, own_endpoint: Option<&str>) -> (u16, String) 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

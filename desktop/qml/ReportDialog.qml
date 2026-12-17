@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -14,14 +18,16 @@ import QtQuick.Controls.Basic
 //   "Report didn't send. Try again.".
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var message: null
     modal: true; focus: true
     width: 600; height: 349 + (failed ? 28 : 0)
     padding: 0
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
     readonly property bool sending: chatBackend.reportResult === "sending"
     readonly property bool failed: chatBackend.reportResult === "error"
     onOpened: { why.text = ""; why.forceActiveFocus() }
@@ -30,12 +36,12 @@ Popup {
         function onReportResultChanged() { if (root.opened && chatBackend.reportResult === "ok") root.close() }
     }
 
-    Text { x: 25; y: 25; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Report a security concern"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+    Text { x: 25; y: 25; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Report a security concern"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
     Rectangle {
         id: hcFill1
         x: 543; y: 25; width: 32; height: 32; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button
@@ -49,42 +55,42 @@ Popup {
     }
     Rectangle {
         x: 25; y: 139; width: 551; height: 52; radius: 4
-        color: theme.surface; border.color: why.activeFocus ? theme.brand : theme.divider
+        color: root.th.surface; border.color: why.activeFocus ? root.th.brand : root.th.divider
         TextInput {
             id: why
             x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
             maximumLength: 250
             clip: true
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-            Text { visible: !why.text; text: qsTr("Enter an explanation (optional)"); font: why.font; color: theme.textSecondary }
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
+            Text { visible: !why.text; text: qsTr("Enter an explanation (optional)"); font: why.font; color: root.th.textSecondary }
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Enter an explanation (optional)")
         }
     }
-    Text { x: 25; y: 199; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("%1/%2 maximum characters").arg(why.text.length).arg(250); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+    Text { x: 25; y: 199; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("%1/%2 maximum characters").arg(why.text.length).arg(250); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
     Text {
         x: 25; y: 230; width: 551
         wrapMode: Text.Wrap; textFormat: Text.StyledText
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         text: qsTr("Information about this message will be shared with your IT admin and Microsoft. Microsoft may use the information to improve the accuracy of detection. <0>%1</0>").arg(qsTr("Learn more")).replace("<0>", "<a href=\"https://learn.microsoft.com\">").replace("</0>", "</a>")
-        linkColor: theme.brandForeground2
-        font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+        linkColor: root.th.brandForeground2
+        font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
         onLinkActivated: link => backend.openExternal(link)
         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
     }
     Row {
         visible: root.failed
         x: 25; y: 274; spacing: 6
-        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "warning-12-filled"; size: 16; color: theme.redForeground1 }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Report didn't send. Try again."); font.family: theme.font; font.pixelSize: theme.base; color: theme.redForeground1 }
+        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "warning-12-filled"; size: 16; color: root.th.redForeground1 }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Report didn't send. Try again."); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.redForeground1 }
     }
     Row {
         x: 375; y: 293 + (root.failed ? 28 : 0); spacing: 8
         Rectangle {
             id: hcFill2
             width: 96; height: 32; radius: 4
-            color: cancelHover.hovered && !root.sending ? theme.menuHover : theme.surface; border.color: theme.stroke
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, root.sending ? theme.disabled : theme.text) }
+            color: cancelHover.hovered && !root.sending ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.sending ? root.th.disabled : root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !root.sending; onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -93,8 +99,8 @@ Popup {
         Rectangle {
             id: hcFill3
             width: 96; height: 32; radius: 4
-            color: root.sending ? theme.bgDisabled : reportHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: root.sending ? qsTr("Reporting") : qsTr("Report"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.sending ? theme.disabledStrong : "white") }
+            color: root.sending ? root.th.bgDisabled : reportHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: root.sending ? qsTr("Reporting") : qsTr("Report"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.sending ? root.th.disabledStrong : "white") }
             HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !root.sending; onTapped: chatBackend.reportMessage(root.message.id, why.text) }
             Accessible.role: Accessible.Button

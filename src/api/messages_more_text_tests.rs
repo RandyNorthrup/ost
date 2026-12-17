@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Meeting chat setting sentences and the compose box's pasted pictures,
 //! custom emoji and stickers.
 

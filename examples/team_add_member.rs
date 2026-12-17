@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Add someone to one of your teams as Teams' Add member does (test aid):
 //! `cargo run --example team_add_member -- "<team name>" <8:orgid:oid> [owner]`.
 //! Without the person it lists the team's ids.

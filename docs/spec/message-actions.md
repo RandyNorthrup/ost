@@ -282,7 +282,8 @@ content-type: application/json
 - Deleting a pinned message unpins it automatically (delete resolver `Ia`/`Bn`).
 - Toasts "Message pinned" / "Couldn't pin message" / "Message unpinned" / "Couldn't unpin message" appear **only on the pinbar path** (`enableTabsPlusPlus && enablePinnedTabsCsaApi`). On the live legacy path there is only the aria announcement.
 - The server posts control messages "**{name}** pinned a message." / "… unpinned a message." (`message_pin_control_message_tmp` / `message_unpin_control_message_tmp`).
-- After pinning with multiple on, when the info pane is closed and this is not a side chat, the client calls the info-pane state hook with `"closed"`. The visible effect is unconfirmed.
+- After pinning with multiple on, when the info pane is closed and this is not a side chat, the client calls the info-pane state hook with `"closed"`. Its visible effect (Teams web 2026-12-09, OST Test 3, "OST TEST 0611 picture"): pinning a message opens the chat details pane ("In this chat"); its Pinned section shows the pin once the pane is opened again. OST opens the pane on a pin from the message menu or a Loop component (TASK-0612) and lists the pin at once.
+- With two pins the banner's ··· holds View in chat and Unpin for everyone (32 tall, 34 apart), a divider, and See all (at 79). See all opens the pane's Pinned view: a 48 px header with a #E0E0E0 line, Back (32) at (13, 7.5), "Pinned" (14/600) at 45, then every pin as 48 px rows 52 apart from 60, 393 wide from 11 (the picture 32 at 21, the text at 61, More options at 368). In the pane itself Pinned's rows are 52 apart too, from 24 under its heading.
 
 ### Pinbar path (not live)
 - `chatPinUnpinPinbarMessage(isPinned, chatId, messageId, pinbarId: chatId, pinbarItemId | pinbarPinnedMessageId)`, through the middle-tier pinned-tabs API.

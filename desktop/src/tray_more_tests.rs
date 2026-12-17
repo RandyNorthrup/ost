@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The tray item's own properties, as a StatusNotifierItem host reads them.
 
 use super::*;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // --perf-test (TASK-0458, TASK-0476): times what using OST feels like, for
@@ -68,7 +71,9 @@ import QtQuick
 //             memory playing them kept, MB), gifs, decoded_mb (all their
 //             frames decoded) and looped (how many started over)
 //   idle      idle_start, --perf-idle-secs (600) later idle_sample, 60 s
-//             later idle_end (RAM and CPU sampling)
+//             later idle_end (RAM and CPU sampling); idle_activity <what>
+//             for each banner, call state or other-device call in between
+//             (the run is then not a clean idle)
 // --perf-startup: only qml_ready and first_frame (or "first_frame timeout"
 // at --perf-startup-deadline), then quit (CI guard; no
 // sign-in needed). Quits at the end unless --perf-stay. Nothing is changed
@@ -144,7 +149,10 @@ Item {
     property real lastFrame: 0
     property var frameLog: null
     Connections {
-        target: perf.win
+        // (null until HarnessTests sets the window: a Connections whose
+        // target is undefined falls back to its parent, PerfTest, which has
+        // no frameSwapped, and warns about this handler as it is created.)
+        target: perf.win || null
         function onFrameSwapped() {
             const now = Date.now()
             if (perf.frameLog && perf.lastFrame > 0) perf.frameLog.push(now - perf.lastFrame)
@@ -180,7 +188,10 @@ Item {
         // is always the i-th --perf-chats name.)
         if (want.length > 0) return want.map(findChat)
         const open = chatBe.currentChatId
-        return chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 3)
+        // (Chats with a message to show: an open is timed until its
+        // messages show, and a chat with none, such as ost-test1's with OST
+        // Test Room after test calls, timed out at 60 s.)
+        return chats().filter(c => c.id !== open && !c.id.startsWith("48:") && !c.empty && !!c.preview).slice(0, 3)
     }
     function pickChannel() {
         let teams = []
@@ -681,7 +692,11 @@ Item {
             ["new_items", () => cl.openNewItemsForTest(), () => cl.newItemsMenuForTest().opened, () => cl.newItemsMenuForTest().close()],
             ["list_menu", () => cl.openListMenuForTest(), () => cl.listMenuForTest().opened, () => cl.listMenuForTest().close()],
             ["emoji_picker", () => conv.funPickerForTest().open(), () => conv.funPickerForTest().opened, () => conv.funPickerForTest().close()],
-            ["profile_card", () => win.needProfileCard().show(be.userMri), () => win.needProfileCard().opened, () => win.needProfileCard().close()]
+            ["profile_card", () => win.needProfileCard().show(be.userMri), () => win.needProfileCard().opened, () => win.needProfileCard().close()],
+            // The chat list's New section dialog and a chat's agent picker
+            // (where the build has their hooks).
+            ["section_dialog", () => cl.sectionDialogForTest().create("", ""), () => cl.sectionDialogForTest().opened, () => cl.sectionDialogForTest().close()],
+            ["agent_store", () => refs.kAgentStore.show(chatId, false), () => refs.kAgentStore.opened, () => refs.kAgentStore.close()]
         ]
         var i = 0
         var one = () => {
@@ -1164,12 +1179,31 @@ Item {
     }
 
     function step_idle(done) {
+        // The account's own activity while it idles: a banner (a message, a
+        // call), the call state moving, or a call on another of its devices
+        // (ost_bench also counts the backend's chat push lines). The account
+        // lock keeps other runs from signing in as it, not other accounts
+        // from messaging or calling it; a run with any of these is not a
+        // clean idle, and ost_bench marks its results invalid (TASK-0492.01).
+        // idle_activity <what> [detail]
+        const onBanner = () => log("idle_activity", "banner")
+        const onCall = () => { if (callBe.callState) log("idle_activity", "call", callBe.callState) }
+        const onOther = () => { if (callBe.otherDeviceCallJson) log("idle_activity", "other_device_call") }
+        be.bannerRequested.connect(onBanner)
+        callBe.callStateChanged.connect(onCall)
+        callBe.otherDeviceCallJsonChanged.connect(onOther)
         log("idle_start")
         later(Number(arg("--perf-idle-secs", "600")) * 1000, () => {
             log("idle_sample")
             // (3 s for the runner to read the end counters before the app
             // and its helpers quit.)
-            later(60000, () => { log("idle_end"); later(3000, done) })
+            later(60000, () => {
+                log("idle_end")
+                be.bannerRequested.disconnect(onBanner)
+                callBe.callStateChanged.disconnect(onCall)
+                callBe.otherDeviceCallJsonChanged.disconnect(onOther)
+                later(3000, done)
+            })
         })
     }
 

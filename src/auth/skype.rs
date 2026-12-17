@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Skype token exchange
 //!
 //! After obtaining an AAD access token, exchange it for a Skype token
@@ -194,6 +197,7 @@ fn exchanged(authz: AuthzResponse) -> Result<Exchanged> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

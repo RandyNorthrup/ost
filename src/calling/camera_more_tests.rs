@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The camera code that runs without a camera: fitting and handing on
 //! frames, the avatar camera, and finding a camera in a list.
 

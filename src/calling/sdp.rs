@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Minimal SDP answer generator for audio-only calls.
 //!
 //! Parses enough of the incoming SDP offer to extract ICE credentials and
@@ -578,6 +581,7 @@ pub fn get_local_ip() -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

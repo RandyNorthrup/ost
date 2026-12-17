@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Settings domain (docs/desktop-backend.md): this device's settings
 //! and the account's (Teams' settings service), the organization's
 //! policies, the theme, read receipts, translation and Editor's settings,

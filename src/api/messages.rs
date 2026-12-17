@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Messages as the Teams clients show them: formatted text, reactions,
 //! edits and deletions, and call events in the timeline.
 
@@ -611,6 +614,11 @@ pub struct FlowPart {
 pub struct CodeBlock {
     /// The language id (`plaintext`, `javascript`, …).
     pub lang: String,
+    /// Teams' code block header (language, Copy) shows: the <pre> came
+    /// right after Teams' code block editor marker. A bare <pre> is Teams'
+    /// plain box (TASK-0711).
+    #[serde(default)]
+    pub header: bool,
     /// Its name as Teams shows it ("Plain Text", "JavaScript", …).
     #[serde(default)]
     pub name: String,
@@ -1051,6 +1059,20 @@ pub struct Recap {
     pub transcript: bool,
     /// A recording still being saved ("Saving...").
     pub saving: bool,
+    /// The meeting's organizer (object id) and tenant, as its cards name
+    /// them (`MeetingOrganizerId`, `MeetingOrganizerTenantId`): who the
+    /// call's Copilot is asked about. Empty on a 1:1 call's cards.
+    #[serde(default)]
+    pub organizer_id: String,
+    #[serde(default)]
+    pub organizer_tenant_id: String,
+    /// A transcript card's file (its drive item, as Teams' copilotDataInput
+    /// takes it: transcriptDriveId / transcriptDriveItemId, else driveId /
+    /// driveItemId): a transcript-only call's recap is that file.
+    #[serde(default)]
+    pub transcript_drive_id: String,
+    #[serde(default)]
+    pub transcript_item_id: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1070,6 +1092,13 @@ pub struct RecapRecording {
     doc_id: String,
     #[serde(skip)]
     timestamp: String,
+    /// The recording's title ("Call with OST Test 3"): a 1:1 call's card.
+    #[serde(skip)]
+    title: String,
+    /// Who recorded it (`RecordingInitiatorId`, an MRI): the older
+    /// recording tile's subtitle names them.
+    #[serde(default)]
+    pub initiator_id: String,
 }
 
 fn xml_attr(content: &str, tag: &str, name: &str) -> Option<String> {
@@ -1113,9 +1142,141 @@ fn call_id_of(content: &str) -> String {
         .to_string()
 }
 
+/// A call's recap (its recordings and transcript) for the Calls app's
+/// History details (TASK-0630), from its chat's raw messages: the cards
+/// that carry its call id. A meeting's or group call's end gives its
+/// subject and times, as on its ended row. A 1:1 call's chat has no end
+/// of the call, so its card is the recording's (Teams' Details on testpc1,
+/// 2026-12-12: "Call with OST Test 3" over the recording's span).
+pub fn recap_of_call(
+    raw: &[serde_json::Value],
+    call_id: &str,
+    now: jiff::Timestamp,
+) -> Option<Recap> {
+    if call_id.is_empty() {
+        return None;
+    }
+    let mut chat = chat_recaps(raw, now);
+    let end = chat.ends.remove(call_id);
+    let mut r = finish_recap(chat.recaps.remove(call_id)?, end.as_ref())?;
+    if end.is_none() {
+        let span = |rec: &RecapRecording| {
+            crate::clock::parse_instant(&rec.timestamp).map(|t| {
+                let secs = i64::try_from(rec.duration_seconds).unwrap_or(i64::MAX);
+                (t, t + jiff::SignedDuration::from_secs(secs))
+            })
+        };
+        let subject = r.recordings.first().map(|x| x.title.clone());
+        let start = r.recordings.first().and_then(span).map(|(t, _)| t);
+        let stop = r.recordings.last().and_then(span).map(|(_, e)| e);
+        if let Some(subject) = subject {
+            r.subject = subject;
+        }
+        r.start = start.map(crate::clock::iso_secs).unwrap_or_default();
+        r.end = stop.map(crate::clock::iso_secs).unwrap_or_default();
+    }
+    Some(r)
+}
+
+/// How many pages (200 messages each) of a chat History details read back
+/// through for an older call's recording.
+pub const CALL_RECAP_PAGES: usize = 10;
+
+/// A call's recap, read from its chat: the newest page, then older ones
+/// while they still hold the call's cards (a transcript can be a page
+/// newer than its recording, a recording's chunks span pages), until the
+/// page after its oldest card, the history's end or the page cap.
+pub async fn call_recap(
+    client: &TeamsClient,
+    chat_id: &str,
+    call_id: &str,
+) -> Result<Option<Recap>> {
+    let base = client.chat_service_url();
+    let mut raw: Vec<serde_json::Value> = Vec::new();
+    let mut older: Option<String> = None;
+    let mut seen = false;
+    for _ in 0..CALL_RECAP_PAGES {
+        let url = messages_url(&base, chat_id, 200, older.as_deref());
+        let v: serde_json::Value = client
+            .chat_get(&url)
+            .await?
+            .json()
+            .await
+            .context("Messages reply")?;
+        let page = v
+            .get("messages")
+            .and_then(|m| m.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let has = page.iter().any(|m| is_call_card(m, call_id));
+        raw.extend(page);
+        // (The page past its oldest card is read too: a meeting's end,
+        // which names its card, comes before its cards.)
+        if seen && !has {
+            break;
+        }
+        seen |= has;
+        older = v.get("_metadata").and_then(backward_token);
+        if older.is_none() {
+            break;
+        }
+    }
+    Ok(recap_of_call(&raw, call_id, jiff::Timestamp::now()))
+}
+
+/// Whether a chat message is one of a call's recording or transcript cards.
+fn is_call_card(m: &serde_json::Value, call_id: &str) -> bool {
+    let kind = m
+        .get("messagetype")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    (kind == "RichText/Media_CallRecording" || kind == "RichText/Media_CallTranscript")
+        && m.get("content").and_then(|v| v.as_str()).is_some_and(|c| {
+            !call_id.is_empty()
+                && (call_id_of(c) == call_id
+                    || transcript_card(kind, c)
+                        .is_some_and(|t| t["callId"].as_str() == Some(call_id)))
+        })
+}
+
+/// A transcript card's JSON (`RichText/Media_CallTranscript`), read as Teams
+/// does (963821 `Gb`): as is, else with its escaped quotes undone.
+fn transcript_card(kind: &str, content: &str) -> Option<serde_json::Value> {
+    if kind != "RichText/Media_CallTranscript" {
+        return None;
+    }
+    let text = content.replace('\u{200b}', "");
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .or_else(|| serde_json::from_str(&text.replace("&quot;", "\"")).ok())
+        .filter(|v| v.is_object())
+}
+
+/// A chat's recordings and transcript cards by call id, and each call's
+/// end (subject, start, end, iCalUid) where the chat has it.
+struct ChatRecaps {
+    recaps: std::collections::HashMap<String, Recap>,
+    ends: std::collections::HashMap<String, (String, String, String, String)>,
+}
+
 /// Fold each call's recordings and transcript into its ended row as
 /// Teams' recap card (only calls that have either get one).
 pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: jiff::Timestamp) {
+    let chat = chat_recaps(raw, now);
+    for m in out
+        .iter_mut()
+        .filter(|m| m.kind == "call" && m.call_state == "ended")
+    {
+        let Some(r) = chat.recaps.get(&m.call_id).cloned() else {
+            continue;
+        };
+        if let Some(r) = finish_recap(r, chat.ends.get(&m.call_id)) {
+            m.recap = Some(r);
+        }
+    }
+}
+
+fn chat_recaps(raw: &[serde_json::Value], now: jiff::Timestamp) -> ChatRecaps {
     use std::collections::HashMap;
     let mut recaps: HashMap<String, Recap> = HashMap::new();
     let mut ends: HashMap<String, (String, String, String, String)> = HashMap::new();
@@ -1154,11 +1315,48 @@ pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: ji
         if kind != "RichText/Media_CallRecording" && kind != "RichText/Media_CallTranscript" {
             continue;
         }
+        // A transcript card in JSON (Teams' 963821 `Gb`): the call's
+        // transcript, its file and organizer.
+        if let Some(t) = transcript_card(kind, content) {
+            let id = t["callId"].as_str().unwrap_or_default().to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let field = |a: &str, b: &str| {
+                [a, b]
+                    .iter()
+                    .find_map(|k| t[*k].as_str().filter(|v| !v.is_empty()))
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            let r = recaps.entry(id).or_default();
+            r.transcript = true;
+            if r.transcript_item_id.is_empty() {
+                r.transcript_drive_id = field("transcriptDriveId", "driveId");
+                r.transcript_item_id = field("transcriptDriveItemId", "driveItemId");
+            }
+            let organizer = field("organizerId", "organizerId");
+            if r.organizer_id.is_empty() && !organizer.is_empty() {
+                r.organizer_id = organizer.rsplit(':').next().unwrap_or_default().to_string();
+                r.organizer_tenant_id = field("organizerTenantId", "organizerTenantId");
+            }
+            continue;
+        }
         let id = call_id_of(content);
         if id.is_empty() {
             continue;
         }
         let r = recaps.entry(id).or_default();
+        if r.organizer_id.is_empty() {
+            // ("8:orgid:{oid}" or the bare id; Teams keeps the last part)
+            let organizer = xml_attr(content, "MeetingOrganizerId", "value").unwrap_or_default();
+            let organizer = organizer.rsplit(':').next().unwrap_or_default().to_string();
+            if !organizer.is_empty() {
+                r.organizer_tenant_id =
+                    xml_attr(content, "MeetingOrganizerTenantId", "value").unwrap_or_default();
+            }
+            r.organizer_id = organizer;
+        }
         let status = xml_attr(content, "RecordingStatus", "status").unwrap_or_default();
         let types = xml_attr(content, "RecordingContent", "contentTypes").unwrap_or_default();
         if status != "Success" {
@@ -1218,41 +1416,42 @@ pub fn attach_recaps(raw: &[serde_json::Value], out: &mut [MessageView], now: ji
             item_id: item_attr("driveItemId"),
             doc_id: doc,
             timestamp,
+            title: crate::api::url_preview::unescape(&xml_text(content, "Title")),
+            initiator_id: xml_attr(content, "RecordingInitiatorId", "value").unwrap_or_default(),
         });
     }
-    for m in out
-        .iter_mut()
-        .filter(|m| m.kind == "call" && m.call_state == "ended")
-    {
-        let Some(mut r) = recaps.get(&m.call_id).cloned() else {
-            continue;
-        };
-        if r.recordings.is_empty() && !r.transcript {
-            continue;
-        }
-        r.recordings.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
-        if let Some((subject, start, end, ical)) = ends.get(&m.call_id) {
-            r.subject = subject.clone();
-            // Teams reads these times as UTC (it appends " +00:00").
-            // On the wire: "11/19/2026 04:40:00" (or ISO without a zone).
-            let utc = |t: &str| {
-                if let Some(d) = crate::clock::parse_naive(t.trim(), "%m/%d/%Y %H:%M:%S")
-                    .and_then(crate::clock::as_utc)
-                {
-                    return crate::clock::iso_secs(d);
-                }
-                if t.is_empty() || t.ends_with('Z') || t.contains('+') {
-                    t.to_string()
-                } else {
-                    format!("{t}Z")
-                }
-            };
-            r.start = utc(start);
-            r.end = utc(end);
-            r.ical_uid = ical.clone();
-        }
-        m.recap = Some(r);
+    ChatRecaps { recaps, ends }
+}
+
+/// A call's gathered recap as its card shows it: its recordings in order,
+/// its meeting's subject and times from its end. None without a recording
+/// or a transcript.
+fn finish_recap(mut r: Recap, end: Option<&(String, String, String, String)>) -> Option<Recap> {
+    if r.recordings.is_empty() && !r.transcript {
+        return None;
     }
+    r.recordings.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+    if let Some((subject, start, end, ical)) = end {
+        r.subject = subject.clone();
+        // Teams reads these times as UTC (it appends " +00:00").
+        // On the wire: "11/19/2026 04:40:00" (or ISO without a zone).
+        let utc = |t: &str| {
+            if let Some(d) = crate::clock::parse_naive(t.trim(), "%m/%d/%Y %H:%M:%S")
+                .and_then(crate::clock::as_utc)
+            {
+                return crate::clock::iso_secs(d);
+            }
+            if t.is_empty() || t.ends_with('Z') || t.contains('+') {
+                t.to_string()
+            } else {
+                format!("{t}Z")
+            }
+        };
+        r.start = utc(start);
+        r.end = utc(end);
+        r.ical_uid = ical.clone();
+    }
+    Some(r)
 }
 
 /// A chat's system event (ThreadActivity/*), as Teams parses it (module
@@ -3919,6 +4118,10 @@ fn sanitize_core(
     let mut open: Vec<String> = Vec::new();
     let mut tables = 0usize;
     let mut too_deep: std::collections::HashMap<String, usize> = Default::default();
+    // Teams' code block editor's marker (`<p itemtype=…CodeBlockEditor>`)
+    // was just seen: the <pre> right after it gets Teams' code block header
+    // (CodeBlockEditorDeserializer, TASK-0711); a bare <pre> doesn't.
+    let mut code_header = false;
     while let Some(start) = rest.find('<') {
         out.push_str(&linkify(&rest[..start], !link_bare || in_link > 0));
         let Some(end) = rest[start..].find('>') else {
@@ -3934,6 +4137,12 @@ fn sanitize_core(
             .take_while(|c| c.is_ascii_alphanumeric())
             .collect::<String>()
             .to_ascii_lowercase();
+        // Any element opened between Teams' code block editor marker and a
+        // <pre> means the <pre> isn't the marker's next sibling: no header
+        // (the marker sets it again below; Codex review on #466).
+        if !closing && name != "pre" {
+            code_header = false;
+        }
         // Script and style elements are dropped with their content.
         if !closing && (name == "script" || name == "style") {
             let close = format!("</{name}");
@@ -4071,12 +4280,14 @@ fn sanitize_core(
             continue;
         }
         // Teams' code block editor leaves an empty paragraph before the
-        // block; Teams doesn't show it.
+        // block; Teams doesn't show it, but it gives the <pre> after it the
+        // code block header.
         if name == "p"
             && !closing
             && attr(tag, "itemtype")
                 .is_some_and(|t| t.ends_with("schema.skype.com/CodeBlockEditor"))
         {
+            code_header = true;
             match rest.find("</p>") {
                 Some(e) => rest = &rest[e + 4..],
                 None => rest = "",
@@ -4091,6 +4302,11 @@ fn sanitize_core(
                 continue;
             }
             open.push(name.clone());
+            let header = if std::mem::take(&mut code_header) {
+                " data-ost-header=\"1\""
+            } else {
+                ""
+            };
             match attr(tag, "class")
                 .and_then(|c| c.strip_prefix("language-").map(str::to_string))
                 .filter(|l| {
@@ -4099,8 +4315,8 @@ fn sanitize_core(
                         && l.chars()
                             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '+' || c == '#')
                 }) {
-                Some(lang) => out.push_str(&format!("<pre class=\"language-{lang}\">")),
-                None => out.push_str("<pre>"),
+                Some(lang) => out.push_str(&format!("<pre class=\"language-{lang}\"{header}>")),
+                None => out.push_str(&format!("<pre{header}>")),
             }
             continue;
         }
@@ -4457,6 +4673,7 @@ fn split_flow(
             let lang = attr(&at[..open_end], "class")
                 .and_then(|c| c.strip_prefix("language-").map(str::to_string))
                 .unwrap_or_default();
+            let header = attr(&at[..open_end], "data-ost-header").is_some();
             let close = at.find("</pre>").unwrap_or(at.len());
             let text = super::strip_html(
                 &at[open_end..close]
@@ -4467,6 +4684,7 @@ fn split_flow(
                 code: Some(CodeBlock {
                     name: code_language_name(&lang).to_string(),
                     lang,
+                    header,
                     text: text.trim_end_matches('\n').to_string(),
                 }),
                 ..Default::default()
@@ -4833,6 +5051,9 @@ pub fn quote_preview(content: &str) -> String {
             push(&mut out, &super::strip_html(&rest[..lt]));
         }
         let Some(gt) = rest[lt..].find('>') else {
+            // The text before it is in already: only the rest is read
+            // below (a `<` that opens no tag, as in "a < b", stays text).
+            rest = &rest[lt..];
             break;
         };
         let tag = &rest[lt + 1..lt + gt];
@@ -6019,6 +6240,9 @@ pub async fn mark_read(
     client
         .chat_request(reqwest::Method::PUT, &url, &body)
         .await?;
+    if let Ok(id) = last_message_id.parse::<u64>() {
+        remember_read_position(chat_id, id);
+    }
     Ok(())
 }
 
@@ -6280,6 +6504,54 @@ pub async fn conversation_state(
             .and_then(|h| h.as_str()),
     );
     Ok((ConversationFacts::from_reply(&v), position))
+}
+
+/// The read position this run last knew for each chat: the chat list's
+/// (its loads) and our own (mark_read), whichever is later. Teams keeps its
+/// own horizon until it opens a chat, so another device reading the chat
+/// meanwhile doesn't take its "Last read" line away (Teams desktop 26334,
+/// 278429 `y` / 982756 `_`; TASK-0770).
+static KNOWN_READ: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// Note a read position for `chat_id` (kept only if it's later than the
+/// one known).
+pub fn remember_read_position(chat_id: &str, position: u64) {
+    let mut known = KNOWN_READ.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = known
+        .get_or_insert_with(Default::default)
+        .entry(chat_id.to_string())
+        .or_insert(position);
+    *entry = (*entry).max(position);
+}
+
+/// Note your own Mark as unread (its bookmark): the read position known
+/// for `chat_id` becomes `position`, even if an earlier one was later, so
+/// the chat opens with the line where you put it.
+pub fn bookmark_read_position(chat_id: &str, position: u64) {
+    KNOWN_READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(chat_id.to_string(), position);
+}
+
+/// The read position this run knew for `chat_id`, if any.
+pub fn known_read_position(chat_id: &str) -> Option<u64> {
+    KNOWN_READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat_id).copied())
+}
+
+/// The read position a chat opens with (its "Last read" line goes after
+/// it): the server's, or the one this run knew if that is earlier.
+pub fn opening_read_position(server: Option<u64>, known: Option<u64>) -> Option<u64> {
+    match (server, known) {
+        (Some(s), Some(k)) => Some(s.min(k)),
+        (s, k) => s.or(k),
+    }
 }
 
 /// Your read position: the consumption horizon, unless Mark as unread
@@ -6699,6 +6971,8 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             t.push_str(text);
         }
         let Some(gt) = rest[lt..].find('>') else {
+            // The text before it is out already: only the rest follows.
+            rest = &rest[lt..];
             break;
         };
         let tag = &rest[lt + 1..lt + gt];
@@ -6998,6 +7272,7 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod compose_media_tests {
     use super::*;
 
@@ -7362,6 +7637,7 @@ pub fn is_unread(conv: &serde_json::Value, me: &str) -> bool {
 const MIN_BACK_COMPAT_MESSAGE_MS: u64 = 1_748_895_600_000;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod quote_tests {
     use super::*;
 
@@ -8071,11 +8347,36 @@ mod quote_tests {
                 code: Some(CodeBlock {
                     lang: "plaintext".into(),
                     name: "Plain Text".into(),
+                    header: true,
                     text: "let x = 1;\nlet y = x < 2;".into()
                 }),
                 ..Default::default()
             }]
         );
+        // A <pre> without Teams' code block editor marker is Teams' plain
+        // box: no header (CodeBlockEditorDeserializer, TASK-0711).
+        let bare =
+            "<p>OST audit r2: code block</p><pre class=\"language-rust\">fn main() {\n}</pre>";
+        let v = view_of(&m(bare), "8:orgid:me", "Me").unwrap();
+        assert_eq!(v.flow.len(), 1);
+        let block = v.flow[0].code.as_ref().unwrap();
+        assert!(!block.header);
+        assert_eq!(block.lang, "rust");
+        // The marker gives only the <pre> right after it a header.
+        let two = "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\">&nbsp;</p><pre class=\"language-c\">a</pre><pre class=\"language-c\">b</pre>";
+        let v = view_of(&m(two), "8:orgid:me", "Me").unwrap();
+        let headers: Vec<bool> = v
+            .flow
+            .iter()
+            .filter_map(|f| f.code.as_ref().map(|c| c.header))
+            .collect();
+        assert_eq!(headers, [true, false]);
+        // Any element between the marker and the <pre> (a span, a picture)
+        // means it isn't the marker's next sibling.
+        let between = "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\">&nbsp;</p><span>x</span><pre class=\"language-c\">a</pre>";
+        let v = view_of(&m(between), "8:orgid:me", "Me").unwrap();
+        let block = v.flow.iter().find_map(|f| f.code.as_ref()).unwrap();
+        assert!(!block.header);
         // Unsafe styles go.
         assert_eq!(
             text_style("color:red; background-color:url(x); font-size:x-large"),
@@ -8616,6 +8917,7 @@ mod quote_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// A card nests no deeper than MAX_CARD_JSON_DEPTH: what is deeper is
     /// emptied, what is shallower kept (Q25 preview #29).
@@ -8881,6 +9183,45 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_opens_with_the_read_position_this_run_knew_if_earlier() {
+        // (TASK-0770: Teams keeps its own horizon, so another device reading
+        // the chat after this run last knew it doesn't take the line away.)
+        assert_eq!(
+            super::opening_read_position(Some(300), Some(200)),
+            Some(200)
+        );
+        assert_eq!(
+            super::opening_read_position(Some(200), Some(300)),
+            Some(200)
+        );
+        assert_eq!(super::opening_read_position(Some(200), None), Some(200));
+        assert_eq!(super::opening_read_position(None, Some(200)), Some(200));
+        assert_eq!(super::opening_read_position(None, None), None);
+        // What this run knows only moves forward (the list's loads, our reads).
+        super::remember_read_position("19:known-read-test@thread.v2", 500);
+        super::remember_read_position("19:known-read-test@thread.v2", 400);
+        assert_eq!(
+            super::known_read_position("19:known-read-test@thread.v2"),
+            Some(500)
+        );
+        super::remember_read_position("19:known-read-test@thread.v2", 600);
+        assert_eq!(
+            super::known_read_position("19:known-read-test@thread.v2"),
+            Some(600)
+        );
+        assert_eq!(
+            super::known_read_position("19:never-listed@thread.v2"),
+            None
+        );
+        // Your own Mark as unread moves it back (its bookmark).
+        super::bookmark_read_position("19:known-read-test@thread.v2", 450);
+        assert_eq!(
+            super::known_read_position("19:known-read-test@thread.v2"),
+            Some(450)
+        );
+    }
+
+    #[test]
     fn first_unread_is_the_first_message_from_others_after_the_horizon() {
         let mk = |id: &str, mine: bool| super::MessageView {
             id: id.into(),
@@ -9133,6 +9474,131 @@ mod tests {
     }
 
     use super::*;
+
+    /// A 1:1 call's recording as Teams posted it (testpc1, 2026-12-12; ids
+    /// and links replaced): its card is the recording's, found by the
+    /// call id in its Identifiers.
+    const ONE_TO_ONE_RECORDING: &str = r#"<URIObject format_version="1.1" type="Video.2/CallRecording.1" url_thumbnail="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/thumbnail_small" uri="" version="1.0"><RecordingStatus status="Success" code="200" shortChunk="False" isOrgRecording="False"><amsErrorResult /></RecordingStatus><SessionEndReason value="RecordingStopCommand" /><ChunkEndReason value="SessionEnded" /><Title>Call with OST Test 3</Title><a href="https://contoso-my.sharepoint.com/:v:/p/user/rec">Play</a><OriginalName v="Call with OST Test 3-20261212_012218-Meeting Recording.mp4" /><MeetingOrganizerId value="" /><MeetingOrganizerTenantId value="" /><RecordingInitiatorId value="8:orgid:aaaaaaaa-0000-0000-0000-000000000001" isAutoRecording="False" /><CallProcessingId value="eeeeeeee-0000-0000-0000-000000000001" /><ICalUid value="" /><RecordingStorage type="RecordingInitiatorOneDrive" userId="aaaaaaaa-0000-0000-0000-000000000001" /><Identifiers><Id type="callId" value="cccccccc-0000-0000-0000-000000000001" /><Id type="callLegId" value="dddddddd-0000-0000-0000-000000000001" /><Id type="chunkIndex" value="0" /><Id type="AMSDocumentID" value="0-ams-doc" /><Id type="StreamVideoId" value="" /><Id type="OriginatorParticipantId" value="ffffffff-0000-0000-0000-000000000001" /><Id type="destinationListContainsOnlyMTR" value="False" /></Identifiers><RecordingContent contentTypes="Recording+Transcript" timestamp="2026-12-12T09:22:20.8227421Z" duration="0:00:57.6" canVideoExpire="True"><item type="video" uri="" /><item type="amsVideo" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/video" /><item type="amsTranscript" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/transcript" /><item type="rosterevents" uri="https://us-prod.asyncgw.teams.microsoft.com/v1/objects/0-ams-doc/views/rosterevents" /><item type="onedriveForBusinessVideo" uri="https://contoso-my.sharepoint.com/:v:/p/user/rec" driveId="b!drive" driveItemId="01ITEM" /></RecordingContent><RequestedExports><ExportResult type="ExportToOnedriveForBusiness" /></RequestedExports></URIObject>"#;
+
+    /// History details' recap (TASK-0630): a 1:1 call's chat has no end of
+    /// the call, so the recording names the card and gives its span.
+    #[test]
+    fn a_one_to_one_calls_recap_is_its_recordings() {
+        let raw = vec![
+            serde_json::json!({"messagetype": "Text", "content": "hi"}),
+            serde_json::json!({"messagetype": "RichText/Media_CallRecording", "content": ONE_TO_ONE_RECORDING}),
+        ];
+        let now = crate::clock::parse_instant("2026-12-12T09:30:00Z").unwrap();
+        let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000001", now).unwrap();
+        assert_eq!(r.subject, "Call with OST Test 3");
+        // (a 1:1 call's cards name no organizer: Copilot asks as you)
+        assert_eq!(
+            (r.organizer_id.as_str(), r.organizer_tenant_id.as_str()),
+            ("", "")
+        );
+        assert_eq!(r.start, "2026-12-12T09:22:20Z");
+        assert_eq!(r.end, "2026-12-12T09:23:17Z");
+        assert!(r.transcript);
+        assert_eq!(r.recordings.len(), 1);
+        let rec = &r.recordings[0];
+        assert_eq!(
+            rec.initiator_id,
+            "8:orgid:aaaaaaaa-0000-0000-0000-000000000001"
+        );
+        assert_eq!(rec.duration_seconds, 57);
+        assert_eq!(rec.expires_days, Some(120));
+        assert_eq!(rec.drive_id, "b!drive");
+        assert_eq!(rec.item_id, "01ITEM");
+        assert_eq!(
+            rec.odb_url,
+            "https://contoso-my.sharepoint.com/:v:/p/user/rec"
+        );
+        assert!(
+            rec.thumbnail_url
+                .ends_with("/0-ams-doc/views/thumbnail_small")
+        );
+        // Another call, or none, has no recap here.
+        assert!(recap_of_call(&raw, "other", now).is_none());
+        assert!(recap_of_call(&raw, "", now).is_none());
+    }
+
+    /// A transcript-only call (transcribed, not recorded): its JSON
+    /// transcript card (fields as Teams' 963821 reads them; this card is
+    /// made up) gives the call its transcript, the transcript's file (the
+    /// recap, Copilot's vroom) and its organizer, as is or HTML-quoted.
+    #[test]
+    fn a_transcript_only_calls_recap_is_its_transcripts_file() {
+        let card = r#"{"callId":"cccccccc-0000-0000-0000-000000000009","organizerId":"8:orgid:aaaaaaaa-0000-0000-0000-000000000001","organizerTenantId":"tttttttt-0000-0000-0000-000000000001","driveId":"b!rec","driveItemId":"01REC","transcriptDriveId":"b!t","transcriptDriveItemId":"01T","contentTypes":"Transcript"}"#;
+        let now = crate::clock::parse_instant("2026-12-13T09:30:00Z").unwrap();
+        for content in [card.to_string(), card.replace('"', "&quot;")] {
+            let raw = vec![
+                serde_json::json!({"messagetype": "RichText/Media_CallTranscript", "content": content}),
+            ];
+            let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000009", now).unwrap();
+            assert!(r.transcript && r.recordings.is_empty());
+            assert_eq!(
+                (
+                    r.transcript_drive_id.as_str(),
+                    r.transcript_item_id.as_str()
+                ),
+                ("b!t", "01T")
+            );
+            assert_eq!(r.organizer_id, "aaaaaaaa-0000-0000-0000-000000000001");
+            assert_eq!(
+                r.organizer_tenant_id,
+                "tttttttt-0000-0000-0000-000000000001"
+            );
+            assert!(is_call_card(
+                &raw[0],
+                "cccccccc-0000-0000-0000-000000000009"
+            ));
+            assert!(recap_of_call(&raw, "other", now).is_none());
+        }
+        // Without the transcript's own ids: the card's drive item.
+        let plain = r#"{"callId":"c8","driveId":"b!d","driveItemId":"01D"}"#;
+        let raw = vec![
+            serde_json::json!({"messagetype": "RichText/Media_CallTranscript", "content": plain}),
+        ];
+        let r = recap_of_call(&raw, "c8", now).unwrap();
+        assert_eq!(
+            (
+                r.transcript_drive_id.as_str(),
+                r.transcript_item_id.as_str()
+            ),
+            ("b!d", "01D")
+        );
+    }
+
+    /// A meeting's (or group call's) recap takes its subject and times
+    /// from the call's end in the chat, as its ended row's card does.
+    #[test]
+    fn a_meetings_recap_takes_its_end() {
+        let end = "<ended/><callId>cccccccc-0000-0000-0000-000000000001</callId><meetingDetails><subject>OST TEST</subject><startTime>12/12/2026 09:00:00</startTime><endTime>12/12/2026 10:00:00</endTime></meetingDetails>";
+        // (a meeting's cards name its organizer)
+        let rec = ONE_TO_ONE_RECORDING
+            .replace(
+                r#"<MeetingOrganizerId value="" />"#,
+                r#"<MeetingOrganizerId value="8:orgid:bbbbbbbb-0000-0000-0000-000000000002" />"#,
+            )
+            .replace(
+                r#"<MeetingOrganizerTenantId value="" />"#,
+                r#"<MeetingOrganizerTenantId value="tttttttt-0000-0000-0000-000000000001" />"#,
+            );
+        let raw = vec![
+            serde_json::json!({"messagetype": "RichText/Media_CallRecording", "content": rec}),
+            serde_json::json!({"messagetype": "Event/Call", "content": end}),
+        ];
+        let now = crate::clock::parse_instant("2026-12-12T09:30:00Z").unwrap();
+        let r = recap_of_call(&raw, "cccccccc-0000-0000-0000-000000000001", now).unwrap();
+        assert_eq!(r.subject, "OST TEST");
+        assert_eq!(r.start, "2026-12-12T09:00:00Z");
+        assert_eq!(r.end, "2026-12-12T10:00:00Z");
+        assert_eq!(r.organizer_id, "bbbbbbbb-0000-0000-0000-000000000002");
+        assert_eq!(
+            r.organizer_tenant_id,
+            "tttttttt-0000-0000-0000-000000000001"
+        );
+    }
 
     #[test]
     fn sanitizer_keeps_formatting_and_drops_the_rest() {
@@ -9753,6 +10219,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod paging_and_event_tests {
     use super::*;
 
@@ -10277,6 +10744,7 @@ mod paging_and_event_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod channel_meeting_tests {
     use super::channel_meeting;
 
@@ -10395,6 +10863,7 @@ mod channel_meeting_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod time_tests {
     use super::*;
     use serde_json::json;
@@ -10438,6 +10907,7 @@ mod time_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod review_m9_tests {
     use super::*;
 
@@ -10512,3 +10982,11 @@ mod names_net_tests;
 #[cfg(test)]
 #[path = "messages_more_text_tests.rs"]
 mod more_text_tests;
+
+#[cfg(test)]
+#[path = "messages_compose_media_tests.rs"]
+mod compose_media_kinds_tests;
+
+#[cfg(test)]
+#[path = "messages_edit_form_tests.rs"]
+mod edit_form_tests;

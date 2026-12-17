@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' phone audio for meetings (Audio Conferencing): the meeting's
 //! dial-in details, whether Phone audio is offered, and "Call me" (Teams
 //! calls your phone and puts it in the meeting for you).
@@ -902,6 +905,7 @@ pub fn failure_text(end: &Value) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1244,3 +1248,7 @@ mod tests {
 #[cfg(test)]
 #[path = "phone_audio_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "phone_audio_reasons_tests.rs"]
+mod reasons_tests;

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
 // teams_cdp.mjs: time Microsoft Teams (web in Chrome, or desktop through its WebView2) over the
 // Chrome DevTools Protocol, for docs/perf/benchmarks.md. Node 24, no npm dependencies.
 //

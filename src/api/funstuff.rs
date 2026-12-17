@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' fun picker content: GIFs (GIPHY) and stickers (Tenor), served by
 //! the middle tier's input-extension commands (services-giphy 757304):
 //! `POST {mt}/beta/commands/com.microsoft.teamspace.inputextension.{giphy|
@@ -131,6 +134,7 @@ pub fn items(result: &serde_json::Value) -> Vec<FunItem> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A C interface to WebRTC's AudioProcessing module (the distribution's
 // webrtc-audio-processing-1, or -2 where only that is available, as in the
 // Flatpak runtime): echo cancellation, noise suppression and gain control

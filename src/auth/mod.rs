@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Authentication module for Microsoft Teams
 //!
 //! Implements OAuth2 device code flow for Azure AD authentication,
@@ -13,10 +16,11 @@ pub mod token_hosts;
 pub mod tokens;
 
 pub use oauth::{
-    PendingSignIn, begin_personal_sign_in, begin_sign_in, brokered_token, brokered_tokens,
-    browser_renewal_due, browser_renewal_due_within, browser_session, browser_sign_in,
-    finish_browser_sign_in, finish_sign_in, has_credentials, login, logout, personal_session,
-    save_in_session, session, sign_out, status, take_sign_in_refused,
+    DeviceSignInFailure, PendingSignIn, begin_personal_sign_in, begin_sign_in, brokered_token,
+    brokered_tokens, browser_renewal_due, browser_renewal_due_within, browser_session,
+    browser_sign_in, device_sign_in_failure, finish_browser_sign_in, finish_sign_in,
+    has_credentials, login, logout, personal_session, save_in_session, session, sign_out, status,
+    take_sign_in_refused,
 };
 pub use tokens::{StoredToken, TokenStore};
 

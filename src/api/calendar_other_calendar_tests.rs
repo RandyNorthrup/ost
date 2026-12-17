@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A new event in another of your calendars (the form's calendar picker),
 //! against the local test server.
 

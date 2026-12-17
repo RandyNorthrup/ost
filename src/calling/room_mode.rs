@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST as a Teams Rooms device ("room mode"): what Teams Rooms (Teams'
 //! meeting-room host, "Rigel") does when a laptop nearby picks the room in
 //! Room audio and invites it to its meeting.
@@ -496,6 +499,7 @@ pub fn is_room_participant(participant: &serde_json::Value) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

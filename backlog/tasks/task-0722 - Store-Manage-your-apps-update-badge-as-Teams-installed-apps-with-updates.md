@@ -4,6 +4,7 @@ title: 'Store: Manage your apps update badge as Teams (installed apps with updat
 status: To Do
 assignee: []
 created_date: '2026-12-12T01:52:00Z'
+updated_date: '2026-12-14T06:53:00Z'
 labels:
   - parity
   - desktop
@@ -25,3 +26,9 @@ Split from TASK-0686. Teams 26304's Store header gear (store-v2-manage-apps-upda
 - [ ] #2 The Store's gear shows Teams' danger badge, tooltip and name while there are updates and you haven't opened Manage your apps since
 - [ ] #3 Checked side by side with Teams desktop
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Covers TASK-0686's third item, the Store's "Manage your apps" update badge. It moved out of TASK-0686 because it needs installedAppsForUser.updateCount, a data change of its own.
+<!-- SECTION:NOTES:END -->

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Requests a call makes of the calling service, prepared while the caller
 //! holds the call and sent without it (review perf L4, TASK-0490).
 //!
@@ -234,6 +237,7 @@ fn slow_request_delay(spec: &str, what: &str) -> Option<u64> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

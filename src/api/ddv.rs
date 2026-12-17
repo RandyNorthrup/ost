@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' View Diagnostic Data (Settings ▸ Privacy ▸ Manage; settings-app
 //! FF/RF and its trusted-UI viewer page): with "Enable data viewing" on and a
 //! Windows device's Diagnostic Data Viewer connection string entered, the app
@@ -224,6 +227,7 @@ pub fn events() -> Vec<serde_json::Value> {
 mod wire;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

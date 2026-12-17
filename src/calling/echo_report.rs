@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' test call report (the "Post EchoBot Calling Screen" after Settings
 //! ▸ Devices ▸ Make a test call), as Teams' CallingEchoBotCallService builds
 //! it (module 527114, read 2026-11-16): four lists of problems — Microphone,
@@ -240,6 +243,7 @@ pub fn rows(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::super::network_quality::Strength;
     use super::*;

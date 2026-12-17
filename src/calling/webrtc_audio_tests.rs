@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Two WebRTC audio sessions calling each other over local UDP sockets
 //! (ICE, DTLS-SRTP, Opus), and the receive and send loops driven packet by
 //! packet. No device is opened: in test builds the session's microphone and
@@ -57,6 +60,8 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
     let port = socket.local_addr().unwrap().port();
     LocalAudio {
         socket: Arc::new(socket),
+        relay: None,
+        relay_only: false,
         ufrag: format!("uf{n}"),
         pwd: format!("{n}").repeat(24),
         ssrc: 1000 * n,
@@ -149,6 +154,114 @@ pub(in crate::calling) async fn call(
     a.set_local_sdp(offer_sdp);
     b.set_local_sdp(answer_sdp);
     (a, b)
+}
+
+/// When only our relay reaches the peer, ICE's path runs from our relay
+/// candidate and the call's media goes through the TURN allocation both
+/// ways: the peer's checks and DTLS come through the relay (with a
+/// permission for its address), ours go back through it (on a channel once
+/// bound), and the allocation is released when the call ends.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_runs_through_our_relay_when_only_it_reaches_the_peer() {
+    use super::super::turn::loopback::{self, LoopbackTurn};
+    let relay = LoopbackTurn::start();
+    let client = super::super::turn::allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+        .await
+        .unwrap();
+    let (da, db) = (give_devices(), give_devices());
+    let (mut la, lb) = (local(31, false).await, local(32, false).await);
+    // A offers only its relay candidate.
+    la.candidates = vec![super::super::relays::relay_candidate(&client).unwrap()];
+    la.relay = Some(client);
+    let offer_sdp = la.offer_sdp();
+    assert!(offer_sdp.contains(" typ relay raddr "), "{offer_sdp}");
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    // B's answer names an address nothing answers on: A can't reach B
+    // straight, only B's checks to A's relay address tell A where B is.
+    let sink = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (b_port, sink_port) = (
+        lb.socket.local_addr().unwrap().port(),
+        sink.local_addr().unwrap().port(),
+    );
+    let answer_sdp = answer_sdp
+        .replace(
+            &format!("m=audio {b_port} "),
+            &format!("m=audio {sink_port} "),
+        )
+        .replace(
+            &format!(" {b_port} typ host"),
+            &format!(" {sink_port} typ host"),
+        );
+    assert!(
+        answer_sdp.contains(&format!(" {sink_port} typ host")),
+        "{answer_sdp}"
+    );
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+
+    // A's tone plays at B and B's at A, every packet through the relay.
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+    let counts = relay.counts();
+    assert!(counts.to_peers > 5 && counts.to_client > 5, "{counts:?}");
+    assert_eq!(counts.bad_signatures, 0);
+    // A permission for B's address, and a channel for its media.
+    assert!(
+        counts.permissions >= 1 && counts.bindings >= 1,
+        "{counts:?}"
+    );
+    assert!(b.stats().await.packets_received > 0);
+
+    drop((a, b));
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while relay.allocations() > 0 {
+        assert!(std::time::Instant::now() < deadline, "not released");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(relay.counts().refreshes.last(), Some(&0));
+}
+
+/// Under Teams' relay ICE transport policy (the test-harness switch), a
+/// call offers only its relay candidate, checks only through the relay and
+/// carries its media through it, though a direct path would work: the
+/// peer's real address is in its answer.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn under_the_relay_policy_a_call_goes_through_the_relay_though_a_direct_path_works() {
+    use super::super::turn::loopback::{self, LoopbackTurn};
+    let relay = LoopbackTurn::start();
+    let client = super::super::turn::allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+        .await
+        .unwrap();
+    let relayed = client.relay_addr().unwrap();
+    let (da, db) = (give_devices(), give_devices());
+    let (mut la, lb) = (local(41, false).await, local(42, false).await);
+    la.candidates = super::super::relays::offered(
+        la.candidates[0].clone(),
+        None,
+        super::super::relays::relay_candidate(&client),
+        super::super::relays::IcePolicy::Relay,
+    );
+    la.relay = Some(client);
+    la.relay_only = true;
+    let offer_sdp = la.offer_sdp();
+    assert_eq!(offer_sdp.matches("a=candidate:").count(), 1, "{offer_sdp}");
+    assert!(offer_sdp.contains(" typ relay "), "{offer_sdp}");
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    // B's own (reachable) address is in its answer.
+    let b_addr = lb.socket.local_addr().unwrap();
+    assert!(answer_sdp.contains(&format!(" {} typ host", b_addr.port())));
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+    // A's path is through its relay; B's is to A's relayed address.
+    let ra = a.route().await.unwrap();
+    assert!(ra.relayed, "{ra}");
+    assert_eq!(b.route().await, Some(Route::direct(relayed)));
+    let counts = relay.counts();
+    assert!(counts.to_peers > 5 && counts.to_client > 5, "{counts:?}");
+    drop((a, b));
 }
 
 // Opus and the substituted devices exist only with the audio feature.
@@ -518,7 +631,7 @@ struct Rx {
     /// The peer's SRTP (its keys are the loop's remote ones).
     peer_srtp: srtp::SrtpStreams,
     dtls_rx: std_mpsc::Receiver<Vec<u8>>,
-    peer_rx: mpsc::Receiver<SocketAddr>,
+    peer_rx: mpsc::Receiver<Route>,
     stats: Arc<Mutex<WebRtcStats>>,
     speaker: std_mpsc::Receiver<Vec<[i16; 2]>>,
     held: Arc<AtomicBool>,
@@ -544,6 +657,11 @@ const OUR_VIDEO: u32 = 0xF1DE;
 const PEER_SSRC: u32 = 0x5EE5;
 
 async fn start_rx() -> Rx {
+    start_rx_with(super::super::twcc::EXTENSION_ID).await
+}
+
+/// The receive loop of a call whose transport-wide sequence has `twcc_id`.
+async fn start_rx_with(twcc_id: u8) -> Rx {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let to = socket.local_addr().unwrap();
@@ -579,11 +697,11 @@ async fn start_rx() -> Rx {
     let slot: KeyframeSlot = Arc::new(std::sync::Mutex::new(Some(keyframe.clone())));
     let task = tokio::spawn(recv_loop(RecvCtx {
         health: Default::default(),
-        socket,
+        socket: Arc::new(MediaSocket::from(socket)),
         local_pwd: local_pwd.clone(),
         remote_pwd: remote_pwd.clone(),
         pending: pending.clone(),
-        remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap()))),
+        remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap().into()))),
         remote_ufrag: "them".into(),
         dtls_tx,
         peer_tx,
@@ -596,7 +714,8 @@ async fn start_rx() -> Rx {
         audio_clock: 8_000,
         held: held.clone(),
         twcc: Some(twcc.clone()),
-        bwe: Some(super::super::send_bwe::shared()),
+        twcc_id,
+        bwe: Some(super::super::send_bwe::shared(twcc_id)),
         speakers: Some(speakers.clone()),
         #[cfg(feature = "video")]
         video: vec![video.clone()],
@@ -694,7 +813,7 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
     let path = tokio::time::timeout(Duration::from_secs(5), rx.peer_rx.recv())
         .await
         .unwrap();
-    assert_eq!(path, Some(peer_addr));
+    assert_eq!(path, Some(Route::direct(peer_addr)));
     // An answer to one of our checks, signed by the peer, names a path
     // too (here from another socket of the peer's).
     let other = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -704,7 +823,7 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
     let path = tokio::time::timeout(Duration::from_secs(5), rx.peer_rx.recv())
         .await
         .unwrap();
-    assert_eq!(path, Some(other.local_addr().unwrap()));
+    assert_eq!(path, Some(Route::direct(other.local_addr().unwrap())));
 
     // DTLS from an address ICE never checked is dropped...
     let stranger = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -792,7 +911,7 @@ async fn the_receive_loop_records_meeting_arrivals_and_speakers() {
     let mut rx = start_rx().await;
     // A mixed audio packet naming its speakers (CSRCs) with a transport-
     // wide sequence number, from the peer ICE chose.
-    let id = super::super::twcc::extension_id();
+    let id = super::super::twcc::EXTENSION_ID;
     let mut p = rtp::encode_with_extensions(
         0,
         20,
@@ -817,6 +936,94 @@ async fn the_receive_loop_records_meeting_arrivals_and_speakers() {
     rx.task.abort();
 }
 
+/// The processor's audio packet `seq` with a transport-wide sequence
+/// number under extension `id`, sealed for `rx`.
+fn twcc_packet(rx: &mut Rx, id: u8, seq: u16) -> Vec<u8> {
+    let p = rtp::encode_with_extensions(
+        0,
+        seq,
+        3200 + 160 * u32::from(seq),
+        PEER_SSRC,
+        &[(id, &[0u8, seq as u8][..])],
+        &[0xFF; 160],
+    );
+    rx.peer_srtp.protect(&p).unwrap()
+}
+
+/// Whether the receive loop recorded an arrival for feedback.
+fn recorded(rx: &Rx) -> bool {
+    rx.twcc.0.lock().unwrap().feedback(1, PEER_SSRC).is_some()
+}
+
+/// Our packet as the send side stamps it: its sequence under `id`.
+fn stamped(send: &super::super::send_bwe::Shared, id: u8) -> Option<u16> {
+    let mut p = rtp::encode(0, 1, 160, OUR_AUDIO, &[0xFF; 160]);
+    send.lock()
+        .unwrap()
+        .stamp(&mut p, std::time::Instant::now());
+    super::super::twcc::sequence_number(&p, id)
+}
+
+/// Two calls at once, each with its own transport-wide sequence id (a
+/// meeting answered after a lobby move has 5, another call 7): each
+/// stamps what it sends with its id and records only what comes under it,
+/// so neither's feedback is mislabelled by the other.
+#[tokio::test]
+async fn a_second_call_leaves_the_first_calls_transport_wide_id_alone() {
+    let (mut first, mut second) = (start_rx_with(5).await, start_rx_with(7).await);
+    let (first_send, second_send) = (
+        super::super::send_bwe::shared(5),
+        super::super::send_bwe::shared(7),
+    );
+    assert_eq!(stamped(&first_send, 5), Some(1));
+    assert_eq!(stamped(&second_send, 7), Some(1));
+    assert_eq!(stamped(&first_send, 7), None, "the first call's own id");
+    assert_eq!(stamped(&first_send, 5), Some(3));
+
+    // The second call gets a packet under the first's id: not its sequence.
+    let p = twcc_packet(&mut second, 5, 1);
+    second.send(&p).await;
+    poll(&second.speaker).await;
+    assert!(!recorded(&second));
+    let p = twcc_packet(&mut second, 7, 2);
+    second.send(&p).await;
+    poll(&second.speaker).await;
+    assert!(recorded(&second));
+    // The first records what comes under its own.
+    let p = twcc_packet(&mut first, 5, 1);
+    first.send(&p).await;
+    poll(&first.speaker).await;
+    assert!(recorded(&first));
+    first.task.abort();
+    second.task.abort();
+}
+
+/// A 1:1 call answered and ended while a meeting is on hold: the meeting
+/// resumes stamping and reading the id it negotiated (5 after a lobby
+/// move), not ours (3) nor the other call's, or the processor would have
+/// no sequence to give feedback on and we none of its packets recorded.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_one_to_one_call_ending_while_a_meeting_is_held_leaves_the_meetings_id() {
+    let mut meeting = start_rx_with(5).await;
+    let meeting_send = super::super::send_bwe::shared(5);
+    meeting.held.store(true, Ordering::Relaxed);
+    let _devices = (give_devices(), give_devices());
+    let (la, lb) = (local(71, false).await, local(72, false).await);
+    let offer = la.offer_sdp();
+    let answer = lb.answer_sdp(&WebRtcOffer::parse(&offer).unwrap());
+    let (a, b) = call(la, lb, &offer, &answer).await;
+    drop((a, b));
+    meeting.held.store(false, Ordering::Relaxed);
+
+    assert_eq!(stamped(&meeting_send, 5), Some(1));
+    let p = twcc_packet(&mut meeting, 5, 1);
+    meeting.send(&p).await;
+    poll(&meeting.speaker).await;
+    assert!(recorded(&meeting));
+    meeting.task.abort();
+}
+
 /// The send loop's world: a peer reading what it sends.
 struct Tx {
     peer: UdpSocket,
@@ -839,8 +1046,8 @@ async fn start_tx(bwe: bool) -> Tx {
     let held = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Mutex::new(WebRtcStats::default()));
     let task = tokio::spawn(send_loop(SendCtx {
-        socket,
-        remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap()))),
+        socket: Arc::new(MediaSocket::from(socket)),
+        remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap().into()))),
         srtp: Arc::new(Mutex::new(Some(
             srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
         ))),
@@ -851,7 +1058,7 @@ async fn start_tx(bwe: bool) -> Tx {
         held: held.clone(),
         dtmf: Some((101, dtmf_rx)),
         encoder: super::super::audio_codec::Encoder::new(super::super::audio_codec::Codec::Pcmu),
-        bwe: bwe.then(super::super::send_bwe::shared),
+        bwe: bwe.then(|| super::super::send_bwe::shared(super::super::twcc::EXTENSION_ID)),
     }));
     Tx {
         peer,
@@ -1058,12 +1265,14 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let fwd = tokio::spawn(forward_video(
         rx,
-        socket,
-        peer.local_addr().unwrap(),
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
         srtp,
         super::super::call_health::Kind::VideoSend,
         OUR_VIDEO,
-        Some(super::super::send_bwe::shared()),
+        Some(super::super::send_bwe::shared(
+            super::super::twcc::EXTENSION_ID,
+        )),
     ));
     let mut buf = [0u8; 1500];
     let mut got_rtp = 0;

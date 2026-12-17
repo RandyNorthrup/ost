@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Add someone to, or remove them from, a group chat (debugging aid):
 //! `cargo run --example chat_members -- add|remove <chat id> <mri>`.
 use teams_cli::api::client::TeamsClient;

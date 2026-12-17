@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Set the 1:1 chat header's remembered call choice (Teams'
 //! mruChatHeaderCallOption), as a test aid: `cargo run --example
 //! header_call_choice -- audio|video`.

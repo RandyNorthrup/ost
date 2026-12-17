@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Older files made private, failed writes cleaned up, locks that can't be
 //! taken, and the environment's folders.
 

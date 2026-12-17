@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Make OST's logo: a wide "OST" plate in front of three people, drawn in
 the style of Fluent's 2023 app icons. Everything is rounded and shaded with
 smooth gradients in Fluent UI's brand purples: the plate runs from #4F52B2
@@ -19,7 +21,7 @@ are two layouts (see LAYOUTS):
                middle, one at each side);
   b            the plate at the front lower left with two people behind it
                to the upper right.
-The wordmark is Selawik Bold (OFL, desktop/assets/fonts), outlined so the
+The wordmark is Selawik Bold (OFL, tools/fonts/upstream), outlined so the
 SVG renders anywhere.
 
 Writes desktop/assets/logo.svg, desktop/assets/logo.png (512),
@@ -37,7 +39,7 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
-FONT = "desktop/assets/fonts/selawkb.ttf"
+FONT = "tools/fonts/upstream/selawkb.ttf"
 OUT = "desktop/assets/logo.svg"
 
 # Fluent UI brand ramp (the web palette Teams' UI is built on), and the

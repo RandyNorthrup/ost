@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The calendar's requests against the local test server
 //! ([`crate::test_support::MockServer`]): what Graph, Teams' middle tier,
 //! the chat service and Outlook on the web are sent, and how their answers
@@ -1989,6 +1992,48 @@ async fn a_meet_nows_chat_is_updated_as_teams_does() {
 }
 
 #[tokio::test]
+async fn a_new_work_events_id_is_translated_to_its_immutable_id() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    server.json(
+        "POST",
+        &format!("{GRAPH}/me/translateExchangeIds"),
+        200,
+        json!({"value": [{"targetId": "AAkA/imm+id="}]}),
+    );
+    let mut answer = json!({"objectId": "AAMk-rest_id=", "subject": "New"});
+    with_immutable_id(&client, &mut answer).await;
+    assert_eq!(answer["immutableId"], "AAkA-imm_id=");
+    let t = one(&server, "POST", &format!("{GRAPH}/me/translateExchangeIds")).json();
+    assert_eq!(
+        t,
+        json!({"inputIds": ["AAMk-rest_id="], "sourceIdType": "restId", "targetIdType": "restImmutableEntryId"})
+    );
+}
+
+#[tokio::test]
+async fn a_new_event_keeps_its_answer_when_its_id_cant_be_translated() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    server.json(
+        "POST",
+        &format!("{GRAPH}/me/translateExchangeIds"),
+        400,
+        json!({"error": {"code": "ErrorInvalidIdMalformed"}}),
+    );
+    let mut answer = json!({"objectId": "AAMk-rest_id="});
+    with_immutable_id(&client, &mut answer).await;
+    assert_eq!(answer, json!({"objectId": "AAMk-rest_id="}));
+    // An answer without an objectId asks nothing.
+    let mut graph = json!({"id": "g1"});
+    with_immutable_id(&client, &mut graph).await;
+    assert_eq!(graph, json!({"id": "g1"}));
+    one(&server, "POST", &format!("{GRAPH}/me/translateExchangeIds"));
+}
+
+#[tokio::test]
 async fn a_meetings_update_goes_to_its_rest_id() {
     let server = MockServer::start();
     server.mint_tokens();
@@ -2259,7 +2304,13 @@ async fn a_channel_meeting_is_cancelled_in_its_teams_calendar() {
         format!("{err:#}").contains("Cancel the channel meeting"),
         "{err:#}"
     );
-    // Any other event of yours goes to Outlook (here: no browser sign-in).
+    // Any other event of yours goes to Outlook, which needs a work
+    // account's sign-in that can broker Outlook's token (the browser sign-in
+    // or, issue #402, a work device-code one): a personal device-code
+    // sign-in has none, and Outlook isn't asked.
+    let mut personal = ts::signed_in_config();
+    personal.auth_flow = Some(crate::auth::TEAMS_LIVE_DEVICE_FLOW.into());
+    let client = server.sign_in_with(personal);
     assert!(
         cancel_meeting(&client, &json!({"id": "E1"}), "", "", "")
             .await
@@ -2496,4 +2547,245 @@ async fn a_channel_meetings_update_carries_the_loaded_meeting() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("Offline to Online"), "{err}");
+}
+
+/// A mailbox never opened in Outlook on the web (OST Test 4 and 6,
+/// TASK-0809): every action answered an empty 204 until Outlook's start-up
+/// saved its language and time zone. The first Outlook request now waits
+/// for the start-up, as Teams' hosted calendar boots: StartupData, its
+/// language/time-zone error, `lang.owa`, StartupData again (`bO=1`), then
+/// the action; once a run.
+#[tokio::test]
+async fn outlooks_start_up_saves_a_new_mailboxs_language_and_time_zone_before_its_first_action() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.sequence(
+        "POST",
+        STARTUP,
+        vec![
+            Reply::status(500).header(
+                "x-owa-error",
+                "Microsoft.Exchange.Clients.Owa2.Server.Core.OwaInvalidTimezoneException",
+            ),
+            Reply::json(200, json!({"owaUserConfig": {}})),
+        ],
+    );
+    server.on("POST", LANG, |_| Reply::status(204));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+
+    let outlook: Vec<String> = server
+        .requests()
+        .into_iter()
+        .map(|r| r.url)
+        .filter(|u| u.starts_with("https://outlook.office.com/"))
+        .collect();
+    assert_eq!(outlook.len(), 4, "{outlook:?}");
+    assert_eq!(outlook[0], format!("{STARTUP}?app=Calendar&n=0"));
+    assert_eq!(outlook[1], format!("{LANG}?app=Calendar"));
+    assert_eq!(outlook[2], format!("{STARTUP}?bO=1&app=Calendar&n=0"));
+    assert!(
+        outlook[3].starts_with(&format!("{OWA}CancelCalendarEvent")),
+        "{outlook:?}"
+    );
+
+    let startup = server.requests_to(STARTUP);
+    let r = &startup[0];
+    assert!(r.header("authorization").unwrap().starts_with("Bearer "));
+    assert_eq!(r.header("action"), Some("StartupData"));
+    assert_eq!(r.header("x-owa-actionsource"), Some("StartupData"));
+    assert_eq!(r.header("x-req-source"), Some("Calendar"));
+    assert_eq!(r.header("x-owa-hosted-ux"), Some("true"));
+    assert_eq!(r.header("x-owa-host-app"), Some("teams_desktop"));
+    assert!(r.header("x-anchormailbox").unwrap().starts_with("OID:"));
+    let lang = &server.requests_to(LANG)[0];
+    assert!(lang.header("authorization").unwrap().starts_with("Bearer "));
+    assert_eq!(
+        lang.header("content-type"),
+        Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(
+        lang.header("x-owa-canary"),
+        Some("X-OWA-CANARY_cookie_is_null_or_empty")
+    );
+    let body = lang.text();
+    assert!(body.starts_with("localeName=en-US&tzid="), "{body}");
+    assert!(body.ends_with("&saveLanguageAndTimezone=1"), "{body}");
+
+    // Once a run: the next action goes straight to Outlook.
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 2);
+    assert_eq!(server.requests_to(LANG).len(), 1);
+}
+
+/// A mailbox Outlook on the web already knows: one StartupData, no
+/// language post; a start-up that keeps failing is logged and the action
+/// still goes (it then fails as Outlook answers it: an empty 204 is no
+/// answer, not a success).
+#[tokio::test]
+async fn outlooks_start_up_is_one_request_for_a_known_mailbox_and_never_blocks_the_action() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.json("POST", STARTUP, 200, json!({"owaUserConfig": {}}));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 1);
+    assert!(
+        server
+            .requests_to("https://outlook.office.com/owa/lang.owa")
+            .is_empty()
+    );
+
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.on("POST", STARTUP, |_| Reply::status(403));
+    server.on("POST", &format!("{OWA}GetCalendarEvent"), |_| {
+        Reply::status(204)
+    });
+    let err = crate::api::event_form::outlook_event("EV_1")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("no answer (204)"), "{err}");
+    // (A 403 isn't asked again.)
+    assert_eq!(server.requests_to(STARTUP).len(), 1);
+}
+
+/// A start-up that keeps failing: four tries (asked again on its retry
+/// answers, a moment more each time), then the action goes without it;
+/// the next request doesn't try it again so soon (never in a loop).
+#[tokio::test]
+async fn a_start_up_that_keeps_failing_gives_up_after_four_tries_and_is_not_retried_at_once() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.on("POST", STARTUP, |_| Reply::status(503));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 4);
+    assert!(
+        server
+            .requests_to("https://outlook.office.com/owa/lang.owa")
+            .is_empty()
+    );
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 4);
+    assert_eq!(
+        server
+            .requests_to(&format!("{OWA}CancelCalendarEvent"))
+            .len(),
+        2
+    );
+}
+
+/// OST Test 5's first run (2026-12-14): StartupData answered 204 with
+/// OwaInvalidUserLanguageException, the language post answered 417, and
+/// the mailbox worked all the same. As the page, the start-up is asked
+/// again after the post however it went.
+#[tokio::test]
+async fn the_start_up_is_asked_again_after_a_language_post_outlook_refuses() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.sequence(
+        "POST",
+        STARTUP,
+        vec![
+            Reply::status(204).header("x-owa-error", "OwaInvalidUserLanguageException"),
+            Reply::json(200, json!({"owaUserConfig": {}})),
+        ],
+    );
+    server.on("POST", LANG, |_| Reply::status(417));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    let startup = server.requests_to(STARTUP);
+    assert_eq!(startup.len(), 2);
+    assert_eq!(startup[1].url, format!("{STARTUP}?bO=1&app=Calendar&n=0"));
+    assert_eq!(server.requests_to(LANG).len(), 1);
+    // Made: the next request doesn't start Outlook up again.
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert_eq!(server.requests_to(STARTUP).len(), 2);
+}
+
+/// The language post goes as the page's fetch: with the cookies the
+/// start-up's answers set (its credentials) and the canary from them, the
+/// zone as written (its slash), a browser's Accept and Accept-Language.
+#[tokio::test]
+async fn the_language_post_carries_the_start_ups_cookies_and_canary_as_the_page() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.sequence(
+        "POST",
+        STARTUP,
+        vec![
+            Reply::status(500)
+                .header("x-owa-error", "OwaInvalidUserLanguageException")
+                .header("set-cookie", "X-OWA-CANARY=canary-1; path=/; secure")
+                .header("set-cookie", "UC=uc-1; path=/; secure; HttpOnly"),
+            Reply::json(200, json!({"owaUserConfig": {}})),
+        ],
+    );
+    server.on("POST", LANG, |_| Reply::status(204));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    let lang = &server.requests_to(LANG)[0];
+    assert_eq!(lang.header("x-owa-canary"), Some("canary-1"));
+    assert_eq!(
+        lang.header("cookie"),
+        Some("X-OWA-CANARY=canary-1; UC=uc-1")
+    );
+    assert_eq!(lang.header("accept"), Some("*/*"));
+    assert_eq!(lang.header("accept-language"), Some("en-US,en;q=0.9"));
+    assert!(lang.header("expect").is_none());
+    let body = lang.text();
+    assert!(body.starts_with("localeName=en-US&tzid="), "{body}");
+    assert!(!body.contains("%2F"), "{body}");
+    // The start-up asked again carries them too.
+    let again = &server.requests_to(STARTUP)[1];
+    assert_eq!(
+        again.header("cookie"),
+        Some("X-OWA-CANARY=canary-1; UC=uc-1")
+    );
+}
+
+/// The language and time zone post on its own (a mailbox Outlook starts up
+/// for but whose language was never saved): one StartupData for its
+/// cookies, then the post with them; a refusal is an error naming it.
+#[tokio::test]
+async fn the_start_ups_language_post_on_its_own_uses_its_cookies_and_names_a_refusal() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    const LANG: &str = "https://outlook.office.com/owa/lang.owa";
+    let server = MockServer::start();
+    let _client = web(&server);
+    server.on("POST", STARTUP, |_| {
+        Reply::json(200, json!({"owaUserConfig": {}})).header("set-cookie", "UC=uc-9; path=/")
+    });
+    server.on("POST", LANG, |_| Reply::status(204));
+    let got = save_outlook_language_and_time_zone().await.unwrap();
+    assert_eq!(got["status"], 204);
+    assert_eq!(got["locale"], "en-US");
+    let lang = &server.requests_to(LANG)[0];
+    assert_eq!(lang.header("cookie"), Some("UC=uc-9"));
+    assert!(lang.text().ends_with("&saveLanguageAndTimezone=1"));
+
+    server.on("POST", LANG, |_| {
+        Reply::text(417, "nope").header("x-owa-error", "SomeOwaException")
+    });
+    let err = save_outlook_language_and_time_zone().await.unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("417") && msg.contains("SomeOwaException"),
+        "{msg}"
+    );
 }

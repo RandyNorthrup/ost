@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Whether OST's sign-in can get a token for a resource, and its claims'
 //! audience and scopes only (debugging aid): `cargo run --example token_aud -- <resource>`.
 #[tokio::main]

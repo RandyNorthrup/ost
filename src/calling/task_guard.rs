@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Tasks that end with their owner: a call's spawned tasks are aborted
 //! when the handle holding them is dropped, so a call whose start fails
 //! halfway (ICE or DTLS gave up, the accept was refused) leaves no task
@@ -88,6 +91,7 @@ impl TaskSet {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::sync::Arc;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // desktop/packaging/install-user.sh: outside /usr the menu entry starts the
 // installed binary by its full path, quoted as the Desktop Entry
 // Specification has it, so GLib lists it when the desktop session's PATH

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The chat list's sections, as Teams keeps them on the server
 //! (conversation folders): which sections there are, their order, whether
 //! each is expanded, and the chats in your own sections and Favorites.
@@ -624,6 +627,7 @@ impl Folder {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A team event's changes as the middle tier takes them, and all-day dates.
 
 use super::*;

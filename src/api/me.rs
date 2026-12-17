@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! User profile endpoint (/me)
 
 use anyhow::{Context, Result};

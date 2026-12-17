@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! GET a channel meeting from its team's calendar as Teams' form loads it
 //! (middle tier GET_CHANNEL_EVENT_WITH_ICALUID) and print it (debugging aid):
 //! `cargo run --example team_event_get -- <team mail> <iCalUId> <start ISO .000Z>`.

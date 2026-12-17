@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's disk cache (`$XDG_CACHE_HOME/ost`): bodies streamed to files
 //! without holding them in memory, freshness checks for cached files, a
 //! size sweeper that trims the cache's picture and file folders (least
@@ -409,6 +412,7 @@ impl FetchMap {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::sync::Arc;

@@ -13,8 +13,11 @@
 version: 2
 updates:
   # The workspace: teams-cli, ost-desktop and ost-vfx share Cargo.lock.
+  # The workspace and the fuzz targets, whose own Cargo.lock (fuzz/) keeps
+  # the crates they share at the workspace's versions: the fuzzers test what
+  # OST ships, and one update covers both.
   - package-ecosystem: cargo
-    directory: /
+    directories: ["/", "/fuzz"]
     schedule:
       interval: weekly
       day: monday
@@ -34,20 +37,6 @@ updates:
         update-types: [minor, patch]
     commit-message:
       prefix: "deps(cargo)"
-
-  # The fuzz targets have their own Cargo.lock (fuzz/).
-  - package-ecosystem: cargo
-    directory: /fuzz
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
-    open-pull-requests-limit: 2
-    groups:
-      fuzz:
-        patterns: ["*"]
-    commit-message:
-      prefix: "deps(fuzz)"
 
   # Every workflow's actions, pinned by commit SHA with a version comment:
   # Dependabot moves the SHA and the comment together.

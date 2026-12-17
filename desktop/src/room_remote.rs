@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' room remote ("Control Room System") on the desktop
 //! (`teams_cli::api::room_remote`): the room's side, as Teams Rooms does
 //! it (RemoteControllerSessionManager, RemoteControllerConnectionHandler,
@@ -1251,6 +1254,7 @@ async fn controller_message(path: &str, body: serde_json::Value) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

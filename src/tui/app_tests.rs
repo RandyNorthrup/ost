@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The app driven with key events and backend answers: focus, selection,
 //! compose, search, paging, pushes and what is sent to the backend.
 

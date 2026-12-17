@@ -1,0 +1,7 @@
+[
+  {"method": "POST", "prefix": "https://login.microsoftonline.com/", "status": 200,
+   "json": {"token_type": "Bearer", "access_token": "ost-mock-minted-token-not-a-real-token", "expires_in": 86400, "ext_expires_in": 86400}},
+  {"method": "GET", "prefix": "https://graph.microsoft.com/v1.0/me", "status": 200,
+   "json": {"id": "11111111-2222-3333-4444-555555555555", "displayName": "Test User", "mail": "test.user@example.test", "userPrincipalName": "test.user@example.test"}},
+  {"method": "GET", "prefix": "https://api.github.com/", "status": 404, "json": {"message": "Not Found"}}
+]

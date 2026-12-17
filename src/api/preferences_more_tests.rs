@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More of Calls settings' bodies: a voicemail transfer target for a
 //! person, an app (call queue or auto attendant) or a number, read back
 //! as the MRI Teams shows; and the ringtone for each kind of call.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' device store (Store ▸ Devices), as Teams desktop reads it
 //! (docs/spec/store.md "Devices"; measured on winpc 2026-11-20, Teams'
 //! worker modules 2636 and 398085).
@@ -453,6 +456,7 @@ pub async fn details(client: &TeamsClient, id: &str) -> Result<DeviceDetails> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

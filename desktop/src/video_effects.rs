@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' video effects on your camera: the background (None, Standard or
 //! Portrait blur, one of Teams' catalog backgrounds, still or animated, or
 //! a picture of your own), Adjust brightness and Soft focus. The choices are settings (shared with
@@ -1099,6 +1102,7 @@ fn play(path: &Path, generation: u64) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

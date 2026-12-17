@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Which OneDrive view the backend is serving (TASK-0402). The backend loads
 // one OneDrive place at a time, and its reloads (after an upload, a delete
 // or a column filter) go to the place asked for last, so the views (the

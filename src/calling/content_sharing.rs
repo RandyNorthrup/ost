@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' content-sharing sessions (docs/spec/content-sharing.md): what a
 //! Microsoft Whiteboard, PowerPoint Live, Excel Live or Annotate share is
 //! on the wire.
@@ -711,6 +714,7 @@ pub fn stage_url(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

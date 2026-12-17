@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Print an app's definition (debugging aid): `cargo run --example app_def_probe -- <app id>`.
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

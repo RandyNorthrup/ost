@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // An Activity item's ··· menu (TASK-0635).
 import { test } from "node:test";
 import assert from "node:assert/strict";

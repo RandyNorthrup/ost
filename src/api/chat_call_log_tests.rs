@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call history rows' edge cases: a call placed to one person in a chat,
 //! a missed call's caller, durations as text, a transfer's transferor.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Messages pane: displays channel messages with reactions, replies, and attachments.
 
 use jiff::civil::{Date as NaiveDate, Weekday};
@@ -933,6 +936,7 @@ fn compute_auto_scroll(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1083,6 +1087,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod time_tests {
     use super::*;
 

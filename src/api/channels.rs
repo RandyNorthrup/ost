@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A channel's own settings and actions, as Teams' channel menu has them
 //! (More channel options / a channel's row ··· in the chat list; captured
 //! on winpc, 2026-11-09):
@@ -3419,6 +3422,7 @@ pub async fn invitations(client: &TeamsClient) -> Result<Vec<ChannelInvitation>>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::super::messages::MessageView;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Activity feed items Teams words by kind: added to a team by someone,
 //! a channel shared with your team, a voicemail, a kind OST doesn't
 //! know (shown by its name), and items without a read flag or with no

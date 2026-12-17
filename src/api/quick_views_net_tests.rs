@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Quick views against the local test server: the `48:` streams they read,
 //! mention read states and the paged reminders stream.
 

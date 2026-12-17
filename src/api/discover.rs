@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Quick views ▸ Discover, as Teams fills it (read from Teams 26304's
 //! worker, `discoverSurfaceServiceV2`, and checked on Teams web as OST
 //! Test 2, 2026-11-27): CSA's suggested channel posts, your feedback on
@@ -345,6 +348,7 @@ pub async fn set_excluded(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

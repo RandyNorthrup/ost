@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 .pragma library
 // Where the message hover bar (HoverBar.qml) goes along its message. Plain
 // functions, so desktop/tests/hover_bar.test.mjs can run them under Node.
@@ -14,8 +17,10 @@
 /// spans the visible list, from 0 to `areaWidth`: `anchorX` and
 /// `anchorWidth` are the message's (bubble's or card's) x and width there.
 /// When the list is narrower than the bar, its start (the reactions) stays
-/// in view.
+/// in view. On a whole pixel, as Teams' popover is placed (Teams desktop
+/// 26334, 2026-12-14: a bubble ending at 838.52 got its 246 px bar at 593;
+/// TASK-0785).
 function barX(anchorX, anchorWidth, barWidth, areaWidth) {
-    var x = anchorX + anchorWidth - barWidth;
+    var x = Math.round(anchorX + anchorWidth - barWidth);
     return Math.max(0, Math.min(x, areaWidth - barWidth));
 }

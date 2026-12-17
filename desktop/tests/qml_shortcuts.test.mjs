@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Two always-on Shortcuts with the same key in one window are ambiguous to
 // Qt: neither fires (activatedAmbiguously), so the key silently does
 // nothing. Main.qml had Ctrl+Alt+Z twice, and Clear all filters never ran

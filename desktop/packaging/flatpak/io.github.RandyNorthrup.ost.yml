@@ -4,10 +4,9 @@
 #     desktop/packaging/flatpak/io.github.RandyNorthrup.ost.yml
 #   flatpak build-bundle repo OST-<version>-x86_64.flatpak io.github.RandyNorthrup.ost
 #
-# It builds the checkout it sits in. cargo-sources.json lists the crates in
-# Cargo.lock (flatpak-cargo-generator); regenerate it whenever Cargo.lock
-# changes:
-#   flatpak-cargo-generator.py Cargo.lock -o desktop/packaging/flatpak/cargo-sources.json
+# It builds the checkout it sits in. cargo-sources.json, the crates in
+# Cargo.lock, is generated, not committed: write it first with
+#   just flatpak-sources    (sh desktop/packaging/flatpak/cargo-sources.sh)
 id: io.github.RandyNorthrup.ost
 runtime: org.kde.Platform
 runtime-version: '6.11'

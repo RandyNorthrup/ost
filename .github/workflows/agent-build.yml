@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # On-demand builds for agents working on OST: a coordinator script
 # (ghbuild.sh) pushes a work-in-progress snapshot to a wip/ branch and
 # dispatches this workflow, which builds it in the same Ubuntu 26.04
@@ -17,7 +20,7 @@ on:
         options: [harness, harness-tests, clippy, example]
         default: harness
       filter:
-        description: "harness-tests: lib test filter; example: example name (letters, digits, _ : -)"
+        description: "harness-tests: test filter (CI's tests: teams-cli, ost-desktop, ost-vfx); example: example name (letters, digits, _ : -)"
         required: false
         default: ""
       tag:
@@ -55,6 +58,8 @@ jobs:
       KIND: ${{ inputs.kind }}
       FILTER: ${{ inputs.filter }}
       TAG: ${{ inputs.tag }}
+      # CI's test features (ci.yml, Build and test: keep the two the same).
+      TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast
     steps:
       - name: Check inputs
         run: |
@@ -66,6 +71,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           if [ "$KIND" = clippy ]; then
             DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy
@@ -85,7 +91,21 @@ jobs:
             harness-tests)
               cargo build --locked -p ost-desktop --features test-harness
               cp target/debug/ost-desktop out/
-              cargo test --locked --features audio,video --lib -- "$FILTER" 2>&1 | tee out/tests.log ;;
+              # CI's own test command (ci.yml, Build and test): the engine's,
+              # the desktop's and the video effects' tests. ost-desktop's
+              # live in its binary (web_sso, identity_mask, picture,
+              # prefetch...), hence --bins; without -p, cargo tested only
+              # teams-cli's library, and a desktop filter passed on 0 tests.
+              cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins -- "$FILTER" 2>&1 | tee out/tests.log
+              # A filter that matches no test is a failure, not a pass on 0
+              # tests (passed and failed, over every test binary).
+              ran=$(sed 's/\x1b\[[0-9;]*m//g' out/tests.log |
+                awk '/^test result:/ { for (i = 2; i <= NF; i++) if ($i ~ /^(passed|failed)[;.]?$/) n += $(i - 1) } END { print n + 0 }')
+              echo "tests run: $ran${FILTER:+ (filter: $FILTER)}" | tee -a out/tests.log
+              if [ -n "$FILTER" ] && [ "$ran" = 0 ]; then
+                echo "::error::no tests matched $FILTER (in teams-cli, ost-desktop or ost-vfx)" | tee -a out/tests.log
+                exit 1
+              fi ;;
             clippy)
               cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee out/clippy.log
               cargo clippy --locked -p ost-desktop --all-targets --features test-harness -- -D warnings 2>&1 | tee -a out/clippy.log ;;

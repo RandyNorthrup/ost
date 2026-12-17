@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' avatar quick picker (module 681758; measured in the pre-join
@@ -11,6 +15,8 @@ import QtQuick
 // are the ones the Avatars app lists (AvatarHost).
 Column {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// Camera ▾'s variant: 77 x 48 tiles 6 apart, 4 columns.
     property bool inFlyout: false
     property bool showMore: true
@@ -28,8 +34,8 @@ Column {
     Text {
         x: root.inFlyout ? 0 : 12; height: root.inFlyout ? 12 : 18; verticalAlignment: Text.AlignBottom
         text: qsTr("Avatars")
-        font.family: theme.font; font.pixelSize: 12
-        color: theme.pick("#252423", "#FFFFFF", "#FFFFFF")
+        font.family: root.th.font; font.pixelSize: 12
+        color: root.th.pick("#252423", "#FFFFFF", "#FFFFFF")
     }
     Row {
         x: root.gridX
@@ -63,19 +69,19 @@ Column {
                 id: create
                 x: root.inFlyout ? 0 : (root.cellW - width) / 2; y: (root.cellH - height) / 2; width: root.tileW; height: root.tileH
                 radius: 2
-                color: theme.effectTile
+                color: root.th.effectTile
                 Rectangle {
                     visible: createHover.hovered
                     x: -2; y: -2; width: parent.width + 4; height: parent.height + 4; radius: 4
-                    color: "transparent"; border.color: theme.brand; border.width: 2
+                    color: "transparent"; border.color: root.th.brand; border.width: 2
                 }
-                FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: Math.round((parent.height - 35) / 2); name: "person-add-20"; size: 20; color: theme.textStrong }
+                FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: Math.round((parent.height - 35) / 2); name: "person-add-20"; size: 20; color: root.th.textStrong }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: Math.round((parent.height - 35) / 2) + 23
                     text: qsTr("Create More")
-                    font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 10; font.weight: Font.DemiBold
+                    color: root.th.text
                 }
                 HoverHandler { id: createHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.createMore() }
@@ -87,8 +93,8 @@ Column {
     Text {
         x: root.inFlyout ? 0 : 12; height: root.inFlyout ? 12 : 30; verticalAlignment: Text.AlignBottom
         text: qsTr("Backgrounds")
-        font.family: theme.font; font.pixelSize: 12
-        color: theme.pick("#252423", "#FFFFFF", "#FFFFFF")
+        font.family: root.th.font; font.pixelSize: 12
+        color: root.th.pick("#252423", "#FFFFFF", "#FFFFFF")
     }
     Row {
         x: root.gridX
@@ -125,9 +131,9 @@ Column {
         Text {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             text: qsTr("More avatar settings")
-            font.family: theme.font; font.pixelSize: 12
+            font.family: root.th.font; font.pixelSize: 12
             font.underline: moreHover.hovered
-            color: theme.brand
+            color: root.th.brand
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.moreSettings() }
             Accessible.role: Accessible.Button

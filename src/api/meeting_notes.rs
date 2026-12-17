@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A meeting's notes (the call window's Notes), as Teams gets or makes
 //! them (docs/spec/call-and-meeting-window.md "Notes"; Teams' modules
 //! 648378 call-meeting-notes, 600612 its helper, services-io-collab-object,
@@ -703,6 +706,7 @@ pub fn create_link_url(site: &str, drive_id: &str, item_id: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
