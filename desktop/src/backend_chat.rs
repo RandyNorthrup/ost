@@ -5787,6 +5787,27 @@ impl qobject::ChatBackend {
             .map(|(id, _)| id.clone())
             .collect();
         let list_read = push_list_read(&changes, &applied, &known, &echoes);
+        {
+            use teams_cli::event_hub::ListChange;
+            let stats = push_stats();
+            for (id, change) in &changes {
+                let counter = match change {
+                    ListChange::Horizon => &stats.horizon,
+                    ListChange::Conversation if echoes.contains(id) => &stats.echo,
+                    ListChange::Conversation => &stats.conversation,
+                    ListChange::Thread => &stats.thread,
+                    ListChange::Message => &stats.message,
+                };
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
+            tracing::debug!(
+                ?changes,
+                ?list_read,
+                echoes = echoes.len(),
+                "chat push classes"
+            );
+            note_push_stats();
+        }
         // A read receipt or your own read's echo leaves the unread state
         // as it is: no read-back for those (TASK-0849).
         let quiet: HashSet<String> = changes
@@ -5888,64 +5909,40 @@ impl qobject::ChatBackend {
         }
     }
 
-    /// Reload the chat list once pushes settle: a burst of them (another
-    /// client hiding hundreds of chats in a row, each pushing conversation
-    /// updates) reads and publishes the list a few times, not once per
-    /// push. It waits for a quiet moment, never longer than
-    /// `CHAT_RELOAD_MAX_WAIT` after the first push.
+    /// Read the chat list for pushes, as their burst settles (ListReadPlan,
+    /// TASK-0849): `soon` for what a row shows at once, else a row's facts.
+    /// One read waits at a time; one asked for while a read runs follows
+    /// it (reload_chats' AGAIN).
     pub(super) fn reload_chats_soon(self: Pin<&mut Self>, soon: bool) {
         static PENDING: AtomicBool = AtomicBool::new(false);
-        static LAST_MS: AtomicU64 = AtomicU64::new(0);
-        // (Something the row shows at once asked: no CHAT_RELOAD_MIN_GAP.)
-        static SOON: AtomicBool = AtomicBool::new(false);
-        if soon {
-            SOON.store(true, Ordering::SeqCst);
-        }
-        let now_ms = || {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or_default()
-        };
-        LAST_MS.store(now_ms(), Ordering::SeqCst);
+        list_read_plan()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ask(epoch_ms(), soon);
         if PENDING.swap(true, Ordering::SeqCst) {
             return;
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let first = now_ms();
             loop {
-                tokio::time::sleep(CHAT_RELOAD_QUIET).await;
-                let now = now_ms();
-                let quiet = now.saturating_sub(LAST_MS.load(Ordering::SeqCst));
-                let waited = now.saturating_sub(first);
-                if quiet >= CHAT_RELOAD_QUIET.as_millis() as u64
-                    || waited >= CHAT_RELOAD_MAX_WAIT.as_millis() as u64
-                {
+                let at = list_read_plan()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .start_at();
+                let Some(at) = at else { break };
+                let now = epoch_ms();
+                if now >= at {
                     break;
                 }
+                // (Re-read: a later push moves it.)
+                tokio::time::sleep(std::time::Duration::from_millis((at - now).min(500))).await;
             }
-            // A row's facts (a rename, members, a hide or mute elsewhere,
-            // an edit): at most one read of the list every
-            // CHAT_RELOAD_MIN_GAP, the pushes meanwhile folding into it
-            // (TASK-0849: bursts of pushes read the whole list 7 to 10
-            // times in 2-3 minutes). What the row shows at once (a new
-            // chat, a new message not carried whole, a call) doesn't wait.
-            let since = now_ms().saturating_sub(CHAT_LIST_READ_MS.load(Ordering::SeqCst));
-            let gap = CHAT_RELOAD_MIN_GAP.as_millis() as u64;
-            if !SOON.load(Ordering::SeqCst) && since < gap {
-                let until = gap - since;
-                let mut slept = 0;
-                // (Asked again meanwhile for something soon: go then.)
-                while slept < until && !SOON.load(Ordering::SeqCst) {
-                    let step = (until - slept).min(500);
-                    tokio::time::sleep(std::time::Duration::from_millis(step)).await;
-                    slept += step;
-                }
-            }
-            SOON.store(false, Ordering::SeqCst);
             let _ = qt.queue(|mut this| {
                 PENDING.store(false, Ordering::SeqCst);
+                list_read_plan()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .settled();
                 this.as_mut().reload_chats();
                 this.as_mut().check_unread();
             });
@@ -5975,6 +5972,7 @@ impl qobject::ChatBackend {
         // Where each chat stood as the request went out.
         let marks = self.rust().unread.marks(ids);
         RUNNING.store(true, Ordering::SeqCst);
+        push_stats().unread_checks.fetch_add(1, Ordering::Relaxed);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -6021,13 +6019,12 @@ impl qobject::ChatBackend {
             AGAIN.store(true, Ordering::SeqCst);
             return;
         }
-        CHAT_LIST_READ_MS.store(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or_default(),
-            Ordering::SeqCst,
-        );
+        list_read_plan()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .read_started(epoch_ms());
+        push_stats().list_reads.fetch_add(1, Ordering::Relaxed);
+        note_push_stats();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             // (Not while the service has asked OST to wait: after it, the
@@ -11861,6 +11858,121 @@ pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json
         })
 }
 
+/// When the chat list is read for pushes (TASK-0849). A burst of pushes
+/// is one read, LIST_READ_QUIET_MS after its last push (never more than
+/// LIST_READ_MAX_WAIT_MS after its first), and reads follow each other no
+/// closer than LIST_READ_GAP_SOON_MS for what a row shows at once (a new
+/// chat, a new message not carried whole, a call) or LIST_READ_GAP_LATER_MS
+/// for a row's facts. Randy's 0.6.0 log: bursts of pushes read the whole
+/// list 7 to 10 times in 2 to 3 minutes, and seven drew a throttle.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ListReadPlan {
+    /// The burst's first and last push (ms), and whether one asked soon.
+    first: Option<u64>,
+    last: u64,
+    soon: bool,
+    /// When the last read of the list began (any read, ms).
+    last_read: Option<u64>,
+}
+
+pub(super) const LIST_READ_QUIET_MS: u64 = 2_000;
+pub(super) const LIST_READ_MAX_WAIT_MS: u64 = 10_000;
+pub(super) const LIST_READ_GAP_SOON_MS: u64 = 10_000;
+pub(super) const LIST_READ_GAP_LATER_MS: u64 = 30_000;
+
+impl ListReadPlan {
+    /// A push asked for a read at `now`.
+    pub(super) fn ask(&mut self, now: u64, soon: bool) {
+        self.first.get_or_insert(now);
+        self.last = now;
+        self.soon |= soon;
+    }
+
+    /// When the read asked for may begin (ms), or None: nothing asked.
+    pub(super) fn start_at(&self) -> Option<u64> {
+        let first = self.first?;
+        let settled = (self.last + LIST_READ_QUIET_MS).min(first + LIST_READ_MAX_WAIT_MS);
+        let gap = if self.soon {
+            LIST_READ_GAP_SOON_MS
+        } else {
+            LIST_READ_GAP_LATER_MS
+        };
+        Some(self.last_read.map_or(settled, |r| settled.max(r + gap)))
+    }
+
+    /// The asked-for read is starting: the burst is over.
+    pub(super) fn settled(&mut self) {
+        self.first = None;
+        self.soon = false;
+    }
+
+    /// A read of the list began (asked for by pushes or not).
+    pub(super) fn read_started(&mut self, now: u64) {
+        self.last_read = Some(now);
+    }
+}
+
+fn list_read_plan() -> &'static std::sync::Mutex<ListReadPlan> {
+    static PLAN: OnceLock<std::sync::Mutex<ListReadPlan>> = OnceLock::new();
+    PLAN.get_or_init(Default::default)
+}
+
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+/// What pushes did to the chat list, counted for a line a minute in the log
+/// (TASK-0849: to show a build reads the list less than 0.6.0 did).
+#[derive(Default)]
+pub(super) struct PushStats {
+    pub(super) horizon: AtomicU64,
+    pub(super) echo: AtomicU64,
+    pub(super) conversation: AtomicU64,
+    pub(super) thread: AtomicU64,
+    pub(super) message: AtomicU64,
+    pub(super) list_reads: AtomicU64,
+    pub(super) unread_checks: AtomicU64,
+    logged_ms: AtomicU64,
+}
+
+pub(super) fn push_stats() -> &'static PushStats {
+    static STATS: OnceLock<PushStats> = OnceLock::new();
+    STATS.get_or_init(Default::default)
+}
+
+/// Once a minute (when there is something to say): the counts since the
+/// last line, at info.
+pub(super) fn note_push_stats() {
+    let s = push_stats();
+    let now = epoch_ms();
+    let last = s.logged_ms.load(Ordering::Relaxed);
+    if last == 0 {
+        s.logged_ms.store(now, Ordering::Relaxed);
+        return;
+    }
+    if now.saturating_sub(last) < 60_000
+        || s.logged_ms
+            .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+    {
+        return;
+    }
+    let take = |c: &AtomicU64| c.swap(0, Ordering::Relaxed);
+    tracing::info!(
+        horizon = take(&s.horizon),
+        own_read_echo = take(&s.echo),
+        conversation = take(&s.conversation),
+        thread = take(&s.thread),
+        message = take(&s.message),
+        list_reads = take(&s.list_reads),
+        unread_checks = take(&s.unread_checks),
+        "chat pushes in the last minute"
+    );
+}
+
 /// Whether a chat push needs the chat list read, and how soon (TASK-0849).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ListRead {
@@ -11868,7 +11980,7 @@ pub(super) enum ListRead {
     /// back (check_unread).
     None,
     /// A row's facts (a rename, members, a hide or mute elsewhere, an edit or
-    /// a delete): read, at most once every CHAT_RELOAD_MIN_GAP.
+    /// a delete): read, at most once every LIST_READ_GAP_LATER_MS.
     Later,
     /// What a row shows at once (a chat the list doesn't have, a new message
     /// the push didn't carry whole from anyone, you included, a call
