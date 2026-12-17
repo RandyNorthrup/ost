@@ -6744,6 +6744,10 @@ const CHAT_RELOAD_QUIET: std::time::Duration = std::time::Duration::from_millis(
 const CHAT_RELOAD_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// A read of the chat list (`reload_chats`) is under way.
 static CHAT_RELOAD_RUNNING: AtomicBool = AtomicBool::new(false);
+/// When the last read of the chat list began (ms since the epoch), and the
+/// least time between reads that pushes ask for (TASK-0849).
+static CHAT_LIST_READ_MS: AtomicU64 = AtomicU64::new(0);
+const CHAT_RELOAD_MIN_GAP: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The engine runtime's worker threads: one per CPU, at least 4 (so a few
 /// slow tasks, a keyring read or a busy JSON parse, don't hold up the
