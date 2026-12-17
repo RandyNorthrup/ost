@@ -290,6 +290,21 @@ class Accepts(unittest.TestCase):
         }
         self.assertEqual(run(files), [])
 
+    def test_qualified_instances_naming_an_exported_component(self):
+        parts_qml = (
+            "import QtQuick\nItem {\n    component Chip: Rectangle {\n        id: chip\n"
+            "        activeFocusOnTab: true\n"
+            "        Keys.onReturnPressed: go()\n        Keys.onSpacePressed: go()\n"
+            "        Accessible.role: Accessible.Button\n        TapHandler { onTapped: go() }\n    }\n}\n"
+        )
+        named = 'import QtQuick\nItem {\n    Parts.Chip { Accessible.name: "Call" }\n}\n'
+        self.assertEqual(run({"Parts": parts_qml, "A": named}), [])
+        unnamed = "import QtQuick\nItem {\n    Parts.Chip {}\n}\n"
+        self.assertEqual(
+            run({"Parts": parts_qml, "A": named, "B": unnamed}),
+            [("Parts.qml", 3, "Rectangle (component Chip) with a TapHandler: no name")],
+        )
+
     def test_strings_comments_and_code_braces_are_not_objects(self):
         src = (
             'import QtQuick\nItem {\n    property string s: "Rectangle { TapHandler { onTapped: x() } }"\n'
