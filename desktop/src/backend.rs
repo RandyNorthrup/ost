@@ -455,6 +455,11 @@ pub mod qobject {
         /// (TASK-0575); -1 otherwise.
         #[qinvokable]
         fn heap_in_use_mb(self: &Backend) -> f64;
+        /// Test-harness builds: microseconds on a monotonic clock (from
+        /// its first read), for timings finer than Date.now's 1 ms
+        /// (PerfTest's callwin step, TASK-0492); -1 otherwise.
+        #[qinvokable]
+        fn clock_us(self: &Backend) -> f64;
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.

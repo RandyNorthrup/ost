@@ -917,6 +917,18 @@ impl qobject::Backend {
         crate::mem_trim::heap_in_use_mb()
     }
 
+    pub fn clock_us(&self) -> f64 {
+        if !cfg!(feature = "test-harness") {
+            return -1.0;
+        }
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+            * 1e6
+    }
+
     pub fn perf_mark(&self, stage: &QString, took_ms: f64, count: i32) {
         crate::open_timing::mark(&stage.to_string(), took_ms, i64::from(count));
     }

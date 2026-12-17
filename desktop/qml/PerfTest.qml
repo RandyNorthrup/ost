@@ -70,6 +70,13 @@ import QtQuick
 //             through once: gif_each per picture, then gif_kept_mb (the
 //             memory playing them kept, MB), gifs, decoded_mb (all their
 //             frames decoded) and looped (how many started over)
+//   hover     in the first --perf-chats chat, the pointer moved straight
+//             from bubble to bubble over the messages in view (bottom to
+//             top, then down again, then up again from each bubble's top
+//             left): hover_bar <ms> to <i> <up|down|edge> first <0|1>, from
+//             the move to the frame that shows that message's hover bar
+//             (0.01 ms, the backend's clock); hover_row <0|1>: a bar up with
+//             the pointer in a row beside its bubble (TASK-0852)
 //   idle      idle_start, --perf-idle-secs (600) later idle_sample, 60 s
 //             later idle_end (RAM and CPU sampling); idle_activity <what>
 //             for each banner, call state or other-device call in between
@@ -1178,6 +1185,78 @@ Item {
         })
     }
 
+    function step_hover(done) {
+        var c = pickChats()[0]
+        if (!c) { log("hover_bar none"); done(); return }
+        openTimed(c.id, c.name, (openMs, opened) => {
+            if (!opened) { log("hover_bar timeout", "open failed"); done(); return }
+            later(2000, () => {
+                var conv = refs.kConversation
+                var ts = conv.hoverTargetsForTest().slice(-6)
+                if (ts.length < 3) { log("hover_bar", "few", ts.length); done(); return }
+                var typer = Qt.createQmlObject("import com.ost.desktop; KeyTyper { }", win.contentItem, "hoverTyper")
+                typer.width = win.contentItem.width; typer.height = win.contentItem.height
+                var at = (x, y) => typer.hover(x, y, 0)
+                // Each target: the move, then the first frame with its bar up.
+                var seq = []
+                for (var i = ts.length - 1; i >= 0; i--) seq.push([i, "up", ts[i].x + ts[i].w / 2, ts[i].y + ts[i].h / 2])
+                for (var i = 1; i < ts.length; i++) seq.push([i, "down", ts[i].x + ts[i].w / 2, ts[i].y + ts[i].h / 2])
+                // From inside each bubble's top left, straight up into the one
+                // above (the old safe zone's 1.5 s path).
+                var edge = []
+                for (var i = ts.length - 1; i >= 1; i--) edge.push([i, ts[i - 1]])
+                var made = {}
+                var row = () => {
+                    // Beside a bubble, in its row: the side away from the bubble.
+                    var t = ts[ts.length - 2]
+                    at(t.mine ? t.row + 24 : t.x + t.w + 60, t.y + t.h / 2)
+                    later(400, () => {
+                        log("hover_row", conv.barsUpForTest().length > 0 ? 1 : 0)
+                        at(2, 2); typer.destroy(); done()
+                    })
+                }
+                var e = 0
+                var edges = () => {
+                    if (e >= edge.length) { row(); return }
+                    var g = edge[e++], i = g[0], above = g[1]
+                    at(ts[i].x + 6, ts[i].y + 3)
+                    later(300, () => timedMove(above.id, () => at(ts[i].x + 6, above.y + above.h / 2), ms => {
+                        log("hover_bar", ms, "to", i - 1, "edge", "first", 0)
+                        later(300, edges)
+                    }))
+                }
+                var k = 0
+                var one = () => {
+                    if (k >= seq.length) { edges(); return }
+                    var q = seq[k++], i = q[0], dir = q[1], x = q[2], y = q[3]
+                    timedMove(ts[i].id, () => at(x, y), (ms) => {
+                        log("hover_bar", ms, "to", i, dir, "first", made[ts[i].id] ? 0 : 1)
+                        made[ts[i].id] = true
+                        later(300, one)
+                    })
+                }
+                at(2, 2)
+                later(500, one)
+            })
+        })
+    }
+    // The move `act`, then the frames until `id`'s hover bar is up: ms to
+    // that frame on the backend's clock (or "timeout" after 3 s).
+    function timedMove(id, act, cb) {
+        var conv = refs.kConversation
+        var u0 = be.clockUs()
+        var done = false
+        var f = () => {
+            if (done || conv.barsUpForTest().indexOf(id) < 0) return
+            done = true
+            win.frameSwapped.disconnect(f)
+            cb(((be.clockUs() - u0) / 1000).toFixed(2))
+        }
+        later(3000, () => { if (!done) { done = true; win.frameSwapped.disconnect(f); cb("timeout") } })
+        win.frameSwapped.connect(f)
+        act()
+        win.requestUpdate()
+    }
     function step_idle(done) {
         // The account's own activity while it idles: a banner (a message, a
         // call), the call state moving, or a call on another of its devices
