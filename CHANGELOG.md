@@ -29,7 +29,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 - Calls: your camera is sent at 1280x720 and 30 fps (was 640x360 at
   15 fps), at up to 2.5 Mbit/s when the connection allows it; on a slower
-  connection the picture gets smaller rather than blocky, as in Teams.
+  connection the picture gets smaller rather than blocky, as in Teams. A
+  peer whose H.264 level takes less than that (Baseline 3.0, say) is sent
+  a smaller picture at a lower frame rate.
 
 - Calls: your camera keeps up when the computer is busy. The picture sent
   is always the newest one (a slow moment no longer leaves it behind and

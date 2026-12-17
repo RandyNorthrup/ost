@@ -229,6 +229,8 @@ pub struct Encoder {
     height: u32,
     fps: u32,
     kbps: u32,
+    /// The stream's level_idc, taking the frame size, rate and PLANNED_KBPS.
+    level: u8,
     keyframe_every: u32,
     /// Frames since the last IDR (that frame is 0).
     since_idr: u32,
@@ -275,6 +277,11 @@ impl Encoder {
             height,
             fps: fps.max(1),
             kbps: kbps.max(1),
+            level: level(
+                width.div_ceil(16) * height.div_ceil(16),
+                fps.max(1),
+                kbps.max(PLANNED_KBPS),
+            ),
             keyframe_every: if keyframe_every == 0 {
                 u32::MAX
             } else {
@@ -296,15 +303,17 @@ impl Encoder {
         let size = (width as usize * height as usize * 3 / 2) + (64 << 10);
         e.coded = e.dev.alloc(e.context, CODED, size)?;
         e.coded_size = size;
-        e.sps = nal(0x67, &sps(width, height, fps));
+        e.sps = nal(0x67, &sps(width, height, e.level));
         e.pps = nal(0x68, &pps());
         Some(e)
     }
 
     /// Change the target bitrate from the next frame on (no keyframe).
     pub fn set_bitrate(&mut self, kbps: u32) {
-        if kbps.max(1) != self.kbps {
-            self.kbps = kbps.max(1);
+        // No more than the stream's level takes.
+        let kbps = kbps.clamp(1, level_kbps(self.level));
+        if kbps != self.kbps {
+            self.kbps = kbps;
             self.rate_changed = true;
         }
     }
@@ -390,7 +399,7 @@ impl Encoder {
         let (mbw, mbh) = (self.width.div_ceil(16), self.height.div_ceil(16));
         if idr {
             let mut seq = SequenceParameter::zeroed();
-            seq.level_idc = level(mbw * mbh, self.fps);
+            seq.level_idc = self.level;
             seq.intra_period = self.keyframe_every;
             seq.intra_idr_period = self.keyframe_every;
             seq.ip_period = 1;
@@ -573,32 +582,47 @@ fn write_nv12(image: &Image, data: &mut [u8], i420: &[u8], w: usize, h: usize) -
     Some(())
 }
 
-/// The lowest level (A.3.1, table A-1) that takes `mbs` macroblocks a
-/// frame at `fps`.
-fn level(mbs: u32, fps: u32) -> u8 {
-    // (MaxFS, MaxMBPS, level_idc)
-    const LEVELS: [(u32, u32, u8); 15] = [
-        (99, 1485, 10),
-        (396, 3000, 11),
-        (396, 6000, 12),
-        (396, 11880, 13),
-        (792, 19800, 21),
-        (1620, 20250, 22),
-        (1620, 40500, 30),
-        (3600, 108000, 31),
-        (5120, 216000, 32),
-        (8192, 245760, 40),
-        (8192, 245760, 41),
-        (8704, 522240, 42),
-        (22080, 589824, 50),
-        (36864, 983040, 51),
-        (36864, 2073600, 52),
-    ];
+/// The levels (A.3.1, table A-1): MaxFS, MaxMBPS, MaxBR (kbit/s, for the
+/// baseline profiles) and level_idc.
+const LEVELS: [(u32, u32, u32, u8); 15] = [
+    (99, 1485, 64, 10),
+    (396, 3000, 192, 11),
+    (396, 6000, 384, 12),
+    (396, 11880, 768, 13),
+    (792, 19800, 4000, 21),
+    (1620, 20250, 4000, 22),
+    (1620, 40500, 10000, 30),
+    (3600, 108000, 14000, 31),
+    (5120, 216000, 20000, 32),
+    (8192, 245760, 20000, 40),
+    (8192, 245760, 50000, 41),
+    (8704, 522240, 50000, 42),
+    (22080, 589824, 135000, 50),
+    (36864, 983040, 240000, 51),
+    (36864, 2073600, 240000, 52),
+];
+
+/// The most the sender asks the encoder for (its own limit on a bitrate):
+/// the level is chosen to take it, so a later `set_bitrate` never goes
+/// past what the stream's level allows.
+const PLANNED_KBPS: u32 = 4000;
+
+/// The lowest level that takes `mbs` macroblocks a frame at `fps` and
+/// `kbps`.
+fn level(mbs: u32, fps: u32, kbps: u32) -> u8 {
     let rate = mbs.saturating_mul(fps);
     LEVELS
         .iter()
-        .find(|&&(fs, mbps, _)| mbs <= fs && rate <= mbps)
-        .map_or(52, |l| l.2)
+        .find(|&&(fs, mbps, br, _)| mbs <= fs && rate <= mbps && kbps <= br)
+        .map_or(52, |l| l.3)
+}
+
+/// The bitrate (kbit/s) `level_idc` takes.
+fn level_kbps(level_idc: u8) -> u32 {
+    LEVELS
+        .iter()
+        .find(|l| l.3 == level_idc)
+        .map_or(u32::MAX, |l| l.2)
 }
 
 /// Bits written MSB first, as H.264's syntax has them.
@@ -657,13 +681,13 @@ impl Bits {
 }
 
 /// The sequence parameter set (7.3.2.1.1) the driver's slices fit.
-fn sps(width: u32, height: u32, fps: u32) -> Vec<u8> {
+fn sps(width: u32, height: u32, level_idc: u8) -> Vec<u8> {
     let (mbw, mbh) = (width.div_ceil(16), height.div_ceil(16));
     let mut b = Bits::default();
     b.u(8, 66); // profile_idc: baseline
     // constraint_set0 and set1: constrained baseline.
     b.u(8, 0b1100_0000);
-    b.u(8, u32::from(level(mbw * mbh, fps)));
+    b.u(8, u32::from(level_idc));
     b.ue(0); // seq_parameter_set_id
     b.ue(LOG2_MAX_FRAME_NUM - 4);
     b.ue(2); // pic_order_cnt_type
