@@ -1402,6 +1402,8 @@ use files::FILES;
 use settings::SETTINGS_BACKEND;
 #[path = "backend_domain.rs"]
 pub(crate) mod domain;
+#[path = "backends_registry.rs"]
+mod registry;
 use calendar::CALENDAR;
 use calling::{CALL, CallRust};
 
