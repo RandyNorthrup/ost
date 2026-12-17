@@ -3803,6 +3803,20 @@ impl qobject::ChatBackend {
         core_status(QString::from(msg.as_str()));
     }
 
+    /// Suggested replies a pushed conversation update carried (TASK-0879):
+    /// the open chat's shown from it, as Teams does, with no read.
+    pub(super) fn on_pushed_suggested_replies(self: Pin<&mut Self>, chat_id: String, set: String) {
+        if self.rust().current_chat_id.to_string() != chat_id {
+            return;
+        }
+        let json = serde_json::to_string(&api::smart_replies::parse(&set))
+            .unwrap_or_else(|_| "null".into());
+        self.smart_replies_ready(
+            QString::from(chat_id.as_str()),
+            QString::from(json.as_str()),
+        );
+    }
+
     pub fn load_smart_replies(self: Pin<&mut Self>, chat_id: &QString) {
         let chat = chat_id.to_string();
         if chat.is_empty() {

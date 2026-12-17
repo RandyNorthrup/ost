@@ -1229,6 +1229,12 @@ impl qobject::Backend {
                 for t in push.typing_events() {
                     let _ = qt.queue(move |mut this| this.as_mut().on_typing(t));
                 }
+                // (Suggested replies a conversation update carried: the
+                // open chat's shown from it, with no read; TASK-0879.)
+                for (id, set) in push.suggested_replies() {
+                    let _ = qt
+                        .queue(move |mut this| this.as_mut().on_pushed_suggested_replies(id, set));
+                }
                 // A personal account's Activity thread, first named by the
                 // push that makes it.
                 for id in push.notification_streams() {
