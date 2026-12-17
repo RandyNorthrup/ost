@@ -3,9 +3,10 @@ id: TASK-0864
 title: >-
   OST quits through its teardown on SIGTERM, SIGINT and SIGHUP (logout,
   systemctl stop, kill)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T06:36:00Z'
+updated_date: '2026-12-17T06:38:00Z'
 labels:
   - desktop
   - reliability
@@ -21,7 +22,15 @@ OST has no handler for SIGTERM, SIGINT or SIGHUP, so a session logging out, syst
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 SIGTERM, SIGINT and SIGHUP end OST's event loop as Quit does, so the teardown runs; a second signal while quitting ends OST at once
-- [ ] #2 The handler is async-signal-safe (a byte to a non-blocking, close-on-exec pipe; the GUI thread quits)
-- [ ] #3 A CI check sends SIGTERM to a test-harness OST with a web page open and requires exit 0, the teardown's log line and no QtWebEngineProcess left
+- [x] #1 SIGTERM, SIGINT and SIGHUP end OST's event loop as Quit does, so the teardown runs; a second signal while quitting ends OST at once
+- [x] #2 The handler is async-signal-safe (a byte to a non-blocking, close-on-exec pipe; the GUI thread quits)
+- [x] #3 A CI check sends SIGTERM to a test-harness OST with a web page open and requires exit 0, the teardown's log line and no QtWebEngineProcess left
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- native.cpp ost_quit_on_signals(): sigaction handlers for SIGTERM, SIGINT and SIGHUP write a byte to a pipe2(O_CLOEXEC|O_NONBLOCK); a QSocketNotifier on the GUI thread drains it and calls QGuiApplication::exit(0), the tray Quit's call. A second signal restores the default action and re-raises it. main.rs installs it once the QGuiApplication exists. Helpers OST starts exec (handlers reset), so they don't inherit it.
+- --quit-signal-test (test-harness only; release builds refuse it, release_builds_take_only_ost_and_qt_options covers it): --check-web's page, staying open. tools/ci/quit-signal-test.sh plus a CI step run it offscreen, SIGTERM it, and require exit 0, the 'quit: web views and profiles closed' line and its QtWebEngineProcess children gone.
+- 2026-12-17 winpc (Qt 6.10.2, test-harness debug build): the script passed (views=1 left=0, exit 0, zygote and renderer ended); clippy -p ost-desktop --all-targets --features test-harness clean.
+<!-- SECTION:NOTES:END -->
