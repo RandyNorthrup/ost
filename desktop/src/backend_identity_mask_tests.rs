@@ -1777,8 +1777,8 @@ fn edits_card_answers_and_late_recorder_answers_follow_their_own_view() {
         2
     );
     let backend = include_str!("backend.rs");
-    assert!(backend.contains("publish_compliance_in(&qt, found, Some(generation))"));
-    let at = backend.find("fn publish_compliance_in(").unwrap();
+    assert!(backend.contains("publish_compliance_then(&qt, found, Some(generation), move || {"));
+    let at = backend.find("fn publish_compliance_then(").unwrap();
     assert!(backend[at..at + 900].contains("g != call_generation()"));
 }
 
@@ -2004,14 +2004,8 @@ fn a_recorder_back_after_leaving_is_asked_about_anew() {
     let at = src.find("async fn on_call_event(").unwrap();
     let event = &src[at..];
     let event = &event[..event.find("\n}\n").unwrap()];
-    assert!(
-        event.contains(
-            "note_compliance_departures(call_tag.as_deref().unwrap_or_default(), &left);"
-        )
-    );
-    assert!(event.contains(
-        "let back = compliance_returns(call_tag.as_deref().unwrap_or_default(), &reduced);"
-    ));
+    assert!(event.contains("note_compliance_departures(&compliance_key, &left);"));
+    assert!(event.contains("let back = compliance_returns(&compliance_key, &reduced);"));
     assert!(event.contains("compliance::rejoined("));
     let at = src.find("async fn fetch_compliance_of(").unwrap();
     let fetch = &src[at..];
@@ -2040,6 +2034,61 @@ fn a_recorder_back_after_leaving_is_asked_about_anew() {
     assert!(f.contains("note_compliance_departures(call, &left);"));
     assert!(f.contains("compliance_returns(call, reduced)"));
     assert!(f.contains("compliance::rejoined("));
+}
+
+/// A recorder lookup still out when its call goes on hold: the held call
+/// takes the recorder with it (its answer would be for a call no longer
+/// shown and goes) and asks again on its way back; one whose state came
+/// is no longer outstanding. Named before the joined call was stored, its
+/// bookkeeping is filed under that call once it is (Codex).
+#[test]
+fn an_unresolved_recorder_goes_with_its_call_on_hold() {
+    use crate::backend::{
+        compliance_departures_of, compliance_resolved, note_compliance_departures,
+        note_compliance_unresolved, rekey_compliance, take_unresolved,
+    };
+    let (call, other) = ("tag-unres-1", "tag-unres-2");
+    let (a, b) = (
+        "28:orgid:unres-a".to_string(),
+        "28:orgid:unres-b".to_string(),
+    );
+    note_compliance_unresolved(call, &[a.clone(), b.clone()]);
+    note_compliance_unresolved(other, std::slice::from_ref(&a));
+    // b's state came; a's is still out.
+    compliance_resolved(call, std::slice::from_ref(&b));
+    assert_eq!(take_unresolved(call), std::slice::from_ref(&a));
+    // Taken with the held call: not again, and the other call's untouched.
+    assert!(take_unresolved(call).is_empty());
+    assert_eq!(take_unresolved(other), std::slice::from_ref(&a));
+    // Named under "" before the call was stored: filed under it now.
+    note_compliance_unresolved("", std::slice::from_ref(&b));
+    note_compliance_departures("", std::slice::from_ref(&b));
+    rekey_compliance("", call, std::slice::from_ref(&b));
+    assert_eq!(compliance_departures_of(call, &b), 1);
+    assert_eq!(compliance_departures_of("", &b), 0);
+    assert_eq!(take_unresolved(call), std::slice::from_ref(&b));
+    assert!(!take_unresolved("").contains(&b));
+    // Wired: the hold takes them, the answer resolves them only once
+    // published into its call, and the event's key is the call shown's.
+    let waiting = include_str!("call_waiting.rs");
+    let at = waiting.find("fn hold_shown(").unwrap();
+    assert!(waiting[at..at + 900].contains("for b in unresolved_of_shown(slot) {"));
+    let src = include_str!("backend.rs");
+    let at = src.find("async fn fetch_compliance_of(").unwrap();
+    let fetch = &src[at..];
+    let fetch = &fetch[..fetch.find("\n}\n").unwrap()];
+    assert!(fetch.contains("publish_compliance_then(&qt, found, Some(generation), move || {"));
+    assert!(fetch.contains("compliance_resolved(&call, &said)"));
+    assert!(fetch.contains("rekey_compliance(\"\", &call, &bots);"));
+    let at = src.find("fn publish_compliance_then(").unwrap();
+    let publish = &src[at..];
+    let publish = &publish[..publish.find("\n}\n").unwrap()];
+    assert!(publish.contains("published();"));
+    let at = src.find("async fn on_call_event(").unwrap();
+    let event = &src[at..];
+    let event = &event[..event.find("\n}\n").unwrap()];
+    assert!(event.contains("note_compliance_unresolved(&compliance_key, &reduced);"));
+    assert!(event.contains("compliance_resolved(&compliance_key, &said);"));
 }
 
 /// A recorder named only in reduced form while its call is held (call
