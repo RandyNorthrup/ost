@@ -69,6 +69,9 @@ Column {
             content: Body.withInputs(root.actions.cardOverrides[ac.cardKey] || ac.attachment.card.content, root.actions.cardInputs[ac.cardKey])
             onAction: (a, inputs) => root.actions.cardAction(root.message, attachment.index, a, inputs, root.postId)
             onValuesChanged: root.actions.keepInputs(ac.cardKey, ac.values)
+            // (The card drawn again: its values as kept, none for a card the
+            // bot replaced.)
+            onContentChanged: ac.values = Object.assign({}, root.actions.cardInputs[ac.cardKey] || {})
             Component.onCompleted: {
                 const kept = root.actions.cardInputs[ac.cardKey]
                 if (kept) ac.values = Object.assign({}, kept)

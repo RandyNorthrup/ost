@@ -82,9 +82,10 @@ QtObject {
             if (refresh) key = key.slice("refresh:".length)
             const v = result ? JSON.parse(result) : null
             if (v && v.kind === "card") {
-                const o = Object.assign({}, root.cardOverrides); o[key] = v.card; root.cardOverrides = o
-                // (A new card: what was filled in on the old one goes.)
+                // (A new card: what was filled in on the old one goes, before
+                // the card is drawn again.)
                 delete root.cardInputs[key]
+                const o = Object.assign({}, root.cardOverrides); o[key] = v.card; root.cardOverrides = o
                 if (!refresh) root.setCardFooter(key, null)
                 return
             }
