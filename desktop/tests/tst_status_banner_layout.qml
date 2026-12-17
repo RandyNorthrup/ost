@@ -91,7 +91,7 @@ Item {
         function dismissButton(item) {
             for (let i = 0; i < item.children.length; i++) {
                 const c = item.children[i]
-                if (c.Accessible.role === Accessible.Button) return c
+                if (c.objectName === "dismissButton") return c
                 const d = dismissButton(c)
                 if (d) return d
             }
@@ -124,6 +124,41 @@ Item {
             mouseClick(statusBar, statusBar.width - 14, 12)
             compare(backend.dismissed, before + 1)
             statusBar.dismissible = true
+        }
+
+        // The dismiss button by the keyboard: Tab reaches it, its focus ring
+        // shows (for the keyboard only), and Space dismisses through the
+        // backend, as does Enter.
+        function ring(b) {
+            const bg = b.background
+            for (let i = 0; i < bg.children.length; i++) if (bg.children[i].objectName === "focusRing") return bg.children[i]
+            return null
+        }
+        function test_tab_to_dismiss_and_press_space() {
+            const b = dismissButton(statusBar)
+            verify(b)
+            compare(b.focusPolicy, Qt.TabFocus)
+            compare(b.Accessible.role, Accessible.Button)
+            compare(b.Accessible.name, "Dismiss")
+            root.forceActiveFocus()
+            for (let i = 0; i < 6 && !b.activeFocus; i++) keyClick(Qt.Key_Tab)
+            verify(b.activeFocus, "Tab reaches the dismiss button")
+            verify(ring(b).visible, "the focus ring shows on keyboard focus")
+            const before = backend.dismissed
+            keyClick(Qt.Key_Space)
+            compare(backend.dismissed, before + 1)
+            keyClick(Qt.Key_Return)
+            compare(backend.dismissed, before + 2)
+            // a click presses it without taking the focus: no ring
+            root.forceActiveFocus()
+            mouseClick(statusBar, statusBar.width - 14, 12)
+            compare(backend.dismissed, before + 3)
+            verify(!b.activeFocus)
+            verify(!ring(b).visible, "no focus ring after a click")
+            // and focus given by a click's reason shows none either
+            b.forceActiveFocus(Qt.MouseFocusReason)
+            verify(!ring(b).visible, "no focus ring for a mouse focus")
+            root.forceActiveFocus()
         }
 
         function test_no_text_no_line() {
