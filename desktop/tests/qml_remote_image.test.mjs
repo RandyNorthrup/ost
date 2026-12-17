@@ -54,6 +54,9 @@ test("assets, local schemes and checked calls pass", () => {
         '{ backend.emoticonsVersion; return visible ? backend.appPicture(app.icon || "") : "" }',
         "{ backend.emoticonsVersion; return backend.funImage(url) }",
         'a ? backend.cardImage(a) : ""',
+        // The same calls on the backend typed through the Backends singleton.
+        "Backends.core.picture(model.icon)",
+        '{ Backends.core.emoticonsVersion; return visible ? Backends.core.cardImage(a) : "" }',
     ])
         assert.equal(classify(v), "ok", v);
 });
@@ -64,6 +67,8 @@ test("anything else needs a review", () => {
         'model.icon || ""',
         'root.cdn + "a.png"',
         "backend.picture(a) + b",
+        "Backends.chat.picture(a)",
+        'Backends.core.picture("https://e.example/a.png") + b',
         'cond ? backend.picture(a) : other',
         "{ const a = x; return backend.picture(a) }",
         "{ backend.emoticonsVersion; if (x) return y; return backend.picture(z) }",

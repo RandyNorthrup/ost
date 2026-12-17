@@ -130,6 +130,16 @@ jobs:
       # build dependencies).
       - name: Task files name no later task
         run: sh tools/lint/lint.sh tasks
+      # Changelog entries are fragments (changelog.d/README.md): a pull
+      # request into main that adds an entry to CHANGELOG.md's Unreleased
+      # section, which every pull request used to edit at the same spot,
+      # fails with the way to add a fragment instead, and one that changes
+      # the version must have assembled them. (A backport into another
+      # branch isn't checked; the release's own assembly only empties
+      # Unreleased.)
+      - name: Changelog entries are fragments in changelog.d
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: sh tools/lint/lint.sh changelog
   audit:
     # The dependency policy (SECURITY.md, "Dependency policy";
     # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
@@ -291,7 +301,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest"
+          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest"
           # shellcheck disable=SC2086  # one package per word
           if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends $linters; fi
           # shellcheck disable=SC2086  # one package per word

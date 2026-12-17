@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 # OST's linters for everything but Rust (CONTRIBUTING.md "Code style"); CI
 # runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
-# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|all]...
+# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|changelog|all]...
 #
 #   qml  qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
@@ -21,6 +21,9 @@
 #   tasks  no added task-file line names a later task (AGENTS.md: "Never
 #        reference future tasks (only tasks with id < current task id)";
 #        tools/lint/task_refs.py, against the PR's base or origin/main)
+#   changelog  changelog.d's fragments are well formed, and the change adds
+#        no entry to CHANGELOG.md's Unreleased section (tools/ci/changelog.py,
+#        against the PR's base or origin/main)
 #
 # Every part fails on any finding. Tools are found on PATH, or set
 # QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
@@ -134,7 +137,10 @@ lint_py() {
   # built ones, and their widths match Segoe UI's (TASK-0727).
   python3 -m unittest tools/fonts/test_ost_sans.py || return 1
   # The virtual FIDO2 key's authenticator and CTAPHID framing (no device or root needed).
-  python3 -m unittest tools/testinfra/fidokey/test_fidokey.py
+  python3 -m unittest tools/testinfra/fidokey/test_fidokey.py || return 1
+  # The overlap scan's pixel checks (bleed.py, seethrough.py) over synthetic windows. They need
+  # Pillow (python3-pil), which the lint venv (Ruff only) hasn't: the system interpreter runs them.
+  /usr/bin/python3 -m unittest tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py
 }
 
 lint_cov() {
@@ -152,6 +158,13 @@ lint_spdx() {
   python3 tools/ci/spdx_headers.py
 }
 
+lint_changelog() {
+  echo "== Changelog entries are fragments in changelog.d"
+  # The assembler's own tests first (tools/ci/test_changelog.py).
+  python3 -m unittest tools/ci/test_changelog.py || return 1
+  python3 tools/ci/changelog.py check
+}
+
 lint_tasks() {
   echo "== Task files name no later task"
   # The checker's own tests first (tools/lint/test_task_refs.py).
@@ -164,9 +177,9 @@ mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py cov spdx tasks; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py|cov|spdx|tasks) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py cov spdx tasks changelog; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|cov|spdx|tasks|changelog) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, changelog or all)" >&2; exit 2 ;;
   esac
 done
 exit $status

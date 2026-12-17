@@ -886,6 +886,94 @@ extern "C" bool ost_item_window_exposed(void *item) noexcept
     return w && w->isVisible() && w->isExposed();
 }
 
+// The item's window as it last drew it, its alpha kept (QQuickWindow::grabWindow renders a frame
+// and reads it back): saved as a PNG at `path` (when given), and as compact JSON in `out` (`cap`
+// bytes) the window's surface format and where the frame's alpha is below 255. A compositor that
+// blends an ARGB surface over what's behind it (Randy's, 2026-12-16) shows the desktop through
+// every such pixel. Returns the JSON's length, more than `cap` when `out` is too small (nothing
+// written), 0 on failure. For the overlap scan's window check (OverlapScan.qml).
+#include <QtCore/QHash>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtGui/QSurfaceFormat>
+#include <QtQuick/QSGRendererInterface>
+#include <algorithm>
+#include <climits>
+#include <vector>
+
+extern "C" size_t ost_item_window_alpha(void *item, const char *path, char *out, size_t cap) noexcept
+{
+    if (!onGuiThread())
+        return 0;
+    auto *w = qobject_cast<QQuickWindow *>(item_window(item));
+    if (!w || !w->isExposed())
+        return 0;
+    const QImage img = w->grabWindow().convertToFormat(QImage::Format_ARGB32);
+    if (img.isNull())
+        return 0;
+    if (path && *path)
+        img.save(QString::fromUtf8(path));
+    // where: a count per 32 x 32 cell of device pixels
+    constexpr int cell = 32;
+    qint64 below = 0;
+    int minAlpha = 255;
+    int x0 = INT_MAX, y0 = INT_MAX, x1 = -1, y1 = -1;
+    QHash<qint64, int> cells;
+    for (int y = 0; y < img.height(); ++y) {
+        const auto *row = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+        for (int x = 0; x < img.width(); ++x) {
+            const int a = qAlpha(row[x]);
+            if (a == 255)
+                continue;
+            ++below;
+            minAlpha = std::min(minAlpha, a);
+            x0 = std::min(x0, x);
+            y0 = std::min(y0, y);
+            x1 = std::max(x1, x);
+            y1 = std::max(y1, y);
+            ++cells[(qint64(y / cell) << 32) | qint64(x / cell)];
+        }
+    }
+    QJsonObject o;
+    o[QStringLiteral("w")] = img.width();
+    o[QStringLiteral("h")] = img.height();
+    o[QStringLiteral("dpr")] = w->effectiveDevicePixelRatio();
+    o[QStringLiteral("below")] = below;
+    o[QStringLiteral("minAlpha")] = minAlpha;
+    if (below) {
+        o[QStringLiteral("box")] = QJsonArray {x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+        std::vector<std::pair<int, qint64>> top;
+        for (auto it = cells.cbegin(); it != cells.cend(); ++it)
+            top.emplace_back(it.value(), it.key());
+        std::sort(top.begin(), top.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+        QJsonArray list;
+        for (size_t i = 0; i < top.size() && i < 200; ++i)
+            list.append(
+                    QJsonArray {int(top[i].second & 0xffffffff) * cell, int(top[i].second >> 32) * cell, top[i].first});
+        o[QStringLiteral("cells")] = list;
+        o[QStringLiteral("cell")] = cell;
+    }
+    const QSurfaceFormat fmt = w->format();
+    QJsonObject f;
+    f[QStringLiteral("alphaBufferSize")] = fmt.alphaBufferSize();
+    f[QStringLiteral("requestedAlphaBufferSize")] = w->requestedFormat().alphaBufferSize();
+    f[QStringLiteral("hasAlpha")] = fmt.hasAlpha();
+    f[QStringLiteral("defaultAlphaBuffer")] = QQuickWindow::hasDefaultAlphaBuffer();
+    f[QStringLiteral("color")] = w->color().name(QColor::HexArgb);
+    f[QStringLiteral("platform")] = QGuiApplication::platformName();
+    f[QStringLiteral("graphicsApi")] = w->rendererInterface() ? int(w->rendererInterface()->graphicsApi()) : -1;
+    f[QStringLiteral("flags")] = int(w->flags());
+    o[QStringLiteral("format")] = f;
+    const QByteArray j = QJsonDocument(o).toJson(QJsonDocument::Compact);
+    const auto n = size_t(j.size());
+    if (!out || n + 1 > cap)
+        return n + 1;
+    std::memcpy(out, j.constData(), n);
+    out[n] = 0;
+    return n;
+}
+
 // Before the item's window first shows: a layer-shell surface on `layer`
 // (2 top, 3 overlay) that takes the keyboard only when clicked and doesn't
 // take focus when it appears. False without a layer shell (X11, GNOME):

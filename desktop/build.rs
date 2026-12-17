@@ -23,6 +23,7 @@ fn main() {
         "qml/ListKeys.qml",
         "qml/LeaveChatDialog.qml",
         "qml/Conversation.qml",
+        "qml/MessagesLoadError.qml",
         "qml/Avatar.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
@@ -108,6 +109,8 @@ fn main() {
         "qml/AdaptiveCard.qml",
         "qml/HeroCard.qml",
         "qml/HoverBar.qml",
+        "qml/BubbleHover.qml",
+        "qml/SafeZone.qml",
         "qml/ReactionSummary.qml",
         "qml/BarButton.qml",
         "qml/PressedLine.qml",
@@ -624,6 +627,7 @@ fn main() {
         .file("src/backend_app_host.rs")
         .file("src/backend_chat.rs")
         .file("src/backend_calling.rs")
+        .file("src/backends_registry.rs")
         .file("src/video_item.rs")
         .file("src/key_typer.rs")
         .file("src/window_tool.rs")

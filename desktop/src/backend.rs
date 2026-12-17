@@ -398,6 +398,10 @@ pub mod qobject {
         #[qinvokable]
         fn sign_out(self: Pin<&mut Backend>);
 
+        /// The app-wide error line's dismiss (×): it goes (issue #671).
+        #[qinvokable]
+        fn dismiss_status(self: Pin<&mut Backend>);
+
         /// The refused second personal account's dialog was answered:
         /// "Open Teams on the web" (`open_web`) or Cancel. Either way the
         /// sign-in is dropped: an added account's window closes, the
@@ -455,6 +459,11 @@ pub mod qobject {
         /// (TASK-0575); -1 otherwise.
         #[qinvokable]
         fn heap_in_use_mb(self: &Backend) -> f64;
+        /// Test-harness builds: microseconds on a monotonic clock (from
+        /// its first read), for timings finer than Date.now's 1 ms
+        /// (PerfTest's callwin step, TASK-0492); -1 otherwise.
+        #[qinvokable]
+        fn clock_us(self: &Backend) -> f64;
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -1393,6 +1402,8 @@ use files::FILES;
 use settings::SETTINGS_BACKEND;
 #[path = "backend_domain.rs"]
 pub(crate) mod domain;
+#[path = "backends_registry.rs"]
+mod registry;
 use calendar::CALENDAR;
 use calling::{CALL, CallRust};
 
@@ -4548,162 +4559,6 @@ fn rtt_outbox() -> &'static tokio::sync::mpsc::UnboundedSender<String> {
     })
 }
 
-/// Log media health every 5 s while a call lasts.
-/// Our side of someone's transfer or park (Teams' onTransferRequested):
-/// place the call they asked for, carrying their transferor and context;
-/// once it is answered tell them (transferAcceptance, then
-/// transferCompletion code 0) and carry on in the new call; else report
-/// the failure (code 500).
-/// Teams Rooms' handling of an incoming call (RigelCallHandler's
-/// onCallStateNotified, then byomAutoAcceptService.acceptCall): fetch the
-/// full invitation (its invitationData), decide within Teams' 4 seconds,
-/// then accept by itself (the microphone on, the camera when video is
-/// allowed; a meeting's invitation joins as a meeting) or ring on the
-/// room's console for someone in the room to answer.
-async fn room_incoming(
-    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    call_id: Option<String>,
-    peer: String,
-    peer_id: String,
-    video: bool,
-) {
-    use teams_cli::calling::room_mode::Decision;
-    let (conference, thread) = {
-        let slot = call_slot().lock().await;
-        match slot.ringing.as_ref().filter(|c| c.call_id() == call_id) {
-            Some(c) => (c.is_conference(), c.thread_id()),
-            None => return,
-        }
-    };
-    let auto_exit = teams_cli::calling::room_mode::auto_exits_when_alone(thread.as_deref());
-    let checked = tokio::time::timeout(std::time::Duration::from_secs(4), async {
-        let auth = CallAuth::load().await.ok();
-        // The early attach goes out without the slot; its reply is kept
-        // on the call if it's still ringing.
-        let probe = {
-            let slot = call_slot().lock().await;
-            let call = slot.ringing.as_ref().filter(|c| c.call_id() == call_id)?;
-            auth.as_ref().and_then(|a| a.probe_video_request(call))
-        };
-        let probed = match probe {
-            Some(request) => Some(request.await),
-            None => None,
-        };
-        let mut slot = call_slot().lock().await;
-        let call = slot.ringing.as_mut().filter(|c| c.call_id() == call_id)?;
-        if let Some(probed) = probed {
-            call.probed(probed);
-        }
-        let tenant = teams_cli::config::Config::load()
-            .ok()
-            .and_then(|c| c.tenant_id());
-        Some((
-            crate::room_host::decide(call, tenant.as_deref()),
-            call.has_video(),
-            call.meeting_details().cloned(),
-        ))
-    })
-    .await;
-    let (decision, offered, details) = match checked {
-        Ok(Some(d)) => d,
-        // Taken or gone meanwhile.
-        Ok(None) => return,
-        Err(_) => {
-            tracing::info!("room mode: auto-accept timed out");
-            (Decision::Ring("Timed_out"), video, None)
-        }
-    };
-    // Teams Rooms' auto exit goes by the meeting's details (its type and
-    // schedule; a channel's Meet now is ad hoc too); without them, by its
-    // chat.
-    let kind = details
-        .as_ref()
-        .map(teams_cli::calling::room_mode::meeting_kind);
-    if let Some(d) = &details {
-        let keys: Vec<&String> = d
-            .as_object()
-            .map(|o| o.keys().collect())
-            .unwrap_or_default();
-        let (meeting_type, end_time) = (d.get("meetingType").cloned(), d.get("endTime").cloned());
-        tracing::info!(
-            ?kind,
-            ?meeting_type,
-            ?end_time,
-            ?keys,
-            "room mode: meeting details"
-        );
-    }
-    let auto_exit = match &kind {
-        Some(k) => k.adhoc,
-        None => auto_exit,
-    };
-    // Teams Rooms' title for the call: from its conversation (the chat's
-    // topic and kind, else who else is in it).
-    let (title, thread_meeting) = match tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        room_call_title(thread.as_deref(), &peer, &peer_id),
-    )
-    .await
-    {
-        Ok(t) => t,
-        Err(_) => (
-            teams_cli::calling::room_mode::call_title(
-                &teams_cli::calling::room_mode::CallConversation {
-                    others: vec![peer.clone()],
-                    ..Default::default()
-                },
-            ),
-            None,
-        ),
-    };
-    // Without the invitation's meeting details, the chat's meeting.
-    let auto_exit = match (&kind, &thread_meeting) {
-        (None, Some(m)) if !m.meeting_type.is_empty() => m.meeting_type == "Adhoc",
-        _ => auto_exit,
-    };
-    let meeting_end = kind
-        .and_then(|k| k.end)
-        .or_else(|| {
-            thread_meeting
-                .as_ref()
-                .map(|m| m.end.clone())
-                .filter(|e| !e.is_empty() && !e.starts_with("0001-"))
-        })
-        .unwrap_or_default();
-    tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
-    let accept = match decision {
-        Decision::Accept { video } => Some(video),
-        Decision::Ring(reason) => {
-            tracing::info!(reason, "room mode: ringing on the console");
-            None
-        }
-    };
-    let _ = qt.queue(move |mut this| {
-        calling::set_call_peer(QString::from(peer.as_str()));
-        calling::set_call_peer_id(QString::from(peer_id.as_str()));
-        calling::set_call_video_offered(offered);
-        calling::set_call_meeting(conference);
-        calling::set_call_scheduled(false);
-        calling::set_call_meet_now(false);
-        calling::set_call_adhoc_meeting(false);
-        calling::set_call_group(false);
-        this.as_mut().rust_mut().roster.clear();
-        this.as_mut().rust_mut().room_auto_exit = auto_exit;
-        with_core(|b| b.set_room_meeting_end(QString::from(meeting_end.as_str())));
-        // The meeting's chat: its calendar entry (end time) for Teams Rooms'
-        // end-of-meeting auto exit.
-        calling::set_call_thread_id(QString::from(thread.as_deref().unwrap_or_default()));
-        this.as_mut().rust_mut().room_saw_others = false;
-        this.as_mut().rust_mut().room_escalated = false;
-        this.as_mut().rust_mut().room_call_title = title;
-        calling::set_call_state(QString::from("ringing"));
-        if let Some(video) = accept {
-            tracing::info!(video, conference, "room mode: auto-accepting");
-            this.as_mut().accept_call(video);
-        }
-    });
-}
-
 /// Teams Rooms' title for a call in `thread` from `caller`: the thread's
 /// topic and kind (chat service thread properties), else its other
 /// members' names ([`teams_cli::calling::room_mode::call_title`]).
@@ -6738,13 +6593,9 @@ const MERGE_LEAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(15
 
 /// How many chats to load per request.
 const CHAT_LIMIT: usize = 50;
-/// How long the chat list waits for pushes to stop before reloading
-/// (`reload_chats_soon`), and the longest it waits in a steady stream.
-const CHAT_RELOAD_QUIET: std::time::Duration = std::time::Duration::from_millis(400);
-const CHAT_RELOAD_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-/// A read of the chat list (`reload_chats`) is under way.
+/// A read of the chat list (`reload_chats`) is under way. (When pushes
+/// read it: chat::ListReadPlan.)
 static CHAT_RELOAD_RUNNING: AtomicBool = AtomicBool::new(false);
-
 /// The engine runtime's worker threads: one per CPU, at least 4 (so a few
 /// slow tasks, a keyring read or a busy JSON parse, don't hold up the
 /// requests behind them) and at most 8 (TASK-0458; it was 2).
@@ -7209,9 +7060,25 @@ pub(crate) fn status_request_dropped(
 /// A short, single-line error for the status bar. Never includes tokens:
 /// engine errors are built from endpoint error codes, not response bodies.
 fn short_error(e: &anyhow::Error) -> String {
-    let text = format!("{e:#}");
-    let line = text.lines().next().unwrap_or_default();
-    line.chars().take(200).collect()
+    // (Its cause in words, never a request's URL or an id: a chat GET's URL
+    // used to fill the 200 characters before the cause, issue #671. Where it
+    // happened goes to the log.)
+    tracing::debug!(detail = %api::client::error_detail(e, 400), "error");
+    api::client::display_error(e, 200)
+}
+
+/// After something worked (a chat's messages loaded, the chat list read):
+/// the app-wide error line goes when it told of a failure that passes with
+/// time, a throttle, the network, the service's own trouble, now over
+/// (issue #671: Randy's stayed up for hours after the throttle that raised
+/// it ended). Another (an action refused) stays until dismissed.
+pub(crate) fn clear_status_after_success() {
+    with_core(|mut b| {
+        let text = b.rust().status_text.to_string();
+        if !text.is_empty() && api::client::is_passing_error(&text) {
+            b.as_mut().set_status_text(QString::default());
+        }
+    });
 }
 
 /// Channel id → its last activity (ms), from the chat service's list.
@@ -7448,6 +7315,15 @@ impl UnreadChats {
     /// The chat changed (a push named it).
     fn touch(&mut self, id: &str) {
         *self.changes.entry(id.to_string()).or_default() += 1;
+    }
+
+    /// A push named the chat: it changed, unless the push was a quiet one
+    /// for it (`quiet`: a read receipt or your own read's echo, which leave
+    /// its unread state as it was; chat::quiet_pushes).
+    fn pushed(&mut self, id: &str, quiet: &HashSet<String>) {
+        if !quiet.contains(id) {
+            self.touch(id);
+        }
     }
 
     fn insert(&mut self, id: String) -> bool {
@@ -10218,6 +10094,55 @@ fn keep_timeline(key: &str) {
     }
 }
 
+/// What a chat's open reads, each read's answer or error.
+pub(crate) type OpenReads = (
+    anyhow::Result<api::messages::TimelinePage>,
+    anyhow::Result<(api::messages::ConversationFacts, Option<u64>)>,
+    anyhow::Result<Option<api::messages::SeenRule>>,
+    anyhow::Result<api::msgactions::RcMetadata>,
+    anyhow::Result<Vec<String>>,
+);
+
+/// A chat's open: one round of requests, made together (TASK-0457): the
+/// newest page, the conversation (its facts and your read position), its
+/// read horizons, saved messages and pins, as Teams loads them. Each waits
+/// out a throttle and asks again, as Teams' retry policy does: the page and
+/// the conversation instead of failing the open (issue #671: one 429 closed
+/// the chat-service gate and every chat opened meanwhile stayed blank), the
+/// others instead of giving it none (Codex on #694: a chat opened while the
+/// gate was closed showed no pins, saved messages or read receipts until
+/// its next load).
+pub(crate) async fn open_reads(client: &TeamsClient, chat_id: &str) -> OpenReads {
+    use crate::open_timing::timed;
+    tokio::join!(
+        timed(
+            "req: timeline page",
+            retry_throttled(|| api::messages::read_timeline_page(
+                client,
+                chat_id,
+                api::messages::PAGE_SIZE,
+                None
+            ))
+        ),
+        timed(
+            "req: conversation",
+            retry_throttled(|| api::messages::conversation_state(client, chat_id))
+        ),
+        timed(
+            "req: peer read horizon",
+            retry_throttled(|| api::messages::peer_read_horizon(client, chat_id))
+        ),
+        timed(
+            "req: rc metadata",
+            retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
+        ),
+        timed(
+            "req: pinned ids",
+            retry_throttled(|| api::msgactions::pinned_ids(client, chat_id))
+        ),
+    )
+}
+
 /// A chat's timeline: the newest page, under the older pages already
 /// loaded; with the newest message's ids and whether older ones remain.
 /// `tombstones`: a posts channel keeps everyone's deleted messages (Teams'
@@ -10234,31 +10159,7 @@ async fn load_messages(
     // (Messages pushed after this aren't on the page: kept, with_pushed.)
     let asked = std::time::Instant::now();
     let client = timed("load: client", TeamsClient::new()).await?;
-    // One round of requests, made together (TASK-0457): the newest page,
-    // the conversation (its facts and your read position), its read
-    // horizons, saved messages and pins, as Teams loads them.
-    let (page, state, horizon, rc, pinned) = tokio::join!(
-        timed(
-            "req: timeline page",
-            api::messages::read_timeline_page(&client, &chat_id, api::messages::PAGE_SIZE, None)
-        ),
-        timed(
-            "req: conversation",
-            api::messages::conversation_state(&client, &chat_id)
-        ),
-        timed(
-            "req: peer read horizon",
-            api::messages::peer_read_horizon(&client, &chat_id)
-        ),
-        timed(
-            "req: rc metadata",
-            api::msgactions::rc_metadata(&client, &chat_id)
-        ),
-        timed(
-            "req: pinned ids",
-            api::msgactions::pinned_ids(&client, &chat_id)
-        ),
-    );
+    let (page, state, horizon, rc, pinned) = open_reads(&client, &chat_id).await;
     let page = page?;
     let merge_watch = Watch::start();
     let (facts, position) = state.unwrap_or_else(|e| {
@@ -11844,7 +11745,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         // check; it rings on the console only when that doesn't accept it.
         let room = teams_cli::calling::room_mode::is_active();
         if room {
-            runtime().spawn(room_incoming(
+            runtime().spawn(calling::room_incoming(
                 qt.clone(),
                 call_id.clone(),
                 peer.clone(),

@@ -1,0 +1,44 @@
+---
+id: TASK-0849
+title: >-
+  Chat-service request rate as Teams 26304: measure OST and Teams (start-up,
+  opening chats, idle) for the same account and cut OST's bursts
+status: In Progress
+assignee:
+  - '@compose-agent'
+created_date: '2026-12-17T00:37:00Z'
+updated_date: '2026-12-17T01:38:00Z'
+labels:
+  - parity
+  - performance
+  - desktop
+  - network
+dependencies: []
+priority: high
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Follow-up from issue #671: OST got HTTP 429 from the chat service (Retry-After up to 180 s) where Teams desktop on the same account didn't, which is a performance-parity bug in itself. Suspects: the five GETs each chat open makes at once (timeline page, conversation, read horizons, rc metadata, pinned ids; TASK-0457), the start-up reads (chat list pages, unread states, mentions, activity), and reloads on pushes. Teams desktop 26304 is the reference: its requests per second and burst shapes in the same situations, read over CDP on every page and worker target.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 OST's and Teams 26304's chat-service requests are measured for the same account at start-up, while opening 10 chats in a row, and idle for 10 minutes (counts, bursts, per endpoint), and written in docs/perf
+- [ ] #2 OST makes no more chat-service requests than Teams in each situation, or the remaining difference is explained, and no burst draws a 429 that Teams doesn't
+- [ ] #3 A regression test or CI check holds the request count of a chat open
+<!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (the #671 PR):
+- Randy's 0.6.0 log (field agent): 7 real 429s in 5h50m. Trips 2-7 each followed bursts of "chat push chats=1 new=0/1", each push reading the whole list (2 pages), up to 10 reads in about 3 min. Trip 1: six chats opened and marked read in 17 s. In 0.6.0 a push read the list unless every chat it named was settled by a whole new message.
+- event_hub::ListChange / ChatPush::list_changes classify each push.
+- push_list_read decides: a read receipt or your own read's echo (note_own_read / own_read_echo, 20 s) reads nothing; row facts read later; what a row shows at once reads soon.
+- ListReadPlan: one read per burst, 2 s after its last push (at most 10 s after its first); reads no closer than 10 s (soon) or 30 s (later).
+- Logging: classes at debug, and a line a minute at info ("chat pushes in the last minute").
+- The TASK-0492 agent listed the row facts #627 leaves to the list read (non-whole messages from anyone, edits or deletes of the newest message, hidden, name, members, muted, liveCall, requests); they all still get it.
+- Still to do: AC #1 to #3 (measure against Teams 26304; a request-count check).
+<!-- SECTION:NOTES:END -->

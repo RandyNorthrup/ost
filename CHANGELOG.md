@@ -4,23 +4,11 @@ Notable changes to OST, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Releases up to 0.4.0 are
 described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/releases).
+Changes not yet released are fragments in [changelog.d](changelog.d/README.md)
+until a release assembles them here
+(`python3 tools/ci/changelog.py preview` shows them).
 
 ## [Unreleased]
-
-### Fixed
-
-- Calls: in a 1:1 call the other person's camera now comes in sharp. OST
-  offered and sent transport-wide congestion feedback only in meetings, so
-  a Teams client sending to us stayed at its starting estimate (a live call
-  received 640x360 at 8 fps and 203 kbit/s); now 1:1 calls use it whenever
-  the offer has the extension, and what we send follows our uplink too
-  instead of a fixed rate, though never below what main sends (a camera's
-  600 kbit/s, a share's 1500) until the estimate has been above that.
-- Calls: a meeting put on hold for another call keeps its video quality
-  when you go back to it. All calls shared one transport-wide sequence id,
-  and the other call's end reset it, so a meeting that had agreed on a
-  different id (as after being admitted from the lobby) resumed with
-  congestion feedback neither side could match (TASK-0827).
 
 ## [0.6.0] - 2026-12-15
 
