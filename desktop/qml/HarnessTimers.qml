@@ -5770,7 +5770,10 @@ QtObject {
                 // --loop-compose-switch: leaving the chat drops the draft
                 // (Teams keeps no draft with a Loop component in it).
                 if (args.indexOf("--loop-compose-switch") >= 0 && !switchDone) {
-                    const other = chatList.chats.find(x => x !== harness.testGroupChat() && harness.testOnlyChat(x) && !x.id.startsWith("48:"))
+                    const here = (harness.testGroupChat() || {}).id
+                    const other = chatList.chats.find(x => x.id !== here && harness.testOnlyChat(x) && !x.id.startsWith("48:"))
+                    // (None: stop here rather than fail at this step on every tick.)
+                    if (!other) { console.warn("HARNESS stopped: no second chat of OST test accounts only"); Qt.quit(); return }
                     chatBackend.selectChat(other.id, other.name); step = 60; return
                 }
                 if (args.indexOf("--loop-compose-discard") >= 0) { c.loopDiscardDialogForTest().open(); break }
@@ -7571,7 +7574,8 @@ QtObject {
             // --link-preview-privacy: with Optional connected experiences off
             // (set, then restored), no card in compose or on messages.
             if (Qt.application.arguments.indexOf("--link-preview-privacy") >= 0) {
-                if (st === 0) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
+                // (The chat first: a run refused for want of one changes no setting.)
+                if (st === 0) { const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
                 else if (st === 2) { conversation.focusCompose(); linkTyper.typeText(text) }
                 else if (st === 4) { console.warn("LINKPREVIEW privacy-off compose", JSON.stringify(c.urlPreview), "shown", c.previewShown, "send", JSON.stringify(c.previewForSend()), "messages shown", conversation.previewsShown); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-privacy.png")) }
                 else if (st === 5) { c.clear(); settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
@@ -10693,7 +10697,8 @@ QtObject {
             else if (step === 10) needSettings().scrollForTest()
             else if (step === 11) shot("privacy-lower")
             // Optional connected experiences off: the fun picker without GIPHY.
-            else if (step === 12) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
+            // (The chat first: a run refused for want of one changes no setting.)
+            else if (step === 12) { const c = harness.testGroupChat(); if (!c) { harness.stopNoTestChat(); return } settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
             else if (step === 14) conversation.openEmojiForTest()
             else if (step === 15) { console.warn("PRIVACY gifsOn", conversation.funPickerForTest().gifsOn); shot("fun-no-gifs") }
             else if (step === 16) { conversation.funPickerForTest().close(); settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
