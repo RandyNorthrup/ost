@@ -4,16 +4,11 @@ Notable changes to OST, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Releases up to 0.4.0 are
 described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/releases).
+Changes not yet released are fragments in [changelog.d](changelog.d/README.md)
+until a release assembles them here
+(`python3 tools/ci/changelog.py preview` shows them).
 
 ## [Unreleased]
-
-### Fixed
-
-- Calls: a meeting put on hold for another call keeps its video quality
-  when you go back to it. All calls shared one transport-wide sequence id,
-  and the other call's end reset it, so a meeting that had agreed on a
-  different id (as after being admitted from the lobby) resumed with
-  congestion feedback neither side could match (TASK-0827).
 
 ## [0.6.0] - 2026-12-15
 
