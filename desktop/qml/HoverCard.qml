@@ -23,6 +23,9 @@ import "profile_card.mjs" as ProfileCardJs
 // - "Profile ›" (12/700) 16 under the box (25, 309 then); the email row 30
 //   under that (32 tall at 1: a 16 px mail glyph at 25, the address 12 px
 //   brand at 57, Copy at 290.7); "Show more" (12 px brand) 36 under that.
+// Hover fills are never fully transparent: unhovered, each is the colour under it (the card's
+// surface; Copy's, its row's). Going from the hover colour to "transparent" drew the email row as
+// a black bar (window alpha 0) under WSLg (TASK-0877, 2026-12-17).
 // Profile ›, Show more and the org chart open the full card (ProfileCard)
 // on their tab. It opens about 640 ms after the pointer reaches the
 // picture or name and closes 500 ms after it leaves both (Fluent's
@@ -165,7 +168,7 @@ Popup {
                                 id: hcFill1
                                 required property var modelData
                                 width: 44; height: 32; radius: 4
-                                color: hah.hovered ? root.th.menuHover : "transparent"
+                                color: hah.hovered ? root.th.menuHover : root.th.surface
                                 FluentIcon { anchors.centerIn: parent; name: hcFill1.modelData.icon; size: 16; color: root.th.onFill(hcFill1, hcFill1.modelData.act === "linkedin" ? root.th.hc("#1177B3", "#FFFF00") : hah.hovered ? root.th.brand : root.th.textStrong) }
                                 HoverHandler { id: hah; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
@@ -199,7 +202,7 @@ Popup {
                     Rectangle {
                         id: send
                         x: 273.7; y: 162.7; width: 44; height: 32; radius: 4
-                        color: sh.hovered ? root.th.menuHover : "transparent"
+                        color: sh.hovered ? root.th.menuHover : root.th.surface
                         function go() { if (!quick.text.trim()) return; const t = quick.text.trim(); root.close(); root.quickMessage(root.mri, root.displayName, t) }
                         FluentIcon { anchors.centerIn: parent; name: "send-20"; size: 16; color: root.th.onFill(send, quick.text.trim() ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
@@ -229,7 +232,7 @@ Popup {
                         readonly property string mail: root.loaded ? (root.card.mail || "") : ""
                         visible: !!mail
                         x: 1; y: root.below + 46; width: 312.7; height: 32
-                        color: mh.hovered ? root.th.menuHover : "transparent"
+                        color: mh.hovered ? root.th.menuHover : root.th.surface
                         FluentIcon { x: 25; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 16; color: root.th.onFill(hcFill2, root.th.textStrong) }
                         Text { x: 57; width: 290.7 - 57 - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.mail; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill2, root.th.brand) }
                         HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
@@ -237,7 +240,7 @@ Popup {
                         Rectangle {
                             id: hcFill3
                             x: 290.7 - 5; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
-                            color: ch.hovered ? root.th.menuHover : "transparent"
+                            color: ch.hovered ? root.th.menuHover : hcFill2.color
                             FluentIcon { anchors.centerIn: parent; name: "copy-16"; size: 14; color: root.th.onFill(hcFill3, root.th.textSecondary) }
                             HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: backend.copyText(hcFill2.mail) }
@@ -250,7 +253,7 @@ Popup {
                     Rectangle {
                         id: hcFill4
                         x: 9; y: root.below + 82; width: 92; height: 32; radius: 4
-                        color: smh.hovered ? root.th.menuHover : "transparent"
+                        color: smh.hovered ? root.th.menuHover : root.th.surface
                         Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show more"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill4, root.th.brand) }
                         HoverHandler { id: smh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.full("profile") }
@@ -298,7 +301,7 @@ Popup {
                         Rectangle {
                             id: showOrg
                             x: 8; y: root.directs.length > 0 ? 74 : 0; width: 131; height: 32; radius: 4
-                            color: soh.hovered ? root.th.menuHover : "transparent"
+                            color: soh.hovered ? root.th.menuHover : root.th.surface
                             Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show organization"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(showOrg, root.th.brand) }
                             HoverHandler { id: soh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.full("organization") }
