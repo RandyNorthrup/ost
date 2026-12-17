@@ -375,59 +375,117 @@ fn a_failed_chat_load_shows_its_cause_and_retries_when_it_can() {
 
 /// TASK-0849 (Randy's 0.6.0 log, 2026-12-16): a push read the whole chat
 /// list unless every chat it named was settled by a whole new message, so
-/// each chat opened and marked read, pushed back as a property change, read
-/// the list again. Only a new chat, a new message from someone the push
-/// didn't carry whole, or a channel's change needs a read now.
+/// each read receipt, and each chat opened and marked read (pushed back as
+/// a conversation update), read the list again. Now: a read receipt or your
+/// own read's echo reads nothing; a row's facts (a rename, members, a hide
+/// elsewhere, an edit) read it later (at most once every 30 s); what the
+/// row shows at once (a new chat, a new message not carried whole, from
+/// anyone, a call) soon, as does a channel's change.
 #[test]
 fn only_what_a_push_cant_settle_reads_the_chat_list() {
+    use chat::ListRead;
     use std::collections::HashSet;
-    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    use teams_cli::event_hub::ListChange;
     let set = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<HashSet<String>>();
+    let one = |id: &str, c: ListChange| vec![(id.to_string(), c)];
     let known = set(&["19:a_b@unq.gbl.spaces", "19:group@thread.v2"]);
     let none = HashSet::new();
-    // Your read of a listed chat, pushed back (new=0): its unread state.
-    assert!(!chat::push_needs_list_read(
-        &s(&["19:a_b@unq.gbl.spaces"]),
-        &[],
-        &none,
-        &known
-    ));
-    // Activity, Mentions or reminders alone: their own reads.
-    assert!(!chat::push_needs_list_read(
-        &s(&["48:notifications", "48:mentions"]),
-        &[],
-        &none,
-        &known
-    ));
+    let read =
+        |changes: &[(String, ListChange)], applied: &HashSet<String>, echoes: &HashSet<String>| {
+            chat::push_list_read(changes, applied, &known, echoes)
+        };
+    // Someone's read receipt.
+    assert_eq!(
+        read(
+            &one("19:group@thread.v2", ListChange::Horizon),
+            &none,
+            &none
+        ),
+        ListRead::None
+    );
+    // Your own read, pushed back.
+    let mine = set(&["19:a_b@unq.gbl.spaces"]);
+    assert_eq!(
+        read(
+            &one("19:a_b@unq.gbl.spaces", ListChange::Conversation),
+            &none,
+            &mine
+        ),
+        ListRead::None
+    );
+    // Another client's change of a listed chat (a hide, a mute): later.
+    assert_eq!(
+        read(
+            &one("19:a_b@unq.gbl.spaces", ListChange::Conversation),
+            &none,
+            &none
+        ),
+        ListRead::Later
+    );
+    // A rename, members, an edit: later.
+    assert_eq!(
+        read(&one("19:group@thread.v2", ListChange::Thread), &none, &none),
+        ListRead::Later
+    );
+    // Activity, Mentions, reminders alone: their own reads.
+    let streams = vec![
+        ("48:notifications".to_string(), ListChange::Message),
+        ("48:mentions".to_string(), ListChange::Message),
+    ];
+    assert_eq!(read(&streams, &none, &none), ListRead::None);
     // A whole new message the row was updated from.
     let applied = set(&["19:group@thread.v2"]);
-    assert!(!chat::push_needs_list_read(
-        &s(&["19:group@thread.v2"]),
-        &s(&["19:group@thread.v2"]),
-        &applied,
-        &known
-    ));
-    // A new message the push didn't carry whole: the row needs the list.
-    assert!(chat::push_needs_list_read(
-        &s(&["19:group@thread.v2"]),
-        &s(&["19:group@thread.v2"]),
-        &none,
-        &known
-    ));
+    assert_eq!(
+        read(
+            &one("19:group@thread.v2", ListChange::Message),
+            &applied,
+            &none
+        ),
+        ListRead::None
+    );
+    // A new message not carried whole (a file, a card, a call; yours too).
+    assert_eq!(
+        read(
+            &one("19:group@thread.v2", ListChange::Message),
+            &none,
+            &none
+        ),
+        ListRead::Soon
+    );
     // A chat the list doesn't have yet.
-    assert!(chat::push_needs_list_read(
-        &s(&["19:new_one@unq.gbl.spaces"]),
-        &[],
-        &none,
-        &known
-    ));
+    assert_eq!(
+        read(
+            &one("19:new_one@unq.gbl.spaces", ListChange::Message),
+            &none,
+            &none
+        ),
+        ListRead::Soon
+    );
     // A channel's change, as before.
-    assert!(chat::push_needs_list_read(
-        &s(&["19:general@thread.tacv2"]),
-        &[],
-        &none,
-        &known
-    ));
+    assert_eq!(
+        read(
+            &one("19:general@thread.tacv2", ListChange::Conversation),
+            &none,
+            &none
+        ),
+        ListRead::Soon
+    );
+    // The strongest wins.
+    let both = vec![
+        ("19:group@thread.v2".to_string(), ListChange::Horizon),
+        ("19:a_b@unq.gbl.spaces".to_string(), ListChange::Thread),
+    ];
+    assert_eq!(read(&both, &none, &none), ListRead::Later);
+}
+
+/// TASK-0849: your own read's echo is told from another client's change for
+/// a while after the read.
+#[test]
+fn your_own_read_is_known_by_its_echo() {
+    assert!(!chat::own_read_echo("19:echo-test@thread.v2"));
+    chat::note_own_read("19:echo-test@thread.v2");
+    assert!(chat::own_read_echo("19:echo-test@thread.v2"));
+    assert!(!chat::own_read_echo("19:other-echo-test@thread.v2"));
 }
 
 /// Held by the tests that move the process-wide profile card generation,

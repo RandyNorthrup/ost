@@ -5709,6 +5709,7 @@ impl qobject::ChatBackend {
         ids: Vec<String>,
         unread: Vec<String>,
         whole: Vec<teams_cli::event_hub::WholeMessages>,
+        changes: Vec<(String, teams_cli::event_hub::ListChange)>,
         arrived: std::time::Instant,
     ) {
         // Waiting in a lobby whose chat already exists: the first push of
@@ -5772,15 +5773,30 @@ impl qobject::ChatBackend {
                 applied.insert(w.conversation_id.clone());
             }
         }
-        // Whether the list needs a read: only for what the push couldn't
-        // settle itself (TASK-0849).
+        // Whether the list needs a read, and how soon: only for what the
+        // push couldn't settle itself (TASK-0849).
         let known: HashSet<String> = self
             .rust()
             .chats
             .iter()
             .filter_map(|c| c["id"].as_str().map(str::to_string))
             .collect();
-        let needs_read = push_needs_list_read(&ids, &unread, &applied, &known);
+        let echoes: HashSet<String> = changes
+            .iter()
+            .filter(|(id, _)| own_read_echo(id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let list_read = push_list_read(&changes, &applied, &known, &echoes);
+        // A read receipt or your own read's echo leaves the unread state
+        // as it is: no read-back for those (TASK-0849).
+        let quiet: HashSet<String> = changes
+            .iter()
+            .filter(|(id, c)| {
+                *c == teams_cli::event_hub::ListChange::Horizon
+                    || (*c == teams_cli::event_hub::ListChange::Conversation && echoes.contains(id))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
         let mut shown_whole = false;
         if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
             shown_whole = w.complete;
@@ -5839,6 +5855,7 @@ impl qobject::ChatBackend {
                 && !id.contains(';')
                 && !id.ends_with("@thread.tacv2")
                 && !id.ends_with("@thread.skype")
+                && !quiet.contains(&id)
             {
                 // A chat's properties changed (a hide or unhide, its read
                 // horizon, Mark as unread on another device): its unread
@@ -5854,18 +5871,20 @@ impl qobject::ChatBackend {
         if list_changed {
             self.as_mut().publish_chats();
         }
-        if !needs_read {
-            // A read of the list already under way began before these
-            // messages, and its rows replace these: it reads once more
-            // when done.
-            if !applied.is_empty() && CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
-                self.as_mut().reload_chats();
+        match list_read {
+            ListRead::None => {
+                // A read of the list already under way began before these
+                // messages, and its rows replace these: it reads once more
+                // when done.
+                if !applied.is_empty() && CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
+                    self.as_mut().reload_chats();
+                }
+                // (What a read of the list would also have checked: the
+                // unread state of chats whose properties changed.)
+                self.as_mut().check_unread();
             }
-            // (What a read of the list would also have checked: the unread
-            // state of chats whose properties changed.)
-            self.as_mut().check_unread();
-        } else {
-            self.as_mut().reload_chats_soon();
+            ListRead::Soon => self.as_mut().reload_chats_soon(true),
+            ListRead::Later => self.as_mut().reload_chats_soon(false),
         }
     }
 
@@ -5874,9 +5893,14 @@ impl qobject::ChatBackend {
     /// updates) reads and publishes the list a few times, not once per
     /// push. It waits for a quiet moment, never longer than
     /// `CHAT_RELOAD_MAX_WAIT` after the first push.
-    pub(super) fn reload_chats_soon(self: Pin<&mut Self>) {
+    pub(super) fn reload_chats_soon(self: Pin<&mut Self>, soon: bool) {
         static PENDING: AtomicBool = AtomicBool::new(false);
         static LAST_MS: AtomicU64 = AtomicU64::new(0);
+        // (Something the row shows at once asked: no CHAT_RELOAD_MIN_GAP.)
+        static SOON: AtomicBool = AtomicBool::new(false);
+        if soon {
+            SOON.store(true, Ordering::SeqCst);
+        }
         let now_ms = || {
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -5901,14 +5925,25 @@ impl qobject::ChatBackend {
                     break;
                 }
             }
-            // At most one read of the list every CHAT_RELOAD_MIN_GAP: the
-            // pushes meanwhile fold into the next (TASK-0849: a burst of
-            // them read the whole list 7 to 10 times in 2-3 minutes).
+            // A row's facts (a rename, members, a hide or mute elsewhere,
+            // an edit): at most one read of the list every
+            // CHAT_RELOAD_MIN_GAP, the pushes meanwhile folding into it
+            // (TASK-0849: bursts of pushes read the whole list 7 to 10
+            // times in 2-3 minutes). What the row shows at once (a new
+            // chat, a new message not carried whole, a call) doesn't wait.
             let since = now_ms().saturating_sub(CHAT_LIST_READ_MS.load(Ordering::SeqCst));
             let gap = CHAT_RELOAD_MIN_GAP.as_millis() as u64;
-            if since < gap {
-                tokio::time::sleep(std::time::Duration::from_millis(gap - since)).await;
+            if !SOON.load(Ordering::SeqCst) && since < gap {
+                let until = gap - since;
+                let mut slept = 0;
+                // (Asked again meanwhile for something soon: go then.)
+                while slept < until && !SOON.load(Ordering::SeqCst) {
+                    let step = (until - slept).min(500);
+                    tokio::time::sleep(std::time::Duration::from_millis(step)).await;
+                    slept += step;
+                }
             }
+            SOON.store(false, Ordering::SeqCst);
             let _ = qt.queue(|mut this| {
                 PENDING.store(false, Ordering::SeqCst);
                 this.as_mut().reload_chats();
@@ -7596,6 +7631,7 @@ impl qobject::ChatBackend {
         if chat_id.is_empty() {
             return;
         }
+        note_own_read(&chat_id);
         let changed = if unread {
             self.as_mut().rust_mut().unread.insert(chat_id.clone())
         } else {
@@ -8634,6 +8670,8 @@ impl qobject::ChatBackend {
         if !self.as_mut().rust_mut().marked_read.take(&chat_id, &last.0) {
             return;
         }
+        // (Its echo, the conversation update pushed back, reads nothing.)
+        note_own_read(&chat_id);
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -9310,7 +9348,7 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("hide chat failed: {}", short_error(e));
                 }
-                this.as_mut().reload_chats_soon();
+                this.as_mut().reload_chats_soon(true);
             });
         });
     }
@@ -11823,32 +11861,83 @@ pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json
         })
 }
 
-/// Whether a chat push needs the chat list read (TASK-0849): only for what
-/// it couldn't settle itself, a chat the list doesn't have (a new one) or a
-/// new message from someone that it didn't carry whole (`applied`: the
-/// chats whose rows its whole messages updated), and a channel's or a
-/// thread's change as before. A listed chat's other changes (its read
-/// horizon after a read here or on another device, a hide, Mark as unread)
-/// are its unread state's, read back by check_unread; the 48: streams
-/// (Activity, Mentions, Saved, reminders) have their own reads. Each of
-/// these used to read the whole list: opening six chats in 17 s, each
-/// marked read and pushed back, read it six times (Randy's 0.6.0 log).
-pub(super) fn push_needs_list_read(
-    ids: &[String],
-    unread: &[String],
+/// Whether a chat push needs the chat list read, and how soon (TASK-0849).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum ListRead {
+    /// The push settled it: rows from its whole messages, unread states read
+    /// back (check_unread).
+    None,
+    /// A row's facts (a rename, members, a hide or mute elsewhere, an edit or
+    /// a delete): read, at most once every CHAT_RELOAD_MIN_GAP.
+    Later,
+    /// What a row shows at once (a chat the list doesn't have, a new message
+    /// the push didn't carry whole from anyone, you included, a call
+    /// starting or ending), and a channel's or a thread's change as before.
+    Soon,
+}
+
+/// [`ListRead`] for a push's changes (`changes`, by conversation),
+/// `applied`: the chats whose rows its whole messages updated, `known`: the
+/// listed chats, `echoes`: those whose conversation update is your own
+/// read's echo. A read receipt, or your own read pushed back, reads
+/// nothing: before, each of those read the whole list (Randy's 0.6.0 log:
+/// six chats opened in 17 s read it six times, and bursts of pushes up to
+/// ten times in three minutes, each a throttle trip).
+pub(super) fn push_list_read(
+    changes: &[(String, teams_cli::event_hub::ListChange)],
     applied: &HashSet<String>,
     known: &HashSet<String>,
-) -> bool {
-    ids.iter()
-        .filter(|i| !i.starts_with("48:") && !api::activity::is_feed_conversation(i))
-        .filter(|i| !applied.contains(*i))
-        .any(|i| {
-            let chat = i.starts_with("19:")
-                && !i.contains(';')
-                && !i.ends_with("@thread.tacv2")
-                && !i.ends_with("@thread.skype");
-            !chat || !known.contains(i) || unread.contains(i)
+    echoes: &HashSet<String>,
+) -> ListRead {
+    use teams_cli::event_hub::ListChange;
+    changes
+        .iter()
+        .filter(|(i, _)| !i.starts_with("48:") && !api::activity::is_feed_conversation(i))
+        .map(|(id, change)| {
+            let chat = (id.starts_with("19:") || id.starts_with("8:"))
+                && !id.contains(';')
+                && !id.ends_with("@thread.tacv2")
+                && !id.ends_with("@thread.skype");
+            if !chat {
+                return ListRead::Soon;
+            }
+            match change {
+                ListChange::Horizon => ListRead::None,
+                ListChange::Message if applied.contains(id) => ListRead::None,
+                ListChange::Message => ListRead::Soon,
+                ListChange::Conversation if known.contains(id) && echoes.contains(id) => {
+                    ListRead::None
+                }
+                ListChange::Conversation | ListChange::Thread => ListRead::Later,
+            }
         })
+        .max()
+        .unwrap_or(ListRead::None)
+}
+
+/// Your own reads (a chat marked read here, or Mark as read or unread),
+/// for telling their echo (the conversation update the service pushes
+/// back) from another client's change (TASK-0849).
+fn own_reads() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>> {
+    static READS: OnceLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
+    READS.get_or_init(Default::default)
+}
+
+/// How long a conversation update after your own read counts as its echo.
+const OWN_READ_ECHO: std::time::Duration = std::time::Duration::from_secs(20);
+
+pub(super) fn note_own_read(chat: &str) {
+    let mut reads = own_reads().lock().unwrap_or_else(|e| e.into_inner());
+    reads.retain(|_, at| at.elapsed() < OWN_READ_ECHO);
+    reads.insert(chat.to_string(), std::time::Instant::now());
+}
+
+pub(super) fn own_read_echo(chat: &str) -> bool {
+    own_reads()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(chat)
+        .is_some_and(|at| at.elapsed() < OWN_READ_ECHO)
 }
 
 /// How long before the open chat's messages are asked for again after

@@ -186,6 +186,82 @@ impl ChatPush {
     pub fn whole_messages(&self) -> Vec<WholeMessages> {
         whole_messages_in(&self.events)
     }
+
+    /// [`list_changes`].
+    pub fn list_changes(&self) -> Vec<(String, ListChange)> {
+        list_changes_in(&self.events)
+    }
+}
+
+/// What a push changed of one conversation, as a client's chat list sees
+/// it (TASK-0849): the strongest of its events'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ListChange {
+    /// Read horizons only: someone's read receipt
+    /// (`ThreadActivity/MemberConsumptionHorizonUpdate`). A row doesn't
+    /// show it.
+    Horizon,
+    /// Its conversation's properties (`ConversationUpdate`): your read
+    /// horizon (each read pushes one back), or a hide, a mute, Mark as
+    /// unread on another device. Only the client knows its own read's echo.
+    Conversation,
+    /// Thread facts a row shows: its topic, its members (`ThreadUpdate`,
+    /// `ThreadActivity/*`), or an edit or a delete (maybe of its newest
+    /// message).
+    Thread,
+    /// A new message: shown in the row at once. One carried whole is the
+    /// client's to apply ([`ChatPush::whole_messages`]); any other (a file,
+    /// a card, a call starting or ending) is read.
+    Message,
+}
+
+/// [`ChatPush::list_changes`].
+fn list_changes_in(events: &[Value]) -> Vec<(String, ListChange)> {
+    let mut out: Vec<(String, ListChange)> = Vec::new();
+    for ev in events {
+        if is_control(ev) {
+            continue;
+        }
+        let Some(id) = event_conversation_id(ev) else {
+            continue;
+        };
+        let kind = ev
+            .get("resourceType")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let r = ev.get("resource");
+        let mtype = r
+            .and_then(|r| r.get("messagetype"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let changed = r.is_some_and(|r| {
+            r.get("skypeeditedid").is_some()
+                || r.get("deletetime").is_some()
+                || r.pointer("/properties/deletetime").is_some()
+                || r.pointer("/properties/edittime").is_some()
+        });
+        let change = if kind.eq_ignore_ascii_case("ConversationUpdate") {
+            ListChange::Conversation
+        } else if kind.eq_ignore_ascii_case("NewMessage") {
+            if mtype.eq_ignore_ascii_case("ThreadActivity/MemberConsumptionHorizonUpdate") {
+                ListChange::Horizon
+            } else if mtype.starts_with("ThreadActivity/") || changed {
+                ListChange::Thread
+            } else {
+                ListChange::Message
+            }
+        } else if kind.eq_ignore_ascii_case("MessageUpdate") {
+            ListChange::Thread
+        } else {
+            // ThreadUpdate and anything else: thread facts.
+            ListChange::Thread
+        };
+        match out.iter_mut().find(|(i, _)| *i == id) {
+            Some((_, c)) => *c = (*c).max(change),
+            None => out.push((id, change)),
+        }
+    }
+    out
 }
 
 /// The new messages a push carries whole for one chat
@@ -987,6 +1063,50 @@ mod tests {
         assert!(conversation_ids("not json").is_empty());
         assert!(
             conversation_ids(r#"{"resourceType":"UserPresence","resource":{"id":"x"}}"#).is_empty()
+        );
+    }
+
+    /// TASK-0849: what a push changed of each conversation, for whether a
+    /// client's chat list needs a read.
+    #[test]
+    fn a_push_says_what_it_changed_of_each_conversation() {
+        let changes = |json: &str| ChatPush::parse(json).list_changes();
+        let receipt = r#"{"resourceType":"NewMessage","resource":{"messagetype":"ThreadActivity/MemberConsumptionHorizonUpdate","conversationLink":"https://x/v1/users/ME/conversations/19:g@thread.v2"}}"#;
+        assert_eq!(
+            changes(receipt),
+            vec![("19:g@thread.v2".to_string(), ListChange::Horizon)]
+        );
+        let echo = r#"{"resourceType":"ConversationUpdate","resource":{"id":"19:a_b@unq.gbl.spaces","properties":{"consumptionhorizon":"1;2;3"}}}"#;
+        assert_eq!(
+            changes(echo),
+            vec![(
+                "19:a_b@unq.gbl.spaces".to_string(),
+                ListChange::Conversation
+            )]
+        );
+        let topic = r#"{"resourceType":"ThreadUpdate","resourceLink":"https://x/v1/threads/19:g@thread.v2","resource":{}}"#;
+        assert_eq!(
+            changes(topic),
+            vec![("19:g@thread.v2".to_string(), ListChange::Thread)]
+        );
+        let edit = r#"{"resourceType":"NewMessage","resource":{"messagetype":"RichText/Html","skypeeditedid":"9","conversationLink":"https://x/v1/users/ME/conversations/19:g@thread.v2"}}"#;
+        assert_eq!(
+            changes(edit),
+            vec![("19:g@thread.v2".to_string(), ListChange::Thread)]
+        );
+        let file = r#"{"resourceType":"NewMessage","resource":{"messagetype":"RichText/Media_GenericFile","conversationLink":"https://x/v1/users/ME/conversations/19:g@thread.v2"}}"#;
+        assert_eq!(
+            changes(file),
+            vec![("19:g@thread.v2".to_string(), ListChange::Message)]
+        );
+        // Typing says nothing; the strongest change of a conversation wins.
+        let mixed = r#"{"eventMessages":[
+            {"resourceType":"NewMessage","resource":{"messagetype":"Control/Typing","conversationLink":"https://x/v1/users/ME/conversations/19:t@thread.v2"}},
+            {"resourceType":"NewMessage","resource":{"messagetype":"ThreadActivity/MemberConsumptionHorizonUpdate","conversationLink":"https://x/v1/users/ME/conversations/19:g@thread.v2"}},
+            {"resourceType":"ThreadUpdate","resourceLink":"https://x/v1/threads/19:g@thread.v2","resource":{}}]}"#;
+        assert_eq!(
+            changes(mixed),
+            vec![("19:g@thread.v2".to_string(), ListChange::Thread)]
         );
     }
 }
