@@ -3,9 +3,11 @@ id: TASK-0866
 title: >-
   HarnessTimers.qml: one file per harness mode, loaded by name, so harness
   changes stop conflicting
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@ci-agent'
 created_date: '2026-12-17T10:43:00Z'
+updated_date: '2026-12-17T14:13:00Z'
 labels:
   - harness
   - test
@@ -30,3 +32,25 @@ Built so far: the harness already lives outside Main.qml (TASK-0589), split into
 - [ ] #4 Every existing harness mode works as before: the CI runs that use the harness (Build and test's offscreen checks, the QML tests) pass, and a sample of live harness runs (a calendar, a WebAuthn and a call mode) behave the same before and after
 - [ ] #5 qmllint covers the new files with no new findings over the baseline, and docs/desktop.md's Test harness section says where a new mode goes
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Generator (tools/harness/harness_modes.py): split HarnessTimers.qml's timers list into HarnessMode_<flag>.qml files byte for byte, keep the shared blocks (ids used elsewhere, no flag of their own), write HarnessModes.qml from each file's harness-flags line.
+2. Loader in HarnessTimers.qml: make a mode file when the run has one of its flags, in HarnessTimers.qml's context; --harness-modes-check makes them all.
+3. build.rs: the mode files in test-harness builds only; CI's release check also looks for them.
+4. Checks: lint.sh qml runs harness_modes.py check; Build and test runs --harness-modes-check.
+5. resolve: one command for open PRs' rebase.
+6. qmllint baseline follows the moved findings; docs/desktop.md; equivalence before/after on a box.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Split: 456 of 521 blocks into 428 HarnessMode_<flag>.qml files, byte for byte but the list's commas (checked by script); 65 shared blocks stay; HarnessTimers.qml 22,973 -> ~1,550 lines.
+- Flat files in desktop/qml with a HarnessMode_ prefix rather than a harness/ folder (coordinator agreed): qmllint's per-directory type mirror, the implicit directory import (app types, .mjs modules) and relative createComponent work unchanged.
+- 352 mode files load only with their flags; 76 load in every harness run (their timers' running: doesn't start with a plain test of their flag, or they have a handler that runs without it). Follow-up: tighten those 76 (most need only their running: rewritten) so they load by flag too.
+- qmlcachegen on the old 22,973-line HarnessTimers.qml was OOM-killed at 4.2 GB on the laptop; the split files are small.
+- resolve tried on the six open PRs touching HarnessTimers.qml (#710 #703 #702 #662 #433 #425): all resolve with no notes; #702 also conflicts with main in desktop/build.rs on its own.
+- qmllint 6.10.2 (GitHub run 50071368893): HarnessTimers.qml's 40 missing-property + 4 unused-imports become 35 missing-property in three mode files; baseline shrinks by 5 and 4.
+<!-- SECTION:NOTES:END -->
