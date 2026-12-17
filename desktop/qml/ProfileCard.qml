@@ -58,9 +58,12 @@ Popup {
     readonly property string displayName: card.displayName || (seeded ? seed.name || "" : "")
     readonly property var p: card.presence || (seeded && seed.presence ? { availability: seed.presence } : ({}))
     function seedFor(id, opener) {
-        const s = opener || root.th.profileSeed
-        return s && s.who === id && s.name ? s : { who: id, name: backend.personName(id), presence: s && s.who === id ? s.presence || "" : "" }
+        const s = opener && opener.who === id ? opener : { who: id }
+        return { who: id, name: s.name || backend.knownPersonName(id), presence: s.presence || "" }
     }
+    /// Open `mri`'s card from a picture or name clicked anywhere
+    /// (backend.requestProfile): what the opener knew names it at once.
+    function request(mri, name, presence) { show(mri, { who: mri, name: name, presence: presence }) }
     // `who` becomes `id`, named from what's known, and its card loads.
     function load(id, opener) { seed = seedFor(id, opener); who = id; backend.loadProfileCard(id) }
     function show(id, opener) { tab = "overview"; quick.text = ""; history = [id]; historyAt = 0; load(id, opener); open() }

@@ -49,9 +49,9 @@ Item {
         }
 
         function test_the_opener_s_name_and_presence_are_on_the_first_frame() {
-            // clicked on Ann Lee's picture: the card opens before its data loads
-            theme.profileSeed = { who: root.who, name: "Ann Lee", presence: "Busy" }
-            card.show(root.who)
+            // clicked on Ann Lee's picture (backend.requestProfile, as Main
+            // hands it on): the card opens before its data loads
+            card.request(root.who, "Ann Lee", "Busy")
             const a = avatar(card.contentItem)
             verify(a)
             const seen = [a.shows]
@@ -70,10 +70,23 @@ Item {
             card.close()
         }
 
+        // A sender's name clicked in a chat or a channel post: the message's
+        // display name, no presence (Conversation, ChannelPosts).
+        function test_a_message_sender_s_name_is_on_the_first_frame() {
+            card.request(root.who, "Ann Lee", "")
+            compare(card.displayName, "Ann Lee")
+            const a = avatar(card.contentItem)
+            compare(a.shows, "initials")
+            compare(texts(a, []).filter(t => t.length <= 2), ["AL"])
+            // (the session wasn't asked: the opener knew)
+            wait(50)
+            verify(!backend.mockCalls.some(c => c[0] === "personName"), JSON.stringify(backend.mockCalls))
+            card.close()
+        }
+
         function test_without_an_opener_the_session_s_name_is_used() {
-            theme.profileSeed = null
-            backend.mockReturns = ({ personName: "Bo Diaz" })
-            card.show(root.who)
+            backend.mockReturns = ({ knownPersonName: "Bo Diaz" })
+            card.request(root.who, "", "")
             compare(card.displayName, "Bo Diaz")
             const a = avatar(card.contentItem)
             compare(a.shows, "initials")
@@ -82,8 +95,7 @@ Item {
         }
 
         function test_a_seed_for_someone_else_is_not_used() {
-            theme.profileSeed = { who: "8:orgid:00000000-0000-0000-0000-000000000001", name: "Cy Ode" }
-            card.show(root.who)
+            card.show(root.who, { who: "8:orgid:00000000-0000-0000-0000-000000000001", name: "Cy Ode" })
             verify(card.displayName !== "Cy Ode")
             const a = avatar(card.contentItem)
             verify(a.shows === "unknown" || a.shows === "initials", a.shows)

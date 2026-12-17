@@ -924,6 +924,11 @@ pub mod qobject {
         #[qinvokable]
         fn person_name(self: Pin<&mut Backend>, id: &QString) -> QString;
 
+        /// A person's display name if the session knows it, else "": no
+        /// lookup (an avatar's first frame; person_name looks up).
+        #[qinvokable]
+        fn known_person_name(self: &Backend, id: &QString) -> QString;
+
         /// Remember a person's name where the app shows it (the picture a
         /// profile card opens from), so the card names them at once.
         #[qinvokable]
@@ -1264,11 +1269,24 @@ pub mod qobject {
             custom: &QString,
         );
 
-        /// Ask for someone's profile card to open (a picture was clicked).
+        /// Ask for someone's profile card to open (a picture or name was
+        /// clicked), with what the opener knows of them (`name`, `presence`;
+        /// either may be empty): the card's first frame shows it while the
+        /// card loads (TASK-0853).
         #[qinvokable]
-        fn request_profile(self: Pin<&mut Backend>, mri: &QString);
+        fn request_profile(
+            self: Pin<&mut Backend>,
+            mri: &QString,
+            name: &QString,
+            presence: &QString,
+        );
         #[qsignal]
-        fn profile_requested(self: Pin<&mut Backend>, mri: QString);
+        fn profile_requested(
+            self: Pin<&mut Backend>,
+            mri: QString,
+            name: QString,
+            presence: QString,
+        );
         /// Load someone's profile card (an MRI "8:orgid:…" or object id)
         /// into profile_card_json.
         #[qinvokable]

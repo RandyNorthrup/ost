@@ -34,6 +34,7 @@ Item {
         signal photoReady(string id)
         signal personNameReady(string id, string name)
         function personName(id) { return "" }
+        function knownPersonName(id) { return "" }
         function photoFor(id, name) { return "" }
         function photoAbsent(id, name) { return false }
         function rememberPersonName(id, name) {}

@@ -3166,6 +3166,13 @@ impl qobject::Backend {
         QString::default()
     }
 
+    pub fn known_person_name(&self, id: &QString) -> QString {
+        person_mri(&id.to_string())
+            .and_then(|mri| api::messages::cached_name(&mri))
+            .map(|n| QString::from(n.as_str()))
+            .unwrap_or_default()
+    }
+
     pub fn remember_person_name(&self, id: &QString, name: &QString) {
         let name = name.to_string();
         if let Some(mri) = person_mri(&id.to_string())
@@ -5060,8 +5067,16 @@ impl qobject::Backend {
         });
     }
 
-    pub fn request_profile(self: Pin<&mut Self>, mri: &QString) {
-        self.profile_requested(mri.clone());
+    pub fn request_profile(
+        self: Pin<&mut Self>,
+        mri: &QString,
+        name: &QString,
+        presence: &QString,
+    ) {
+        // (The session knows their name from here on, as it would once the
+        // card loaded.)
+        self.as_ref().remember_person_name(mri, name);
+        self.profile_requested(mri.clone(), name.clone(), presence.clone());
     }
 
     pub fn load_profile_card(mut self: Pin<&mut Self>, who: &QString) {
