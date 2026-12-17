@@ -59,7 +59,10 @@ Popup {
     readonly property var p: card.presence || (seeded && seed.presence ? { availability: seed.presence } : ({}))
     function seedFor(id, opener) {
         const s = opener && opener.who === id ? opener : { who: id }
-        return { who: id, name: s.name || backend.knownPersonName(id), presence: s.presence || "" }
+        // Yourself: your own name, as your loaded card has it (your notes
+        // chat's header passes "<you> (You)", which the card never shows).
+        const own = String(id).toLowerCase() === String(backend.userMri || "").toLowerCase() && backend.userName.length > 0
+        return { who: id, name: own ? backend.userName : (s.name || backend.knownPersonName(id)), presence: s.presence || "" }
     }
     /// Open `mri`'s card from a picture or name clicked anywhere
     /// (backend.requestProfile): what the opener knew names it at once.

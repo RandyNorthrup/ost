@@ -137,6 +137,18 @@ Item {
             card.close()
         }
 
+        // Your own card from your notes chat's header (its name "<you>
+        // (You)"): your name as the loaded card has it, from the first frame.
+        function test_your_own_card_is_named_without_the_you_suffix() {
+            backend.userMri = root.who
+            backend.userName = "OST Test 2"
+            card.request(root.who, "OST Test 2 (You)", "")
+            compare(card.displayName, "OST Test 2")
+            verify(texts(card.contentItem, []).indexOf("OST Test 2 (You)") < 0, JSON.stringify(texts(card.contentItem, [])))
+            backend.userMri = ""
+            backend.userName = ""
+        }
+
         function test_a_seed_for_someone_else_is_not_used() {
             card.show(root.who, { who: "8:orgid:00000000-0000-0000-0000-000000000001", name: "Cy Ode" })
             verify(card.displayName !== "Cy Ode")
