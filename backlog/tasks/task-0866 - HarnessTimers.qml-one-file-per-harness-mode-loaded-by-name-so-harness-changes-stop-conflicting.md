@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T10:43:00Z'
-updated_date: '2026-12-17T14:13:00Z'
+updated_date: '2026-12-17T14:53:00Z'
 labels:
   - harness
   - test
@@ -26,9 +26,9 @@ Built so far: the harness already lives outside Main.qml (TASK-0589), split into
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each harness mode's timers, connections and state live in a file of their own (for example desktop/qml/harness/<mode>.qml), and adding a mode adds a file instead of editing a shared one
-- [ ] #2 Main.qml (or one small loader) creates only the files whose launch flags the run has, by name, still in Main.qml's context so the blocks keep seeing the window's ids, properties and functions; a run with no harness flag creates none
-- [ ] #3 Release builds still contain none of the harness files (desktop/build.rs, the release-build check in CI), and the harness files' list needs no hand-kept registry that every mode edits (or one line per mode at most)
+- [x] #1 Each harness mode's timers, connections and state live in a file of their own (for example desktop/qml/harness/<mode>.qml), and adding a mode adds a file instead of editing a shared one
+- [x] #2 Main.qml (or one small loader) creates only the files whose launch flags the run has, by name, still in Main.qml's context so the blocks keep seeing the window's ids, properties and functions; a run with no harness flag creates none
+- [x] #3 Release builds still contain none of the harness files (desktop/build.rs, the release-build check in CI), and the harness files' list needs no hand-kept registry that every mode edits (or one line per mode at most)
 - [ ] #4 Every existing harness mode works as before: the CI runs that use the harness (Build and test's offscreen checks, the QML tests) pass, and a sample of live harness runs (a calendar, a WebAuthn and a call mode) behave the same before and after
 - [ ] #5 qmllint covers the new files with no new findings over the baseline, and docs/desktop.md's Test harness section says where a new mode goes
 <!-- AC:END -->
@@ -53,4 +53,7 @@ Built so far: the harness already lives outside Main.qml (TASK-0589), split into
 - qmlcachegen on the old 22,973-line HarnessTimers.qml was OOM-killed at 4.2 GB on the laptop; the split files are small.
 - resolve tried on the six open PRs touching HarnessTimers.qml (#710 #703 #702 #662 #433 #425): all resolve with no notes; #702 also conflicts with main in desktop/build.rs on its own.
 - qmllint 6.10.2 (GitHub run 50071368893): HarnessTimers.qml's 40 missing-property + 4 unused-imports become 35 missing-property in three mode files; baseline shrinks by 5 and 4.
+
+- Before/after on testpc1 (offscreen, fresh homes; main vs this branch's harness builds): --sso-wait-test, --webauthn-dialog-test, --websso-redirect-test, --banner-keys-test, --notif-banner-test, --device-signin-test: 0 differing log lines with timestamps and ms masked; --harness-modes-check: HARNESS-MODES ok 428/428.
+- qmlcachegen peak (testpc1, Qt 6.10.2): old HarnessTimers.qml 9.4 GB / 29.3 s / 13.0 MB of C++; new HarnessTimers.qml 0.77 GB / 1.2 s; largest mode file (join_test, 1,232 lines) 1.8 GB / 3.3 s.
 <!-- SECTION:NOTES:END -->
