@@ -117,7 +117,7 @@ the packages build it):
 | futures-task | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
-| getrandom | 0.4.3 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | h2 | 0.4.20 | MIT | https://github.com/hyperium/h2 |
 | half | 2.7.1 | MIT OR Apache-2.0 | https://github.com/VoidStarKat/half-rs |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
@@ -161,7 +161,7 @@ the packages build it):
 | itertools | 0.14.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itertools | 0.15.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
-| jiff | 1.1.0 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
+| jiff | 1.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
 | jiff-core | 1.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
 | kasuari | 0.4.13 | MIT OR Apache-2.0 | https://github.com/ratatui/kasuari |
 | keyring | 4.2.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-rs |
@@ -3336,7 +3336,7 @@ DEALINGS IN THE SOFTWARE.
 
 - aho-corasick 1.1.5 (by Andrew Gallant)
 - byteorder 1.5.0 (by Andrew Gallant)
-- jiff 1.1.0 (by Andrew Gallant)
+- jiff 1.1.1 (by Andrew Gallant)
 - jiff-core 1.1.1 (by Andrew Gallant)
 - memchr 2.8.3 (by Andrew Gallant, bluss)
 - walkdir 2.5.0 (by Andrew Gallant)
@@ -5070,7 +5070,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- getrandom 0.4.3 (by The Rand Project Developers)
+- getrandom 0.4.4 (by The Rand Project Developers)
 
 ````text
 Copyright (c) 2018-2026 The rust-random Project Developers

@@ -16,6 +16,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   the offer has the extension, and what we send follows our uplink too
   instead of a fixed rate, though never below today's 600 kbit/s until the
   estimate has been above it.
+- Calls: a meeting put on hold for another call keeps its video quality
+  when you go back to it. All calls shared one transport-wide sequence id,
+  and the other call's end reset it, so a meeting that had agreed on a
+  different id (as after being admitted from the lobby) resumed with
+  congestion feedback neither side could match (TASK-0827).
 
 ## [0.6.0] - 2026-12-15
 
@@ -184,12 +189,6 @@ theme, #289).
   archived channels' icons (#532); the chat list's tree spacing (#515).
 
 ### Fixed
-
-- Calls: a meeting put on hold for another call keeps its video quality
-  when you go back to it. All calls shared one transport-wide sequence id,
-  and the other call's end reset it, so a meeting that had agreed on a
-  different id (as after being admitted from the lobby) resumed with
-  congestion feedback neither side could match (TASK-0827).
 
 - Calls: incoming call and meeting audio no longer crackles, stalls and
   then sounds sped up on uneven networks such as Wi-Fi (issue #284). OST

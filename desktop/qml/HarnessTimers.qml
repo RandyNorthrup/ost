@@ -9,6 +9,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "sign_in_nav.mjs" as SignInNav
+import "sign_in_sso.mjs" as SignInSso
 import "overlap_check.mjs" as OverlapCheck
 import "web_auth.mjs" as WebAuth
 
@@ -444,6 +445,59 @@ QtObject {
     // (A list, not a default property: a document's root can't take
     // children through a default property it declares itself.)
     property list<QtObject> timers: [
+
+    // --sso-wait-test (TASK-0773; no sign-in, no network): the sign-in
+    // page's wait for the identity broker (sign_in_sso.mjs), run as
+    // SignIn.qml runs it with a real WebSso object whose look is still
+    // pending (a new one, never asked to look; the window's own has
+    // looked by now): the wait must take the pending path, the page must
+    // be shown within its 3 s, and no member it uses may be missing.
+    // Logs SSOWAIT PASS or SSOWAIT FAIL, then quits. CI runs it.
+    Timer {
+        running: Qt.application.arguments.indexOf("--sso-wait-test") >= 0
+        interval: 250; repeat: true
+        property int ticks: 0
+        property int shows: 0
+        property string how: ""
+        property Timer wait: Timer { interval: 3000 }
+        onTriggered: {
+            ticks++
+            if (ticks === 1) {
+                const sso = webAppsProfile.ssoMaker.createObject(harness)
+                console.warn("SSOWAIT members lookedUp:", typeof sso.lookedUp, "lookedUpChanged:", typeof (sso.lookedUpChanged && sso.lookedUpChanged.connect))
+                try {
+                    how = SignInSso.whenLookedUp(sso, () => shows++, wait)
+                } catch (e) {
+                    console.warn("SSOWAIT FAIL the wait threw:", e)
+                    Qt.quit()
+                }
+            } else if (shows > 0) {
+                console.warn(how === "waiting" ? "SSOWAIT PASS" : "SSOWAIT FAIL the look wasn't pending", how, "shown after", ticks * 250, "ms")
+                Qt.quit()
+            } else if (ticks > 20) {
+                console.warn("SSOWAIT FAIL the page wasn't shown within 5 s", how)
+                Qt.quit()
+            }
+        }
+    },
+
+    // --websso-redirect-test (TASK-0773; no sign-in): the identity broker's
+    // credential header goes to https://login.microsoftonline.com and
+    // nowhere else, redirects included (WebSsoRedirectTest.qml, with the
+    // local servers of src/websso_redirect_test.rs). CI runs it.
+    Timer {
+        running: Qt.application.arguments.indexOf("--websso-redirect-test") >= 0
+        interval: 500
+        onTriggered: {
+            const c = Qt.createComponent("WebSsoRedirectTest.qml")
+            if (c.status !== Component.Ready) {
+                console.warn("WEBSSOREDIRECT FAIL", c.errorString())
+                Qt.quit()
+                return
+            }
+            c.createObject(window.contentItem, { sso: webAppsProfile.ssoMaker.createObject(harness) })
+        }
+    },
 
     // --calls-history-test with --shots=<dir> (TASK-0355): the Calls app's history
     // as Teams desktop shows it: logs CALLS <row> for every row, then

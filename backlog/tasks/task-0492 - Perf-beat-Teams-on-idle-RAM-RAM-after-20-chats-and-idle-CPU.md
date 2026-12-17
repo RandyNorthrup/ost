@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-private-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-15T20:30:00Z'
+updated_date: '2026-12-17T05:12:00Z'
 labels:
   - perf
 dependencies: []
@@ -144,6 +144,8 @@ Built so far (#627, 2026-12-15): the away trim runs again after a burst of work 
 Built so far (lazy call-window parts, 2026-12-15): the call window's side panes but People (video effects, audio, transcript, accessibility, breakout rooms, call health, room remote, caption styles, notes, meeting info), the share tray, its OneDrive picker and the camera's options are made in the background 1.5 s after the window shows for a call (or at once when first shown) instead of with the window; the held meeting's window only while a meeting is held. When the call is over the panes, the share tray and the picker are let go (the camera's options stay once made: remade for a second call, their first open took 5-9 ms against main's 3). linuxlt 2026-12-15 19:35-20:12 UTC, b56 against main+steps (base19), two runs each of two Echo calls: the window's first frame 366 and 738 ms against 834 and 805; PSS after the away trim 326.3 and 325.6 MB against 338.5 and 338.3; the panes' first opens (clicked 300 ms after a frame) within 1-2 ms of main's (People 21/19 against 19/19 in the first call, 16/17 against 15/17 in the second; Video effects 55/37 against 37/55, 18/20 against 16/18; the camera's options 20/6 against 20/20, 3/3 against 3/3), reopened at a random 0-1000 ms after a frame the same at the median (People 16 against 16, Video effects 16 against 16, the camera's options 3 against 3, 8 each).
 
 The pane opens' two values (answered 2026-12-15): the People pane's first open read 2-3 ms or 19-24 ms in every build, the slow value 5 of 6 times in the lazy builds against 2 of 6 in main's, and not from People's own laziness (made with the window as on main, b54 still read 22 and 19). The step clicked a fixed 6 s after the connect, and the call's timer draws once a second from the connect, so each click came within 10 ms of that frame: just before it, drawn with it (2-3 ms), or just after, waiting a refresh for the next (19-29 ms), whichever a few ms of the build's own work decided (b55 and base18: since_frame 0-1 ms on the slow clicks, 995 on base18's; no part still being made at any click). The step now clicks each first open 300 ms after a frame. People could go lazy too (~2 MB) if its first open stays within main's at that phase.
+
+Follow-up (2026-12-17): the Video effects pane's first open in a call spends 20-40 ms on the GUI thread before its first frame, on main as on the lazy call window (Qt's render-loop timing on linuxlt, 2026-12-17 01:00 UTC: the frame starts +22-23 or +39-40 ms after the click, one refresh apart, then polish, sync and render take 10-13 ms). Finding what blocks there could make that first open about one refresh faster for everyone. Also measured then: keeping the Video effects pane from call to call (as the camera's options) didn't make its second-call open faster and cost several MB of idle PSS, so it isn't kept.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

@@ -14,11 +14,18 @@ QtObject {
     id: wp
     required property var backend
     required property var appHost
+    /// Main's WebSso: the identity broker's sign-in (TASK-0773), given the
+    /// profile when it is made; without the broker it does nothing.
+    required property var sso
     property WebEngineProfilePrototype prototype: WebEngineProfilePrototype {
         storageName: wp.backend.webStorageName()
         // As a browser keeps them: persistent cookies on disk
         // (Microsoft's "Stay signed in" session, which the silent
-        // renewal uses), session cookies only for this run.
+        // renewal uses), session cookies only for this run. (With the
+        // identity broker, its credential being a session cookie, session
+        // cookies are kept out of crash recovery too where Qt can, as the
+        // profile is held before any page loads: ost_websso_hold in
+        // src/webengine.cpp.)
         persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
         httpCacheType: WebEngineProfile.DiskHttpCache
         // Every permission request reaches OST's own check (the app,
@@ -57,6 +64,7 @@ QtObject {
             p.userScripts.insert(guard)
         }
         // qmllint enable unresolved-type
+        wp.sso.attach(p, wp.backend.userMail)
         return p
     }
 }
