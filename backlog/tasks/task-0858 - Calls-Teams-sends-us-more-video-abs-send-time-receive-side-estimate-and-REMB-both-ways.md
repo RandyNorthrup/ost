@@ -1,0 +1,28 @@
+---
+id: TASK-0858
+title: >-
+  Calls: Teams sends us more video: abs-send-time, receive-side estimate and
+  REMB, both ways
+status: To Do
+assignee: []
+created_date: '2026-12-17T03:04:00Z'
+labels:
+  - calls
+dependencies: []
+priority: high
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Live 2026-12-17 (testpc2, Teams desktop 26304.1215): Teams desktop's 1:1 offer carries abs-send-time (extmap:1), Skype's own fast_bandwidth_feedback#version_3 (extmap:3), rtcp-fb transport-cc, rtcp-fb goog-remb on video, and x-bwealgorithm rmestimator bwc packetpair webrtc. It has no IETF transport-wide-cc extmap, so transport-wide feedback never runs with Teams desktop. OST answers none of these, so Teams gets no bandwidth feedback and sends its camera at 320x180 to 424x240, about 7.5 fps. Approach: answer abs-send-time and goog-remb; run a receive-side delay-based estimator on abs-send-time (libwebrtc RemoteBitrateEstimatorAbsSendTime: inter-arrival delay gradient, trendline, AIMD) and send REMB; parse Teams' REMB and feed it to our send estimator, alongside TASK-0845's probing. Only if Teams desktop ignores REMB, implement the Skype extension.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Our answers and offers carry abs-send-time and goog-remb as Teams offers them, and we stamp abs-send-time on what we send
+- [ ] #2 A receive-side estimator on abs-send-time (inter-arrival delay gradient, trendline, AIMD) sends REMB for the camera stream; tests with synthetic arrivals cover ramp-up, overuse and loss
+- [ ] #3 Teams' REMB to us is parsed and bounds our send estimate; tests
+- [ ] #4 Live, a 90 s 1:1 call with Teams desktop sending its camera to OST, before and after: received size and fps over time, and the REMB values sent; Teams goes above 640x360
+- [ ] #5 If Teams desktop ignores REMB: the fast_bandwidth_feedback#version_3 extension's format is documented from captured RTP and supported with transport-cc feedback
+<!-- AC:END -->
