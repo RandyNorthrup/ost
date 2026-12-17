@@ -607,6 +607,64 @@ fn your_own_read_is_known_by_its_echo() {
     ));
 }
 
+/// A read receipt, or your own read's echo, arriving while a chat's unread
+/// state is read back (another client marked it unread) leaves that
+/// read-back standing; another client's change doesn't (Codex on #694).
+#[test]
+fn a_read_receipt_leaves_a_read_back_under_way_standing() {
+    use std::collections::{HashMap, HashSet};
+    use teams_cli::event_hub::ListChange;
+    let chat = "19:readback-test@thread.v2".to_string();
+    let echoed = "19:readback-echo-test@thread.v2".to_string();
+    let mut unread = UnreadChats::default();
+    // Another client's Mark as unread: its state is read back.
+    let marks = unread.marks(vec![chat.clone(), echoed.clone()]);
+    // Meanwhile someone's read receipt, and your own read's echo.
+    let echoes = HashSet::from([echoed.clone()]);
+    let quiet = chat::quiet_pushes(
+        &[
+            (chat.clone(), ListChange::Horizon),
+            (echoed.clone(), ListChange::Conversation),
+        ],
+        &echoes,
+    );
+    assert_eq!(quiet, HashSet::from([chat.clone(), echoed.clone()]));
+    unread.pushed(&chat, &quiet);
+    unread.pushed(&echoed, &quiet);
+    // The read-back holds: the chat shows unread.
+    let states = HashMap::from([(chat.clone(), true)]);
+    assert!(unread.apply_read_back(marks, &states, ""));
+    assert!(unread.contains(&chat));
+    // Another client's read (not your echo) while one goes out: stale.
+    let marks = unread.marks(vec![chat.clone()]);
+    let quiet = chat::quiet_pushes(&[(chat.clone(), ListChange::Conversation)], &HashSet::new());
+    assert!(quiet.is_empty());
+    unread.pushed(&chat, &quiet);
+    let states = HashMap::from([(chat.clone(), false)]);
+    assert!(!unread.apply_read_back(marks, &states, ""));
+    assert!(unread.contains(&chat));
+}
+
+/// Activity's feed is read once at a time: the feed pushes that come while
+/// a read waits out a throttle (or runs) are read once more after it, not
+/// once each (Codex on #694).
+#[test]
+fn feed_pushes_during_a_hold_read_activity_once_then_once_more() {
+    let reads = chat::OneAtATime::new();
+    // The first push reads; ten more while it waits at the closed gate don't.
+    assert!(reads.start());
+    for _ in 0..10 {
+        assert!(!reads.start());
+    }
+    // It ends: one more read, for those ten.
+    assert!(reads.finish());
+    assert!(reads.start());
+    // Nothing came during that one: none after it.
+    assert!(!reads.finish());
+    assert!(reads.start());
+    assert!(!reads.finish());
+}
+
 /// Held by the tests that move the process-wide profile card generation,
 /// so one test's request doesn't make another's answer stale.
 pub(super) static PROFILE_CARD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
