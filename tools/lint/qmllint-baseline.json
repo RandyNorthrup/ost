@@ -51,7 +51,7 @@
    "unqualified": 5
   },
   "desktop/qml/AppCardFooter.qml": {
-   "unqualified": 22
+   "unqualified": 5
   },
   "desktop/qml/AppDetailsDialog.qml": {
    "missing-property": 4,
@@ -250,7 +250,7 @@
   },
   "desktop/qml/ChatList.qml": {
    "missing-property": 40,
-   "unqualified": 657
+   "unqualified": 601
   },
   "desktop/qml/ChatNotesTab.qml": {
    "missing-property": 3,
@@ -378,7 +378,7 @@
    "unqualified": 16
   },
   "desktop/qml/CustomReminderDialog.qml": {
-   "unqualified": 19
+   "unqualified": 1
   },
   "desktop/qml/CustomizeReactions.qml": {
    "unqualified": 11
@@ -425,7 +425,7 @@
   },
   "desktop/qml/EmojiPicker.qml": {
    "missing-property": 1,
-   "unqualified": 22
+   "unqualified": 1
   },
   "desktop/qml/Emoticon.qml": {
    "unqualified": 3
@@ -490,13 +490,13 @@
    "unqualified": 94
   },
   "desktop/qml/ForwardCard.qml": {
-   "unqualified": 18
+   "unqualified": 1
   },
   "desktop/qml/ForwardDialog.qml": {
    "unqualified": 3
   },
   "desktop/qml/ForwardSelectBar.qml": {
-   "unqualified": 22
+   "unqualified": 1
   },
   "desktop/qml/FunAnimation.qml": {
    "unqualified": 5
@@ -545,7 +545,7 @@
    "unqualified": 3
   },
   "desktop/qml/LeaveChatDialog.qml": {
-   "unqualified": 23
+   "unqualified": 1
   },
   "desktop/qml/LimitTip.qml": {
    "unqualified": 3
@@ -955,7 +955,7 @@
    "unqualified": 9
   },
   "desktop/qml/ShareContactDialog.qml": {
-   "unqualified": 17
+   "unqualified": 1
   },
   "desktop/qml/ShareFileDialog.qml": {
    "unqualified": 17
@@ -1056,7 +1056,7 @@
   },
   "desktop/qml/ThreadsPane.qml": {
    "missing-property": 6,
-   "unqualified": 83
+   "unqualified": 64
   },
   "desktop/qml/ThumbFeed.qml": {
    "unqualified": 2
