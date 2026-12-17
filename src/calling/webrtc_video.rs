@@ -1365,6 +1365,9 @@ pub struct SendLimits {
 #[derive(Default)]
 pub struct SendControl {
     limits: std::sync::Mutex<Option<SendLimits>>,
+    /// What the peer's negotiated H.264 level takes, if that is less than
+    /// we would send.
+    ceiling: std::sync::Mutex<Option<SendLimits>>,
 }
 
 impl SendControl {
@@ -1372,9 +1375,64 @@ impl SendControl {
         *self.limits.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
     }
 
-    fn get(&self) -> Option<SendLimits> {
-        *self.limits.lock().unwrap_or_else(|e| e.into_inner())
+    /// The most the peer's negotiated level takes (see
+    /// [`negotiated_limits`]); a processor's request may ask for less.
+    pub fn set_ceiling(&self, l: SendLimits) {
+        *self.ceiling.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
     }
+
+    /// The processor's latest request, held to the negotiated ceiling.
+    fn get(&self) -> Option<SendLimits> {
+        let asked = *self.limits.lock().unwrap_or_else(|e| e.into_inner());
+        let ceiling = *self.ceiling.lock().unwrap_or_else(|e| e.into_inner());
+        match (asked, ceiling) {
+            (Some(a), Some(c)) => Some(SendLimits {
+                max_fs: a.max_fs.min(c.max_fs),
+                max_kbps: a.max_kbps.min(c.max_kbps),
+                max_fps: a.max_fps.min(c.max_fps),
+            }),
+            (a, c) => a.or(c),
+        }
+    }
+}
+
+/// What H.264 level `profile` (a profile-level-id, hex) takes, in
+/// macroblocks a frame and a second (Table A-1 of the standard), as the
+/// peer's `fmtp` (`max-fs`, `max-mbps` raise them, RFC 6184) allows. The
+/// frame rate is what the second's macroblocks leave at the largest frame.
+/// `None` when the level is unknown or takes all we send.
+pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
+    let level = u32::from_str_radix(profile.get(4..6)?, 16).ok()?;
+    let (mbps, fs) = match level {
+        10 => (1485, 99),
+        11 => (3000, 396),
+        12 => (6000, 396),
+        13 | 20 => (11880, 396),
+        21 => (19800, 792),
+        22 => (20250, 1620),
+        30 => (40500, 1620),
+        31 => (108000, 3600),
+        32 => (216000, 5120),
+        40 | 41 => (245760, 8192),
+        42 => (522240, 8704),
+        _ => return None,
+    };
+    let param = |k: &str| {
+        fmtp.split(';').find_map(|kv| {
+            let (key, v) = kv.split_once('=')?;
+            (key.trim().eq_ignore_ascii_case(k))
+                .then(|| v.trim().parse::<u32>().ok())
+                .flatten()
+        })
+    };
+    let fs = fs.max(param("max-fs").unwrap_or(0));
+    let mbps = mbps.max(param("max-mbps").unwrap_or(0));
+    let fps = (mbps / fs).clamp(1, SEND_FPS);
+    (fs < (SEND_W / 16) * (SEND_H / 16) || fps < SEND_FPS).then_some(SendLimits {
+        max_fs: fs,
+        max_kbps: u32::MAX,
+        max_fps: fps,
+    })
 }
 
 /// One layer of a `vdclc` message ("KeyFrame=1;max-br=291;max-fps=1500.000000;
@@ -1933,6 +1991,40 @@ pub fn smallest_fs<const N: usize>(limits: [u32; N]) -> u32 {
     limits.into_iter().filter(|&l| l > 0).min().unwrap_or(0)
 }
 
+/// How often the camera delivers a frame, as seen at the sender: a V4L2
+/// camera may negotiate 15 fps when 30 is asked for, and its frames then
+/// come every 67 ms, not every 33.
+#[derive(Default)]
+struct Cadence {
+    last: Option<std::time::Instant>,
+    /// The gap between frames, eased over the last few.
+    gap: Option<std::time::Duration>,
+}
+
+impl Cadence {
+    /// The longest gap that counts: a camera stalled for longer isn't a
+    /// slower one.
+    const LONGEST: std::time::Duration = std::time::Duration::from_millis(200);
+
+    /// `frames` arrived since the last call, at `now`.
+    fn note(&mut self, now: std::time::Instant, frames: u32) {
+        if let Some(last) = self.last.replace(now) {
+            let one = (now.saturating_duration_since(last) / frames.max(1)).min(Self::LONGEST);
+            self.gap = Some(match self.gap {
+                Some(g) => g.mul_f64(0.9) + one.mul_f64(0.1),
+                None => one,
+            });
+        }
+    }
+
+    /// The time a frame has to be processed in: the send rate's interval,
+    /// or the camera's own where that is longer.
+    fn interval(&self, fps: u32) -> std::time::Duration {
+        let sent = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
+        sent.max(self.gap.unwrap_or_default())
+    }
+}
+
 /// What a camera's sending took, logged every LOG_EVERY.
 #[derive(Default)]
 struct SendStats {
@@ -1974,6 +2066,7 @@ fn send_loop(
     let mut last_frame: Option<std::time::Instant> = None;
     let mut effects = cfg.effects.then(ost_vfx::Processor::new);
     let mut overuse = Overuse::new();
+    let mut cadence = Cadence::default();
     // This call's estimate (bit/s, settled), if it has one.
     let estimate_now = || {
         bwe.as_ref().and_then(|b| {
@@ -2014,10 +2107,13 @@ fn send_loop(
             // The newest frame: any that waited while we were busy are
             // skipped, so a slow moment never leaves the picture behind.
             Ok(mut f) => {
+                let mut arrived = 1;
                 while let Ok(newer) = frames.try_recv() {
                     f = newer;
                     stats.skipped += 1;
+                    arrived += 1;
                 }
+                cadence.note(std::time::Instant::now(), arrived);
                 f
             }
             // Nothing new: resend the last picture now and then, if asked.
@@ -2050,12 +2146,15 @@ fn send_loop(
         overuse.camera_size(f.width, f.height);
         // What is sent after the step: the meeting's cap, efficiency
         // mode's, the bitrate's (a step up costs at most that).
-        overuse.cap(smallest_fs([
+        let caps = smallest_fs([
             limits.map_or(0, |l| l.max_fs),
             if efficient { EFFICIENT_FS } else { 0 },
             scaler.max_fs(),
-        ]));
-        let fit = smallest_fs([overuse.max_fs(), scaler.max_fs()]);
+        ]);
+        overuse.cap(caps);
+        // The effects run at the size that is sent, so the CPU time is
+        // measured and projected at that size.
+        let fit = smallest_fs([overuse.max_fs(), caps]);
         let mut f = match fit {
             0 => f,
             fs if cfg.effects => {
@@ -2168,7 +2267,7 @@ fn send_loop(
         stats.frames += 1;
         // (Every camera, effects or not; not a shared screen.)
         if cfg.effects {
-            let interval = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
+            let interval = cadence.interval(fps);
             let spent = (effects_done - started) + (done - encoding);
             if let Some(level) = scaler_kbps.and_then(|k| scaler.note(k, fps)) {
                 tracing::info!(
@@ -2827,6 +2926,119 @@ mod overuse_tests {
         o.busy = 0.33;
         let spent = Duration::from_secs_f64(0.33 * FRAME.as_secs_f64());
         assert_eq!(run(&mut o, &mut t, 1000, spent, (556, 416)), Some(1));
+    }
+
+    /// Effects that cost in proportion to the picture (28.5 ms at 720p), a
+    /// meeting capped at 920 macroblocks (360p): the effects run at the
+    /// size that is sent, so what is measured is what a step up would
+    /// cost, and the level doesn't cycle.
+    #[test]
+    fn a_capped_picture_doesnt_cycle_between_steps() {
+        let (mut o, mut t) = (Overuse::new(), Instant::now());
+        o.camera_size(1280, 720);
+        let cap = 920;
+        o.cap(cap);
+        let mut changes = 0;
+        for _ in 0..(120 * 30) {
+            t += FRAME;
+            let (w, h) = fit_to_fs(1280, 720, smallest_fs([o.max_fs(), cap]));
+            let spent = Duration::from_secs_f64(0.0285 * (w * h) as f64 / (1280 * 720) as f64);
+            if o.note_at(t, spent, FRAME, (w, h)).is_some() {
+                changes += 1;
+            }
+        }
+        assert_eq!(changes, 0);
+    }
+
+    #[test]
+    fn the_interval_follows_a_slower_camera() {
+        let mut c = Cadence::default();
+        let mut t = Instant::now();
+        // A camera that negotiated 15 fps, sent at a target of 30.
+        for _ in 0..100 {
+            t += Duration::from_millis(67);
+            c.note(t, 1);
+        }
+        let i = c.interval(30);
+        assert!(
+            i >= Duration::from_millis(66) && i <= Duration::from_millis(68),
+            "{i:?}"
+        );
+        // The target's own interval where the camera is faster.
+        for _ in 0..200 {
+            t += Duration::from_millis(33);
+            c.note(t, 1);
+        }
+        assert_eq!(c.interval(15), Duration::from_secs_f64(1.0 / 15.0));
+        assert!(c.interval(30) < Duration::from_millis(40));
+    }
+
+    #[test]
+    fn frames_skipped_while_busy_still_count_as_the_cameras_rate() {
+        let mut c = Cadence::default();
+        let mut t = Instant::now();
+        c.note(t, 1);
+        // 100 ms of work, three frames waiting after it.
+        for _ in 0..100 {
+            t += Duration::from_millis(100);
+            c.note(t, 3);
+        }
+        assert!(
+            c.interval(30) < Duration::from_millis(40),
+            "{:?}",
+            c.interval(30)
+        );
+        // A stall counts for no more than LONGEST.
+        t += Duration::from_secs(5);
+        c.note(t, 1);
+        assert!(c.interval(30) <= Duration::from_millis(60));
+    }
+
+    #[test]
+    fn a_peer_level_below_720p30_bounds_the_camera() {
+        // Baseline 3.0 with nothing raised: 1620 macroblocks, 40500 a
+        // second: 25 fps at the largest frame.
+        let l = negotiated_limits("42c01e", "packetization-mode=1;profile-level-id=42c01e")
+            .expect("limited");
+        assert_eq!((l.max_fs, l.max_fps), (1620, 25));
+        // The 960x540 step is more than that, a 640x360 frame fits.
+        let (w, h) = fit_to_fs(1280, 720, l.max_fs);
+        assert!(w.div_ceil(16) * h.div_ceil(16) <= 1620);
+        // max-fs and max-mbps raise it, as the level's own 3.1 does.
+        assert_eq!(
+            negotiated_limits("42c01e", "max-fs=3600;max-mbps=108000"),
+            None
+        );
+        assert_eq!(negotiated_limits("42e01f", ""), None);
+        let low = negotiated_limits("42e00a", "").expect("1.0");
+        assert_eq!((low.max_fs, low.max_fps), (99, 15));
+        // Unknown levels and junk limit nothing.
+        assert_eq!(negotiated_limits("42e0ff", ""), None);
+        assert_eq!(negotiated_limits("", ""), None);
+    }
+
+    #[test]
+    fn a_processors_request_is_held_to_the_peers_level() {
+        let c = SendControl::default();
+        assert_eq!(c.get(), None);
+        let level = negotiated_limits("42c01e", "").unwrap();
+        c.set_ceiling(level);
+        assert_eq!(c.get(), Some(level));
+        // A larger request is held to it, a smaller one is kept.
+        c.set(SendLimits {
+            max_fs: 8160,
+            max_kbps: 1000,
+            max_fps: 30,
+        });
+        let got = c.get().unwrap();
+        assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (1620, 1000, 25));
+        c.set(SendLimits {
+            max_fs: 405,
+            max_kbps: 291,
+            max_fps: 15,
+        });
+        let got = c.get().unwrap();
+        assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (405, 291, 15));
     }
 
     #[test]
