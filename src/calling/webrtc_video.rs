@@ -130,7 +130,7 @@ impl Reorder {
 
     /// Goes on after the gap: the held packets from the oldest on (the
     /// missing ones count as lost). False when nothing was held. Called
-    /// also when the stream has been quiet for `REORDER_WAIT`.
+    /// when a limit is reached (more packets keep coming to check it).
     pub fn give_up(&mut self, out: &mut Vec<VideoPacket>) -> bool {
         let Some(next) = self.next else {
             return false;
@@ -145,6 +145,29 @@ impl Reorder {
             .map(|h| h.seq)
             .min_by_key(|&s| s.wrapping_sub(next));
         self.drain(out);
+        true
+    }
+
+    /// The stream was quiet for `REORDER_WAIT`: what's held has waited
+    /// that long, so all of it goes on now, in order, each hole counted
+    /// as a gap. False when nothing was held.
+    pub fn give_up_all(&mut self, out: &mut Vec<VideoPacket>) -> bool {
+        let Some(next) = self.next else {
+            return false;
+        };
+        if self.held.is_empty() {
+            return false;
+        }
+        self.held.sort_by_key(|h| h.seq.wrapping_sub(next));
+        let mut expect = next;
+        for h in &self.held {
+            if h.seq != expect {
+                self.counts.gaps += 1;
+            }
+            expect = h.seq.wrapping_add(1);
+        }
+        self.next = Some(expect);
+        out.append(&mut self.held);
         true
     }
 
@@ -435,7 +458,7 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
             // Quiet after a hole: what's held goes on, not waiting for
             // packets that may be seconds away.
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                if !reorder.give_up(&mut ordered) {
+                if !reorder.give_up_all(&mut ordered) {
                     continue;
                 }
             }
