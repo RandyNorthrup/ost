@@ -1422,7 +1422,9 @@ impl SendControl {
 /// What H.264 level `profile` (a profile-level-id, hex) takes, in
 /// macroblocks a frame and a second (Table A-1 of the standard), as the
 /// peer's `fmtp` (`max-fs`, `max-mbps` raise them, RFC 6184) allows. The
-/// frame rate is what the second's macroblocks leave at the largest frame.
+/// frame rate is what the second's macroblocks leave at the largest frame
+/// we send (no larger than the peer's frame limit): a peer that takes
+/// 1080p frames but 720p30's macroblocks a second gets 720p30.
 /// `None` when the level is unknown or takes all we send.
 pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
     let level = u32::from_str_radix(profile.get(4..6)?, 16).ok()?;
@@ -1450,8 +1452,9 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
     };
     let fs = fs.max(param("max-fs").unwrap_or(0));
     let mbps = mbps.max(param("max-mbps").unwrap_or(0));
-    let fps = (mbps / fs).clamp(1, SEND_FPS);
-    (fs < (SEND_W / 16) * (SEND_H / 16) || fps < SEND_FPS).then_some(SendLimits {
+    let largest_sent = (SEND_W / 16) * (SEND_H / 16);
+    let fps = (mbps / fs.min(largest_sent)).clamp(1, SEND_FPS);
+    (fs < largest_sent || fps < SEND_FPS).then_some(SendLimits {
         max_fs: fs,
         max_kbps: u32::MAX,
         max_fps: fps,
@@ -3033,6 +3036,12 @@ mod overuse_tests {
             None
         );
         assert_eq!(negotiated_limits("42e01f", ""), None);
+        // 3.1 with 1080p frames allowed: still 720p30's macroblocks a
+        // second, all a 720p camera needs (not 108000 / 8160 = 13 fps).
+        assert_eq!(negotiated_limits("42e01f", "max-fs=8160"), None);
+        // 3.0 raised to 1080p frames: 40500 a second is 11 fps at 720p.
+        let wide = negotiated_limits("42e01e", "max-fs=8160").expect("limited");
+        assert_eq!((wide.max_fs, wide.max_fps), (8160, 11));
         let low = negotiated_limits("42e00a", "").expect("1.0");
         assert_eq!((low.max_fs, low.max_fps), (99, 15));
         // Unknown levels and junk limit nothing.
