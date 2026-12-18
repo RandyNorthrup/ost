@@ -387,10 +387,8 @@ mod tests {
         assert!(!changed && unsettled.is_empty());
         assert_eq!(chats, rows());
         // An edit of the newest message: its preview, as the list makes it.
-        let (changed, unsettled) = settle_message_changes(
-            &mut chats,
-            &[change("19:a", K::Edit, newest, "a, edited")],
-        );
+        let (changed, unsettled) =
+            settle_message_changes(&mut chats, &[change("19:a", K::Edit, newest, "a, edited")]);
         assert!(changed && unsettled.is_empty());
         assert_eq!(chats[1]["preview"], "a, edited");
         assert_eq!(chats[1]["time"], newest);
