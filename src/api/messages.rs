@@ -6660,13 +6660,7 @@ pub async fn mark_chat_unread_from_latest(client: &TeamsClient, chat_id: &str) -
 /// Whether read receipts are on (the `readReceiptsEnabled` user property;
 /// Teams treats a missing value as on).
 pub async fn read_receipts_enabled(client: &TeamsClient) -> Result<bool> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("User properties reply")?;
+    let v = super::user_props::user_properties(client).await?;
     Ok(v.get("readReceiptsEnabled")
         .and_then(|r| r.as_str())
         .is_none_or(|r| !r.eq_ignore_ascii_case("false")))
@@ -7365,14 +7359,8 @@ pub fn editor_has_formatting(qt: &str) -> bool {
 /// Your favourite chats, in Teams' order: the `favorites` user property
 /// (`{"48:notes":1, "19:…":2}`), sorted by its values.
 pub async fn favorites(client: &TeamsClient) -> Result<Vec<String>> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let text = client
-        .chat_get(&url)
-        .await?
-        .text()
-        .await
-        .context("User properties reply")?;
-    Ok(favorites_from_properties(&text))
+    let v = super::user_props::user_properties(client).await?;
+    Ok(favorites_from_value(&v))
 }
 
 /// The favourites list from a `/users/ME/properties` reply; its
@@ -7381,6 +7369,11 @@ pub fn favorites_from_properties(json: &str) -> Vec<String> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return Vec::new();
     };
+    favorites_from_value(&v)
+}
+
+/// [`favorites_from_properties`] of the properties already parsed.
+pub fn favorites_from_value(v: &serde_json::Value) -> Vec<String> {
     let Some(map) = v
         .get("favorites")
         .and_then(|f| f.as_str())
