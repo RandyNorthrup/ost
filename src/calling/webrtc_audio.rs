@@ -4226,6 +4226,7 @@ async fn recv_loop(ctx: RecvCtx) {
                             marker: pkt.marker,
                             seq: pkt.sequence_number,
                             timestamp: pkt.timestamp,
+                            ssrc: pkt.ssrc,
                         });
                     }
                     continue;

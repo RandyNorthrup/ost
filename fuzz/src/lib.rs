@@ -314,29 +314,49 @@ pub fn h264_fua(data: &[u8]) {
     }
 }
 
-/// H.264 RTP payloads (single NAL, STAP-A, FU-A) reassembled into access
-/// units by the desktop's video receiver. Each packet's first byte: bit 0
-/// the marker, bit 1 skip a sequence number (a loss), bit 2 a new
-/// timestamp.
+/// H.264 RTP payloads (single NAL, STAP-A, FU-A) put back in order and
+/// reassembled into access units by the desktop's video receiver. Each
+/// packet's first byte: bit 0 the marker, bit 1 skip a sequence number (a
+/// loss), bit 2 a new timestamp, bit 3 the sequence number goes back by
+/// three (out of order, or late), bit 4 another sender (SSRC), bit 5 a jump
+/// of 70 (past the reorder buffer's wait).
 #[cfg(feature = "video")]
 pub fn h264_depacketizer(data: &[u8]) {
-    use calling::webrtc_video::{Depacketizer, VideoPacket};
+    use calling::webrtc_video::{Depacketizer, Reorder, VideoPacket};
+    let mut reorder = Reorder::default();
     let mut d = Depacketizer::default();
-    let (mut seq, mut timestamp) = (0u16, 0u32);
+    let (mut seq, mut timestamp, mut ssrc) = (0u16, 0u32, 1u32);
+    let mut ordered = Vec::new();
     for p in packets(data) {
         let Some((&flags, payload)) = p.split_first() else {
             continue;
         };
         seq = seq.wrapping_add(if flags & 2 != 0 { 2 } else { 1 });
+        if flags & 8 != 0 {
+            seq = seq.wrapping_sub(3);
+        }
+        if flags & 32 != 0 {
+            seq = seq.wrapping_add(70);
+        }
         if flags & 4 != 0 {
             timestamp = timestamp.wrapping_add(3000);
         }
-        let _ = d.push(&VideoPacket {
-            payload: payload.to_vec(),
-            marker: flags & 1 != 0,
-            seq,
-            timestamp,
-        });
+        if flags & 16 != 0 {
+            ssrc ^= 3;
+        }
+        reorder.push(
+            VideoPacket {
+                payload: payload.to_vec(),
+                marker: flags & 1 != 0,
+                seq,
+                timestamp,
+                ssrc,
+            },
+            &mut ordered,
+        );
+        for p in ordered.drain(..) {
+            let _ = d.push(&p);
+        }
     }
 }
 
