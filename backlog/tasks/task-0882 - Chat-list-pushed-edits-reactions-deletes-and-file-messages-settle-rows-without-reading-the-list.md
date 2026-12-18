@@ -3,11 +3,11 @@ id: TASK-0882
 title: >-
   Chat list: pushed edits, reactions, deletes and file messages settle rows
   without reading the list
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T20:06:00Z'
-updated_date: '2026-12-17T20:19:00Z'
+updated_date: '2026-12-18T17:08:00Z'
 labels:
   - performance
   - 0.6.1
@@ -42,3 +42,13 @@ TASK-0849's re-measure (2026-12-17 19:05 UTC, OST Test 2 receiving a 5-minute sc
 - Finding for TASK-0849 AC #2: the 19:05 run drew a 429 (Retry-After 180) on GET /v1/users/ME/properties at 19:08:58 UTC after 22 chat-service requests in a minute; OST reads that endpoint 10 times at start and once per list read, Teams 0 times. A shared, briefly kept user-properties read is the next step (after TASK-0881).
 - Tests: edits_deletes_reactions_and_files_are_settled_from_the_push; pushed_edits_reactions_and_deletes_settle_rows.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Pushed edits, reactions, deletes and file messages settle the chat list's rows without a list read: a reaction, or an edit or a delete of a message older than the row's newest, changes nothing a row shows; an edit of the newest updates its preview from the push (row_preview, as a list read makes it); a new file message updates its row as a text message does. A delete of the newest message, topic or member changes, a hide or a mute elsewhere still read the list. An edit settled while a list read is under way reads the list once more after it.
+
+Why: TASK-0849's 2026-12-17 19:05 UTC re-measure read the chat list 6 times (18 requests) in the scripted burst, and drew a 429 (Retry-After 180) on GET /v1/users/ME/properties right after the file message's list read; Teams 26304 read it 0 times. The 21:38 UTC re-measure with this branch: 0 list reads, 9 message changes settled, no 429.
+
+Tests: edits_deletes_reactions_and_files_are_settled_from_the_push; pushed_edits_reactions_and_deletes_settle_rows. GitHub: clippy clean, 4428 tests pass.
+<!-- SECTION:FINAL_SUMMARY:END -->
