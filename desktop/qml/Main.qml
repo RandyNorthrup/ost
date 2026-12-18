@@ -595,6 +595,9 @@ Window {
     ConfirmDialog {
         id: btPairDialog
         property string deviceName: ""
+        // (No meeting's people, and closing it answers the pairing: it stays
+        // when a meeting's masking tightens; TASK-0642.)
+        property bool keepOnMasking: true
         title: qsTr("Connection request")
         body: qsTr("%1 would like to pair with your PC.\nClick on \"Connect\" to approve.").arg(deviceName)
         confirmText: qsTr("Connect")
@@ -2728,7 +2731,15 @@ Window {
         target: chatBackend
         // A meeting's masking changed: the hover card lets go of the name
         // and photo it showed (TASK-0642, Codex).
-        function onMaskingGenerationChanged() { hoverCard.invalidate() }
+        // (And a picture opened from a message names its sender as copied
+        // then: named again from the message as it shows now; TASK-0642.)
+        function onMaskingGenerationChanged() {
+            hoverCard.invalidate()
+            if (imageLightbox.visible) {
+                const m = JSON.parse(chatBackend.messagesJson || "[]").find(x => x.id === imageLightbox.messageId)
+                imageLightbox.sender = m ? (m.sender || "") : ""
+            }
+        }
         function onCurrentChatIdChanged() {
             if (!chatBackend.currentChatId) return
             if (window.pendingCall) { const v = window.pendingCall === "video"; window.pendingCall = ""; Qt.callLater(() => v ? callBackend.startVideoCall() : callBackend.startCall()) }

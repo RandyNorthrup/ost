@@ -425,7 +425,11 @@ impl Mask {
         }
         let mut names = self.hidden_names.clone();
         self.scrub_ids(v, keep_ids, &mut names);
-        names.retain(|n| n.chars().count() >= 2 && *n != self.attendee);
+        // (A one-letter name isn't looked for in text, but a one-character
+        // name that isn't ASCII is: a CJK name; Codex.)
+        names.retain(|n| {
+            !n.is_empty() && *n != self.attendee && (n.chars().count() >= 2 || !n.is_ascii())
+        });
         names.sort_by_key(|n| std::cmp::Reverse(n.chars().count()));
         names.dedup();
         if !names.is_empty() {
@@ -663,7 +667,14 @@ impl Text<'_> {
             return None;
         }
         let html = s.contains('<') && s.contains('>');
-        let mut out = s.to_string();
+        // A mention of a hidden person, whatever its name's length or the
+        // text around it (no word edges in CJK): the mention's own text
+        // (Codex).
+        let mut out = if html {
+            self.mentions(s)
+        } else {
+            s.to_string()
+        };
         for n in self.names {
             let escaped = html_escape(n);
             for w in [n.as_str(), escaped.as_str()] {
@@ -701,6 +712,36 @@ impl Text<'_> {
             out = across_html(&out, self.names, self.permitted, self.attendee, html);
         }
         (out != s).then_some(out)
+    }
+
+    /// `html` with each mention (`<span class="mention">` or
+    /// `"mention-me"`, as the sanitizer writes them) whose text is one of
+    /// the hidden names (fold) given the attendee label.
+    fn mentions(&self, html: &str) -> String {
+        let mut out = String::with_capacity(html.len());
+        let mut rest = html;
+        while let Some(at) = rest.find("<span class=\"mention") {
+            let Some(open_end) = rest[at..].find('>').map(|e| at + e + 1) else {
+                break;
+            };
+            let Some(close) = rest[open_end..].find("</span>").map(|c| open_end + c) else {
+                break;
+            };
+            let inner = &rest[open_end..close];
+            let shown = decoded(inner);
+            out.push_str(&rest[..open_end]);
+            if !inner.contains('<')
+                && self.names.iter().any(|n| fold(n) == fold(shown.trim()))
+                && !self.permitted.iter().any(|p| fold(p) == fold(shown.trim()))
+            {
+                out.push_str(&html_escape(self.attendee));
+            } else {
+                out.push_str(inner);
+            }
+            rest = &rest[close..];
+        }
+        out.push_str(rest);
+        out
     }
 
     /// `text` with `word` replaced, except inside a permitted name.
@@ -843,6 +884,52 @@ fn mark(c: char) -> bool {
         })
 }
 
+/// Whether an opening `tag`'s style draws its text unseen, as Qt's rich
+/// text reads it: a colour with no alpha (Qt reads "#AARRGGBB", so
+/// "#00……" is transparent), or a colour the same as its own background.
+/// (The sanitizer keeps only hex and rgb() colours and a font size of 8 px
+/// or more.)
+fn drawn_unseen(tag: &str) -> bool {
+    let lower = tag.to_ascii_lowercase();
+    let Some(at) = lower.find("style=\"") else {
+        return false;
+    };
+    let style = &lower[at + 7..];
+    let style = &style[..style.find('"').unwrap_or(style.len())];
+    let value = |key: &str| {
+        style.split(';').find_map(|d| {
+            let (k, v) = d.split_once(':')?;
+            (k.trim() == key).then(|| v.trim().to_string())
+        })
+    };
+    // As one form: "#rrggbb" (opaque) or "#aarrggbb".
+    let norm = |v: &str| -> Option<String> {
+        if let Some(rgb) = v.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
+            let c: Vec<u8> = rgb
+                .split(',')
+                .filter_map(|n| n.trim().parse().ok())
+                .collect();
+            return (c.len() == 3).then(|| format!("#ff{:02x}{:02x}{:02x}", c[0], c[1], c[2]));
+        }
+        let hex = v.strip_prefix('#')?;
+        match hex.len() {
+            3 => Some(format!(
+                "#ff{}",
+                hex.chars().flat_map(|c| [c, c]).collect::<String>()
+            )),
+            6 => Some(format!("#ff{hex}")),
+            8 => Some(format!("#{hex}")),
+            _ => None,
+        }
+    };
+    let color = value("color").and_then(|v| norm(&v));
+    if color.as_deref().is_some_and(|c| c.starts_with("#00")) {
+        return true;
+    }
+    let background = value("background-color").and_then(|v| norm(&v));
+    color.is_some() && color == background
+}
+
 /// A character the view draws as nothing (a soft hyphen, a zero-width
 /// space or joiner, a word joiner, a byte-order mark, an invisible
 /// separator...): left out of the text names are looked for in, and of the
@@ -883,8 +970,16 @@ fn across_html(
     }
     let b = html.as_bytes();
     let mut i = 0;
+    // An element whose text is drawn invisibly (its colour transparent, or
+    // the same as its background): its tag name and how deep in it we are;
+    // its text is left out, as a character drawn as nothing is (Codex
+    // security review).
+    let mut unseen: Option<(String, usize)> = None;
     while i < html.len() {
         if tags && b[i] == b'<' {
+            let end = html[i..].find('>').map_or(html.len(), |e| i + e + 1);
+            let tag = &html[i..end];
+            let closing = tag.starts_with("</");
             // A line break or a block's edge is drawn as a break: read as a
             // space, so a name split by one is still found (Codex).
             let name: String = html[i + 1..]
@@ -893,10 +988,30 @@ fn across_html(
                 .take_while(char::is_ascii_alphanumeric)
                 .collect::<String>()
                 .to_ascii_lowercase();
-            if BREAKS.contains(&name.as_str()) {
+            let void = tag.ends_with("/>") || name == "br" || name == "hr" || name == "img";
+            match unseen.as_mut() {
+                Some((n, depth)) if *n == name && !void => {
+                    if closing {
+                        *depth -= 1;
+                    } else {
+                        *depth += 1;
+                    }
+                    if *depth == 0 {
+                        unseen = None;
+                    }
+                }
+                Some(_) => {}
+                None if !closing && !void && drawn_unseen(tag) => unseen = Some((name.clone(), 1)),
+                None => {}
+            }
+            if unseen.is_none() && BREAKS.contains(&name.as_str()) {
                 push(&mut shown, ' ', i, i);
             }
-            i = html[i..].find('>').map_or(html.len(), |e| i + e + 1);
+            i = end;
+            continue;
+        }
+        if unseen.is_some() {
+            i += html[i..].chars().next().map_or(1, char::len_utf8);
             continue;
         }
         // Every character reference as the view reads it, numeric and
@@ -1045,6 +1160,25 @@ fn map_html_text(html: &str, f: impl Fn(&str) -> String) -> String {
         }
     }
     out.push_str(&f(rest));
+    out
+}
+
+/// HTML text (`s`, no tags) as it reads: its character references
+/// decoded.
+fn decoded(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while let Some(c) = s[i..].chars().next() {
+        if c == '&'
+            && let Some((d, len)) = teams_cli::html_safe::char_ref_at(&s[i..])
+        {
+            out.push_str(&d);
+            i += len;
+            continue;
+        }
+        out.push(c);
+        i += c.len_utf8();
+    }
     out
 }
 
@@ -1629,6 +1763,38 @@ pub(crate) fn scrub_call_json(json: &str, keep_ids: bool) -> String {
     serde_json::to_string(&v).unwrap_or_else(|_| json.to_string())
 }
 
+/// Set when a masking change hides more than before (tightens); taken by
+/// crate::backend::republish_people_views, which then closes what QML
+/// copied while it showed more (every open popup).
+static TIGHTENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a masking change hid more since it was last taken.
+pub(crate) fn take_tightened() -> bool {
+    TIGHTENED.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Whether `now` hides something `before` (the same meeting's masking
+/// before it, if any) showed: masking that begins, a viewer demoted to
+/// attendee, a person newly hidden (or newly shown only as "Attendee
+/// (name)"), or a name the roster no longer shows as it is.
+fn tightens(before: Option<&Mask>, now: &Mask) -> bool {
+    if !now.active || !now.viewer_attendee {
+        return false;
+    }
+    let Some(before) = before.filter(|b| b.active && b.viewer_attendee) else {
+        return true;
+    };
+    let hidden = |m: Option<Masked>| m.is_some_and(|m| !m.identity_shown);
+    now.people
+        .keys()
+        .any(|id| hidden(now.hide(id)) && !hidden(before.hide(id)))
+        || now
+            .people
+            .keys()
+            .any(|id| now.hide(id).is_some() && before.hide(id).is_none())
+        || before.named.iter().any(|n| !now.named.contains(n))
+}
+
 /// Set the call's masking (the Qt thread, as the roster or capabilities
 /// change); whether it changed.
 pub(crate) fn set(mut mask: Mask) -> bool {
@@ -1649,6 +1815,17 @@ pub(crate) fn set(mut mask: Mask) -> bool {
     }
     if s.call.as_ref() == Some(&mask) {
         return false;
+    }
+    // Whether it hides more than the masking before it for this meeting:
+    // what QML copied while it showed more goes (take_tightened).
+    let key = mask.thread.to_ascii_lowercase();
+    let before = s
+        .call
+        .as_ref()
+        .filter(|m| m.thread.eq_ignore_ascii_case(&key))
+        .or_else(|| s.kept.get(&key));
+    if tightens(before, &mask) {
+        TIGHTENED.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     // (A mask made from no roster, with nothing learned before, says
     // nothing about the meeting: nothing is kept from it. Yourself alone

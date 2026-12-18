@@ -1772,6 +1772,10 @@ impl qobject::Backend {
                             .map(|m| m.to_ascii_lowercase());
                         let mri = this.rust().my_mri.clone().unwrap_or_default();
                         this.as_mut().set_user_mri(QString::from(mri.as_str()));
+                        // (Its copy for code off the Qt thread.)
+                        *crate::backend::USER_MRI_ANY_THREAD
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner()) = mri.clone();
                         let shown = std::time::Instant::now();
                         CHAT.with(|mut c| {
                             c.as_mut().rust_mut().chats = chats;

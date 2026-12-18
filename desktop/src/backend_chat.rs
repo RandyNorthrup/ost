@@ -1294,13 +1294,13 @@ pub(crate) fn remask_chat_views() {
         }
         // The last chat action's answer (Saved, Followed, Mentions: rows
         // from many chats; the audit).
-        let answer = o.channel_action_result().to_string();
-        let shown = QString::from(channel_answer_shown("", &answer).as_str());
+        let (channel, answer) = o.rust().channel_result_raw.clone();
+        let shown = QString::from(channel_answer_shown(&channel, &answer).as_str());
         if *o.channel_action_result() != shown {
             o.as_mut().set_channel_action_result(shown); // identity_mask: masked above
         }
         // Chat ▸ Reminders: each as its chat's meeting allows (the audit).
-        let reminders = o.reminders_json().to_string();
+        let reminders = o.rust().reminders_raw.clone();
         let shown =
             QString::from(identity_mask::scrub_rows_by_chat(&reminders, "thread_id").as_str());
         if *o.reminders_json() != shown {
@@ -1559,6 +1559,12 @@ pub struct ChatRust {
     pub(super) activity_raw: String,
     /// Read by as fetched, with the chat it is for (show_readers).
     pub(super) readers_raw: (String, String),
+    /// The last chat action's answer as made, with its chat (Saved,
+    /// Followed, Mentions...), and Chat ▸ Reminders as read: what they are
+    /// published again from when the masking changes, either way (an
+    /// already masked copy can't be unmasked; Codex).
+    pub(super) channel_result_raw: (String, String),
+    pub(super) reminders_raw: String,
     /// Cards bots sent back for a message (by its id) that the masking
     /// changed, as sent: their actions go as sent (card_from_store).
     pub(super) card_replies: HashMap<String, Vec<String>>,
@@ -3114,8 +3120,10 @@ impl qobject::ChatBackend {
         }
         CHAT.with(|b| b.refresh_lies());
         let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
-        // Each as its chat's meeting allows (TASK-0642, the audit).
+        // Each as its chat's meeting allows (TASK-0642, the audit), kept as
+        // read for a masking change.
         let shown = QString::from(identity_mask::scrub_rows_by_chat(&json, "thread_id").as_str());
+        self.as_mut().rust_mut().reminders_raw = json;
         self.as_mut().set_reminders_json(shown); // identity_mask: masked above
     }
 
@@ -3126,8 +3134,9 @@ impl qobject::ChatBackend {
         id: &str,
         save: bool,
     ) {
+        // (Marked in the list as read, then shown through the masking.)
         let mut v: serde_json::Value =
-            serde_json::from_str(&self.rust().reminders_json.to_string()).unwrap_or_default();
+            serde_json::from_str(&self.rust().reminders_raw).unwrap_or_default();
         let mut changed = false;
         for r in v.as_array_mut().into_iter().flatten() {
             if r["thread_id"].as_str() == Some(thread) && r["message_id"].as_str() == Some(id) {
@@ -3136,8 +3145,11 @@ impl qobject::ChatBackend {
             }
         }
         if changed {
-            let shown = QString::from(v.to_string().as_str());
-            self.as_mut().set_reminders_json(shown); // identity_mask: masked when published
+            let raw = v.to_string();
+            let shown =
+                QString::from(identity_mask::scrub_rows_by_chat(&raw, "thread_id").as_str());
+            self.as_mut().rust_mut().reminders_raw = raw;
+            self.as_mut().set_reminders_json(shown); // identity_mask: masked above
         }
     }
 
@@ -11566,8 +11578,10 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("channel {op} failed: {e:#}");
                 }
-                let outcome = channel_action_outcome(&op, &channel, &arg, &result);
-                let shown = QString::from(channel_answer_shown(&channel, &outcome.to_string()).as_str());
+                let outcome = channel_action_outcome(&op, &channel, &arg, &result).to_string();
+                let shown = QString::from(channel_answer_shown(&channel, &outcome).as_str());
+                // (Kept as made, for a masking change: Codex.)
+                this.as_mut().rust_mut().channel_result_raw = (channel.clone(), outcome);
                 this.as_mut().set_channel_action_result(shown); // identity_mask: masked above
                 if result.is_ok() && op == "team-picture" {
                     with_core(|b| b.forget_photos(&format!("team:{team}")));

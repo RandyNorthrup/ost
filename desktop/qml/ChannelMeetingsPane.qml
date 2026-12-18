@@ -355,6 +355,9 @@ Rectangle {
     // and address 12 at 60, what was typed in bold).
     Popup {
         id: organizerPop
+        // (No meeting's people: a team's people (a filter); what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         y: filters.y + 24
         width: 254; padding: 0
         // At most what the pane has below it; the rest scroll.

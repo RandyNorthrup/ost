@@ -18,6 +18,8 @@ import QtQuick.Controls.Basic
 //   "Report didn't send. Try again.".
 Popup {
     id: root
+    // (Closed when a meeting's masking tightens: it shows the message and its sender as copied. TASK-0642.)
+    property bool keepOnMasking: false
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     property var message: null

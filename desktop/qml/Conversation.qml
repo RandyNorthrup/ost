@@ -2291,6 +2291,9 @@ Rectangle {
             // name", Cancel / Save, Teams' two validation messages).
             Popup {
                 id: renamePopup
+                // (No meeting's people: a group chat's name; what is typed in it stays when a
+                // meeting's masking tightens. TASK-0642.)
+                property bool keepOnMasking: true
                 x: -title.width - 4; y: parent.height + 9
                 width: 400; padding: 0
                 height: 16 + 20 + 4 + 32 + (renameError.visible ? 4 + 16 : 0) + 16 + 32 + 16

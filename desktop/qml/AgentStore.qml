@@ -37,6 +37,9 @@ import QtQuick.Controls.Basic
 // Stores): Manage your apps (32 x 31.3, 32 in) under a 0.67 px rule.
 Popup {
     id: root
+    // (No meeting's people: agents; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// The conversation the agents would join, and whether it's a channel.

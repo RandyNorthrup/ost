@@ -5219,6 +5219,9 @@ Rectangle {
                         }
                         Popup {
                             id: ciPicker
+                            // (No meeting's people: a setting; what is typed in it stays when a
+                            // meeting's masking tightens. TASK-0642.)
+                            property bool keepOnMasking: true
                             x: 12; y: ciMention.y
                             width: 320; padding: 8
                             background: FluentSurface { depth: 16; radius: 4; color: theme.surface }

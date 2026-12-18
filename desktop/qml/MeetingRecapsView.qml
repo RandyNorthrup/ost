@@ -1591,6 +1591,9 @@ Rectangle {
     // Generate (off until a meeting is picked; at most 8).
     Popup {
         id: genDialog
+        // (No meeting's people: a recap prompt; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; padding: 37
         x: 32; y: 17

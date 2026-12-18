@@ -26,6 +26,9 @@ import QtQuick.Controls.Basic
 // Remove. The icon is saved with the section as Teams' emojiMetadataId.
 Popup {
     id: root
+    // (No meeting's people: a section; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// Section titles in use.
     property var existing: []
     /// "create", "rename" or "remove".

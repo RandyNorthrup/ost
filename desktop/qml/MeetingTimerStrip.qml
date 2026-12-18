@@ -308,6 +308,9 @@ Rectangle {
     // (Cancel timer / Undo) and the primary (Edit / Start).
     Popup {
         id: popover
+        // (No meeting's people: a timer; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: trigger
         x: 0; y: trigger.height
         padding: 16.67
