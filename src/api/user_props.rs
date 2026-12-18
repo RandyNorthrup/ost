@@ -149,6 +149,7 @@ pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Val
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use crate::test_support::{MockServer, Reply};
