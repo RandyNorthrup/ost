@@ -238,6 +238,16 @@ fn person_id(s: &str) -> bool {
     s.starts_with("8:") || s.starts_with(TOKEN)
 }
 
+/// An object's people under keys not named as identities (a live call's
+/// "initiator", a share's "presenter", a shared file's "by", an event's
+/// "actor"): each key and the MRI it holds.
+fn other_people(map: &serde_json::Map<String, Value>) -> Vec<(String, String)> {
+    map.iter()
+        .filter(|(k, v)| !id_key(k) && v.as_str().is_some_and(person_id))
+        .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string()))
+        .collect()
+}
+
 /// The keys that may hold a person's identity in the views' JSON.
 fn id_key(k: &str) -> bool {
     let k = k.to_ascii_lowercase();
@@ -314,6 +324,19 @@ const DETAIL_KEYS: [&str; 18] = [
 impl Mask {
     /// How `mri` shows in one of the meeting's views: Some when the
     /// meeting masks them, None to show them as they are.
+    /// Whether `v`, under identity key `k`, is a person: an MRI, or a
+    /// roster person's bare object id under an "…mri" key (an msGraph
+    /// activity's attributedToActor gives one; an app's id isn't a person;
+    /// Codex: the name fields' audit).
+    fn person_under(&self, k: &str, v: &str) -> bool {
+        person_id(v)
+            || (k.to_ascii_lowercase().ends_with("mri")
+                && v.len() == 36
+                && v.matches('-').count() == 4
+                && v.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+                && self.people.contains_key(&canon(v)))
+    }
+
     pub(crate) fn hide(&self, mri: &str) -> Option<Masked> {
         if !self.active {
             return None;
@@ -367,6 +390,24 @@ impl Mask {
         }
     }
 
+    /// A chat list row's names with no identity (the name fields' audit,
+    /// Codex): a row with no topic is named by its last sender, shown as
+    /// a bare name; a chat's members' names (`memberNames`, matched by
+    /// go-to search) keep only those the roster shows as they are.
+    pub(crate) fn row_names(&self, e: &mut Value) {
+        if !self.active || !self.viewer_attendee {
+            return;
+        }
+        if e.get("topic").and_then(Value::as_str) == Some("")
+            && !e["name"].as_str().unwrap_or_default().starts_with("19:")
+        {
+            self.bare_name(e, "name");
+        }
+        if let Some(Value::Array(list)) = e.get_mut("memberNames") {
+            list.retain(|n| n.as_str().is_some_and(|n| self.named.contains(&fold(n))));
+        }
+    }
+
     /// Whether this mask is for chat `chat_id` (the meeting's thread).
     pub(crate) fn is_for_chat(&self, chat_id: &str) -> bool {
         self.active && !self.thread.is_empty() && self.thread.eq_ignore_ascii_case(chat_id)
@@ -413,7 +454,9 @@ impl Mask {
                 // The name fields beside an identity shown as it is.
                 let ids: Vec<(String, String)> = map
                     .iter()
-                    .filter(|(k, v)| id_key(k) && v.as_str().is_some_and(person_id))
+                    .filter(|(k, v)| {
+                        id_key(k) && v.as_str().is_some_and(|v| self.person_under(k, v))
+                    })
                     .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string()))
                     .collect();
                 let alone = alone_id(&ids);
@@ -421,6 +464,11 @@ impl Mask {
                 for (k, id) in &ids {
                     if self.hide(id).is_none_or(|m| m.identity_shown) {
                         kept.extend(name_keys(k, alone));
+                    }
+                }
+                for (k, id) in other_people(map) {
+                    if self.hide(&id).is_none_or(|m| m.identity_shown) {
+                        kept.extend(name_keys(&k, false).into_iter().filter(|nk| *nk != k));
                     }
                 }
                 // Your own message's edit source stays as you wrote it: an
@@ -469,7 +517,9 @@ impl Mask {
                 let mine = map.get("mine").and_then(Value::as_bool) == Some(true);
                 let ids: Vec<(String, String)> = map
                     .iter()
-                    .filter(|(k, v)| id_key(k) && v.as_str().is_some_and(person_id))
+                    .filter(|(k, v)| {
+                        id_key(k) && v.as_str().is_some_and(|v| self.person_under(k, v))
+                    })
                     .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string()))
                     .collect();
                 // The person a bot's message was sent for, named with no
@@ -512,6 +562,54 @@ impl Mask {
                         if !keep_ids {
                             map.insert(k.clone(), Value::String(token(id)));
                         }
+                    }
+                }
+                // A person under a key not named as an identity (a live
+                // call's initiator, a share's presenter, a shared file's
+                // "by", an event's actor): the names beside it under its
+                // stem (initiator_name, presenterName, by_name...) are
+                // theirs, masked as a name beside its id is; the identity
+                // itself becomes a token below (Codex: the name fields'
+                // audit, IDENTITY_KEYS).
+                // (A chat event whose value is its actor's new name: "Ann
+                // changed their display name to Annie".)
+                let renamed = map.get("kind").and_then(Value::as_str) == Some("MemberRenamed");
+                for (k, id) in other_people(map) {
+                    let Some(m) = self.hide(&id) else { continue };
+                    let value = (renamed && k == "actor").then(|| "value".to_string());
+                    let keys = name_keys(&k, false).into_iter().filter(|nk| *nk != k);
+                    for nk in keys.chain(value) {
+                        if let Some(Value::String(old)) = map.get(&nk) {
+                            if !m.identity_shown && !old.is_empty() && *old != m.name {
+                                names.push(old.clone());
+                            }
+                            map.insert(nk, Value::String(m.name.clone()));
+                        }
+                    }
+                }
+                // Names listed beside their identities, one for one
+                // ("members" beside "member_mris": a search's chat hit).
+                let lists: Vec<(String, Vec<String>)> = map
+                    .iter()
+                    .filter_map(|(k, v)| {
+                        let stem = k.strip_suffix("_mris")?;
+                        let ids = v.as_array()?.iter();
+                        let ids = ids.map(|i| i.as_str().unwrap_or_default().to_string());
+                        Some((format!("{stem}s"), ids.collect()))
+                    })
+                    .collect();
+                for (nk, ids) in lists {
+                    let Some(Value::Array(list)) = map.get_mut(&nk) else {
+                        continue;
+                    };
+                    for (e, id) in list.iter_mut().zip(&ids) {
+                        let (Value::String(old), Some(m)) = (&*e, self.hide(id)) else {
+                            continue;
+                        };
+                        if !m.identity_shown && !old.is_empty() && *old != m.name {
+                            names.push(old.clone());
+                        }
+                        *e = Value::String(m.name.clone());
                     }
                 }
                 let card_type = map
@@ -1196,6 +1294,8 @@ pub(crate) fn recap_meetings(json: &str) -> String {
                 }
             }
             mask.scrub(m, false);
+            // (Its action items' owners: names with no identity.)
+            bare_names_in(&mask, m);
             // A hidden speaker's object id goes too (their photo is looked
             // up by it).
             if let Some(Value::Array(speakers)) = m.get_mut("speakers") {
@@ -1258,6 +1358,7 @@ pub(crate) fn scrub_by_chat(json: &str, chat_key: &str, sender_key: Option<&str>
                 if let Some(k) = sender_key {
                     mask.bare_name(e, k);
                 }
+                mask.row_names(e);
                 changed = true;
             }
         }
@@ -1347,6 +1448,67 @@ pub(crate) fn scrub_prejoin(json: &str, me: &str, attendee: &str, attendee_of: &
     serde_json::to_string(&v).unwrap_or_else(|_| json.to_string())
 }
 
+/// A chat's Shared tab (`items`: api::chat_shared's items) as the chat's
+/// meeting allows: who shared each (`by_name`, `by_mri`, `by_smtp`) as a
+/// name beside its identity, or a bare name when it has none; the item's
+/// own `name` (a file's) is not a person's and stays (the name fields'
+/// audit, Codex).
+pub(crate) fn shared_items(chat_id: &str, mut items: Value) -> Value {
+    let Some(mask) = for_chat(chat_id).filter(|m| m.active && m.viewer_attendee) else {
+        return items;
+    };
+    for it in items.as_array_mut().into_iter().flatten() {
+        let mri = it["by_mri"].as_str().unwrap_or_default().to_string();
+        let before = it["by_name"].clone();
+        match mask.hide(&mri).filter(|_| person_id(&mri)) {
+            Some(m) => {
+                it["by_name"] = Value::String(m.name.clone());
+                if !m.identity_shown {
+                    it["by_mri"] = Value::String(token(&mri));
+                    it["by_smtp"] = Value::String(String::new());
+                }
+            }
+            None if !person_id(&mri) => {
+                mask.bare_name(it, "by_name");
+                if it["by_name"] != before {
+                    it["by_smtp"] = Value::String(String::new());
+                }
+            }
+            None => {}
+        }
+    }
+    items
+}
+
+/// A search hit with no chat (a file's: who last changed or shared it) as
+/// every meeting masked this session allows: the hidden names it knows
+/// taken out of its people fields (it has no identity to go by; the name
+/// fields' audit, Codex).
+fn chatless_hit(map: &mut serde_json::Map<String, Value>) {
+    let masks: Vec<Mask> = {
+        let s = state();
+        s.call
+            .iter()
+            .chain(s.kept.values())
+            .filter(|m| m.active && m.viewer_attendee)
+            .cloned()
+            .collect()
+    };
+    for mask in masks {
+        let mut people = serde_json::Map::new();
+        for k in ["sender_name", "file_by"] {
+            if let Some(v) = map.get(k) {
+                people.insert(k.to_string(), v.clone());
+            }
+        }
+        let mut obj = Value::Object(people);
+        mask.scrub(&mut obj, false);
+        if let Value::Object(people) = obj {
+            map.extend(people);
+        }
+    }
+}
+
 /// Search results across chats (find in a chat, the search page): each
 /// hit, wherever it sits in `json`, as its chat's meeting allows. A hit is
 /// an object naming its chat ("thread", "thread_id", "conversation",
@@ -1380,6 +1542,13 @@ pub(crate) fn scrub_hits(json: &str) -> String {
                     *changed = true;
                     return;
                 }
+                // (A file's hit: no chat to go by.)
+                if map.contains_key("file_name") {
+                    let before = map.clone();
+                    chatless_hit(map);
+                    *changed |= *map != before;
+                    return;
+                }
                 map.values_mut().for_each(|e| walk(e, changed));
             }
             _ => {}
@@ -1396,20 +1565,38 @@ pub(crate) fn scrub_hits(json: &str) -> String {
     serde_json::to_string(&v).unwrap_or_else(|_| json.to_string())
 }
 
-/// `json` (one of chat `chat_id`'s views) as its meeting allows.
-/// A recap's answer (`json`) with its transcript's speakers named as chat
-/// `chat_id`'s meeting allows now: the speakers are named only by name, so
-/// each one the masking hides becomes the attendee label (bare_name).
-pub(crate) fn transcript_speakers(chat_id: &str, json: &str) -> String {
+/// A recap's answer (`json`) with the people it names only by name
+/// (RECAP_BARE_NAMES) named as chat `chat_id`'s meeting allows now: each
+/// one the masking hides becomes the attendee label (bare_name).
+pub(crate) fn recap_bare_names(chat_id: &str, json: &str) -> String {
     let (Some(mask), Ok(mut v)) = (for_chat(chat_id), serde_json::from_str::<Value>(json)) else {
         return json.to_string();
     };
-    if let Some(list) = v["transcript"].as_array_mut() {
-        list.iter_mut().for_each(|e| mask.bare_name(e, "speaker"));
-    }
+    bare_names_in(&mask, &mut v);
     serde_json::to_string(&v).unwrap_or_else(|_| json.to_string())
 }
 
+/// The names a recap gives with no identity beside them, by the list that
+/// holds them and their key: a transcript's speakers (recapOpen), the AI
+/// notes' task owners (recapAINotes) and a Meeting Recaps meeting's action
+/// item owners (recap_meetings; Codex).
+const RECAP_BARE_NAMES: [(&str, &str); 3] = [
+    ("transcript", "speaker"),
+    ("tasks", "owner"),
+    ("actionItems", "ownerName"),
+];
+
+/// `v`'s recap names with no identity (RECAP_BARE_NAMES) as `mask` shows a
+/// bare name.
+fn bare_names_in(mask: &Mask, v: &mut Value) {
+    for (list, key) in RECAP_BARE_NAMES {
+        if let Some(items) = v.get_mut(list).and_then(Value::as_array_mut) {
+            items.iter_mut().for_each(|e| mask.bare_name(e, key));
+        }
+    }
+}
+
+/// `json` (one of chat `chat_id`'s views) as its meeting allows.
 pub(crate) fn scrub_chat_json(chat_id: &str, json: &str) -> String {
     let Some(mask) = for_chat(chat_id) else {
         return json.to_string();
