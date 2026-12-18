@@ -150,38 +150,35 @@ pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde
     let hold = Hold::take(key(client, &url));
     let slot = hold.slot();
     let asked = slot.finished.load(Ordering::SeqCst);
-    let result = {
-        let mut last = slot.last.lock().await;
-        match last.as_ref() {
-            // (A read that finished after this one was asked for: it was
-            // on its way.)
-            Some(answer) if slot.finished.load(Ordering::SeqCst) > asked => {
-                tracing::debug!(thread, "thread read shared");
-                answer.clone().into_result()
-            }
-            _ => {
-                // (With "thread read shared", what a run's log needs to tell
-                // a reader that shared a read from one that sent its own.)
-                tracing::debug!(thread, asked, "thread read sent");
-                let read = async {
-                    let v: serde_json::Value = client
-                        .chat_get(&url)
-                        .await?
-                        .json()
-                        .await
-                        .context("Thread reply")?;
-                    Ok(Arc::new(v))
-                }
-                .await;
-                *last = Some(Answer::of(&read));
-                slot.finished.fetch_add(1, Ordering::SeqCst);
-                read
-            }
-        }
-    };
     // (The last reader out takes the slot away as its hold goes: nothing
     // is kept.)
-    result
+    let mut last = slot.last.lock().await;
+    match last.as_ref() {
+        // (A read that finished after this one was asked for: it was
+        // on its way.)
+        Some(answer) if slot.finished.load(Ordering::SeqCst) > asked => {
+            tracing::debug!(thread, "thread read shared");
+            answer.clone().into_result()
+        }
+        _ => {
+            // (With "thread read shared", what a run's log needs to tell
+            // a reader that shared a read from one that sent its own.)
+            tracing::debug!(thread, asked, "thread read sent");
+            let read = async {
+                let v: serde_json::Value = client
+                    .chat_get(&url)
+                    .await?
+                    .json()
+                    .await
+                    .context("Thread reply")?;
+                Ok(Arc::new(v))
+            }
+            .await;
+            *last = Some(Answer::of(&read));
+            slot.finished.fetch_add(1, Ordering::SeqCst);
+            read
+        }
+    }
 }
 
 /// The next read of `thread` sends a request of its own, even while one is
