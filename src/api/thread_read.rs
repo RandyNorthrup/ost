@@ -118,6 +118,9 @@ pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde
                 answer.clone().into_result()
             }
             _ => {
+                // (With "thread read shared", what a run's log needs to tell
+                // a reader that shared a read from one that sent its own.)
+                tracing::debug!(thread, asked, "thread read sent");
                 let read = async {
                     let v: serde_json::Value = client
                         .chat_get(&url)
