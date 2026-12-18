@@ -616,6 +616,59 @@ async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {
     assert!(!a.reoffer_pending());
 }
 
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn an_answer_taking_the_camera_sets_the_peers_level_again() {
+    let (la, lb) = (local(11, true).await, local(12, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&offer_sdp).unwrap(), true);
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    // Level 3.1: 720p30 fits, no ceiling.
+    assert_eq!(a.send_control.get(), None);
+
+    // Camera on, answered at Baseline 3.0: 1620 macroblocks at 25 fps
+    // from now on, not the 720p the first answer allowed.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    assert!(answer.contains("profile-level-id=42e01f"), "{answer}");
+    let lower = answer.replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    assert_eq!(
+        a.take_reoffer_answer(&lower).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    let got = a.send_control.get().expect("held to the peer's level");
+    assert_eq!((got.max_fs, got.max_fps), (1620, 25));
+
+    // An answer that doesn't take the camera leaves it as it was.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let refused = b
+        .answer_reoffer(&reoffer)
+        .unwrap()
+        .replace("a=recvonly", "a=inactive")
+        .replace("a=sendrecv", "a=inactive");
+    assert_eq!(
+        a.take_reoffer_answer(&refused).unwrap(),
+        (Reoffer::Camera(true), false)
+    );
+    assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
+
+    // Answered at 3.1 again: the ceiling is lifted.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    assert_eq!(a.send_control.get(), None);
+
+    // The other side's re-offer at 3.0, receiving B's camera: B is held to
+    // it too.
+    assert_eq!(b.send_control.get(), None);
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let lower = reoffer.replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    b.answer_reoffer(&lower).unwrap();
+    let got = b.send_control.get().expect("held to the offer's level");
+    assert_eq!((got.max_fs, got.max_fps), (1620, 25));
+    a.cancel_reoffer();
+}
+
 fn material(seed: u8) -> srtp::SrtpKeyingMaterial {
     srtp::SrtpKeyingMaterial {
         master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),

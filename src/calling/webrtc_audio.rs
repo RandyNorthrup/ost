@@ -1043,14 +1043,22 @@ fn restore_section(ours: &str, base: &str, mid: &str) -> String {
         .collect()
 }
 
-/// Whether an answer receives what we send on line `mid` (not rejected,
-/// and receiving).
+/// Whether an answer (or a peer's re-offer) receives what we send on line
+/// `mid` (not rejected, and receiving).
 pub fn answer_receives(answer: &str, mid: &str) -> bool {
     sections(answer).iter().any(|(m, text)| {
         m.as_deref() == Some(mid)
             && text.split_whitespace().nth(1) != Some("0")
             && matches!(section_direction(text), "recvonly" | "sendrecv")
     })
+}
+
+/// What the peer's level in `sdp` takes on our camera's line `mid` (see
+/// [`super::webrtc_video::negotiated_limits`]; None: all we send).
+#[cfg(feature = "video")]
+fn camera_ceiling(sdp: &str, mid: &str) -> Option<super::webrtc_video::SendLimits> {
+    video_line(sdp, mid, None)
+        .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp))
 }
 
 /// Whether an offer's screen-sharing line is sending (someone presents).
@@ -2238,6 +2246,16 @@ impl WebRtcAudioSession {
             .as_ref()
             .map(|m| m.to_ours(offer));
         let offer = mapped.as_deref().unwrap_or(offer);
+        // A re-offer that receives our camera says what the peer's level
+        // takes now, as an answer to ours does.
+        #[cfg(feature = "video")]
+        if let Some(mid) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| answer_receives(offer, mid))
+        {
+            self.send_control.set_ceiling(camera_ceiling(offer, mid));
+        }
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
         self.held_by_peer
             .store(offer_holds(offer), Ordering::Relaxed);
@@ -2860,6 +2878,17 @@ impl WebRtcAudioSession {
             let mut n = self.negotiated.lock().unwrap_or_else(|e| e.into_inner());
             *n = change.apply(*n);
         }
+        // An answer that takes our camera says again what the peer's level
+        // takes: a call whose first answer had no video (or a lower or
+        // higher level) is held to this one's.
+        #[cfg(feature = "video")]
+        if let Some(mid) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| accepted && answer_receives(answer, mid))
+        {
+            self.send_control.set_ceiling(camera_ceiling(answer, mid));
+        }
         // The sharing line we added (TASK-0523), taken: it's ours from now
         // on, in what later re-offers are answered from.
         #[cfg(feature = "video")]
@@ -3178,15 +3207,15 @@ impl WebRtcAudioSession {
         #[cfg(feature = "video")]
         let send_control: Arc<super::webrtc_video::SendControl> = Arc::default();
         // A peer whose level takes less than 720p30 gets less than that,
-        // with no processor to ask.
+        // with no processor to ask (and again from each answer that takes
+        // our camera, see `take_reoffer_answer`).
         #[cfg(feature = "video")]
-        if let Some(l) = offer
-            .video
-            .as_ref()
-            .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp))
-        {
-            send_control.set_ceiling(l);
-        }
+        send_control.set_ceiling(
+            offer
+                .video
+                .as_ref()
+                .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)),
+        );
         #[cfg(feature = "video")]
         let share_control: Arc<super::webrtc_video::SendControl> = Arc::default();
         #[cfg(feature = "video")]

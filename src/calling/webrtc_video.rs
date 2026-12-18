@@ -1399,13 +1399,14 @@ impl SendControl {
     }
 
     /// The most the peer's negotiated level takes (see
-    /// [`negotiated_limits`]); a processor's request may ask for less.
-    pub fn set_ceiling(&self, l: SendLimits) {
-        *self.ceiling.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
+    /// [`negotiated_limits`]; None: all we send); a processor's request may
+    /// ask for less. Set again whenever an answer negotiates the camera.
+    pub fn set_ceiling(&self, l: Option<SendLimits>) {
+        *self.ceiling.lock().unwrap_or_else(|e| e.into_inner()) = l;
     }
 
     /// The processor's latest request, held to the negotiated ceiling.
-    fn get(&self) -> Option<SendLimits> {
+    pub(super) fn get(&self) -> Option<SendLimits> {
         let asked = *self.limits.lock().unwrap_or_else(|e| e.into_inner());
         let ceiling = *self.ceiling.lock().unwrap_or_else(|e| e.into_inner());
         match (asked, ceiling) {
@@ -3119,7 +3120,7 @@ mod overuse_tests {
         let c = SendControl::default();
         assert_eq!(c.get(), None);
         let level = negotiated_limits("42c01e", "").unwrap();
-        c.set_ceiling(level);
+        c.set_ceiling(Some(level));
         assert_eq!(c.get(), Some(level));
         // A larger request is held to it, a smaller one is kept.
         c.set(SendLimits {
@@ -3136,6 +3137,9 @@ mod overuse_tests {
         });
         let got = c.get().unwrap();
         assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (405, 291, 15));
+        // A later answer at a higher level lifts the ceiling.
+        c.set_ceiling(None);
+        assert_eq!(c.get().map(|l| l.max_fs), Some(405));
     }
 
     #[test]
