@@ -6347,6 +6347,9 @@ async fn start_tagged(
     if let Some(answer) = &parsed {
         local.take_answered_twcc(answer);
     }
+    // What we keep of our offer for re-answers: without the transport-wide
+    // extension when the answer dropped it.
+    let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
     // Preheated or joined without audio: held from the first frame (as
     // set_held below).
     local.start_held = preheat || without_audio;
@@ -6358,7 +6361,7 @@ async fn start_tagged(
             Some(answer) => match WebRtcAudioSession::start_as_offerer(local, answer.clone()).await
             {
                 Ok(m) => {
-                    m.set_local_sdp(&offer);
+                    m.set_local_sdp(&kept_offer);
                     // A 1:1 call's data line, when the callee took ours.
                     if !meeting_media {
                         m.open_answered_data_line(&offer, &acceptance.sdp);

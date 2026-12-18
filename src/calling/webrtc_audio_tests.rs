@@ -575,6 +575,42 @@ async fn a_one_to_one_call_takes_its_data_line_in_its_dtls_session() {
     assert_eq!(b.data_source_id(), None);
 }
 
+/// A 1:1 call whose answer dropped transport-wide congestion control keeps
+/// its offer without it (`offer_to_keep`, as `start_tagged` caches it), so a
+/// later re-offer without it is answered without it too; one that kept it
+/// still answers with it.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_call_answered_without_twcc_re_answers_without_it() {
+    use super::super::twcc::EXTENSION_URI;
+    for answered_twcc in [false, true] {
+        let (mut la, mut lb) = (local(51, true).await, local(52, true).await);
+        let offer_sdp = la.offer_sdp_with_video();
+        assert!(offer_sdp.contains(EXTENSION_URI));
+        lb.twcc = answered_twcc;
+        let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&offer_sdp).unwrap(), true);
+        la.take_answered_twcc(&WebRtcOffer::parse(&answer_sdp).unwrap());
+        assert_eq!(la.twcc, answered_twcc);
+        let kept = offer_to_keep(&offer_sdp, la.twcc);
+        let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+        a.set_local_sdp(&kept);
+        // The callee turns its camera on: a re-offer from its own answer.
+        let reoffer = b.reoffer(Reoffer::Camera(true)).unwrap();
+        assert_eq!(reoffer.contains(EXTENSION_URI), answered_twcc);
+        let reanswer = a.answer_reoffer(&reoffer).unwrap();
+        assert_eq!(
+            reanswer.contains(EXTENSION_URI),
+            answered_twcc,
+            "{reanswer}"
+        );
+        assert_eq!(
+            reanswer.contains("transport-cc"),
+            answered_twcc,
+            "{reanswer}"
+        );
+    }
+}
+
 /// The 1:1 floor through a call's own set-up: every sender in a call has
 /// a control (`set_camera` and `start_share` pass it), so the floor has to
 /// come from the call, not from whether there is one. In a 1:1 call the

@@ -463,6 +463,25 @@ pub fn offer_holds(offer: &str) -> bool {
         .is_some_and(|(_, b)| matches!(section_direction(b), "sendonly" | "inactive"))
 }
 
+/// The SDP to keep for answering re-offers, after our offer was answered:
+/// as sent, but without transport-wide congestion control (its extmap and
+/// `transport-cc` feedback) when the answer didn't keep it (`twcc` false),
+/// so re-answers don't advertise an extension the call doesn't use.
+pub(crate) fn offer_to_keep(offer: &str, twcc: bool) -> String {
+    if twcc {
+        return offer.to_string();
+    }
+    offer
+        .split_inclusive('\n')
+        .filter(|l| {
+            let l = l.trim_end();
+            let extmap = l.starts_with("a=extmap:") && l.ends_with(super::twcc::EXTENSION_URI);
+            let feedback = l.starts_with("a=rtcp-fb:") && l.ends_with(" transport-cc");
+            !(extmap || feedback)
+        })
+        .collect()
+}
+
 /// Answer a re-offer (hold, resume, a camera turned on, a media processor
 /// adding streams) from our earlier SDP, following the new offer's m-lines
 /// one for one (RFC 3264 8): a section we already carry keeps our
