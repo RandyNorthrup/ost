@@ -74,6 +74,7 @@ on:
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
+      - src/api/preferences.rs
       - src/api/presence.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
@@ -100,6 +101,7 @@ on:
       - src/api/tabs.rs
       - src/api/teams.rs
       - src/api/url_preview.rs
+      - src/api/user_props.rs
       - src/auth/aad.rs
       - src/auth/broker.rs
       - src/auth/mod.rs
@@ -277,6 +279,7 @@ on:
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
+      - src/api/preferences.rs
       - src/api/presence.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
@@ -303,6 +306,7 @@ on:
       - src/api/tabs.rs
       - src/api/teams.rs
       - src/api/url_preview.rs
+      - src/api/user_props.rs
       - src/auth/aad.rs
       - src/auth/broker.rs
       - src/auth/mod.rs
