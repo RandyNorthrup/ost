@@ -8,7 +8,7 @@ QtObject {
     readonly property var modes: [
         ["HarnessMode_a11y_press_test.qml", ["--a11y-press-test"]],
         ["HarnessMode_about_test.qml", ["--about-test"]],
-        ["HarnessMode_accounts_cmd.qml", ["--accounts-cmd"]],
+        ["HarnessMode_accounts_cmd.qml", []],
         ["HarnessMode_accounts_test.qml", ["--accounts-test"]],
         ["HarnessMode_actions_test.qml", ["--actions-test"]],
         ["HarnessMode_activity_calendar_test.qml", []],

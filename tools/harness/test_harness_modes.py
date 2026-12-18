@@ -538,6 +538,18 @@ class Gating(unittest.TestCase):
         self.assertEqual(self.gate("true"), [])
         self.assertEqual(self.gate(f'{a}.indexOf("--x") >= 0', "        onRunningChanged: go()"), [])
 
+    def test_a_flag_property_with_a_value_of_its_own(self):
+        # HarnessMode_accounts_cmd.qml: --accounts-cmd=<file>, or
+        # OST_ACCOUNTS_CMD without the flag, so it is made in every run.
+        a = "Qt.application.arguments"
+        find = f'({a}.find(a => a.startsWith("--x=")) || "")'
+        own = f"        readonly property string file: {find}.slice(4) || backend.accountsCmdFile()"
+        self.assertEqual(self.gate("file.length > 0 && backend.testHarness()", own), [])
+        plain = f"        readonly property string file: {find}.slice(4)"
+        self.assertEqual(self.gate("file.length > 0", plain), ["--x"])
+        tail = f'        readonly property string file: {find}.split("=")[1] || ""'
+        self.assertEqual(self.gate("file.length > 0", tail), ["--x"])
+
 
 if __name__ == "__main__":
     unittest.main()
