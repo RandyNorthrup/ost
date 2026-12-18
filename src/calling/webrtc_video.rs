@@ -2051,6 +2051,34 @@ impl Cadence {
     }
 }
 
+/// Holds a sender to its frame rate: a frame goes when it is no more than
+/// a fifth of an interval ahead of its slot, and each frame sent moves the
+/// slot on by one interval. Over any stretch no more than `fps` frames a
+/// second go out (a 30 fps camera sent at a peer's 25 is thinned to 25,
+/// five frames in six), a slower camera is never thinned, and a frame a
+/// little early or late isn't dropped for it.
+#[derive(Default)]
+struct Pacer {
+    /// When the next frame is due.
+    due: Option<std::time::Instant>,
+}
+
+impl Pacer {
+    /// Whether a frame at `now` goes, at `fps` frames a second.
+    fn admit(&mut self, now: std::time::Instant, fps: u32) -> bool {
+        let interval = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
+        if self.due.is_some_and(|due| now + interval / 5 < due) {
+            return false;
+        }
+        // From the slot, not from now, so early frames don't add up and a
+        // late one doesn't cost the next; from at most one interval back,
+        // so a pause banks no more than one frame.
+        let floor = now.checked_sub(interval).unwrap_or(now);
+        self.due = Some(self.due.map_or(now, |due| due.max(floor)) + interval);
+        true
+    }
+}
+
 /// What a camera's sending took, logged every LOG_EVERY.
 #[derive(Default)]
 struct SendStats {
@@ -2089,7 +2117,7 @@ fn send_loop(
     media.set_codec(cfg.health, "H264 sw");
     let health = media.stream(cfg.health, ssrc);
     let mut sent = 0u64;
-    let mut last_frame: Option<std::time::Instant> = None;
+    let mut pacer = Pacer::default();
     let mut effects = cfg.effects.then(ost_vfx::Processor::new);
     let mut overuse = Overuse::new();
     let mut cadence = Cadence::default();
@@ -2127,8 +2155,6 @@ fn send_loop(
         } else {
             kbps
         };
-        // A little under the frame interval, so 15 fps cameras aren't halved.
-        let min_gap = std::time::Duration::from_millis(1000 / fps as u64 * 8 / 10);
         let f = match frames.recv_timeout(std::time::Duration::from_millis(250)) {
             // The newest frame: any that waited while we were busy are
             // skipped, so a slow moment never leaves the picture behind.
@@ -2156,12 +2182,12 @@ fn send_loop(
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
             continue;
         }
-        // Cameras may ignore the frame rate asked for: pace to SEND_FPS.
+        // Cameras may ignore the frame rate asked for, and a peer's level or
+        // a processor may ask for less than the camera gives: pace to `fps`.
         let now = std::time::Instant::now();
-        if last_frame.is_some_and(|t: std::time::Instant| now - t < min_gap) {
+        if !pacer.admit(now, fps) {
             continue;
         }
-        last_frame = Some(now);
         last_sent = now;
         let started = std::time::Instant::now();
         // Overloaded: the camera a step smaller, before the effects, and
@@ -3018,6 +3044,45 @@ mod overuse_tests {
         t += Duration::from_secs(5);
         c.note(t, 1);
         assert!(c.interval(30) <= Duration::from_millis(60));
+    }
+
+    /// How many of `n` frames `every` apart (every other one `2 * jitter`
+    /// late) the pacer lets through at `fps`.
+    fn paced(n: u32, every: Duration, jitter: Duration, fps: u32) -> u32 {
+        let (mut p, start) = (Pacer::default(), Instant::now());
+        (0..n)
+            .filter(|&i| {
+                let late = if i % 2 == 0 { jitter * 2 } else { Duration::ZERO };
+                p.admit(start + every * i + late, fps)
+            })
+            .count() as u32
+    }
+
+    #[test]
+    fn frames_are_paced_to_the_frame_rate_asked_for() {
+        let ms = Duration::from_millis;
+        let at_30 = Duration::from_secs_f64(1.0 / 30.0);
+        // A 30 fps camera for a peer whose level takes 25: 10 s carry 250
+        // frames, not 300 (the old 80 %-of-an-interval gap let all through).
+        assert_eq!(paced(300, at_30, ms(0), 25), 250);
+        // A camera at the rate asked for loses nothing, even a little
+        // early and late in turn.
+        assert_eq!(paced(300, at_30, ms(0), 30), 300);
+        assert_eq!(paced(300, at_30, ms(3), 30), 300);
+        // A 15 fps camera at 30 isn't halved, nor a 30 fps one at 24 thinned
+        // to less than 24.
+        assert_eq!(paced(150, at_30 * 2, ms(2), 30), 150);
+        assert_eq!(paced(300, at_30, ms(0), 24), 240);
+        // A screen captured at 30 for a 5 fps share: 5 a second.
+        assert!(paced(300, at_30, ms(0), 5) <= 51);
+        // A pause banks one frame at most: after 2 s without frames, the
+        // third of three frames 5 ms apart waits at 25 fps.
+        let (mut p, t) = (Pacer::default(), Instant::now());
+        let after = t + Duration::from_secs(2);
+        assert!(p.admit(t, 25));
+        assert!(p.admit(after, 25));
+        assert!(p.admit(after + ms(5), 25));
+        assert!(!p.admit(after + ms(10), 25));
     }
 
     #[test]
