@@ -51,13 +51,18 @@ Popup {
     property Item pendingItem: null
     property string pendingWho: ""
     // Only the card loaded for `who` (profile_card.mjs, review H7a).
-    readonly property var card: ProfileCardJs.cardFor(backend.profileCardJson, who)
+    readonly property var card: cardForTest && Mri.work(cardForTest.id) === who ? cardForTest : ProfileCardJs.cardFor(backend.profileCardJson, who)
+    /// Test harness: a made-up card shown instead of a loaded one (showCardForTest).
+    property var cardForTest: null
     readonly property string mri: card.id ? Mri.work(card.id) : who
     // Their data once it has loaded for this person (the full card shares
     // it), else what the hovered item showed.
     readonly property bool loaded: !!card.id && Mri.work(card.id) === who
     readonly property var p: (loaded && card.presence) || (fallbackPresence ? { availability: fallbackPresence } : ({}))
     readonly property bool hovered: cardHovered
+    /// The email row (test harness: the overlap scan hovers it, TASK-0877; set when the
+    /// card's content is made).
+    property Item emailRowForTest: null
     // What it shows, made while the pointer rests on a person (the card
     // opens 640 ms later) or when it first opens (TASK-0492), sets these.
     property real bodyHeight: 0
@@ -91,6 +96,19 @@ Popup {
     function hoverLeave() {
         openTimer.stop()
         if (opened && !cardHovered) closeTimer.restart()
+    }
+    /// Test harness (the overlap scan's hover-card fixture, TASK-0877; no account needed): shows
+    /// `fixture`, a made-up card ({ id, displayName, mail, presence }), under `item` as showFor
+    /// shows a person's, without loading anything.
+    function showCardForTest(fixture, item) {
+        cardForTest = fixture
+        inside.active = true
+        who = Mri.work(fixture.id); fallbackName = fixture.displayName || ""; fallbackPresence = ""
+        if (quickRef) quickRef.text = ""
+        const p = item.mapToItem(Overlay.overlay, 0, item.height)
+        x = Math.max(8, Math.min(Overlay.overlay.width - width - 8, p.x))
+        y = Math.max(8, Math.min(Overlay.overlay.height - 446 - 8, p.y + 8))
+        open()
     }
     function showFor(id, item) {
         inside.active = true
@@ -226,6 +244,7 @@ Popup {
                     }
                     Rectangle {
                         id: hcFill2
+                        Component.onCompleted: root.emailRowForTest = hcFill2
                         readonly property string mail: root.loaded ? (root.card.mail || "") : ""
                         visible: !!mail
                         x: 1; y: root.below + 46; width: 312.7; height: 32

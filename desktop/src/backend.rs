@@ -202,16 +202,25 @@ unsafe extern "C" {
     fn ost_set_taskbar_badge(count: i32, kind: *const core::ffi::c_char);
     /// How the banner window can be placed (src/native.cpp).
     fn ost_banner_support() -> i32;
+    /// A window's committed surface alpha bits (src/native.cpp).
+    fn ost_window_alpha_bits(title: *const core::ffi::c_char) -> i32;
     /// Make the banner window a layer-shell surface (src/native.cpp).
     fn ost_banner_prepare(title: *const core::ffi::c_char) -> bool;
     /// Let the banner window take the keyboard, or refuse it (src/native.cpp).
     fn ost_banner_keys(title: *const core::ffi::c_char, on: bool);
-    /// Put the banner window in a corner (src/native.cpp).
+    /// Put the banner window in a corner, on the output Settings pins
+    /// where the desktop has no primary one (src/native.cpp).
     fn ost_banner_place(
         title: *const core::ffi::c_char,
         corner: *const core::ffi::c_char,
         margin: i32,
+        output: *const core::ffi::c_char,
     );
+    /// The banner's last placement: its output (or the compositor's
+    /// choice) and the rule (src/native.cpp).
+    fn ost_banner_output() -> *const core::ffi::c_char;
+    /// Whether the desktop names a primary output (src/native.cpp).
+    fn ost_banner_has_primary() -> bool;
     /// The Sharing control bar's window as a layer-shell surface (Wayland).
     fn ost_toolbar_prepare(title: *const core::ffi::c_char) -> bool;
     fn ost_toolbar_place(title: *const core::ffi::c_char, x: i32, y: i32);
@@ -398,6 +407,10 @@ pub mod qobject {
         #[qinvokable]
         fn sign_out(self: Pin<&mut Backend>);
 
+        /// The app-wide error line's dismiss (×): it goes (issue #671).
+        #[qinvokable]
+        fn dismiss_status(self: Pin<&mut Backend>);
+
         /// The refused second personal account's dialog was answered:
         /// "Open Teams on the web" (`open_web`) or Cancel. Either way the
         /// sign-in is dropped: an added account's window closes, the
@@ -455,6 +468,11 @@ pub mod qobject {
         /// (TASK-0575); -1 otherwise.
         #[qinvokable]
         fn heap_in_use_mb(self: &Backend) -> f64;
+        /// Test-harness builds: microseconds on a monotonic clock (from
+        /// its first read), for timings finer than Date.now's 1 ms
+        /// (PerfTest's callwin step, TASK-0492); -1 otherwise.
+        #[qinvokable]
+        fn clock_us(self: &Backend) -> f64;
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -1246,6 +1264,11 @@ pub mod qobject {
         /// with a layer shell, 0 (the desktop's notifications instead).
         #[qinvokable]
         fn banner_support(self: &Backend) -> i32;
+        /// The surface alpha bits the window titled `title` committed (-2:
+        /// no such window): 0 for OST's opaque windows, 8 for its
+        /// see-through overlays (TASK-0860; the harness checks it).
+        #[qinvokable]
+        fn window_alpha_bits(self: &Backend, title: &QString) -> i32;
         /// Make the (not yet shown) banner window a layer-shell surface.
         #[qinvokable]
         fn prepare_banner_window(self: &Backend) -> bool;
@@ -1256,6 +1279,16 @@ pub mod qobject {
         /// TL).
         #[qinvokable]
         fn place_banner_window(self: &Backend, corner: &QString);
+        /// Where the banner went last and why ("DP-2 (KDE's primary
+        /// output; ...)", "the compositor's choice (no primary output;
+        /// ...)"); empty before the first.
+        #[qinvokable]
+        fn banner_output(self: &Backend) -> QString;
+        /// Whether the desktop names a primary output (X11, KDE Plasma):
+        /// where it doesn't (Hyprland, sway), Settings offers to pin the
+        /// banner to one (desktop.json `bannerOutput`).
+        #[qinvokable]
+        fn banner_has_primary(self: &Backend) -> bool;
         /// Annotate's window (titled `title`): an overlay above everything.
         #[qinvokable]
         fn prepare_annotation_overlay(self: &Backend, title: &QString) -> bool;
@@ -1393,6 +1426,8 @@ use files::FILES;
 use settings::SETTINGS_BACKEND;
 #[path = "backend_domain.rs"]
 pub(crate) mod domain;
+#[path = "backends_registry.rs"]
+mod registry;
 use calendar::CALENDAR;
 use calling::{CALL, CallRust};
 
@@ -3540,6 +3575,77 @@ fn dispose_preheat(mut p: Preheat) {
     });
 }
 
+/// The pre-join's details `now` with a meeting theme's fetched pictures
+/// (`pictured`), while they still show the meeting the pictures were
+/// fetched for (`first`, the details that went out with its theme): the
+/// same title, times and theme. Whatever changed meanwhile (the meeting's
+/// checks) stays (TASK-0780).
+fn with_theme_pictures(
+    now: &str,
+    first: &serde_json::Value,
+    pictured: serde_json::Value,
+) -> Option<String> {
+    let mut now: serde_json::Value = serde_json::from_str(now).ok()?;
+    if !["title", "start", "end", "theme"]
+        .iter()
+        .all(|k| now[*k] == first[*k])
+    {
+        return None;
+    }
+    now["theme"] = pictured;
+    Some(now.to_string())
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod theme_pictures_tests {
+    use super::with_theme_pictures;
+    use serde_json::json;
+
+    fn first() -> serde_json::Value {
+        json!({
+            "title": "Review", "start": "1", "end": "2",
+            "theme": { "name": "OST", "accent": "#167878", "logoLight": "", "logoDark": "" },
+            "checks": {},
+        })
+    }
+
+    #[test]
+    fn the_pictures_join_the_details_with_checks_that_changed_meanwhile() {
+        let mut now = first();
+        now["checks"] = json!({ "captcha": true });
+        let mut pictured = first()["theme"].clone();
+        pictured["logoLight"] = json!("file:///cache/meeting-themes/a.img");
+        let out: serde_json::Value = serde_json::from_str(
+            &with_theme_pictures(&now.to_string(), &first(), pictured).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            out["theme"]["logoLight"],
+            "file:///cache/meeting-themes/a.img"
+        );
+        assert_eq!(out["checks"]["captcha"], true);
+    }
+
+    #[test]
+    fn no_pictures_for_a_closed_or_another_meetings_pre_join() {
+        let pictured = first()["theme"].clone();
+        assert_eq!(with_theme_pictures("", &first(), pictured.clone()), None);
+        let mut other = first();
+        other["title"] = json!("Standup");
+        assert_eq!(
+            with_theme_pictures(&other.to_string(), &first(), pictured.clone()),
+            None
+        );
+        let mut unthemed = first();
+        unthemed["theme"] = serde_json::Value::Null;
+        assert_eq!(
+            with_theme_pictures(&unthemed.to_string(), &first(), pictured),
+            None
+        );
+    }
+}
+
 /// The pre-join window opened for a meeting: join it hidden as Teams'
 /// preheat does, and tell the window whether it offers Phone audio as
 /// Teams' pre-join decides it (teams_cli::calling::phone_audio::
@@ -3639,7 +3745,23 @@ async fn preheat_for_prejoin(
                                 tracing::info!(present = %people["present"], organizers = %people["organizers"], "pre-join: people in the meeting");
                                 checks.merge(&call.join_checks());
                                 info_out = true;
+                                // The meeting's theme (Teams Premium's meeting
+                                // customization policy, TASK-0780): its colour
+                                // now, its pictures once fetched (below).
+                                let theme = api::meeting_branding::branding_info(d)
+                                    .and_then(api::meeting_branding::meeting_theme);
                                 let info = serde_json::json!({
+                                    "theme": theme.as_ref().map(|t| serde_json::json!({
+                                        "name": t.name,
+                                        "accent": t.accent,
+                                        // Teams' shades of the accent on its
+                                        // light and dark reference colours
+                                        // (null: Teams' own colours there).
+                                        "light": crate::meeting_palette::theme_shades(&t.accent, false),
+                                        "dark": crate::meeting_palette::theme_shades(&t.accent, true),
+                                        "logoLight": "", "logoDark": "",
+                                        "backgroundLight": "", "backgroundDark": "",
+                                    })),
                                     "title": i.title,
                                     "start": i.start.map(|t| t.to_string()).unwrap_or_default(),
                                     "end": i.end.map(|t| t.to_string()).unwrap_or_default(),
@@ -3659,7 +3781,37 @@ async fn preheat_for_prejoin(
                                         .unwrap_or_default(),
                                 })
                                 .to_string();
+                                // (Queued first: the pictures' update below
+                                // can't arrive before the details it merges
+                                // into, even when they're cached.)
+                                let first = info.clone();
                                 let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                                if let Some(t) = theme {
+                                    // Its pictures, then merged into the
+                                    // details the pre-join shows by then, if
+                                    // they're still this meeting's.
+                                    let qt = qt.clone();
+                                    runtime().spawn(async move {
+                                        let first: serde_json::Value = serde_json::from_str(&first).unwrap_or_default();
+                                        let mut pictured = first["theme"].clone();
+                                        for (k, uri) in [
+                                            ("logoLight", t.logo_light),
+                                            ("logoDark", t.logo_dark),
+                                            ("backgroundLight", t.background_light),
+                                            ("backgroundDark", t.background_dark),
+                                        ] {
+                                            if !uri.is_empty() {
+                                                pictured[k] = crate::video_effects::theme_image(&uri).await.into();
+                                            }
+                                        }
+                                        let _ = qt.queue(move |_| {
+                                            let now = calling::prejoin_info_json().to_string();
+                                            if let Some(updated) = with_theme_pictures(&now, &first, pictured) {
+                                                calling::set_prejoin_info_json(QString::from(updated.as_str()));
+                                            }
+                                        });
+                                    });
+                                }
                             }
                         }
                         // No meeting details to go with them: the checks go
@@ -4546,162 +4698,6 @@ fn rtt_outbox() -> &'static tokio::sync::mpsc::UnboundedSender<String> {
         });
         tx
     })
-}
-
-/// Log media health every 5 s while a call lasts.
-/// Our side of someone's transfer or park (Teams' onTransferRequested):
-/// place the call they asked for, carrying their transferor and context;
-/// once it is answered tell them (transferAcceptance, then
-/// transferCompletion code 0) and carry on in the new call; else report
-/// the failure (code 500).
-/// Teams Rooms' handling of an incoming call (RigelCallHandler's
-/// onCallStateNotified, then byomAutoAcceptService.acceptCall): fetch the
-/// full invitation (its invitationData), decide within Teams' 4 seconds,
-/// then accept by itself (the microphone on, the camera when video is
-/// allowed; a meeting's invitation joins as a meeting) or ring on the
-/// room's console for someone in the room to answer.
-async fn room_incoming(
-    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    call_id: Option<String>,
-    peer: String,
-    peer_id: String,
-    video: bool,
-) {
-    use teams_cli::calling::room_mode::Decision;
-    let (conference, thread) = {
-        let slot = call_slot().lock().await;
-        match slot.ringing.as_ref().filter(|c| c.call_id() == call_id) {
-            Some(c) => (c.is_conference(), c.thread_id()),
-            None => return,
-        }
-    };
-    let auto_exit = teams_cli::calling::room_mode::auto_exits_when_alone(thread.as_deref());
-    let checked = tokio::time::timeout(std::time::Duration::from_secs(4), async {
-        let auth = CallAuth::load().await.ok();
-        // The early attach goes out without the slot; its reply is kept
-        // on the call if it's still ringing.
-        let probe = {
-            let slot = call_slot().lock().await;
-            let call = slot.ringing.as_ref().filter(|c| c.call_id() == call_id)?;
-            auth.as_ref().and_then(|a| a.probe_video_request(call))
-        };
-        let probed = match probe {
-            Some(request) => Some(request.await),
-            None => None,
-        };
-        let mut slot = call_slot().lock().await;
-        let call = slot.ringing.as_mut().filter(|c| c.call_id() == call_id)?;
-        if let Some(probed) = probed {
-            call.probed(probed);
-        }
-        let tenant = teams_cli::config::Config::load()
-            .ok()
-            .and_then(|c| c.tenant_id());
-        Some((
-            crate::room_host::decide(call, tenant.as_deref()),
-            call.has_video(),
-            call.meeting_details().cloned(),
-        ))
-    })
-    .await;
-    let (decision, offered, details) = match checked {
-        Ok(Some(d)) => d,
-        // Taken or gone meanwhile.
-        Ok(None) => return,
-        Err(_) => {
-            tracing::info!("room mode: auto-accept timed out");
-            (Decision::Ring("Timed_out"), video, None)
-        }
-    };
-    // Teams Rooms' auto exit goes by the meeting's details (its type and
-    // schedule; a channel's Meet now is ad hoc too); without them, by its
-    // chat.
-    let kind = details
-        .as_ref()
-        .map(teams_cli::calling::room_mode::meeting_kind);
-    if let Some(d) = &details {
-        let keys: Vec<&String> = d
-            .as_object()
-            .map(|o| o.keys().collect())
-            .unwrap_or_default();
-        let (meeting_type, end_time) = (d.get("meetingType").cloned(), d.get("endTime").cloned());
-        tracing::info!(
-            ?kind,
-            ?meeting_type,
-            ?end_time,
-            ?keys,
-            "room mode: meeting details"
-        );
-    }
-    let auto_exit = match &kind {
-        Some(k) => k.adhoc,
-        None => auto_exit,
-    };
-    // Teams Rooms' title for the call: from its conversation (the chat's
-    // topic and kind, else who else is in it).
-    let (title, thread_meeting) = match tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        room_call_title(thread.as_deref(), &peer, &peer_id),
-    )
-    .await
-    {
-        Ok(t) => t,
-        Err(_) => (
-            teams_cli::calling::room_mode::call_title(
-                &teams_cli::calling::room_mode::CallConversation {
-                    others: vec![peer.clone()],
-                    ..Default::default()
-                },
-            ),
-            None,
-        ),
-    };
-    // Without the invitation's meeting details, the chat's meeting.
-    let auto_exit = match (&kind, &thread_meeting) {
-        (None, Some(m)) if !m.meeting_type.is_empty() => m.meeting_type == "Adhoc",
-        _ => auto_exit,
-    };
-    let meeting_end = kind
-        .and_then(|k| k.end)
-        .or_else(|| {
-            thread_meeting
-                .as_ref()
-                .map(|m| m.end.clone())
-                .filter(|e| !e.is_empty() && !e.starts_with("0001-"))
-        })
-        .unwrap_or_default();
-    tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
-    let accept = match decision {
-        Decision::Accept { video } => Some(video),
-        Decision::Ring(reason) => {
-            tracing::info!(reason, "room mode: ringing on the console");
-            None
-        }
-    };
-    let _ = qt.queue(move |mut this| {
-        calling::set_call_peer(QString::from(peer.as_str()));
-        calling::set_call_peer_id(QString::from(peer_id.as_str()));
-        calling::set_call_video_offered(offered);
-        calling::set_call_meeting(conference);
-        calling::set_call_scheduled(false);
-        calling::set_call_meet_now(false);
-        calling::set_call_adhoc_meeting(false);
-        calling::set_call_group(false);
-        this.as_mut().rust_mut().roster.clear();
-        this.as_mut().rust_mut().room_auto_exit = auto_exit;
-        with_core(|b| b.set_room_meeting_end(QString::from(meeting_end.as_str())));
-        // The meeting's chat: its calendar entry (end time) for Teams Rooms'
-        // end-of-meeting auto exit.
-        calling::set_call_thread_id(QString::from(thread.as_deref().unwrap_or_default()));
-        this.as_mut().rust_mut().room_saw_others = false;
-        this.as_mut().rust_mut().room_escalated = false;
-        this.as_mut().rust_mut().room_call_title = title;
-        calling::set_call_state(QString::from("ringing"));
-        if let Some(video) = accept {
-            tracing::info!(video, conference, "room mode: auto-accepting");
-            this.as_mut().accept_call(video);
-        }
-    });
 }
 
 /// Teams Rooms' title for a call in `thread` from `caller`: the thread's
@@ -6738,13 +6734,9 @@ const MERGE_LEAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(15
 
 /// How many chats to load per request.
 const CHAT_LIMIT: usize = 50;
-/// How long the chat list waits for pushes to stop before reloading
-/// (`reload_chats_soon`), and the longest it waits in a steady stream.
-const CHAT_RELOAD_QUIET: std::time::Duration = std::time::Duration::from_millis(400);
-const CHAT_RELOAD_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-/// A read of the chat list (`reload_chats`) is under way.
+/// A read of the chat list (`reload_chats`) is under way. (When pushes
+/// read it: chat::ListReadPlan.)
 static CHAT_RELOAD_RUNNING: AtomicBool = AtomicBool::new(false);
-
 /// The engine runtime's worker threads: one per CPU, at least 4 (so a few
 /// slow tasks, a keyring read or a busy JSON parse, don't hold up the
 /// requests behind them) and at most 8 (TASK-0458; it was 2).
@@ -7209,9 +7201,25 @@ pub(crate) fn status_request_dropped(
 /// A short, single-line error for the status bar. Never includes tokens:
 /// engine errors are built from endpoint error codes, not response bodies.
 fn short_error(e: &anyhow::Error) -> String {
-    let text = format!("{e:#}");
-    let line = text.lines().next().unwrap_or_default();
-    line.chars().take(200).collect()
+    // (Its cause in words, never a request's URL or an id: a chat GET's URL
+    // used to fill the 200 characters before the cause, issue #671. Where it
+    // happened goes to the log.)
+    tracing::debug!(detail = %api::client::error_detail(e, 400), "error");
+    api::client::display_error(e, 200)
+}
+
+/// After something worked (a chat's messages loaded, the chat list read):
+/// the app-wide error line goes when it told of a failure that passes with
+/// time, a throttle, the network, the service's own trouble, now over
+/// (issue #671: Randy's stayed up for hours after the throttle that raised
+/// it ended). Another (an action refused) stays until dismissed.
+pub(crate) fn clear_status_after_success() {
+    with_core(|mut b| {
+        let text = b.rust().status_text.to_string();
+        if !text.is_empty() && api::client::is_passing_error(&text) {
+            b.as_mut().set_status_text(QString::default());
+        }
+    });
 }
 
 /// Channel id → its last activity (ms), from the chat service's list.
@@ -7366,6 +7374,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "created": c.created_ms,
                 "memberTitle": c.member_title,
                 "memberNames": c.member_names,
+                "memberCount": c.member_count,
                 "alone": c.alone,
                 "left": c.left,
                 "peerMri": c.peer.clone().or_else(|| outgoing::callee_mri_for_chat(&c.id, &my_oid)),
@@ -7448,6 +7457,15 @@ impl UnreadChats {
     /// The chat changed (a push named it).
     fn touch(&mut self, id: &str) {
         *self.changes.entry(id.to_string()).or_default() += 1;
+    }
+
+    /// A push named the chat: it changed, unless the push was a quiet one
+    /// for it (`quiet`: a read receipt or your own read's echo, which leave
+    /// its unread state as it was; chat::quiet_pushes).
+    fn pushed(&mut self, id: &str, quiet: &HashSet<String>) {
+        if !quiet.contains(id) {
+            self.touch(id);
+        }
     }
 
     fn insert(&mut self, id: String) -> bool {
@@ -7623,6 +7641,52 @@ mod unread_chats_tests {
 fn unread_to_check() -> &'static std::sync::Mutex<HashSet<String>> {
     static SET: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::new();
     SET.get_or_init(Default::default)
+}
+
+/// Chats a message loss's resync read back (TASK-0707): their unread
+/// check reads past the service's latest hundred until they come, as they
+/// may have changed before more than a hundred others did while OST was
+/// closed (Codex on #486). Taken by the check that covers them.
+fn unread_check_beyond_latest() -> &'static std::sync::Mutex<HashSet<String>> {
+    static SET: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(Default::default)
+}
+
+/// Of the chats a check reads (`ids`), those whose state may lie past the
+/// latest hundred ([`unread_check_beyond_latest`]), taken from that set.
+fn take_beyond_latest(ids: &[String]) -> HashSet<String> {
+    let Ok(mut set) = unread_check_beyond_latest().lock() else {
+        return HashSet::new();
+    };
+    ids.iter().filter(|id| set.remove(*id)).cloned().collect()
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod beyond_latest_tests {
+    use super::*;
+
+    // Codex on #486: a check takes the chats it covers from the set of
+    // those read back after a message loss; the others wait for theirs.
+    #[test]
+    fn a_check_takes_only_the_read_back_chats_it_reads() {
+        unread_check_beyond_latest().lock().unwrap().extend([
+            "19:beyond-a@thread.v2".to_string(),
+            "19:beyond-b@thread.v2".to_string(),
+        ]);
+        let ids = vec![
+            "19:beyond-a@thread.v2".to_string(),
+            "19:pushed@thread.v2".to_string(),
+        ];
+        assert_eq!(
+            take_beyond_latest(&ids),
+            HashSet::from(["19:beyond-a@thread.v2".to_string()])
+        );
+        // Taken once.
+        assert!(take_beyond_latest(&ids).is_empty());
+        let rest = vec!["19:beyond-b@thread.v2".to_string()];
+        assert_eq!(take_beyond_latest(&rest).len(), 1);
+    }
 }
 
 /// Messages deleted from this app since it started. Teams shows its
@@ -8912,35 +8976,143 @@ impl AppLoadBackoff {
 const TEAMS_PERSONAL_WEB: &str = "https://teams.live.com/v2/";
 /// The desktop's own settings page for Teams' "Manage Windows settings"
 /// links: date and time ("timezone"), region and language ("region") or
-/// notifications ("notifications", its Do not disturb),
+/// notifications ("notifications", its Do not disturb), and for Teams'
+/// "Open privacy settings" the apps' camera access ("camera"),
 /// in KDE Plasma or GNOME; None elsewhere (the link is then not shown).
 fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> {
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .to_uppercase();
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let on_path = |p: &str| {
         std::env::var_os("PATH")
             .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
     };
+    os_settings_command_in(kind, &desktop, on_path, plasma_module_installed)
+}
+
+/// Whether a System Settings module that isn't part of every Plasma is
+/// installed: its .desktop file.
+fn plasma_module_installed(m: &str) -> bool {
+    let dirs = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    std::env::split_paths(&dirs).any(|d| {
+        d.join("applications")
+            .join(format!("{m}.desktop"))
+            .is_file()
+    })
+}
+
+/// [`os_settings_command`] for `desktop` (XDG_CURRENT_DESKTOP), with the
+/// programs `on_path` and the Plasma modules `has_module` says are there.
+fn os_settings_command_in(
+    kind: &str,
+    desktop: &str,
+    on_path: impl Fn(&str) -> bool,
+    has_module: impl Fn(&str) -> bool,
+) -> Option<(&'static str, Vec<&'static str>)> {
+    let desktop = desktop.to_uppercase();
     if desktop.contains("KDE") && on_path("systemsettings") {
         let module = match kind {
             "timezone" => "kcm_clock",
             "region" => "kcm_regionandlang",
             "notifications" => "kcm_notifications",
+            // Application Permissions (Plasma's flatpak-kcm, not always
+            // installed).
+            "camera" if has_module("kcm_app-permissions") => "kcm_app-permissions",
             _ => return None,
         };
         return Some(("systemsettings", vec![module]));
     }
     if desktop.contains("GNOME") && on_path("gnome-control-center") {
         let panel = match kind {
-            "timezone" => "datetime",
-            "region" => "region",
-            "notifications" => "notifications",
+            "timezone" => vec!["datetime"],
+            "region" => vec!["region"],
+            "notifications" => vec!["notifications"],
+            // Privacy & Security ▸ Cameras (GNOME 46 on).
+            "camera" => vec!["privacy", "camera"],
             _ => return None,
         };
-        return Some(("gnome-control-center", vec![panel]));
+        return Some(("gnome-control-center", panel));
     }
     None
+}
+
+/// Where the desktop's settings let OST use the camera again once its
+/// privacy settings block it, as the desktop names it: KDE Plasma's and
+/// GNOME's (by XDG_CURRENT_DESKTOP); None on a desktop OST doesn't know,
+/// and on a Plasma without Application Permissions (`kde_page`: flatpak-kcm
+/// isn't always installed; seen on linuxlt's Kubuntu 26.04).
+fn camera_privacy_place(desktop: &str, kde_page: bool) -> Option<&'static str> {
+    let desktop = desktop.to_uppercase();
+    if desktop.contains("KDE") {
+        kde_page.then_some("System Settings ▸ Application Permissions")
+    } else if desktop.contains("GNOME") {
+        Some("Settings ▸ Privacy & Security ▸ Cameras")
+    } else {
+        None
+    }
+}
+
+/// Teams' "Allow Teams to access your camera. Go to your privacy settings
+/// to allow it." while the desktop's privacy settings block the camera
+/// (the Camera portal refused OST), naming where on KDE Plasma and GNOME;
+/// "" while they don't.
+pub(crate) fn camera_blocked_text() -> String {
+    if !teams_cli::calling::camera_pw::blocked() {
+        return String::new();
+    }
+    camera_blocked_message()
+}
+
+/// [`camera_blocked_text`]'s text on this desktop, blocked or not.
+pub(crate) fn camera_blocked_message() -> String {
+    camera_blocked_text_for(&this_desktop(), camera_page_here(), false)
+}
+
+/// The text of Teams' permission coachmark under its title ("Allow Teams
+/// to access your camera"), as [`camera_blocked_text`] names the page;
+/// "" while the camera isn't blocked.
+pub(crate) fn camera_blocked_detail() -> String {
+    if !teams_cli::calling::camera_pw::blocked() {
+        return String::new();
+    }
+    camera_blocked_text_for(&this_desktop(), camera_page_here(), true)
+}
+
+fn this_desktop() -> String {
+    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()
+}
+
+/// Whether Plasma's Application Permissions page is there. (In the Flatpak
+/// the host's modules can't be seen: it is named, as KDE's Flatpak support
+/// brings it.)
+fn camera_page_here() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
+        || plasma_module_installed("kcm_app-permissions")
+}
+
+/// The blocked camera's text: Teams' camera toggle tooltip ("Allow Teams
+/// to access your camera. Go to your privacy settings to allow it."), or
+/// with `detail` its coachmark's text ("Teams needs permission to access
+/// your device. Go to your privacy settings to allow it", without its
+/// "then close this window and join again": OST asks again by itself).
+fn camera_blocked_text_for(desktop: &str, kde_page: bool, detail: bool) -> String {
+    match (camera_privacy_place(desktop, kde_page), detail) {
+        (Some(place), false) => teams_cli::i18n::fill(
+            &tr("Allow OST to access your camera. Go to %1 to allow it."),
+            &[place],
+        ),
+        (None, false) => {
+            tr("Allow OST to access your camera. Go to your privacy settings to allow it.")
+        }
+        (Some(place), true) => teams_cli::i18n::fill(
+            &tr("OST needs permission to access your device. Go to %1 to allow it."),
+            &[place],
+        ),
+        (None, true) => tr(
+            "OST needs permission to access your device. Go to your privacy settings to allow it.",
+        ),
+    }
 }
 
 /// Settings ▸ Privacy ▸ "Turn off my camera and mic when my screen locks"
@@ -9208,6 +9380,12 @@ pub(crate) fn forget_signed_out_account_state() {
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
+    // (A message loss's read-back chats and this run's call tags were the
+    // account's: TASK-0707.)
+    if let Ok(mut s) = unread_check_beyond_latest().lock() {
+        s.clear();
+    }
+    teams_cli::calling::outgoing::forget_call_tags();
     remove_profile_state_files();
 }
 
@@ -9883,7 +10061,9 @@ impl NextPost {
                 .map(|a| {
                     a.iter()
                         .filter_map(|c| c.as_str().map(str::to_string))
-                        .filter(|c| c.ends_with("@thread.tacv2"))
+                        // A legacy channel's id is checked against the teams
+                        // list when the post is sent (cross_post_targets).
+                        .filter(|c| c.ends_with("@thread.tacv2") || c.ends_with("@thread.skype"))
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -10218,6 +10398,55 @@ fn keep_timeline(key: &str) {
     }
 }
 
+/// What a chat's open reads, each read's answer or error.
+pub(crate) type OpenReads = (
+    anyhow::Result<api::messages::TimelinePage>,
+    anyhow::Result<(api::messages::ConversationFacts, Option<u64>)>,
+    anyhow::Result<Option<api::messages::SeenRule>>,
+    anyhow::Result<api::msgactions::RcMetadata>,
+    anyhow::Result<Vec<String>>,
+);
+
+/// A chat's open: one round of requests, made together (TASK-0457): the
+/// newest page, the conversation (its facts and your read position), its
+/// read horizons, saved messages and pins, as Teams loads them. Each waits
+/// out a throttle and asks again, as Teams' retry policy does: the page and
+/// the conversation instead of failing the open (issue #671: one 429 closed
+/// the chat-service gate and every chat opened meanwhile stayed blank), the
+/// others instead of giving it none (Codex on #694: a chat opened while the
+/// gate was closed showed no pins, saved messages or read receipts until
+/// its next load).
+pub(crate) async fn open_reads(client: &TeamsClient, chat_id: &str) -> OpenReads {
+    use crate::open_timing::timed;
+    tokio::join!(
+        timed(
+            "req: timeline page",
+            retry_throttled(|| api::messages::read_timeline_page(
+                client,
+                chat_id,
+                api::messages::PAGE_SIZE,
+                None
+            ))
+        ),
+        timed(
+            "req: conversation",
+            retry_throttled(|| api::messages::conversation_state(client, chat_id))
+        ),
+        timed(
+            "req: peer read horizon",
+            retry_throttled(|| api::messages::peer_read_horizon(client, chat_id))
+        ),
+        timed(
+            "req: rc metadata",
+            retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
+        ),
+        timed(
+            "req: pinned ids",
+            retry_throttled(|| api::msgactions::pinned_ids(client, chat_id))
+        ),
+    )
+}
+
 /// A chat's timeline: the newest page, under the older pages already
 /// loaded; with the newest message's ids and whether older ones remain.
 /// `tombstones`: a posts channel keeps everyone's deleted messages (Teams'
@@ -10234,31 +10463,7 @@ async fn load_messages(
     // (Messages pushed after this aren't on the page: kept, with_pushed.)
     let asked = std::time::Instant::now();
     let client = timed("load: client", TeamsClient::new()).await?;
-    // One round of requests, made together (TASK-0457): the newest page,
-    // the conversation (its facts and your read position), its read
-    // horizons, saved messages and pins, as Teams loads them.
-    let (page, state, horizon, rc, pinned) = tokio::join!(
-        timed(
-            "req: timeline page",
-            api::messages::read_timeline_page(&client, &chat_id, api::messages::PAGE_SIZE, None)
-        ),
-        timed(
-            "req: conversation",
-            api::messages::conversation_state(&client, &chat_id)
-        ),
-        timed(
-            "req: peer read horizon",
-            api::messages::peer_read_horizon(&client, &chat_id)
-        ),
-        timed(
-            "req: rc metadata",
-            api::msgactions::rc_metadata(&client, &chat_id)
-        ),
-        timed(
-            "req: pinned ids",
-            api::msgactions::pinned_ids(&client, &chat_id)
-        ),
-    );
+    let (page, state, horizon, rc, pinned) = open_reads(&client, &chat_id).await;
     let page = page?;
     let merge_watch = Watch::start();
     let (facts, position) = state.unwrap_or_else(|e| {
@@ -10563,6 +10768,13 @@ async fn ensure_recorder(meeting: &teams_cli::calling::recorder::Meeting) -> any
     anyhow::bail!("The meeting's recorder didn't join")
 }
 
+/// Whether a call event's callback tag (`tag`) is one this run never gave
+/// a call: an earlier run's call, whose late events the kept chat endpoint
+/// can bring (TASK-0707). Untagged events aren't.
+fn event_of_another_run(tag: Option<&str>) -> bool {
+    tag.is_some_and(|t| !teams_cli::calling::outgoing::call_tag_issued(t))
+}
+
 /// A call event's callback tag (`callTag`), if it has one.
 fn event_call_tag(json: &str) -> Option<String> {
     if !json.contains("\"callTag\"") {
@@ -10636,6 +10848,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
     let call_tag = event_call_tag(json);
+    // A tag this process never gave a call belongs to a call of an earlier
+    // run (the chat socket's endpoint is kept across runs, so Trouter can
+    // bring its late events here): never this run's.
+    if event_of_another_run(call_tag.as_deref()) {
+        tracing::debug!(tag = ?call_tag, "event for a call tag this run never gave out");
+        return;
+    }
     // The consult call's events (its own callback tag): its end takes us
     // back to the held call; the rest is its own.
     if let Some(tag) = call_tag.clone() {
@@ -11844,7 +12063,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         // check; it rings on the console only when that doesn't accept it.
         let room = teams_cli::calling::room_mode::is_active();
         if room {
-            runtime().spawn(room_incoming(
+            runtime().spawn(calling::room_incoming(
                 qt.clone(),
                 call_id.clone(),
                 peer.clone(),
@@ -15178,11 +15397,70 @@ mod toast_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name, photo_target,
-        should_notify,
+        camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones, chat_muted,
+        is_post_thread, listed_chat_name, os_settings_command_in, photo_target, should_notify,
     };
     use serde_json::json;
     use teams_cli::api::directory::PhotoOwner;
+
+    /// A camera the desktop's privacy settings block: Teams' wording, with
+    /// where to allow it on KDE Plasma and GNOME, and Teams' "Open privacy
+    /// settings" opening that page where the desktop has it.
+    #[test]
+    fn a_blocked_camera_says_where_to_allow_it() {
+        assert_eq!(
+            camera_blocked_text_for("KDE", true, false),
+            "Allow OST to access your camera. Go to System Settings ▸ Application Permissions to allow it."
+        );
+        // Plasma without Application Permissions: no page to name.
+        assert_eq!(
+            camera_blocked_text_for("KDE", false, false),
+            "Allow OST to access your camera. Go to your privacy settings to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("ubuntu:GNOME", false, false),
+            "Allow OST to access your camera. Go to Settings ▸ Privacy & Security ▸ Cameras to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("Hyprland", true, false),
+            "Allow OST to access your camera. Go to your privacy settings to allow it."
+        );
+        assert_eq!(camera_privacy_place("", true), None);
+        // The coachmark's text under its title doesn't say the title again.
+        assert_eq!(
+            camera_blocked_text_for("KDE", true, true),
+            "OST needs permission to access your device. Go to System Settings ▸ Application Permissions to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("Hyprland", false, true),
+            "OST needs permission to access your device. Go to your privacy settings to allow it."
+        );
+
+        let all = |_: &str| true;
+        let none = |_: &str| false;
+        assert_eq!(
+            os_settings_command_in("camera", "KDE", all, all),
+            Some(("systemsettings", vec!["kcm_app-permissions"]))
+        );
+        // Plasma without Application Permissions (flatpak-kcm): no link.
+        assert_eq!(os_settings_command_in("camera", "KDE", all, none), None);
+        assert_eq!(
+            os_settings_command_in("camera", "ubuntu:GNOME", all, none),
+            Some(("gnome-control-center", vec!["privacy", "camera"]))
+        );
+        // (Not installed, or in the Flatpak, where neither is on PATH.)
+        assert_eq!(os_settings_command_in("camera", "GNOME", none, all), None);
+        assert_eq!(os_settings_command_in("camera", "Hyprland", all, all), None);
+        // The other pages as before.
+        assert_eq!(
+            os_settings_command_in("timezone", "KDE", all, none),
+            Some(("systemsettings", vec!["kcm_clock"]))
+        );
+        assert_eq!(
+            os_settings_command_in("region", "GNOME", all, none),
+            Some(("gnome-control-center", vec!["region"]))
+        );
+    }
 
     /// Only a channel post's thread keeps its deleted messages (Teams'
     /// post view shows their tombstones); a chat or channel window doesn't.

@@ -42,6 +42,10 @@ override_dh_auto_install:
 	install -Dm755 $(PKG)/install-hfp-calls.sh debian/ost-desktop/usr/share/ost-desktop/install-hfp-calls.sh
 	install -Dm644 $(PKG)/ost-hfp-calls.dbus.conf debian/ost-desktop/usr/share/ost-desktop/ost-hfp-calls.dbus.conf
 	install -Dm644 $(PKG)/ost-hfp-calls.wireplumber.conf debian/ost-desktop/usr/share/ost-desktop/ost-hfp-calls.wireplumber.conf
+	# Headset call buttons: the logged-in user's access to Telephony HID
+	# devices only (udev reloads its rules itself; replug the headset).
+	install -Dm644 $(PKG)/udev/70-ost-hid-telephony.rules debian/ost-desktop/usr/lib/udev/rules.d/70-ost-hid-telephony.rules
+	install -Dm755 $(PKG)/udev/ost-hid-telephony debian/ost-desktop/usr/lib/udev/ost-hid-telephony
 	install -Dm644 LICENSE debian/ost-desktop/usr/share/doc/ost-desktop/LICENSE
 	install -Dm644 desktop/THIRD-PARTY-NOTICES.md debian/ost-desktop/usr/share/doc/ost-desktop/THIRD-PARTY-NOTICES.md
 	install -Dm755 $(REL)/teams-cli debian/teams-cli/usr/bin/teams-cli

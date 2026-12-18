@@ -90,13 +90,13 @@
    "unqualified": 6
   },
   "desktop/qml/AudioFlyout.qml": {
-   "unqualified": 27
+   "unqualified": 1
   },
   "desktop/qml/AudioRecapPlayer.qml": {
    "unqualified": 4
   },
   "desktop/qml/AudioSettingsPane.qml": {
-   "unqualified": 24
+   "unqualified": 1
   },
   "desktop/qml/AudioTestDialog.qml": {
    "unqualified": 17
@@ -178,7 +178,7 @@
    "unqualified": 267
   },
   "desktop/qml/CallsDialPane.qml": {
-   "unqualified": 22
+   "unqualified": 1
   },
   "desktop/qml/CallsView.qml": {
    "unqualified": 27,
@@ -224,7 +224,7 @@
    "unqualified": 5
   },
   "desktop/qml/ChannelMeetingsPane.qml": {
-   "unqualified": 12
+   "unqualified": 1
   },
   "desktop/qml/ChannelMenu.qml": {
    "unqualified": 4
@@ -510,10 +510,6 @@
   "desktop/qml/GreetingDialog.qml": {
    "unqualified": 1
   },
-  "desktop/qml/HarnessTimers.qml": {
-   "missing-property": 40,
-   "unused-imports": 4
-  },
   "desktop/qml/HelpView.qml": {
    "unqualified": 13
   },
@@ -619,7 +615,7 @@
    "unqualified": 4
   },
   "desktop/qml/MeetingNotesPane.qml": {
-   "unqualified": 14
+   "unqualified": 1
   },
   "desktop/qml/MeetingOptionsDialog.qml": {
    "missing-property": 2,
@@ -629,7 +625,7 @@
    "unqualified": 1
   },
   "desktop/qml/MeetingRecapsView.qml": {
-   "unqualified": 13
+   "unqualified": 1
   },
   "desktop/qml/MeetingReportDialog.qml": {
    "unqualified": 7
@@ -742,7 +738,7 @@
    "unqualified": 4
   },
   "desktop/qml/PaPane.qml": {
-   "unqualified": 17
+   "unqualified": 1
   },
   "desktop/qml/PauseNotificationsDialog.qml": {
    "unqualified": 1
@@ -877,7 +873,7 @@
    "unqualified": 3
   },
   "desktop/qml/RecordingConsent.qml": {
-   "unqualified": 12
+   "unqualified": 1
   },
   "desktop/qml/ReminderPresets.qml": {
    "unqualified": 2
@@ -1087,13 +1083,13 @@
    "unqualified": 5
   },
   "desktop/qml/VideoClipRecorder.qml": {
-   "unqualified": 37
+   "unqualified": 2
   },
   "desktop/qml/VideoEffectsPane.qml": {
    "unqualified": 38
   },
   "desktop/qml/VideoEffectsState.qml": {
-   "unqualified": 40
+   "unqualified": 7
   },
   "desktop/qml/VideoFilterHost.qml": {
    "unqualified": 5

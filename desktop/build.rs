@@ -23,7 +23,9 @@ fn main() {
         "qml/ListKeys.qml",
         "qml/LeaveChatDialog.qml",
         "qml/Conversation.qml",
+        "qml/MessagesLoadError.qml",
         "qml/Avatar.qml",
+        "qml/StatusBanner.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
         "qml/SignInWeb.qml",
@@ -51,6 +53,8 @@ fn main() {
         "qml/KeyboardShortcuts.qml",
         "qml/MentionsView.qml",
         "qml/PreJoin.qml",
+        "qml/CameraPermissionCoachmark.qml",
+        "qml/PreJoinCancelButton.qml",
         "qml/RoomHome.qml",
         "qml/RoomAutoExit.qml",
         "qml/OneDriveView.qml",
@@ -108,6 +112,8 @@ fn main() {
         "qml/AdaptiveCard.qml",
         "qml/HeroCard.qml",
         "qml/HoverBar.qml",
+        "qml/BubbleHover.qml",
+        "qml/SafeZone.qml",
         "qml/ReactionSummary.qml",
         "qml/BarButton.qml",
         "qml/PressedLine.qml",
@@ -431,6 +437,19 @@ fn main() {
         "qml/OverlapScan.qml",
         "qml/WebSsoRedirectTest.qml",
     ];
+    // The harness's modes (TASK-0866): one file per launch flag,
+    // qml/HarnessMode_<flag>.qml, and their list, qml/HarnessModes.qml,
+    // which HarnessTimers.qml reads (tools/harness/harness_modes.py writes
+    // it). Like the rest of the harness, test-harness builds only.
+    let mut harness_modes: Vec<String> = std::fs::read_dir("qml")
+        .expect("qml dir")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("HarnessMode_") && name.ends_with(".qml"))
+        .map(|name| format!("qml/{name}"))
+        .collect();
+    harness_modes.sort();
+    harness_modes.push("qml/HarnessModes.qml".to_string());
     let singletons = ["qml/IconCache.qml", "qml/Mri.qml", "qml/Presence.qml"];
     // A .qml or .js file is built in only when it is listed here: say so
     // when one in qml/ isn't (Main.qml would then fail to load it).
@@ -446,6 +465,7 @@ fn main() {
                 .chain(&harness_qml)
                 .chain(&singletons)
                 .any(|q| *q == rel)
+                && !harness_modes.contains(&rel)
             {
                 println!(
                     "cargo::warning={rel} is not in desktop/build.rs's QML list, so it is not built in"
@@ -455,6 +475,7 @@ fn main() {
     }
     if std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some() {
         qml.extend(harness_qml);
+        qml.extend(harness_modes.iter().map(String::as_str));
     }
     // Cargo reruns this script only for the paths it names. A directory
     // covers every file in it, so a file added to or removed from qml/ (or
@@ -625,6 +646,7 @@ fn main() {
         .file("src/backend_app_host.rs")
         .file("src/backend_chat.rs")
         .file("src/backend_calling.rs")
+        .file("src/backends_registry.rs")
         .file("src/video_item.rs")
         .file("src/key_typer.rs")
         .file("src/window_tool.rs")
@@ -687,6 +709,7 @@ fn main() {
     println!("cargo::rerun-if-changed=src/vfxpicture.cpp");
     println!("cargo::rerun-if-changed=src/videonode.cpp");
     println!("cargo::rerun-if-changed=src/videonode.h");
+    println!("cargo::rerun-if-changed=src/wayland_decorations.h");
     build_websso_plugin(cxx);
     // Packed relative relocations (DT_RELR, glibc 2.36 and binutils 2.38;
     // every package targets glibc 2.43 or later): the binary's 11 MB of

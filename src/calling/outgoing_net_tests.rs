@@ -2339,6 +2339,7 @@ fn late_answer(tag: &str, links: Value) -> event_hub::Event {
             "body": { "callAcceptance": { "mediaContent": { "blob": "v=0" }, "links": links } },
         })
         .to_string(),
+        session: crate::auth::session(),
     }
 }
 
@@ -2368,6 +2369,7 @@ async fn a_late_answer_to_a_failed_join_is_hung_up() {
     tx.send(event_hub::Event {
         kind: EventKind::Chat,
         json: "{}".into(),
+        session: crate::auth::session(),
     })
     .unwrap();
     tx.send(late_answer("t1", json!({ "callLeg": leg("lateLeg") })))

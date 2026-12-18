@@ -88,3 +88,21 @@ export function monthWeeks(monthStart, weekStart) {
     const lead = (first.getDay() - ws + 7) % 7;
     return Math.ceil((lead + days) / 7);
 }
+
+/// The first `count` local whole hours at or after `fromMs` (ms each), one
+/// local hour apart: a day view's hour lines. Whole local hours, not whole
+/// UTC ones, so a zone half or a quarter of an hour off UTC (Kolkata,
+/// Kathmandu) labels its lines at its own hours (#433's RSVP day view).
+export function hourLines(fromMs, count) {
+    const d = new Date(fromMs);
+    if (d.getMinutes() || d.getSeconds() || d.getMilliseconds()) {
+        d.setMinutes(0, 0, 0);
+        d.setHours(d.getHours() + 1);
+    }
+    const out = [];
+    for (let i = 0; i < count; i++) {
+        out.push(d.getTime());
+        d.setHours(d.getHours() + 1);
+    }
+    return out;
+}

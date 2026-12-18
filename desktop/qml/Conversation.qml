@@ -970,10 +970,16 @@ Rectangle {
     // Load a channel's tabs once it's known which team it's in.
     // (By the id itself: while the conversation switches, isChannel can
     // still hold the last one's.)
-    readonly property string tabsKey: chatId.endsWith("@thread.tacv2") && teamId ? teamId + "|" + chatId : ""
+    // (A legacy @thread.skype id is a channel's when the teams list names
+    // it, which teamId, read from that list by the id, says.)
+    readonly property string tabsKey: (chatId.endsWith("@thread.tacv2") || chatId.endsWith("@thread.skype")) && teamId ? teamId + "|" + chatId : ""
     onTabsKeyChanged: if (tabsKey) appHostBackend.channelTabsLoad(teamId, chatId, chatName)
     // A chat's own tabs (Add a tab's): its thread properties.
-    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0 ? chatId : ""
+    // (Never for a listed legacy @thread.skype channel, though isChannel may
+    // still hold the last conversation's: teamId, read by the id, says so,
+    // and its chat load would replace the channel's tabs.)
+    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0
+        && !(chatId.endsWith("@thread.skype") && teamId) ? chatId : ""
     onChatTabsKeyChanged: if (chatTabsKey) appHostBackend.chatTabsLoad(chatId)
     /// Teams' "+" (Add a tab): chats, meeting chats and channels.
     readonly property bool canAddTab: !backend.personalAccount && !pane && (!popout || windowTabs) && !isSelf && chatId.indexOf("19:") === 0
@@ -1038,17 +1044,16 @@ Rectangle {
     // and write it as plain text.
     // Test hook: show the hover bar on this message (--actions-test).
     property string forceBarId: ""
-    // Teams' hover bar keeps a 1500 ms pointer safe zone (Fluent's
-    // safeZone timeout, 318259 `Xc`; TASK-0645): leaving a message upwards,
-    // towards its bar over the message above, keeps that bar up for 1.5 s
-    // and the message above's own bar down, so the pointer can reach ···.
-    property string safeBarId: ""
+    // Teams' hover bar keeps Fluent's safe zone (318259 `Xc`; TASK-0645,
+    // TASK-0852): leaving a message towards its bar over the message above
+    // keeps that bar up, and the message above's own bar down, while the
+    // pointer heads for the bar (at most 1.5 s), so it can reach ···.
+    SafeZone { id: safeZone }
     // Teams shows the hover bar only to a member of the chat (318259,
     // isUserMember): once its roster is in and you aren't on it (a chat
     // you left, opened from search), there's none (TASK-0645).
     readonly property bool userMember: isChannel || pane || chatMembers.length === 0
         || chatMembers.some(m => String(m.mri || "").toLowerCase() === String(backend.userMri || "").toLowerCase())
-    Timer { id: safeBarTimer; interval: 1500; onTriggered: root.safeBarId = "" }
     // The message being quoted in the compose box (Reply with quote).
     property var quoting: null
     function replyWithQuote(m) {
@@ -1582,6 +1587,10 @@ Rectangle {
     function closeMessageMenuForTest() { msgHost.messageMenuNow().close() }
     function messageMenuForTest() { return msgHost.messageMenuNow() }
     function messageMenuItemsForTest(m, rightClick, context) { return msgHost.messageMenuItems(m, rightClick, context) }
+    /// The bubbles of the messages in view (window coordinates) and which of
+    /// them has its hover bar up, for PerfTest's hover step (TASK-0852).
+    function hoverTargetsForTest() { return HoverPlace.bubblesInView(list) }
+    function barsUpForTest() { return HoverPlace.barsUp(list) }
     /// A message's hover bar, while its delegate exists.
     function hoverBarForTest(id) {
         for (let i = 0; i < list.count; i++) {
@@ -1599,13 +1608,14 @@ Rectangle {
     function openEmojiForTest() { msgHost.openEmojiFor(compose) }
     function formatForTest(a, b, tag) { input.select(a, b); root.wrapSelection(tag) }
     function openParticipantsForTest() { participants.visible = true }
+    function closeParticipantsForTest() { participants.visible = false }
     function sendForTest() { root.sendCompose() }
     function chatAppsForTest() { return chatApps }
     function insertTextForTest(t) { compose.insertText(t) }
     onChatIdChanged: {
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         root.deleteFailedIds = ({})
-        safeBarTimer.stop(); root.safeBarId = ""
+        safeZone.end()
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
         // A pasted file link's card and its access banner stay with the
@@ -1848,6 +1858,12 @@ Rectangle {
     // Showing the messages kept from the last visit while they load
     // (chatBackend.messagesCached for the main conversation).
     property bool messagesStale: false
+    // The open chat's messages couldn't load (issue #671): why, when they're
+    // asked for again by themselves (ms; 0: not scheduled), and Retry, from
+    // the chat backend that loads them (the main conversation's).
+    property var loadSource: null
+    readonly property string loadError: loadSource ? loadSource.messagesError : ""
+    readonly property real loadRetryAt: loadSource ? loadSource.messagesRetryAt : 0
     // A thread pane's replies (its "{N} replies" divider).
     readonly property int threadReplies: root.threadPane ? root.messages.filter(m => m.id !== root.threadRoot && m.kind === "message").length : 0
     readonly property bool perfOn: perfTimed && backend.perfEnabled()
@@ -2992,7 +3008,9 @@ Rectangle {
                 x: parent.width - width; y: parent.height
                 minRowWidth: 278
                 items: [
-                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked },
+                    // (Not yet in a legacy @thread.skype channel: OST's channel
+                    // meeting takes a @thread.tacv2 id.)
+                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked && root.chatId.endsWith("@thread.tacv2") },
                     { key: "schedule", label: qsTr("Schedule meeting"), icon: "calendar-add-20" },
                     { key: "view", label: qsTr("View meetings"), icon: "calendar-ltr-20" }
                 ]
@@ -3554,6 +3572,13 @@ Rectangle {
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
+        // While the safe zone holds a bar, the pointer's moves over the
+        // list: it lets go as soon as they leave the zone (TASK-0852).
+        // Off otherwise, so a move costs nothing more.
+        HoverHandler {
+            enabled: safeZone.holding !== ""
+            onPointChanged: safeZone.track(point.scenePosition)
+        }
         // Teams free's start of a 1:1 you started (teams.live.com,
         // 2026-11-28): over the first message, their 96 px picture,
         // "Now chatting with {first name}" (20/28 bold) 12 under it and
@@ -3613,7 +3638,7 @@ Rectangle {
         onContentYChanged: {
             root.navSoon()
             // (The hover bar closes on scroll: no safe zone holds it.)
-            if (root.safeBarId !== "") { safeBarTimer.stop(); root.safeBarId = "" }
+            if (safeZone.holding !== "") safeZone.end()
             if (root.rowsDirty) return
             const i = topIndex()
             if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "" && !root.historyCut) {
@@ -3646,6 +3671,8 @@ Rectangle {
             // bubble's top edge, over the message above). Teams' bar is
             // always on top: raise the message while its bar shows.
             z: actions.shown ? 2 : 1
+            readonly property alias bubbleForTest: bubble
+            readonly property bool barUpForTest: actions.shown
             function focusReactions() { actions.made = true; actions.item.focusReactions() }
             // The keyboard (root.messageKey): the message takes the focus,
             // its ring around the bubble (or the row), its bar up.
@@ -4370,6 +4397,13 @@ Rectangle {
                 id: bubble
                 visible: !msg.isRow && !msg.editingThis
                 y: msg.bubbleY
+                // The hover bar's region: the bubble, as Teams (TASK-0852).
+                BubbleHover {
+                    id: msgHover
+                    messageId: msg.modelData.id || ""
+                    zone: safeZone
+                    bar: actions.item as Item
+                }
                 // Inline pictures, then GIFs and stickers.
                 readonly property var imgs: (msg.modelData.images || []).concat(msg.modelData.media || [])
                 readonly property bool imageOnly: imgs.length > 0 && msg.modelData.text === "Image"
@@ -5061,10 +5095,10 @@ Rectangle {
                     selectionColor: theme.selectionFill
                     selectedTextColor: theme.text
                     // Teams' 14/20 text (a fixed 20 px line).
-                    // Sanitised by the engine to a safe subset.
-                    text: msg.modelData.deleted ? qsTr("This message has been deleted.")
+                    // Keep the format fixed: switching to PlainText exposes Qt's serialized HTML.
+                    text: msg.modelData.deleted ? theme.esc(qsTr("This message has been deleted."))
                         : bubble.textStyle + root.marked(msg.modelData.id, msg.modelData.html ? theme.messageHtml(msg.modelData.html) : theme.esc(msg.modelData.text))
-                    textFormat: msg.modelData.deleted ? TextEdit.PlainText : TextEdit.RichText
+                    textFormat: TextEdit.RichText
                     wrapMode: TextEdit.Wrap
                     font.family: theme.font; font.pixelSize: theme.base
                     // Teams' tombstone: italic, in the normal text colour.
@@ -5072,7 +5106,7 @@ Rectangle {
                     color: theme.onFill(bubble, theme.text)
                     onLinkActivated: link => root.openLink(link)
                     HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
-                    Accessible.name: msg.modelData.text
+                    Accessible.name: msg.modelData.deleted ? qsTr("This message has been deleted.") : msg.modelData.text
                     // A grouped message's time, for screen readers only
                     // (Teams' persistent timestamp, aria-label "Today at
                     // 3:04 PM.", TASK-0614).
@@ -5387,14 +5421,6 @@ Rectangle {
                 reactions: msg.reactions
                 }
             }
-            HoverHandler {
-                id: msgHover
-                // (Left upwards, towards the bar: its safe zone.)
-                onHoveredChanged: {
-                    if (hovered) { if (root.safeBarId === msg.modelData.id) { safeBarTimer.stop(); root.safeBarId = "" } }
-                    else if (actions.shown && point.position.y <= bubble.y + 4) { root.safeBarId = msg.modelData.id; safeBarTimer.restart() }
-                }
-            }
             // Fluent's focus ring on the focused message: 2 px, 2 outside
             // the bubble (Teams' ::after, inset -2), radius 4.
             Rectangle {
@@ -5502,8 +5528,8 @@ Rectangle {
             Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
-                    && (root.safeBarId === "" || root.safeBarId === msg.modelData.id) && root.userMember
-                readonly property bool wanted: can && (msgHover.hovered || root.safeBarId === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
+                    && (safeZone.holding === "" || safeZone.holding === msg.modelData.id) && root.userMember
+                readonly property bool wanted: can && (msgHover.hovered || safeZone.holding === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
                 readonly property bool shown: !!item && item.visible
                 property bool made: false
                 onWantedChanged: if (wanted) made = true
@@ -7986,5 +8012,16 @@ Rectangle {
             onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)
             onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         }
+    }
+    // Couldn't load: the cause, the automatic retry and Retry, over the
+    // message list (a bar over a kept timeline, else in its middle).
+    MessagesLoadError {
+        th: root.th
+        anchors { left: list.left; right: list.right; top: header.bottom; bottom: list.bottom }
+        visible: root.chatOpen && root.tab === "" && root.loadError.length > 0
+        error: root.loadError
+        retryAt: root.loadRetryAt
+        overMessages: list.count > 0
+        onRetry: if (root.loadSource) root.loadSource.retryMessages()
     }
 }

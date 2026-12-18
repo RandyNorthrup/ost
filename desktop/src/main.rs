@@ -32,6 +32,7 @@ mod launcher_badge;
 mod link_gate;
 mod lock_watch;
 mod loopback_ws;
+mod meeting_palette;
 mod mem_trim;
 #[cfg(feature = "test-harness")]
 mod net_guard_test;
@@ -53,6 +54,7 @@ mod video_effects;
 mod video_item;
 #[cfg(feature = "test-harness")]
 mod video_item_test;
+mod video_pace;
 mod web_sso;
 #[cfg(feature = "test-harness")]
 mod websso_redirect_test;
@@ -67,6 +69,8 @@ unsafe extern "C" {
     /// sets it (src/webengine.cpp; Qt WebEngine itself is loaded when a web
     /// page is first shown).
     fn ost_webengine_initialize();
+    /// Opaque windows ask for no alpha channel (src/native.cpp, TASK-0860).
+    fn ost_opaque_surfaces();
     /// Qt WebEngine's libraries opened on the calling thread (its QML
     /// plugin, at Qt's QML path), ahead of the silent renewal; true once
     /// they are (src/webengine.cpp).
@@ -82,6 +86,9 @@ unsafe extern "C" {
     /// Quitting, after the QML engine went and before the application
     /// goes: the web views still there are deleted; returns how many.
     fn ost_quit_web_finish() -> core::ffi::c_int;
+    // src/native.cpp: SIGTERM, SIGINT and SIGHUP end the event loop as
+    // Quit does (TASK-0864); false if the pipe couldn't be made.
+    fn ost_quit_on_signals() -> bool;
     /// Development: load QML from a directory (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_dev_qml_dir(engine: *mut core::ffi::c_void, dir: *const core::ffi::c_char);
@@ -1143,7 +1150,20 @@ fn main() {
     // SAFETY: no arguments; on the main thread, once, before the
     // QGuiApplication exists, as the graphics API must be chosen.
     unsafe { ost_webengine_initialize() };
+    // Before the application: OST's windows commit no alpha channel (only
+    // its see-through overlays ask for one), so no compositor shows the
+    // desktop through them (TASK-0860).
+    // SAFETY: no arguments; on the main thread, once, before the
+    // QGuiApplication exists, as Qt wants the default surface format set.
+    unsafe { ost_opaque_surfaces() };
     let mut app = QGuiApplication::new();
+    // A logout, systemctl stop or kill quits as Quit does: the teardown
+    // below runs, so Qt WebEngine ends its zygote and renderers first
+    // (TASK-0864).
+    // SAFETY: on the main (GUI) thread, the application just made.
+    if !app.is_null() && !unsafe { ost_quit_on_signals() } {
+        tracing::warn!("quit on SIGTERM: no pipe; a signal ends OST without its teardown");
+    }
     // Wayland compositors match windows to io.github.RandyNorthrup.ost.desktop
     // by app id, which is how the window gets the OST icon.
     QGuiApplication::set_desktop_file_name(&QString::from("io.github.RandyNorthrup.ost"));
@@ -1170,6 +1190,7 @@ fn main() {
             || a.starts_with("--video-item-")
             || a.starts_with("--net-guard-test")
             || a == "--glue-test"
+            || a == "--quit-signal-test"
             || a == CHECK_WEB_FLAG
     }) {
         backend::prefetch_overview();
@@ -1192,6 +1213,10 @@ fn main() {
     // --glue-test: the C++ glue QML calls, on their own (TASK-0591).
     #[cfg(feature = "test-harness")]
     let glue_test = args.iter().any(|a| a == "--glue-test");
+    // --quit-signal-test: --check-web's page, staying open, so a SIGTERM
+    // can be checked to quit through the teardown below (TASK-0864).
+    #[cfg(feature = "test-harness")]
+    let quit_signal_test = args.iter().any(|a| a == "--quit-signal-test");
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // OST_QML_DIR (development, test-harness builds only): QML from a
@@ -1281,7 +1306,7 @@ fn main() {
                 &cxx_qt_lib::QByteArray::from(include_str!("glue_test.qml")),
                 &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/GlueTest.qml"),
             );
-        } else if check_web {
+        } else if check_web || quit_signal_test {
             load_check_web(engine.as_mut());
         } else {
             engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
@@ -1574,6 +1599,7 @@ mod tests {
             (&["--nav-test"][..], "--nav-test"),
             (&["--cal-test", "--cal-page-steps=cv.x()"], "--cal-test"),
             (&["--loop-test"], "--loop-test"),
+            (&["--quit-signal-test"], "--quit-signal-test"),
             (&["/tmp/shot.png"], "/tmp/shot.png"),
             (&["--room", "--shots=/tmp"], "--shots=/tmp"),
             (&["--tray"], "--tray"),

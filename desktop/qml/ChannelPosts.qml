@@ -213,7 +213,8 @@ Item {
             scheduleAllowed: true
             urgentOffered: false
             replyPopups: true
-            meetNowInReply: root.meetNowAllowed
+            // (Not yet in a legacy @thread.skype channel, as the header's.)
+            meetNowInReply: root.meetNowAllowed && root.channelId.endsWith("@thread.tacv2")
             onMeetNowRequested: root.meetNowInThread(channel, channelTitle, postId)
             canRecordClip: root.host ? root.host.canRecordClip : false
             onRecordClipRequested: if (root.host) root.host.recordClipFor(rbox)

@@ -363,6 +363,12 @@ async fn channels_and_chosen_links_invite_no_one() {
         .await
         .unwrap();
     assert_eq!(r, record(&f, ("", ""), true));
+    // A legacy channel the caller knows to be one (the teams list names it):
+    // the record alone too, no invitation to its members.
+    let r = send_record_in(&client, "19:legacy@thread.skype", &f, true)
+        .await
+        .unwrap();
+    assert_eq!(r, record(&f, ("", ""), true));
     let chosen = CloudFile {
         share_url: "https://l/chosen".into(),
         share_id: "c-1".into(),

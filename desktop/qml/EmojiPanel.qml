@@ -386,10 +386,28 @@ Item {
         width: 20; height: 20; clip: true
         property string svg: ""
         readonly property string file: { backend.emoticonsVersion; return backend.emoticonCategoryIcon(categoryId) }
-        onFileChanged: if (file) {
+        // The icon's request, until it answers. A tab can go first: closing
+        // the picker drops its tabs (it makes nothing while closed), and so
+        // does the catalog coming in. Its request goes with it, so a late
+        // answer finds no tab to colour (a TypeError at every early close).
+        property var request: null
+        function dropRequest() {
+            const r = ci.request
+            ci.request = null
+            if (r) { r.onreadystatechange = null; r.abort() }
+        }
+        Component.onDestruction: ci.dropRequest()
+        onFileChanged: {
+            ci.dropRequest()
+            if (!ci.file) return
             const xhr = new XMLHttpRequest()
-            xhr.onreadystatechange = function() { if (xhr.readyState === XMLHttpRequest.DONE) ci.svg = xhr.responseText }
-            xhr.open("GET", file); xhr.send()
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState !== XMLHttpRequest.DONE || !ci || ci.request !== xhr) return
+                ci.request = null
+                ci.svg = xhr.responseText
+            }
+            ci.request = xhr
+            xhr.open("GET", ci.file); xhr.send()
         }
         Image {
             width: 20; height: 40

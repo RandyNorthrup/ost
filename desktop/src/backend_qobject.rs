@@ -917,6 +917,18 @@ impl qobject::Backend {
         crate::mem_trim::heap_in_use_mb()
     }
 
+    pub fn clock_us(&self) -> f64 {
+        if !cfg!(feature = "test-harness") {
+            return -1.0;
+        }
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+            * 1e6
+    }
+
     pub fn perf_mark(&self, stage: &QString, took_ms: f64, count: i32) {
         crate::open_timing::mark(&stage.to_string(), took_ms, i64::from(count));
     }
@@ -957,6 +969,12 @@ impl qobject::Backend {
                 "couldn't change where the sign-in is kept: {}",
                 short_error(&e)
             );
+        }
+    }
+
+    pub fn dismiss_status(mut self: Pin<&mut Self>) {
+        if !self.rust().status_text.is_empty() {
+            self.as_mut().set_status_text(QString::default());
         }
     }
 
@@ -1110,7 +1128,7 @@ impl qobject::Backend {
                         tracing::warn!("missed {n} push events; reloading");
                         let _ = qt.queue(|mut this| {
                             this.as_mut().reload_messages();
-                            this.as_mut().reload_chats_soon();
+                            this.as_mut().reload_chats_soon(true);
                         });
                         continue;
                     }
@@ -1119,6 +1137,35 @@ impl qobject::Backend {
                 if ev.kind == EventKind::Connected {
                     // Teams replays its offline queue when Trouter connects.
                     outbox().replay();
+                    continue;
+                }
+                // Pushes lost while away (TASK-0707): each flow read again
+                // as Teams' Trouter listeners do on `trouter.message_loss`.
+                if ev.kind == EventKind::MessageLoss {
+                    let tags: Vec<String> = serde_json::from_str::<serde_json::Value>(&ev.json)
+                        .ok()
+                        .and_then(|v| v["tags"].as_array().cloned())
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(|t| t.as_str().map(str::to_string))
+                        .collect();
+                    // "messaging": the delta sync, and the chats it names
+                    // as new read as their pushes would have been.
+                    if tags.iter().any(|t| t == "messaging") {
+                        runtime().spawn(resync_lost_chats());
+                    }
+                    // "": presence (TrouterPresenceListener).
+                    if tags.iter().any(String::is_empty) {
+                        super::chat::poll_presence_now();
+                    }
+                    // "tps": the tpsUpdate pushes, of which OST takes the
+                    // calendar's: the calendar reloads as on its push.
+                    if tags.iter().any(|t| t == "tps") {
+                        teams_cli::event_hub::publish(EventKind::Calendar, "{}".to_string());
+                    }
+                    // "messagingsync" and "pinnedchannel": no Teams listener
+                    // reads anything again for them (Teams' worker bundles,
+                    // 2026-12-15); they're only acknowledged.
                     continue;
                 }
                 if ev.kind == EventKind::Call {
@@ -1139,6 +1186,17 @@ impl qobject::Backend {
                 if matches!(ev.kind, EventKind::BetterTogether | EventKind::RoomRemote) {
                     continue;
                 }
+                // A message read back after a message loss (TASK-0707) is
+                // history, not news: it notifies nothing, and whether its
+                // chat is unread is read back from the chat's read horizon
+                // (it may have been read on another device meanwhile). One
+                // read back for a sign-in that has ended since is dropped:
+                // nothing of it is kept after the sign-out (Codex on #486).
+                let recovered_in = api::messages::recovered_push_session(&ev.json);
+                if recovered_in.is_some_and(|s| s != teams_cli::auth::session()) {
+                    continue;
+                }
+                let recovered = recovered_in.is_some();
                 // (parsed once for everything read from it below)
                 let push = teams_cli::event_hub::ChatPush::parse(&ev.json);
                 // A call started or ended in one of our chats: maybe on
@@ -1146,7 +1204,7 @@ impl qobject::Backend {
                 if push.call_activity() {
                     CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                 }
-                for m in push.message_events() {
+                for m in push.message_events().into_iter().filter(|_| !recovered) {
                     let qt2 = qt.clone();
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().typer_posted(&m);
@@ -1166,7 +1224,24 @@ impl qobject::Backend {
                 if ids.is_empty() {
                     continue;
                 }
-                let unread = push.unread_conversation_ids(&me);
+                // A group chat made for you holds only its AddMember, which
+                // the chat service's lists leave out: kept, so it still
+                // reads unread after a restart, as in Teams (TASK-0707).
+                // (For the sign-in it came in, or the read-back's: not one
+                // that has ended since it was published.)
+                for (id, m) in push.quiet_messages() {
+                    let session = recovered_in.unwrap_or(ev.session);
+                    api::quiet_chats::note_pushed_in(&id, &m, &me, session);
+                }
+                let unread = if recovered {
+                    // (Its check reads past the latest hundred chats.)
+                    if let Ok(mut s) = unread_check_beyond_latest().lock() {
+                        s.extend(ids.iter().cloned());
+                    }
+                    Vec::new()
+                } else {
+                    push.unread_conversation_ids(&me)
+                };
                 tracing::info!(chats = ids.len(), new = unread.len(), "chat push");
                 // (The new messages it carries whole: the open chat's are
                 // shown from it, TASK-0546.)
@@ -1175,9 +1250,30 @@ impl qobject::Backend {
                     .into_iter()
                     .filter(|w| !w.messages.is_empty())
                     .collect();
+                // (Its new messages for the list's rows, files too, and the
+                // edits, deletes and reactions rows settle from: TASK-0882.)
+                let rows: Vec<_> = push
+                    .row_messages()
+                    .into_iter()
+                    .filter(|w| !w.messages.is_empty())
+                    .collect();
+                let edits = push.message_changes();
                 let arrived = std::time::Instant::now();
-                let _ = qt
-                    .queue(move |mut this| this.as_mut().on_chat_push(ids, unread, whole, arrived));
+                // (What it changed of each conversation: whether the chat
+                // list needs a read, TASK-0849.)
+                let changes = push.list_changes();
+                let horizons = push.conversation_horizons();
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut().on_chat_push(
+                        ids,
+                        unread,
+                        whole,
+                        (rows, edits),
+                        changes,
+                        horizons,
+                        arrived,
+                    )
+                });
             }
         });
     }
@@ -1615,6 +1711,11 @@ impl qobject::Backend {
                         }
                         this.as_mut().set_signed_in(true);
                         chat::set_chats_failed(false);
+                        // (Untitled chats a throttle left unnamed: named by
+                        // a later list read, TASK-0868.)
+                        if api::chat_names_left() {
+                            CHAT.with(|c| c.reload_chats_soon(false));
+                        }
                         let personal = teams_cli::config::Config::load()
                             .ok()
                             .and_then(|c| c.identity().map(|i| i.is_personal()))
@@ -5009,6 +5110,12 @@ impl qobject::Backend {
         });
     }
 
+    pub fn window_alpha_bits(&self, title: &QString) -> i32 {
+        let t = std::ffi::CString::new(title.to_string()).unwrap_or_default();
+        // SAFETY: on the Qt thread; the title is a C string.
+        unsafe { ost_window_alpha_bits(t.as_ptr()) }
+    }
+
     pub fn banner_support(&self) -> i32 {
         if banners_available() {
             // SAFETY: on the Qt thread.
@@ -5145,14 +5252,41 @@ impl qobject::Backend {
             c @ ("BR" | "TR" | "BL" | "TL") => std::ffi::CString::new(c).unwrap_or_default(),
             _ => c"BR".to_owned(),
         };
-        // SAFETY: on the Qt thread; both are C strings.
+        // The output Settings ▸ Notifications pins the banner to where the
+        // desktop has no primary output (desktop.json `bannerOutput`, an
+        // output's name; empty: the compositor's choice).
+        let output = with_settings(|m| {
+            m.get("bannerOutput")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
+        });
+        let output = std::ffi::CString::new(output).unwrap_or_default();
+        // SAFETY: on the Qt thread; all three are C strings.
         unsafe {
             ost_banner_place(
                 BANNER_WINDOW_TITLE.as_ptr(),
                 corner.as_ptr(),
                 BANNER_EDGE_MARGIN,
+                output.as_ptr(),
             )
         }
+    }
+
+    pub fn banner_output(&self) -> QString {
+        // SAFETY: on the Qt thread; native.cpp's line stays valid until the
+        // next placement, and is copied here at once.
+        let line = unsafe { ost_banner_output() };
+        if line.is_null() {
+            return QString::default();
+        }
+        // SAFETY: a NUL-terminated string from native.cpp (see above).
+        QString::from(&*unsafe { std::ffi::CStr::from_ptr(line) }.to_string_lossy())
+    }
+
+    pub fn banner_has_primary(&self) -> bool {
+        // SAFETY: on the Qt thread.
+        unsafe { ost_banner_has_primary() }
     }
 
     pub fn open_from_notification(
@@ -5697,6 +5831,57 @@ fn chat_picture_note(chat: &str) -> Option<std::path::PathBuf> {
         (h ^ b as u32).wrapping_mul(0x01000193)
     });
     Some(photo_dir()?.join(format!("chat-{h:08x}.pic")))
+}
+
+/// Trouter said chat pushes may have been lost while OST was away: reads
+/// the delta after the kept sync token, and for each chat it names as new
+/// (one someone added you to meanwhile), the chat's first page, handed to
+/// the push handling as the `NewMessage` pushes Trouter would have brought
+/// (Teams reads `conversations/<id>` and its `/messages` for a chat it learns
+/// of so, captured 2026-12-15). TASK-0707's cold case.
+async fn resync_lost_chats() {
+    let Ok(client) = TeamsClient::new().await else {
+        return;
+    };
+    if client.is_personal() {
+        return;
+    }
+    // (The sign-in this is for: what it reads is kept only while it holds.)
+    let session = client.session();
+    for id in api::new_chats_after_loss(&client).await {
+        let page = api::messages::first_page(&client, &id).await;
+        if teams_cli::auth::session() != session {
+            return;
+        }
+        match page {
+            Ok(messages) => {
+                tracing::info!(
+                    messages = messages.len(),
+                    "a chat made while away: read as its pushes"
+                );
+                // (Oldest first, as they were pushed. Marked as recovered:
+                // whether they're unread is the chat's read horizon's to
+                // say, not theirs, as the chat may have been read elsewhere.
+                // Its AddMember is kept before it stops being pending.)
+                let me = client.self_mri().unwrap_or_default();
+                for push in api::messages::recovered_pushes(&id, &messages, &me, session) {
+                    teams_cli::event_hub::publish(teams_cli::event_hub::EventKind::Chat, push);
+                }
+                api::chat_recovered(&client, &id, session);
+            }
+            Err(e) => {
+                tracing::warn!("reading a chat made while away failed: {}", short_error(&e));
+                // Still pending, read at the next loss report; unless the
+                // chat is gone or no longer yours, which no retry mends.
+                if e.chain()
+                    .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+                    .is_some_and(|h| matches!(h.status, 403 | 404))
+                {
+                    api::chat_recovered(&client, &id, session);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

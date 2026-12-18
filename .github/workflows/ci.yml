@@ -130,6 +130,16 @@ jobs:
       # build dependencies).
       - name: Task files name no later task
         run: sh tools/lint/lint.sh tasks
+      # Changelog entries are fragments (changelog.d/README.md): a pull
+      # request into main that adds an entry to CHANGELOG.md's Unreleased
+      # section, which every pull request used to edit at the same spot,
+      # fails with the way to add a fragment instead, and one that changes
+      # the version must have assembled them. (A backport into another
+      # branch isn't checked; the release's own assembly only empties
+      # Unreleased.)
+      - name: Changelog entries are fragments in changelog.d
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: sh tools/lint/lint.sh changelog
   audit:
     # The dependency policy (SECURITY.md, "Dependency policy";
     # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
@@ -291,7 +301,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest"
+          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest"
           # shellcheck disable=SC2086  # one package per word
           if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends $linters; fi
           # shellcheck disable=SC2086  # one package per word
@@ -476,9 +486,21 @@ jobs:
       # dragging and clicking (src/webengine.cpp).
       - name: The C++ glue's QML items work (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --glue-test
+      # Every harness mode file loads (TASK-0866): HarnessTimers.qml makes
+      # each HarnessMode_*.qml HarnessModes.qml lists, as a run with its
+      # flag would, and exits 1 naming any that doesn't load.
+      - name: Every harness mode file loads (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          rc=0
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --harness-modes-check 2>&1) || rc=$?
+          echo "$out" | grep -E "HARNESS-MODES|HarnessMode_" || true
+          echo "$out" | grep -q "HARNESS-MODES ok " && [ "$rc" = 0 ] || { echo "::error::a harness mode file didn't load (exit $rc; above)"; exit 1; }
       # The sign-in page waits for the identity broker's look (TASK-0773):
       # with the real WebSso and the look pending, the page must still show
-      # (qml/HarnessTimers.qml --sso-wait-test). Its own profile. The whole
+      # (qml/HarnessMode_sso_wait_test.qml). Its own profile. The whole
       # window loads, Qt WebEngine with it, so it runs as the startup guard
       # (tools/perf/ci_guard.sh) runs the window on the runner: without
       # Chromium's sandbox.
@@ -503,6 +525,11 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 180 target/debug/ost-desktop --websso-redirect-test 2>&1) || true
           echo "$out" | grep -a WEBSSOREDIRECT || true
           echo "$out" | grep -aq "WEBSSOREDIRECT PASS" || { echo "::error::the broker's credential test didn't pass; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
+      # SIGTERM (a session logging out, kill <pid>) quits through OST's
+      # teardown, so Qt WebEngine ends its zygote and renderer first
+      # (TASK-0864; tools/ci/quit-signal-test.sh).
+      - name: SIGTERM quits through the teardown (offscreen)
+        run: timeout 180 sh tools/ci/quit-signal-test.sh target/debug/ost-desktop
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
@@ -580,7 +607,7 @@ jobs:
           out=target/release/build
           grep -rqs --include='*.qrc' 'qml/Main.qml' $out/ost-desktop-*/out \
             || { echo "::error::found no QML module resource list to check"; exit 1; }
-          if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'HarnessTimers.qml' -e 'HarnessTests.qml' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
+          if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'HarnessTimers.qml' -e 'HarnessTests.qml' -e 'HarnessMode' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
                -e 'MenuKeysTest.qml' -e 'ThreadOpenTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' -e 'OpenPerfTest.qml' -e 'PerfTest.qml' -e 'DrivePerfTest.qml' -e 'VideoItemTest.qml' $out/ost-desktop-*/out; then
             echo "::error::a release build compiled the test harness's QML"; exit 1
           fi

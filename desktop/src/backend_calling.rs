@@ -477,9 +477,21 @@ pub mod qobject {
         fn video_slot_count(self: &CallBackend) -> i32;
         /// The cameras: JSON {devices: [{path, name}], current: path (the
         /// chosen camera, else the first), opens: path (the camera that
-        /// opens: "" while the chosen one is missing)}.
+        /// opens: "" while the chosen one is missing), blocked: the
+        /// camera_blocked_text ("" unless the desktop's privacy settings
+        /// block the camera)}.
         #[qinvokable]
         fn video_devices(self: Pin<&mut CallBackend>) -> QString;
+        /// Teams' "Allow Teams to access your camera. Go to your privacy
+        /// settings to allow it." (naming the desktop's page) while the
+        /// desktop's privacy settings block the camera; "" otherwise.
+        #[qinvokable]
+        fn camera_blocked_text(self: &CallBackend) -> QString;
+        /// The text under Teams' permission coachmark's title ("OST needs
+        /// permission to access your device. Go to … to allow it.") while
+        /// the camera is blocked; "" otherwise.
+        #[qinvokable]
+        fn camera_blocked_detail(self: &CallBackend) -> QString;
         /// How many cameras there are, for the call bar (-1 while that
         /// would mean asking the Camera portal for access).
         #[qinvokable]
@@ -2805,11 +2817,22 @@ impl qobject::CallBackend {
             .iter()
             .map(|c| serde_json::json!({ "path": c.id, "name": c.name }))
             .collect();
+        // (Blocked by the desktop's privacy settings, said as such rather
+        // than as no camera.)
+        let blocked = crate::backend::camera_blocked_text();
         QString::from(
-            serde_json::json!({ "devices": list, "current": current, "opens": opens })
+            serde_json::json!({ "devices": list, "current": current, "opens": opens, "blocked": blocked })
                 .to_string()
                 .as_str(),
         )
+    }
+
+    pub fn camera_blocked_text(&self) -> QString {
+        QString::from(crate::backend::camera_blocked_text().as_str())
+    }
+
+    pub fn camera_blocked_detail(&self) -> QString {
+        QString::from(crate::backend::camera_blocked_detail().as_str())
     }
 
     pub fn set_camera_device(mut self: Pin<&mut Self>, path: &QString) {
@@ -7569,9 +7592,13 @@ impl qobject::CallBackend {
             let shown = note_camera_start(call_generation(), true);
             self.as_mut().set_call_camera_busy(shown);
         }
+        // Blocked by the desktop's privacy settings: where to allow it.
+        let blocked = crate::backend::camera_blocked_text();
         core_status(QString::from(
             if busy {
                 camera_busy_text()
+            } else if !blocked.is_empty() {
+                blocked
             } else {
                 tr("Your camera failed")
             }
@@ -7579,11 +7606,14 @@ impl qobject::CallBackend {
         ));
     }
 
-    /// Take "Your camera failed" or the busy camera's message (and nothing
-    /// else) off the status bar.
+    /// Take "Your camera failed", the busy camera's or the blocked camera's
+    /// message (and nothing else) off the status bar.
     pub(super) fn clear_camera_failed(self: Pin<&mut Self>) {
         let shown = core_get(|b| b.status_text().to_string());
-        if shown == tr("Your camera failed") || shown == camera_busy_text() {
+        if shown == tr("Your camera failed")
+            || shown == camera_busy_text()
+            || shown == crate::backend::camera_blocked_message()
+        {
             core_status(QString::default());
         }
     }
@@ -11280,6 +11310,145 @@ pub(crate) fn parse_video_widths(
         _ => {}
     }
     (widths, order)
+}
+
+/// Teams Rooms' handling of an incoming call (RigelCallHandler's
+/// onCallStateNotified, then byomAutoAcceptService.acceptCall): fetch the
+/// full invitation (its invitationData), decide within Teams' 4 seconds,
+/// then accept by itself (the microphone on, the camera when video is
+/// allowed; a meeting's invitation joins as a meeting) or ring on the
+/// room's console for someone in the room to answer.
+pub(crate) async fn room_incoming(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call_id: Option<String>,
+    peer: String,
+    peer_id: String,
+    video: bool,
+) {
+    use teams_cli::calling::room_mode::Decision;
+    let (conference, thread) = {
+        let slot = call_slot().lock().await;
+        match slot.ringing.as_ref().filter(|c| c.call_id() == call_id) {
+            Some(c) => (c.is_conference(), c.thread_id()),
+            None => return,
+        }
+    };
+    let auto_exit = teams_cli::calling::room_mode::auto_exits_when_alone(thread.as_deref());
+    let checked = tokio::time::timeout(std::time::Duration::from_secs(4), async {
+        let auth = CallAuth::load().await.ok();
+        // The early attach goes out without the slot; its reply is kept
+        // on the call if it's still ringing.
+        let probe = {
+            let slot = call_slot().lock().await;
+            let call = slot.ringing.as_ref().filter(|c| c.call_id() == call_id)?;
+            auth.as_ref().and_then(|a| a.probe_video_request(call))
+        };
+        let probed = match probe {
+            Some(request) => Some(request.await),
+            None => None,
+        };
+        let mut slot = call_slot().lock().await;
+        let call = slot.ringing.as_mut().filter(|c| c.call_id() == call_id)?;
+        if let Some(probed) = probed {
+            call.probed(probed);
+        }
+        let tenant = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.tenant_id());
+        Some((
+            crate::room_host::decide(call, tenant.as_deref()),
+            call.has_video(),
+            call.meeting_details().cloned(),
+        ))
+    })
+    .await;
+    let (decision, offered, details) = match checked {
+        Ok(Some(d)) => d,
+        // Taken or gone meanwhile.
+        Ok(None) => return,
+        Err(_) => {
+            tracing::info!("room mode: auto-accept timed out");
+            (Decision::Ring("Timed_out"), video, None)
+        }
+    };
+    // Teams Rooms' auto exit goes by the meeting's details (its type and
+    // schedule; a channel's Meet now is ad hoc too); without them, by its
+    // chat.
+    let kind = details
+        .as_ref()
+        .map(teams_cli::calling::room_mode::meeting_kind);
+    if let Some(d) = &details {
+        let keys: Vec<&String> = d
+            .as_object()
+            .map(|o| o.keys().collect())
+            .unwrap_or_default();
+        let (meeting_type, end_time) = (d.get("meetingType").cloned(), d.get("endTime").cloned());
+        tracing::info!(
+            ?kind,
+            ?meeting_type,
+            ?end_time,
+            ?keys,
+            "room mode: meeting details"
+        );
+    }
+    // Teams Rooms' title for the call: from its conversation (the chat's
+    // topic and kind, else who else is in it).
+    let (title, thread_meeting) = match tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        room_call_title(thread.as_deref(), &peer, &peer_id),
+    )
+    .await
+    {
+        Ok(t) => t,
+        Err(_) => (
+            teams_cli::calling::room_mode::call_title(
+                &teams_cli::calling::room_mode::CallConversation {
+                    others: vec![peer.clone()],
+                    ..Default::default()
+                },
+            ),
+            None,
+        ),
+    };
+    // Without the invitation's meeting details, the chat's meeting.
+    let auto_exit = calling_logic::room_auto_exit(
+        auto_exit,
+        kind.as_ref().map(|k| k.adhoc),
+        thread_meeting.as_ref().map(|m| m.meeting_type.as_str()),
+    );
+    let meeting_end = calling_logic::room_meeting_end(
+        kind.and_then(|k| k.end),
+        thread_meeting.as_ref().map(|m| m.end.as_str()),
+    );
+    tracing::info!(%title, %meeting_end, auto_exit, "room mode: call title");
+    let accept = calling_logic::room_accepts(&decision);
+    if let Decision::Ring(reason) = decision {
+        tracing::info!(reason, "room mode: ringing on the console");
+    }
+    let _ = qt.queue(move |mut this| {
+        calling::set_call_peer(QString::from(peer.as_str()));
+        calling::set_call_peer_id(QString::from(peer_id.as_str()));
+        calling::set_call_video_offered(offered);
+        calling::set_call_meeting(conference);
+        calling::set_call_scheduled(false);
+        calling::set_call_meet_now(false);
+        calling::set_call_adhoc_meeting(false);
+        calling::set_call_group(false);
+        this.as_mut().rust_mut().roster.clear();
+        this.as_mut().rust_mut().room_auto_exit = auto_exit;
+        with_core(|b| b.set_room_meeting_end(QString::from(meeting_end.as_str())));
+        // The meeting's chat: its calendar entry (end time) for Teams Rooms'
+        // end-of-meeting auto exit.
+        calling::set_call_thread_id(QString::from(thread.as_deref().unwrap_or_default()));
+        this.as_mut().rust_mut().room_saw_others = false;
+        this.as_mut().rust_mut().room_escalated = false;
+        this.as_mut().rust_mut().room_call_title = title;
+        calling::set_call_state(QString::from("ringing"));
+        if let Some(video) = accept {
+            tracing::info!(video, conference, "room mode: auto-accepting");
+            this.as_mut().accept_call(video);
+        }
+    });
 }
 
 /// Our endpoint muted (or unmuted) by the meeting, from a rosterUpdate.

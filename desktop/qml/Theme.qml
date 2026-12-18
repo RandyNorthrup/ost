@@ -199,6 +199,22 @@ QtObject {
     /// "Nov 20, 8:23 PM - 9:02 PM" (the end's date left out on the same
     /// day), <DateRange>, <DateTime>, <Date>; the year only when not this
     /// year's.
+    /// Activity's items from the chat backend (`cb`: its activityJson and
+    /// teamsJson, read here so a binding follows both), a private
+    /// channel's team filled in from your teams: its thread doesn't name
+    /// it, and Teams shows "Team > Channel".
+    function activityItems(cb) {
+        var json = cb ? cb.activityJson : "", teamsJson = cb ? cb.teamsJson : ""
+        var items = json ? JSON.parse(json) : []
+        var lacking = function (i) { return !!i.channel && !i.context && !!i.thread_id }
+        if (!items.some(lacking)) return items
+        var teams = teamsJson ? JSON.parse(teamsJson) : []
+        return items.map(function (i) {
+            if (!lacking(i)) return i
+            var t = teams.find(function (t) { return (t.channels || []).some(function (c) { return c.id === i.thread_id }) })
+            return t ? Object.assign({}, i, { context: t.name }) : i
+        })
+    }
     function activityPlace(s) {
         s = String(s || "")
         if (!/<Dat(.+?)>(.+?)<[/]Dat\1>/.test(s)) return s

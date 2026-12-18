@@ -89,6 +89,7 @@ pub mod profile;
 pub mod project_agent;
 pub mod quick_access;
 pub mod quick_views;
+pub mod quiet_chats;
 pub mod reader_text;
 pub mod recaps;
 pub mod recent_files;
@@ -113,6 +114,7 @@ pub mod tfl_people;
 pub mod translation;
 pub mod updates;
 pub mod url_preview;
+pub mod user_props;
 pub mod versions;
 pub mod video_clips;
 pub mod voicemail;
@@ -126,8 +128,8 @@ pub use chat::{
     known_one_on_one_thread, set_messaging_disabled,
 };
 pub use chat_sync::{
-    Community, community_link, community_link_text, community_unfollow_or_leave,
-    engage_communities, known_communities, mark_community_read,
+    Community, chat_recovered, community_link, community_link_text, community_unfollow_or_leave,
+    engage_communities, known_communities, mark_community_read, new_chats_after_loss,
 };
 pub use me::UserInfo;
 pub use presence::PresenceInfo;
@@ -141,12 +143,12 @@ pub use teams::ChannelInfo;
 // Re-export data-returning functions for TUI integration
 pub use chat::{
     CallParticipant, CallRecord, CallVoicemail, LiveCall, Member, ThreadMeeting, call_history,
-    call_history_service, call_time_ms, chat_meeting, chat_members, create_group_chat,
-    ensure_one_on_one_chat, ensure_unique_chat, forget_kept_names, known_member_ids,
-    list_chats_data, listed_chats, notes_name, on_thread_picture_changed, read_messages_data,
-    remove_call, report_call, row_preview, send_html_with_client, send_message_with_client,
-    send_typing, start_external_chat, strip_html, thread_live_call, thread_meeting,
-    thread_member_ids, thread_picture, user_display_name,
+    call_history_service, call_time_ms, chat_meeting, chat_members, chat_names_left,
+    create_group_chat, ensure_one_on_one_chat, ensure_unique_chat, forget_kept_names,
+    known_member_ids, list_chats_data, listed_chats, notes_name, on_thread_picture_changed,
+    read_messages_data, remove_call, report_call, row_preview, send_html_with_client,
+    send_message_with_client, send_typing, start_external_chat, strip_html, thread_live_call,
+    thread_meeting, thread_member_ids, thread_picture, user_display_name,
 };
 pub use me::whoami_data;
 pub use presence::get_presence_data;
@@ -269,6 +271,11 @@ pub async fn read_messages(chat_id: &str, limit: usize) -> Result<()> {
 /// Send a message to a chat (native Teams API)
 pub async fn send_message(to: &str, message: &str) -> Result<()> {
     chat::send_message(to, message).await
+}
+
+/// Find or start the 1:1 chat with someone and print its id (native Teams API)
+pub async fn chat_with(who: &str) -> Result<()> {
+    chat::chat_with(who).await
 }
 
 /// Get current presence status

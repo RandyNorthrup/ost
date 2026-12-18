@@ -1679,6 +1679,14 @@ message, yours too, unless it was deleted or is a control message.
 | drafts | `SaveMessageDraft`, `RemoveMessageDraft` | `v1/users/ME/drafts` |
 | translate | translate mutation | middle tier `POST chats/{id}/messages/languages/{lang}` |
 
+### 21a. When the chat service throttles (issue #671)
+- Teams' HTTP layer retries a throttled request (429) after `max(Retry-After, nextDelay)`. Its `nextDelay` is `0.5·4^n + random·2^n` s, capped at 144 s (TASK-0728). A `Retry-After` over 300 s isn't retried at all (§ send pipeline, 6209). A chat being opened therefore waits and loads; it doesn't fail.
+- OST holds every chat-service call behind one gate after a 429 (`client::chat_gate`, TASK-0728). Since issue #671:
+  - **Cap:** the gate stays closed at most 144 s (`MAX_HOLD`). A longer `Retry-After`, such as the 180 s test2 got on 2026-12-15, is clipped, with a warning in the log.
+  - **Loading through a throttle:** a chat's timeline page and its conversation read wait out a throttle and ask again (`retry_throttled`, Teams' HttpThrottleHandler: up to 30 s, three times).
+  - **Failed load:** the pane keeps what it shows (a timeline kept from an earlier visit). It says why, and asks again by itself: as the gate opens (its wait and a second) after a throttle, otherwise after 5, 15 and 30 s, then every 60 s. **Retry** asks at once.
+  - **Error text:** an error naming a URL shows its cause first (a throttle and its wait, a timeout, a refused connection, an HTTP status), then where it happened. The URL is shortened to its host and path, with conversation and person ids redacted (`19:…`, `8:orgid:…`).
+
 ## → TODO
 - Check every number in §3, §11 and §15–16 against the live DOM once a chat
   with messages and a compose box is open on winpc. Nothing was mounted during

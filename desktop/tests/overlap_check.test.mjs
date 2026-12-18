@@ -394,3 +394,252 @@ test("under an app zoom (200 %) the badge and Calendar allowances keep their siz
     assert.deepEqual(findOverlaps(item("Main_QMLTYPE_1", { width: 1000, height: 700 }, [cal]), 1000, T, 80, copts), []);
     assert.match(copts.allowed[0].reason, /calendar tile/);
 });
+
+// The opacity rules (opts.opacity, Randy 2026-12-16: translucent popups,
+// hover bars and sticky bars over a chat read as overlaps).
+const fill = (props, a, children) => item("QQuickRectangle", Object.assign({ color: { a } }, props), children);
+// A chat: a list of message rows, cut at its edges.
+function chat() {
+    const rows = [0, 1, 2, 3, 4, 5].map(i => text("Message " + i + " with enough words to be busy", { x: 20, y: 10 + i * 40, width: 400, height: 20 }));
+    return { rows, view: list({ x: 0, y: 60, width: 1000, height: 560 }, rows) };
+}
+const popupOver = (under, menu, extra = []) => item("QQuickRootItem", { width: 1000, height: 700 },
+    [item("Main_QMLTYPE_1", { width: 1000, height: 700 }, [under]), item("QQuickOverlay", { width: 1000, height: 700 }, extra.concat([menu]))]);
+const opacityOpts = extra => scanOpts(Object.assign({ opacity: true }, extra));
+
+test("a translucent popup over a chat is reported with its alpha; an opaque one isn't", () => {
+    const { view } = chat();
+    const back = fill({ width: 200, height: 120 }, 0.85);
+    const menu = item("QQuickPopupItem", { x: 10, y: 60, width: 200, height: 120 }, [back, text("Pin", { x: 12, y: 10, width: 100, height: 20 })]);
+    const root = popupOver(view, menu);
+    const f = findOverlaps(root, 1000, T, 80, opacityOpts());
+    assert.deepEqual(f.map(x => x.kind), ["translucent surface over text"]);
+    assert.equal(f[0].alpha, 0.85);
+    assert.equal(f[0].b.text.slice(0, 9), "Message 0");
+    assert.equal(f[0].under, 3);
+    // without the option, as before: a popup is a layer of its own
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, scanOpts()), []);
+    back.color = { a: 1 };
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+    // an opaque colour on a popup faded to 0.9 (its own opacity or an ancestor's) lets the chat through too
+    menu.opacity = 0.9;
+    const g = findOverlaps(root, 1000, T, 80, opacityOpts());
+    assert.deepEqual(g.map(x => [x.kind, x.alpha, x.color, x.opacity]), [["translucent surface over text", 0.9, 1, 0.9]]);
+});
+
+test("a popup with no background at all over a chat is reported; one whose content hides it isn't", () => {
+    const { view } = chat();
+    const menuText = text("Pin", { x: 12, y: 100, width: 100, height: 20 });
+    const menu = item("QQuickPopupItem", { x: 10, y: 60, width: 200, height: 120 }, [fill({ x: 0, y: 0, width: 200, height: 40 }, 1), menuText]);
+    const root = popupOver(view, menu);
+    const f = findOverlaps(root, 1000, T, 80, opacityOpts());
+    assert.deepEqual(f.map(x => [x.kind, x.surface]), [["surface without a background over text", "popup"]]);
+    // (the menu's own text over a message's is text over text, not this rule's: a fill under it all fixes both)
+    menu.children[0].height = 120;
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+});
+
+test("a modal popup's scrim over the window is marked as one", () => {
+    const { view } = chat();
+    const menu = item("QQuickPopupItem", { x: 300, y: 200, width: 400, height: 200 }, [fill({ width: 400, height: 200 }, 1)]);
+    const scrim = fill({ width: 1000, height: 700 }, 0.4);
+    const f = findOverlaps(popupOver(view, menu, [scrim]), 1000, T, 80, opacityOpts({ allow: [] }));
+    assert.deepEqual(f.map(x => [x.kind, x.alpha, x.scrim]), [["translucent surface over text", 0.4, true]]);
+    // allowed at Teams' alpha for the theme (TASK-0806: 40 % in Light, 50 % in High contrast), not at others
+    const allowed = [];
+    assert.deepEqual(findOverlaps(popupOver(view, menu, [scrim]), 1000, T, 80, opacityOpts({ allowed, theme: "light" })), []);
+    assert.match(allowed[0].reason, /colorBackgroundOverlay/);
+    const hc = findOverlaps(popupOver(view, menu, [scrim]), 1000, T, 80, opacityOpts({ theme: "highContrast" }));
+    assert.deepEqual(hc.map(x => [x.kind, x.alpha, x.teamsScrim]), [["translucent surface over text", 0.4, 0.5]]);
+    scrim.color = { a: 0.5 };
+    assert.deepEqual(findOverlaps(popupOver(view, menu, [scrim]), 1000, T, 80, opacityOpts({ theme: "highContrast" })), []);
+    scrim.color = { a: 0.7 };
+    assert.deepEqual(findOverlaps(popupOver(view, menu, [scrim]), 1000, T, 80, opacityOpts({ theme: "light" })).map(x => x.kind), ["translucent surface over text"]);
+});
+
+test("a sticky header in a list, over the rows scrolling under it, must be opaque", () => {
+    const { view } = chat();
+    // (as a ListView keeps its current section's label on top, z 2, painted after the rows)
+    const sticky = item("SectionHeader_QMLTYPE_30", { x: 0, y: 5, width: 1000, height: 30, z: 2 },
+        [fill({ width: 1000, height: 30 }, 0.7), text("Today", { x: 480, y: 6, width: 40, height: 18 })]);
+    view.contentItem.children.push(sticky); sticky.parent = view.contentItem;
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [view]);
+    const f = findOverlaps(root, 1000, T, 80, opacityOpts());
+    assert.deepEqual(f.map(x => [x.kind, x.alpha, x.b.text.slice(0, 9)]), [["translucent surface over text", 0.7, "Message 0"]]);
+    // opaque: raised over the rows (z 2, its background over all of it), covering them by design
+    sticky.children[0].color = { a: 1 };
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+    // no background at all: the message shows through beside the header's own text
+    sticky.children[0].visible = false;
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()).map(x => [x.kind, x.surface]), [["surface without a background over text", "in-list"]]);
+});
+
+test("a bar laid over the list (a later sibling) with a translucent background, and a fade over text", () => {
+    const { view } = chat();
+    const bar = item("ChatHeader_QMLTYPE_31", { x: 0, y: 40, width: 1000, height: 48 }, [fill({ width: 1000, height: 48 }, 0.92), text("OST Test 3", { x: 600, y: 14, width: 120, height: 20 })]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [view, bar]);
+    const opts = opacityOpts({ surfaces: [] });
+    const f = findOverlaps(root, 1000, T, 80, opts);
+    assert.deepEqual(f.map(x => [x.kind, x.alpha]), [["translucent surface over text", 0.92]]);
+    // listed for the pixel check: its box, alpha, its own text set aside, the message under it
+    const s = opts.surfaces.find(x => x.kind === "over-list");
+    assert.equal(s.alpha, 0.92);
+    assert.deepEqual(s.box, { x: 0, y: 40, w: 1000, h: 48 });
+    assert.deepEqual(s.own, [{ x: 600, y: 54, w: 120, h: 20 }]);
+    assert.deepEqual(s.under, [{ x: 20, y: 70, w: 400, h: 18 }]);
+    bar.children[0].color = { a: 1 };
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()).map(x => x.kind), ["text covered"]);
+    // a fade: a gradient from clear to the page's colour over the list's top, where Teams draws none
+    bar.visible = false;
+    const fade = item("QQuickRectangle", { x: 0, y: 60, width: 1000, height: 40, color: { a: 1 },
+        gradient: { orientation: 2, stops: [{ position: 0, color: { a: 1 } }, { position: 1, color: { a: 0 } }] } });
+    root.children.push(fade); fade.parent = root;
+    const g = findOverlaps(root, 1000, T, 80, opacityOpts());
+    assert.deepEqual(g.map(x => [x.kind, x.gradient, x.b.text.slice(0, 9)]), [["translucent surface over text", true, "Message 0"]]);
+    // (the least over the message's glyphs, y 70 to 90 of a fade from 60 to 100)
+    assert.equal(g[0].alpha, 0.25);
+});
+
+test("a list that doesn't clip draws its rows past its top over the header (as it overshoots)", () => {
+    const { rows, view } = chat();
+    view.clip = false;
+    const header = fill({ x: 0, y: 0, width: 1000, height: 60 }, 1, [text("OST Test 3", { x: 600, y: 20, width: 120, height: 20 })]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [header, view]);
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+    rows[0].y = -40; // pulled past the top
+    const f = findOverlaps(root, 1000, T, 80, opacityOpts());
+    assert.deepEqual(f.map(x => [x.kind, x.list]), [["text drawn past its list", "QQuickListView"]]);
+    view.clip = true;
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+});
+
+test("a banner floating over a page that scrolls is reported even when opaque (the field agent's Settings banner)", () => {
+    const { view } = chat();
+    view.contentHeight = 2000;
+    const banner = item("StatusBar_QMLTYPE_40", { x: 0, y: 596, width: 1000, height: 24 }, [fill({ width: 1000, height: 24 }, 1), text("Can't connect", { x: 12, y: 4, width: 120, height: 16 })]);
+    const root = item("Main_QMLTYPE_1", { width: 1000, height: 700 }, [view, banner]);
+    const f = findOverlaps(root, 1000, T, 80, opacityOpts());
+    assert.deepEqual(f.map(x => [x.kind, x.list, x.overlap]), [["surface over a list", "QQuickListView", { w: 1000, h: 24 }]]);
+    // a list whose content all fits doesn't pass under it
+    view.contentHeight = 400;
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+    // placed below the list, nothing to say
+    view.contentHeight = 2000; banner.y = 620;
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+});
+
+test("a raised flyout over the messages (z > 0, opaque) is a popup in all but name: not a surface over a list", () => {
+    const { view } = chat();
+    view.contentHeight = 2000;
+    const pane = item("ParticipantsPane_QMLTYPE_15", { x: 600, y: 80, width: 250, height: 150, z: 2 }, [fill({ width: 250, height: 150 }, 1), text("People (2)", { x: 16, y: 16, width: 100, height: 18 })]);
+    const holder = item("QQuickItem", { width: 1000, height: 700 }, [pane]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [view, holder]);
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+    pane.z = 0; // laid flat over the list: content scrolls under it and is cut
+    assert.ok(findOverlaps(root, 1000, T, 80, opacityOpts()).some(f => f.kind === "surface over a list"));
+});
+
+test("a raised flyout whose background is a FluentSurface (shadows, then a fill over it all) is a popup in all but name too", () => {
+    // (the participants flyout: Item { z: 50; FluentSurface { anchors.fill: parent } ... }, reported as
+    // a surface over the messages in the 2026-12-17 re-sweep's transitions)
+    const { view } = chat();
+    view.contentHeight = 2000;
+    const shadow = item("QQuickRectangularShadow", { x: 0, y: 0, width: 251, height: 150 });
+    const bg = fill({ width: 251, height: 150 }, 1);
+    const surface = item("FluentSurface_QMLTYPE_9", { width: 251, height: 150 }, [shadow, bg]);
+    const pane = item("QQuickItem", { x: 600, y: 80, width: 251, height: 150, z: 50 }, [surface, text("People (2)", { x: 16, y: 16, width: 100, height: 18 })]);
+    const root = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [view, pane]);
+    assert.deepEqual(findOverlaps(root, 1000, T, 80, opacityOpts()), []);
+    bg.color = { r: 1, g: 1, b: 1, a: 0.5 }; // its background half see-through: not a raised panel, reported
+    assert.ok(findOverlaps(root, 1000, T, 80, opacityOpts()).some(f => f.kind === "surface over a list"));
+    bg.color = { r: 1, g: 1, b: 1, a: 1 }; pane.z = 0; // laid flat over the list: reported
+    assert.ok(findOverlaps(root, 1000, T, 80, opacityOpts()).some(f => f.kind === "surface over a list"));
+});
+
+test("the scan never reads a Rectangle's border itself when given a reader (TASK-0877, QTBUG-137166)", () => {
+    // Reading QML's `border` makes the rectangle's pen, and Qt then draws it as an opaque black box
+    // once its colour goes fully transparent: the scan's own reads turned a hover card's row black.
+    const { view } = chat();
+    const reads = [];
+    const outline = item("QQuickRectangle", { width: 200, height: 120, color: { a: 0 }, radius: 4, gradient: null });
+    const hoverFill = item("QQuickRectangle", { x: 0, y: 30, width: 200, height: 32, color: { a: 0 }, radius: 0, gradient: null });
+    for (const r of [outline, hoverFill])
+        Object.defineProperty(r, "border", { enumerable: true, get() { reads.push(r); return { width: r === outline ? 1 : 1, color: { a: 1 } }; } });
+    const menu = item("QQuickPopupItem", { x: 10, y: 60, width: 200, height: 120 }, [outline, hoverFill, text("Pin", { x: 12, y: 100, width: 100, height: 20 })]);
+    // the reader (WindowTool.rectBorder in OST): the outline has a border, the hover fill has none
+    const borderOf = it => it === outline ? { width: 1, color: { a: 1 } } : null;
+    const surfaces = [];
+    const f = findOverlaps(popupOver(view, menu), 1000, T, 80, opacityOpts({ surfaces, borderOf }));
+    assert.equal(reads.length, 0, "the scan read `border` directly");
+    // the outline is still found through the reader: masked as edges, as without one
+    assert.deepEqual(f.map(x => [x.kind, x.surface]), [["surface without a background over text", "popup"]]);
+    assert.deepEqual(surfaces.find(s => s.kind === "popup").own.filter(o => !o.edge).length, 1);
+    // without a reader (plain objects, as in the other tests) the property is read
+    findOverlaps(popupOver(chat().view, menu), 1000, T, 80, opacityOpts());
+    assert.ok(reads.length > 0);
+});
+
+test("a popup's translucent scroll bar over its own opaque background shows nothing of what's under the popup", () => {
+    const { view } = chat();
+    const bar = fill({ x: 190, y: 0, width: 6, height: 120 }, 0.75);
+    const menu = item("QQuickPopupItem", { x: 10, y: 60, width: 200, height: 120 }, [fill({ width: 200, height: 120 }, 1), bar]);
+    assert.deepEqual(findOverlaps(popupOver(view, menu), 1000, T, 80, opacityOpts()), []);
+    // without the background under it, the chat shows through the bar (and the popup has none)
+    menu.children[0].visible = false;
+    const kinds = findOverlaps(popupOver(view, menu), 1000, T, 80, opacityOpts()).map(f => f.kind);
+    assert.ok(kinds.includes("translucent surface over text"), kinds.join());
+});
+
+test("the hover bar (246 x 32) over a message's header line is allowed, as Teams' (TASK-0852); over the message text it isn't", () => {
+    const header = text("OST Test 3  Monday 9:12 AM", { x: 460, y: 444, width: 154, height: 16 });
+    const body = text("TASK-0492.01 idle check b52 m1 09:12:33", { x: 476, y: 470, width: 300, height: 20 });
+    // (as Conversation.qml holds it: a Loader at z 5, the bar's FluentSurface in it)
+    const bar = item("QQuickLoader", { x: 503, y: 430, width: 246, height: 32, z: 5 },
+        [item("FluentSurface_QMLTYPE_50", { width: 246, height: 32 }, [fill({ width: 246, height: 32 }, 1)])]);
+    const conv = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [header, body, bar]);
+    const allowed = [];
+    assert.deepEqual(findOverlaps(conv, 1000, T, 80, scanOpts({ allowed })), []);
+    assert.match(allowed[0].reason, /TASK-0852/);
+    bar.y = 466; // down over the message's own text
+    assert.deepEqual(findOverlaps(conv, 1000, T, 80, scanOpts()).map(f => f.kind), ["text covered"]);
+});
+
+test("a cut long message's See more fade over its own text is allowed, as Teams fades it (TASK-0515, Codex review)", () => {
+    const body = text("A long message cut at 220 px, its last lines fading out", { x: 40, y: 300, width: 400, height: 220, wrapMode: 1 });
+    const fade = item("QQuickRectangle", { x: 40, y: 440, width: 400, height: 80, color: { a: 1 },
+        gradient: { orientation: 2, stops: [{ position: 0, color: { a: 0 } }, { position: 1, color: { a: 1 } }] } });
+    const conv = item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [body, fade]);
+    const allowed = [], surfaces = [];
+    assert.deepEqual(findOverlaps(conv, 1000, T, 80, opacityOpts({ allowed, surfaces })), []);
+    assert.match(allowed[0].reason, /TASK-0515/);
+    // its pixel check isn't failed either: the surface carries the allowance
+    assert.match(surfaces.find(s => s.kind === "fill").allowed, /TASK-0515/);
+    // upside down (opaque at the top) or another height, it's no See more fade
+    fade.gradient.stops = [{ position: 0, color: { a: 1 } }, { position: 1, color: { a: 0 } }];
+    assert.deepEqual(findOverlaps(conv, 1000, T, 80, opacityOpts()).map(f => f.kind), ["translucent surface over text"]);
+});
+
+test("a scrim at Teams' alpha carries its allowance to the pixel check; a shadow isn't the surface's own content (Codex review)", () => {
+    const { view } = chat();
+    const shadow = item("QQuickRectangularShadow", { x: -8, y: -8, width: 416, height: 216 });
+    const menu = item("QQuickPopupItem", { x: 300, y: 200, width: 400, height: 200 }, [shadow, fill({ width: 400, height: 200 }, 1), text("Leave the chat?", { x: 16, y: 16, width: 200, height: 20 })]);
+    const scrim = fill({ width: 1000, height: 700 }, 0.4);
+    const surfaces = [];
+    findOverlaps(popupOver(view, menu, [scrim]), 1000, T, 80, opacityOpts({ theme: "light", surfaces }));
+    assert.match(surfaces.find(s => s.kind === "fill").allowed, /scrim/);
+    // the popup's own content is its text; its shadow (behind it) isn't masked out of its background
+    const pop = surfaces.find(s => s.kind === "popup");
+    if (pop) assert.deepEqual(pop.own, [{ x: 316, y: 216, w: 200, h: 20 }]);
+});
+
+test("an outlined popup with no background still lets the chat through (Codex review)", () => {
+    const { view } = chat();
+    // (a full-size rectangle with a 1 px border and a clear colour: an outline, no fill)
+    const outline = item("QQuickRectangle", { width: 200, height: 120, color: { a: 0 }, border: { width: 1, color: { a: 1 } }, radius: 4, gradient: null });
+    const menu = item("QQuickPopupItem", { x: 10, y: 60, width: 200, height: 120 }, [outline, text("Pin", { x: 12, y: 100, width: 100, height: 20 })]);
+    const surfaces = [];
+    const f = findOverlaps(popupOver(view, menu), 1000, T, 80, opacityOpts({ surfaces }));
+    assert.deepEqual(f.map(x => [x.kind, x.surface]), [["surface without a background over text", "popup"]]);
+    // and its outline is masked as edges only, so the pixel check still measures inside it
+    assert.deepEqual(surfaces.find(s => s.kind === "popup").own.filter(o => !o.edge).length, 1); // (its own text)
+});
