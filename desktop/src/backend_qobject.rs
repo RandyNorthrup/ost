@@ -2952,6 +2952,11 @@ impl qobject::Backend {
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 if name.starts_with(&lead) {
+                    // (Each picture's files go under its store lock, so a
+                    // store or a rounding under way finishes first; the
+                    // key is the name up to its first dot.)
+                    let key = name.split('.').next().unwrap_or_default();
+                    let _one_at_a_time = photo_store_lock(key);
                     let _ = std::fs::remove_file(e.path());
                 }
             }
@@ -5888,6 +5893,9 @@ fn chat_fetch_landed_in(
     let Some((chat, gen0)) = started else {
         return true;
     };
+    // (Under the picture's store lock: a stale file goes, or the note is
+    // written, between stores, never in the middle of one.)
+    let _one_at_a_time = photo_store_lock(key);
     if chat_picture_gen(chat) != *gen0 {
         if let Some(dir) = dir {
             let _ = std::fs::remove_file(dir.join(format!("{key}.jpg")));
@@ -6006,6 +6014,28 @@ mod chat_fetch_tests {
         assert!(!dir.join("k.jpg").exists());
         // a person's picture: nothing to check
         assert!(chat_fetch_start(api::directory::PhotoOwner::User, "abc").is_none());
+        // and a landing waits for a store of its picture under way
+        let held = photo_store_lock("k2");
+        let started2 = started.clone();
+        let (dir2, done) = (
+            dir.clone(),
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        let worker = {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                let r = chat_fetch_landed_in(Some(&dir2), started2.as_ref(), "k2", false);
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+                r
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !done.load(std::sync::atomic::Ordering::SeqCst),
+            "the landing waits for the store"
+        );
+        drop(held);
+        assert!(!worker.join().unwrap());
         assert!(chat_fetch_landed_in(Some(&dir), None, "k", true));
         let _ = std::fs::remove_dir(&dir);
     }

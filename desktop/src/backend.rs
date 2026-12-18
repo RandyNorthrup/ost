@@ -14648,6 +14648,13 @@ fn photo_key(owner: api::directory::PhotoOwner, oid: &str, name: &str) -> String
 /// downloaded (four at a time) into the cache, where the avatars made for
 /// them find it at once. `people`: (avatar id, name) as the avatars ask.
 pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
+    // (Once a run: temporary files a crash left behind.)
+    static SWEPT: AtomicBool = AtomicBool::new(false);
+    if !SWEPT.swap(true, Ordering::Relaxed)
+        && let Some(dir) = photo_dir()
+    {
+        sweep_photo_tmps(&dir, std::time::Duration::from_secs(3600));
+    }
     let my_oid = teams_cli::config::Config::load()
         .ok()
         .and_then(|c| c.object_id());
@@ -14862,6 +14869,28 @@ fn photo_store_lock(key: &str) -> std::sync::MutexGuard<'static, ()> {
     LOCKS[h as usize % LOCKS.len()]
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Remove the picture cache's temporary files older than `age` (a store
+/// or a rounding a crash cut short: each write's name is its own, so none
+/// is ever written over). A write takes milliseconds: an hour-old one is
+/// nobody's.
+fn sweep_photo_tmps(dir: &std::path::Path, age: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|a| a > age);
+        if (name.ends_with(".tmp") || name.ends_with(".tmp.png")) && old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// A picture's temporary file while it's written, unique to this write
@@ -15645,7 +15674,7 @@ mod tests {
         PhotoFetched, camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones,
         chat_muted, is_post_thread, listed_chat_name, name_lookup_asked, os_settings_command_in,
         person_mri, photo_by_id_in, photo_checked_age, photo_store_lock, photo_target, photo_tmp,
-        photo_url, round_picture, should_notify, store_photo, unique_tmp,
+        photo_url, round_picture, should_notify, store_photo, sweep_photo_tmps, unique_tmp,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -15903,6 +15932,36 @@ mod tests {
                 "round {round}: picture and ETag from one answer"
             );
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // A crash's leftover temporary files go once they're an hour old; a
+    // fresh one (a write under way) and the pictures stay.
+    #[test]
+    fn old_temporary_pictures_are_swept() {
+        let root = std::env::temp_dir().join(format!("ost-photo-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        for n in ["a.1-1.tmp", "a.round.png.1-2.tmp.png", "a.jpg", "b.2-3.tmp"] {
+            std::fs::write(root.join(n), b"x").unwrap();
+        }
+        for n in ["a.1-1.tmp", "a.round.png.1-2.tmp.png", "a.jpg"] {
+            std::fs::File::options()
+                .write(true)
+                .open(root.join(n))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        sweep_photo_tmps(&root, std::time::Duration::from_secs(3600));
+        let mut left: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a.jpg", "b.2-3.tmp"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
