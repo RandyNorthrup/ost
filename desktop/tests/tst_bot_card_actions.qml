@@ -39,8 +39,8 @@ Item {
         readonly property var cardB: ({ type: "AdaptiveCard", body: [{ type: "TextBlock", text: "B (edited)" }] })
         readonly property var replacement: ({ type: "AdaptiveCard", body: [{ type: "TextBlock", text: "R" }] })
 
-        function post(content) {
-            return { id: "1700000000123", sender_mri: "28:bot", sender_app: "81fe", sender: "Polly",
+        function post(content, id) {
+            return { id: id || "1700000000123", sender_mri: "28:bot", sender_app: "81fe", sender: "Polly",
                      cards: [{ content: content }] }
         }
         function shown(m) {
@@ -48,6 +48,7 @@ Item {
             return Body.cardView(m.cards[0].content, actions.cardOverrides[key], actions.overrideSources[key], null).source
         }
         function answer(result) { chat.cardInvokeDone(chat.invokes[chat.invokes.length - 1], result, "") }
+        function card(text) { return JSON.stringify({ kind: "card", card: { type: "AdaptiveCard", body: [{ type: "TextBlock", text: text }] } }) }
 
         function test_an_edited_card_keeps_its_edit_through_a_new_invoke() {
             const execute = { type: "Action.Execute", verb: "go" }
@@ -69,6 +70,38 @@ Item {
             actions.cardAction(post(cardB), 0, execute, {}, "1700000000123")
             answer(JSON.stringify({ kind: "card", card: replacement }))
             compare(shown(post(cardB)), replacement)
+        }
+
+        function test_a_refresh_answered_after_an_edit_and_a_new_invoke_replaces_nothing() {
+            const id = "1700000000200", key = id + ":0"
+            const refreshing = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name" }], refresh: { action: { type: "Action.Execute", verb: "r" } } }
+            const edited = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name" }, { type: "TextBlock", text: "edited" }] }
+            // A refresh of the card goes out; the bot edits the card on the
+            // server; someone fills in the edited card and acts on it.
+            actions.maybeRefreshCard(post(refreshing, id), 0, refreshing, id)
+            const refreshOp = chat.invokes[chat.invokes.length - 1]
+            actions.keepInputs(key, { name: "Ada" }, edited)
+            actions.cardAction(post(edited, id), 0, { type: "Action.Execute", verb: "go" }, { name: "Ada" }, id)
+            const invokeOp = chat.invokes[chat.invokes.length - 1]
+            verify(refreshOp !== invokeOp)
+            // The refresh answers last-but-one: its card was for the old one.
+            chat.cardInvokeDone(refreshOp, card("refreshed"), "")
+            compare(shown(post(edited, id)), edited)
+            compare(actions.inputsFor(key, edited), { name: "Ada" })
+            // The invoke's answer replaces the edited card, its answers gone.
+            chat.cardInvokeDone(invokeOp, card("done"), "")
+            compare(shown(post(edited, id)).body[0].text, "done")
+            compare(actions.inputsFor(key, edited), null)
+        }
+
+        function test_a_stale_answer_keeps_what_was_filled_in_on_the_edited_card() {
+            const id = "1700000000300", key = id + ":0"
+            const edited = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name" }, { type: "TextBlock", text: "edited" }] }
+            actions.cardAction(post(cardA, id), 0, { type: "Action.Execute", verb: "go" }, {}, id)
+            actions.keepInputs(key, { name: "Bo" }, edited)
+            answer(card("for A"))
+            compare(shown(post(edited, id)), edited)
+            compare(actions.inputsFor(key, edited), { name: "Bo" })
         }
 
         function test_a_channel_imback_mentions_the_bot() {

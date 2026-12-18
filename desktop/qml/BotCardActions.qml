@@ -37,12 +37,23 @@ QtObject {
     // The card each replacement was asked from (by its key): a post's
     // replacement card stands only while the message still carries that
     // card, so one the bot edits on the server shows its edit
-    // (post_body.freshOverride). An invoke's card waits in pendingSources
-    // until its answer is a card: asking from an edited card leaves an older
-    // replacement tied to the card it replaced. (Both changed in place.)
+    // (post_body.freshOverride). (Changed in place.)
     property var overrideSources: Object.create(null)
-    property var pendingSources: Object.create(null)
-    function noteSource(key, content) { root.pendingSources[key] = Body.sourceKey(content) }
+    // Each request's cards, by its op (one per request, a refresh's too):
+    // the message's card it was asked from and the card shown then, until
+    // its answer comes back. An answer to a request made before the bot
+    // edited the card replaces only what it was asked from: a replacement
+    // stays tied to that card, and answers typed on the edited card stay.
+    // (Changed in place.)
+    property var pendingRequests: Object.create(null)
+    property int requestSeq: 0
+    function requestOp(key, refresh, content) {
+        root.requestSeq += 1
+        const op = root.cardInvokeTag + root.requestSeq + "|" + (refresh ? "refresh:" : "") + key
+        const shown = Body.freshOverride(root.cardOverrides[key], root.overrideSources[key], content) || content
+        root.pendingRequests[op] = { source: Body.sourceKey(content), shown: Body.sourceKey(shown) }
+        return op
+    }
     // What was filled in on each card (by its key), kept outside the posts'
     // delegates: a post list rebuilt by new activity shows it again.
     // (Changed in place, so a card doesn't re-read it as you type.)
@@ -75,8 +86,8 @@ QtObject {
         } else if (t !== "action.execute" && t !== "messageback") return
         if (!String(m.sender_mri || "").startsWith("28:")) return
         root.setCardFooter(key, { busy: true, text: "" })
-        root.noteSource(key, ((m.cards || [])[index] || {}).content)
-        root.chatApi.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
+        const op = root.requestOp(key, false, ((m.cards || [])[index] || {}).content)
+        root.chatApi.cardInvoke(op, JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
     }
     function maybeRefreshCard(m, index, content, postId) {
         const r = content && content.refresh
@@ -87,22 +98,25 @@ QtObject {
         const ids = r.userIds || []
         if (ids.length && ids.indexOf(root.appApi.userMri) < 0) return
         const done = Object.assign({}, root.cardRefreshed); done[key] = true; root.cardRefreshed = done
-        root.noteSource(key, content)
-        root.chatApi.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(r.action), "{}", true)
+        root.chatApi.cardInvoke(root.requestOp(key, true, content), JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(r.action), "{}", true)
     }
     readonly property Connections replies: Connections {
         target: root.chatApi
         function onCardInvokeDone(op, result, error) {
             if (!op.startsWith(root.cardInvokeTag)) return
+            const req = root.pendingRequests[op] || null
+            delete root.pendingRequests[op]
             let key = op.slice(root.cardInvokeTag.length)
+            key = key.slice(key.indexOf("|") + 1)
             const refresh = key.startsWith("refresh:")
             if (refresh) key = key.slice("refresh:".length)
             const v = result ? JSON.parse(result) : null
             if (v && v.kind === "card") {
-                // (A new card: what was filled in on the old one goes, before
-                // the card is drawn again.)
-                delete root.cardInputs[key]
-                root.overrideSources[key] = root.pendingSources[key]
+                // (A new card: what was filled in on the card it replaces
+                // goes, before the card is drawn again.)
+                const kept = root.cardInputs[key]
+                if (kept && req && kept.source === req.shown) delete root.cardInputs[key]
+                root.overrideSources[key] = req ? req.source : ""
                 const o = Object.assign({}, root.cardOverrides); o[key] = v.card; root.cardOverrides = o
                 if (!refresh) root.setCardFooter(key, null)
                 return
