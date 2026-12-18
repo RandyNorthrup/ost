@@ -1868,7 +1868,9 @@ impl Overuse {
 /// picture is sharper than a 720p one starved of bits, so the size follows
 /// the bitrate. Steps are rare (each one is a new encoder and a keyframe):
 /// down after the rate stays too low for BITRATE_DOWN, up only after it
-/// stays clearly above the larger size's need for BITRATE_UP.
+/// stays clearly above the larger size's need, with room for that size's
+/// first keyframe, for all of BITRATE_UP (longer than an estimate's
+/// sawtooth on a tight link, so its peaks don't count).
 pub struct BitrateScaler {
     /// Index into BITRATE_FS.
     level: usize,
@@ -1889,8 +1891,17 @@ const BITRATE_MIN_KBPS: [u32; 5] = [1000, 500, 250, 150, 0];
 /// A larger size is only returned to at this much over its minimum, so a
 /// rate hovering around a limit doesn't flip back and forth.
 const BITRATE_UP_MARGIN: f64 = 1.3;
+/// A step up starts with a keyframe of about this many frames' bits, sent
+/// at once: the rate must have room for it on top, or on a link at its
+/// limit the keyframe is what gets lost (and the picture freezes).
+const BITRATE_UP_KEYFRAME_FRAMES: f64 = 8.0;
 const BITRATE_DOWN: std::time::Duration = std::time::Duration::from_secs(2);
-const BITRATE_UP: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long the rate must stay over a step up's need without a dip: a
+/// send-side estimate on a capped link saws between its limit and about
+/// 0.6 of it over 20 s or so, and a step up on a peak lands at the link's
+/// edge (measured on a 1 Mbit/s link, 2026-12-17: 540p at 857 kbit/s from
+/// a 10 s peak, then a 5 s freeze).
+const BITRATE_UP: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl Default for BitrateScaler {
     fn default() -> Self {
@@ -1936,6 +1947,13 @@ impl BitrateScaler {
         BITRATE_MIN_KBPS[level] as f64 * fps.clamp(1, 60) as f64 / 30.0
     }
 
+    /// What a step up to `level` needs, in kbit/s at `fps`: its minimum
+    /// with the margin, and its first keyframe's bits within a second.
+    fn up_kbps(level: usize, fps: u32) -> f64 {
+        let need = Self::min_kbps(level, fps);
+        need * BITRATE_UP_MARGIN + need / fps.clamp(1, 60) as f64 * BITRATE_UP_KEYFRAME_FRAMES
+    }
+
     /// The video rate is `kbps` at `fps` frames a second: the new step, if
     /// it changes.
     pub fn note(&mut self, kbps: u32, fps: u32) -> Option<usize> {
@@ -1945,8 +1963,7 @@ impl BitrateScaler {
     fn note_at(&mut self, kbps: u32, fps: u32, now: std::time::Instant) -> Option<usize> {
         let kbps = kbps as f64;
         let low = kbps < Self::min_kbps(self.level, fps);
-        let high =
-            self.level > 0 && kbps >= Self::min_kbps(self.level - 1, fps) * BITRATE_UP_MARGIN;
+        let high = self.level > 0 && kbps >= Self::up_kbps(self.level - 1, fps);
         self.below = low.then(|| self.below.unwrap_or(now));
         self.above = high.then(|| self.above.unwrap_or(now));
         let next = if self.below.is_some_and(|t| now - t >= BITRATE_DOWN) {
@@ -3357,15 +3374,38 @@ mod bitrate_tests {
     fn stepping_up_waits_longer_and_wants_a_margin() {
         let (mut s, t0) = (BitrateScaler::new(), Instant::now());
         assert_eq!(feed(&mut s, t0, 0, 3, 300, 30), Some(1));
-        // Just over 720p's minimum is not enough to go back.
-        assert_eq!(feed(&mut s, t0, 4, 30, 1100, 30), None);
+        // Just over 720p's minimum is not enough to go back, nor its margin
+        // without room for a 720p keyframe (1300 + 267 kbit/s).
+        assert_eq!(feed(&mut s, t0, 4, 40, 1100, 30), None);
+        assert_eq!(feed(&mut s, t0, 45, 40, 1500, 30), None);
         // Clearly over it, but not for long enough yet.
-        assert_eq!(feed(&mut s, t0, 40, 9, 1500, 30), None);
+        assert_eq!(feed(&mut s, t0, 90, 29, 1700, 30), None);
         // A dip restarts the wait.
-        assert_eq!(feed(&mut s, t0, 50, 1, 1100, 30), None);
-        assert_eq!(feed(&mut s, t0, 52, 9, 1500, 30), None);
-        assert_eq!(feed(&mut s, t0, 61, 2, 1500, 30), Some(0));
+        assert_eq!(feed(&mut s, t0, 120, 1, 1100, 30), None);
+        assert_eq!(feed(&mut s, t0, 122, 29, 1700, 30), None);
+        assert_eq!(feed(&mut s, t0, 151, 2, 1700, 30), Some(0));
         assert_eq!(s.max_fs(), 0);
+    }
+
+    #[test]
+    fn a_sawing_estimate_doesnt_step_up_to_the_links_edge() {
+        // 360p on a 1 Mbit/s link (2026-12-17): the video rate saws between
+        // about 590 kbit/s and peaks over 540p's 650 that last 19 s. The
+        // peaks used to step it up to 540p at the link's edge, and its
+        // keyframe froze the picture for 5 s.
+        let (mut s, t0) = (BitrateScaler::starting_at(Some(300), 30), Instant::now());
+        assert_eq!(s.max_fs(), 920);
+        for cycle in 0..8 {
+            let at = cycle * 25;
+            assert_eq!(feed(&mut s, t0, at, 4, 590, 30), None);
+            assert_eq!(feed(&mut s, t0, at + 5, 19, 900, 30), None);
+        }
+        assert_eq!(s.max_fs(), 920);
+        // Steady but with no room for 540p's keyframe (650 + 133): it stays.
+        assert_eq!(feed(&mut s, t0, 200, 120, 700, 30), None);
+        // Steady with room, for BITRATE_UP: 540p.
+        assert_eq!(feed(&mut s, t0, 321, 29, 800, 30), None);
+        assert_eq!(feed(&mut s, t0, 350, 2, 800, 30), Some(1));
     }
 
     #[test]
