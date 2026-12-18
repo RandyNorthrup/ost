@@ -5950,9 +5950,11 @@ impl qobject::ChatBackend {
         match list_read {
             ListRead::None => {
                 // A read of the list already under way began before these
-                // messages, and its rows replace these: it reads once more
-                // when done.
-                if !applied.is_empty() && CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
+                // messages (or the edit a row settled: Codex on #733), and
+                // its rows replace these: it reads once more when done.
+                if (!applied.is_empty() || settled_rows)
+                    && CHAT_RELOAD_RUNNING.load(Ordering::SeqCst)
+                {
                     self.as_mut().reload_chats();
                 }
                 // (What a read of the list would also have checked: the
