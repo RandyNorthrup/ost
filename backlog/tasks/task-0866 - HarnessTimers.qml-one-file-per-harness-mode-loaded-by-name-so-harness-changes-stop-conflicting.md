@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T10:43:00Z'
-updated_date: '2026-12-18T22:07:00Z'
+updated_date: '2026-12-18T22:08:00Z'
 labels:
   - harness
   - test
@@ -65,11 +65,11 @@ Built so far: the harness already lives outside Main.qml (TASK-0589), split into
   - WebAuthn: --webauthn-dialog-test before/after on 2026-12-17 (above), 0 differing lines.
   - The first slot (21:10) ran signed out: ost-signin's AADSTS90100 race, since fixed by test-infra.
 - AC #5: qmllint covers the mode files with no entry of their own (the 35 findings that moved with three modes were fixed in #719, the baseline only shrank: missing-property 504 -> 464, unused-imports 4 -> 0); docs/desktop.md's Test harness section says where a new mode goes. The brief's HARNESS MODES rule says the same for agents.
-- #736 (TASK-0878): resolve merges a block both a branch and main edited, line by line; #425 rebases with it.
+- #736: resolve merges a block both a branch and main edited, line by line; #425 rebases with it.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-HarnessTimers.qml (22,973 lines, 480 timers) is split into 430 HarnessMode_<flag>.qml files, made by name from HarnessModes.qml only for the flags a run has (HarnessTimers.qml keeps the shared helpers, ~1,550 lines). tools/harness/harness_modes.py splits, writes the list, checks (Lint) and resolves branches made before the split (resolve; #736 made it merge a block both sides edited). CI loads every mode file (--harness-modes-check) and keeps them out of release builds. qmlcachegen's peak for the harness went from 9.4 GB to 1.8 GB; before/after runs (offscreen and live: calendar, WebAuthn, call toast) behave the same. Follow-up: the 76 modes that still load in every run (TASK-0866 notes).
+HarnessTimers.qml (22,973 lines, 480 timers) is split into 430 HarnessMode_<flag>.qml files, made by name from HarnessModes.qml only for the flags a run has (HarnessTimers.qml keeps the shared helpers, ~1,550 lines). tools/harness/harness_modes.py splits, writes the list, checks (Lint) and resolves branches made before the split (resolve; #736 made it merge a block both sides edited). CI loads every mode file (--harness-modes-check) and keeps them out of release builds. qmlcachegen's peak for the harness went from 9.4 GB to 1.8 GB; before/after runs (offscreen and live: calendar, WebAuthn, call toast) behave the same. Follow-up (a task of its own, naming this one): the 76 mode files still made in every run.
 <!-- SECTION:FINAL_SUMMARY:END -->
