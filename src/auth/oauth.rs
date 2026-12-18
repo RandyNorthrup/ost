@@ -1303,7 +1303,33 @@ pub fn has_credentials() -> bool {
 /// desktop's kept chat list and chat names) takes it when it starts and
 /// saves through [`save_in_session`].
 pub fn session() -> u64 {
-    SESSION.current()
+    SESSION.current() + signed_out_on_this_thread()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Sign-outs on this test's thread alone ([`sign_out_on_this_thread`]),
+    /// so tests running alongside keep their sessions.
+    static THREAD_SIGN_OUTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn signed_out_on_this_thread() -> u64 {
+    THREAD_SIGN_OUTS.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn signed_out_on_this_thread() -> u64 {
+    0
+}
+
+/// A test's sign-out, for this thread's work only: the session moves on as
+/// [`sign_out`] moves it, and work begun before keeps nothing.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn sign_out_on_this_thread() {
+    THREAD_SIGN_OUTS.with(|n| n.set(n.get() + 1));
 }
 
 /// Run `save` only while the sign-in session is still `started`, holding
@@ -1312,7 +1338,7 @@ pub fn session() -> u64 {
 /// signed out or in again since.
 pub fn save_in_session(started: u64, save: impl FnOnce()) -> bool {
     let session = SESSION.lock();
-    if *session != started {
+    if *session + signed_out_on_this_thread() != started {
         return false;
     }
     save();

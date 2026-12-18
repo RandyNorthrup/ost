@@ -3151,6 +3151,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // members makes the next sync due.)
     super::chat_sync::note_meeting_rosters(
         &me,
+        client.session(),
         conversations.iter().filter_map(|c| {
             let id = c.id.as_deref().filter(|id| id.starts_with("19:meeting_"))?;
             let p = c.thread_properties.as_ref()?;

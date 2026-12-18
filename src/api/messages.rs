@@ -7450,7 +7450,7 @@ async fn chat_unread_pages(
     );
     let me = client.self_mri().unwrap_or_default();
     // (The sign-in this read is for: a sign-out meanwhile keeps nothing.)
-    let session = crate::auth::session();
+    let session = client.session();
     let mut convs: Vec<serde_json::Value> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for page in 0..pages.max(1) {
@@ -11057,7 +11057,7 @@ pub fn as_new_message_push(chat_id: &str, message: &serde_json::Value, session: 
 /// `session`, as the pushes the push handling takes (oldest first,
 /// [`as_new_message_push`]). Their quiet messages (the AddMember the
 /// chat service's lists leave out) are kept at once
-/// ([`super::quiet_chats::note_recovered`]): the push handling keeps them
+/// ([`super::quiet_chats::note_pushed_in`]): the push handling keeps them
 /// too, but later, and OST may close before then, once the chat no longer
 /// counts as pending (Codex on #486).
 pub fn recovered_pushes(
@@ -11073,7 +11073,7 @@ pub fn recovered_pushes(
         .collect();
     for push in &pushes {
         for (chat, m) in crate::event_hub::ChatPush::parse(push).quiet_messages() {
-            super::quiet_chats::note_recovered(&chat, &m, me, session);
+            super::quiet_chats::note_pushed_in(&chat, &m, me, session);
         }
     }
     pushes

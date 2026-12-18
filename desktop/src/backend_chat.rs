@@ -6009,11 +6009,12 @@ impl qobject::ChatBackend {
                 let client = TeamsClient::new().await?;
                 // (Not while the service has asked OST to wait: after it.)
                 client.wait_for_chat_gate().await;
-                if beyond.is_empty() {
+                let states = if beyond.is_empty() {
                     api::messages::chat_unread_states(&client).await
                 } else {
                     api::messages::chat_unread_states_covering(&client, &beyond).await
-                }
+                };
+                states.map(|s| (client.session(), s))
             }
             .await;
             let again = |qt: &cxx_qt::CxxQtThread<qobject::ChatBackend>| {
@@ -6021,8 +6022,8 @@ impl qobject::ChatBackend {
                     let _ = qt.queue(|this| this.check_unread());
                 }
             };
-            let states: HashMap<String, bool> = match result {
-                Ok(s) => s.into_iter().collect(),
+            let (session, states): (u64, HashMap<String, bool>) = match result {
+                Ok((session, s)) => (session, s.into_iter().collect()),
                 Err(e) => {
                     tracing::warn!("unread state failed: {}", short_error(&e));
                     again(&qt);
@@ -6031,6 +6032,10 @@ impl qobject::ChatBackend {
             };
             again(&qt);
             let _ = qt.queue(move |mut this| {
+                // (Not for a sign-in that has ended meanwhile.)
+                if teams_cli::auth::session() != session {
+                    return;
+                }
                 let current = this.rust().current_chat_id.to_string();
                 if this
                     .as_mut()
@@ -8701,12 +8706,19 @@ impl qobject::ChatBackend {
                     tracing::debug!("chat sync before the unread read: {}", short_error(&e));
                 }
                 client.wait_for_chat_gate().await;
-                api::messages::unread_chat_ids(&client).await
+                anyhow::Ok((
+                    client.session(),
+                    api::messages::unread_chat_ids(&client).await?,
+                ))
             }
             .await;
             match result {
-                Ok(ids) => {
+                Ok((session, ids)) => {
                     let _ = qt.queue(move |mut this| {
+                        // (Not for a sign-in that has ended meanwhile.)
+                        if teams_cli::auth::session() != session {
+                            return;
+                        }
                         let current = this.rust().current_chat_id.to_string();
                         for id in ids.into_iter().filter(|i| *i != current) {
                             this.as_mut().rust_mut().unread.insert(id);

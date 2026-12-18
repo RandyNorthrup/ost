@@ -9263,6 +9263,12 @@ pub(crate) fn forget_signed_out_account_state() {
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
+    // (A message loss's read-back chats and this run's call tags were the
+    // account's: TASK-0707.)
+    if let Ok(mut s) = unread_check_beyond_latest().lock() {
+        s.clear();
+    }
+    teams_cli::calling::outgoing::forget_call_tags();
     remove_profile_state_files();
 }
 
