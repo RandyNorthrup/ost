@@ -61,6 +61,7 @@ QtObject {
         var allowed = []
         var surfaces = []
         var opts = Object.assign({ inkOf: inkOf, layers: true, cuts: true, layouts: true, opacity: true, windowHeight: win.height,
+                                   borderOf: borderReader(win),
                                    allow: Overlap.ALLOW, allowed: allowed, surfaces: surfaces }, extra || {})
         var found = Overlap.findOverlaps(top, win.width, textEnums, opts.limit || 200, opts)
         var counts = {}
@@ -113,6 +114,19 @@ QtObject {
         if (!t || typeof t.alphaScan !== "function") return null
         var j = t.alphaScan(path)
         try { return j ? JSON.parse(j) : null } catch (e) { return null }
+    }
+    // A Rectangle's border without reading QML's `border`, which would make its pen: Qt then draws
+    // the rectangle black once its colour goes fully transparent (QTBUG-137166, TASK-0877). Through
+    // WindowTool.rectBorder: null when it has none; on a build without it, no border is seen at all
+    // (outlines aren't found) rather than read.
+    function borderReader(win: Window): var {
+        var t = toolFor(win)
+        if (!t || typeof t.rectBorder !== "function") return function(it) { return null }
+        return function(it) {
+            var j = t.rectBorder(it)
+            if (!j) return null
+            try { var b = JSON.parse(j); return { width: b.width, color: Qt.color(b.color) } } catch (e) { return null }
+        }
     }
     // The pointer resting at window point (x, y) (WindowTool.hoverAt: a move with no button, so
     // HoverHandlers follow it as for a real pointer; TASK-0877's hovered rows). False on a build

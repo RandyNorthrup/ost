@@ -22,6 +22,8 @@ pub mod qobject {
     unsafe extern "C++" {
         include!(<QtQuick/QQuickItem>);
         type QQuickItem;
+        include!(<QtCore/QObject>);
+        type QObject;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
     }
@@ -83,6 +85,17 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "hoverAt"]
         fn hover_at(self: Pin<&mut WindowTool>, x: f64, y: f64) -> bool;
+
+        /// A Rectangle's border without making it (src/native.cpp ost_rect_border): JSON
+        /// `{"width": w, "color": "#AARRGGBB"}`, empty when the rectangle has no border object (none
+        /// set or read, so none drawn). Reading `border` from QML makes one, and Qt then draws the
+        /// rectangle black once its colour goes fully transparent (QTBUG-137166). For the overlap scan.
+        ///
+        /// # Safety
+        /// `rect` is null or a live QObject (QML passes an item of the window).
+        #[qinvokable]
+        #[cxx_name = "rectBorder"]
+        unsafe fn rect_border(self: Pin<&mut WindowTool>, rect: *mut QObject) -> QString;
     }
 
     // QQuickItem takes a QQuickItem parent; QML parents it.
@@ -106,6 +119,8 @@ unsafe extern "C" {
     fn ost_item_layer_overlay(item: *mut core::ffi::c_void);
     /// A pointer move with no button to scene point (x, y) of `item`'s window (src/native.cpp).
     fn ost_item_window_hover(item: *mut core::ffi::c_void, x: f64, y: f64) -> bool;
+    /// A Rectangle's existing border's width and ARGB colour; false when it has none (src/native.cpp).
+    fn ost_rect_border(obj: *mut core::ffi::c_void, width: *mut f64, argb: *mut u32) -> bool;
     fn ost_item_window_alpha(
         item: *mut core::ffi::c_void,
         path: *const core::ffi::c_char,
@@ -181,6 +196,18 @@ impl qobject::WindowTool {
     pub fn hover_at(self: Pin<&mut Self>, x: f64, y: f64) -> bool {
         // SAFETY: as in exposed.
         unsafe { ost_item_window_hover(self.item(), x, y) }
+    }
+
+    /// # Safety
+    /// `rect` is null or a live QObject.
+    pub unsafe fn rect_border(self: Pin<&mut Self>, rect: *mut qobject::QObject) -> QString {
+        let (mut width, mut argb) = (0.0f64, 0u32);
+        // SAFETY: `rect` per this function's contract (native.cpp only reads it and its children on
+        // the GUI thread, where QML calls this); `width` and `argb` are live locals.
+        if !unsafe { ost_rect_border(rect as *mut core::ffi::c_void, &mut width, &mut argb) } {
+            return QString::default();
+        }
+        QString::from(format!("{{\"width\":{width},\"color\":\"#{argb:08X}\"}}").as_str())
     }
 
     pub fn alpha_scan(mut self: Pin<&mut Self>, path: &QString) -> QString {

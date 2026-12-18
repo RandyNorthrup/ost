@@ -556,6 +556,29 @@ test("a raised flyout whose background is a FluentSurface (shadows, then a fill 
     assert.ok(findOverlaps(root, 1000, T, 80, opacityOpts()).some(f => f.kind === "surface over a list"));
 });
 
+test("the scan never reads a Rectangle's border itself when given a reader (TASK-0877, QTBUG-137166)", () => {
+    // Reading QML's `border` makes the rectangle's pen, and Qt then draws it as an opaque black box
+    // once its colour goes fully transparent: the scan's own reads turned a hover card's row black.
+    const { view } = chat();
+    const reads = [];
+    const outline = item("QQuickRectangle", { width: 200, height: 120, color: { a: 0 }, radius: 4, gradient: null });
+    const hoverFill = item("QQuickRectangle", { x: 0, y: 30, width: 200, height: 32, color: { a: 0 }, radius: 0, gradient: null });
+    for (const r of [outline, hoverFill])
+        Object.defineProperty(r, "border", { enumerable: true, get() { reads.push(r); return { width: r === outline ? 1 : 1, color: { a: 1 } }; } });
+    const menu = item("QQuickPopupItem", { x: 10, y: 60, width: 200, height: 120 }, [outline, hoverFill, text("Pin", { x: 12, y: 100, width: 100, height: 20 })]);
+    // the reader (WindowTool.rectBorder in OST): the outline has a border, the hover fill has none
+    const borderOf = it => it === outline ? { width: 1, color: { a: 1 } } : null;
+    const surfaces = [];
+    const f = findOverlaps(popupOver(view, menu), 1000, T, 80, opacityOpts({ surfaces, borderOf }));
+    assert.equal(reads.length, 0, "the scan read `border` directly");
+    // the outline is still found through the reader: masked as edges, as without one
+    assert.deepEqual(f.map(x => [x.kind, x.surface]), [["surface without a background over text", "popup"]]);
+    assert.deepEqual(surfaces.find(s => s.kind === "popup").own.filter(o => !o.edge).length, 1);
+    // without a reader (plain objects, as in the other tests) the property is read
+    findOverlaps(popupOver(chat().view, menu), 1000, T, 80, opacityOpts());
+    assert.ok(reads.length > 0);
+});
+
 test("a popup's translucent scroll bar over its own opaque background shows nothing of what's under the popup", () => {
     const { view } = chat();
     const bar = fill({ x: 190, y: 0, width: 6, height: 120 }, 0.75);

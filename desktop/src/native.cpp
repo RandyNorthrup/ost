@@ -1156,6 +1156,25 @@ extern "C" size_t ost_item_window_alpha(void *item, const char *path, char *out,
 
 #include <QtGui/QMouseEvent>
 
+// A Rectangle's border as it stands, without making it: QML's `border` property creates the
+// rectangle's QQuickPen (parented to the rectangle) when first read, and Qt then draws the rectangle
+// as opaque (0,0,0,0) whenever its colour goes fully transparent (QTBUG-137166; TASK-0877, the
+// overlap scan's own reads). Looks for an existing pen among `obj`'s children and reads its width
+// and colour (ARGB). False when there's none: no border was set or read, so none is drawn.
+extern "C" bool ost_rect_border(void *obj, double *width, uint32_t *argb) noexcept
+{
+    if (!onGuiThread() || !obj)
+        return false;
+    for (QObject *c : static_cast<QObject *>(obj)->children()) {
+        if (qstrcmp(c->metaObject()->className(), "QQuickPen") != 0)
+            continue;
+        *width = c->property("width").toReal();
+        *argb = c->property("color").value<QColor>().rgba();
+        return true;
+    }
+    return false;
+}
+
 // A pointer move with no button to scene point (x, y) of `item`'s window, logical pixels: the
 // mouse resting there, so HoverHandlers and hovered states follow it as they do for a real
 // pointer. For the overlap scan's hovered states (OverlapScan.qml hoverAt, TASK-0877). False
