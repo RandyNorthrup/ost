@@ -450,6 +450,9 @@ Item {
     // Copy embed code / Close.
     Popup {
         id: embed
+        // (No meeting's people: a file's embed code; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: root
         anchors.centerIn: parent
         modal: true; focus: true; padding: 24

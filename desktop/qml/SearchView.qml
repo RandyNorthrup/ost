@@ -434,6 +434,9 @@ Rectangle {
     // matches, grouped.
     Popup {
         id: inPop
+        // (No meeting's people: a search filter; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         width: 350; padding: 0
         height: 67 + Math.min(320, inList.contentHeight + (inList.count ? 8 : 0))
         onOpened: { inField.text = ""; inField.forceActiveFocus() }
@@ -493,6 +496,9 @@ Rectangle {
     // Person ▾ (350 wide): "Filter by person", With / From, Apply.
     Popup {
         id: personPop
+        // (No meeting's people: a search filter; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         width: 350; padding: 0
         height: 219 + (picked ? 0 : Math.min(240, people.length * 50))
         property var picked: null

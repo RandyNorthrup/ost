@@ -3933,6 +3933,19 @@ Window {
         meetingReport.person = { id: id, name: name }
         meetingReport.open()
     }
+    // A meeting's masking changed (TASK-0642): what the window copied from
+    // the roster as it was goes (Report a concern's people and organizer,
+    // the breakout rooms' names for people no longer here); Codex.
+    Connections {
+        target: Backends.chat
+        function onMaskingGenerationChanged() {
+            meetingReport.close()
+            meetingReport.people = []; meetingReport.person = null; meetingReport.organizer = ""
+            const n = {}
+            for (const p of win.people) if (!p.you && p.id) n[p.id] = p.name
+            win.breakoutNames = n
+        }
+    }
     MeetingReportDialog {
         id: meetingReport
         property string organizer: ""

@@ -945,6 +945,9 @@ Rectangle {
     // within 90% of the window.
     Popup {
         id: registerDialog
+        // (No meeting's people: an event's registration; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
@@ -1778,6 +1781,9 @@ Rectangle {
     // Create an immersive collection / Edit immersive collection.
     Popup {
         id: collDialog
+        // (No meeting's people: an immersive collection; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
@@ -1841,6 +1847,9 @@ Rectangle {
     // Add people to this collection: Owners and Members pickers.
     Popup {
         id: collAdd
+        // (No meeting's people: an immersive collection's people; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
@@ -3573,6 +3582,9 @@ Rectangle {
     // sample values.
     Popup {
         id: emailEditor
+        // (No meeting's people: an event's email; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; padding: 0
         x: (parent.width - width) / 2; y: Math.max(16, (parent.height - height) / 2)
@@ -4109,6 +4121,9 @@ Rectangle {
     // with the event's name, Description; Save template).
     Popup {
         id: templateDialog
+        // (No meeting's people: an event template; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2

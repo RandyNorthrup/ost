@@ -24,6 +24,9 @@ import QtQuick.Controls.Basic
 //   Opening an app from More like this adds Back to the main view.
 Popup {
     id: root
+    // (No meeting's people: an app; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// Teams' Share form for this app (the share button).
     signal shareApp(string appId)
     /// Open the app (offered for apps you have, where the dialog was opened

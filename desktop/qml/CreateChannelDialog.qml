@@ -40,6 +40,9 @@ import QtQuick.Controls.Basic
 // 27, the name at 73; the chosen row #F5F5F5), then Back and Done (96 x 32).
 Popup {
     id: dlg
+    // (No meeting's people: a new channel; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     property string teamId: ""

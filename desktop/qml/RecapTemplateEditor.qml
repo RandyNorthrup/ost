@@ -35,6 +35,9 @@ import QtQuick.Controls.Basic
 // edited one in place; a failure leaves the dialog open (logged).
 Popup {
     id: root
+    // (No meeting's people: your summary templates; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// The recap (api::recaps::RecapRef) the preview summarises.

@@ -30,6 +30,8 @@ import "profile_card.mjs" as ProfileCardJs
 // Not in OST yet: the LinkedIn button and tab.
 Popup {
     id: root
+    // (Closed when a meeting's masking tightens: it shows a person. TASK-0642.)
+    property bool keepOnMasking: false
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     onAboutToShow: inside.active = true

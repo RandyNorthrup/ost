@@ -980,7 +980,9 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         .reduced_bots
         .retain(|b| !recorders.iter().any(|r| &r.bot == b));
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
-        let viewer = crate::backend::core_user_mri();
+        // (This runs on the runtime: the account's MRI from its copy for
+        // any thread, not the Qt thread's core, which is empty here; Codex.)
+        let viewer = crate::backend::user_mri_any_thread();
         let before = teams_cli::calling::roster::role_of(&held.ui.roster, &viewer);
         teams_cli::calling::roster::apply(&mut held.ui.roster, delta);
         // Demoted while held: the real names given before go now, before

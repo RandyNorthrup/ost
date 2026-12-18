@@ -3946,6 +3946,9 @@ Item {
     // Set recurrence (600 wide).
     Popup {
         id: recDialog
+        // (No meeting's people: the meeting form you fill in; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true
@@ -4103,6 +4106,9 @@ Item {
     // was forwarded."; Forward (primary, 32 tall) at the right 26 under it.
     Popup {
         id: forwardDialog
+        // (No meeting's people: the meeting form you fill in; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         property var people: []
         property bool needSomeone: false
         function openFor() { people = []; needSomeone = false; forwardNote.text = ""; forwardInput.text = ""; open() }
@@ -4267,6 +4273,9 @@ Item {
     function openCancel(scope) { cancelScope = scope; outlookCancel.open() }
     Popup {
         id: outlookCancel
+        // (No meeting's people: the meeting form you fill in; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true
@@ -4460,6 +4469,9 @@ Item {
     // email to the organizer when Notify organizer is on.
     Popup {
         id: rsvpPop
+        // (No meeting's people: your answer to an invite; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: Overlay.overlay
         width: 355; padding: 16
         focus: true

@@ -171,6 +171,9 @@ fn profile_socket(profile: &str) -> Option<std::os::unix::net::UnixStream> {
 }
 
 unsafe extern "C" {
+    /// Close every open popup in every window but those with
+    /// `keepOnMasking` set; how many (src/native.cpp; the Qt thread).
+    fn ost_close_popups_for_masking() -> core::ffi::c_int;
     /// Put text (and its HTML form) on the clipboard (src/native.cpp).
     fn ost_set_clipboard(text: *const core::ffi::c_char, html: *const core::ffi::c_char);
     /// Route http(s) links through Backend::open_web_link, and the
@@ -1554,6 +1557,25 @@ pub(crate) fn my_mri() -> Option<String> {
 // thread; empty before the core exists).
 pub(crate) fn core_user_mri() -> String {
     core_get(|b| b.user_mri().to_string())
+}
+
+/// The account's MRI as the core last set it, for code off the Qt thread
+/// (a held call's events run on the runtime, where core_user_mri is empty;
+/// TASK-0642, Codex).
+pub(crate) static USER_MRI_ANY_THREAD: std::sync::Mutex<String> =
+    std::sync::Mutex::new(String::new());
+
+/// The account's MRI from any thread: the core's on the Qt thread, else
+/// the copy it keeps (USER_MRI_ANY_THREAD).
+pub(crate) fn user_mri_any_thread() -> String {
+    let core = core_user_mri();
+    if !core.is_empty() {
+        return core;
+    }
+    USER_MRI_ANY_THREAD
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 pub(crate) fn core_user_name() -> String {
     core_get(|b| b.user_name().to_string())
@@ -2974,6 +2996,17 @@ fn watched_meetings()
 pub(crate) fn republish_people_views() {
     calling::republish_call_views();
     chat::remask_chat_views();
+    // A masking that hides more than before: every open popup in every
+    // window closes (a dialog, menu or card shows what it copied from the
+    // views as they were: Report a concern, who reacted, a hover card, a
+    // participant's menu...), but one that says it keeps
+    // (`keepOnMasking`). The one path for them all (TASK-0642, Codex).
+    if identity_mask::take_tightened() {
+        // SAFETY: on the Qt thread (republish_people_views runs there);
+        // the function only reads the windows' objects and calls close.
+        let closed = unsafe { ost_close_popups_for_masking() };
+        tracing::info!("masking tightened: {closed} popups closed");
+    }
     // The profile card open or loading (ProfileCard, HoverCard): a card
     // for someone now hidden goes, and its answer still out is dropped
     // (Codex).
