@@ -122,7 +122,7 @@ pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Val
         return k.answer.clone().into_result();
     }
     tracing::debug!("user properties read");
-    let read = async {
+    let read: Result<Arc<serde_json::Value>> = async {
         let v: serde_json::Value = client
             .chat_get(&url)
             .await?

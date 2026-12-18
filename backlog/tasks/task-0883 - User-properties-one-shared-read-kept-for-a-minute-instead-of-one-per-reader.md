@@ -1,9 +1,11 @@
 ---
 id: TASK-0883
 title: 'User properties: one shared read, kept for a minute, instead of one per reader'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-18T16:04:00Z'
+updated_date: '2026-12-18T16:08:00Z'
 labels:
   - performance
   - 0.6.1
