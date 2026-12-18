@@ -93,7 +93,11 @@ the overlays listed there, and that nothing asks for an alpha buffer for every w
   outputs' background and each compositor shot is grim's with OST's window rectangle.
   The harness commands it uses: `overlap-scroll <name> <json>`, `overlap-lists`,
   `overlap-open <what>|close`, `overlap-transition <what> <name>`, `overlap-fixture
-  translucent|opaque|alpha|none`.
+  translucent|opaque|alpha|none`, `overlap-hovercard fixture|close` (the people hover card with a
+  made-up person, no account needed) and `overlap-hover <x> <y>|email` (the pointer resting on a
+  window point or on the open hover card's email row: a move with no button, so hovered states
+  follow; TASK-0877, a hovered row drawn as a black bar). Each run scans the made-up hover card with
+  its email row hovered, and in full mode the chat title's.
 
 Tests: `node --test desktop/tests/window_opacity.test.mjs`, `python3 -m unittest
 tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py` (synthetic windows:
