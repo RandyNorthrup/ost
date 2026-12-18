@@ -14721,10 +14721,17 @@ fn round_picture(jpg: &std::path::Path) -> Option<std::path::PathBuf> {
     if name.starts_with("team-") {
         return None;
     }
-    let round = jpg.with_file_name(format!("{}.round.png", name.strip_suffix(".jpg")?));
+    let key = name.strip_suffix(".jpg")?;
+    let round = jpg.with_file_name(format!("{key}.round.png"));
+    // (Under the picture's store lock, Codex on #703: a store replacing the
+    // JPEG while it's rounded would leave a round copy of the old picture
+    // newer than the new one, kept for good. The store and the rounding
+    // now take turns.)
+    let _one_at_a_time = photo_store_lock(key);
     let at = |p: &std::path::Path| p.metadata().and_then(|m| m.modified()).ok();
-    if let (Some(r), Some(j)) = (at(&round), at(jpg))
-        && r >= j
+    let source = at(jpg)?;
+    if let Some(r) = at(&round)
+        && r >= source
     {
         return Some(round);
     }
@@ -15637,11 +15644,12 @@ mod tests {
     use super::{
         PhotoFetched, camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones,
         chat_muted, is_post_thread, listed_chat_name, name_lookup_asked, os_settings_command_in,
-        person_mri, photo_by_id_in, photo_checked_age, photo_target, photo_tmp, photo_url,
-        should_notify, store_photo, unique_tmp,
+        person_mri, photo_by_id_in, photo_checked_age, photo_store_lock, photo_target, photo_tmp,
+        photo_url, round_picture, should_notify, store_photo, unique_tmp,
     };
     use serde_json::json;
     use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use teams_cli::api::directory::PhotoOwner;
 
     /// A camera the desktop's privacy settings block: Teams' wording, with
@@ -15895,6 +15903,34 @@ mod tests {
                 "round {round}: picture and ETag from one answer"
             );
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Rounding a picture takes turns with storing it (Codex on #703): while
+    // a store holds the picture's lock, its rounding waits, so it never
+    // rounds a JPEG being replaced. (No picture there: nothing to round.)
+    #[test]
+    fn rounding_waits_for_the_pictures_store() {
+        let root = std::env::temp_dir().join(format!("ost-photo-round-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let jpg = root.join("photos").join("user-k-1.jpg");
+        let held = photo_store_lock("user-k-1");
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (jpg, done) = (jpg.clone(), done.clone());
+            std::thread::spawn(move || {
+                let r = round_picture(&jpg);
+                done.store(true, Ordering::SeqCst);
+                r
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !done.load(Ordering::SeqCst),
+            "the rounding waits for the store"
+        );
+        drop(held);
+        assert_eq!(worker.join().unwrap(), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 
