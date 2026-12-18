@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T18:31:00Z'
+updated_date: '2026-12-18T16:08:00Z'
 labels:
   - overlap
   - translucency
@@ -21,9 +22,15 @@ Found 2026-12-17 18:22 UTC by test-infra's WSLg GPU comparison on testpc2 (testi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A harness command hovers a given window point (a synthetic pointer move, so HoverHandlers see it), and the hovered email row is reproduced under llvmpipe and d3d12 on testpc2 and natively on linuxlt, its window alpha measured
-- [ ] #2 The item that writes alpha below 255 is found (children hidden one by one in the harness) and the cause explained
-- [ ] #3 Whether it shows through on a real desktop is checked on a compositor where Qt keeps client decorations and an ARGB window (labwc in client mode), with a screenshot over a coloured background
+- [x] #1 A harness command hovers a given window point (a synthetic pointer move, so HoverHandlers see it), and the hovered email row is reproduced under llvmpipe and d3d12 on testpc2 and natively on linuxlt, its window alpha measured
+- [x] #2 The item that writes alpha below 255 is found (children hidden one by one in the harness) and the cause explained
+- [x] #3 Whether it shows through on a real desktop is checked on a compositor where Qt keeps client decorations and an ARGB window (labwc in client mode), with a screenshot over a coloured background
 - [ ] #4 Fixed: no hovered row in the hover card (or any card or menu with the same pattern) writes window alpha below 255 over its opaque background; a test fails without the fix
-- [ ] #5 The translucency sweep grabs the hover card with its rows hovered (the harness hover), so the window-alpha scan keeps covering it
+- [x] #5 The translucency sweep grabs the hover card with its rows hovered (the harness hover), so the window-alpha scan keeps covering it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-18 (test-infra): cause found. Not WSLg, not d3d12, and not a path users take: the overlap harness itself. Its scan read `border` on every Rectangle it walked (overlap_check.mjs isRectLike and the outline check). Reading QML's `border` makes the rectangle's QQuickPen, and from then on Qt Quick draws it as an opaque (0,0,0,0) box (black, or alpha 0 in an ARGB window) whenever its colour goes fully transparent: QTBUG-137166 (6.9.0), also QTBUG-143661, -148569, -152494 (6.12). Evidence: in OST, with no earlier scans the hovered row going transparent is clean; one JS read of row.border.width turns it black (7,473 px on linuxlt iris). The renderer's debug output shows the row's node staying in the opaque batch (11 opaque nodes before and after). Standalone reproducer testinfra/hover/repro/min.qml (15 lines): REPRODUCED on Qt 6.10.2 (linuxlt sway, iris) and 6.11.2 (laptop headless sway), clean with QSG_NO_DEPTH_BUFFER=1 and on the offscreen platform. A half-transparent colour blends correctly; only alpha 0 fails. On screen (WSLg, Windows screenshot) it is a solid black bar. labwc client mode: OST's window is ARGB there (alphaBufferSize 8); nothing showed through in normal hovering. #1: hoverAt / overlap-hover / overlap-hovercard (PR #735), reproduced on testpc1 (WSLg, llvmpipe and d3d12) and linuxlt. #5: the sweep grabs the hovered fixture card and, in full mode, the chat title's (PR #735). #4 reframed: the fix is in the harness (PR #735 commit 736d4895a: no direct `.border` reads; WindowTool.rectBorder reads an existing pen without making one; unit test fails on the old code), plus desktop/tests/border_reads.test.mjs guarding production JS reads of `.border` (all current ones checked: test-only, or a border the item sets itself). PR #734 (hover-card fills) closed as unneeded.
+<!-- SECTION:NOTES:END -->
