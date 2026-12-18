@@ -3,11 +3,11 @@ id: TASK-0880
 title: >-
   Group chat names: a member read that finds none is not repeated on every chat
   list read
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T19:53:00Z'
-updated_date: '2026-12-17T20:19:00Z'
+updated_date: '2026-12-18T16:27:00Z'
 labels:
   - performance
   - 0.6.1
@@ -38,3 +38,13 @@ TASK-0849's re-measure (2026-12-17 19:05 UTC, OST Test 2 receiving a 5-minute sc
 - The measured re-read (19:eba7, a named group) came from a build without TASK-0868, which already stops named chats' member reads for the list; this covers untitled chats.
 - Test: the_chat_list_as_teams_lists_it step 8 (empty and 403 read once across two list reads; a 500 asked again; a roster change and an expired TTL read again once).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A group chat member read that finds no members, or that the service refuses (HTTP 4xx other than 429: a chat you left stays listed), is kept for 10 minutes with its roster version, so the chat list no longer reads that chat's thread on every list read. A changed roster or the TTL passing reads it again; a throttle, a server error or a failed connection is asked again at the next list read as before.
+
+Why: TASK-0849's 2026-12-17 19:05 UTC re-measure read one group chat's thread after each of 6 list reads (a build without TASK-0868, which stopped named chats' reads); untitled chats still had the same loop.
+
+Tests: the_chat_list_as_teams_lists_it step 8 (empty and 403 read once across two list reads; a 500 asked again; a roster change and an expired TTL read again once). GitHub: clippy clean, 4426 tests pass.
+<!-- SECTION:FINAL_SUMMARY:END -->
