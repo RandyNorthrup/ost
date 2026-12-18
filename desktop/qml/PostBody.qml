@@ -65,7 +65,10 @@ Column {
             readonly property var attachment: (parent as AttachmentLoader).attachment
             readonly property string cardKey: root.message.id + ":" + attachment.index
             /// The card as it stands: the bot's replacement, else the message's.
-            readonly property var source: root.actions.cardOverrides[ac.cardKey] || ac.attachment.card.content
+            // (A replacement only while the message still carries the card it
+            // replaced: an edit on the server shows.)
+            readonly property var source: Body.freshOverride(root.actions.cardOverrides[ac.cardKey], root.actions.overrideSources[ac.cardKey], ac.attachment.card.content)
+                || ac.attachment.card.content
             cardWidth: Math.min(root.width, 448)
             // (With what was filled in on it before the post was drawn again,
             // while it's the same card.)

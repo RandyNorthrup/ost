@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inputsFor, keptInputs, parts, replyChain, withInputs } from "../qml/post_body.mjs";
+import { freshOverride, inputsFor, keptInputs, parts, replyChain, sourceKey, withInputs } from "../qml/post_body.mjs";
 
 const adaptive = {
     content_type: "application/vnd.microsoft.card.adaptive",
@@ -89,4 +89,18 @@ test("filled-in values come back only on the same card", () => {
     const edited = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name", value: "Grace" }] };
     assert.equal(inputsFor(kept, edited), null);
     assert.equal(inputsFor(undefined, card), null);
+});
+
+test("a bot's replacement card stands until the bot edits the card it replaced", () => {
+    const card = { type: "AdaptiveCard", body: [{ type: "TextBlock", text: "Approve?" }] };
+    const replaced = { type: "AdaptiveCard", body: [{ type: "TextBlock", text: "Approved" }] };
+    const source = sourceKey(card);
+    // The message redrawn, its card the same: the replacement.
+    assert.equal(freshOverride(replaced, source, JSON.parse(JSON.stringify(card))), replaced);
+    // The bot edited its message on the server: the edit, not the old replacement.
+    const edited = { type: "AdaptiveCard", body: [{ type: "TextBlock", text: "Expired" }] };
+    assert.equal(freshOverride(replaced, source, edited), null);
+    // No replacement, or no source noted: none.
+    assert.equal(freshOverride(undefined, source, card), null);
+    assert.equal(freshOverride(replaced, undefined, card), null);
 });

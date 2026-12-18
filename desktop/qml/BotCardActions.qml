@@ -34,6 +34,12 @@ QtObject {
     property var cardOverrides: ({})
     property var cardFooters: ({})
     property var cardRefreshed: ({})
+    // The card each invoke was made from (by its key): a post's replacement
+    // card stands only while the message still carries that card, so one the
+    // bot edits on the server shows its edit (post_body.freshOverride).
+    // (Changed in place.)
+    property var overrideSources: Object.create(null)
+    function noteSource(key, content) { root.overrideSources[key] = Body.sourceKey(content) }
     // What was filled in on each card (by its key), kept outside the posts'
     // delegates: a post list rebuilt by new activity shows it again.
     // (Changed in place, so a card doesn't re-read it as you type.)
@@ -66,6 +72,7 @@ QtObject {
         } else if (t !== "action.execute" && t !== "messageback") return
         if (!String(m.sender_mri || "").startsWith("28:")) return
         root.setCardFooter(key, { busy: true, text: "" })
+        root.noteSource(key, ((m.cards || [])[index] || {}).content)
         root.chatApi.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
     }
     function maybeRefreshCard(m, index, content, postId) {
@@ -77,6 +84,7 @@ QtObject {
         const ids = r.userIds || []
         if (ids.length && ids.indexOf(root.appApi.userMri) < 0) return
         const done = Object.assign({}, root.cardRefreshed); done[key] = true; root.cardRefreshed = done
+        root.noteSource(key, content)
         root.chatApi.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(r.action), "{}", true)
     }
     readonly property Connections replies: Connections {

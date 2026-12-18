@@ -47,15 +47,26 @@ export function replyChain(thread, postId) {
     return thread && postId && /^\d+$/.test(String(postId)) && !String(thread).includes(";") ? thread + ";messageid=" + postId : thread;
 }
 
+// A card's content as a comparable key.
+export function sourceKey(content) {
+    return JSON.stringify(content === undefined ? null : content);
+}
+
+// A bot's replacement card while the message still carries the card it
+// replaced (its key when the invoke went), else none.
+export function freshOverride(override, source, content) {
+    return override && source === sourceKey(content) ? override : null;
+}
+
 // What was filled in on a card, kept with the card it was filled in on.
 export function keptInputs(values, source) {
-    return { values, source: JSON.stringify(source === undefined ? null : source) };
+    return { values, source: sourceKey(source) };
 }
 
 // The kept values while the card is the same one (a redraw), else none (a
 // card the bot replaced or edited on the server).
 export function inputsFor(kept, source) {
-    return kept && kept.source === JSON.stringify(source === undefined ? null : source) ? kept.values : null;
+    return kept && kept.source === sourceKey(source) ? kept.values : null;
 }
 
 // A card's content with what was filled in on it (input id: value) as its
