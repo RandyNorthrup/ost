@@ -202,16 +202,25 @@ unsafe extern "C" {
     fn ost_set_taskbar_badge(count: i32, kind: *const core::ffi::c_char);
     /// How the banner window can be placed (src/native.cpp).
     fn ost_banner_support() -> i32;
+    /// A window's committed surface alpha bits (src/native.cpp).
+    fn ost_window_alpha_bits(title: *const core::ffi::c_char) -> i32;
     /// Make the banner window a layer-shell surface (src/native.cpp).
     fn ost_banner_prepare(title: *const core::ffi::c_char) -> bool;
     /// Let the banner window take the keyboard, or refuse it (src/native.cpp).
     fn ost_banner_keys(title: *const core::ffi::c_char, on: bool);
-    /// Put the banner window in a corner (src/native.cpp).
+    /// Put the banner window in a corner, on the output Settings pins
+    /// where the desktop has no primary one (src/native.cpp).
     fn ost_banner_place(
         title: *const core::ffi::c_char,
         corner: *const core::ffi::c_char,
         margin: i32,
+        output: *const core::ffi::c_char,
     );
+    /// The banner's last placement: its output (or the compositor's
+    /// choice) and the rule (src/native.cpp).
+    fn ost_banner_output() -> *const core::ffi::c_char;
+    /// Whether the desktop names a primary output (src/native.cpp).
+    fn ost_banner_has_primary() -> bool;
     /// The Sharing control bar's window as a layer-shell surface (Wayland).
     fn ost_toolbar_prepare(title: *const core::ffi::c_char) -> bool;
     fn ost_toolbar_place(title: *const core::ffi::c_char, x: i32, y: i32);
@@ -1255,6 +1264,11 @@ pub mod qobject {
         /// with a layer shell, 0 (the desktop's notifications instead).
         #[qinvokable]
         fn banner_support(self: &Backend) -> i32;
+        /// The surface alpha bits the window titled `title` committed (-2:
+        /// no such window): 0 for OST's opaque windows, 8 for its
+        /// see-through overlays (TASK-0860; the harness checks it).
+        #[qinvokable]
+        fn window_alpha_bits(self: &Backend, title: &QString) -> i32;
         /// Make the (not yet shown) banner window a layer-shell surface.
         #[qinvokable]
         fn prepare_banner_window(self: &Backend) -> bool;
@@ -1265,6 +1279,16 @@ pub mod qobject {
         /// TL).
         #[qinvokable]
         fn place_banner_window(self: &Backend, corner: &QString);
+        /// Where the banner went last and why ("DP-2 (KDE's primary
+        /// output; ...)", "the compositor's choice (no primary output;
+        /// ...)"); empty before the first.
+        #[qinvokable]
+        fn banner_output(self: &Backend) -> QString;
+        /// Whether the desktop names a primary output (X11, KDE Plasma):
+        /// where it doesn't (Hyprland, sway), Settings offers to pin the
+        /// banner to one (desktop.json `bannerOutput`).
+        #[qinvokable]
+        fn banner_has_primary(self: &Backend) -> bool;
         /// Annotate's window (titled `title`): an overlay above everything.
         #[qinvokable]
         fn prepare_annotation_overlay(self: &Backend, title: &QString) -> bool;
@@ -7233,6 +7257,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "created": c.created_ms,
                 "memberTitle": c.member_title,
                 "memberNames": c.member_names,
+                "memberCount": c.member_count,
                 "alone": c.alone,
                 "left": c.left,
                 "peerMri": c.peer.clone().or_else(|| outgoing::callee_mri_for_chat(&c.id, &my_oid)),
@@ -8788,35 +8813,143 @@ impl AppLoadBackoff {
 const TEAMS_PERSONAL_WEB: &str = "https://teams.live.com/v2/";
 /// The desktop's own settings page for Teams' "Manage Windows settings"
 /// links: date and time ("timezone"), region and language ("region") or
-/// notifications ("notifications", its Do not disturb),
+/// notifications ("notifications", its Do not disturb), and for Teams'
+/// "Open privacy settings" the apps' camera access ("camera"),
 /// in KDE Plasma or GNOME; None elsewhere (the link is then not shown).
 fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> {
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .to_uppercase();
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let on_path = |p: &str| {
         std::env::var_os("PATH")
             .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
     };
+    os_settings_command_in(kind, &desktop, on_path, plasma_module_installed)
+}
+
+/// Whether a System Settings module that isn't part of every Plasma is
+/// installed: its .desktop file.
+fn plasma_module_installed(m: &str) -> bool {
+    let dirs = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    std::env::split_paths(&dirs).any(|d| {
+        d.join("applications")
+            .join(format!("{m}.desktop"))
+            .is_file()
+    })
+}
+
+/// [`os_settings_command`] for `desktop` (XDG_CURRENT_DESKTOP), with the
+/// programs `on_path` and the Plasma modules `has_module` says are there.
+fn os_settings_command_in(
+    kind: &str,
+    desktop: &str,
+    on_path: impl Fn(&str) -> bool,
+    has_module: impl Fn(&str) -> bool,
+) -> Option<(&'static str, Vec<&'static str>)> {
+    let desktop = desktop.to_uppercase();
     if desktop.contains("KDE") && on_path("systemsettings") {
         let module = match kind {
             "timezone" => "kcm_clock",
             "region" => "kcm_regionandlang",
             "notifications" => "kcm_notifications",
+            // Application Permissions (Plasma's flatpak-kcm, not always
+            // installed).
+            "camera" if has_module("kcm_app-permissions") => "kcm_app-permissions",
             _ => return None,
         };
         return Some(("systemsettings", vec![module]));
     }
     if desktop.contains("GNOME") && on_path("gnome-control-center") {
         let panel = match kind {
-            "timezone" => "datetime",
-            "region" => "region",
-            "notifications" => "notifications",
+            "timezone" => vec!["datetime"],
+            "region" => vec!["region"],
+            "notifications" => vec!["notifications"],
+            // Privacy & Security ▸ Cameras (GNOME 46 on).
+            "camera" => vec!["privacy", "camera"],
             _ => return None,
         };
-        return Some(("gnome-control-center", vec![panel]));
+        return Some(("gnome-control-center", panel));
     }
     None
+}
+
+/// Where the desktop's settings let OST use the camera again once its
+/// privacy settings block it, as the desktop names it: KDE Plasma's and
+/// GNOME's (by XDG_CURRENT_DESKTOP); None on a desktop OST doesn't know,
+/// and on a Plasma without Application Permissions (`kde_page`: flatpak-kcm
+/// isn't always installed; seen on linuxlt's Kubuntu 26.04).
+fn camera_privacy_place(desktop: &str, kde_page: bool) -> Option<&'static str> {
+    let desktop = desktop.to_uppercase();
+    if desktop.contains("KDE") {
+        kde_page.then_some("System Settings ▸ Application Permissions")
+    } else if desktop.contains("GNOME") {
+        Some("Settings ▸ Privacy & Security ▸ Cameras")
+    } else {
+        None
+    }
+}
+
+/// Teams' "Allow Teams to access your camera. Go to your privacy settings
+/// to allow it." while the desktop's privacy settings block the camera
+/// (the Camera portal refused OST), naming where on KDE Plasma and GNOME;
+/// "" while they don't.
+pub(crate) fn camera_blocked_text() -> String {
+    if !teams_cli::calling::camera_pw::blocked() {
+        return String::new();
+    }
+    camera_blocked_message()
+}
+
+/// [`camera_blocked_text`]'s text on this desktop, blocked or not.
+pub(crate) fn camera_blocked_message() -> String {
+    camera_blocked_text_for(&this_desktop(), camera_page_here(), false)
+}
+
+/// The text of Teams' permission coachmark under its title ("Allow Teams
+/// to access your camera"), as [`camera_blocked_text`] names the page;
+/// "" while the camera isn't blocked.
+pub(crate) fn camera_blocked_detail() -> String {
+    if !teams_cli::calling::camera_pw::blocked() {
+        return String::new();
+    }
+    camera_blocked_text_for(&this_desktop(), camera_page_here(), true)
+}
+
+fn this_desktop() -> String {
+    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()
+}
+
+/// Whether Plasma's Application Permissions page is there. (In the Flatpak
+/// the host's modules can't be seen: it is named, as KDE's Flatpak support
+/// brings it.)
+fn camera_page_here() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
+        || plasma_module_installed("kcm_app-permissions")
+}
+
+/// The blocked camera's text: Teams' camera toggle tooltip ("Allow Teams
+/// to access your camera. Go to your privacy settings to allow it."), or
+/// with `detail` its coachmark's text ("Teams needs permission to access
+/// your device. Go to your privacy settings to allow it", without its
+/// "then close this window and join again": OST asks again by itself).
+fn camera_blocked_text_for(desktop: &str, kde_page: bool, detail: bool) -> String {
+    match (camera_privacy_place(desktop, kde_page), detail) {
+        (Some(place), false) => teams_cli::i18n::fill(
+            &tr("Allow OST to access your camera. Go to %1 to allow it."),
+            &[place],
+        ),
+        (None, false) => {
+            tr("Allow OST to access your camera. Go to your privacy settings to allow it.")
+        }
+        (Some(place), true) => teams_cli::i18n::fill(
+            &tr("OST needs permission to access your device. Go to %1 to allow it."),
+            &[place],
+        ),
+        (None, true) => tr(
+            "OST needs permission to access your device. Go to your privacy settings to allow it.",
+        ),
+    }
 }
 
 /// Settings ▸ Privacy ▸ "Turn off my camera and mic when my screen locks"
@@ -9759,7 +9892,9 @@ impl NextPost {
                 .map(|a| {
                     a.iter()
                         .filter_map(|c| c.as_str().map(str::to_string))
-                        .filter(|c| c.ends_with("@thread.tacv2"))
+                        // A legacy channel's id is checked against the teams
+                        // list when the post is sent (cross_post_targets).
+                        .filter(|c| c.ends_with("@thread.tacv2") || c.ends_with("@thread.skype"))
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -15079,11 +15214,70 @@ mod toast_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name, photo_target,
-        should_notify,
+        camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones, chat_muted,
+        is_post_thread, listed_chat_name, os_settings_command_in, photo_target, should_notify,
     };
     use serde_json::json;
     use teams_cli::api::directory::PhotoOwner;
+
+    /// A camera the desktop's privacy settings block: Teams' wording, with
+    /// where to allow it on KDE Plasma and GNOME, and Teams' "Open privacy
+    /// settings" opening that page where the desktop has it.
+    #[test]
+    fn a_blocked_camera_says_where_to_allow_it() {
+        assert_eq!(
+            camera_blocked_text_for("KDE", true, false),
+            "Allow OST to access your camera. Go to System Settings ▸ Application Permissions to allow it."
+        );
+        // Plasma without Application Permissions: no page to name.
+        assert_eq!(
+            camera_blocked_text_for("KDE", false, false),
+            "Allow OST to access your camera. Go to your privacy settings to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("ubuntu:GNOME", false, false),
+            "Allow OST to access your camera. Go to Settings ▸ Privacy & Security ▸ Cameras to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("Hyprland", true, false),
+            "Allow OST to access your camera. Go to your privacy settings to allow it."
+        );
+        assert_eq!(camera_privacy_place("", true), None);
+        // The coachmark's text under its title doesn't say the title again.
+        assert_eq!(
+            camera_blocked_text_for("KDE", true, true),
+            "OST needs permission to access your device. Go to System Settings ▸ Application Permissions to allow it."
+        );
+        assert_eq!(
+            camera_blocked_text_for("Hyprland", false, true),
+            "OST needs permission to access your device. Go to your privacy settings to allow it."
+        );
+
+        let all = |_: &str| true;
+        let none = |_: &str| false;
+        assert_eq!(
+            os_settings_command_in("camera", "KDE", all, all),
+            Some(("systemsettings", vec!["kcm_app-permissions"]))
+        );
+        // Plasma without Application Permissions (flatpak-kcm): no link.
+        assert_eq!(os_settings_command_in("camera", "KDE", all, none), None);
+        assert_eq!(
+            os_settings_command_in("camera", "ubuntu:GNOME", all, none),
+            Some(("gnome-control-center", vec!["privacy", "camera"]))
+        );
+        // (Not installed, or in the Flatpak, where neither is on PATH.)
+        assert_eq!(os_settings_command_in("camera", "GNOME", none, all), None);
+        assert_eq!(os_settings_command_in("camera", "Hyprland", all, all), None);
+        // The other pages as before.
+        assert_eq!(
+            os_settings_command_in("timezone", "KDE", all, none),
+            Some(("systemsettings", vec!["kcm_clock"]))
+        );
+        assert_eq!(
+            os_settings_command_in("region", "GNOME", all, none),
+            Some(("gnome-control-center", vec!["region"]))
+        );
+    }
 
     /// Only a channel post's thread keeps its deleted messages (Teams'
     /// post view shows their tombstones); a chat or channel window doesn't.

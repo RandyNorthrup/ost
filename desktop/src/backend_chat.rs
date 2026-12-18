@@ -2088,6 +2088,8 @@ impl qobject::ChatBackend {
                 .set_find_json(QString::from(shown.to_string().as_str()));
             return;
         }
+        // (A listed legacy channel's Files search names its folder too.)
+        let in_channel = self.is_channel_conversation(&thread);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -2096,10 +2098,7 @@ impl qobject::ChatBackend {
                 let tenant = client.tenant_id().unwrap_or_default();
                 let mut filters = filters;
                 // A channel's Files search names its folder.
-                if filters.files
-                    && thread.ends_with("@thread.tacv2")
-                    && filters.channel_path.is_empty()
-                {
+                if filters.files && in_channel && filters.channel_path.is_empty() {
                     let folder =
                         api::drive::channel_folder(&client, &filters.channel_group, &thread)
                             .await?;
@@ -4251,7 +4250,8 @@ impl qobject::ChatBackend {
         let banners_on = (!prefs.mute_all
             || ((m.urgent || priority) && prefs.allow_urgent_when_muted))
             && !(in_call && (calling::call_notifications_muted() || !prefs.during_calls));
-        let channel = m.conversation_id.ends_with("@thread.tacv2");
+        // (A listed legacy channel's posts too.)
+        let channel = self.is_channel_conversation(&m.conversation_id);
         let muted = chat_muted(&self.rust().chats, &m.conversation_id);
         // A personal @mention banners unless that's off; a chat message
         // banners when chat banners are on; channel posts and muted chats
@@ -5306,17 +5306,19 @@ impl qobject::ChatBackend {
                 .filter(|v| matches!(*v, "Everyone" | "AuthorAndOwners"))
                 .map(str::to_string),
             post: x.get("post").and_then(|v| v.as_bool()).unwrap_or(false),
+            // (A legacy @thread.skype channel or team when the teams list
+            // names it, as a new post's.)
             cross_channels: x.get("crossChannels").and_then(|v| v.as_array()).map(|a| {
                 a.iter()
                     .filter_map(|c| c.as_str())
-                    .filter(|c| c.ends_with("@thread.tacv2"))
+                    .filter(|c| self.is_channel_conversation(c))
                     .map(str::to_string)
                     .collect()
             }),
             team_id: x
                 .get("teamId")
                 .and_then(|v| v.as_str())
-                .filter(|t| t.ends_with("@thread.tacv2"))
+                .filter(|t| self.is_channel_conversation(t))
                 .unwrap_or_default()
                 .to_string(),
             ..Default::default()
@@ -5369,6 +5371,8 @@ impl qobject::ChatBackend {
         }
         let busy = !lines.is_empty();
         let at = id.clone();
+        // (A listed legacy channel's id doesn't say it's a channel.)
+        let in_channel = self.is_channel_conversation(&self.chat_of(&id));
         let qt = self.qt_thread();
         self.message_action(&at, move |client, chat| {
             Box::pin(async move {
@@ -5379,7 +5383,7 @@ impl qobject::ChatBackend {
                     let entry = match l.strip_prefix("cloud:") {
                         Some(j) => {
                             let f: api::cloud_attach::CloudFile = serde_json::from_str(j)?;
-                            api::cloud_attach::send_record(&client, &chat, &f).await
+                            api::cloud_attach::send_record_in(&client, &chat, &f, in_channel).await
                         }
                         None => {
                             let p = crate::link_gate::file_url_to_path(l);
@@ -6058,6 +6062,11 @@ impl qobject::ChatBackend {
                     Ok((_, chats)) => {
                         let shown = std::time::Instant::now();
                         clear_status_after_success();
+                        // (Untitled chats a throttle left unnamed: named by
+                        // a later read, TASK-0868.)
+                        if api::chat_names_left() {
+                            this.as_mut().reload_chats_soon(false);
+                        }
                         this.as_mut().rust_mut().chats = chats;
                         if this.rust().chats_failed {
                             this.as_mut().set_chats_failed(false);
@@ -6198,8 +6207,9 @@ impl qobject::ChatBackend {
         self.as_mut().load_chat_meeting();
         self.as_mut().set_scheduled_json(QString::from("[]"));
         self.as_mut().rust_mut().scheduled_after_load = true;
-        if chat_id.to_string().ends_with("@thread.tacv2") {
-            self.as_mut().check_channel_layout(chat_id.to_string());
+        let id = chat_id.to_string();
+        if self.is_channel_conversation(&id) {
+            self.as_mut().check_channel_layout(id);
         }
         mark("select: members and meeting asked", watch.ms(), 0);
     }
@@ -6331,7 +6341,7 @@ impl qobject::ChatBackend {
             .thread_windows
             .iter()
             .map(|t| window_channel(t).to_string())
-            .filter(|c| c.ends_with("@thread.tacv2"))
+            .filter(|c| self.is_channel_conversation(c))
             .collect();
         let shown: Vec<_> = list
             .iter()
@@ -6761,7 +6771,7 @@ impl qobject::ChatBackend {
 
     pub fn open_thread_window(mut self: Pin<&mut Self>, channel_id: &QString, root_id: &QString) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -6829,7 +6839,7 @@ impl qobject::ChatBackend {
 
     pub fn open_channel_window(mut self: Pin<&mut Self>, channel_id: &QString) {
         let channel = channel_id.to_string();
-        if !channel.ends_with("@thread.tacv2") {
+        if !self.is_channel_conversation(&channel) {
             return;
         }
         let key = format!("win:{channel}");
@@ -6984,7 +6994,7 @@ impl qobject::ChatBackend {
         quote_json: &QString,
     ) {
         let channel = channel_id.to_string();
-        if !channel.ends_with("@thread.tacv2") {
+        if !self.is_channel_conversation(&channel) {
             return;
         }
         let media: Vec<api::messages::ComposeMedia> =
@@ -7043,6 +7053,12 @@ impl qobject::ChatBackend {
                 Err(e) => tracing::warn!("thread not loaded: {}", short_error(&e)),
             });
         });
+    }
+
+    fn is_channel_conversation(&self, id: &str) -> bool {
+        chat_logic::is_channel_conversation(id, || {
+            serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default()
+        })
     }
 
     /// Whether a channel is in the threads layout (Conversational), as
@@ -7177,7 +7193,7 @@ impl qobject::ChatBackend {
         media: Vec<api::messages::ComposeMedia>,
     ) {
         let (channel, root) = (reply.channel.clone(), reply.root.clone());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -7263,7 +7279,7 @@ impl qobject::ChatBackend {
         let channel = self.rust().current_chat_id.to_string();
         // Replies go to "<channel>;messageid=<post>"; post ids are digits.
         if body.trim().is_empty()
-            || !channel.ends_with("@thread.tacv2")
+            || !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -7352,6 +7368,11 @@ impl qobject::ChatBackend {
             .map(|o| o.arrival_ms)
             .max();
         let last = last_server.max(last_lie);
+        // The outbox can't tell a listed legacy channel by its id alone.
+        let thread = conversation
+            .split_once(";messageid=")
+            .map_or(conversation.as_str(), |(c, _)| c);
+        let in_channel = self.is_channel_conversation(thread);
         api::outbox::Outgoing {
             conversation_id: conversation,
             client_message_id: api::outbox::new_client_message_id(),
@@ -7390,6 +7411,7 @@ impl qobject::ChatBackend {
             loop_component: None,
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
+            in_channel,
         }
     }
 
@@ -8234,7 +8256,7 @@ impl qobject::ChatBackend {
         let Some(p) = self.as_mut().rust_mut().next_post.take() else {
             return;
         };
-        if !o.conversation_id.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&o.conversation_id)
             || o.conversation_id.contains(";messageid=")
         {
             return;
@@ -8243,11 +8265,12 @@ impl qobject::ChatBackend {
         o.threads_layout = p.threads;
         if !p.threads {
             o.reply_permission = p.reply_permission;
-            o.cross_post_channels = p
-                .cross_post
-                .into_iter()
-                .filter(|c| *c != o.conversation_id)
-                .collect();
+            if !p.cross_post.is_empty() {
+                let teams =
+                    serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
+                o.cross_post_channels =
+                    chat_logic::cross_post_targets(p.cross_post, &o.conversation_id, &teams);
+            }
         }
         if !p.threads && !p.theme.is_empty() && p.theme.parse::<u8>().is_ok_and(|t| t < 12) {
             o.title = p.title.trim().chars().take(44).collect();
@@ -11392,7 +11415,7 @@ impl qobject::ChatBackend {
         text: &QString,
     ) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -11415,7 +11438,7 @@ impl qobject::ChatBackend {
         quote_json: &QString,
     ) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -11562,6 +11585,9 @@ impl qobject::ChatBackend {
                 _ => None,
             })
             .collect();
+        // (A listed legacy channel's id doesn't say it's a channel.)
+        let in_channel =
+            self.is_channel_conversation(conversation.split(';').next().unwrap_or_default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -11577,7 +11603,8 @@ impl qobject::ChatBackend {
                         // Shared with the chat as Teams does (a channel
                         // post invites no one).
                         Part::Cloud(f) => {
-                            api::cloud_attach::send_record(&client, &conversation, f).await?
+                            api::cloud_attach::send_record_in(&client, &conversation, f, in_channel)
+                                .await?
                         }
                         Part::Reshare(id) => {
                             api::personal_files::reshare_record(&client, id).await?

@@ -150,6 +150,10 @@ install -Dm644 $P/%{appid}.metainfo.xml %{buildroot}%{_datadir}/metainfo/%{appid
 install -Dm755 $P/install-hfp-calls.sh %{buildroot}%{_datadir}/ost-desktop/install-hfp-calls.sh
 install -Dm644 $P/ost-hfp-calls.dbus.conf %{buildroot}%{_datadir}/ost-desktop/ost-hfp-calls.dbus.conf
 install -Dm644 $P/ost-hfp-calls.wireplumber.conf %{buildroot}%{_datadir}/ost-desktop/ost-hfp-calls.wireplumber.conf
+# Headset call buttons: the logged-in user's access to Telephony HID devices
+# only (udev reloads its rules itself; replug the headset).
+install -Dm644 $P/udev/70-ost-hid-telephony.rules %{buildroot}%{_prefix}/lib/udev/rules.d/70-ost-hid-telephony.rules
+install -Dm755 $P/udev/ost-hid-telephony %{buildroot}%{_prefix}/lib/udev/ost-hid-telephony
 
 %files
 %license LICENSE desktop/THIRD-PARTY-NOTICES.md
@@ -161,6 +165,8 @@ install -Dm644 $P/ost-hfp-calls.wireplumber.conf %{buildroot}%{_datadir}/ost-des
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 %{_datadir}/ost-desktop/
+%{_prefix}/lib/udev/rules.d/70-ost-hid-telephony.rules
+%{_prefix}/lib/udev/ost-hid-telephony
 
 %files -n teams-cli
 %license LICENSE THIRD-PARTY-NOTICES-teams-cli.md
