@@ -582,7 +582,8 @@ Window {
     /// The camera flyout's "More video settings": Settings ▸ Devices.
     signal moreVideoSettings()
 
-    Shortcut { sequence: "Escape"; onActivated: win.cancel() }
+    // (Not while the branding note is open: Escape closes just the note.)
+    Shortcut { sequence: "Escape"; enabled: !brandNote.opened; onActivated: win.cancel() }
     /// Join now.
     /// What the meeting asks before it lets us in (TASK-0625: the preheat's
     /// {captcha, consent, consentTitle, consentContent, otpIdentity}), and
@@ -2521,6 +2522,8 @@ Window {
         x: 0; y: -height - 8
         width: Math.min(264, noteText.implicitWidth + 24)
         padding: 12
+        // (Focus, so Escape reaches it and closes only the note.)
+        focus: true
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
         background: Item {
             FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.pick("#FFFFFF", "#292929", "#000000") }
