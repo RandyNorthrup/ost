@@ -48,6 +48,9 @@ pub enum EventKind {
 pub struct Event {
     pub kind: EventKind,
     pub json: String,
+    /// The sign-in session it was published in ([`crate::auth::session`]):
+    /// what it brings is kept only while that sign-in holds (TASK-0707).
+    pub session: u64,
 }
 
 /// Events buffered per slow subscriber before the oldest are dropped.
@@ -60,7 +63,11 @@ fn sender() -> &'static broadcast::Sender<Event> {
 
 /// Publish one event. Never blocks; with no subscribers it is dropped.
 pub fn publish(kind: EventKind, json: String) {
-    let _ = sender().send(Event { kind, json });
+    let _ = sender().send(Event {
+        kind,
+        json,
+        session: crate::auth::session(),
+    });
 }
 
 /// Receive every event published from now on.

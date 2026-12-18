@@ -408,10 +408,14 @@ pub(crate) fn members_from(v: &serde_json::Value) -> HashMap<String, Vec<String>
 /// The chat list's roster versions of meeting chats (id, version): a chat
 /// whose members a sync gave at another version makes the next sync due.
 /// (`me`'s kept syncs are read in first, so a roster that changed while
-/// OST was closed is noticed by the first list after a start.)
-pub(crate) fn note_meeting_rosters(me: &str, versions: impl IntoIterator<Item = (String, String)>) {
-    let session = crate::auth::session();
-    let snap = with_state(|s| {
+/// OST was closed is noticed by the first list after a start.) Nothing once
+/// sign-in `session`, the list read's, has ended.
+pub(crate) fn note_meeting_rosters(
+    me: &str,
+    session: u64,
+    versions: impl IntoIterator<Item = (String, String)>,
+) {
+    let snap = apply_in_session(session, |s| {
         load_kept(s, me);
         // (Kept, so a start compares the next list's versions with these.)
         if note_rosters(s, versions) {
@@ -420,7 +424,7 @@ pub(crate) fn note_meeting_rosters(me: &str, versions: impl IntoIterator<Item = 
             None
         }
     });
-    write_kept(snap, session);
+    write_kept(snap.flatten(), session);
 }
 
 /// Whether a roster version was noted for the first time.
@@ -511,7 +515,7 @@ fn due(s: &SyncState, wanted: &[String], now: Instant) -> bool {
 }
 
 async fn sync(client: &TeamsClient, token: Option<&str>) -> Result<serde_json::Value> {
-    let session = crate::auth::session();
+    let session = client.session();
     let (base, aad) = super::teams::csa(client).await?;
     let url = match token {
         Some(_) => format!("{base}/v3/teams/users/me/updates?{QUERY}"),
@@ -563,20 +567,27 @@ pub(crate) async fn meeting_kinds(
             .collect::<HashMap<_, _>>()
     };
     let me = client.self_mri().unwrap_or_default();
-    let session = crate::auth::session();
-    with_state(|s| load_kept(s, &me));
-    if !with_state(|s| due(s, wanted, Instant::now())) {
-        return with_state(pick);
+    // (Everything below only while the client's sign-in holds.)
+    let session = client.session();
+    let Some(due_now) = apply_in_session(session, |s| {
+        load_kept(s, &me);
+        due(s, wanted, Instant::now())
+    }) else {
+        return HashMap::new();
+    };
+    if !due_now {
+        return apply_in_session(session, pick).unwrap_or_default();
     }
     let _one = IN_FLIGHT.lock().await;
     // (Another list read may have synced while this one waited.)
-    let Some(token) = with_state(|s| {
+    let Some(token) = apply_in_session(session, |s| {
         due(s, wanted, Instant::now()).then(|| {
             s.requests += 1;
             s.token.clone()
         })
-    }) else {
-        return with_state(pick);
+    })
+    .flatten() else {
+        return apply_in_session(session, pick).unwrap_or_default();
     };
     let delta = token.is_some();
     let answer = sync(client, token.as_deref()).await;
@@ -665,19 +676,27 @@ fn communities_due(s: &SyncState, now: Instant) -> bool {
 /// ten minutes; in between, and after a refused sync, the ones known.
 pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> {
     let me = client.self_mri().unwrap_or_default();
-    let session = crate::auth::session();
-    with_state(|s| load_kept(s, &me));
-    if !with_state(|s| communities_due(s, Instant::now())) {
-        return Ok(with_state(|s| communities_list(s)));
+    // (Everything below only while the client's sign-in holds.)
+    let session = client.session();
+    let known = |s: &mut SyncState| communities_list(s);
+    let Some(due_now) = apply_in_session(session, |s| {
+        load_kept(s, &me);
+        communities_due(s, Instant::now())
+    }) else {
+        return Ok(Vec::new());
+    };
+    if !due_now {
+        return Ok(apply_in_session(session, known).unwrap_or_default());
     }
     let _one = IN_FLIGHT.lock().await;
-    let Some(token) = with_state(|s| {
+    let Some(token) = apply_in_session(session, |s| {
         communities_due(s, Instant::now()).then(|| {
             s.requests += 1;
             s.token.clone()
         })
-    }) else {
-        return Ok(with_state(|s| communities_list(s)));
+    })
+    .flatten() else {
+        return Ok(apply_in_session(session, known).unwrap_or_default());
     };
     let delta = token.is_some();
     let answer = sync(client, token.as_deref()).await;
@@ -1080,18 +1099,22 @@ pub(super) mod net_tests;
 /// kept token there is no delta: the start-up's clean sync lists every chat.
 pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
     let me = client.self_mri().unwrap_or_default();
-    let session = crate::auth::session();
-    with_state(|s| load_kept(s, &me));
+    // (Everything below only while the client's sign-in holds.)
+    let session = client.session();
+    if apply_in_session(session, |s| load_kept(s, &me)).is_none() {
+        return Vec::new();
+    }
     let _one = IN_FLIGHT.lock().await;
-    let Some((token, known)) = with_state(|s| {
+    let Some((token, known)) = apply_in_session(session, |s| {
         if s.retry_at.is_some_and(|at| Instant::now() < at) {
             return None;
         }
         let token = s.token.clone()?;
         s.requests += 1;
         Some((token, s.kinds.keys().cloned().collect::<HashSet<String>>()))
-    }) else {
-        return with_state(take_pending);
+    })
+    .flatten() else {
+        return apply_in_session(session, take_pending).unwrap_or_default();
     };
     let answer = sync(client, Some(&token)).await;
     let mut snap = None;
@@ -1154,15 +1177,12 @@ fn take_pending(s: &mut SyncState) -> Vec<String> {
 /// sign-in `session`: it isn't given again. Nothing, once that sign-in has
 /// ended (its kept file is gone with it).
 pub fn chat_recovered(client: &TeamsClient, id: &str, session: u64) {
-    if crate::auth::session() != session {
-        return;
-    }
     let me = client.self_mri().unwrap_or_default();
-    let snap = with_state(|s| {
+    let snap = apply_in_session(session, |s| {
         load_kept(s, &me);
         s.pending_new.remove(id).then(|| kept_snapshot(s)).flatten()
     });
-    write_kept(snap, session);
+    write_kept(snap.flatten(), session);
 }
 
 /// The chats a delta names that weren't `known` before and whose last

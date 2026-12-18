@@ -194,13 +194,17 @@ async fn a_changed_meeting_roster_makes_a_sync_due() {
     );
     meeting_kinds(&client, std::slice::from_ref(&m)).await;
     // The chat list's roster version is noted, then it moves on.
-    note_meeting_rosters("", [(m.clone(), "1".to_string())]);
+    note_meeting_rosters("", crate::auth::session(), [(m.clone(), "1".to_string())]);
     // (A chat no sync named is ignored.)
-    note_meeting_rosters("", [("19:nobody@thread.v2".to_string(), "9".to_string())]);
+    note_meeting_rosters(
+        "",
+        crate::auth::session(),
+        [("19:nobody@thread.v2".to_string(), "9".to_string())],
+    );
     synced_ago(DELTA_EVERY);
     meeting_kinds(&client, std::slice::from_ref(&m)).await;
     assert!(server.requests_to(DELTA).is_empty());
-    note_meeting_rosters("", [(m.clone(), "2".to_string())]);
+    note_meeting_rosters("", crate::auth::session(), [(m.clone(), "2".to_string())]);
     server.json(
         "GET",
         DELTA,
@@ -460,11 +464,11 @@ async fn a_roster_changed_while_closed_is_synced_at_the_next_start() {
     );
     meeting_kinds(&client, std::slice::from_ref(&m)).await;
     // (Its version, noted from the list, is kept at once.)
-    note_meeting_rosters(&me, [(m.clone(), "1".to_string())]);
+    note_meeting_rosters(&me, crate::auth::session(), [(m.clone(), "1".to_string())]);
 
     // The next start lists the meeting at roster version 2.
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    note_meeting_rosters(&me, [(m.clone(), "2".to_string())]);
+    note_meeting_rosters(&me, crate::auth::session(), [(m.clone(), "2".to_string())]);
     server.json(
         "GET",
         DELTA,
@@ -654,4 +658,188 @@ async fn an_answer_after_a_sign_out_and_another_accounts_state_are_not_kept() {
         assert!(s.pending_new.is_empty());
     });
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Signs out on this test's thread as `auth::sign_out` does (the session
+/// moves on; the syncs' and the quiet chats' state and files go).
+fn sign_out_here() {
+    crate::auth::oauth::sign_out_on_this_thread();
+    forget();
+    crate::api::quiet_chats::forget();
+}
+
+/// `path` run with a client of the sign-in that is current, while a
+/// sign-out comes once it is under way (its answers wait 400 ms).
+async fn signed_out_during<T>(path: impl std::future::Future<Output = T>) -> T {
+    let (out, ()) = tokio::join!(path, async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        sign_out_here();
+    });
+    out
+}
+
+/// The sign-out sweep (#486): each of TASK-0707's paths that can finish
+/// after a sign-out keeps nothing of it, and the next account signed in
+/// starts from none of it: the three syncs (communities, meeting kinds, the
+/// loss's delta), the chat list's roster versions, the unread read, a
+/// message loss's read-back (its kept AddMember and the chat's pending
+/// mark) and a push published before the sign-out and taken after it.
+#[tokio::test]
+async fn a_sign_out_midway_through_each_path_carries_nothing_to_the_next_account() {
+    let _turn = turn().await;
+    let dir = std::env::temp_dir().join(format!("ost-chat-sync-signout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::create_dir_all(&dir);
+    KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    crate::api::quiet_chats::DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    let kept = dir.join("chat-sync.json");
+    let quiet = dir.join("quiet-chats.json");
+    let (server, a) = start();
+    let me_a = a.self_mri().unwrap_or_default();
+    let chat = "19:00000000000000000000000000000031@thread.v2";
+    let meeting = "19:meeting_signout@thread.v2".to_string();
+    let added = json!({ "id": "1797309257720", "messagetype": "ThreadActivity/AddMember",
+                        "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+                        "from": format!("x/contacts/{chat}"),
+                        "originalarrivaltime": "2026-12-15T04:34:17.720Z" });
+    let answer = json!({
+        "chats": [
+            {"id": chat, "chatType": "chat", "isEmptyConversation": true,
+             "lastMessage": {"id": null, "messageType": null}},
+            {"id": meeting, "chatType": "meeting", "meetingChatType": "backroom",
+             "members": [{"mri": "8:orgid:someone"}]},
+        ],
+        "metadata": {"syncToken": "token-a2"}
+    });
+    for route in [CLEAN, DELTA] {
+        let answer = answer.clone();
+        server.on("GET", route, move |_| {
+            std::thread::sleep(Duration::from_millis(400));
+            Reply::json(200, answer.clone())
+        });
+    }
+    let list = format!("{}/v1/users/ME/conversations", a.chat_service_url());
+    server.on("GET", &list, move |_| {
+        std::thread::sleep(Duration::from_millis(400));
+        Reply::json(
+            200,
+            json!({ "conversations": [
+                { "id": chat, "lastMessage": {}, "properties": { "isemptyconversation": "True" } },
+            ], "_metadata": {} }),
+        )
+    });
+    // Account A's state before each path: its kept token, a pending chat
+    // and the chat's AddMember.
+    let signed_in_a = || {
+        let a = server.sign_in();
+        with_state(|s| {
+            s.loaded_for = Some(me_a.to_ascii_lowercase());
+            s.token = Some("token-a".into());
+            s.pending_new.insert(chat.into());
+        });
+        crate::api::quiet_chats::note_pushed(chat, &added, &me_a);
+        a
+    };
+    let nothing_kept = |path: &str| {
+        let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = state.as_ref() {
+            assert!(
+                s.token.is_none() && s.kinds.is_empty() && s.members.is_empty(),
+                "{path}"
+            );
+            assert!(
+                s.pending_new.is_empty() && s.communities.is_none(),
+                "{path}"
+            );
+        }
+        drop(state);
+        assert!(
+            !kept.exists() && !quiet.exists(),
+            "{path}: a file was written"
+        );
+    };
+
+    let a = signed_in_a();
+    let got = signed_out_during(engage_communities(&a)).await;
+    assert!(got.unwrap().is_empty());
+    nothing_kept("communities");
+
+    let a = signed_in_a();
+    let got = signed_out_during(meeting_kinds(&a, std::slice::from_ref(&meeting))).await;
+    assert!(got.is_empty());
+    nothing_kept("meeting kinds");
+
+    let a = signed_in_a();
+    let got = signed_out_during(new_chats_after_loss(&a)).await;
+    assert!(got.is_empty());
+    nothing_kept("the loss's delta");
+
+    let a = signed_in_a();
+    let got = signed_out_during(crate::api::messages::unread_chat_ids(&a)).await;
+    // (The read's rows came back, unfilled; the desktop drops them.)
+    assert!(got.unwrap().is_empty());
+    nothing_kept("the unread read");
+
+    // The chat list read, its roster versions noted as it ends.
+    let a = signed_in_a();
+    sign_out_here();
+    note_meeting_rosters(&me_a, a.session(), [(meeting.clone(), "2".to_string())]);
+    nothing_kept("the chat list's rosters");
+
+    // A message loss's read-back: the chat's page came after the sign-out.
+    let a = signed_in_a();
+    sign_out_here();
+    let pushes = crate::api::messages::recovered_pushes(
+        chat,
+        std::slice::from_ref(&added),
+        &me_a,
+        a.session(),
+    );
+    assert_eq!(pushes.len(), 1);
+    chat_recovered(&a, chat, a.session());
+    nothing_kept("the read-back");
+
+    // A push published before the sign-out, taken after it.
+    let _a = signed_in_a();
+    let mut events = crate::event_hub::subscribe();
+    let body = crate::api::messages::as_new_message_push(chat, &added, 0);
+    crate::event_hub::publish(crate::event_hub::EventKind::Chat, body.clone());
+    sign_out_here();
+    let ev = loop {
+        let ev = events.recv().await.unwrap();
+        if ev.json == body {
+            break ev;
+        }
+    };
+    crate::api::quiet_chats::note_pushed_in(chat, &added, &me_a, ev.session);
+    nothing_kept("a push taken after the sign-out");
+
+    // Account B signs in: none of A's chats, token or AddMember.
+    let mut config_b = crate::test_support::signed_in_config();
+    config_b.set_identity(crate::identity::AccountIdentity::work(
+        "55555555-0000-4000-8000-0000000000bb",
+        Some(crate::test_support::TENANT.into()),
+        Some("Other Test User".into()),
+        Some("other.user@example.test".into()),
+    ));
+    let b = server.sign_in_with(config_b);
+    assert!(new_chats_after_loss(&b).await.is_empty());
+    assert!(
+        crate::api::messages::unread_chat_ids(&b)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    with_state(|s| {
+        assert_ne!(
+            s.loaded_for.as_deref(),
+            Some(me_a.to_ascii_lowercase().as_str())
+        );
+        assert!(s.token.is_none() && s.pending_new.is_empty() && s.kinds.is_empty());
+    });
+    assert!(!kept.exists() && !quiet.exists());
+    KEPT_DIR.with(|d| *d.borrow_mut() = None);
+    crate::api::quiet_chats::DIR.with(|d| *d.borrow_mut() = None);
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let _ = std::fs::remove_dir_all(&dir);
 }

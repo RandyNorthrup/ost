@@ -1227,11 +1227,11 @@ impl qobject::Backend {
                 // A group chat made for you holds only its AddMember, which
                 // the chat service's lists leave out: kept, so it still
                 // reads unread after a restart, as in Teams (TASK-0707).
+                // (For the sign-in it came in, or the read-back's: not one
+                // that has ended since it was published.)
                 for (id, m) in push.quiet_messages() {
-                    match recovered_in {
-                        Some(session) => api::quiet_chats::note_recovered(&id, &m, &me, session),
-                        None => api::quiet_chats::note_pushed(&id, &m, &me),
-                    }
+                    let session = recovered_in.unwrap_or(ev.session);
+                    api::quiet_chats::note_pushed_in(&id, &m, &me, session);
                 }
                 let unread = if recovered {
                     // (Its check reads past the latest hundred chats.)
@@ -5794,7 +5794,7 @@ async fn resync_lost_chats() {
         return;
     }
     // (The sign-in this is for: what it reads is kept only while it holds.)
-    let session = teams_cli::auth::session();
+    let session = client.session();
     for id in api::new_chats_after_loss(&client).await {
         let page = api::messages::first_page(&client, &id).await;
         if teams_cli::auth::session() != session {

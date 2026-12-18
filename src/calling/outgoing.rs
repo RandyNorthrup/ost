@@ -5362,6 +5362,14 @@ fn issued_call_tags() -> &'static std::sync::Mutex<std::collections::HashSet<Str
     TAGS.get_or_init(Default::default)
 }
 
+/// Forgets the calls' callback tags given out so far (signing out: an
+/// account's late call events aren't the next one's).
+pub fn forget_call_tags() {
+    if let Ok(mut t) = issued_call_tags().lock() {
+        t.clear();
+    }
+}
+
 /// Notes `tag` as one of this process's calls' callback tags.
 pub fn note_call_tag(tag: &str) {
     if let Ok(mut t) = issued_call_tags().lock() {

@@ -173,7 +173,8 @@ fn readable(id: &str) -> bool {
 /// them: a row listed without a last message gets the newest one OST
 /// keeps; kept messages of chats that now list one are dropped.
 pub fn fill(convs: &mut [serde_json::Value], me: &str, session: u64) {
-    let snap = with(|q| {
+    // (Not for a sign-in that has ended: its read's rows are dropped.)
+    let Some(snap) = with_in_session(session, |q| {
         load(q, me);
         let mut changed = false;
         for c in convs.iter_mut() {
@@ -189,8 +190,20 @@ pub fn fill(convs: &mut [serde_json::Value], me: &str, session: u64) {
             }
         }
         changed.then(|| snapshot(q)).flatten()
-    });
+    }) else {
+        return;
+    };
     write(snap, session);
+}
+
+/// [`with`] for what the work of sign-in `session` brought: only while
+/// that sign-in holds, holding it (a sign-out clears the state under it).
+/// None once it has ended: nothing of it is kept, not even in memory,
+/// where the unread rule would read it.
+fn with_in_session<T>(session: u64, f: impl FnOnce(&mut Quiet) -> T) -> Option<T> {
+    let mut out = None;
+    crate::auth::save_in_session(session, || out = Some(with(f)));
+    out
 }
 
 /// The newest message of a chat pushed to OST (a `NewMessage` event's
@@ -200,23 +213,22 @@ pub fn note_pushed(chat_id: &str, resource: &serde_json::Value, me: &str) {
     note(chat_id, resource, me, crate::auth::session())
 }
 
-/// [`note_pushed`] for a message read back after a message loss in sign-in
-/// `session`: kept only while that sign-in holds.
-pub fn note_recovered(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
+/// [`note_pushed`] for a push of sign-in `session` (the session it was
+/// published in, or the one a message loss's read-back began in): kept
+/// only while that sign-in holds.
+pub fn note_pushed_in(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
     note(chat_id, resource, me, session)
 }
 
 /// [`note_pushed`] for what a request begun in sign-in `session` brought.
 fn note(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
-    // (Not for a sign-in that has ended: not even in memory, where the
-    // unread rule would read it.)
-    if !readable(chat_id) || crate::auth::session() != session {
+    if !readable(chat_id) {
         return;
     }
     let Some(m) = message(resource) else {
         return;
     };
-    let snap = with(|q| {
+    let Some(snap) = with_in_session(session, |q| {
         load(q, me);
         let newer = match q
             .newest
@@ -232,7 +244,9 @@ fn note(chat_id: &str, resource: &serde_json::Value, me: &str, session: u64) {
         }
         q.newest.insert(chat_id.to_string(), m);
         snapshot(q)
-    });
+    }) else {
+        return;
+    };
     write(snap, session);
 }
 
@@ -414,7 +428,7 @@ mod tests {
         assert!(!dir.join("quiet-chats.json").exists());
         // Nor what a message loss's resync read back for it (Codex on
         // #486).
-        note_recovered(
+        note_pushed_in(
             "19:late@thread.v2",
             &add_member("100", "8:orgid:other"),
             me,
