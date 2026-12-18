@@ -14842,6 +14842,21 @@ async fn fetch_photo(
     Ok(fetched)
 }
 
+/// The lock a picture's cache update holds (Codex on #703): an avatar's
+/// fetch and a prefetch storing different versions of one picture at once
+/// could leave picture A beside ETag B, and B's 304 would then keep A for
+/// good. Locks striped by the key's hash: a store is a few file writes, and
+/// two pictures sharing a stripe only wait for each other.
+fn photo_store_lock(key: &str) -> std::sync::MutexGuard<'static, ()> {
+    static LOCKS: [std::sync::Mutex<()>; 16] = [const { std::sync::Mutex::new(()) }; 16];
+    let h = key.bytes().fold(0x811c9dc5u32, |h, b| {
+        (h ^ b as u32).wrapping_mul(0x01000193)
+    });
+    LOCKS[h as usize % LOCKS.len()]
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 /// A picture's temporary file while it's written, unique to this write
 /// (Codex on #703: two stores of one key shared `<key>.tmp`, and the second
 /// rename failed with the first's file gone).
@@ -14867,6 +14882,9 @@ fn store_photo(
     picture: api::directory::Picture,
 ) -> anyhow::Result<PhotoFetched> {
     use api::directory::Picture;
+    // (One store of a picture at a time: its JPEG and its ETag sidecar
+    // always describe the same answer.)
+    let _one_at_a_time = photo_store_lock(key);
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
@@ -15836,6 +15854,47 @@ mod tests {
             .filter(|n| n.ends_with(".tmp"))
             .collect();
         assert!(left.is_empty(), "no temporary file left: {left:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Two stores of different versions of one picture at once (Codex on
+    // #703): the JPEG and its ETag sidecar always end up from the same one.
+    #[test]
+    fn a_pictures_etag_always_matches_it() {
+        use teams_cli::api::directory::Picture;
+        let root = std::env::temp_dir().join(format!("ost-photo-etag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("photos");
+        for round in 0..40 {
+            let key = format!("k{round}");
+            let stores: Vec<_> = [(b'A', "A"), (b'B', "B")]
+                .into_iter()
+                .map(|(byte, etag)| {
+                    let (dir, key) = (dir.clone(), key.clone());
+                    std::thread::spawn(move || {
+                        store_photo(
+                            &dir,
+                            &key,
+                            Picture::Bytes {
+                                bytes: vec![byte; 64 * 1024],
+                                etag: Some(etag.to_string()),
+                            },
+                        )
+                        .is_ok()
+                    })
+                })
+                .collect();
+            for s in stores {
+                assert!(s.join().unwrap());
+            }
+            let jpg = std::fs::read(dir.join(format!("{key}.jpg"))).unwrap();
+            let etag = std::fs::read_to_string(dir.join(format!("{key}.etag"))).unwrap();
+            assert_eq!(
+                jpg[0] as char,
+                etag.chars().next().unwrap(),
+                "round {round}: picture and ETag from one answer"
+            );
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 
