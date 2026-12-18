@@ -265,13 +265,20 @@ run() { # theme
   # a group chat and a channel (full mode: mid-way and past the end; views mode: all the scroll states)
   if { [ "$mode" = full ] || [ "$mode" = views ]; } && ! late; then
     local gid chid how; how=$([ "$mode" = views ] && echo scroll || echo mid)
-    gid=$(ask "(chatList.chats.find(c => c.id.endsWith('@thread.v2') && !c.isMeeting) || {}).id || ''" | tr -d '"')
+    # (a group chat, not a meeting's chat: those are @thread.v2 too, "19:meeting_...")
+    gid=$(ask "(chatList.chats.find(c => c.id.endsWith('@thread.v2') && !c.id.startsWith('19:meeting_') && !c.isMeeting) || {}).id || ''" | tr -d '"')
     # (each scanned only once it's the chat on show: a view that didn't open it would scan the last one)
     opened() { [ -n "$1" ] && [ "$(ask "chatBackend.currentChatId" | tr -d '"')" = "$1" ] \
       || { echo "OVERLAP-SKIP $2: chat $1 didn't open" >> "$dir/skipped.txt"; return 1; }; }
     [ -n "$gid" ] && { view "chat:$gid" 6; opened "$gid" group && { scan "group-rest-$tag"; each_list "group-$tag" "$how"; }; }
-    chid=$(ask "((JSON.parse(chatBackend.teamsJson || '[]').find(t => (t.channels || []).length) || { channels: [{}] }).channels[0].id) || ''" | tr -d '"')
-    [ -n "$chid" ] && { view "chat:$chid" 7; opened "$chid" channel && { scan "channel-rest-$tag"; each_list "channel-$tag" "$how"; }; }
+    # (the test team's channel only, $OVERLAP_CHANNEL in $OVERLAP_TEAM ("OST test channel" in "OST
+    # Test Team"; its first channel without that one): never the tenant's org-wide team, which real
+    # people are in (agent-rules.md, 2026-12-14). 2026-12-17's re-sweep opened its General.)
+    local jt jc; jt=$(printf '%s' "${OVERLAP_TEAM:-OST Test Team}" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
+    jc=$(printf '%s' "${OVERLAP_CHANNEL:-OST test channel}" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')
+    chid=$(ask "(t => t ? ((t.channels.find(c => c.name === $jc) || t.channels[0]).id || '') : '')(JSON.parse(chatBackend.teamsJson || '[]').find(t => t.name === $jt && (t.channels || []).length))" | tr -d '"')
+    if [ -n "$chid" ]; then view "chat:$chid" 7; opened "$chid" channel && { scan "channel-rest-$tag"; each_list "channel-$tag" "$how"; }
+    else echo "OVERLAP-SKIP channel: no team named ${OVERLAP_TEAM:-OST Test Team} with channels" >> "$dir/skipped.txt"; fi
   fi
   # Settings: the nav and the pages
   if [ "$mode" != views ] && ! late; then

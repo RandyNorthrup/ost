@@ -117,15 +117,25 @@ impl Reorder {
         }
         self.counts.early += 1;
         self.held.push(p);
-        let base = self.held[0].timestamp;
+        // The missing packet isn't coming: go on past hole after hole
+        // until what's still held is back inside the window (not one hole
+        // per packet that comes, which would hold a picture behind several
+        // losses for as many packets).
+        while self.over_limits() && self.give_up(out) {}
+    }
+
+    /// What's held is more than the window allows: too many packets, or
+    /// spanning more than `REORDER_TICKS` of the stream.
+    fn over_limits(&self) -> bool {
+        let Some(first) = self.held.first() else {
+            return false;
+        };
+        let base = first.timestamp;
         let (lo, hi) = self.held.iter().fold((0i32, 0i32), |(lo, hi), h| {
             let d = h.timestamp.wrapping_sub(base) as i32;
             (lo.min(d), hi.max(d))
         });
-        if self.held.len() > REORDER_PACKETS || hi.abs_diff(lo) > REORDER_TICKS {
-            // The missing packet isn't coming.
-            self.give_up(out);
-        }
+        self.held.len() > REORDER_PACKETS || hi.abs_diff(lo) > REORDER_TICKS
     }
 
     /// Goes on after the gap: the held packets from the oldest on (the
@@ -1608,14 +1618,45 @@ impl RtpLine {
 
     /// The next packet's sequence number (unique even while an old sender
     /// is still finishing beside a new one).
-    fn take_seq(&self) -> u16 {
+    pub(crate) fn take_seq(&self) -> u16 {
         self.next_seq.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// The sequence number after `last`, if nothing has taken it yet: a
+    /// probe numbers on from the last packet sent only while no other
+    /// packet has been numbered, so it never overtakes media waiting to go.
+    pub(crate) fn take_seq_after(&self, last: u16) -> Option<u16> {
+        let next = last.wrapping_add(1);
+        self.next_seq
+            .compare_exchange(
+                next,
+                next.wrapping_add(1),
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
+            .ok()
     }
 
     /// The RTP timestamp now (90 kHz from when the line was set up).
     fn timestamp(&self) -> u32 {
         (self.epoch.elapsed().as_micros() * 90 / 1000) as u32
     }
+}
+
+/// A padding-only RTP packet (RFC 3550 5.1: the P bit, `pad` bytes of
+/// which the last says how many), for bandwidth probes: receivers skip it
+/// as media but report its arrival in transport-wide feedback.
+pub fn padding_packet(pt: u8, seq: u16, timestamp: u32, ssrc: u32, pad: usize) -> Vec<u8> {
+    let pad = pad.clamp(1, 255);
+    let mut p = Vec::with_capacity(12 + pad);
+    p.push(0xA0);
+    p.push(pt & 0x7f);
+    p.extend_from_slice(&seq.to_be_bytes());
+    p.extend_from_slice(&timestamp.to_be_bytes());
+    p.extend_from_slice(&ssrc.to_be_bytes());
+    p.resize(12 + pad, 0);
+    p[11 + pad] = pad as u8;
+    p
 }
 
 impl VideoSender {

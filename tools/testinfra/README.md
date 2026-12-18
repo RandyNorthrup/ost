@@ -77,12 +77,15 @@ the overlays listed there, and that nothing asks for an alpha buffer for every w
   stripes' pure green in OST's window: the shots are ~0.5 s apart, so motion alone differs too), or
   a sandbox's grim shots with OST's window rectangle.
 - `overlap/translucency-sweep.sh --bin <harness> --out <dir> --profile <p> [--themes ...]
-  [--scale 1|1.25|1.5|2] [--mode full|scroll] [--compositor] [--chat <name>]`: one OST per theme,
+  [--scale 1|1.25|1.5|2] [--mode full|scroll|views] [--compositor] [--chat <name>]`: one OST per theme,
   driven through `--rc-commands`: the pipe's own check (a test popup at alpha 0.85 and opaque, and
   a patch that writes alpha 0.5: the scan, bleed.py and the window grab must catch the first and the
   last), then every list on show (messages, chat list, Settings' nav and pages) at 0.25/0.5/0.75 of
   its range and 5-14 px further, mid-flick both ways and pulled past both ends; popups, panes and
   dialogs over the messages, each also 40, 120 and 450 ms after it opens and after it closes.
+  Full and views modes also open a group chat (never a meeting's chat) and a channel of the test
+  team only: `OVERLAP_CHANNEL` in `OVERLAP_TEAM` ("OST test channel" in "OST Test Team"), never the
+  tenant's org-wide team.
   With `--sandbox <id>` OST runs inside a headless sway sandbox (`compositor-sandbox/sandbox.sh
   start sway --id <id> --out 2600x1600@0,0*2`) with the sandbox's own runtime dir and D-Bus and
   `OST_NO_KEYRING=1` (the profile signed in that way), away from the real screen and its pointer

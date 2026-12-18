@@ -112,8 +112,19 @@ function stackOf(a, b) {
 function raisedPanel(it) {
     if (!((it.z || 0) > 0) || !it.parent || /^QQuick(Row|Column|Grid|Flow)$|Layout$/.test(typeOf(it.parent))) return false;
     if (isFill(it)) return true;
-    return Array.prototype.slice.call(it.children || []).some(c => isFill(c) && c.visible !== false
-        && Math.abs(c.x) <= 1 && Math.abs(c.y) <= 1 && c.width >= it.width - 2 && c.height >= it.height - 2);
+    return Array.prototype.slice.call(it.children || []).some(c => isFill(c) && covers(c, it.width, it.height));
+}
+const covers = (c, w, h) => c.visible !== false && Math.abs(c.x) <= 1 && Math.abs(c.y) <= 1 && c.width >= w - 2 && c.height >= h - 2;
+/** A flyout floating over the content: raised (z > 0, placed freely) on an elevated background, an
+ * item over all of it holding a shadow and an opaque fill over its whole box (FluentSurface), as the
+ * participants flyout over the messages (the 2026-12-17 re-sweep). Laid over a list by design, as
+ * a menu is: not a "surface over a list". (Still compared with what's under it otherwise: the hover
+ * bar over a message's text is "text covered".) */
+function elevatedFlyout(it) {
+    if (!((it.z || 0) > 0) || !it.parent || /^QQuick(Row|Column|Grid|Flow)$|Layout$/.test(typeOf(it.parent))) return false;
+    return Array.prototype.slice.call(it.children || []).some(c => covers(c, it.width, it.height)
+        && Array.prototype.slice.call(c.children || []).some(g => /Shadow/.test(typeOf(g)))
+        && Array.prototype.slice.call(c.children || []).some(g => isFill(g) && covers(g, c.width, c.height)));
 }
 // ---- How opaque a surface is (opts.opacity, Randy 2026-12-16: translucent menus, hover bars and
 // sticky bars over a chat or Settings page read as overlaps) ----
@@ -488,6 +499,7 @@ function opacityRules(order, paint, layer, texts, pictures, T, opts, add, name, 
             // (all it paints raised in a layer of its own, a flyout over the messages: a popup in
             // all but name, laid over them by design)
             if (opts.layers && s.painters.every(p => layer.get(p.it) !== layer.get(L))) return;
+            if (opts.layers && elevatedFlyout(X)) return;
             if (area(clipTo(s.box, LR)) <= 0.6 * area(LR) || depth >= 4) {
                 bare("over-list", X);
                 // Opaque or not, what scrolls under it is cut off mid-line (the field agent,
