@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { viewStart, columnWidth, tileLines } from "../qml/rsvp_day.mjs";
+import { viewStart, columnWidth, tileLines, halfHourLines } from "../qml/rsvp_day.mjs";
 
 const at = s => Date.parse(s);
 
@@ -45,4 +45,16 @@ test("the title takes the lines nothing else needs", () => {
 test("a short tile keeps its title first and drops what does not fit", () => {
     assert.deepEqual(tileLines(20, "Room 1", "OST Test 3"), { titleLines: 1, lines: [] });
     assert.deepEqual(tileLines(36.48, "Room 1", "OST Test 3"), { titleLines: 1, lines: ["Room 1"] });
+});
+
+test("the half-hour lines fall on the local half hours from the view's start", () => {
+    for (const from of [new Date(2026, 11, 18, 12, 0).getTime(), new Date(2026, 11, 18, 15, 15).getTime(), new Date(2026, 11, 18, 9, 30).getTime()]) {
+        const lines = halfHourLines(from, 3);
+        assert.equal(lines.length, 3);
+        lines.forEach(at => assert.equal(new Date(at).getMinutes(), 30));
+        assert.ok(lines[0] >= from && lines[0] < from + 60 * 60000);
+        assert.equal(lines[1] - lines[0], 60 * 60000);
+    }
+    // cal32: a view from 12 PM has its dashed lines at 12:30, 1:30, 2:30.
+    assert.deepEqual(halfHourLines(new Date(2026, 11, 18, 12, 0).getTime(), 3).map(at => new Date(at).getHours()), [12, 13, 14]);
 });

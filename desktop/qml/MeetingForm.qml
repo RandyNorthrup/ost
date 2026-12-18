@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import QtQuick.Shapes
 import com.ost.desktop
 import "local_date.mjs" as LocalDate
 import "html_attr.mjs" as HtmlAttr
@@ -4578,9 +4579,14 @@ Item {
         /// The hour lines' places and labels, and the blocks' boxes and colours
         /// (the day view is 323 wide: 52 for the hours, then the events).
         // (On local whole hours: a zone half an hour off UTC labels its own.)
+        // (cal32: each hour's line solid #E0E0E0 / #0F0F0F / white, its label
+        // centred over the 52 px column just under it; each half hour's
+        // dashed, 3 on and 2 off, #E0E0E0 / #0F0F0F / #252525.)
         readonly property var hourRows: LocalDate.hourLines(rsvpPop.from, 4).map(at => ({
             y: (at - rsvpPop.from) / 3600000 * rsvpPop.hourPx, label: Qt.locale().toString(new Date(at), "h AP"),
-            font: root.th.font, color: root.th.textSecondary, line: root.th.dividerSoft, lineW: rsvpPop.gridW }))
+            font: root.th.font, color: root.th.textSecondary, line: root.th.pick("#E0E0E0", "#0F0F0F", "#FFFFFF"), lineW: rsvpPop.gridW }))
+        readonly property var halfRows: RsvpDay.halfHourLines(rsvpPop.from, 4).filter(at => at > rsvpPop.from && at < rsvpPop.until).map(at => ({
+            y: (at - rsvpPop.from) / 3600000 * rsvpPop.hourPx, w: rsvpPop.gridW, color: root.th.pick("#E0E0E0", "#0F0F0F", "#252525") }))
         readonly property var blockRows: rsvpPop.blocks.map(b => {
             var colW = RsvpDay.columnWidth(rsvpPop.gridW, b.cols), top = Math.max(b.s, rsvpPop.from), bottom = Math.min(b.e, rsvpPop.until)
             // (Teams 26304, cal31 in Light, Dark and High contrast: the
@@ -4654,8 +4660,22 @@ Item {
                         id: hourRow
                         required property var modelData
                         y: hourRow.modelData.y; width: 323; height: 1
-                        Text { x: 8; y: -8; width: 40; textFormat: Text.PlainText; text: hourRow.modelData.label; font.family: hourRow.modelData.font; font.pixelSize: 12; color: hourRow.modelData.color }
+                        Text { y: 1; width: 52; horizontalAlignment: Text.AlignHCenter; textFormat: Text.PlainText; text: hourRow.modelData.label; font.family: hourRow.modelData.font; font.pixelSize: 12; color: hourRow.modelData.color }
                         Rectangle { x: 52; width: hourRow.modelData.lineW; height: 1; color: hourRow.modelData.line }
+                    }
+                }
+                Repeater {
+                    model: rsvpPop.halfRows
+                    Shape {
+                        id: halfRow
+                        required property var modelData
+                        x: 52; y: halfRow.modelData.y; width: halfRow.modelData.w; height: 1
+                        ShapePath {
+                            strokeColor: halfRow.modelData.color; strokeWidth: 1; fillColor: "transparent"
+                            strokeStyle: ShapePath.DashLine; dashPattern: [3, 2]
+                            startX: 0; startY: 0.5
+                            PathLine { x: halfRow.modelData.w; y: 0.5 }
+                        }
                     }
                 }
                 Repeater {
@@ -4666,7 +4686,8 @@ Item {
                         x: rsvpBlock.modelData.x; y: rsvpBlock.modelData.y; width: rsvpBlock.modelData.w; height: rsvpBlock.modelData.h
                         radius: 4
                         color: rsvpBlock.modelData.fill
-                        // (No edge, High contrast too: cal31.)
+                        // (A 1 px white outline in High contrast: cal32.)
+                        border.width: rsvpBlock.modelData.edge ? 1 : 0; border.color: "#FFFFFF"
                         Rectangle { visible: !rsvpBlock.modelData.hatch; width: 4; height: rsvpBlock.height; color: rsvpBlock.modelData.bar }
                         // (The calendar's tentative hatch: the edge's colour with
                         // the tile's in diagonal stripes.)
@@ -4685,12 +4706,12 @@ Item {
                             onHeightChanged: requestPaint()
                             onVisibleChanged: if (visible) requestPaint()
                         }
-                        // (8 in, 12 narrower, its lines in the title's colour:
-                        // cal32.)
+                        // (8 in, 12 narrower, its lines in the title's colour,
+                        // each cut at a word without an ellipsis: cal32.)
                         Column {
                             x: 8; y: 2; width: rsvpBlock.width - 12
                             Text {
-                                width: parent.width; wrapMode: Text.Wrap; maximumLineCount: rsvpBlock.modelData.titleLines; elide: Text.ElideRight
+                                width: parent.width; wrapMode: Text.Wrap; maximumLineCount: rsvpBlock.modelData.titleLines
                                 lineHeightMode: Text.FixedHeight; lineHeight: 18
                                 textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: rsvpBlock.modelData.text
                             }
@@ -4699,7 +4720,7 @@ Item {
                                 Text {
                                     id: rsvpLine
                                     required property var modelData
-                                    width: parent.width; height: 18; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                                    width: parent.width; height: 18; verticalAlignment: Text.AlignVCenter; wrapMode: Text.Wrap; maximumLineCount: 1
                                     textFormat: Text.PlainText; text: rsvpLine.modelData.text; font.family: rsvpLine.modelData.font; font.pixelSize: 12; color: rsvpLine.modelData.color
                                 }
                             }

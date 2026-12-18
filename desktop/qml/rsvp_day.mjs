@@ -4,6 +4,8 @@
 // The RSVP popover's day view on an invitation's page (TASK-0863), as Teams
 // 26304 lays it out (cal31 and cal32 on testpc2, 2026-12-17/18).
 
+import { hourLines } from "./local_date.mjs";
+
 const MINUTE = 60000;
 
 /// Where the view starts: half an hour before the meeting, on the quarter
@@ -30,4 +32,10 @@ export function tileLines(height, place, organizer) {
     const fit = Math.max(1, Math.floor(height / 18));
     const lines = [place, organizer].filter(t => t).slice(0, fit - 1);
     return { titleLines: fit - lines.length, lines };
+}
+
+/// The day view's half-hour lines (dashed, cal32): the first `count` local
+/// half hours at or after `fromMs`, an hour apart.
+export function halfHourLines(fromMs, count) {
+    return hourLines(fromMs - 30 * MINUTE, count).map(at => at + 30 * MINUTE);
 }
