@@ -244,7 +244,10 @@ class Block:
             local = next((ln for ln in lines if re.match(own, ln)), None)
             if local:
                 d = re.match(own + rf'\({a}\.find\(a => a\.startsWith\({f}\)\) \|\| ""\)', local)
-                if d:
+                # (Only when nothing after it gives the property a value of
+                # its own: `... || backend.accountsCmdFile()` runs on
+                # OST_ACCOUNTS_CMD without the flag; a final `|| ""` is fine.)
+                if d and not re.search(r'\|\|(?! ""\s*$)', local[d.end() :]):
                     return [d.group(1)]
         return []
 
