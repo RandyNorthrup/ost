@@ -160,6 +160,12 @@ opt-level = 3
 # debug builds too.
 [profile.dev.package.ost-vfx]
 opt-level = 3
+# A camera sending MJPEG (most USB webcams at 720p) is decoded on every
+# frame.
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
 [profile.dev.package.tract-core]
 opt-level = 3
 [profile.dev.package.tract-linalg]
