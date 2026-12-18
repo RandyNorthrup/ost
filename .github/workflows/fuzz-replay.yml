@@ -102,6 +102,7 @@ on:
       - src/api/url_preview.rs
       - src/auth/aad.rs
       - src/auth/broker.rs
+      - src/auth/kept_aside.rs
       - src/auth/mod.rs
       - src/auth/oauth.rs
       - src/auth/skype.rs
@@ -305,6 +306,7 @@ on:
       - src/api/url_preview.rs
       - src/auth/aad.rs
       - src/auth/broker.rs
+      - src/auth/kept_aside.rs
       - src/auth/mod.rs
       - src/auth/oauth.rs
       - src/auth/skype.rs

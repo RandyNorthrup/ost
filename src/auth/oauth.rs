@@ -529,7 +529,7 @@ async fn renew_locked(config: &mut Config, started: u64, renew: Renew) -> Result
             Ok(saved)
         }
         Err(e) if super::spa::needs_renewal(&e) => {
-            if SESSION.renew_if(started, clear_stored_sign_in)? {
+            if SESSION.renew_if(started, end_stored_sign_in)? {
                 tracing::warn!("The sign-in ended (its refresh token was refused): signed out");
                 SIGN_IN_REFUSED.store(true, Ordering::Release);
             }
@@ -1110,6 +1110,10 @@ fn drop_earlier_sign_in(config: &mut Config) {
 /// earlier session's token) uses the sign-in's new tokens instead of
 /// refreshing them again.
 fn commit_sign_in(config: &Config) -> Result<()> {
+    // (Before anything is loaded: the chat list and names set aside when an
+    // earlier sign-in ended come back for the same account within 15
+    // minutes, and go for anyone else; TASK-0886.)
+    super::kept_aside::signed_in(config.self_mri().as_deref());
     let saved = SESSION.renew(|| config.save());
     forget_session_tokens();
     if saved.is_ok() {
@@ -1325,14 +1329,32 @@ pub fn sign_out() -> Result<()> {
     SESSION.renew(clear_stored_sign_in)
 }
 
-/// Remove the stored sign-in's tokens (the keyring entry goes with them),
-/// then forget every token kept from it, also when the save failed.
-fn clear_stored_sign_in() -> Result<()> {
+/// The stored sign-in ended without the user signing out (its refresh token
+/// was refused): its tokens go as on a sign-out, but the chat list and
+/// names kept for the next start are set aside for the same account's
+/// sign-in within 15 minutes (TASK-0886, `kept_aside`).
+fn end_stored_sign_in() -> Result<()> {
+    let mri = Config::load().ok().and_then(|c| c.self_mri());
+    let cleared = clear_tokens();
+    super::kept_aside::set_aside(mri.as_deref());
+    cleared
+}
+
+/// The stored sign-in's tokens removed (the keyring entry goes with them),
+/// then every token kept from it forgotten, also when the save failed.
+fn clear_tokens() -> Result<()> {
     let cleared = Config::load().and_then(|mut config| {
         config.clear_tokens();
         config.save()
     });
     forget_session_tokens();
+    cleared
+}
+
+/// Remove the stored sign-in's tokens (the keyring entry goes with them),
+/// then forget every token kept from it, also when the save failed.
+fn clear_stored_sign_in() -> Result<()> {
+    let cleared = clear_tokens();
     // What the desktop keeps of the account for its next start (the chat
     // list and group chats' names) goes with the sign-in, from the CLI's
     // logout too.
@@ -1340,6 +1362,8 @@ fn clear_stored_sign_in() -> Result<()> {
     if let Some(path) = crate::config::kept_chat_list_path() {
         let _ = std::fs::remove_file(path);
     }
+    // (And whatever an earlier involuntary end set aside: TASK-0886.)
+    super::kept_aside::sign_out();
     cleared
 }
 

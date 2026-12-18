@@ -828,7 +828,11 @@ fn kept_names_path() -> Option<std::path::PathBuf> {
     #[cfg(test)]
     let dir = net_tests::KEPT_NAMES_DIR.with(|d| d.borrow().clone());
     #[cfg(not(test))]
-    let dir = crate::config::Config::config_dir().ok();
+    let dir = {
+        // (A start first clears what was set aside too long ago: TASK-0886.)
+        crate::auth::kept_aside::at_start();
+        crate::config::Config::config_dir().ok()
+    };
     dir.map(|d| d.join("chat-names.json"))
 }
 

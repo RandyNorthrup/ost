@@ -3,9 +3,11 @@ id: TASK-0886
 title: >-
   A refused refresh token sets the kept chat list and names aside for the same
   account, 15 minutes
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-18T18:16:00Z'
+updated_date: '2026-12-18T18:18:00Z'
 labels:
   - privacy
   - performance
