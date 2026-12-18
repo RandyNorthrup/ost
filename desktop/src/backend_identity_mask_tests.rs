@@ -2187,7 +2187,9 @@ fn the_hover_card_lets_go_when_the_masking_changes() {
         assert!(f.contains(kept), "invalidate() keeps {kept}");
     }
     let main = include_str!("../qml/Main.qml");
-    let at = main.find("function onMaskingGenerationChanged() {").unwrap();
+    let at = main
+        .find("function onMaskingGenerationChanged() {")
+        .unwrap();
     assert!(main[at..at + 200].contains("hoverCard.invalidate()"));
 }
 
