@@ -593,25 +593,36 @@ def port(qml, base_text, mine_text):
             raise Problem(f"git merge-file failed: {run.stderr.strip()}")
         return run.stdout[:-1] if run.stdout.endswith("\n") else run.stdout, run.returncode
 
+    def same_mode(a, b):
+        fa, fb = flags_of(a), flags_of(b)
+        return bool(fa & fb) if fa else not fb
+
     def pair_up(old, new):
         """A run of BASE's blocks the change replaced with a run of its own, as
         (before, after) pairs: (block, None) removed, (None, block) added. As
-        many on each side: in order. Otherwise each old block goes with the
-        most similar new one (a block edited next to one added or removed),
-        if any is half the same."""
-        if len(old) == len(new):
+        many on each side, each pair of one mode: in order. Otherwise an old
+        block goes with a new one only when they run for the same flag, are
+        at least half the same, and are each other's best match (Codex on
+        #736: never another mode's block); the rest count as removed and
+        added, which keeps an unclear case to the notes."""
+        if len(old) == len(new) and all(same_mode(o, n) for o, n in zip(old, new, strict=True)):
             return list(zip(old, new, strict=True))
-        used, pairs = set(), []
-        for o in old:
-            best, best_ratio = None, 0.5
+        score = {}
+        for i, o in enumerate(old):
             for j, n in enumerate(new):
-                if j not in used:
-                    r = difflib.SequenceMatcher(a=o.split("\n"), b=n.split("\n"), autojunk=False).ratio()
-                    if r > best_ratio:
-                        best, best_ratio = j, r
-            pairs.append((o, None if best is None else new[best]))
-            if best is not None:
-                used.add(best)
+                if same_mode(o, n):
+                    r = likeness(o, n, 0.5)
+                    if r >= 0.5:
+                        score[i, j] = r
+
+        def only_best(key, r):
+            i, j = key
+            rivals = [v for (a, b), v in score.items() if (a == i) != (b == j) and (a == i or b == j)]
+            return all(v < r for v in rivals)
+
+        paired = {i: j for (i, j), r in score.items() if only_best((i, j), r)}
+        used = set(paired.values())
+        pairs = [(o, new[paired[i]] if i in paired else None) for i, o in enumerate(old)]
         return pairs + [(None, n) for j, n in enumerate(new) if j not in used]
 
     added = []

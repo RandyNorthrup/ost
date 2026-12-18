@@ -410,6 +410,40 @@ class Incremental(unittest.TestCase):
         self.assertEqual(text.count("interval: 200"), 1)
         self.assertIn("// --gamma-test: two, edited on main.", text)
 
+    def test_port_pairs_old_and_new_blocks_of_the_same_mode_only(self):
+        # Codex on #736: this change edits --alpha-test's timer a lot (so it
+        # is more like beta's, which changes a little) and adds a third timer;
+        # main edited alpha's handler. Alpha's edits (main's and this change's) stay in alpha;
+        # beta gets only its own.
+        base = self.two_like_blocks(("--alpha-test", "alpha"), ("--beta-test", "beta"))
+        self.main_edits("HarnessMode_alpha_test.qml", 'console.warn("STEP", step)', 'console.warn("ALPHA", step)')
+        at = base.index("    // --beta-test: beta.")
+        alpha, rest = base[:at], base[at:]
+        alpha = alpha.replace("// --alpha-test: alpha.", "// --alpha-test: alpha, reworked.")
+        alpha = alpha.replace("interval: 100\n        repeat: true", "interval: 150\n        repeat: false")
+        alpha = alpha.replace(
+            'indexOf("--alpha-test") >= 0 && backend.signedIn',
+            'indexOf("--alpha-test") >= 0 && backend.signedIn && !busy',
+        )
+        rest = rest.replace("interval: 200", "interval: 250")
+        rest = rest.replace(
+            "    }\n    ]\n}",
+            "    },\n\n    // --delta-test: a new mode.\n    Timer {\n"
+            '        running: Qt.application.arguments.indexOf("--delta-test") >= 0\n'
+            "        interval: 100\n    }\n    ]\n}",
+        )
+        self.assertEqual(hm.port(self.qml, base, alpha + rest), [])
+        a, b = self.read("HarnessMode_alpha_test.qml"), self.read("HarnessMode_beta_test.qml")
+        self.assertIn('console.warn("ALPHA", step)', a)
+        self.assertIn("interval: 150\n        repeat: false", a)
+        self.assertIn("// --alpha-test: alpha, reworked.", a)
+        self.assertIn("&& !busy", a)
+        self.assertNotIn("!busy", b)
+        self.assertNotIn("ALPHA", b)
+        self.assertIn("interval: 250\n        repeat: true", b)
+        self.assertIn('indexOf("--delta-test") >= 0', self.read("HarnessMode_delta_test.qml"))
+        self.assertEqual(hm.check(self.qml), [])
+
     def test_port_keeps_an_import_the_split_dropped(self):
         imp = 'import "calendar_place.mjs" as CalPlace'
         base = TIMERS.replace('import "web_auth.mjs" as WebAuth', imp + '\nimport "web_auth.mjs" as WebAuth')
