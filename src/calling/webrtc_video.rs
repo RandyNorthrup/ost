@@ -615,6 +615,96 @@ fn show_picture(
     }
 }
 
+/// A stream's latest parameter sets (SPS, PPS; Annex B, a few of each,
+/// none over LARGEST): OpenH264 taking a stream over from the GPU mid-way
+/// is given them first, as a sender may not repeat them in the keyframes
+/// it sends after (the GPU had them, OpenH264 never saw them).
+#[derive(Default)]
+struct ParamSets {
+    sps: Vec<Vec<u8>>,
+    pps: Vec<Vec<u8>>,
+}
+
+impl ParamSets {
+    /// Distinct sets kept of each kind (a stream has one or two).
+    const KEEP: usize = 4;
+    /// A larger one isn't kept (a PPS is a few bytes; see MAX_PPS_NAL).
+    const LARGEST: usize = 1024;
+
+    /// The parameter sets in access unit `au` (Annex B).
+    fn note(&mut self, au: &[u8]) {
+        for nal in annexb_nals(au) {
+            let kept = match nal[0] & 0x1f {
+                7 => &mut self.sps,
+                8 => &mut self.pps,
+                _ => continue,
+            };
+            if nal.len() > Self::LARGEST {
+                continue;
+            }
+            // The newest last: fed in order, it wins over an older one
+            // with its id.
+            kept.retain(|k| k.as_slice() != nal);
+            kept.push(nal.to_vec());
+            if kept.len() > Self::KEEP {
+                kept.remove(0);
+            }
+        }
+    }
+
+    /// All of them, SPS first, as an Annex B stream (empty: none).
+    fn annexb(&self) -> Vec<u8> {
+        self.sps
+            .iter()
+            .chain(&self.pps)
+            .flat_map(|n| START.iter().chain(n))
+            .copied()
+            .collect()
+    }
+}
+
+/// The NAL units of an Annex B access unit (3- or 4-byte start codes).
+fn annexb_nals(au: &[u8]) -> Vec<&[u8]> {
+    let mut starts = Vec::new();
+    let mut i = 0;
+    while i + 3 <= au.len() {
+        if au[i..i + 3] == [0, 0, 1] {
+            starts.push(i + 3);
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    starts
+        .iter()
+        .enumerate()
+        .map(|(k, &s)| {
+            let mut e = starts.get(k + 1).map_or(au.len(), |n| n - 3);
+            while e > s && au[e - 1] == 0 {
+                e -= 1;
+            }
+            &au[s..e]
+        })
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+/// OpenH264 for a received stream, given the stream's parameter sets so
+/// far (it may start mid-stream, after the GPU).
+fn software_decoder(params: &ParamSets) -> Result<openh264::decoder::Decoder, openh264::Error> {
+    let mut d = openh264::decoder::Decoder::with_api_config(
+        openh264::OpenH264API::from_source(),
+        openh264::decoder::DecoderConfig::new(),
+    )?;
+    let sets = params.annexb();
+    if !sets.is_empty()
+        && let Err(e) = d.decode(&sets)
+    {
+        tracing::debug!("H.264 parameter sets refused: {e:?}");
+    }
+    Ok(d)
+}
+
 fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str) {
     // Call health: what's decoded of others' cameras or a shared screen,
     // and where.
@@ -641,10 +731,10 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
             tracing::info!(key, "video receive: H.264 decoded on the CPU (OpenH264)");
         }
     }
-    use openh264::OpenH264API;
-    use openh264::decoder::{Decoder, DecoderConfig};
     use openh264::formats::YUVSource;
-    let mut soft: Option<Decoder> = None;
+    let mut soft: Option<openh264::decoder::Decoder> = None;
+    // While the GPU decodes: what OpenH264 needs if it takes over.
+    let mut params = ParamSets::default();
     let mut reorder = Reorder::default();
     let mut depack = Depacketizer::default();
     let mut decoded = 0u64;
@@ -683,6 +773,7 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                         want.store(false, Ordering::Relaxed);
                     }
                     if let Some(g) = gpu.as_mut() {
+                        params.note(&au);
                         let result = gpu_decode(g, &au);
                         let outcome = gpu_outcome(&result, gpu_synced(g));
                         let next = fallback.note(outcome, std::time::Instant::now());
@@ -740,18 +831,16 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                     }
                     let decoder = match soft.as_mut() {
                         Some(d) => d,
-                        None => {
-                            match Decoder::with_api_config(
-                                OpenH264API::from_source(),
-                                DecoderConfig::new(),
-                            ) {
-                                Ok(d) => soft.insert(d),
-                                Err(e) => {
-                                    tracing::warn!("H.264 decoder unavailable: {e:?}");
-                                    return;
-                                }
+                        None => match software_decoder(&params) {
+                            Ok(d) => {
+                                params = ParamSets::default();
+                                soft.insert(d)
                             }
-                        }
+                            Err(e) => {
+                                tracing::warn!("H.264 decoder unavailable: {e:?}");
+                                return;
+                            }
+                        },
                     };
                     let result = decoder.decode(&au);
                     match result {
@@ -2668,6 +2757,62 @@ pub fn pli(sender: u32, media: u32) -> Vec<u8> {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn openh264_taking_over_from_the_gpu_gets_the_parameter_sets() {
+        let (w, h) = (64u32, 48u32);
+        let frame: Vec<u8> = (0..w * h * 3 / 2).map(|i| (i % 251) as u8).collect();
+        let annexb = |nals: Vec<Vec<u8>>| -> Vec<u8> {
+            nals.iter()
+                .flat_map(|n| START.iter().chain(n))
+                .copied()
+                .collect()
+        };
+        let mut enc = super::super::codec::H264Encoder::new_realtime(w, h, 30.0, 300, 60).unwrap();
+        // The first keyframe, with its SPS and PPS, went to the GPU.
+        let mut params = ParamSets::default();
+        params.note(&annexb(enc.encode(&frame).unwrap()));
+        assert_eq!((params.sps.len(), params.pps.len()), (1, 1));
+        // A later keyframe from a sender that doesn't repeat them.
+        enc.force_keyframe();
+        let nals = enc.encode(&frame).unwrap();
+        assert!(nals.iter().any(|n| n[0] & 0x1f == 5));
+        let key = annexb(nals.into_iter().filter(|n| !matches!(n[0] & 0x1f, 7 | 8)).collect());
+        // OpenH264 starting there alone shows nothing (the stream froze)...
+        let mut bare = software_decoder(&ParamSets::default()).unwrap();
+        assert!(!matches!(bare.decode(&key), Ok(Some(_))));
+        // ...given the stream's parameter sets first, it decodes.
+        let mut seeded = software_decoder(&params).unwrap();
+        let pic = seeded.decode(&key).unwrap().expect("a picture");
+        assert_eq!(openh264::formats::YUVSource::dimensions(&pic), (w as usize, h as usize));
+        // The same sets again are kept once; other NAL units not at all.
+        let again = params.annexb();
+        params.note(&again);
+        params.note(&key);
+        assert_eq!((params.sps.len(), params.pps.len()), (1, 1));
+    }
+
+    #[test]
+    fn annexb_access_units_split_into_nal_units() {
+        let au = [0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 0, 1, 0x65, 4];
+        assert_eq!(
+            annexb_nals(&au),
+            vec![&[0x67, 1, 2][..], &[0x68, 3][..], &[0x65, 4][..]]
+        );
+        assert!(annexb_nals(&[]).is_empty());
+        assert!(annexb_nals(&[0, 0, 1]).is_empty());
+        // At most KEEP of a kind, the newest kept; an oversized one never.
+        let mut p = ParamSets::default();
+        for id in 0..6u8 {
+            p.note(&[0, 0, 1, 0x67, id]);
+        }
+        assert_eq!(p.sps.len(), ParamSets::KEEP);
+        assert_eq!(p.sps.last().unwrap(), &vec![0x67, 5]);
+        let mut big = vec![0, 0, 1, 0x68];
+        big.resize(ParamSets::LARGEST + 8, 0x55);
+        p.note(&big);
+        assert!(p.pps.is_empty());
+    }
 
     /// When a stream leaves the GPU: refused at once; after three failures
     /// in a row; after 3 s of waiting for a picture to start at or of
