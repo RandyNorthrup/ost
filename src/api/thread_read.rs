@@ -75,6 +75,54 @@ struct Slot {
 
 static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
 
+/// A reader's hold on its thread's slot. Let go (also when the read is
+/// cancelled), under SLOTS' lock, it takes the slot away when no other
+/// reader holds it: nothing is kept (Codex on #741: two readers finishing
+/// at once on different threads each saw the other's hold and left it).
+struct Hold {
+    key: String,
+    slot: Option<Arc<Slot>>,
+}
+
+impl Hold {
+    fn take(key: String) -> Self {
+        let slot = SLOTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .entry(key.clone())
+            .or_default()
+            .clone();
+        Hold {
+            key,
+            slot: Some(slot),
+        }
+    }
+
+    fn slot(&self) -> &Slot {
+        self.slot.as_deref().expect("held until dropped")
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(ours) = self.slot.take() else {
+            return;
+        };
+        let ptr = Arc::as_ptr(&ours);
+        drop(ours);
+        // (Ours, not a later one read_afresh made, and nobody else's.)
+        if let Some(map) = slots.as_mut()
+            && map
+                .get(&self.key)
+                .is_some_and(|s| std::ptr::eq(Arc::as_ptr(s), ptr) && Arc::strong_count(s) == 1)
+        {
+            map.remove(&self.key);
+        }
+    }
+}
+
 fn thread_url(client: &TeamsClient, thread: &str) -> String {
     format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
@@ -99,14 +147,8 @@ fn key(client: &TeamsClient, url: &str) -> String {
 /// asking while a read is on its way.
 pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde_json::Value>> {
     let url = thread_url(client, thread);
-    let key = key(client, &url);
-    let slot = SLOTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(Default::default)
-        .entry(key.clone())
-        .or_default()
-        .clone();
+    let hold = Hold::take(key(client, &url));
+    let slot = hold.slot();
     let asked = slot.finished.load(Ordering::SeqCst);
     let result = {
         let mut last = slot.last.lock().await;
@@ -137,14 +179,8 @@ pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde
             }
         }
     };
-    // (The last reader out takes the slot away: nothing is kept.)
-    let mut slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(map) = slots.as_mut()
-        && map.get(&key).is_some_and(|s| Arc::ptr_eq(s, &slot))
-        && Arc::strong_count(&slot) == 2
-    {
-        map.remove(&key);
-    }
+    // (The last reader out takes the slot away as its hold goes: nothing
+    // is kept.)
     result
 }
 
@@ -158,6 +194,7 @@ pub fn read_afresh(client: &TeamsClient, thread: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use crate::test_support::{MockServer, Reply};
@@ -238,6 +275,29 @@ mod tests {
             assert_eq!(h.retry_after, Some(std::time::Duration::from_millis(50)));
         }
         assert_eq!(server.requests_to(&url_of(thread)).len(), 1);
+    }
+
+    /// Codex on #741: a reader cancelled while its read is on its way lets
+    /// go of the slot too; nothing is kept for the thread.
+    #[tokio::test]
+    async fn a_cancelled_read_keeps_nothing() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:cancelled-net0881@thread.v2";
+        slow_thread(&server, thread, 300);
+        let cancelled = tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            thread_view(&client, thread),
+        )
+        .await;
+        assert!(cancelled.is_err());
+        assert!(
+            SLOTS
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_none_or(|m| !m.keys().any(|k| k.contains("cancelled-net0881")))
+        );
     }
 
     #[tokio::test]
