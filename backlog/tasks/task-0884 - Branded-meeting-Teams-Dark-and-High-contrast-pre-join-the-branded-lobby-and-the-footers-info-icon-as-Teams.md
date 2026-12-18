@@ -3,9 +3,10 @@ id: TASK-0884
 title: >-
   Branded meeting: Teams' Dark and High contrast pre-join, the branded lobby and
   the footer's info icon, as Teams
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-18T16:48:00Z'
+updated_date: '2026-12-18T21:05:00Z'
 labels:
   - meetings
   - parity
@@ -29,3 +30,22 @@ TASK-0780 made OST's pre-join draw a meeting's Teams Premium theme, checked live
 - [ ] #2 OST's branded pre-join in Dark and High contrast and its branded lobby match Teams side by side at 1184 and 1008 wide
 - [ ] #3 A meeting without a theme still shows OST's unthemed pre-join and lobby as before
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- s36, 2026-12-18 19:15-19:32 UTC, Teams 26334.1703.5459.7547 on testpc2 as ost-test2. The meeting was ost-test3's test-only one (the OST TEST theme), with this meeting's lobby set to OrganizerOnly by OST (test3, organizer). Read in Light, Dark and High contrast (teams_theme.sh), each with the pre-join and the lobby after Join now.
+  - Dark: [data-tid=calling-screen-background] is #1F1F1F. ::after holds the dark picture (cover, centred) and ::before lays linear-gradient(rgb(20, 20, 20) 0%, transparent 70%) over it. The footer band is #1F1F1F from y 676. Logo 570, 126.86, 44 x 44.
+  - Dark shades exactly as OST computes them from Teams' recipe: Join now #36B5B5 (hovered #33A8A8) with black text; the toggle, the chosen radio and the links #2C9494.
+  - High contrast: no theme at all, so no picture and no logo (neither the theme's nor Teams' own). The centred block closes up: the title 165-184 against 194-213 in Light, and panels and Join now 28-29 px higher. Teams' High contrast colours throughout: Join now white (hovered #1AEBFF), the toggle #1AEBFF, Change and the links yellow (#FFFF00).
+  - Footer, Light and Dark only: an InfoButton labelled "information", 24 x 24 at 610.14, 682 (1184 wide), right after "Need help?" (534, 686, 76 x 16). Its icon is rgb(66, 66, 66) / rgb(214, 214, 214). Clicked, it showed a note: "Custom images aren't reviewed by Microsoft. Learn more".
+  - Teams' code (calling-app's pre-join footer, read from its public bundle): the button shows for a branded meeting (isMeetingBranded). Its strings are calling_prejoin_screen_footer_branding_notice_tooltip_text_desktop(_learn_more), and the link is ECS calling.brandingDisclaimerLearnMoreLink, by default https://support.microsoft.com/office/use-meeting-themes-for-teams-meetings-fbfd826d-1112-4790-918a-5a82cac8250e (target _blank).
+  - The branded lobby keeps the same layers, logo and footer in Light and Dark, and none in High contrast. Its account card and footer staying while you wait is a 26334 lobby change, tracked separately.
+- Changed in OST:
+  - the Dark gradient;
+  - the footer band in the background's own colours (#F5F5F5 / #1F1F1F);
+  - no logo with a theme in High contrast, the block closing up by the logo and its gaps (59 px less block height, so 29.5 higher, centred);
+  - the High contrast Change link yellow (theme.hcLink);
+  - the InfoButton and its note. "Learn more" opens through backend.openExternal (the system browser); the markup holds only an internal href.
+- The note's surface (size, type, arrow) follows Fluent's InfoButton defaults; it is to be checked live with the side by side.
+<!-- SECTION:NOTES:END -->
