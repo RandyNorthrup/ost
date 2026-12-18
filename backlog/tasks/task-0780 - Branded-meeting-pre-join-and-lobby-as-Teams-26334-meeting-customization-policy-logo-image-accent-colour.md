@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-13T19:06:00Z'
-updated_date: '2026-12-17T09:47:00Z'
+updated_date: '2026-12-18T16:46:00Z'
 labels:
   - calls
   - meetings
@@ -55,4 +55,16 @@ With Teams Premium, a meeting organized by a user under a Teams meeting customiz
   - Background (s32, `[data-tid=calling-screen-background]` over the whole page): #F5F5F5, with the picture in its `::after` (cover, centred) and a `::before` gradient on top, rgb(240, 240, 240) at 0% to clear at 70%. Pixels agree: #EDEEF0 at y 40 down to the picture's #D6DCF0 at 70%. A #F5F5F5 footer band covers y 676-712 at both widths. OST now draws the same gradient and band; it drew the picture flat to the bottom before. The dark gradient isn't read yet.
   - Shades (s31, Teams' computed styles): the toggle, the chosen radio and the links (Change, Test mic and speaker) are #247A7A. Join now is #1C6463 at rest and #206D6C hovered (lighter). Focused, it keeps #1C6463 with a black 1 px border and a 2 px focus ring. So Teams derives a palette from the accent. A search of the pre-join page's scripts (s32) found nothing: it loads only 4 small scripts, and the main window's code wasn't reached. OST still uses the accent with a darker hover. AC #2 waits on reading that code.
   - Teams' footer shows an info icon after "Need help?" in the branded pre-join; OST doesn't yet. What it does is still to be read.
+
+- s35, 2026-12-18 16:40-16:46 UTC, live. This branch's harness (e63463b30) in testpc2's WSL as ost-test2, on a test-only meeting it scheduled and then cancelled.
+  - The pre-join got the theme (accent #167878, logo and background).
+  - Its shades from meeting_palette.rs, light (#F5F5F5): fill #1C6463 / hover #206D6C / active #247A7A, foreground #247A7A / hover #206D6C, text on fill #FFFFFF.
+  - Dark (#1F1F1F): fill #36B5B5 / hover #33A8A8, foreground #2C9494 / hover #31A2A2, text on fill #000000.
+  - What the pre-join drew in light, read from its properties: Join now #1C6463, hovered #206D6C, its text #FFFFFF; the toggle, the chosen radio and the links #247A7A; a hovered link #206D6C. That is exactly what Teams drew for the same theme on 2026-12-17 (s31).
+  - Dark: Join now #36B5B5 with black text; the toggle, radio and links #2C9494. That is Teams' own recipe on its dark reference colour; Teams' dark pre-join isn't read yet.
+  - Grabs at 1184 and 1008 wide in light and 1184 in dark (meetx scratch shots/s35-ost-prejoin-*.png): the gradient over the picture, the footer band, and the logo on its 40 x 40 slot.
+- Still open for AC #2:
+  - the branded lobby;
+  - Teams' dark and High contrast branded pre-join, read side by side (the dark gradient colour, whether High contrast keeps Teams' colours as OST does);
+  - the info icon after "Need help?" in Teams' branded footer.
 <!-- SECTION:NOTES:END -->
