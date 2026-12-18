@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-18T22:19:00Z'
+updated_date: '2026-12-18T23:02:00Z'
 labels:
   - parity
   - desktop
@@ -85,4 +85,6 @@ Built so far (#486): AC #2, every slice of the conversations list. Also built: t
   - Fresh Teams lists none of those 9 empty chats Teams desktop knows from its history (Teams' enableHidingUnknownEmptyChats); hiding them in OST as well is a task of its own (hide unknown empty chats as fresh Teams does).
 
 Built so far (live run, 2026-12-18): AC #1 and #2 met. Open: AC #3, OST's Chats badge 29 against fresh Teams' 27 (2 extra listed chats).
+
+- Correction (2026-12-18, after reading Teams 26334.1703's own bundles): fresh Teams leaves out those 9 empty chats by its chat list's general check, which lists a chat only if its last message isn't empty ('Item does not have a last message defined or is empty', with exceptions still to confirm), not by enableHidingUnknownEmptyChats, which covers only consumer one-on-ones (ids ending '@oneToOne.skype'). The follow-up task is not listing chats with no last message, as that rule does.
 <!-- SECTION:NOTES:END -->
