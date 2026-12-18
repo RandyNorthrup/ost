@@ -69,6 +69,16 @@ export function inputsFor(kept, source) {
     return kept && kept.source === sourceKey(source) ? kept.values : null;
 }
 
+// A post card as drawn, by one rule (#496's table): the bot's replacement
+// while the message still carries the card it replaced, else the message's
+// card; with the answers filled in on exactly that card, else none.
+// {content, values}.
+export function cardView(original, override, overrideSource, kept) {
+    const source = freshOverride(override, overrideSource, original) || original;
+    const values = inputsFor(kept, source);
+    return { source, values, content: withInputs(source, values) };
+}
+
 // A card's content with what was filled in on it (input id: value) as its
 // inputs' values, for a card drawn again (a rebuilt post).
 export function withInputs(content, values) {

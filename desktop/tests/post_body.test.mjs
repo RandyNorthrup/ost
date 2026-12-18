@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { freshOverride, inputsFor, keptInputs, parts, replyChain, sourceKey, withInputs } from "../qml/post_body.mjs";
+import { cardView, freshOverride, inputsFor, keptInputs, parts, replyChain, sourceKey, withInputs } from "../qml/post_body.mjs";
 
 const adaptive = {
     content_type: "application/vnd.microsoft.card.adaptive",
@@ -103,4 +103,69 @@ test("a bot's replacement card stands until the bot edits the card it replaced",
     // No replacement, or no source noted: none.
     assert.equal(freshOverride(undefined, source, card), null);
     assert.equal(freshOverride(replaced, undefined, card), null);
+});
+
+// The post-card state rule, one test per row of #496's table: what a post
+// card shows and which answers come back.
+const ask = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "why" }], actions: [{ type: "Action.Execute", title: "Send" }] };
+const thanks = { type: "AdaptiveCard", body: [{ type: "TextBlock", text: "Thanks" }, { type: "Input.Text", id: "why" }] };
+const copy = x => JSON.parse(JSON.stringify(x));
+
+test("row 1, redraw: the answers and any replacement come back", () => {
+    const kept = keptInputs({ why: "late" }, ask);
+    let v = cardView(copy(ask), undefined, undefined, kept);
+    assert.deepEqual(v.values, { why: "late" });
+    assert.equal(v.content.body[0].value, "late");
+    // with the bot's replacement shown before the redraw
+    const k2 = keptInputs({ why: "on it" }, thanks);
+    v = cardView(copy(ask), thanks, sourceKey(ask), k2);
+    assert.equal(v.source, thanks);
+    assert.deepEqual(v.values, { why: "on it" });
+});
+
+test("row 2, the bot edits the original on the server: its edit shows, answers and replacement gone", () => {
+    const edited = { type: "AdaptiveCard", body: [{ type: "TextBlock", text: "Closed" }, { type: "Input.Text", id: "why", value: "" }] };
+    const v = cardView(edited, thanks, sourceKey(ask), keptInputs({ why: "late" }, ask));
+    assert.equal(v.source, edited);
+    assert.equal(v.values, null);
+    assert.equal(v.content.body[1].value, "");
+});
+
+test("row 3, a bot replacement (Execute or refresh): the replacement, from its own defaults", () => {
+    // answers typed on the original don't carry over
+    let v = cardView(ask, thanks, sourceKey(ask), keptInputs({ why: "late" }, ask));
+    assert.equal(v.source, thanks);
+    assert.equal(v.values, null);
+    // a replacement of a replacement: still noted against the original
+    const again = { type: "AdaptiveCard", body: [{ type: "TextBlock", text: "Done" }] };
+    v = cardView(ask, again, sourceKey(ask), keptInputs({ why: "on it" }, thanks));
+    assert.equal(v.source, again);
+    assert.equal(v.values, null);
+});
+
+test("row 4, an invoke error: the card stays as it was, answers kept", () => {
+    // (onCardInvokeDone shows the footer only: no replacement, nothing cleared)
+    let v = cardView(ask, undefined, sourceKey(ask), keptInputs({ why: "late" }, ask));
+    assert.equal(v.source, ask);
+    assert.deepEqual(v.values, { why: "late" });
+    // on a replacement: the replacement stays too
+    v = cardView(ask, thanks, sourceKey(ask), keptInputs({ why: "on it" }, thanks));
+    assert.equal(v.source, thanks);
+    assert.deepEqual(v.values, { why: "on it" });
+});
+
+test("row 5, the message deleted: no card, nothing restored", () => {
+    const deleted = { id: "1", deleted: true, cards: [{ content_type: "application/vnd.microsoft.card.adaptive", content: ask }] };
+    assert.deepEqual(parts(deleted), [{ deleted: true }]);
+});
+
+test("row 6, the message's card replaced by another card: the new card, from its own defaults", () => {
+    // another Adaptive Card at that place: as an edit
+    const other = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "why", placeholder: "Reason" }] };
+    const v = cardView(other, thanks, sourceKey(ask), keptInputs({ why: "late" }, ask));
+    assert.equal(v.source, other);
+    assert.equal(v.values, null);
+    // another kind of card: drawn as that kind, no inputs to restore
+    const hero = { id: "1", cards: [{ content_type: "application/vnd.microsoft.card.hero", content: { title: "Hi" } }] };
+    assert.equal(parts(hero)[0].kind, "hero");
 });

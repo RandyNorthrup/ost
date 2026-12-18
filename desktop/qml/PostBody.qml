@@ -65,22 +65,21 @@ Column {
             readonly property var attachment: (parent as AttachmentLoader).attachment
             readonly property string cardKey: root.message.id + ":" + attachment.index
             /// The card as it stands: the bot's replacement, else the message's.
-            // (A replacement only while the message still carries the card it
-            // replaced: an edit on the server shows.)
-            readonly property var source: Body.freshOverride(root.actions.cardOverrides[ac.cardKey], root.actions.overrideSources[ac.cardKey], ac.attachment.card.content)
-                || ac.attachment.card.content
+            // (post_body.cardView: the bot's replacement while the message
+            // still carries the card it replaced, with what was filled in on
+            // exactly that card.)
+            readonly property var view: Body.cardView(ac.attachment.card.content, root.actions.cardOverrides[ac.cardKey],
+                                                      root.actions.overrideSources[ac.cardKey], root.actions.cardInputs[ac.cardKey])
+            readonly property var source: ac.view.source
             cardWidth: Math.min(root.width, 448)
-            // (With what was filled in on it before the post was drawn again,
-            // while it's the same card.)
-            content: Body.withInputs(ac.source, root.actions.inputsFor(ac.cardKey, ac.source))
+            content: ac.view.content
             onAction: (a, inputs) => root.actions.cardAction(root.message, attachment.index, a, inputs, root.postId)
             onValuesChanged: root.actions.keepInputs(ac.cardKey, ac.values, ac.source)
             // (The card drawn again: its values as kept, none for a card the
             // bot replaced or edited.)
-            onContentChanged: ac.values = Object.assign({}, root.actions.inputsFor(ac.cardKey, ac.source) || {})
+            onContentChanged: ac.values = Object.assign({}, ac.view.values || {})
             Component.onCompleted: {
-                const kept = root.actions.inputsFor(ac.cardKey, ac.source)
-                if (kept) ac.values = Object.assign({}, kept)
+                if (ac.view.values) ac.values = Object.assign({}, ac.view.values)
                 root.actions.maybeRefreshCard(root.message, attachment.index, attachment.card.content, root.postId)
             }
             bottomExtra: response.result ? 28.67 : 0
