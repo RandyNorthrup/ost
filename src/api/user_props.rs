@@ -110,6 +110,7 @@ fn keeping() -> bool {
 
 /// This test's reads keep their answers, as the app's do.
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn keep_in_this_test() {
     KEEP_IN_TEST.with(|k| k.set(true));
 }
