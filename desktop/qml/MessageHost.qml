@@ -501,6 +501,9 @@ Item {
     readonly property int maskingGeneration: chatBackend.maskingGeneration
     onMaskingGenerationChanged: {
         if (whoReactedObj) { whoReactedObj.close(); whoReactedObj.fetched = []; whoReactedObj.fetchedFor = "" }
+        // (A who-reacted list about to open from a hover holds the users it
+        // copied: it doesn't open; Codex.)
+        whoOpenTimer.stop(); whoPending = null
         if (readersMenuObj && readersMenuObj.opened) readersMenuObj.close()
         // (Immersive Reader copied the message: it closes, and a launch
         // still waiting for its token opens nothing.)

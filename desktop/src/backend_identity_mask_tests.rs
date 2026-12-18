@@ -3410,7 +3410,9 @@ fn a_meeting_chats_shared_tab_masks_who_shared() {
     let files = include_str!("backend_files.rs");
     assert!(files.contains("identity_mask::shared_items(&s(\"chat\"), json!(items))"));
     let tab = include_str!("../qml/ChatSharedTab.qml");
-    assert!(tab.contains("function onMaskingGenerationChanged() { root.items = []"));
+    assert!(tab.contains(
+        "function onMaskingGenerationChanged() { root.req++; root.loading = false; root.items = []"
+    ));
     forget();
 }
 
@@ -3433,4 +3435,56 @@ fn a_files_search_hit_drops_known_hidden_names() {
     );
     assert_eq!(out["hits"][0]["file_name"], "a.docx");
     forget();
+}
+
+/// Every character Unicode draws as nothing (Default_Ignorable_Code_Point:
+/// an invisible separator, a bidi mark, a variation selector, a tag) inside
+/// a hidden name doesn't keep it, plain or across tags; and a name written
+/// with one is the same name (Codex security review).
+#[test]
+fn default_ignorable_characters_inside_a_name_dont_hide_it() {
+    let names = vec!["Ann Lee".to_string()];
+    for c in [
+        '\u{2063}',
+        '\u{200e}',
+        '\u{202a}',
+        '\u{fe0f}',
+        '\u{e0041}',
+        '\u{180e}',
+        '\u{34f}',
+    ] {
+        let html = format!("<p>Hi An{c}n Lee</p>");
+        let out = across_html(&html, &names, &[], "Attendee", true);
+        // (The character itself may stay: it's drawn as nothing.)
+        let drawn: String = out.chars().filter(|c| !invisible(*c)).collect();
+        assert_eq!(drawn, "<p>Hi Attendee</p>", "U+{:04X}", c as u32);
+    }
+    let out = across_html("<p>Hi An&#8291;n Lee</p>", &names, &[], "Attendee", true);
+    assert!(
+        out.starts_with("<p>Hi Attendee") && !out.contains("Ann") && !out.contains("Lee"),
+        "{out}"
+    );
+    assert_eq!(fold("Ann\u{2063} Lee"), fold("ann lee"));
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let mut v = json!([{ "sender_mri": PRESENTER, "text": "Thanks An\u{2063}n Lee" }]);
+    current().scrub(&mut v, false);
+    assert!(
+        v[0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Thanks Attendee"),
+        "{v}"
+    );
+    forget();
+}
+
+/// A who-reacted list about to open from a hover doesn't open after a
+/// masking change with the users it copied (Codex).
+#[test]
+fn a_pending_who_reacted_list_goes_on_a_masking_change() {
+    let host = include_str!("../qml/MessageHost.qml");
+    let at = host.find("onMaskingGenerationChanged: {").unwrap();
+    assert!(host[at..at + 600].contains("whoOpenTimer.stop(); whoPending = null"));
 }
