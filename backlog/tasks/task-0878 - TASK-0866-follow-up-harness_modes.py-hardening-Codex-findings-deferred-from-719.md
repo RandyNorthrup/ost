@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T18:49:00Z'
-updated_date: '2026-12-18T15:45:00Z'
+updated_date: '2026-12-18T17:11:00Z'
 labels:
   - harness
   - ci
@@ -40,6 +40,8 @@ Built so far: the generator, its checks and 21 tests (tools/harness/test_harness
 - 2026-12-18 (after #719 merged): resolve on #425 stopped with "a block this change edited isn't in the tree any more": #425 edits --link-preview-test's Timer (its LINKPREVIEW lines) and main had since edited the same Timer elsewhere (harness.testGroupChat()/stopNoTestChat(), the test-chat guard). Git merged those lines before the split; resolve, block by block, didn't, and it added #425's version next to main's in HarnessMode_link_preview_test.qml (two Timers would run). Now port finds main's version of such a block (the most similar block main changed or added since BASE, at least 60% the same) and merges the two edits with git merge-file; a removed block main edited stays with a note. Pairing inside a replaced run is by similarity when the change also added or removed blocks there. Test-rebased #425 (1 stop) and #703 (3 stops) onto main with it: no notes, no markers, check passes; #703's tree is the same as with the old resolve; #425's HarnessMode_link_preview_test.qml has one Timer with both edits. 4 new tests (25 in all).
 
 - No Codex finding was deferred from #719: its last review (b7ec8cb0c) was clean, so criterion 1 has nothing left; this task carries the resolve fix #425 needed (criterion 4). harness_modes.py check passes on main's tree and split moves nothing (criterion 2); the 25 tests run in lint.sh qml (criterion 3).
+
+- Codex on #736 (P2): a similarity match alone could land a change's edit of a block main removed on a similar block main kept (its --alpha-test/--beta-test example). main_version now also wants the same flag (no flag: none) and a mutual best match: the block main has must be more like the change's base block than like any other of BASE's blocks, else the note and the old by-hand path. Tests for Codex's example and for two timers of one mode (27 tests; both fail on the previous version). #425 and #703 test-rebased again: no notes, no markers.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
