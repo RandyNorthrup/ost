@@ -4542,9 +4542,12 @@ Item {
         width: 355; padding: 16
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        background: FluentSurface { depth: 16; radius: 8; color: root.th.surface }
+        // (Teams 26304, cal31: #FFFFFF, #292929 in Dark, black with a white
+        // edge in High contrast.)
+        background: FluentSurface { depth: 16; radius: 8; color: root.th.pick("#FFFFFF", "#292929", "#000000"); borderColor: root.th.highContrast ? "#FFFFFF" : "transparent" }
         property bool notify: true
-        readonly property real hourPx: 80
+        // (Half-hour rows 40.5 tall, cal31.)
+        readonly property real hourPx: 81
         readonly property real meetingStart: Date.parse(root.event.start_utc || "")
         /// When the popover opened.
         property real openedAt: Date.now()
@@ -4554,7 +4557,7 @@ Item {
         readonly property bool today: !isNaN(meetingStart) && new Date(meetingStart).toDateString() === new Date(openedAt).toDateString()
         readonly property real from: today ? openedAt - 3600000
             : isNaN(meetingStart) ? openedAt : Math.floor((meetingStart - 30 * 60000) / (15 * 60000)) * 15 * 60000
-        readonly property real until: from + 220 / hourPx * 3600000
+        readonly property real until: from + 222 / hourPx * 3600000
         /// The events the view shows, side by side where they overlap.
         readonly property var blocks: {
             const evs = (root.dayEvents.length ? root.dayEvents : [root.event]).filter(e => !e.is_all_day && !e.is_cancelled)
@@ -4580,14 +4583,17 @@ Item {
             font: root.th.font, color: root.th.textSecondary, line: root.th.dividerSoft }))
         readonly property var blockRows: rsvpPop.blocks.map(b => {
             var colW = (323 - 52 - 4) / b.cols, top = Math.max(b.s, rsvpPop.from), bottom = Math.min(b.e, rsvpPop.until)
-            // (Teams 26304, Light: the invitation #E8EBFA with a 4 px brand
-            // edge, the day's other events #F0F0F0 with a #616161 one. Dark
-            // and High contrast as before until they're measured.)
-            return { x: 52 + b.col * colW, y: (top - rsvpPop.from) / 3600000 * rsvpPop.hourPx, w: colW - 2,
-                     h: Math.max(20, (bottom - top) / 3600000 * rsvpPop.hourPx - 1), subject: b.subject, place: b.place,
+            // (Teams 26304, cal31 in Light, Dark and High contrast: the
+            // invitation #E8EBFA / #2F2F4A / black, 2 in and 4 short of its
+            // slot, radius 4, a 4 px #5B5FC7 edge (High contrast #FFFF00),
+            // its title 12/18 600 #444791 / #9299F7 / white; the day's other
+            // events #F0F0F0 with a #616161 edge in Light (the shell agent's
+            // capture; Dark and High contrast as the invitation's).)
+            return { x: 52 + b.col * colW + 2, y: (top - rsvpPop.from) / 3600000 * rsvpPop.hourPx + 2, w: colW - 4,
+                     h: Math.max(20, (bottom - top) / 3600000 * rsvpPop.hourPx - 4), subject: b.subject, place: b.place,
                      fill: b.own ? root.th.pick("#E8EBFA", "#2F2F4A", "#000000") : root.th.pick("#F0F0F0", "#2F2F4A", "#000000"),
-                     bar: b.own ? root.th.brand : root.th.pick("#616161", root.th.brand, root.th.brand), hatch: b.hatch, edge: root.th.highContrast,
-                     text: root.th.text, sub: root.th.textSecondary, font: root.th.font }
+                     bar: b.own ? root.th.pick("#5B5FC7", "#5B5FC7", "#FFFF00") : root.th.pick("#616161", "#5B5FC7", "#FFFF00"), hatch: b.hatch, edge: root.th.highContrast,
+                     text: b.own ? root.th.pick("#444791", "#9299F7", "#FFFFFF") : root.th.text, sub: root.th.textSecondary, font: root.th.font }
         })
         function openFor(btn) {
             const p = btn.mapToItem(null, 0, btn.height + 4)
@@ -4624,8 +4630,19 @@ Item {
                 }
             }
             Rectangle {
-                width: parent.width; height: 220; radius: 4; clip: true
-                color: root.th.pick("#FAFAFA", root.th.surface, root.th.surface); border.width: 1; border.color: root.th.stroke
+                // (A 1 px #D1D1D1 / #666666 / white edge; outside working hours
+                // #FAFAFA / #242424, within them #FFFFFF / #292929; black in High
+                // contrast: cal31.)
+                width: parent.width; height: 222; radius: 4; clip: true
+                color: root.th.pick("#FAFAFA", "#242424", "#000000"); border.width: 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                Rectangle {
+                    readonly property real day: new Date(new Date(rsvpPop.from).toDateString()).getTime()
+                    x: 52; width: parent.width - 53
+                    y: Math.max(1, (day + 8 * 3600000 - rsvpPop.from) / 3600000 * rsvpPop.hourPx)
+                    height: Math.max(0, Math.min(parent.height - 1, (day + 17 * 3600000 - rsvpPop.from) / 3600000 * rsvpPop.hourPx) - y)
+                    color: root.th.pick("#FFFFFF", "#292929", "#000000")
+                }
+                Rectangle { x: 52; y: 1; width: 1; height: parent.height - 2; color: root.th.pick("#E0E0E0", "#0F0F0F", "#FFFFFF") }
                 // the hours and the events, laid out here (a delegate reads only
                 // its own model)
                 Repeater {
@@ -4644,9 +4661,9 @@ Item {
                         id: rsvpBlock
                         required property var modelData
                         x: rsvpBlock.modelData.x; y: rsvpBlock.modelData.y; width: rsvpBlock.modelData.w; height: rsvpBlock.modelData.h
-                        radius: 2
+                        radius: 4
                         color: rsvpBlock.modelData.fill
-                        border.width: rsvpBlock.modelData.edge ? 1 : 0; border.color: rsvpBlock.modelData.text
+                        // (No edge, High contrast too: cal31.)
                         Rectangle { visible: !rsvpBlock.modelData.hatch; width: 4; height: rsvpBlock.height; color: rsvpBlock.modelData.bar }
                         // (The calendar's tentative hatch: the edge's colour with
                         // the tile's in diagonal stripes.)
@@ -4658,8 +4675,9 @@ Item {
                                 const c = getContext("2d")
                                 c.clearRect(0, 0, width, height)
                                 c.fillStyle = rsvpBlock.modelData.bar; c.fillRect(0, 0, width, height)
-                                c.strokeStyle = rsvpBlock.modelData.fill; c.lineWidth = 1.5
-                                for (let y = -4; y < height + 4; y += 3) { c.beginPath(); c.moveTo(0, y + 4); c.lineTo(width, y); c.stroke() }
+                                // (Teams' 48° stripes: 2 px of the tile's colour, 2 px of the edge's.)
+                                c.strokeStyle = rsvpBlock.modelData.fill; c.lineWidth = 2
+                                for (let y = -8; y < height + 8; y += 4) { c.beginPath(); c.moveTo(0, y + 4.4); c.lineTo(width, y); c.stroke() }
                             }
                             onHeightChanged: requestPaint()
                             onVisibleChanged: if (visible) requestPaint()
@@ -4676,7 +4694,10 @@ Item {
                     readonly property real now: Date.now()
                     visible: now >= rsvpPop.from && now < rsvpPop.until
                     x: 52; y: (now - rsvpPop.from) / 3600000 * rsvpPop.hourPx
-                    width: parent.width - 52; height: 2; color: root.th.hc("#C4314B", "#FFFF00")
+                    // (#DA3B01, white in High contrast, a 4 px dot at each end: cal31.)
+                    width: parent.width - 52; height: 2; color: root.th.pick("#DA3B01", "#DA3B01", "#FFFFFF")
+                    Rectangle { x: -2; y: -1; width: 4; height: 4; radius: 2; color: parent.color }
+                    Rectangle { x: parent.width - 6; y: -1; width: 4; height: 4; radius: 2; color: parent.color }
                 }
             }
             Item {
@@ -4691,7 +4712,9 @@ Item {
             Rectangle {
                 visible: rsvpPop.notify
                 width: parent.width; height: 32; radius: 4
-                color: root.th.inputFilled
+                // (#F5F5F5 / #1F1F1F; black with a #1AEBFF edge in High contrast: cal31.)
+                color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
+                border.width: root.th.highContrast ? 1 : 0; border.color: "#1AEBFF"
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: rsvpMail.activeFocus ? 2 : 1; color: rsvpMail.activeFocus ? root.th.brand : root.th.textSecondary }
                 TextInput {
                     id: rsvpMail
