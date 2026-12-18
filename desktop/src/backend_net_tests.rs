@@ -1094,8 +1094,8 @@ async fn every_read_of_a_chat_open_asks_again_after_a_throttle() {
 
 /// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
 /// open round (its pins, and a group chat's members for its read
-/// receipts), the members pane, the layout and the meeting read it
-/// together, and share one request. The open round's other reads are one
+/// receipts), the members pane, the layout, the meeting and the chat's tabs
+/// read it together, and share one request. The open round's other reads are one
 /// request each.
 #[tokio::test]
 async fn a_chat_open_reads_its_thread_once() {
@@ -1143,11 +1143,13 @@ async fn a_chat_open_reads_its_thread_once() {
             }),
         )
     });
-    let (open, members, layout, meeting) = tokio::join!(
+    let (open, members, layout, meeting, tabs) = tokio::join!(
         open_reads(&client, chat),
         teams_cli::api::thread_member_ids(&client, chat),
         teams_cli::api::messages::thread_modality(&client, chat),
         teams_cli::api::chat_meeting(&client, chat),
+        // (The chat's tabs: its thread's properties, TASK-0881's re-measure.)
+        teams_cli::api::tab_add::thread_properties(&client, chat),
     );
     let (page, state, horizons, rc, pins) = open;
     assert!(page.is_ok() && state.is_ok() && horizons.is_ok() && rc.is_ok());
@@ -1155,6 +1157,7 @@ async fn a_chat_open_reads_its_thread_once() {
     assert_eq!(members.unwrap().len(), 2);
     assert_eq!(layout.unwrap().as_deref(), Some("threads"));
     assert!(meeting.unwrap().is_none());
+    assert_eq!(tabs.unwrap()["chatModalityType"], "threads");
     assert_eq!(server.requests_to(&format!("{thread}?")).len(), 1);
     for prefix in [
         format!("{conv}/messages"),
