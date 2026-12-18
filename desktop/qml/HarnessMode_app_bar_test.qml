@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --app-bar-test
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -20,7 +20,7 @@ QtObject {
     Timer {
         readonly property var ops: Qt.application.arguments.some(a => a.startsWith("--app-bar-test"))
             ? ((Qt.application.arguments.find(a => a.startsWith("--app-bar-test=")) || "").slice(15) || "menus").split(",") : []
-        running: ops.length > 0 && backend.signedIn && rail.barApps.length > 0
+        running: Qt.application.arguments.some(a => a.startsWith("--app-bar-test")) && ops.length > 0 && backend.signedIn && rail.barApps.length > 0
         interval: 4000; repeat: true
         property int idx: -1
         function tile(name) {

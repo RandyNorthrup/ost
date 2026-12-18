@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --preload-loop
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -27,7 +27,7 @@ QtObject {
     Timer {
         readonly property int rounds: parseInt((Qt.application.arguments.find(a => a.startsWith("--preload-loop=")) || "--preload-loop=0").slice(15))
         readonly property var holders: [callWindowHolder, preJoinHolder, calendarHolder]
-        running: rounds > 0 && backend.signedIn && chatList.chats.length > 1
+        running: Qt.application.arguments.some(a => a.startsWith("--preload-loop=")) && rounds > 0 && backend.signedIn && chatList.chats.length > 1
         interval: 100; repeat: true
         property int round: 0
         property int ticks: 0

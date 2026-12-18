@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --desktop-notify-test --notify-watch
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -31,7 +31,7 @@ QtObject {
     Timer {
         readonly property bool notifyTest: Qt.application.arguments.indexOf("--desktop-notify-test") >= 0
         readonly property int watchFor: parseInt((Qt.application.arguments.find(a => a.startsWith("--notify-watch=")) || "--notify-watch=0").slice(15)) || 0
-        running: notifyTest || watchFor > 0
+        running: notifyTest || (Qt.application.arguments.some(a => a.startsWith("--notify-watch=")) && watchFor > 0)
         interval: 500; repeat: true
         property int step: 0
         property string last: ""

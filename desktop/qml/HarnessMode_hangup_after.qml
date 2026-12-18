@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --hangup-after
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -22,7 +22,7 @@ QtObject {
     // merge's group call, a transfer's new call); HANGUP lines.
     Timer {
         readonly property int secs: parseInt((Qt.application.arguments.find(a => a.startsWith("--hangup-after=")) || "=0").split("=")[1]) || 0
-        running: secs > 0 && callBackend.callState === "connected"
+        running: Qt.application.arguments.some(a => a.startsWith("--hangup-after=")) && secs > 0 && callBackend.callState === "connected"
         interval: secs * 1000
         onTriggered: {
             console.warn("HANGUP after", secs, "s; peer", callBackend.callPeer, "thread", callBackend.callThreadId)
@@ -35,7 +35,7 @@ QtObject {
     // quit. CALL lines.
     Timer {
         readonly property int after: parseInt((Qt.application.arguments.find(a => a.startsWith("--hangup-after=")) || "--hangup-after=0").slice(15)) || 0
-        running: after > 0 && callBackend.callState === "connected"
+        running: Qt.application.arguments.some(a => a.startsWith("--hangup-after=")) && after > 0 && callBackend.callState === "connected"
         interval: after * 1000
         onTriggered: { console.warn("CALL leaving after", after, "s; sharing", callBackend.callSharing, "can share", callBackend.callCanShare); callBackend.hangUp(); quitTimer.start() }
     }

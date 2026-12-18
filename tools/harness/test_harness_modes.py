@@ -78,6 +78,26 @@ QtObject {
 """
 
 
+def split(qml):
+    """hm.split, then the "// always: <why>" line the check wants under each
+    always file's harness-flags (the fixture's --odd-test and --done-test
+    run without their flags on purpose)."""
+    out = hm.split(qml)
+    for n in os.listdir(qml):
+        if n.startswith(hm.PREFIX):
+            path = os.path.join(qml, n)
+            with open(path) as f:
+                text = f.read()
+            if "// harness-flags: always\n" in text and "// always: " not in text:
+                with open(path, "w") as f:
+                    f.write(
+                        text.replace(
+                            "// harness-flags: always\n", "// harness-flags: always\n// always: the fixture's\n"
+                        )
+                    )
+    return out
+
+
 class Split(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -96,7 +116,7 @@ class Split(unittest.TestCase):
         return sorted(n for n in os.listdir(self.qml) if n.startswith(hm.PREFIX))
 
     def test_moves_the_mode_blocks_and_keeps_the_shared_ones(self):
-        moved, groups = hm.split(self.qml)
+        moved, groups = split(self.qml)
         self.assertEqual((moved, groups), (5, 4))
         self.assertEqual(
             self.files(),
@@ -116,14 +136,14 @@ class Split(unittest.TestCase):
         self.assertIn('console.warn("closing") }\n    }\n    ]\n}', timers)
 
     def test_blocks_move_byte_for_byte(self):
-        hm.split(self.qml)
+        split(self.qml)
         edit = self.read("HarnessMode_edit_test.qml")
         part = TIMERS[TIMERS.index("    // --edit-test: edits") : TIMERS.index("    // --who=")].rstrip()
         self.assertIn(part.rstrip(","), edit)
         self.assertIn("    property list<QtObject> timers: [\n\n    // --edit-test: edits", edit)
 
     def test_flags_and_imports_per_file(self):
-        hm.split(self.qml)
+        split(self.qml)
         self.assertIn("// harness-flags: --edit-test\n", self.read("HarnessMode_edit_test.qml"))
         self.assertIn("// harness-flags: --who\n", self.read("HarnessMode_who.qml"))
         self.assertIn("// harness-flags: always\n", self.read("HarnessMode_odd_test.qml"))
@@ -135,21 +155,21 @@ class Split(unittest.TestCase):
         self.assertNotIn("import QtWebEngine", edit)
 
     def test_the_list_of_modes(self):
-        hm.split(self.qml)
+        split(self.qml)
         modes = self.read(hm.MODES)
         self.assertIn('["HarnessMode_edit_test.qml", ["--edit-test"]],', modes)
         self.assertIn('["HarnessMode_odd_test.qml", []],', modes)
         self.assertEqual(modes, hm.manifest(self.qml))
 
     def test_split_again_changes_nothing_and_the_check_passes(self):
-        hm.split(self.qml)
+        split(self.qml)
         before = {n: self.read(n) for n in os.listdir(self.qml)}
-        self.assertEqual(hm.split(self.qml), (0, 0))
+        self.assertEqual(split(self.qml), (0, 0))
         self.assertEqual({n: self.read(n) for n in os.listdir(self.qml)}, before)
         self.assertEqual(hm.check(self.qml), [])
 
     def test_a_new_block_in_harness_timers_is_refused_then_moved_to_its_file(self):
-        hm.split(self.qml)
+        split(self.qml)
         timers = self.read(hm.TIMERS)
         new = (
             "    },\n\n    // --edit-test, a third step added later.\n    Timer {\n"
@@ -162,14 +182,14 @@ class Split(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("HarnessMode_edit_test.qml", problems[0])
         self.assertIn("harness_modes.py split", problems[0])
-        hm.split(self.qml)
+        split(self.qml)
         self.assertEqual(hm.check(self.qml), [])
         edit = self.read("HarnessMode_edit_test.qml")
         self.assertIn("interval: 9", edit)
         self.assertIn("        interval: 500\n    },\n\n    // --edit-test, a third step", edit)
 
     def test_check_finds_a_stale_list_and_a_flag_the_file_doesnt_name(self):
-        hm.split(self.qml)
+        split(self.qml)
         path = os.path.join(self.qml, "HarnessMode_who.qml")
         with open(path) as f:
             text = f.read()
@@ -182,7 +202,7 @@ class Split(unittest.TestCase):
         self.assertFalse(any("isn't up to date" in p for p in hm.check(self.qml)))
 
     def test_a_file_without_its_flags_line(self):
-        hm.split(self.qml)
+        split(self.qml)
         path = os.path.join(self.qml, "HarnessMode_who.qml")
         with open(path) as f:
             text = f.read()
@@ -199,7 +219,7 @@ class Incremental(unittest.TestCase):
         self.qml = self.tmp.name
         with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
             f.write(TIMERS)
-        hm.split(self.qml)
+        split(self.qml)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -219,7 +239,7 @@ class Incremental(unittest.TestCase):
             '        running: Qt.application.arguments.indexOf("--edit-test") >= 0\n'
             "        onTriggered: WebAuth.watch(d => console.warn(d))\n    }"
         )
-        hm.split(self.qml)
+        split(self.qml)
         edit = self.read("HarnessMode_edit_test.qml")
         self.assertIn('import "web_auth.mjs" as WebAuth', edit)
         self.assertIn("WebAuth.watch", edit)
@@ -230,7 +250,7 @@ class Incremental(unittest.TestCase):
             "    // --solo-test: has an id.\n    Timer {\n        id: soloTimer\n"
             '        running: Qt.application.arguments.indexOf("--solo-test") >= 0\n    }'
         )
-        hm.split(self.qml)
+        split(self.qml)
         self.assertIn("id: soloTimer", self.read("HarnessMode_solo_test.qml"))
         self.add_to_timers(
             "    // --user-test: restarts the other mode's timer.\n    Timer {\n"
@@ -238,7 +258,7 @@ class Incremental(unittest.TestCase):
             "        onTriggered: soloTimer.restart()\n    }"
         )
         self.assertTrue(any("can't see each other's ids" in p for p in hm.check(self.qml)))
-        hm.split(self.qml)
+        split(self.qml)
         self.assertIn("id: soloTimer", self.read(hm.TIMERS))
         self.assertFalse(os.path.exists(os.path.join(self.qml, "HarnessMode_solo_test.qml")))
         self.assertIn("soloTimer.restart()", self.read("HarnessMode_user_test.qml"))
@@ -368,7 +388,7 @@ class Incremental(unittest.TestCase):
         for n in os.listdir(self.qml):
             if n.startswith(hm.PREFIX):
                 os.remove(os.path.join(self.qml, n))
-        hm.split(self.qml)
+        split(self.qml)
         return base
 
     def main_removes(self, name, text):
@@ -501,7 +521,7 @@ class Templates(unittest.TestCase):
     def test_an_import_used_only_in_an_interpolation(self):
         with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
             f.write(TIMERS.replace('console.warn("EDIT", OverlapCheck.x)', "console.warn(`EDIT ${OverlapCheck.x}`)"))
-        hm.split(self.qml)
+        split(self.qml)
         with open(os.path.join(self.qml, "HarnessMode_edit_test.qml")) as f:
             self.assertIn('import "overlap_check.mjs" as OverlapCheck', f.read())
         self.assertEqual(hm.check(self.qml), [])
@@ -513,7 +533,7 @@ class Templates(unittest.TestCase):
         ).replace('console.warn("EDIT", OverlapCheck.x)', "console.warn(`EDIT ${doneTimer.running}`)")
         with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
             f.write(timers)
-        hm.split(self.qml)
+        split(self.qml)
         with open(os.path.join(self.qml, hm.TIMERS)) as f:
             self.assertIn("id: doneTimer", f.read())
         self.assertEqual(hm.check(self.qml), [])
@@ -536,7 +556,110 @@ class Gating(unittest.TestCase):
         self.assertEqual(self.gate(f'{a}.indexOf("--x") < 0'), [])
         self.assertEqual(self.gate("harness.callTest && backend.signedIn"), [])
         self.assertEqual(self.gate("true"), [])
-        self.assertEqual(self.gate(f'{a}.indexOf("--x") >= 0', "        onRunningChanged: go()"), [])
+        self.assertEqual(self.gate(f'{a}.indexOf("--x") >= 0', "        Component.onCompleted: go()"), [])
+        self.assertEqual(self.gate(f'{a}.indexOf("--x") >= 0', "        onIntervalChanged: go()"), [])
+
+    # TASK-0889: the forms the 76 files made in every run used.
+    def block(self, kind, *members, defs=None):
+        lines = [f"    {kind} {{", *[f"        {m}" for m in members], "    }"]
+        return hm.Block(lines, 0, 0, len(lines), defs or {}).gate
+
+    def test_an_alias_of_the_arguments(self):
+        self.assertEqual(
+            self.block(
+                "Timer", "readonly property var args: Qt.application.arguments", 'running: args.indexOf("--x") >= 0'
+            ),
+            ["--x"],
+        )
+
+    def test_a_property_read_from_a_flag(self):
+        a = "Qt.application.arguments"
+        find = f'({a}.find(a => a.startsWith("--x=")) || "")'
+        for prop, test in [
+            (f"readonly property string p: {find}.slice(4)", 'p !== ""'),
+            (f'readonly property string p: {find}.slice("--x=".length).replace(/~/g, " ")', "p.length > 0"),
+            (f'readonly property string p: ({find}.slice(4)).replace(/~/g, " ")', "p.length > 0"),
+            (f'readonly property var p: {find}.slice(4).split(",").filter(s => s)', "p.length > 0"),
+            (f'readonly property var p: {find}.slice(4).split(",")', 'p[0] !== ""'),
+            (f'readonly property var p: {find}.slice(4).split("~")', "p.length >= 3"),
+            (f'readonly property string p: {find}.split("=")[1] || ""', "p.length > 0"),
+            (f'readonly property string p: {a}.find(a => a.startsWith("--x=")) || ""', 'p !== ""'),
+            (f"readonly property string p: {find}.slice(4)", 'p.indexOf("https://") === 0'),
+            (f'readonly property bool p: {a}.indexOf("--x") >= 0 || {a}.indexOf("--x2") >= 0', "p"),
+            (f"property string p: {find}.slice(4)", "p.length > 0"),  # (writable: no id, only its own handlers)
+        ]:
+            with self.subTest(prop=prop, test=test):
+                self.assertEqual(self.block("Timer", prop, f"running: {test} && backend.signedIn")[:1], ["--x"])
+
+    def test_what_a_property_doesnt_gate(self):
+        a = "Qt.application.arguments"
+        find = f'({a}.find(a => a.startsWith("--x=")) || "")'
+        for members in [
+            # OST_ACCOUNTS_CMD: a value without the flag too
+            [f"readonly property string p: {find}.slice(4) || backend.accountsCmdFile()", "running: p.length > 0"],
+            # [""] has length 1
+            [f'readonly property var p: {find}.slice(4).split(",")', "running: p.length > 0"],
+            # a yes/no value has no length
+            [f'readonly property var p: {a}.some(a => a.startsWith("--x"))', "running: p.length > 0"],
+            # a writable property something else (its id) can set
+            ["id: t", f"property string p: {find}.slice(4)", "running: p.length > 0"],
+            # a regular expression with an alternative at its top
+            [f"running: {a}.some(a => /^--x|--y/.test(a))"],
+            # running: (x && y) || other
+            [f'running: {a}.indexOf("--x") >= 0 && z || step > 0'],
+        ]:
+            with self.subTest(members=members):
+                self.assertEqual(self.block("Timer", *members), [])
+
+    def test_harness_timers_read_only_properties(self):
+        a = "Qt.application.arguments"
+        defs = {
+            "sendTestText": f'({a}.find(a => a.startsWith("--send-test=")) || "").slice(12)',
+            "callOut": f'{a}.indexOf("--call-out") >= 0 || callPersonOid !== ""',
+            "callPersonOid": f'({a}.find(a => a.startsWith("--call-person=")) || "").slice(14)',
+        }
+        self.assertEqual(
+            self.block("Connections", "enabled: harness.sendTestText.length > 0", defs=defs), ["--send-test"]
+        )
+        self.assertEqual(
+            self.block("Timer", "running: harness.callOut && backend.signedIn", defs=defs),
+            ["--call-out", "--call-person"],
+        )
+        self.assertEqual(self.block("Timer", "running: harness.sendTestLast === 0", defs=defs), [])
+
+    def test_connections_and_loaders(self):
+        a = "Qt.application.arguments"
+        self.assertEqual(self.block("Connections", "target: backend", f'enabled: {a}.indexOf("--x") >= 0'), ["--x"])
+        self.assertEqual(
+            self.block("Connections", f'target: {a}.some(a => a.startsWith("--x=")) ? backend : null'), ["--x"]
+        )
+        self.assertEqual(self.block("Connections", "target: backend"), [])
+        self.assertEqual(
+            self.block("Loader", f'active: {a}.some(a => a.startsWith("--x=")) && backend.signedIn'), ["--x"]
+        )
+        self.assertEqual(self.block("Loader", f'active: {a}.indexOf("--x") >= 0', "Component.onCompleted: go()"), [])
+
+    def test_its_own_handlers(self):
+        a = "Qt.application.arguments"
+        run = f'running: {a}.indexOf("--x") >= 0'
+        self.assertEqual(self.block("Timer", run, "onRunningChanged: log(running)"), ["--x"])
+        self.assertEqual(
+            self.block("Timer", run, f'Component.onCompleted: if ({a}.indexOf("--x") >= 0) log()'), ["--x"]
+        )
+        self.assertEqual(
+            self.block("Timer", run, f'Component.onCompleted: if ({a}.indexOf("--y") >= 0) log()'), ["--x", "--y"]
+        )
+        self.assertEqual(self.block("Timer", run, "Component.onCompleted: log()"), [])
+
+    def test_predicates(self):
+        a = "Qt.application.arguments"
+        self.assertEqual(
+            self.block("Timer", f'running: {a}.some(a => a.startsWith("--x") && !/^--x=(a|b)$/.test(a))'), ["--x"]
+        )
+        self.assertEqual(self.block("Timer", f"running: {a}.some(a => /^--x-(a|b)=/.test(a))"), ["--x"])
+        self.assertEqual(self.block("Timer", f'running: {a}.some(a => a.indexOf("--x=") === 0)'), ["--x"])
+        self.assertEqual(self.block("Timer", f'running: {a}.includes("--x")'), ["--x"])
+        self.assertEqual(self.block("Timer", f'running: {a}.some(a => a.endsWith("--x"))'), [])
 
     def test_a_flag_property_with_a_value_of_its_own(self):
         # HarnessMode_accounts_cmd.qml: --accounts-cmd=<file>, or
@@ -549,6 +672,50 @@ class Gating(unittest.TestCase):
         self.assertEqual(self.gate("file.length > 0", plain), ["--x"])
         tail = f'        readonly property string file: {find}.split("=")[1] || ""'
         self.assertEqual(self.gate("file.length > 0", tail), ["--x"])
+
+
+class Always(unittest.TestCase):
+    """What the check wants of a file made in every harness run (TASK-0889)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.qml = self.tmp.name
+        with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
+            f.write(TIMERS)
+        split(self.qml)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def path(self, name):
+        return os.path.join(self.qml, name)
+
+    def edit(self, name, old, new):
+        with open(self.path(name)) as f:
+            text = f.read()
+        self.assertEqual(text.count(old), 1)
+        with open(self.path(name), "w") as f:
+            f.write(text.replace(old, new))
+
+    def test_an_always_file_says_why(self):
+        self.assertEqual(hm.check(self.qml), [])
+        self.edit("HarnessMode_odd_test.qml", "// always: the fixture's\n", "")
+        problems = hm.check(self.qml)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("HarnessMode_odd_test.qml: made in every harness run, with no '// always: <why>'", problems[0])
+
+    def test_always_with_blocks_that_need_a_flag_is_refused_and_split_names_it(self):
+        self.edit(
+            "HarnessMode_edit_test.qml", "// harness-flags: --edit-test\n", "// harness-flags: always\n// always: no\n"
+        )
+        problems = hm.check(self.qml)  # (and HarnessModes.qml is stale with it)
+        self.assertIn("says always, but its blocks run only with --edit-test", problems[0])
+        hm.split(self.qml)
+        with open(self.path("HarnessMode_edit_test.qml")) as f:
+            text = f.read()
+        self.assertIn("// harness-flags: --edit-test\n//\n", text)
+        self.assertNotIn("// always:", text)
+        self.assertEqual(hm.check(self.qml), [])
 
 
 if __name__ == "__main__":
