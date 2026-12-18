@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --delete-test-messages
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -31,7 +31,7 @@ QtObject {
         }
         // (`--delete-in=self`: your own chat.)
         readonly property var selfChat: where[0] === "self" ? (chatList.chats.find(c => c.name.indexOf("(You)") >= 0) || null) : null
-        running: ids.length > 0 && backend.signedIn && (where[0] === "self" ? !!selfChat : where.length === 2 ? !!channel : harness.testGroupChat() !== null)
+        running: Qt.application.arguments.some(a => a.startsWith("--delete-test-messages=")) && ids.length > 0 && backend.signedIn && (where[0] === "self" ? !!selfChat : where.length === 2 ? !!channel : harness.testGroupChat() !== null)
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {

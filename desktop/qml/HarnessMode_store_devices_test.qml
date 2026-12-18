@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --manage-apps-test --quick-start-test --store-devices-test --store-filter-test
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -36,7 +36,7 @@ QtObject {
     Timer {
         readonly property string which: Qt.application.arguments.indexOf("--store-devices-test") >= 0 ? "devices" : Qt.application.arguments.indexOf("--store-filter-test") >= 0 ? "filter" : Qt.application.arguments.indexOf("--manage-apps-test") >= 0 ? "manage" : Qt.application.arguments.some(a => a.startsWith("--quick-start-test=")) ? "quickstart" : ""
         property var qs: null
-        running: which.length > 0 && backend.signedIn
+        running: (Qt.application.arguments.indexOf("--store-devices-test") >= 0 || Qt.application.arguments.indexOf("--store-filter-test") >= 0 || Qt.application.arguments.indexOf("--manage-apps-test") >= 0 || Qt.application.arguments.some(a => a.startsWith("--quick-start-test="))) && which.length > 0 && backend.signedIn
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {

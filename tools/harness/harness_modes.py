@@ -81,6 +81,10 @@ OST_TYPES = {
     "ClipFrames", "ClipMask", "FilesBackend", "KeyTyper", "RichText", "SettingsBackend", "VideoFrame", "WebSso",
     "WindowTool",
 }  # fmt: skip
+# Under "// harness-flags: always", why the file must be made in every
+# harness run (TASK-0889): "// always: <why>", continued on "//   " lines.
+ALWAYS_WHY = re.compile(r"(?m)^// always: .*\n(?://   .*\n)*")
+
 MODE_HEAD = """// SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 // harness-flags: {flags}
@@ -203,6 +207,260 @@ def blocks(lines):
     return start, end, out
 
 
+# --- Which flags a running: condition needs (TASK-0889) ---------------------
+ARGS = "Qt.application.arguments"
+LIT = r'"(--[a-z0-9][a-z0-9-]*)[^"\\]*"'  # a string literal that starts with a flag
+
+
+def split_top(expr, op):
+    """`expr` split on `op` ("&&", "||") outside brackets and string or regex literals."""
+    parts, cur, depth, quote, i = [], "", 0, None, 0
+    while i < len(expr):
+        ch = expr[i]
+        if quote:
+            cur += ch
+            if ch == "\\" and i + 1 < len(expr):
+                cur += expr[i + 1]
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in "\"'`":
+            quote = ch
+            cur += ch
+        elif ch == "/" and depth >= 0 and re.match(r"/\^", expr[i:]):
+            quote = "/"
+            cur += ch
+        elif ch in "([{":
+            depth += 1
+            cur += ch
+        elif ch in ")]}":
+            depth -= 1
+            cur += ch
+        elif depth == 0 and expr.startswith(op, i):
+            parts.append(cur.strip())
+            cur = ""
+            i += len(op)
+            continue
+        else:
+            cur += ch
+        i += 1
+    parts.append(cur.strip())
+    return parts
+
+
+def strip_parens(expr):
+    """`expr` without brackets around all of it."""
+    expr = expr.strip()
+    while expr.startswith("(") and expr.endswith(")") and len(split_top(expr[1:-1], "\0")) == 1:
+        inner = expr[1:-1]
+        depth = 0
+        ok = True
+        for ch in inner:  # "(a) || (b)" isn't wrapped in one pair
+            depth += ch == "("
+            depth -= ch == ")"
+            if depth < 0:
+                ok = False
+                break
+        if not ok:
+            break
+        expr = inner.strip()
+    return expr
+
+
+def call_of(expr, head):
+    """For `head(<arg>)<rest>`: (arg, rest), the argument's brackets balanced; else None."""
+    if not expr.startswith(head + "("):
+        return None
+    depth, quote = 0, None
+    for i in range(len(head), len(expr)):
+        ch = expr[i]
+        if quote:
+            if ch == quote and expr[i - 1] != "\\":
+                quote = None
+            continue
+        if ch in "\"'`":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return expr[len(head) + 1 : i], expr[i + 1 :]
+    return None
+
+
+def pred_flags(arrow):
+    """The flags `v => <test of v>` can be true for, if it only tests v's start."""
+    m = re.match(r"^\(?(\w+)\)? => (.*)$", arrow.strip(), re.S)
+    if not m:
+        return None
+    v, body = m.group(1), strip_parens(m.group(2))
+    flags = set()
+    for alt in split_top(body, "||"):
+        alt = strip_parens(alt)
+        m = (
+            re.match(rf"^{v}\.startsWith\({LIT}\)$", alt)
+            or re.match(rf"^{v}\.indexOf\({LIT}\) === 0$", alt)
+            or re.match(rf"^{v} ===? {LIT}$", alt)
+            or re.match(rf"^{LIT} ===? {v}$", alt)
+        )
+        if m:
+            flags.add(m.group(1))
+            continue
+        m = re.match(rf"^/\^(--[a-z0-9][a-z0-9-]*)([^/]*)/[a-z]*\.test\({v}\)$", alt)
+        if m and "|" not in re.sub(r"\([^()]*\)", "", m.group(2)):  # (no top-level alternative)
+            flags.add(m.group(1).rstrip("-") if m.group(1).endswith("-") and len(m.group(1)) > 3 else m.group(1))
+            continue
+        conj = split_top(alt, "&&")  # (true only when one of its parts is)
+        got = next((f for f in (pred_flags(f"{v} => {c}") for c in conj) if f), None) if len(conj) > 1 else None
+        if got:
+            flags |= got
+            continue
+        return None
+    return flags or None
+
+
+def args_call(expr, aliases, method):
+    """The argument of `<arguments>.<method>(...)` and what follows it, else None."""
+    for a in [ARGS, *sorted(aliases)]:
+        got = call_of(expr, f"{a}.{method}")
+        if got:
+            return got
+    return None
+
+
+def bool_flags(expr, aliases):
+    """The flags a yes/no test of the run's arguments needs, if it is one."""
+    expr = strip_parens(expr)
+    got = args_call(expr, aliases, "indexOf")
+    if got and re.match(rf"^{LIT}$", got[0].strip()) and re.match(r"^ (>= 0|!== -1|!= -1|> -1)$", got[1]):
+        return {re.match(LIT, got[0].strip()).group(1)}
+    got = args_call(expr, aliases, "includes")
+    if got and re.match(rf"^{LIT}$", got[0].strip()) and got[1] == "":
+        return {re.match(LIT, got[0].strip()).group(1)}
+    got = args_call(expr, aliases, "some")
+    if got and got[1] == "":
+        return pred_flags(got[0])
+    got = args_call(expr, aliases, "findIndex")
+    if got and re.match(r"^ (>= 0|!== -1|> -1)$", got[1]):
+        return pred_flags(got[0])
+    return None
+
+
+# What may follow `(<arguments>.find(...) || "")` and still leave "" when
+# the flag isn't there; then what may end it: a list, empty (.filter) or
+# [""] (a bare .split).
+KEEPS_EMPTY = [
+    r"\.slice\(\d+\)",
+    r'\.slice\("[^"]*"\.length\)',
+    r"\.substring\(\d+\)",
+    r"\.trim\(\)",
+    r"\.toLowerCase\(\)",
+    r'\.replace\(/(?:\\.|[^/*?{}\\])+/g?, (?:"[^"]*"|\'[^\']*\')\)',
+    r'\.replace\("[^"]+", "[^"]*"\)',
+]
+SPLIT = r'\.split\("[^"]*"\)'
+FILTER = r"\.filter\((\w+) => (?:!!)?\1(?:\.length)?\)"
+
+
+def value_flags(expr, aliases):
+    """For a property read from the run's arguments: (the flags it needs to
+    be other than empty, its kind: "text", "list" (empty without them) or
+    "list0" ([""] without them)), else None."""
+    expr = strip_parens(expr)
+    rest = ""
+    if expr.startswith("("):
+        got = call_of(expr, "")
+        if not got:
+            return None
+        expr, rest = strip_parens(got[0]), got[1]
+    alts = split_top(expr, "||")
+    if len(alts) == 2 and alts[1] in ('""', "''"):
+        got = args_call(alts[0], aliases, "find")
+        if not got or got[1] != "":
+            return None
+        flags = pred_flags(got[0])
+    else:  # ((<arguments>.find(...) || "").slice(n)).split(...)
+        inner = value_flags(expr, aliases) if rest else None
+        flags = inner[0] if inner and inner[1] == "text" else None
+    if not flags:
+        return None
+    while True:
+        m = next((re.match(k, rest) for k in KEEPS_EMPTY if re.match(k, rest)), None)
+        if not m:
+            break
+        rest = rest[m.end() :]
+    if rest == "":
+        return flags, "text"
+    if re.fullmatch(SPLIT + FILTER, rest):
+        return flags, "list"
+    if re.fullmatch(SPLIT, rest):
+        return flags, "list0"
+    if re.fullmatch(r'\.split\("[^"]+"\)\[[1-9]\] \|\| ""', rest):
+        return flags, "text"
+    return None
+
+
+def prop_flags(expr, props, aliases, depth):
+    """The flags a test of one of the block's (or HarnessTimers.qml's)
+    read-only properties needs, if its value comes from the arguments."""
+    m = re.match(r"^(!!)?(harness\.\w+|\w+)( === true)?$", expr)
+    if m and m.group(2) in props:
+        d = props[m.group(2)]
+        f = test_flags(d, props, aliases, depth + 1)  # (a yes/no property)
+        if f is not None:
+            return f
+        v = value_flags(d, aliases)
+        return v[0] if v and v[1] == "text" else None
+    m = re.match(r"^(harness\.\w+|\w+)(\[0\])?(.*)$", expr)
+    if not m or m.group(1) not in props:
+        return None
+    v = value_flags(props[m.group(1)], aliases)
+    if not v:
+        return None
+    flags, kind = v
+    first, test = bool(m.group(2)), m.group(3).strip()
+    nonempty = r'(!==? ""|!==? \'\'|\.length > 0|\.length >= [1-9]\d*|\.length === [1-9]\d*|\.length > [1-9]\d*)'
+    nonblank = r'(\.indexOf\("[^"]+"\) === 0|\.startsWith\("[^"]+"\))'
+    if kind == "text" and not first and (re.fullmatch(nonempty, test) or re.fullmatch(nonblank, test)):
+        return flags
+    if kind == "list" and not first and re.fullmatch(r"\.length (> 0|>= [1-9]\d*|=== [1-9]\d*|> \d+)", test):
+        return flags
+    if kind == "list0" and first and re.fullmatch(nonempty, test):
+        return flags
+    if kind == "list0" and not first and re.fullmatch(r"\.length (>= [2-9]\d*|=== [2-9]\d*|> [1-9]\d*)", test):
+        return flags
+    return None
+
+
+def test_flags(expr, props, aliases, depth=0):
+    """The flags `expr` is false without (any one of them may turn it on), or None."""
+    expr = strip_parens(expr)
+    if depth > 4 or not expr:
+        return None
+    alts = split_top(expr, "||")
+    if len(alts) > 1:
+        out = set()
+        for a in alts:
+            f = test_flags(a, props, aliases, depth + 1)
+            if f is None:
+                return None
+            out |= f
+        return out
+    conj = split_top(expr, "&&")
+    if len(conj) > 1:
+        for c in conj:  # (false when any one of them is)
+            f = test_flags(c, props, aliases, depth + 1)
+            if f is not None:
+                return f
+        return None
+    f = bool_flags(expr, aliases)
+    if f is not None:
+        return f
+    return prop_flags(expr, props, aliases, depth)
+
+
 class Block:
     def __init__(self, lines, c, s, e, defs):
         self.text = lines[c:e]  # comments and element, as in the file
@@ -212,44 +470,71 @@ class Block:
         self.ids = set(re.findall(r"(?m)^\s*id:\s*([A-Za-z_]\w*)", self.code))
         self.type = re.match(r"^    ([A-Z][A-Za-z]*)", lines[s]).group(1)
         run = next((ln for ln in lines[s:e] if re.match(r"^        running:", ln)), "")
-        first = run.split("running:", 1)[1].split("&&")[0].strip() if run else ""
-        self.gate = self.gating(first, lines[s:e], defs)
+        self.gate = self.gating(lines[s:e], defs)
         own = [f for f in FLAG.findall(run) if f not in MODIFIERS]
         self.primary = (own or [f for f in FLAG.findall(self.code) if f not in MODIFIERS] or self.flags or [""])[0]
 
-    def gating(self, first, lines, defs):
-        """The flags this block runs only with ([] when it may run without)."""
-        if self.type != "Timer" or not first:
+    # What turns each kind of block on, and its own handlers that run even
+    # when it is off (so it does something in every run). (A Timer's
+    # onRunningChanged only runs once running: has turned it on.)
+    SWITCH = {"Timer": "running", "Connections": "enabled", "Loader": "active"}
+    SELF = {
+        "Timer": r"Component\.onCompleted|on(?!Running)[A-Z]\w*Changed",
+        "Connections": r"Component\.onCompleted|on(Enabled|Target)Changed",
+        "Loader": r"Component\.onCompleted|on(Active|Source|SourceComponent)Changed",
+    }
+
+    def gating(self, lines, defs):
+        """The flags this block runs only with ([] when it may run without):
+        its running: (a Connections' enabled:, or a target: that is null
+        without them; a Loader's active:) is false unless the run has one of
+        them, and so is each of its own handlers that runs without that, if
+        it starts with `if (<a test of them>)` (TASK-0889)."""
+        key = self.SWITCH.get(self.type)
+        if not key:
             return []
-        handlers = [ln for ln in lines if re.match(r"^        (Component\.onCompleted|on[A-Z]\w*Changed)\b", ln)]
-        if handlers:
-            return []
-        a = r"Qt\.application\.arguments"
-        f = r'"(--[a-z0-9][a-z0-9-]*)[^"]*"'
-        direct = [
-            rf"^{a}\.indexOf\({f}\) >= 0$",
-            rf"^{a}\.some\(a => a\.startsWith\({f}\)\)$",
-            rf"^{a}\.some\(a => a === {f} \|\| a\.startsWith\({f}\)\)$",
-            rf"^{a}\.some\(a => a\.startsWith\({f}\) \|\| a === {f}\)$",
-            rf"^{a}\.some\(a => a === {f} \|\| a === {f}\)$",
-            rf"^\({a}\.indexOf\({f}\) >= 0 \|\| {a}\.indexOf\({f}\) >= 0\)$",
-        ]
-        for d in direct:
-            m = re.match(d, first)
+        # The block's own members, each with the lines it continues on.
+        members = []
+        for ln in lines[1:]:
+            if re.match(r"^        \S", ln):
+                members.append(ln.strip())
+            elif members and re.match(r"^         +\S", ln):
+                members[-1] += " " + ln.strip()
+        # Its own properties (writable ones too when it has no id: then only
+        # its own handlers set them), then HarnessTimers.qml's read-only ones
+        # (`defs`: harness.<name> or the bare name).
+        props = {}
+        for n, d in (defs or {}).items():
+            props[n] = props["harness." + n] = d
+        has_id = any(re.match(r"^id:", m) for m in members)
+        for m in members:
+            m = re.match(rf"^{'readonly ' if has_id else '(?:readonly )?'}property \w+(?:<\w+>)? (\w+): (.*)$", m)
             if m:
-                return sorted(set(m.groups()))
-        m = re.match(r"^(\w+)(?:\.length > 0| !== \"\")$", first)
-        if m:
-            own = rf"^        (?:readonly )?property \w+ {re.escape(m.group(1))}: "
-            local = next((ln for ln in lines if re.match(own, ln)), None)
-            if local:
-                d = re.match(own + rf'\({a}\.find\(a => a\.startsWith\({f}\)\) \|\| ""\)', local)
-                # (Only when nothing after it gives the property a value of
-                # its own: `... || backend.accountsCmdFile()` runs on
-                # OST_ACCOUNTS_CMD without the flag; a final `|| ""` is fine.)
-                if d and not re.search(r'\|\|(?! ""\s*$)', local[d.end() :]):
-                    return [d.group(1)]
-        return []
+                props[m.group(1)] = m.group(2).strip()
+        aliases = {n for n, d in props.items() if d == ARGS}
+
+        def flags_of(expr):
+            return test_flags(re.sub(r";\s*\w+\s*:.*$", "", expr).strip(), props, aliases)  # (running: x; interval: 5)
+
+        cond = next((m.split(":", 1)[1] for m in members if re.match(rf"^{key}:", m)), None)
+        flags = flags_of(cond) if cond is not None else None
+        if flags is None and self.type == "Connections" and cond is None:
+            target = next((m.split(":", 1)[1].strip() for m in members if re.match(r"^target:", m)), "")
+            parts = re.match(r"^(.*) \? .* : null$", target)
+            flags = flags_of(parts.group(1)) if parts and len(split_top(target, "?")) == 2 else None
+        if not flags:
+            return []
+        for m in members:
+            h = re.match(rf"^({self.SELF[self.type]}): (.*)$", m)
+            if not h:
+                continue
+            body = m.split(":", 1)[1].strip()
+            guard = call_of(body, "if ")
+            own = test_flags(guard[0], props, aliases) if guard else None
+            if own is None:
+                return []
+            flags |= own
+        return sorted(flags)
 
 
 def mode_file_name(flag):
@@ -307,16 +592,42 @@ def with_comma(line):
     return line
 
 
+def header_defs(head):
+    """HarnessTimers.qml's read-only properties before its list (each with
+    the lines it continues on): {name: definition}, for the modes' gating."""
+    members = []
+    for ln in head:
+        if re.match(r"^    \S", ln):
+            members.append(ln.strip())
+        elif members and re.match(r"^     +\S", ln):
+            members[-1] += " " + ln.strip()
+    defs = {}
+    for m in members:
+        m = re.match(r"^readonly property \w+(?:<\w+>)? (\w+): (.*)$", m)
+        if m:
+            defs[m.group(1)] = m.group(2).strip()
+    return defs
+
+
+def timers_defs(qml):
+    """header_defs of `qml`'s HarnessTimers.qml ({} when there is none)."""
+    path = os.path.join(qml, TIMERS)
+    if not os.path.exists(path):
+        return {}
+    lines = read(path).split("\n")
+    try:
+        start, _, _ = blocks(lines)
+    except Problem:
+        return {}
+    return header_defs(lines[:start])
+
+
 def analyse(qml):
     """(HarnessTimers.qml's lines, its blocks, the header's text, every
     mode file's (name, lines, blocks))."""
     lines = read(os.path.join(qml, TIMERS)).split("\n")
     start, end, spans = blocks(lines)
-    defs = {}
-    for ln in lines[:start]:
-        m = re.match(r"^    (?:readonly )?property \S+ (\w+):(.*)$", ln)
-        if m:
-            defs[m.group(1)] = m.group(2)
+    defs = header_defs(lines[:start])
     tb = [Block(lines, c, s, e, defs) for c, s, e in spans]
     header = strip_code("\n".join(lines[:start] + lines[end:]))
     modes = []
@@ -324,7 +635,7 @@ def analyse(qml):
         if name.startswith(PREFIX) and name.endswith(".qml"):
             ml = read(os.path.join(qml, name)).split("\n")
             _, _, ms = blocks(ml)
-            modes.append((name, ml, [Block(ml, c, s, e, {}) for c, s, e in ms]))
+            modes.append((name, ml, [Block(ml, c, s, e, defs) for c, s, e in ms]))
     return lines, start, end, spans, tb, header, modes
 
 
@@ -399,12 +710,18 @@ def with_imports(text, needed):
     return "\n".join(lines[: last + 1] + missing + lines[last + 1 :])
 
 
-def with_flags(text):
-    """A mode file's text with its harness-flags line worked out from its blocks."""
+def with_flags(text, defs=None):
+    """A mode file's text with its harness-flags line worked out from its
+    blocks (`defs`: HarnessTimers.qml's, from timers_defs); a file that
+    loads by flag now loses the "// always: <why>" lines under it."""
     lines = text.split("\n")
     _, _, spans = blocks(lines)
-    bs = [Block(lines, c, s, e, {}) for c, s, e in spans]
-    return re.sub(r"(?m)^// harness-flags: .*$", "// harness-flags: " + flags_line(bs), text, count=1)
+    bs = [Block(lines, c, s, e, defs or {}) for c, s, e in spans]
+    flags = flags_line(bs)
+    text = re.sub(r"(?m)^// harness-flags: .*$", "// harness-flags: " + flags, text, count=1)
+    if flags != "always":
+        text = ALWAYS_WHY.sub("", text, count=1)
+    return text
 
 
 def needed_imports(bare, js):
@@ -441,7 +758,7 @@ def promote(qml):
         mh, mb, mt = list_parts(read(path))
         block = mb.pop(k)
         if mb:
-            write_if_changed(path, with_flags(rebuild(mh, mb, mt)))
+            write_if_changed(path, with_flags(rebuild(mh, mb, mt), timers_defs(qml)))
         else:
             os.remove(path)
         tpath = os.path.join(qml, TIMERS)
@@ -471,7 +788,7 @@ def split(qml, more_js=None):
             ml, bs = existing[name]
             mh, mb, mt = list_parts("\n".join(ml))
             text = rebuild(mh, mb + [norm(b.text) for b in new], mt)
-            text = with_flags(with_imports(text, needed_imports(bare, js)))
+            text = with_flags(with_imports(text, needed_imports(bare, js)), header_defs(lines[:start]))
         else:
             body = []
             for b in new:
@@ -492,12 +809,13 @@ def split(qml, more_js=None):
             out += [""] + part
         out += lines[end:]
         write_if_changed(os.path.join(qml, TIMERS), "\n".join(out))
-    # Every mode file has the imports its blocks need.
+    # Every mode file has the imports its blocks need, and the flags they run for.
+    defs = timers_defs(qml)
     for name in sorted(f for f in os.listdir(qml) if f.startswith(PREFIX) and f.endswith(".qml")):
         path = os.path.join(qml, name)
         text = read(path)
         _, mb, _ = list_parts(text)
-        write_if_changed(path, with_imports(text, needed_imports(strip_code("\n".join(mb)), js)))
+        write_if_changed(path, with_flags(with_imports(text, needed_imports(strip_code("\n".join(mb)), js)), defs))
     write_if_changed(os.path.join(qml, MODES), manifest(qml))
     return len(moved), len(groups)
 
@@ -670,7 +988,7 @@ def port(qml, base_text, mine_text):
             changed.add(f)
     for n in changed - {TIMERS}:
         if parts[n][1]:
-            write_if_changed(os.path.join(qml, n), with_flags(rebuild(*parts[n])))
+            write_if_changed(os.path.join(qml, n), with_flags(rebuild(*parts[n]), timers_defs(qml)))
         else:
             os.remove(os.path.join(qml, n))  # (its last block removed: no mode left)
     # The lines outside the list: a three-way merge of the split file's own
@@ -751,6 +1069,18 @@ def check(qml):
             continue
         declared = m.group(1).split()
         if declared == ["always"]:
+            now = flags_line(bs)
+            if now != "always":
+                problems.append(
+                    f"desktop/qml/{name}: says always, but its blocks run only with {now}: "
+                    "run tools/harness/harness_modes.py split (TASK-0889)"
+                )
+            elif not ALWAYS_WHY.search("\n".join(ml[:12]) + "\n"):
+                problems.append(
+                    f"desktop/qml/{name}: made in every harness run, with no '// always: <why>' line under its "
+                    "harness-flags: start each block's running: (enabled:, active:) with its flag's test, or say "
+                    "why it must run without one (TASK-0889)"
+                )
             continue
         for b in bs:
             if not b.gate:

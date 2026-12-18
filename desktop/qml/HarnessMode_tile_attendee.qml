@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --tile-menu-test
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -18,7 +18,7 @@ QtObject {
     property list<QtObject> timers: [
 
     Timer {
-        running: !harness.tileTestDone && callBackend.callState === "connected"
+        running: Qt.application.arguments.indexOf("--tile-menu-test") >= 0 && !harness.tileTestDone && callBackend.callState === "connected"
         interval: 2000; repeat: true
         property int k: 0
         property int at: -1

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --open-chat-named
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -23,7 +23,7 @@ QtObject {
     // capture chat-named.png at the newest messages, then quit.
     Timer {
         readonly property string want: { const a = Qt.application.arguments.find(a => a.startsWith("--open-chat-named=")); return a ? a.slice(18).replace(/~/g, " ") : "" }
-        running: want.length > 0 && backend.signedIn && chatList.chats.length > 0
+        running: Qt.application.arguments.some(a => a.startsWith("--open-chat-named=")) && want.length > 0 && backend.signedIn && chatList.chats.length > 0
         interval: 3000; repeat: true
         property int step: 0
         property int waited: 0

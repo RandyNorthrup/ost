@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --call-bar-test
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -140,7 +140,7 @@ QtObject {
     Timer {
         readonly property string arg: ["--call-bar-test=busy"].indexOf(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") >= 0 || /^--call-bar-test=(watch|restart|newcontrols):/.test(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
         readonly property bool meetNow: arg === "--call-bar-test=meetnow"
-        running: arg !== "" && backend.signedIn && (!meetNow || harness.testGroupChat() !== null)
+        running: Qt.application.arguments.some(a => a.startsWith("--call-bar-test")) && arg !== "" && backend.signedIn && (!meetNow || harness.testGroupChat() !== null)
         interval: 2000; repeat: true
         property int step: 0
         property int connectedAt: 0
