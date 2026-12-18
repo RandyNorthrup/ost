@@ -346,6 +346,13 @@ fi
 install -Dm644 "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.metainfo.xml" \
   AppDir/usr/share/metainfo/io.github.RandyNorthrup.ost.metainfo.xml
 
+# Headset call buttons: OST's udev rule for Telephony HID devices and its
+# helper, which the AUR's ost-bin installs into /usr/lib/udev (the
+# AppImage itself can't install them: packaging/install-hid-uaccess.sh in
+# the release tarball does).
+install -Dm644 "$SRC/desktop/packaging/udev/70-ost-hid-telephony.rules" AppDir/usr/share/ost/udev/70-ost-hid-telephony.rules
+install -Dm755 "$SRC/desktop/packaging/udev/ost-hid-telephony" AppDir/usr/share/ost/udev/ost-hid-telephony
+
 # Licences. OST's own and its third-party notices in usr/share/doc/ost; for
 # every bundled library (Qt is LGPL-3.0, ...): its Ubuntu
 # package's copyright file in usr/share/doc/<package>/copyright, the

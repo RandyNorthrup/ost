@@ -87,4 +87,20 @@ for (const [y, m, weeks] of [[2026, 1, 4], [2026, 2, 5], [2026, 3, 5], [2026, 7,
 // From Monday: March 2026 starts on a Sunday, so it needs six.
 assert.equal(L.monthWeeks(new Date(2026, 2, 1), 1), 6);
 
+// hourLines: a day view's hour lines fall on local whole hours, one hour
+// apart, from the first at or after the view's start (in Kolkata, +5:30, a
+// UTC-hour rounding put them at local half hours).
+{
+    const from = new Date(2026, 11, 17, 9, 15).getTime();
+    const lines = L.hourLines(from, 4).map(t => new Date(t));
+    assert.equal(lines.length, 4);
+    lines.forEach((d, i) => {
+        assert.equal(d.getMinutes(), 0, "a whole local hour: " + d);
+        assert.equal(d.getHours(), 10 + i, "10, 11, 12, 13 local: " + d);
+    });
+    assert.ok(lines[0].getTime() >= from);
+    // a start on the hour is its own first line
+    const onHour = new Date(2026, 11, 17, 9, 0).getTime();
+    assert.equal(L.hourLines(onHour, 1)[0], onHour);
+}
 console.log("ok", process.env.TZ || "(system zone)");

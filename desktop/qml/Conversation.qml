@@ -970,10 +970,16 @@ Rectangle {
     // Load a channel's tabs once it's known which team it's in.
     // (By the id itself: while the conversation switches, isChannel can
     // still hold the last one's.)
-    readonly property string tabsKey: chatId.endsWith("@thread.tacv2") && teamId ? teamId + "|" + chatId : ""
+    // (A legacy @thread.skype id is a channel's when the teams list names
+    // it, which teamId, read from that list by the id, says.)
+    readonly property string tabsKey: (chatId.endsWith("@thread.tacv2") || chatId.endsWith("@thread.skype")) && teamId ? teamId + "|" + chatId : ""
     onTabsKeyChanged: if (tabsKey) appHostBackend.channelTabsLoad(teamId, chatId, chatName)
     // A chat's own tabs (Add a tab's): its thread properties.
-    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0 ? chatId : ""
+    // (Never for a listed legacy @thread.skype channel, though isChannel may
+    // still hold the last conversation's: teamId, read by the id, says so,
+    // and its chat load would replace the channel's tabs.)
+    readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0
+        && !(chatId.endsWith("@thread.skype") && teamId) ? chatId : ""
     onChatTabsKeyChanged: if (chatTabsKey) appHostBackend.chatTabsLoad(chatId)
     /// Teams' "+" (Add a tab): chats, meeting chats and channels.
     readonly property bool canAddTab: !backend.personalAccount && !pane && (!popout || windowTabs) && !isSelf && chatId.indexOf("19:") === 0
@@ -3002,7 +3008,9 @@ Rectangle {
                 x: parent.width - width; y: parent.height
                 minRowWidth: 278
                 items: [
-                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked },
+                    // (Not yet in a legacy @thread.skype channel: OST's channel
+                    // meeting takes a @thread.tacv2 id.)
+                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: !channelMeet.blocked && root.chatId.endsWith("@thread.tacv2") },
                     { key: "schedule", label: qsTr("Schedule meeting"), icon: "calendar-add-20" },
                     { key: "view", label: qsTr("View meetings"), icon: "calendar-ltr-20" }
                 ]
@@ -5087,10 +5095,10 @@ Rectangle {
                     selectionColor: theme.selectionFill
                     selectedTextColor: theme.text
                     // Teams' 14/20 text (a fixed 20 px line).
-                    // Sanitised by the engine to a safe subset.
-                    text: msg.modelData.deleted ? qsTr("This message has been deleted.")
+                    // Keep the format fixed: switching to PlainText exposes Qt's serialized HTML.
+                    text: msg.modelData.deleted ? theme.esc(qsTr("This message has been deleted."))
                         : bubble.textStyle + root.marked(msg.modelData.id, msg.modelData.html ? theme.messageHtml(msg.modelData.html) : theme.esc(msg.modelData.text))
-                    textFormat: msg.modelData.deleted ? TextEdit.PlainText : TextEdit.RichText
+                    textFormat: TextEdit.RichText
                     wrapMode: TextEdit.Wrap
                     font.family: theme.font; font.pixelSize: theme.base
                     // Teams' tombstone: italic, in the normal text colour.
@@ -5098,7 +5106,7 @@ Rectangle {
                     color: theme.onFill(bubble, theme.text)
                     onLinkActivated: link => root.openLink(link)
                     HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
-                    Accessible.name: msg.modelData.text
+                    Accessible.name: msg.modelData.deleted ? qsTr("This message has been deleted.") : msg.modelData.text
                     // A grouped message's time, for screen readers only
                     // (Teams' persistent timestamp, aria-label "Today at
                     // 3:04 PM.", TASK-0614).

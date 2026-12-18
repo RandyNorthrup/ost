@@ -15,6 +15,9 @@ Item {
 
     Ost.Theme { id: theme }
 
+    // The Tab stops before and after the pane (TASK-0871).
+    Rectangle { id: before; width: 10; height: 10; activeFocusOnTab: true }
+
     Ost.MessagesLoadError {
         id: notice
         th: theme
@@ -22,6 +25,8 @@ Item {
         error: ""
         retryAt: 0
     }
+
+    Rectangle { id: after; y: 590; width: 10; height: 10; activeFocusOnTab: true }
 
     SignalSpy { id: retried; target: notice; signalName: "retry" }
 
@@ -82,6 +87,40 @@ Item {
             verify(/Trying again in [56] s/.test(all), all)
             mouseClick(find(notice, qsTr("Retry")))
             compare(retried.count, 1)
+        }
+
+        // Retry by keyboard (TASK-0871): a Tab stop, an accessible Button
+        // named Retry, pressed by Enter, Return or Space, with Fluent's focus
+        // ring for the keyboard's focus only.
+        function test_retryByKeyboard_data() {
+            return [{ tag: "empty pane", over: false }, { tag: "bar over messages", over: true }]
+        }
+        function test_retryByKeyboard(data) {
+            notice.overMessages = data.over
+            notice.error = "timed out"
+            notice.retryAt = Date.now() + 30000
+            let retry = null
+            tryVerify(() => (retry = find(notice, qsTr("Retry"))) !== null)
+            compare(retry.Accessible.role, Accessible.Button)
+            verify(!retry.visualFocus)
+            before.forceActiveFocus()
+            keyClick(Qt.Key_Tab)
+            verify(retry.activeFocus, "Tab reaches Retry")
+            verify(retry.visualFocus, "the ring shows for the keyboard")
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Enter)
+            keyClick(Qt.Key_Space)
+            compare(retried.count, 3)
+            keyClick(Qt.Key_Tab)
+            verify(after.activeFocus && !retry.visualFocus, "Tab goes on past it")
+            keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+            verify(retry.activeFocus && retry.visualFocus, "Shift+Tab comes back")
+            // Focus that isn't the keyboard's: no ring.
+            after.forceActiveFocus()
+            retry.forceActiveFocus(Qt.MouseFocusReason)
+            verify(retry.activeFocus && !retry.visualFocus)
+            mouseClick(retry)
+            compare(retried.count, 4)
         }
     }
 }

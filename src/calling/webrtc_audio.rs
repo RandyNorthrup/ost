@@ -1043,14 +1043,22 @@ fn restore_section(ours: &str, base: &str, mid: &str) -> String {
         .collect()
 }
 
-/// Whether an answer receives what we send on line `mid` (not rejected,
-/// and receiving).
+/// Whether an answer (or a peer's re-offer) receives what we send on line
+/// `mid` (not rejected, and receiving).
 pub fn answer_receives(answer: &str, mid: &str) -> bool {
     sections(answer).iter().any(|(m, text)| {
         m.as_deref() == Some(mid)
             && text.split_whitespace().nth(1) != Some("0")
             && matches!(section_direction(text), "recvonly" | "sendrecv")
     })
+}
+
+/// What the peer's level in `sdp` takes on our camera's line `mid` (see
+/// [`super::webrtc_video::negotiated_limits`]; None: all we send).
+#[cfg(feature = "video")]
+fn camera_ceiling(sdp: &str, mid: &str) -> Option<super::webrtc_video::SendLimits> {
+    video_line(sdp, mid, None)
+        .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp))
 }
 
 /// Whether an offer's screen-sharing line is sending (someone presents).
@@ -2238,6 +2246,16 @@ impl WebRtcAudioSession {
             .as_ref()
             .map(|m| m.to_ours(offer));
         let offer = mapped.as_deref().unwrap_or(offer);
+        // A re-offer that receives our camera says what the peer's level
+        // takes now, as an answer to ours does.
+        #[cfg(feature = "video")]
+        if let Some(mid) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| answer_receives(offer, mid))
+        {
+            self.send_control.set_ceiling(camera_ceiling(offer, mid));
+        }
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
         self.held_by_peer
             .store(offer_holds(offer), Ordering::Relaxed);
@@ -2688,6 +2706,7 @@ impl WebRtcAudioSession {
                 super::call_health::Kind::VideoSend,
                 v.ssrc,
                 v.bwe.clone(),
+                Some(v.rtp.clone()),
             ));
             self.camera = Some((sender, fwd));
             Ok(())
@@ -2860,6 +2879,17 @@ impl WebRtcAudioSession {
             let mut n = self.negotiated.lock().unwrap_or_else(|e| e.into_inner());
             *n = change.apply(*n);
         }
+        // An answer that takes our camera says again what the peer's level
+        // takes: a call whose first answer had no video (or a lower or
+        // higher level) is held to this one's.
+        #[cfg(feature = "video")]
+        if let Some(mid) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| accepted && answer_receives(answer, mid))
+        {
+            self.send_control.set_ceiling(camera_ceiling(answer, mid));
+        }
         // The sharing line we added (TASK-0523), taken: it's ours from now
         // on, in what later re-offers are answered from.
         #[cfg(feature = "video")]
@@ -2945,6 +2975,7 @@ impl WebRtcAudioSession {
             super::call_health::Kind::ShareSend,
             v.ssrc,
             v.bwe.clone(),
+            Some(v.rtp.clone()),
         ));
         self.share = Some((sender, fwd));
         Ok(())
@@ -3178,15 +3209,15 @@ impl WebRtcAudioSession {
         #[cfg(feature = "video")]
         let send_control: Arc<super::webrtc_video::SendControl> = Arc::default();
         // A peer whose level takes less than 720p30 gets less than that,
-        // with no processor to ask.
+        // with no processor to ask (and again from each answer that takes
+        // our camera, see `take_reoffer_answer`).
         #[cfg(feature = "video")]
-        if let Some(l) = offer
-            .video
-            .as_ref()
-            .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp))
-        {
-            send_control.set_ceiling(l);
-        }
+        send_control.set_ceiling(
+            offer
+                .video
+                .as_ref()
+                .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)),
+        );
         #[cfg(feature = "video")]
         let share_control: Arc<super::webrtc_video::SendControl> = Arc::default();
         #[cfg(feature = "video")]
@@ -4482,8 +4513,12 @@ fn tone_packet(tone: &Tone, step: u32) -> Option<(bool, [u8; 4])> {
 /// Seal and send what a camera or screen sender produced, counting it for
 /// Call health, with an RTCP sender report each second (as WebRTC sends
 /// for video: the processor's receiver reports on it then carry the
-/// round-trip time).
+/// round-trip time). On a line given as `probe_line` (the camera's and the
+/// shared screen's), bandwidth probes go out between frames whenever the
+/// call's send side asks for one and nothing is waiting to be sent
+/// (TASK-0845); with both lines sending, whichever asks first sends it.
 #[cfg(feature = "video")]
+#[allow(clippy::too_many_arguments)]
 async fn forward_video(
     mut rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
     socket: Arc<MediaSocket>,
@@ -4492,30 +4527,75 @@ async fn forward_video(
     kind: super::call_health::Kind,
     ssrc: u32,
     bwe: Option<super::send_bwe::Shared>,
+    probe_line: Option<Arc<super::webrtc_video::RtpLine>>,
 ) {
     let health = super::call_health::current().stream(kind, ssrc);
     let (mut packets, mut octets, mut last_ts) = (0u32, 0u32, 0u32);
+    let mut last_pt: Option<u8> = None;
+    let mut last_seq = 0u16;
+    // Whether the last packet sent ended a frame (the marker bit): probes
+    // go between frames, never inside one.
+    let mut frame_done = false;
     let mut last_report = std::time::Instant::now();
-    while let Some(mut p) = rx.recv().await {
-        let plain_len = p.len();
-        if let Some(b) = &bwe {
-            b.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .stamp(&mut p, std::time::Instant::now());
-        }
-        let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
-        if let Some(sealed) = sealed
-            && socket.send_to(&sealed, peer).await.is_ok()
-        {
-            let payload = plain_len.saturating_sub(12);
-            health.sent(payload);
-            packets = packets.wrapping_add(1);
-            octets = octets.wrapping_add(payload as u32);
-            if let Some(b) = p.get(4..8) {
-                last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+    let mut idle = tokio::time::interval(Duration::from_millis(100));
+    idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        let got = tokio::select! {
+            p = rx.recv() => match p {
+                Some(p) => Some(p),
+                None => break,
+            },
+            _ = idle.tick() => None,
+        };
+        if let Some(mut p) = got {
+            let plain_len = p.len();
+            if let Some(b) = &bwe {
+                b.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stamp(&mut p, std::time::Instant::now());
+            }
+            let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
+            if let Some(sealed) = sealed
+                && socket.send_to(&sealed, peer).await.is_ok()
+            {
+                let payload = plain_len.saturating_sub(12);
+                health.sent(payload);
+                packets = packets.wrapping_add(1);
+                octets = octets.wrapping_add(payload as u32);
+                if let Some(b) = p.get(4..8) {
+                    last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+                }
+                last_pt = p.get(1).map(|b| b & 0x7f);
+                frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
+                if let Some(b) = p.get(2..4) {
+                    last_seq = u16::from_be_bytes([b[0], b[1]]);
+                }
             }
         }
-        if last_report.elapsed() >= Duration::from_secs(1) {
+        // A probe, between frames: nothing waits behind it.
+        if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, last_pt)
+            && frame_done
+            && rx.is_empty()
+        {
+            let due = b
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .probe_due(std::time::Instant::now());
+            if let Some(cluster) = due {
+                last_seq = send_probe(
+                    cluster,
+                    line,
+                    pt,
+                    (last_seq, last_ts),
+                    &socket,
+                    peer,
+                    &srtp,
+                    b,
+                )
+                .await;
+            }
+        }
+        if last_report.elapsed() >= Duration::from_secs(1) && packets > 0 {
             last_report = std::time::Instant::now();
             let sr = super::rtcp::build_sender_report(
                 &super::rtcp::RtpSendStats {
@@ -4538,6 +4618,68 @@ async fn forward_video(
             }
         }
     }
+}
+
+/// Send probe `cluster` as padding on `line` (a camera's or a shared
+/// screen's), spaced to its rate, each packet stamped for transport-wide
+/// feedback and numbered on from `after` (the last packet sent: sequence
+/// number, RTP timestamp). It stops early once the line's sender numbers
+/// another packet, so media never waits behind padding numbered after it. Returns the last sequence
+/// number sent.
+#[cfg(feature = "video")]
+#[allow(clippy::too_many_arguments)]
+async fn send_probe(
+    cluster: super::send_bwe::ProbeCluster,
+    line: &super::webrtc_video::RtpLine,
+    pt: u8,
+    after: (u16, u32),
+    socket: &MediaSocket,
+    peer: Route,
+    srtp: &Mutex<Option<srtp::SrtpStreams>>,
+    bwe: &super::send_bwe::Shared,
+) -> u16 {
+    let (mut last, timestamp) = after;
+    let size = super::send_bwe::PROBE_PADDING + 12 + 8 + 16;
+    let gap = cluster.spacing(size);
+    let start = tokio::time::Instant::now();
+    let mut sent = 0;
+    for i in 0..cluster.packets {
+        let Some(seq) = line.take_seq_after(last) else {
+            break;
+        };
+        last = seq;
+        let mut p = super::webrtc_video::padding_packet(
+            pt,
+            seq,
+            timestamp,
+            line.ssrc(),
+            super::send_bwe::PROBE_PADDING,
+        );
+        bwe.lock().unwrap_or_else(|e| e.into_inner()).stamp_probe(
+            &mut p,
+            std::time::Instant::now(),
+            cluster.id,
+        );
+        let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
+        if let Some(sealed) = sealed {
+            let _ = socket.send_to(&sealed, peer).await;
+        }
+        sent += 1;
+        // Paced to the cluster's rate (from its start, so timer slack
+        // doesn't add up).
+        tokio::time::sleep_until(start + gap * (i as u32 + 1)).await;
+    }
+    bwe.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .probe_finished(&cluster, sent);
+    tracing::debug!(
+        id = cluster.id,
+        kbps = (cluster.bps / 1000.0) as u64,
+        packets = sent,
+        of = cluster.packets,
+        "bandwidth probe sent"
+    );
+    last
 }
 
 async fn send_loop(mut ctx: SendCtx) {

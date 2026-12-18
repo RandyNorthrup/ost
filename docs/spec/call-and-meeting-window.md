@@ -565,7 +565,7 @@ only holds what is left (Merge, Park, Lock).
     - Name: 12/20 #242424, then a guest's unverified glyph.
     - "Mute these notifications" (the bell-snooze glyph) and Close, both 20 px.
     - Message: 14/20 #616161, at most two lines, at x 56.67 and 40.67 down. Teams previews 200 characters.
-  - Clicking the bubble opens the chat. "Mute these notifications" turns bubbles off for the call, the same as Settings ▸ "Don't show chat bubbles", which then reads "Show chat bubbles".
+  - Clicking the bubble opens the call's chat (a meeting's Everyone tab), whatever chat the main window shows. "Mute these notifications" turns bubbles off for the call, the same as Settings ▸ "Don't show chat bubbles", which then reads "Show chat bubbles".
 - **Mute notifications.** Per call (`muteNotificationsDuringMeetings` for the teamsCallId).
   - While muted, message notifications don't show; calls and meetings still ring.
   - The row reads "Allow notifications" with the bell glyph. Screen readers hear "Notifications muted" / "Notifications allowed".
@@ -1540,7 +1540,7 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
     - an E2EE call or meeting on a VDI client (`enableVdiE2eeVbssCheck`, VDI only)
     - the bar's forced disable (on hold, lobby…)
     - our sharing is server-muted (`isSharingMuted`), only with `disableShareButtonIfServerMuted` (false in production)
-    - "audio-only": the meeting is watermarked (`watermarkScreenShareEnabled` / `watermarkVideoEnabled`) or prevents screen capture (`preventScreenCapture`) and the client can't enforce it (`capabilities.isWatermarkAllowed` / `isPreventScreenCaptureAllowed`)
+    - "audio-only": the meeting is watermarked (`watermarkScreenShareEnabled` / `watermarkVideoEnabled` in Teams' store; a live join answer's `meetingCapability` carries them as `waterMarkCapability.enabledForVbss` / `enabledForVideo`, TASK-0779) or prevents screen capture (`preventScreenCapture`) and the client can't enforce it (`capabilities.isWatermarkAllowed` / `isPreventScreenCaptureAllowed`)
     - the call is not Connected
     - you are an attendee and not sharing (an attendee can still stop a share)
     - a share from a chat while ScreenSharingMode is Disabled and PowerPoint or document collaboration is off too
