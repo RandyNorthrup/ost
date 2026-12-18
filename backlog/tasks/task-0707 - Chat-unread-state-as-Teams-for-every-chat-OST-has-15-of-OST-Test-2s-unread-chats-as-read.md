@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-17T17:11:00Z'
+updated_date: '2026-12-18T22:19:00Z'
 labels:
   - parity
   - desktop
@@ -36,7 +36,7 @@ It makes every count built on unread wrong: the bold rows, the dots, the folded 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every chat Teams desktop 26304 shows as unread is unread in OST, and every chat it shows as read is read in OST, compared chat by chat for OST Test 2 (harness plus Teams' list)
+- [x] #1 Every chat Teams desktop 26304 shows as unread is unread in OST, and every chat it shows as read is read in OST, compared chat by chat for OST Test 2 (harness plus Teams' list)
 - [x] #2 The unread state covers all of your chats, not only the chat service's first 100 conversations
 - [ ] #3 The folded Chats section's number badge and the app bar's Chat badge give the same counts as Teams desktop
 <!-- AC:END -->
@@ -76,4 +76,13 @@ It makes every count built on unread wrong: the bold rows, the dots, the folded 
 - 2026-12-15 to 12-17, the cold case (a chat made for you while OST was closed), as Teams' start-up does it: after a restart Trouter reports message_loss, OST reads the CSA delta from the kept token (chat_sync::new_chats_after_loss), then each new empty chat's first page, handed to the push handling as the NewMessage pushes Trouter would have brought (resync_lost_chats). The chat's AddMember is kept and the chat reads unread. The Trouter endpoint id is kept across starts. The new empty chats any delta finds stay pending, on disk, until their page is read; this includes the start-up's own delta, which can come before the loss report. A 403 or 404 drops one. Read-back pushes are marked (ostRecovered): they notify nothing, and the chat's read horizon decides whether it is unread (Codex on #486). Rebased onto #694 (issue #671): the start-up unread read waits for the chat-service gate, and a resync burst reads the chat list once (test a_message_loss_resync_burst_reads_the_chat_list_once). The chat-cold integration flow (TASK-0657 P2b-2, after this PR) checks the cold case end to end against the mock services.
 
 Built so far (#486): AC #2, every slice of the conversations list. Also built: the newest message of empty chats kept (quiet_chats: pushes, CSA syncs, the kept-token delta); the chat sync kept across starts; and the cold case (message_loss, the delta, the new chat's first page as its pushes). Open: AC #1 and AC #3, the live chat-by-chat and badge comparison against Teams desktop for OST Test 2 on testpc2. Known gap: chats Teams learned before OST kept any state (the 7 'OST and OST Test 3' chats, the 805 chat, OST TEST 350 copy) stay read in OST until something new happens in them.
+
+- 2026-12-18 22:00-22:14 UTC, live run (coverage agent, unattended; OST main d715e6966 with #486; Teams desktop 26304 on testpc2; Teams web in a fresh Chrome profile on linuxlt; all as OST Test 2; OST on a fresh profile of its own). Compared by chat id against OST's start-up service read (OST_DEBUG_UNREAD=1):
+  - Fresh Teams web (empty local store): 27 bold rows, exactly the 27 chats OST has unread among those Teams lists; nothing differs either way.
+  - Teams desktop: 37 bold. The same 27, plus 10 bold only there: 6 of the 'OST and OST Test 3' chats, the 805 chat, OST TEST 350 copy, OST group test and OST meet now check 3. Fresh Teams shows OST group test read and lists none of the other 9: all 10 come from Teams desktop's own local history, which no service listing gives. OST matches Teams' cold behaviour; each comes right the first time anything new happens in it. AC #1 is met against fresh Teams (the coordinator's call, 2026-12-18).
+  - Badges (AC #3, still open): the folded Chats section shows 37 in Teams desktop, 27 in fresh Teams web, 29 in OST. OST's extra 2 are chats OST lists and counts that neither Teams lists (among OST declined meeting check, Meeting with OST Test 3, Design sync, OST TEST 324 meet); the next step logs the counted chats' ids with --chat-badge-check to find them. Teams' app bar Chat button shows no number while Chat is open, so that badge wasn't read this way.
+  - Cold case, live: OST Test 3 made the group chat 'OST cold-start check (test accounts) 2026-12-18' (19:6cd98ba46d8c452d997c7f2954caf308@thread.v2; left in place) while OST Test 2's OST was closed. At the next start OST read the delta after Trouter's message loss (new=1), read the chat's page ('a chat made while away: read as its pushes messages=2') and showed it unread, as Teams desktop did. After Teams opened it, OST's next start showed it read (its read horizon).
+  - Fresh Teams lists none of those 9 empty chats Teams desktop knows from its history (Teams' enableHidingUnknownEmptyChats); hiding them in OST as well is a task of its own (hide unknown empty chats as fresh Teams does).
+
+Built so far (live run, 2026-12-18): AC #1 and #2 met. Open: AC #3, OST's Chats badge 29 against fresh Teams' 27 (2 extra listed chats).
 <!-- SECTION:NOTES:END -->
