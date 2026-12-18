@@ -7,6 +7,7 @@ import QtQuick.Window
 import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
+import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
 
@@ -383,10 +384,19 @@ Window {
     readonly property bool splitView: { const s = syncedProps.simpleCollabUserSettings || {}; return s.hasUserEnabledAdaptiveRailForDesktop === true && s.hasUserEnabledUnifiedAppForDesktop === false }
     property string collabPane: "chats"
     function openCollab(pane) { collabPane = pane; rail.current = "chat" }
+    /// A channel's id: a @thread.tacv2 one, or a legacy @thread.skype one the
+    /// teams list names (a group chat's ends the same way).
+    function isChannelId(id) { return CollabPane.isChannelConversation(String(id), !!chatList.channelById(String(id))) }
+    /// A conversation in its own window: a channel's pop-out, else a chat's.
+    function openConversationWindow(id, name) { if (isChannelId(id)) openChannelWindow(id); else openChatWindow(id, name, "", "") }
     // Opening a channel shows the Teams app, a chat Chat.
     Connections {
         target: chatBackend
-        function onCurrentChatIdChanged() { if (window.splitView && chatBackend.currentChatId) window.collabPane = chatBackend.currentChatId.endsWith("@thread.tacv2") ? "teams" : "chats" }
+        function onCurrentChatIdChanged() {
+            const id = chatBackend.currentChatId
+            if (window.splitView && id)
+                window.collabPane = CollabPane.paneForConversation(id, !!chatList.channelById(id))
+        }
     }
     property var newChatWin: null
     property string popOutChatName: ""
@@ -462,7 +472,7 @@ Window {
         onActivated: {
             const id = chatBackend.currentChatId
             if (rail.current !== "chat" || !conversation.visible || !id) return
-            if (String(id).endsWith("@thread.tacv2")) { window.openChannelWindow(id); return }
+            if (window.isChannelId(id)) { window.openChannelWindow(id); return }
             const c = chatList.chats.find(c => c.id === id) || {}
             window.openChatWindow(id, chatBackend.currentChatName, c.peerMri || "", c.presence || "")
         }
@@ -2477,10 +2487,7 @@ Window {
             if (thread) window.openChatWindow(thread, c ? c.name : name, mri, c ? c.presence || "" : "")
             else { rail.current = "chat"; window.composing = false; chatBackend.openChatWith(String(mri).split(":").pop(), name) }
         }
-        onPopOutChat: (id, name) => {
-            if (String(id).endsWith("@thread.tacv2")) window.openChannelWindow(id)
-            else window.openChatWindow(id, name, "", "")
-        }
+        onPopOutChat: (id, name) => window.openConversationWindow(id, name)
         onShowContactCard: mri => needProfileCard().show(mri)
         onJoinMeeting: (url, subject) => {
             const ev = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(e => e.join_url === url)
@@ -3872,7 +3879,7 @@ Window {
         w.copilotOn = Qt.binding(() => window.copilotInstalled)
         // Teams' Chat window opens on the chat you were in (OST: the main
         // window's chat, when it is one the window lists).
-        const cur = chatBackend.currentChatId || "", isCh = cur.endsWith("@thread.tacv2")
+        const cur = chatBackend.currentChatId || "", isCh = window.isChannelId(cur)
         if (cur && (key === "teams" ? isCh : key === "chat" && (!window.splitView || !isCh))) w.showChat(cur, chatBackend.currentChatName)
         const all = Object.assign({}, window.appWindows); all[key] = w; window.appWindows = all
         w.openInMain.connect((kind, d) => {
@@ -4170,10 +4177,7 @@ Window {
                     if (messageId) conversation.showFound(messageId, terms, postId && postId !== messageId ? postId : "")
                 }
                 onOpenPerson: (mri, name) => { rail.current = "chat"; window.composing = false; chatBackend.openChatWith(String(mri).split(":").pop(), name) }
-                onOpenChatWindow: (id, name) => {
-                    if (String(id).endsWith("@thread.tacv2")) window.openChannelWindow(id)
-                    else window.openChatWindow(id, name, "", "")
-                }
+                onOpenChatWindow: (id, name) => window.openConversationWindow(id, name)
                 onOpenMeeting: e => {
                     // Chat: the meeting's chat (its thread is in the join link);
                     // Edit: the calendar.
@@ -5630,7 +5634,7 @@ Window {
         readonly property bool notMember: { const m = chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []; return m.length > 0 && !m.some(x => x.me) && chatBackend.currentChatId.endsWith("@thread.v2") }
         composeDisabled: notMember
         composeDisabledText: notMember ? qsTr("You can't send messages because you are not a member of the chat.") : ""
-        isChannel: chatBackend.currentChatId.endsWith("@thread.tacv2")
+        isChannel: CollabPane.isChannelConversation(chatBackend.currentChatId, !!chatList.channelById(chatBackend.currentChatId))
         isSelf: chatBackend.currentChatId === "48:notes"
         isGroup: window.chatIsGroup(chatBackend.currentChatId)
         teamName: {

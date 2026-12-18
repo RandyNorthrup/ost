@@ -9892,7 +9892,9 @@ impl NextPost {
                 .map(|a| {
                     a.iter()
                         .filter_map(|c| c.as_str().map(str::to_string))
-                        .filter(|c| c.ends_with("@thread.tacv2"))
+                        // A legacy channel's id is checked against the teams
+                        // list when the post is sent (cross_post_targets).
+                        .filter(|c| c.ends_with("@thread.tacv2") || c.ends_with("@thread.skype"))
                         .collect()
                 })
                 .unwrap_or_default(),
