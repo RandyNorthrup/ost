@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T18:49:00Z'
-updated_date: '2026-12-18T17:11:00Z'
+updated_date: '2026-12-18T17:58:00Z'
 labels:
   - harness
   - ci
@@ -42,6 +42,8 @@ Built so far: the generator, its checks and 21 tests (tools/harness/test_harness
 - No Codex finding was deferred from #719: its last review (b7ec8cb0c) was clean, so criterion 1 has nothing left; this task carries the resolve fix #425 needed (criterion 4). harness_modes.py check passes on main's tree and split moves nothing (criterion 2); the 25 tests run in lint.sh qml (criterion 3).
 
 - Codex on #736 (P2): a similarity match alone could land a change's edit of a block main removed on a similar block main kept (its --alpha-test/--beta-test example). main_version now also wants the same flag (no flag: none) and a mutual best match: the block main has must be more like the change's base block than like any other of BASE's blocks, else the note and the old by-hand path. Tests for Codex's example and for two timers of one mode (27 tests; both fail on the previous version). #425 and #703 test-rebased again: no notes, no markers.
+
+- Codex on #736, second round (P2): pair_up's similarity pairing could pair an old timer with another mode's new one when a run also added a block (its example: alpha edited a lot, beta a little, a third added, main edited alpha's handler; beta's file was lost). pair_up now pairs only blocks of the same mode that are each other's best match (at least half the same); an equal-length run pairs in order only when each pair is one mode's. Test for that example (28 tests; it fails on the previous version, beta's mode file gone). #425 test-rebased again: 1 stop, no notes, its link-preview Timer has both edits; #703 has since been rebased by its owner past the split.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
