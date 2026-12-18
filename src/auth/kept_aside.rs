@@ -58,6 +58,25 @@ fn dir() -> Option<PathBuf> {
 pub fn set_aside(mri: Option<&str>) {
     if let Some(dir) = dir() {
         set_aside_in(&dir, mri, now_secs());
+        // (Deleted at the deadline even when no sign-in comes: Codex on
+        // #745.)
+        if read_tag(&dir).is_some() {
+            expire_later(dir, ASIDE_FOR);
+        }
+    }
+}
+
+/// Delete what is set aside once `after` has passed, unless it was
+/// claimed (or set aside anew) meanwhile: a thread that waits for it.
+fn expire_later(dir: PathBuf, after: std::time::Duration) {
+    let spawned = std::thread::Builder::new()
+        .name("kept-aside-expiry".into())
+        .spawn(move || {
+            std::thread::sleep(after + std::time::Duration::from_secs(1));
+            expire_in(&dir, now_secs());
+        });
+    if let Err(e) = spawned {
+        tracing::debug!("kept files' expiry not scheduled: {e}");
     }
 }
 
@@ -134,7 +153,13 @@ pub fn at_start() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         if let Some(dir) = dir() {
-            expire_in(&dir, now_secs());
+            let now = now_secs();
+            expire_in(&dir, now);
+            // (Still waiting: deleted at the deadline, sign-in or not.)
+            if let Some(tag) = read_tag(&dir) {
+                let left = (tag.at + ASIDE_FOR.as_secs()).saturating_sub(now);
+                expire_later(dir, std::time::Duration::from_secs(left));
+            }
         }
     });
 }
@@ -239,6 +264,22 @@ mod tests {
         for d in [d, d2] {
             let _ = std::fs::remove_dir_all(&d);
         }
+    }
+
+    /// Codex on #745: what is set aside goes at the deadline even when no
+    /// sign-in comes (here the deadline has passed and the wait is short).
+    #[test]
+    fn they_go_at_the_deadline_without_a_sign_in() {
+        let d = folder();
+        set_aside_in(&d, Some(ME), now_secs() - ASIDE_FOR.as_secs());
+        assert!(!nothing_aside(&d));
+        expire_later(d.clone(), std::time::Duration::ZERO);
+        let gone = (0..50).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            nothing_aside(&d)
+        });
+        assert!(gone);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
