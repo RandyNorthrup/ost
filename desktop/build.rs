@@ -42,6 +42,7 @@ fn main() {
         "qml/discover_ids.js",
         "qml/MeetView.qml",
         "qml/MeetingForm.qml",
+        "qml/PopupCloseButton.qml",
         "qml/OutlookFormPane.qml",
         "qml/OutlookUploadTo.qml",
         "qml/OutlookAcceptableTimes.qml",

@@ -4621,12 +4621,12 @@ Item {
                     }
                     font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
                 }
-                FluentIcon {
-                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    name: "dismiss-20"; size: 20; color: root.th.textSecondary
-                    TapHandler { onTapped: rsvpPop.close() }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Close")
+                // (By keyboard too: a Tab stop, Space or Enter; Escape still
+                // closes the popover.)
+                PopupCloseButton {
+                    th: root.th
+                    anchors.right: parent.right; anchors.rightMargin: -6; anchors.verticalCenter: parent.verticalCenter
+                    onClicked: rsvpPop.close()
                 }
             }
             Rectangle {
