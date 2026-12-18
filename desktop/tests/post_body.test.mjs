@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parts, withInputs } from "../qml/post_body.mjs";
+import { inputsFor, keptInputs, parts, replyChain, withInputs } from "../qml/post_body.mjs";
 
 const adaptive = {
     content_type: "application/vnd.microsoft.card.adaptive",
@@ -68,4 +68,25 @@ test("a card drawn again shows what was filled in on it", () => {
     // Nothing filled in: the same content.
     assert.equal(withInputs(content, {}), content);
     assert.equal(withInputs(content, undefined), content);
+});
+
+test("a post's card invokes in its reply chain", () => {
+    assert.equal(replyChain("19:c@thread.tacv2", "1700000000123"), "19:c@thread.tacv2;messageid=1700000000123");
+    // A chat's card, or no post: its own conversation.
+    assert.equal(replyChain("19:c@thread.tacv2", ""), "19:c@thread.tacv2");
+    assert.equal(replyChain("19:c@thread.tacv2", undefined), "19:c@thread.tacv2");
+    // Only a post's id, and never a second messageid.
+    assert.equal(replyChain("19:c@thread.tacv2", "1;x"), "19:c@thread.tacv2");
+    assert.equal(replyChain("19:c@thread.tacv2;messageid=1", "2"), "19:c@thread.tacv2;messageid=1");
+});
+
+test("filled-in values come back only on the same card", () => {
+    const card = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name" }] };
+    const kept = keptInputs({ name: "Ada" }, card);
+    // A redraw of the same card (a new but equal object): the values.
+    assert.deepEqual(inputsFor(kept, JSON.parse(JSON.stringify(card))), { name: "Ada" });
+    // The bot edited the card on the server: none.
+    const edited = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name", value: "Grace" }] };
+    assert.equal(inputsFor(kept, edited), null);
+    assert.equal(inputsFor(undefined, card), null);
 });

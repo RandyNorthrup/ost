@@ -3,6 +3,7 @@
 
 import QtQuick
 import "html_text.mjs" as HtmlText
+import "post_body.mjs" as Body
 
 QtObject {
     id: root
@@ -37,13 +38,18 @@ QtObject {
     // delegates: a post list rebuilt by new activity shows it again.
     // (Changed in place, so a card doesn't re-read it as you type.)
     property var cardInputs: Object.create(null)
-    function keepInputs(key, values) { root.cardInputs[key] = values }
+    // (Kept with the card they were filled in on: a card the bot edits on
+    // the server starts afresh, a redraw of the same one gets them back.)
+    function keepInputs(key, values, source) { root.cardInputs[key] = Body.keptInputs(values, source) }
+    function inputsFor(key, source) { return Body.inputsFor(root.cardInputs[key], source) }
     readonly property string cardInvokeTag: "card-invoke-" + Math.floor(Math.random() * 1e9) + ":"
     function setCardFooter(key, state) { const f = Object.assign({}, root.cardFooters); if (state) f[key] = state; else delete f[key]; root.cardFooters = f }
-    // (A post's card: reply_root, its post, so that a messageBack's display
-    // text is a reply in the post's thread, as imBack's.)
+    // (A post's card: its reply chain, "<channel>;messageid=<post>", as the
+    // invoke's conversation and its refresh's thread (Teams' reply-chain-aware
+    // threadId), and reply_root, so that a messageBack's display text is a
+    // reply in the post's thread, as imBack's.)
     function cardTarget(m, postId) {
-        return { thread_id: root.threadId, server_message_id: m.id, client_message_id: m.client_message_id || "",
+        return { thread_id: Body.replyChain(root.threadId, postId), server_message_id: m.id, client_message_id: m.client_message_id || "",
                  bot_mri: m.sender_mri || "", app_id: "", message_type: "RichText/Media_Card", reply_root: postId || "" }
     }
     function cardAction(m, index, a, inputs, postId) {
@@ -62,7 +68,7 @@ QtObject {
         root.setCardFooter(key, { busy: true, text: "" })
         root.chatApi.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
     }
-    function maybeRefreshCard(m, index, content) {
+    function maybeRefreshCard(m, index, content, postId) {
         const r = content && content.refresh
         if (!r || !r.action || !String(m.sender_mri || "").startsWith("28:")) return
         const key = m.id + ":" + index
@@ -71,7 +77,7 @@ QtObject {
         const ids = r.userIds || []
         if (ids.length && ids.indexOf(root.appApi.userMri) < 0) return
         const done = Object.assign({}, root.cardRefreshed); done[key] = true; root.cardRefreshed = done
-        root.chatApi.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(r.action), "{}", true)
+        root.chatApi.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(r.action), "{}", true)
     }
     readonly property Connections replies: Connections {
         target: root.chatApi

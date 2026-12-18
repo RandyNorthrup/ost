@@ -64,18 +64,21 @@ Column {
             id: ac
             readonly property var attachment: (parent as AttachmentLoader).attachment
             readonly property string cardKey: root.message.id + ":" + attachment.index
+            /// The card as it stands: the bot's replacement, else the message's.
+            readonly property var source: root.actions.cardOverrides[ac.cardKey] || ac.attachment.card.content
             cardWidth: Math.min(root.width, 448)
-            // (With what was filled in on it before the post was drawn again.)
-            content: Body.withInputs(root.actions.cardOverrides[ac.cardKey] || ac.attachment.card.content, root.actions.cardInputs[ac.cardKey])
+            // (With what was filled in on it before the post was drawn again,
+            // while it's the same card.)
+            content: Body.withInputs(ac.source, root.actions.inputsFor(ac.cardKey, ac.source))
             onAction: (a, inputs) => root.actions.cardAction(root.message, attachment.index, a, inputs, root.postId)
-            onValuesChanged: root.actions.keepInputs(ac.cardKey, ac.values)
+            onValuesChanged: root.actions.keepInputs(ac.cardKey, ac.values, ac.source)
             // (The card drawn again: its values as kept, none for a card the
-            // bot replaced.)
-            onContentChanged: ac.values = Object.assign({}, root.actions.cardInputs[ac.cardKey] || {})
+            // bot replaced or edited.)
+            onContentChanged: ac.values = Object.assign({}, root.actions.inputsFor(ac.cardKey, ac.source) || {})
             Component.onCompleted: {
-                const kept = root.actions.cardInputs[ac.cardKey]
+                const kept = root.actions.inputsFor(ac.cardKey, ac.source)
                 if (kept) ac.values = Object.assign({}, kept)
-                root.actions.maybeRefreshCard(root.message, attachment.index, attachment.card.content)
+                root.actions.maybeRefreshCard(root.message, attachment.index, attachment.card.content, root.postId)
             }
             bottomExtra: response.result ? 28.67 : 0
             Response { id: response; cardKey: ac.cardKey }

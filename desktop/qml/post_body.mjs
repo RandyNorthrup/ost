@@ -41,6 +41,23 @@ function appendFlow(out, flow, imgs, videos) {
     }
 }
 
+// A card's invoke thread: a post's card answers in its reply chain
+// ("<channel>;messageid=<post>"), any other in its conversation.
+export function replyChain(thread, postId) {
+    return thread && postId && /^\d+$/.test(String(postId)) && !String(thread).includes(";") ? thread + ";messageid=" + postId : thread;
+}
+
+// What was filled in on a card, kept with the card it was filled in on.
+export function keptInputs(values, source) {
+    return { values, source: JSON.stringify(source === undefined ? null : source) };
+}
+
+// The kept values while the card is the same one (a redraw), else none (a
+// card the bot replaced or edited on the server).
+export function inputsFor(kept, source) {
+    return kept && kept.source === JSON.stringify(source === undefined ? null : source) ? kept.values : null;
+}
+
 // A card's content with what was filled in on it (input id: value) as its
 // inputs' values, for a card drawn again (a rebuilt post).
 export function withInputs(content, values) {
