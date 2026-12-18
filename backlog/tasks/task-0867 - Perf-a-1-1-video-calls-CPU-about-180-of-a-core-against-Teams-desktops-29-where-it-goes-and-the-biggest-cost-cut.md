@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-17T11:03:00Z'
-updated_date: '2026-12-18T20:04:00Z'
+updated_date: '2026-12-18T20:10:00Z'
 labels:
   - perf
   - calling
@@ -38,4 +38,6 @@ Where the CPU goes (2026-12-17/18):
 - linuxlt, native GPU (Intel UHD CML GT2, Mesa iris), main's release build, the same clip through pwcam, Teams web answering with audio: ost-desktop 29.6% (Teams desktop: 29%): ost-camera-pw 20.7%, ost-video-tx 3.2% (640x360 at 15 fps), tokio 2.0%, QSGRenderThread 1.0%; the feeder 10.1% and kwin_wayland 2.9% apart. A frame drawn takes about 0.02-0.08 ms on the render thread. Without the camera, audio leads: Opus encoding (silk, celt) and WebRTC's echo canceller, about 4% each.
 - A Qt Quick software backend on llvmpipe isn't possible: Qt WebEngine needs OpenGL and the scene graph's backend is the whole process's.
 Built so far: the preview pacer (video_pace.rs): your camera's preview drawn with the call's other video when that video's next frame is due within a refresh (never held longer, nor for a slower, stalled or ended video). On linuxlt, two streams: 1112 frames drawn in 30 s against 1011, ost-desktop 34.6% against 33.9%. Its gain is under software GL. Next: the camera thread (about two thirds of OST's cost natively).
+
+Built so far (the I420 scaler, 2026-12-18): scale_i420 shrinks every camera frame bigger than the size a call asks for (640x360) on the camera thread, and frames the send loop shrinks for the processor's limit or the efficient mode. It now blends in 8.8 fixed point with each output column's sources worked out once, and averages 2x2 blocks at exactly half the size. On an i7-8550U, the luma plane of 1280x720 to 640x360 3.30 -> 0.18 ms (identical output), to 960x540 7.35 -> 1.42 ms (within one level); the whole 1280x720 frame to 640x360 took 5.06 ms before, 15% of a core at 30 fps. Measured in OST: next.
 <!-- SECTION:NOTES:END -->
