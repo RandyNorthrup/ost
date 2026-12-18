@@ -11,6 +11,10 @@
 //! picture parameter sets are written here, since drivers don't write
 //! them, and go before every IDR, as OpenH264 sends them.
 //!
+//! The driver's full encoder (EncSlice) is used where it has one, else its
+//! low-power one (EncSliceLP, Intel's VDEnc: on recent Intel chips the
+//! only one).
+//!
 //! codec::H264Encoder uses this when the GPU has an encoder and falls back
 //! to OpenH264 when it hasn't, or when a frame fails to encode.
 //!
@@ -23,6 +27,15 @@ use super::vaapi::{fourcc, plain_struct};
 
 const PROFILE_CONSTRAINED_BASELINE: c_int = 13;
 const ENTRYPOINT_ENC_SLICE: c_int = 6;
+/// The low-power encoder (Intel's VDEnc, ffmpeg's `low_power=1`): for
+/// H.264 the only one Intel's iHD driver offers from Gen9.5 (CometLake
+/// measured, 2026-12-17) on.
+const ENTRYPOINT_ENC_SLICE_LP: c_int = 8;
+/// The encoders tried, in turn, and their names for the log.
+const ENTRYPOINTS: [(c_int, &str); 2] = [
+    (ENTRYPOINT_ENC_SLICE, "EncSlice"),
+    (ENTRYPOINT_ENC_SLICE_LP, "EncSliceLP"),
+];
 const ATTRIB_RATE_CONTROL: c_int = 5;
 const RC_CBR: u32 = 0x2;
 
@@ -217,6 +230,8 @@ struct MaxFrameSize {
 pub struct Encoder {
     dev: Device,
     config: u32,
+    /// The entry point the config is for (see ENTRYPOINTS).
+    entrypoint: &'static str,
     context: u32,
     /// The surface each frame is copied into.
     input: u32,
@@ -258,16 +273,17 @@ impl Encoder {
         }
         let dev = Device::open(|d| {
             let c = config(d);
-            if let Some(c) = c {
+            if let Some((c, _)) = c {
                 d.destroy_config(c);
             }
             c.is_some()
         })?;
-        let config = config(&dev)?;
+        let (config, entrypoint) = config(&dev)?;
         // (From here on, Drop frees what was made: ids still 0 aren't.)
         let mut e = Encoder {
             dev,
             config,
+            entrypoint,
             context: 0,
             input: 0,
             recon: [0; 2],
@@ -305,7 +321,13 @@ impl Encoder {
         e.coded_size = size;
         e.sps = nal(0x67, &sps(width, height, e.level));
         e.pps = nal(0x68, &pps());
+        tracing::info!(entrypoint, width, height, "VA-API H.264 encoder");
         Some(e)
+    }
+
+    /// The VA-API entry point encoding: EncSlice or EncSliceLP.
+    pub fn entrypoint(&self) -> &'static str {
+        self.entrypoint
     }
 
     /// Change the target bitrate from the next frame on (no keyframe).
@@ -372,7 +394,7 @@ impl Encoder {
             nals.push(self.sps.clone());
             nals.push(self.pps.clone());
         }
-        nals.extend(nal_units(&stream));
+        nals.extend(slices(&stream));
         self.since_idr = self.since_idr.saturating_add(1);
         self.current ^= 1;
         Some(nals)
@@ -533,23 +555,41 @@ impl Drop for Encoder {
     }
 }
 
-/// An encoder config: constrained baseline, CBR, 4:2:0.
-fn config(d: &Device) -> Option<u32> {
-    let mut attribs = [
-        ConfigAttrib {
-            kind: ATTRIB_RT_FORMAT,
-            value: RT_YUV420,
-        },
-        ConfigAttrib {
-            kind: ATTRIB_RATE_CONTROL,
-            value: RC_CBR,
-        },
-    ];
-    d.config(
-        PROFILE_CONSTRAINED_BASELINE,
-        ENTRYPOINT_ENC_SLICE,
-        &mut attribs,
-    )
+/// An encoder config: constrained baseline, CBR, 4:2:0, on the first
+/// entry point the driver takes (and its name).
+fn config(d: &Device) -> Option<(u32, &'static str)> {
+    first_config(|entrypoint| {
+        let mut attribs = [
+            ConfigAttrib {
+                kind: ATTRIB_RT_FORMAT,
+                value: RT_YUV420,
+            },
+            ConfigAttrib {
+                kind: ATTRIB_RATE_CONTROL,
+                value: RC_CBR,
+            },
+        ];
+        d.config(PROFILE_CONSTRAINED_BASELINE, entrypoint, &mut attribs)
+    })
+}
+
+/// The first of ENTRYPOINTS `make` makes a config for: the full encoder
+/// where there is one, else the low-power one.
+fn first_config(mut make: impl FnMut(c_int) -> Option<u32>) -> Option<(u32, &'static str)> {
+    ENTRYPOINTS
+        .iter()
+        .find_map(|&(entrypoint, name)| make(entrypoint).map(|c| (c, name)))
+}
+
+/// The slices of a coded frame: a driver that writes its own SPS and PPS
+/// (iHD's low-power encoder does when no packed headers are given) would
+/// otherwise send a second set next to ours, which the slices were made
+/// for.
+fn slices(stream: &[u8]) -> Vec<Vec<u8>> {
+    nal_units(stream)
+        .into_iter()
+        .filter(|n| !matches!(n[0] & 0x1f, 7 | 8))
+        .collect()
 }
 
 /// I420 into a mapped NV12 image (luma rows, then interleaved chroma).
