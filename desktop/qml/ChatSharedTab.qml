@@ -98,7 +98,9 @@ Item {
     // it is now (the name fields' audit).
     Connections {
         target: Backends.chat
-        function onMaskingGenerationChanged() { root.items = []; if (root.shown) root.reload(); else root.loadedFor = "" }
+        // (An answer still coming was masked as it was: its request is let
+        // go, shown or not; Codex.)
+        function onMaskingGenerationChanged() { root.req++; root.loading = false; root.items = []; if (root.shown) root.reload(); else root.loadedFor = "" }
     }
     // Shared items take a moment to reach the service: look again after
     // something was sent from here.

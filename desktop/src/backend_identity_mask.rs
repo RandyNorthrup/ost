@@ -810,7 +810,13 @@ const BREAKS: [&str; 28] = [
 /// a combining accent are one name, in any case (Codex security review).
 pub(crate) fn fold(s: &str) -> String {
     let nfd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
-    let lower: String = nfd.normalize(s).chars().flat_map(lower).collect();
+    // (What is drawn as nothing isn't part of it: invisible.)
+    let lower: String = nfd
+        .normalize(s)
+        .chars()
+        .filter(|c| !invisible(*c))
+        .flat_map(lower)
+        .collect();
     nfd.normalize(&lower).into_owned()
 }
 
@@ -838,13 +844,15 @@ fn mark(c: char) -> bool {
 }
 
 /// A character the view draws as nothing (a soft hyphen, a zero-width
-/// space or joiner, a word joiner, a byte-order mark): left out of the text
-/// names are looked for in, so one inside a name doesn't hide it.
+/// space or joiner, a word joiner, a byte-order mark, an invisible
+/// separator...): left out of the text names are looked for in, and of the
+/// names (fold), so one inside a name doesn't hide it.
 fn invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{ad}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}'
-    )
+    // Every Default_Ignorable_Code_Point (Unicode's: U+2063 INVISIBLE
+    // SEPARATOR, bidi controls, variation selectors, tags...), not a list
+    // of the ones found so far (Codex security review).
+    icu_properties::CodePointSetData::new::<icu_properties::props::DefaultIgnorableCodePoint>()
+        .contains(c)
 }
 
 /// `html` with each of `names` that its shown text holds (tags left out,
