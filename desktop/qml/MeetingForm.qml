@@ -8,6 +8,7 @@ import com.ost.desktop
 import "local_date.mjs" as LocalDate
 import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
+import "rsvp_day.mjs" as RsvpDay
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -4551,17 +4552,16 @@ Item {
         readonly property real meetingStart: Date.parse(root.event.start_utc || "")
         /// When the popover opened.
         property real openedAt: Date.now()
-        // (A meeting today: the view starts an hour before now, Teams 26304 on
-        // testpc2, 2026-12-16; another day's half an hour before the meeting,
-        // on the quarter hour.)
-        readonly property bool today: !isNaN(meetingStart) && new Date(meetingStart).toDateString() === new Date(openedAt).toDateString()
-        readonly property real from: today ? openedAt - 3600000
-            : isNaN(meetingStart) ? openedAt : Math.floor((meetingStart - 30 * 60000) / (15 * 60000)) * 15 * 60000
+        readonly property real from: RsvpDay.viewStart(meetingStart, openedAt)
         readonly property real until: from + 222 / hourPx * 3600000
+        /// The events' grid: the view's 323 less 52 for the hours and Teams'
+        /// 15 px scroll gutter (cal32: 253.47 of 320.47).
+        readonly property real gridW: 323 - 52 - 15
         /// The events the view shows, side by side where they overlap.
         readonly property var blocks: {
             const evs = (root.dayEvents.length ? root.dayEvents : [root.event]).filter(e => !e.is_all_day && !e.is_cancelled)
                 .map(e => ({ subject: e.subject || qsTr("(No title)"), place: e.location || "", s: Date.parse(e.start_utc || ""), e: Date.parse(e.end_utc || ""), own: e.id === root.event.id,
+                             organizer: e.is_organizer ? "" : (e.organizer || ""),
                              // (Not answered yet, or tentative: its edge hatched, as the calendar's.)
                              hatch: e.show_as === "tentative" || (!e.is_organizer && ["notResponded", "none", "tentativelyAccepted"].indexOf(e.response || "none") >= 0) }))
                 .filter(b => !isNaN(b.s) && !isNaN(b.e) && b.e > rsvpPop.from && b.s < rsvpPop.until)
@@ -4580,20 +4580,23 @@ Item {
         // (On local whole hours: a zone half an hour off UTC labels its own.)
         readonly property var hourRows: LocalDate.hourLines(rsvpPop.from, 4).map(at => ({
             y: (at - rsvpPop.from) / 3600000 * rsvpPop.hourPx, label: Qt.locale().toString(new Date(at), "h AP"),
-            font: root.th.font, color: root.th.textSecondary, line: root.th.dividerSoft }))
+            font: root.th.font, color: root.th.textSecondary, line: root.th.dividerSoft, lineW: rsvpPop.gridW }))
         readonly property var blockRows: rsvpPop.blocks.map(b => {
-            var colW = (323 - 52 - 4) / b.cols, top = Math.max(b.s, rsvpPop.from), bottom = Math.min(b.e, rsvpPop.until)
+            var colW = RsvpDay.columnWidth(rsvpPop.gridW, b.cols), top = Math.max(b.s, rsvpPop.from), bottom = Math.min(b.e, rsvpPop.until)
             // (Teams 26304, cal31 in Light, Dark and High contrast: the
             // invitation #E8EBFA / #2F2F4A / black, 2 in and 4 short of its
             // slot, radius 4, a 4 px #5B5FC7 edge (High contrast #FFFF00),
             // its title 12/18 600 #444791 / #9299F7 / white; the day's other
             // events #F0F0F0 with a #616161 edge in Light (the shell agent's
-            // capture; Dark and High contrast as the invitation's).)
+            // capture; Dark and High contrast as the invitation's), their
+            // title #616161 (cal32).)
+            var h = Math.max(20, (bottom - top) / 3600000 * rsvpPop.hourPx - 4), shown = RsvpDay.tileLines(h, b.place, b.organizer)
+            var ink = b.own ? root.th.pick("#444791", "#9299F7", "#FFFFFF") : root.th.textSecondary
             return { x: 52 + b.col * colW + 2, y: (top - rsvpPop.from) / 3600000 * rsvpPop.hourPx + 2, w: colW - 4,
-                     h: Math.max(20, (bottom - top) / 3600000 * rsvpPop.hourPx - 4), subject: b.subject, place: b.place,
+                     h: h, subject: b.subject, titleLines: shown.titleLines, lines: shown.lines.map(t => ({ text: t, color: ink, font: root.th.font })),
                      fill: b.own ? root.th.pick("#E8EBFA", "#2F2F4A", "#000000") : root.th.pick("#F0F0F0", "#2F2F4A", "#000000"),
                      bar: b.own ? root.th.pick("#5B5FC7", "#5B5FC7", "#FFFF00") : root.th.pick("#616161", "#5B5FC7", "#FFFF00"), hatch: b.hatch, edge: root.th.highContrast,
-                     text: b.own ? root.th.pick("#444791", "#9299F7", "#FFFFFF") : root.th.text, sub: root.th.textSecondary, font: root.th.font }
+                     text: ink, font: root.th.font }
         })
         function openFor(btn) {
             const p = btn.mapToItem(null, 0, btn.height + 4)
@@ -4652,7 +4655,7 @@ Item {
                         required property var modelData
                         y: hourRow.modelData.y; width: 323; height: 1
                         Text { x: 8; y: -8; width: 40; textFormat: Text.PlainText; text: hourRow.modelData.label; font.family: hourRow.modelData.font; font.pixelSize: 12; color: hourRow.modelData.color }
-                        Rectangle { x: 52; width: 271; height: 1; color: hourRow.modelData.line }
+                        Rectangle { x: 52; width: hourRow.modelData.lineW; height: 1; color: hourRow.modelData.line }
                     }
                 }
                 Repeater {
@@ -4682,10 +4685,24 @@ Item {
                             onHeightChanged: requestPaint()
                             onVisibleChanged: if (visible) requestPaint()
                         }
+                        // (8 in, 12 narrower, its lines in the title's colour:
+                        // cal32.)
                         Column {
-                            x: 9; y: 2; width: rsvpBlock.width - 11
-                            Text { width: rsvpBlock.width - 10; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: rsvpBlock.modelData.text }
-                            Text { visible: !!rsvpBlock.modelData.place; width: rsvpBlock.width - 10; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.place; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; color: rsvpBlock.modelData.sub }
+                            x: 8; y: 2; width: rsvpBlock.width - 12
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap; maximumLineCount: rsvpBlock.modelData.titleLines; elide: Text.ElideRight
+                                lineHeightMode: Text.FixedHeight; lineHeight: 18
+                                textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: rsvpBlock.modelData.text
+                            }
+                            Repeater {
+                                model: rsvpBlock.modelData.lines
+                                Text {
+                                    id: rsvpLine
+                                    required property var modelData
+                                    width: parent.width; height: 18; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                                    textFormat: Text.PlainText; text: rsvpLine.modelData.text; font.family: rsvpLine.modelData.font; font.pixelSize: 12; color: rsvpLine.modelData.color
+                                }
+                            }
                         }
                     }
                 }
@@ -4694,10 +4711,12 @@ Item {
                     readonly property real now: Date.now()
                     visible: now >= rsvpPop.from && now < rsvpPop.until
                     x: 52; y: (now - rsvpPop.from) / 3600000 * rsvpPop.hourPx
-                    // (#DA3B01, white in High contrast, a 4 px dot at each end: cal31.)
-                    width: parent.width - 52; height: 2; color: root.th.pick("#DA3B01", "#DA3B01", "#FFFFFF")
-                    Rectangle { x: -2; y: -1; width: 4; height: 4; radius: 2; color: parent.color }
-                    Rectangle { x: parent.width - 6; y: -1; width: 4; height: 4; radius: 2; color: parent.color }
+                    // (#DA3B01, white in High contrast, a 4 px dot at each end:
+                    // cal31; across the grid, the dots 1 before it and 4 from
+                    // its end: cal32.)
+                    width: rsvpPop.gridW; height: 2; color: root.th.pick("#DA3B01", "#DA3B01", "#FFFFFF")
+                    Rectangle { x: -1; y: -1; width: 4; height: 4; radius: 2; color: parent.color }
+                    Rectangle { x: parent.width - 4; y: -1; width: 4; height: 4; radius: 2; color: parent.color }
                 }
             }
             Item {
