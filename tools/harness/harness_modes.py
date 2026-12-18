@@ -542,20 +542,89 @@ def port(qml, base_text, mine_text):
                 return n, parts[n][1].index(block)
         return None, None
 
+    # A block this change edited or removed that the tree no longer has as it
+    # was: main edited it too since. Its current version is the most similar
+    # block main changed or added since BASE (one BASE doesn't have as is), if
+    # one is close enough; the two edits are then merged line by line.
+    base_blocks = set(bb)
+
+    def main_version(block):
+        lines = block.split("\n")
+        best, best_ratio = (None, None), 0.0
+        for n in files:
+            for i, cur in enumerate(parts[n][1]):
+                if cur in base_blocks:
+                    continue
+                m = difflib.SequenceMatcher(a=lines, b=cur.split("\n"), autojunk=False)
+                if m.quick_ratio() > best_ratio and m.ratio() > best_ratio:
+                    best, best_ratio = (n, i), m.ratio()
+        return best if best_ratio >= 0.6 else (None, None)
+
+    def merge3(cur, old, new, tmp):
+        paths = []
+        for x, text in (("cur", cur), ("base", old), ("mine", new)):
+            paths.append(os.path.join(tmp, f"block.{x}"))
+            with open(paths[-1], "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+        run = subprocess.run(
+            ["git", "merge-file", "-p", "-L", "main (split)", "-L", "before", "-L", "this change", *paths],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if run.returncode < 0 or run.returncode > 127:
+            raise Problem(f"git merge-file failed: {run.stderr.strip()}")
+        return run.stdout[:-1] if run.stdout.endswith("\n") else run.stdout, run.returncode
+
+    def pair_up(old, new):
+        """A run of BASE's blocks the change replaced with a run of its own, as
+        (before, after) pairs: (block, None) removed, (None, block) added. As
+        many on each side: in order. Otherwise each old block goes with the
+        most similar new one (a block edited next to one added or removed),
+        if any is half the same."""
+        if len(old) == len(new):
+            return list(zip(old, new, strict=True))
+        used, pairs = set(), []
+        for o in old:
+            best, best_ratio = None, 0.5
+            for j, n in enumerate(new):
+                if j not in used:
+                    r = difflib.SequenceMatcher(a=o.split("\n"), b=n.split("\n"), autojunk=False).ratio()
+                    if r > best_ratio:
+                        best, best_ratio = j, r
+            pairs.append((o, None if best is None else new[best]))
+            if best is not None:
+                used.add(best)
+        return pairs + [(None, n) for j, n in enumerate(new) if j not in used]
+
     added = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=bb, b=mb, autojunk=False).get_opcodes():
         if tag == "equal":
             continue
-        old, new = bb[i1:i2], mb[j1:j2]
-        for k in range(max(len(old), len(new))):
-            o = old[k] if k < len(old) else None
-            n = new[k] if k < len(new) else None
+        for o, n in pair_up(bb[i1:i2], mb[j1:j2]):
             if o is None:
                 added.append(n)
                 continue
             f, i = where(o)
+            first = next((ln.strip() for ln in o.split("\n") if ln.strip()), "")
             if f is None:
-                first = next((ln.strip() for ln in o.split("\n") if ln.strip()), "")
+                f, i = main_version(o)
+                if f is not None and n is not None:
+                    with tempfile.TemporaryDirectory() as tmp:
+                        parts[f][1][i], conflicts = merge3(parts[f][1][i], o, n, tmp)
+                    changed.add(f)
+                    if conflicts:
+                        notes.append(
+                            f"{conflicts} conflict(s) in a block this change and main both edited ({first[:70]!r}, "
+                            f"now in {f}; marked <<<<<<<): resolve them"
+                        )
+                    continue
+                if f is not None:
+                    notes.append(
+                        f"a block this change removed was edited on main since ({first[:70]!r}, now in {f}): "
+                        "it stays; remove it by hand if it should go"
+                    )
+                    continue
                 notes.append(
                     f"a block this change {'edited' if n is not None else 'removed'} isn't in the tree any more "
                     f"({first[:70]!r}): bring it over by hand"

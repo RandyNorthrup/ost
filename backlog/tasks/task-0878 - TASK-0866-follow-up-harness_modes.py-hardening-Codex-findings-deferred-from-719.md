@@ -3,9 +3,11 @@ id: TASK-0878
 title: >-
   TASK-0866 follow-up: harness_modes.py hardening (Codex findings deferred from
   #719)
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@ci-agent'
 created_date: '2026-12-17T18:49:00Z'
+updated_date: '2026-12-18T15:45:00Z'
 labels:
   - harness
   - ci
@@ -26,7 +28,22 @@ Built so far: the generator, its checks and 21 tests (tools/harness/test_harness
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every Codex finding deferred from #719 (listed in this task's notes with its thread) is fixed in harness_modes.py, with a test that reproduces the finding's own example
-- [ ] #2 harness_modes.py check still passes on the tree and split still changes nothing there, after each fix
-- [ ] #3 tools/harness/test_harness_modes.py passes in CI's Lint (lint.sh qml), as now
+- [x] #1 Every Codex finding deferred from #719 (listed in this task's notes with its thread) is fixed in harness_modes.py, with a test that reproduces the finding's own example
+- [x] #2 harness_modes.py check still passes on the tree and split still changes nothing there, after each fix
+- [x] #3 tools/harness/test_harness_modes.py passes in CI's Lint (lint.sh qml), as now
+- [x] #4 resolve merges a block that both the change and main edited since the change's base line by line (git merge-file), as git did before the split: one copy of the block, markers and a note only for a real clash; a change that edits a block next to one it adds or removes keeps each edit with its own block
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-18 (after #719 merged): resolve on #425 stopped with "a block this change edited isn't in the tree any more": #425 edits --link-preview-test's Timer (its LINKPREVIEW lines) and main had since edited the same Timer elsewhere (harness.testGroupChat()/stopNoTestChat(), the test-chat guard). Git merged those lines before the split; resolve, block by block, didn't, and it added #425's version next to main's in HarnessMode_link_preview_test.qml (two Timers would run). Now port finds main's version of such a block (the most similar block main changed or added since BASE, at least 60% the same) and merges the two edits with git merge-file; a removed block main edited stays with a note. Pairing inside a replaced run is by similarity when the change also added or removed blocks there. Test-rebased #425 (1 stop) and #703 (3 stops) onto main with it: no notes, no markers, check passes; #703's tree is the same as with the old resolve; #425's HarnessMode_link_preview_test.qml has one Timer with both edits. 4 new tests (25 in all).
+
+- No Codex finding was deferred from #719: its last review (b7ec8cb0c) was clean, so criterion 1 has nothing left; this task carries the resolve fix #425 needed (criterion 4). harness_modes.py check passes on main's tree and split moves nothing (criterion 2); the 25 tests run in lint.sh qml (criterion 3).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+resolve/port now merge a harness block that both the change and main edited line by line instead of adding a second copy, so #425 (and any branch whose edited block main also touched) rebases over the split with no hand work; 4 new tests.
+<!-- SECTION:FINAL_SUMMARY:END -->
