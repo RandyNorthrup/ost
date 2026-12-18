@@ -447,9 +447,9 @@ fn accent_palette(source: Rgb) -> Palette {
         let before = base.closest_index_of(&Of::Own(picked[len - 2]));
         let mut o = 1;
         let first = (len as isize - (e as isize - before as isize) - 1).max(0) as usize;
-        for i in first..len {
-            let here = base.closest_index_of(&Of::Own(picked[i]));
-            picked[i] = if i == len - 1 { base.last() } else { here + o };
+        for (i, place) in picked.iter_mut().enumerate().skip(first) {
+            let here = base.closest_index_of(&Of::Own(*place));
+            *place = if i == len - 1 { base.last() } else { here + o };
             o += 1;
         }
     }
