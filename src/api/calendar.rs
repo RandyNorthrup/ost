@@ -5439,6 +5439,17 @@ fn update_event_request(
                 "Resources",
                 serde_json::json!({ "Resources": remaining }),
             ));
+            // The place as Teams' form sends it then (cal31, 2026-12-17): its
+            // places as Locations ([] for none), not the plain Location.
+            updates.retain(|u| u["Path"]["FieldURI"].as_str() != Some("Location"));
+            let places: Vec<serde_json::Value> = form
+                .location
+                .split(';')
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(|n| serde_json::json!({ "__type": "EnhancedLocation:#Exchange", "DisplayName": n }))
+                .collect();
+            updates.push(set("Locations", serde_json::json!({ "Locations": places })));
             let b = body.as_object_mut().context("request")?;
             for k in [
                 "AddedRequiredAttendees",
@@ -7217,10 +7228,12 @@ mod tests {
             field("Resources").unwrap()["Item"]["Resources"],
             serde_json::json!([])
         );
+        // (Teams' own request, cal31: Locations emptied, no plain Location.)
         assert_eq!(
-            field("Location").unwrap()["Item"]["Location"]["DisplayName"],
-            ""
+            field("Locations").unwrap()["Item"]["Locations"],
+            serde_json::json!([])
         );
+        assert!(field("Location").is_none());
         // The people stay as they were.
         assert!(field("RequiredAttendees").is_none());
         // A page that sends no rooms (None) touches none.
