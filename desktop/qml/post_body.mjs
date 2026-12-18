@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+import { escape as escapeHtml } from "./html_text.mjs";
+
 export function images(message) {
     return message ? (message.images || []).concat(message.media || []) : [];
 }
@@ -69,6 +71,18 @@ export function inputsFor(kept, source) {
     return kept && kept.source === sourceKey(source) ? kept.values : null;
 }
 
+// A channel post card's imBack, as the reply it sends: the bot mentioned
+// first, as Teams does where the bot isn't the only one there (a channel bot
+// hears only what mentions it; docs/spec/message-types.md, imBack). bot:
+// {mri, app, name}; anyone but a bot ("28:") isn't mentioned.
+export function imBackHtml(text, bot) {
+    const body = escapeHtml(text).replace(/\n/g, "<br>");
+    const mri = bot && String(bot.mri || "");
+    if (!mri || !mri.startsWith("28:")) return "<p>" + body + "</p>";
+    const target = bot.app ? "mention-bot:" + mri + "|" + bot.app : "mention:" + mri;
+    return '<p><a href="' + escapeHtml(target) + '">' + escapeHtml(bot.name || "") + "</a>&nbsp;" + body + "</p>";
+}
+
 // A post card as drawn, by one rule (#496's table): the bot's replacement
 // while the message still carries the card it replaced, else the message's
 // card; with the answers filled in on exactly that card, else none.
@@ -80,14 +94,17 @@ export function cardView(original, override, overrideSource, kept) {
 }
 
 // A card's content with what was filled in on it (input id: value) as its
-// inputs' values, for a card drawn again (a rebuilt post).
+// inputs' values, for a card drawn again (a rebuilt post). An action's data
+// is the bot's own and goes back to it as it came, even when it holds a card
+// with inputs of the same ids.
 export function withInputs(content, values) {
     if (!values || !Object.keys(values).length) return content;
     const walk = v => {
         if (Array.isArray(v)) return v.map(walk);
         if (!v || typeof v !== "object") return v;
         const o = {};
-        for (const k of Object.keys(v)) o[k] = walk(v[k]);
+        const action = /^action\./i.test(String(v.type || ""));
+        for (const k of Object.keys(v)) o[k] = action && k === "data" ? v[k] : walk(v[k]);
         if (/^input\./i.test(String(o.type || "")) && o.id && Object.prototype.hasOwnProperty.call(values, o.id)) o.value = values[o.id];
         return o;
     };

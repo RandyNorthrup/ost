@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardView, freshOverride, inputsFor, keptInputs, parts, replyChain, sourceKey, withInputs } from "../qml/post_body.mjs";
+import { cardView, freshOverride, imBackHtml, inputsFor, keptInputs, parts, replyChain, sourceKey, withInputs } from "../qml/post_body.mjs";
 
 const adaptive = {
     content_type: "application/vnd.microsoft.card.adaptive",
@@ -68,6 +68,43 @@ test("a card drawn again shows what was filled in on it", () => {
     // Nothing filled in: the same content.
     assert.equal(withInputs(content, {}), content);
     assert.equal(withInputs(content, undefined), content);
+});
+
+test("an action's data goes back to the bot as it came", () => {
+    // A ShowCard's inputs get their answers back; an Action.Submit's or an
+    // Action.Execute's data, even one holding a card with the same ids, is
+    // left alone (it's what the bot gets).
+    const inner = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name", value: "" }] };
+    const content = {
+        type: "AdaptiveCard",
+        body: [{ type: "Input.Text", id: "name", value: "" }],
+        actions: [
+            { type: "Action.ShowCard", card: { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "note", value: "" }] } },
+            { type: "Action.Submit", data: { template: inner, name: "kept" } },
+            { type: "Action.Execute", verb: "go", data: { card: inner } },
+        ],
+        selectAction: { type: "Action.Submit", data: { type: "Input.Text", id: "name", value: "kept" } },
+    };
+    const out = withInputs(content, { name: "Ada", note: "hi" });
+    assert.equal(out.body[0].value, "Ada");
+    assert.equal(out.actions[0].card.body[0].value, "hi");
+    assert.deepEqual(out.actions[1].data, { template: inner, name: "kept" });
+    assert.equal(out.actions[1].data.template.body[0].value, "");
+    assert.equal(out.actions[2].data.card.body[0].value, "");
+    assert.equal(out.selectAction.data.value, "kept");
+});
+
+test("a channel post card's imBack mentions its bot", () => {
+    assert.equal(imBackHtml("Yes", { mri: "28:bot", app: "81fe", name: "Polly" }),
+        '<p><a href="mention-bot:28:bot|81fe">Polly</a>&nbsp;Yes</p>');
+    // Without its app id: a plain mention.
+    assert.equal(imBackHtml("Yes", { mri: "28:bot", name: "Polly" }), '<p><a href="mention:28:bot">Polly</a>&nbsp;Yes</p>');
+    // Text and name escaped, new lines kept.
+    assert.equal(imBackHtml("a<b\nc", { mri: "28:bot", app: "x", name: "P&Q" }),
+        '<p><a href="mention-bot:28:bot|x">P&amp;Q</a>&nbsp;a&lt;b<br>c</p>');
+    // A person's card, or none known: no mention.
+    assert.equal(imBackHtml("Yes", { mri: "8:orgid:someone", name: "Someone" }), "<p>Yes</p>");
+    assert.equal(imBackHtml("Yes", null), "<p>Yes</p>");
 });
 
 test("a post's card invokes in its reply chain", () => {

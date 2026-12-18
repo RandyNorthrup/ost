@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
-import "html_text.mjs" as HtmlText
 import "post_body.mjs" as Body
 
 QtObject {
@@ -12,10 +11,11 @@ QtObject {
     required property var appApi
     signal send(string text)
 
-    function imBack(text, postId) {
+    // (m: the card's message, its bot mentioned in the reply.)
+    function imBack(text, postId, m) {
         if (!postId) { root.send(text); return }
         if (!threadId || !text) return
-        const html = "<p>" + HtmlText.escape(text).replace(/\n/g, "<br>") + "</p>"
+        const html = Body.imBackHtml(text, m ? { mri: m.sender_mri, app: m.sender_app, name: m.sender } : null)
         if (root.chatApi.composeTooLarge(html, "[]")) {
             root.appApi.showToast(qsTranslate("DiscoverView", "Message is too large to send."), "error")
             return
@@ -34,12 +34,15 @@ QtObject {
     property var cardOverrides: ({})
     property var cardFooters: ({})
     property var cardRefreshed: ({})
-    // The card each invoke was made from (by its key): a post's replacement
-    // card stands only while the message still carries that card, so one the
-    // bot edits on the server shows its edit (post_body.freshOverride).
-    // (Changed in place.)
+    // The card each replacement was asked from (by its key): a post's
+    // replacement card stands only while the message still carries that
+    // card, so one the bot edits on the server shows its edit
+    // (post_body.freshOverride). An invoke's card waits in pendingSources
+    // until its answer is a card: asking from an edited card leaves an older
+    // replacement tied to the card it replaced. (Both changed in place.)
     property var overrideSources: Object.create(null)
-    function noteSource(key, content) { root.overrideSources[key] = Body.sourceKey(content) }
+    property var pendingSources: Object.create(null)
+    function noteSource(key, content) { root.pendingSources[key] = Body.sourceKey(content) }
     // What was filled in on each card (by its key), kept outside the posts'
     // delegates: a post list rebuilt by new activity shows it again.
     // (Changed in place, so a card doesn't re-read it as you type.)
@@ -64,7 +67,7 @@ QtObject {
         if (t === "action.submit") {
             const ms = a.data && a.data.msteams ? a.data.msteams : null
             const mtype = ms ? String(ms.type || "").toLowerCase() : ""
-            if (mtype === "imback") { root.imBack(String(ms.value || a.title || ""), postId); return }
+            if (mtype === "imback") { root.imBack(String(ms.value || a.title || ""), postId, m); return }
             // Invoke, messageBack and a plain Action.Submit go to the bot
             // (Teams: a plain submit is a messageBack); sign-in and task
             // modules aren't built yet.
@@ -99,6 +102,7 @@ QtObject {
                 // (A new card: what was filled in on the old one goes, before
                 // the card is drawn again.)
                 delete root.cardInputs[key]
+                root.overrideSources[key] = root.pendingSources[key]
                 const o = Object.assign({}, root.cardOverrides); o[key] = v.card; root.cardOverrides = o
                 if (!refresh) root.setCardFooter(key, null)
                 return

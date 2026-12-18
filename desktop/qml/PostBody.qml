@@ -98,7 +98,7 @@ Column {
         ListCard {
             cardWidth: Math.min(root.width, 452)
             content: (parent as AttachmentLoader).attachment.card.content
-            onImBack: text => root.actions.imBack(text, root.postId)
+            onImBack: text => root.actions.imBack(text, root.postId, root.message)
         }
     }
     Component {
@@ -109,7 +109,7 @@ Column {
             cardWidth: Math.min(root.width, 452)
             content: attachment.card.content
             thumbnail: attachment.kind === "thumbnail"
-            onImBack: text => root.actions.imBack(text, root.postId)
+            onImBack: text => root.actions.imBack(text, root.postId, root.message)
             onMessageBack: button => root.actions.cardAction(root.message, attachment.index, button, {}, root.postId)
             bottomExtra: heroResponse.result ? 28.67 : 0
             Response { id: heroResponse; cardKey: root.message.id + ":" + hc.attachment.index }
