@@ -16,6 +16,7 @@ phase away
 restart
 expect 40 chatList.chats.map(c => [c.name, c.unread]) == [["Test User (You)",false],["Flow check group",false],["Flow check made while away",true],["Flow check quiet",false]]
 wait 10 a chat made while away: read as its pushes messages=1
+expect 15 chatList.chats.filter(c => c.name == "Flow check made while away").map(c => c.unread) == [false]
 expect 10 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/config/teams-cli/profiles/flow/chat-sync.json", false); x.send(); return (x.responseText.match(/flow-sync-token-[0-9]/) || [""])[0] })() == "flow-sync-token-2"
 request GET https://teams.microsoft.com/api/csa/amer/api/v3/teams/users/me?isPrefetch=false
 request GET https://teams.microsoft.com/api/csa/amer/api/v3/teams/users/me/updates?isPrefetch=false
