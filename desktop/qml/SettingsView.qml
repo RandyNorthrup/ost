@@ -208,6 +208,9 @@ Rectangle {
     // (settingsBackend through one property: qmllint sees `root.sb.x` as
     // qualified.)
     readonly property var sb: settingsBackend
+    /// The theme, read once (an unqualified `theme` is a qmllint finding
+    /// each time).
+    readonly property Theme th: theme
     readonly property var synced: root.sb.settingsJson ? JSON.parse(root.sb.settingsJson) : ({ props: {}, mt: {} })
     readonly property var props: synced.props || {}
     readonly property var mt: synced.mt || {}
@@ -1645,7 +1648,12 @@ Rectangle {
                 visible: false
                 /// OST draws Teams' banners here (else the desktop's own
                 /// notifications show, and place themselves).
-                readonly property bool ownBanners: backend.bannerSupport() > 0
+                // (The backend through one lookup, for its banner queries.)
+                readonly property var be: backend
+                readonly property bool ownBanners: be.bannerSupport() > 0
+                /// The desktop names no primary output (Hyprland, sway):
+                /// Screen pins the banner to one (TASK-0833).
+                readonly property bool noPrimary: !be.bannerHasPrimary()
                 function ts(k, d) { return root.prop("userPersonalSettings", ["toastSettings", k], d) }
                 function setTs(k, v) { root.setProp("userPersonalSettings", "toastSettings." + k, v) }
                 function setMany(o) { settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify(o)) }
@@ -1756,6 +1764,33 @@ Rectangle {
                             onPicked: { settingsBackend.setSetting("notificationCorner", modelData.key); cornerTiles.corner = modelData.key }
                         }
                     }
+                }
+                // Which screen: Teams' toasts use Windows' primary monitor, and
+                // OST the desktop's primary output (X11, KDE Plasma). Where the
+                // desktop names none (Hyprland, sway) the compositor places
+                // the banner as it places the desktop's own notifications,
+                // unless it's pinned to an output here (issue #401;
+                // desktop.json `bannerOutput`).
+                SettingsParts.SubHeading { id: screenHeading; visible: notif.ownBanners && notif.noPrimary && (Application.screens.length > 1 || root.local("bannerOutput", "") !== ""); text: qsTr("Screen"); gapAbove: 12 }
+                SettingsParts.Gap { visible: screenHeading.visible; size: 10.6 }
+                OutlineDropdown {
+                    visible: screenHeading.visible
+                    width: 293.3; height: 30
+                    property string pinned: root.local("bannerOutput", "")
+                    // "" first (the compositor's choice), then each output by
+                    // name; a pinned one that isn't connected stays listed.
+                    readonly property var names: {
+                        var n = [""].concat(Array.from(Application.screens, sc => sc.name))
+                        return pinned !== "" && n.indexOf(pinned) < 0 ? n.concat([pinned]) : n
+                    }
+                    options: names.map(n => {
+                        if (n === "") return { label: qsTr("Automatic (where your desktop shows notifications)") }
+                        var sc = Array.from(Application.screens).find(x => x.name === n)
+                        return { label: sc ? qsTr("%1 (%2 × %3)").arg(n).arg(sc.width).arg(sc.height) : qsTr("%1 (not connected)").arg(n) }
+                    })
+                    current: Math.max(0, names.indexOf(pinned))
+                    accessibleName: qsTr("Screen")
+                    onPicked: i => { root.sb.setSetting("bannerOutput", names[i]); pinned = names[i] }
                 }
                 SettingsParts.SubHeading { visible: notif.ownBanners; text: qsTr("Size"); gapAbove: 12 }
                 SettingsParts.Gap { visible: notif.ownBanners; size: 12 }
@@ -3591,12 +3626,27 @@ Rectangle {
                     // (As tall as its text when it wraps, so the next row
                     // never draws over it, TASK-0669.)
                     width: parent.width; height: Math.max(36, hidText.implicitHeight)
-                    FluentIcon { x: -38; y: 8; name: "headset-20"; size: 20; color: theme.text }
+                    FluentIcon { x: -38; y: 8; name: "headset-20"; size: 20; color: root.th.text }
                     Column {
                         id: hidText
                         width: parent.width - transferBtn.width - 28 - 24
-                        Text { width: parent.width; text: qsTr("Audio device button controls"); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        Text { width: parent.width; text: qsTr("Choose whether this OST app responds to buttons on connected audio devices."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                        Text { width: parent.width; text: qsTr("Audio device button controls"); wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                        Text { width: parent.width; text: qsTr("Choose whether this OST app responds to buttons on connected audio devices."); wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
+                        // A headset OST can't read (TASK-0851): why, and the
+                        // fix (the log says it too).
+                        Text {
+                            visible: !!hidRow.status.unreadable
+                            width: parent.width; topPadding: visible ? 6 : 0
+                            textFormat: Text.PlainText; wrapMode: Text.Wrap
+                            text: !hidRow.status.unreadable ? ""
+                                : hidRow.status.unreadable_why === "flatpak"
+                                ? qsTr("OST can't reach the buttons of %1: the Flatpak needs the device permission (flatpak override --user --device=all io.github.RandyNorthrup.ost) and OST's headset rule on this computer (packaging/install-hid-uaccess.sh in the release download). Then plug the headset in again.").arg(hidRow.status.unreadable)
+                                : qsTr("OST can't read the buttons of %1: it needs access to the headset's device. The .deb, .rpm and AUR packages give it; with the AppImage, run packaging/install-hid-uaccess.sh from the release download. Then plug the headset in again.").arg(hidRow.status.unreadable)
+                            font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                            color: root.th.text
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
+                        }
                     }
                     Rectangle {
                         id: transferBtn
@@ -3738,6 +3788,9 @@ Rectangle {
                 /// The camera that opens (its preview and controls): "" while
                 /// the chosen one is missing, so no other camera is touched.
                 property string currentCamera: ""
+                /// Why there's no camera when the desktop's privacy
+                /// settings block it (and where to allow it), else "".
+                property string blocked: ""
                 /// Teams' switch: your choice, else the camera's own state.
                 function autoCamera() {
                     const chosen = root.local("autoCameraControls", "")
@@ -3749,6 +3802,7 @@ Rectangle {
                         const d = JSON.parse(callBackend.videoDevices())
                         cameras = d.devices || []
                         currentCamera = d.opens || ""
+                        videoCard.blocked = videoCard.cameras.length ? "" : d.blocked || ""
                         previewing = callBackend.callState !== "connected" && cameras.length > 0 && callBackend.setCameraPreview(true)
                     } else {
                         if (picking) { picking = false; backend.setGreenScreenPicking(false) }
@@ -3768,12 +3822,15 @@ Rectangle {
                     }
                 }
                 // No camera yet (the camera portal still asking, or none
-                // plugged in): look again each second while shown.
+                // plugged in, or the desktop's privacy settings blocking
+                // it, which a look asks about again every few seconds):
+                // look again each second while shown.
                 Timer {
                     interval: 1000; repeat: true
                     running: videoCard.showing && videoCard.cameras.length === 0
                     onTriggered: {
                         const d = JSON.parse(callBackend.videoDevices())
+                        videoCard.blocked = (d.devices || []).length ? "" : d.blocked || ""
                         if (!(d.devices || []).length) return
                         videoCard.cameras = d.devices
                         videoCard.currentCamera = d.opens || ""
@@ -3886,6 +3943,29 @@ Rectangle {
                 }
                 SettingsParts.SubHeading { text: qsTr("Camera") }
                 SettingsParts.Gap { size: 10.7 }
+                // Blocked by the desktop's privacy settings: said as such
+                // (not as no camera), with where to allow it and Teams'
+                // "Open privacy settings" where the desktop has that page.
+                // The cameras come back on their own once it's allowed.
+                // (SettingsParts' plain 14 px text, which wraps.)
+                SettingsParts.SubHeading {
+                    visible: videoCard.blocked !== ""
+                    width: 600
+                    text: videoCard.blocked
+                    textFormat: Text.PlainText
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+                SettingsParts.Gap { visible: videoCard.blocked !== "" && root.sb.hasOsSettings("camera"); size: 8 }
+                SettingsParts.Link {
+                    visible: videoCard.blocked !== "" && root.sb.hasOsSettings("camera")
+                    text: qsTr("Open privacy settings"); font.pixelSize: 14
+                    height: 16.1; verticalAlignment: Text.AlignVCenter
+                    onClicked: root.sb.openOsSettings("camera")
+                    Accessible.role: Accessible.Link
+                    Accessible.name: text
+                }
+                SettingsParts.Gap { visible: videoCard.blocked !== ""; size: 10.7 }
                 OutlineDropdown {
                     id: cameraDropdown
                     width: 292.7; height: 30
@@ -6381,7 +6461,7 @@ Rectangle {
     // Settings ▸ Devices' camera controls and spatial audio, and
     // Accessibility's TTY card (TASK-0158, 0157, 0151 harnesses).
     function scrollToCardForTest(card) { const c = card === "video" ? videoCard : card === "tty" ? ttyCard : devices; content.contentY = Math.max(0, Math.min(pageCol.y + c.y - 12, content.contentHeight - content.height)) }
-    function cameraForTest() { return { camera: videoCard.currentCamera, cameras: videoCard.cameras.map(c => c.name), previewing: videoCard.previewing, autoOn: autoCamRow.on, rowY: autoCamRow.mapToItem(videoCard, 0, 0).y, cardH: videoCard.height } }
+    function cameraForTest() { return { camera: videoCard.currentCamera, cameras: videoCard.cameras.map(c => c.name), previewing: videoCard.previewing, autoOn: autoCamRow.on, rowY: autoCamRow.mapToItem(videoCard, 0, 0).y, cardH: videoCard.height, blocked: videoCard.blocked } }
     function toggleAutoCameraForTest(on) { autoCamRow.toggled(on) }
     function openCameraSettingsForTest() { cameraSettings.show(videoCard.currentCamera, (videoCard.cameras.find(c => c.path === videoCard.currentCamera) || {}).name || "") }
     function cameraSettingsForTest() { return cameraSettings }

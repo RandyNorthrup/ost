@@ -17,11 +17,16 @@ Window {
     visible: true
     property bool finished: false
 
+    // --quit-signal-test (test-harness builds): the page stays after it
+    // passes, until a signal quits OST (TASK-0864).
+    readonly property bool stay: Qt.application.arguments.indexOf("--quit-signal-test") >= 0
+
     function done(code, text) {
         if (finished) return
         finished = true
         console.warn("check-web: " + text)
-        Qt.exit(code)
+        if (stay && code === 0) console.warn("check-web: staying until a signal")
+        else Qt.exit(code)
     }
 
     WebEngineView {

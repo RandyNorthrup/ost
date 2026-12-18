@@ -46,7 +46,9 @@ finish-args:
   # headsets' call buttons, lights and ring (HID: hidraw, hiddev and usbfs
   # nodes, src/calling/hid_telephony.rs) aren't available in the Flatpak,
   # as Flatpak has no permission narrower than --device=all for HID. They
-  # work in the .deb, .rpm and AppImage.
+  # work in the .deb, .rpm and AppImage (with OST's udev rule); a user who
+  # wants them in the Flatpak can add `flatpak override --user --device=all`
+  # and the rule on the host (packaging/install-hid-uaccess.sh).
   - --device=dri
   # Audio: microphones and speakers by PipeWire node (cpal's PipeWire host
   # connects to the xdg-run/pipewire-0 socket; screen shares come as the

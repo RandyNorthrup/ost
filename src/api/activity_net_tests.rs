@@ -94,6 +94,75 @@ async fn the_work_feed_names_channels_from_their_threads() {
 }
 
 #[tokio::test]
+async fn being_added_to_a_private_channel_reads_from_its_thread() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    // (Both threads are spaces in the feed, as live: the private
+    // channel's tells itself apart once read.)
+    let private = "19:actaddedpriv@thread.tacv2";
+    let team = "19:actaddedteam@thread.tacv2";
+    server.json(
+        "GET",
+        &feed_url(),
+        200,
+        json!({"messages": [
+            msg("200", json!({"activityType": "teamMembershipChange", "activitySubtype": "addedToTeam",
+                "activityTimestamp": ago(2), "sourceThreadType": "space",
+                "sourceThreadTopic": "OST leave check private", "sourceThreadId": private,
+                "sourceUserId": "8:orgid:a", "sourceUserImDisplayName": "OST Test 1"}), false),
+            msg("201", json!({"activityType": "teamMembershipChange", "activitySubtype": "addedToTeam",
+                "activityTimestamp": ago(3), "sourceThreadType": "space",
+                "sourceThreadTopic": "OST Test Team", "sourceThreadId": team,
+                "sourceUserId": "8:orgid:a", "sourceUserImDisplayName": "OST Test 1"}), false)
+        ]}),
+    );
+    let conv = |seg: &str| format!("{CHAT}/v1/users/ME/conversations/{seg}");
+    let thread = |seg: &str| format!("{CHAT}/v1/threads/{seg}");
+    server.json(
+        "GET",
+        &conv("19%3Aactaddedpriv%40thread.tacv2"),
+        200,
+        json!({"threadProperties": {"threadType": "space", "spaceThreadTopic": "OST leave check private",
+            "substrateGroupId": "g1", "threadSubType": "PrivateChannel"}}),
+    );
+    server.json(
+        "GET",
+        &thread("19%3Aactaddedpriv%40thread.tacv2"),
+        200,
+        json!({"properties": {}}),
+    );
+    server.json(
+        "GET",
+        &conv("19%3Aactaddedteam%40thread.tacv2"),
+        200,
+        json!({"threadProperties": {"threadType": "space", "topic": "OST Test Team", "spaceTypes": "0"}}),
+    );
+    server.json(
+        "GET",
+        &thread("19%3Aactaddedteam%40thread.tacv2"),
+        200,
+        json!({"properties": {}}),
+    );
+    let items = feed(&client, 20).await.unwrap();
+    let got: Vec<_> = items
+        .iter()
+        .map(|i| (i.title.as_str(), i.context.as_str(), i.channel.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            // (its team from your teams list, in the app)
+            (
+                "OST Test 1 added you to a channel",
+                "",
+                "OST leave check private"
+            ),
+            ("OST Test 1 added you to OST Test Team", "", "")
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_channel_that_cant_be_read_is_unavailable() {
     let server = MockServer::start();
     let client = server.sign_in();
@@ -153,7 +222,8 @@ async fn thread_facts_are_kept_unless_the_thread_didnt_answer() {
             topic: "Planning".into(),
             team: String::new(),
             channel: String::new(),
-            backroom: "meeting".into()
+            backroom: "meeting".into(),
+            private_channel: false
         }
     );
     assert_eq!(chat_place(&f), "Planning Group: Planning");
@@ -470,22 +540,37 @@ async fn listed_conversations_are_named_without_reading_their_threads() {
     let client = server.sign_in();
     let chat = "19:actlistedchat@thread.v2";
     let channel = "19:actlistedchannel@thread.tacv2";
+    let private = "19:actlistedprivate@thread.tacv2";
     super::super::chat::remember_listed_topics([(chat.to_string(), "Planning".to_string())]);
     super::super::teams::remember_listed_channels(&[super::super::teams::ListTeam {
         name: "OST Test Team".into(),
-        channels: vec![super::super::teams::ListChannel {
-            id: channel.into(),
-            name: "Design".into(),
-            ..Default::default()
-        }],
+        channels: vec![
+            super::super::teams::ListChannel {
+                id: channel.into(),
+                name: "Design".into(),
+                ..Default::default()
+            },
+            super::super::teams::ListChannel {
+                id: private.into(),
+                name: "Leads".into(),
+                channel_type: 1,
+                ..Default::default()
+            },
+        ],
         ..Default::default()
     }]);
     let f = thread_facts(&client, chat).await.unwrap();
     assert_eq!((f.topic.as_str(), f.backroom.as_str()), ("Planning", ""));
     let f = thread_facts(&client, channel).await.unwrap();
     assert_eq!(
-        (f.team.as_str(), f.channel.as_str()),
-        ("OST Test Team", "Design")
+        (f.team.as_str(), f.channel.as_str(), f.private_channel),
+        ("OST Test Team", "Design", false)
+    );
+    // A private channel the list has reads as one (TASK-0635's wording).
+    let f = thread_facts(&client, private).await.unwrap();
+    assert_eq!(
+        (f.team.as_str(), f.channel.as_str(), f.private_channel),
+        ("OST Test Team", "Leads", true)
     );
     assert!(server.requests().is_empty(), "{:?}", server.requests());
     // A channel only the chat list had isn't named as a chat.
@@ -495,4 +580,122 @@ async fn listed_conversations_are_named_without_reading_their_threads() {
         "Design".to_string(),
     )]);
     assert_eq!(listed_facts(only_listed_as_chat), None);
+}
+
+/// TASK-0873 (OST Test 2's second start, 2026-12-17): right after the
+/// start, Activity read six one-to-one chats' threads (one of them three
+/// times at once) and the thread of a channel that the start's teams list,
+/// read alongside, named moments later. Teams 26304 reads none. Now a
+/// one-to-one chat's facts need no read, a channel's item waits for the
+/// teams list being read, and a thread asked for twice at once is read once.
+#[tokio::test]
+async fn a_start_reads_no_thread_for_one_to_one_chats_or_listed_channels() {
+    const CSA_TEAMS: &str = "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/teams";
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_login(&server);
+    let chan = "19:act873chan@thread.tacv2";
+    let chan_seg = "19%3Aact873chan%40thread.tacv2";
+    // The start's teams list, answered a moment after Activity asks.
+    server.on("GET", CSA_TEAMS, move |_| {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        Reply::json(
+            200,
+            json!([{"id": "19:act873team@thread.tacv2", "displayName": "OST 873 Team", "channels": [
+                {"id": "19:act873team@thread.tacv2", "displayName": "General", "isGeneral": true},
+                {"id": chan, "displayName": "Design"}
+            ]}]),
+        )
+    });
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/properties"),
+        200,
+        json!({}),
+    );
+    server.json(
+        "GET",
+        "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/discover/preferences",
+        200,
+        json!({"preferences": []}),
+    );
+    server.json(
+        "GET",
+        &feed_url(),
+        200,
+        json!({"messages": [
+            msg("873", json!({"activityType": "mention", "activitySubtype": "person",
+                "activityTimestamp": ago(1), "sourceThreadType": "topic",
+                "sourceThreadTopic": "Team From Activity", "sourceThreadId": chan,
+                "sourceMessageId": "55", "sourceUserImDisplayName": "Bob"}), false)
+        ]}),
+    );
+    let (teams, items) = tokio::join!(super::super::teams::list_teams_csa(&client), async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        feed(&client, 20).await
+    });
+    assert!(teams.is_ok());
+    let items = items.unwrap();
+    assert_eq!(
+        (items[0].context.as_str(), items[0].channel.as_str()),
+        ("OST 873 Team", "Design")
+    );
+    assert!(
+        server
+            .requests_to(&format!("{CHAT}/v1/threads/{chan_seg}"))
+            .is_empty()
+    );
+    assert!(
+        server
+            .requests_to(&format!("{CHAT}/v1/users/ME/conversations/{chan_seg}"))
+            .is_empty()
+    );
+
+    // A one-to-one chat: nothing to read.
+    let one = "19:act873a_act873b@unq.gbl.spaces";
+    assert_eq!(
+        thread_facts(&client, one).await,
+        Some(ThreadFacts::default())
+    );
+    assert!(
+        server
+            .requests_to(&format!("{CHAT}/v1/threads/19%3Aact873a"))
+            .is_empty()
+    );
+
+    // A group chat asked for twice at once: read once.
+    let group = "19:act873group@thread.v2";
+    let seg = "19%3Aact873group%40thread.v2";
+    server.on(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/conversations/{seg}"),
+        |_| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            Reply::json(
+                200,
+                json!({"threadProperties": {"threadType": "chat", "topic": "Group 873"}}),
+            )
+        },
+    );
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/threads/{seg}"),
+        200,
+        json!({"properties": {}}),
+    );
+    let (a, b) = tokio::join!(thread_facts(&client, group), thread_facts(&client, group));
+    assert_eq!(a, b);
+    assert_eq!(a.unwrap().topic, "Group 873");
+    assert_eq!(
+        server
+            .requests_to(&format!("{CHAT}/v1/threads/{seg}"))
+            .len(),
+        1
+    );
+    assert_eq!(
+        server
+            .requests_to(&format!("{CHAT}/v1/users/ME/conversations/{seg}"))
+            .len(),
+        1
+    );
 }

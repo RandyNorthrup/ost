@@ -98,6 +98,9 @@ struct Pending {
     /// An @team or @channel mention: its title names the team or channel,
     /// known once the thread is read ("team" / "channel", in a thread).
     group_mention: Option<(&'static str, bool)>,
+    /// Added to a team's thread: the channel wording and the thread's
+    /// name, should the thread be a private channel's.
+    added_to_channel: Option<(String, String)>,
 }
 
 /// The newest notifications, newest first.
@@ -289,6 +292,10 @@ pub struct ThreadFacts {
     pub team: String,
     pub channel: String,
     pub backroom: String,
+    /// A private channel's own thread (Teams' getChannelType: a space
+    /// with a substrateGroupId whose threadSubType is a private
+    /// channel's, else Private in its spaceTypes bits).
+    pub private_channel: bool,
 }
 
 impl ThreadFacts {
@@ -317,11 +324,22 @@ impl ThreadFacts {
         } else {
             "General".to_string()
         };
+        let space_types = p
+            .get("spaceTypes")
+            .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
+            .unwrap_or(0);
+        let private_channel = s("threadType") == "space"
+            && if s("substrateGroupId").is_empty() {
+                space_types & 1 == 1
+            } else {
+                s("threadSubType").eq_ignore_ascii_case("privatechannel")
+            };
         Self {
             team: s("spaceThreadTopic"),
             channel,
             backroom: super::chat::backroom_kind(&map).to_string(),
             topic,
+            private_channel,
         }
     }
 }
@@ -329,12 +347,13 @@ impl ThreadFacts {
 /// A conversation's facts from what the teams and chat lists last read:
 /// a channel's team and name, or a chat's topic and backroom kind.
 pub fn listed_facts(id: &str) -> Option<ThreadFacts> {
-    if let Some((team, channel)) = super::teams::listed_channel(id) {
+    if let Some(c) = super::teams::listed_channel(id) {
         return Some(ThreadFacts {
-            topic: channel.clone(),
-            team,
-            channel,
+            topic: c.channel.clone(),
+            team: c.team,
+            channel: c.channel,
             backroom: String::new(),
+            private_channel: c.private,
         });
     }
     // (A channel the chat list also had is named only from the teams list:
@@ -351,6 +370,9 @@ pub fn listed_facts(id: &str) -> Option<ThreadFacts> {
         ..Default::default()
     })
 }
+
+/// How long Activity waits for the start's teams list to name its channels.
+const TEAMS_LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// A thread that didn't answer (throttled, the network) isn't asked again
 /// before this (TASK-0728: each refresh asked every one again).
@@ -378,6 +400,35 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
     // Teams desktop 26304 makes no per-item thread reads for Activity).
     if let Some(known) = listed_facts(id) {
         return Some(known);
+    }
+    // A one-to-one chat has no topic, team or backroom kind to read
+    // (TASK-0873: a start read six of them; Teams reads none).
+    if id.starts_with("19:") && id.ends_with("@unq.gbl.spaces") {
+        return Some(ThreadFacts::default());
+    }
+    // (One read of a thread at a time: Activity loads side by side asked
+    // for the same thread at once, and each read it; TASK-0873.)
+    let one = {
+        static READING: std::sync::Mutex<
+            Option<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+        > = std::sync::Mutex::new(None);
+        READING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .entry(id.to_string())
+            .or_default()
+            .clone()
+    };
+    let _one = one.lock().await;
+    // (What the read just waited for found, or left to ask again later.)
+    if let Some(k) = KNOWN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(id).cloned())
+    {
+        return k;
     }
     if let Some((_, meanwhile)) = RETRY_AT
         .lock()
@@ -549,6 +600,15 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
         return;
     }
     let defs = app_definitions(client, &app_ids).await;
+    // A channel the teams list will name: the start reads it alongside
+    // Activity (TASK-0873), so its first read is waited for (8 s at most)
+    // rather than each channel's thread read.
+    if threads.iter().any(|t| {
+        (t.ends_with("@thread.tacv2") || t.ends_with("@thread.skype"))
+            && super::teams::listed_channel(t).is_none()
+    }) {
+        super::teams::teams_list_read(TEAMS_LIST_WAIT).await;
+    }
     // (two at a time: the chat service throttles a burst, and once it has,
     // the rest wait behind its shared gate rather than ask; TASK-0728)
     let mut facts: std::collections::HashMap<String, Option<ThreadFacts>> =
@@ -599,7 +659,20 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
             it.icon = app_icon(def);
         }
         let mut team = it.context.clone();
-        if p.channel_thread.is_some() {
+        if let Some((words, name)) = p.added_to_channel {
+            // (A private channel's thread is a space of its own: its name
+            // is its space's, and it doesn't name its team, which the
+            // app fills in from your teams.)
+            if let Some(f) = thread.as_ref().filter(|f| f.private_channel) {
+                it.title = words;
+                it.context = String::new();
+                it.channel = [&f.topic, &f.team, &name]
+                    .into_iter()
+                    .find(|n| !n.is_empty())
+                    .cloned()
+                    .unwrap_or_default();
+            }
+        } else if p.channel_thread.is_some() {
             team = std::mem::take(&mut it.context);
             (it.context, it.channel) = channel_place(thread.as_ref(), &team);
         }
@@ -890,6 +963,24 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
     };
     let (kind, title, context) = match (kind_raw.as_str(), sub.as_str()) {
         ("msGraph", _) => ("app", String::new(), String::new()),
+        // Added to a channel of a team (a private channel's own thread):
+        // Teams words it as a channel (its UC(): AddedToChannelTitle when
+        // the source thread is a channel), in Team > Channel.
+        ("teamMembershipChange", "addedToTeam") if thread_type == "topic" => (
+            "addedToTeam",
+            if is_app || actor.is_empty() {
+                tr_id(
+                    "A channel owner added you to a channel",
+                    "activity:kah43o5g2",
+                )
+            } else {
+                fill(
+                    &tr_id("%1 added you to a channel", "activity:k9jx411fx"),
+                    &[&who],
+                )
+            },
+            in_where(&thread_type, &topic),
+        ),
         ("teamMembershipChange", "addedToTeam") => (
             "addedToTeam",
             if is_app || actor.is_empty() {
@@ -1082,14 +1173,33 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
             )
         }
     };
-    // A channel's place is its team and channel (read from the thread).
+    // A channel's place is its team and channel (read from the thread);
+    // being added to a channel too (Teams: "Team › Channel").
     if channel
-        && matches!(
+        && (matches!(
             kind,
             "mention" | "tagMention" | "reaction" | "reply" | "teamShare"
-        )
+        ) || (kind == "addedToTeam" && thread_type == "topic"))
     {
         pending.channel_thread = Some(s("sourceThreadId"));
+    }
+    // Added to a private channel: its own thread is a space too (live,
+    // 2026-12-11), so the thread tells (Teams' UC() reads it as well);
+    // a team's keeps its words and no place.
+    if kind_raw == "teamMembershipChange" && sub == "addedToTeam" && thread_type == "space" {
+        pending.channel_thread = Some(s("sourceThreadId"));
+        let words = if is_app || actor.is_empty() {
+            tr_id(
+                "A channel owner added you to a channel",
+                "activity:kah43o5g2",
+            )
+        } else {
+            fill(
+                &tr_id("%1 added you to a channel", "activity:k9jx411fx"),
+                &[&who],
+            )
+        };
+        pending.added_to_channel = Some((words, topic.clone()));
     }
     // `isread` is a JSON boolean until the item is opened, then "true".
     let unread = match props.get("isread") {
@@ -1729,6 +1839,30 @@ mod tests {
     }
 
     #[test]
+    fn added_to_a_private_channel_reads_as_a_channel() {
+        let feed = serde_json::json!({"messages": [
+            msg("4", serde_json::json!({"activityType":"teamMembershipChange","activitySubtype":"addedToTeam",
+                "activityTimestamp":"2026-12-09T20:40:00Z","sourceThreadTopic":"OST leave check private",
+                "sourceThreadType":"topic","sourceThreadId":"19:p@thread.tacv2",
+                "sourceUserId":"8:orgid:a","sourceUserImDisplayName":"OST Test 1"}), false),
+            msg("5", serde_json::json!({"activityType":"teamMembershipChange","activitySubtype":"addedToTeam",
+                "activityTimestamp":"2026-12-09T20:41:00Z","sourceThreadTopic":"OST Test Team",
+                "sourceThreadType":"space","sourceThreadId":"19:t@thread.tacv2",
+                "sourceUserId":"8:orgid:a","sourceUserImDisplayName":"OST Test 1"}), false),
+        ]});
+        let items = parse_feed(&feed.to_string());
+        let mut titles: Vec<_> = items.iter().map(|i| i.title.as_str()).collect();
+        titles.sort();
+        assert_eq!(
+            titles,
+            [
+                "OST Test 1 added you to OST Test Team",
+                "OST Test 1 added you to a channel"
+            ]
+        );
+    }
+
+    #[test]
     fn personal_feed_names_its_thread_and_chats() {
         // teams.live.com's `streams/notifications` reply (2026-11-28).
         let reply = serde_json::json!({ "messages": [{
@@ -2010,6 +2144,25 @@ mod tests {
             &serde_json::json!({"threadType":"meeting","topic":"OST TEST 212 recap long"}),
         );
         assert_eq!(chat_place(&m), "OST TEST 212 recap long");
+        // A private channel's thread: by its group and sub-type, or (no
+        // group) Private in its space types; a team's isn't one.
+        let pc = |v: serde_json::Value| ThreadFacts::from_props(&v).private_channel;
+        assert!(pc(
+            serde_json::json!({"threadType":"space","substrateGroupId":"g","threadSubType":"privatechannel"})
+        ));
+        assert!(!pc(
+            serde_json::json!({"threadType":"space","substrateGroupId":"g","threadSubType":"SharedChannel"})
+        ));
+        assert!(pc(
+            serde_json::json!({"threadType":"space","spaceTypes":"1"})
+        ));
+        assert!(pc(serde_json::json!({"threadType":"space","spaceTypes":3})));
+        assert!(!pc(
+            serde_json::json!({"threadType":"space","spaceTypes":"0"})
+        ));
+        assert!(!pc(
+            serde_json::json!({"threadType":"topic","spaceTypes":"1"})
+        ));
         let ev = ThreadFacts {
             topic: "OST TEST 217 town hall".into(),
             backroom: "event".into(),

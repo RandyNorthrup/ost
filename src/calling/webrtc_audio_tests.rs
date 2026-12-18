@@ -616,6 +616,59 @@ async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {
     assert!(!a.reoffer_pending());
 }
 
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn an_answer_taking_the_camera_sets_the_peers_level_again() {
+    let (la, lb) = (local(11, true).await, local(12, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&offer_sdp).unwrap(), true);
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    // Level 3.1: 720p30 fits, no ceiling.
+    assert_eq!(a.send_control.get(), None);
+
+    // Camera on, answered at Baseline 3.0: 1620 macroblocks at 25 fps
+    // from now on, not the 720p the first answer allowed.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    assert!(answer.contains("profile-level-id=42e01f"), "{answer}");
+    let lower = answer.replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    assert_eq!(
+        a.take_reoffer_answer(&lower).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    let got = a.send_control.get().expect("held to the peer's level");
+    assert_eq!((got.max_fs, got.max_fps), (1620, 25));
+
+    // An answer that doesn't take the camera leaves it as it was.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let refused = b
+        .answer_reoffer(&reoffer)
+        .unwrap()
+        .replace("a=recvonly", "a=inactive")
+        .replace("a=sendrecv", "a=inactive");
+    assert_eq!(
+        a.take_reoffer_answer(&refused).unwrap(),
+        (Reoffer::Camera(true), false)
+    );
+    assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
+
+    // Answered at 3.1 again: the ceiling is lifted.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    assert_eq!(a.send_control.get(), None);
+
+    // The other side's re-offer at 3.0, receiving B's camera: B is held to
+    // it too.
+    assert_eq!(b.send_control.get(), None);
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let lower = reoffer.replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    b.answer_reoffer(&lower).unwrap();
+    let got = b.send_control.get().expect("held to the offer's level");
+    assert_eq!((got.max_fs, got.max_fps), (1620, 25));
+    a.cancel_reoffer();
+}
+
 fn material(seed: u8) -> srtp::SrtpKeyingMaterial {
     srtp::SrtpKeyingMaterial {
         master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),
@@ -1273,6 +1326,7 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
         Some(super::super::send_bwe::shared(
             super::super::twcc::EXTENSION_ID,
         )),
+        None,
     ));
     let mut buf = [0u8; 1500];
     let mut got_rtp = 0;
@@ -1309,6 +1363,100 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
     assert!(got_rtp >= 2 && got_sr, "rtp {got_rtp}, sr {got_sr}");
     drop(tx);
     // The sender ended: so does the forwarder.
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// The camera line's packets arriving at `peer` until 400 ms pass quietly:
+/// how many carried media, and the padding packets' sequence numbers.
+#[cfg(feature = "video")]
+async fn received_video(peer: &UdpSocket, srtp: &mut srtp::SrtpStreams) -> (usize, Vec<u16>) {
+    let mut buf = [0u8; 1500];
+    let (mut media, mut seqs) = (0, Vec::new());
+    while let Ok(Ok((n, _))) =
+        tokio::time::timeout(Duration::from_millis(400), peer.recv_from(&mut buf)).await
+    {
+        let data = &buf[..n];
+        if data[1] == 200 {
+            continue;
+        }
+        let p = rtp::decode(&srtp.unprotect(data).unwrap()).unwrap();
+        assert_eq!(p.ssrc, OUR_VIDEO);
+        assert_eq!(p.payload_type, PT_H264_OFFER);
+        assert!(p.extension, "stamped for feedback");
+        if p.padding {
+            assert!(p.payload.is_empty(), "padding only");
+            seqs.push(p.sequence_number);
+        } else {
+            media += 1;
+        }
+    }
+    (media, seqs)
+}
+
+/// On the camera's line, the first frame is followed by a bandwidth probe:
+/// padding-only packets on the camera's SSRC, numbered after the frame and
+/// carrying the transport-wide sequence (TASK-0845). Never inside a frame
+/// (only after the packet with the marker bit), and never numbered past
+/// media the camera has numbered but not yet sent.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (ours, theirs) = (material(7), material(8));
+    let srtp = Arc::new(Mutex::new(Some(
+        srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
+    )));
+    let mut peer_srtp = srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    let line = super::super::webrtc_video::RtpLine::new(OUR_VIDEO);
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fwd = tokio::spawn(forward_video(
+        rx,
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
+        srtp,
+        super::super::call_health::Kind::VideoSend,
+        OUR_VIDEO,
+        Some(super::super::send_bwe::shared(
+            super::super::twcc::EXTENSION_ID,
+        )),
+        Some(line.clone()),
+    ));
+    // A frame's first packet (no marker): no probe after it.
+    let first = line.take_seq();
+    tx.send(rtp::encode(
+        PT_H264_OFFER,
+        first,
+        90_000,
+        OUR_VIDEO,
+        &[0x7c; 50],
+    ))
+    .unwrap();
+    assert_eq!(received_video(&peer, &mut peer_srtp).await, (1, vec![]));
+    // Its last (marker set), but the camera has already numbered the next
+    // frame's packet: no probe, or padding would overtake it.
+    let last = line.take_seq();
+    let next = line.take_seq();
+    let frame = |seq| {
+        let mut p = rtp::encode(PT_H264_OFFER, seq, 90_000, OUR_VIDEO, &[0x7c; 50]);
+        p[1] |= 0x80;
+        p
+    };
+    tx.send(frame(last)).unwrap();
+    assert_eq!(received_video(&peer, &mut peer_srtp).await, (1, vec![]));
+    // That frame sent, nothing else numbered: the probe follows it.
+    tx.send(frame(next)).unwrap();
+    let (media, seqs) = received_video(&peer, &mut peer_srtp).await;
+    assert_eq!(media, 1);
+    assert!(seqs.len() >= 5, "probe packets {}", seqs.len());
+    let want: Vec<u16> = (1..=seqs.len() as u16)
+        .map(|i| next.wrapping_add(i))
+        .collect();
+    assert_eq!(seqs, want, "numbered on after the frame");
+    drop(tx);
     tokio::time::timeout(Duration::from_secs(5), fwd)
         .await
         .unwrap()

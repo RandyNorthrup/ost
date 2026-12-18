@@ -40,6 +40,12 @@ Item {
     id: root
     property string mode: "new"
     property var event: ({})
+    /// That day's events around this one, for the RSVP popover's day view
+    /// (the calendar sets them when it shows the page beside Activity).
+    property var dayEvents: []
+    /// The window's theme, typed (one context lookup for what reads it
+    /// through root: the RSVP popover).
+    readonly property Theme th: theme
     property var detail: ({})
     property var teams: []
     property var people: []
@@ -336,20 +342,29 @@ Item {
     /// testpc2 as OST Test 2, 2026-11-29: Calendar ▸ View event opens
     /// Outlook's reading form); your own channel meeting and one read from
     /// its team's calendar are Teams' channel event page.
-    readonly property bool outlookPage: existing && (!channel || (mode === "view" && !teamCalendarEvent))
+    readonly property bool outlookPage: existing && !teamsPage && (!channel || (mode === "view" && !teamCalendarEvent))
     /// Shown in Teams 26334's window over the calendar (CalendarView,
     /// TASK-0739): the title strip is #EBEBEB with no line under it.
     property bool windowed: false
     /// New ▸ Channel meeting's form (Teams 26334's New meeting window):
     /// its bar is Show as ▾, "Category: None ▾" and … (TASK-0758).
     property bool channelForm: false
+    /// Teams' own meeting page in place of Outlook's form: Activity shows
+    /// a Calendar item's meeting so (Teams 26304 on testpc2 as OST Test 2,
+    /// 2026-12-11: the calendar icon, the subject, Chat / Shared / Details;
+    /// Remove from calendar on a canceled one, Copy link, Forward, Show
+    /// as; the Tracking pane), the calendar's own View event Outlook's.
+    property bool teamsPage: false
+    /// Back in the calendar from its own window: not popped out, and not
+    /// Teams' page any more (that's Activity's).
+    function backFromPopOut() { root.poppedOut = false; root.teamsPage = false }
     /// A channel meeting read from its team's calendar (not in yours: the
     /// Meetings pane's): Teams' channel event page, Add to calendar and
     /// Copy link in place of the answers.
     readonly property bool teamCalendarEvent: String(event.calendar_id || "").startsWith("group:")
     /// A channel meeting someone else set up (an invitation, or read from
     /// its team's calendar): Teams' page has Copy link and Forward.
-    readonly property bool forwardable: readOnly && (teamCalendarEvent || !!channel)
+    readonly property bool forwardable: readOnly && (teamCalendarEvent || !!channel || teamsPage)
     /// Who set the meeting up: a channel meeting's person (its
     /// SkypeTeamsProperties' uid, from the detail), not the team Graph
     /// names; your own page, you.
@@ -652,7 +667,9 @@ Item {
         channel = ev.channel_id ? { teamId: ev.team_id || "", teamName: ev.team_name || "", channelId: ev.channel_id, channelName: ev.channel_name || "" } : null
         // (A channel meeting's page keeps its "Microsoft Teams Meeting" as a
         // chip, as Teams' form does; Outlook's form hides it.)
-        if (ev.channel_id) setPlaces(placesOf(ev.location, ev.attendees))
+        // (Teams' own page beside Activity's feed lists any meeting's places
+        // as chips too.)
+        if (ev.channel_id || root.teamsPage) setPlaces(placesOf(ev.location, ev.attendees))
         else location = (ev.location && !(online && ev.location === "Microsoft Teams Meeting")) ? ev.location : ""
         roomsKnown = (ev.attendees || []).length > 0; removedPlaces = []
         recurrence = scopedRecurrence(fromGraph(ev.recurrence, startAt))
@@ -914,6 +931,14 @@ Item {
     function stripCloseForTest() { obCloseTap.tapped(null, Qt.LeftButton) }
     function discardShownForTest() { return discardDialog.visible }
     function discardOkForTest() { discardOk.clicked() }
+    /// Leave the form for something else (another Activity item while it
+    /// shows there): "Discard event" first when it holds changes; on OK it
+    /// closes, then `then` runs.
+    property var discardThen: null
+    function confirmLeave(then) {
+        if (!root.readOnly && (root.dirty || root.outlookChanged)) { discardThen = then; discardDialog.open() }
+        else then()
+    }
     // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
     // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
     // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
@@ -928,6 +953,8 @@ Item {
         closePolicy: Popup.CloseOnEscape
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         onOpened: discardOk.forceActiveFocus()
+        // Cancel and Escape both drop the deferred destination (OK takes it first).
+        onClosed: root.discardThen = null
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
         contentItem: Item {
             Text { x: 25; y: 25; text: qsTr("Discard event"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
@@ -935,7 +962,7 @@ Item {
             Row {
                 anchors.right: parent.right; anchors.rightMargin: 25; y: 117
                 spacing: 8
-                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { discardDialog.close(); root.closed() } }
+                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { const then = root.discardThen; root.discardThen = null; discardDialog.close(); root.closed(); if (then) then() } }
                 FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
             }
             Accessible.role: Accessible.Dialog
@@ -1210,16 +1237,25 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             FormButton {
-                visible: !!root.primaryKind && (root.primaryKind !== "join" || !!root.event.join_url)
+                visible: !!root.primaryKind && (root.primaryKind !== "join" || (!!root.event.join_url && !(root.teamsPage && root.event.is_cancelled)))
                 primary: true; label: root.primaryLabel; enabledState: root.primaryEnabled
                 icon: ({ join: "video-20", send: "send-20", save: "save-20" })[root.primaryKind] || ""
                 onClicked: root.primaryAction()
             }
             // (In a window of its own the window closes it: Teams 26334's
-            // New meeting window has Save only, TASK-0758.)
-            FormButton { visible: !root.poppedOut; label: qsTr("Close"); onClicked: root.closed() }
+            // New meeting window has Save only, TASK-0758. Teams' page
+            // beside Activity's feed has no Close either: Open meeting
+            // details in new window, its open icon.)
+            FormButton { visible: !root.poppedOut && !root.teamsPage; label: qsTr("Close"); onClicked: root.closed() }
+            BarButton {
+                id: teamsPop
+                visible: root.teamsPage && !root.poppedOut
+                anchors.verticalCenter: parent.verticalCenter
+                icon: "open-20"; tip: qsTr("Open meeting details in new window")
+                onClicked: root.command("popout")
+            }
         }
-        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
     }
 
     // ── command bar ─────────────────────────────────────────────────
@@ -1521,6 +1557,23 @@ Item {
             // ost-test1, 2026-11-27: Cancel meeting, a line, Copy link,
             // Show as greyed, ···.)
             Rectangle { visible: root.mode === "edit"; width: 1; height: 20; y: 10; color: theme.divider }
+            // An invitation on Teams' page (an Activity item's meeting): RSVP ▾
+            // first, brand, then a line (Teams 26304.1215.5447.8183 on testpc2
+            // as OST Test 2, 2026-12-15: RSVP ▾ | Copy link, Forward, Show as).
+            BarButton2 {
+                id: rsvpBarBtn
+                visible: root.teamsPage && root.readOnly && !!root.event.id && !root.event.is_organizer && !root.event.is_cancelled && !root.teamCalendarEvent
+                icon: "arrow-reply-20"; label: qsTr("RSVP"); strong: true; chevron: true
+                onClicked: rsvpPop.openFor(rsvpBarBtn)
+            }
+            Rectangle { visible: rsvpBarBtn.visible; width: 1; height: 20; y: 10; color: root.th.divider }
+            // A canceled meeting you were invited to, on Teams' page: Remove
+            // from calendar (its trash icon, brand), then a line.
+            BarButton2 {
+                visible: root.teamsPage && root.readOnly && !!root.event.is_cancelled
+                icon: "delete-20"; label: qsTr("Remove from calendar"); strong: true
+                onClicked: root.command("remove")
+            }
             // A team calendar's meeting (Teams' channel event page: Add to
             // calendar, a line, Copy link, Forward, Show as greyed).
             BarButton2 {
@@ -1528,7 +1581,8 @@ Item {
                 icon: "add-20"; iconColor: theme.brand; label: qsTr("Add to calendar"); strong: true
                 onClicked: root.addToCalendar()
             }
-            Rectangle { visible: root.readOnly && root.teamCalendarEvent; width: 1; height: 20; y: 10; color: theme.divider }
+            // (Also the line after Remove from calendar on Teams' page.)
+            Rectangle { visible: root.readOnly && (root.teamCalendarEvent || (root.teamsPage && !!root.event.is_cancelled)); width: 1; height: 20; y: 10; color: theme.divider }
             BarButton2 { visible: (root.mode === "edit" || root.forwardable) && !!root.event.join_url; icon: "link-20"; label: qsTr("Copy link"); onClicked: root.copyLink() }
             // A channel meeting you're invited to or read from its team's
             // calendar: Forward (Teams desktop on testpc2 as OST Test 2,
@@ -1597,7 +1651,7 @@ Item {
             }
             BarButton2 { visible: !root.readOnly; icon: "more-horizontal-20"; label: ""; accessible: qsTr("Meeting options"); onClicked: { root.paneOpen = true } }
         }
-        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { visible: !root.outlookPage; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
     }
     // Copilot's 44 px round button right of the command bar (white, the
     // depth-16 shadow, its 24 px logo).
@@ -1633,8 +1687,14 @@ Item {
     MenuPopup {
         id: seriesMenu
         property string response: ""
+        // (What the RSVP popover chose: Notify organizer and its email.
+        // Back to sending, with no note, once it closes.)
+        property bool send: true
+        property string note: ""
         items: [{ label: qsTr("This event") }, { label: qsTr("All events in the series") }]
-        onPicked: i => root.respond(response, true, "", i === 1)
+        onPicked: i => root.respond(seriesMenu.response, seriesMenu.send, seriesMenu.note, i === 1)
+        // (After the pick: the menu closes, then reports it.)
+        onClosed: Qt.callLater(function () { seriesMenu.send = true; seriesMenu.note = "" })
     }
 
     // ── the fields ──────────────────────────────────────────────────
@@ -2196,6 +2256,9 @@ Item {
                 // line of text: Teams on testpc2, 2026-11-29.)
                 FieldBox {
                     id: locArea
+                    // (A room's chip can be removed only where its removal is sent: a
+                    // channel meeting's page; elsewhere the update keeps the booking.)
+                    function chipRemovable(room) { return removable && (root.placesListed || !room) }
                     width: scroller.fieldW; height: root.readOnly ? 32 : Math.max(50, layout.rows * 45 + 2)
                     color: root.readOnly ? "transparent" : theme.inputFilled
                     focused: locationInput.activeFocus
@@ -2240,7 +2303,10 @@ Item {
                             Text { x: 33; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.placeStatus(locChip.modelData); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
                                    color: locChip.modelData.room ? root.availabilityColor(root.chipAvailability(locChip.modelData)) : theme.textStrong }
                             Item {
-                                visible: locArea.removable
+                                // (A room goes only where its removal is sent: a
+                                // channel meeting's page; elsewhere the update keeps
+                                // the booking, so the chip stays.)
+                                visible: locArea.chipRemovable(locChip.modelData.room)
                                 anchors.right: parent.right; width: 30; height: parent.height
                                 FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.text }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -2273,7 +2339,7 @@ Item {
                         Keys.onPressed: e => {
                             if (e.key !== Qt.Key_Backspace || text) return
                             if (root.outlookPage && root.location) { root.location = ""; root.markDirty(); e.accepted = true }
-                            else if (!root.outlookPage && root.places.length) { root.removePlace(root.places.length - 1); e.accepted = true }
+                            else if (!root.outlookPage && root.places.length && (root.placesListed || !root.places[root.places.length - 1].room)) { root.removePlace(root.places.length - 1); e.accepted = true }
                         }
                         onActiveFocusChanged: if (!activeFocus && text.trim()) root.commitLocation()
                         Accessible.name: qsTr("Add location")
@@ -4385,6 +4451,161 @@ Item {
         }
     }
 
+    // Teams' RSVP popover on an invitation's page (Teams 26304.1215.5447.8183
+    // on testpc2, 2026-12-15): "RSVP • <day>" (14/600) and a close button;
+    // the day around the meeting with that day's other events beside it
+    // (hours 80 apart, now's red line); Notify organizer (on); Write an
+    // email (optional); then Accept, Tentative and Decline (32 tall, a
+    // #BDBDBD edge). The answer goes as the others do (respond): with the
+    // email to the organizer when Notify organizer is on.
+    Popup {
+        id: rsvpPop
+        parent: Overlay.overlay
+        width: 355; padding: 16
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: FluentSurface { depth: 16; radius: 8; color: root.th.surface }
+        property bool notify: true
+        readonly property real hourPx: 80
+        readonly property real meetingStart: Date.parse(root.event.start_utc || "")
+        // (The view starts half an hour before the meeting, on the quarter hour.)
+        readonly property real from: isNaN(meetingStart) ? Date.now() : Math.floor((meetingStart - 30 * 60000) / (15 * 60000)) * 15 * 60000
+        readonly property real until: from + 220 / hourPx * 3600000
+        /// The events the view shows, side by side where they overlap.
+        readonly property var blocks: {
+            const evs = (root.dayEvents.length ? root.dayEvents : [root.event]).filter(e => !e.is_all_day && !e.is_cancelled)
+                .map(e => ({ subject: e.subject || qsTr("(No title)"), place: e.location || "", s: Date.parse(e.start_utc || ""), e: Date.parse(e.end_utc || ""), own: e.id === root.event.id }))
+                .filter(b => !isNaN(b.s) && !isNaN(b.e) && b.e > rsvpPop.from && b.s < rsvpPop.until)
+                .sort((a, b) => a.s - b.s || b.e - a.e)
+            const ends = []
+            for (const b of evs) {
+                let c = ends.findIndex(t => t <= b.s)
+                if (c < 0) { c = ends.length; ends.push(0) }
+                ends[c] = b.e; b.col = c
+            }
+            for (const b of evs) b.cols = Math.max(1, ends.length)
+            return evs
+        }
+        /// The hour lines' places and labels, and the blocks' boxes and colours
+        /// (the day view is 323 wide: 52 for the hours, then the events).
+        // (On local whole hours: a zone half an hour off UTC labels its own.)
+        readonly property var hourRows: LocalDate.hourLines(rsvpPop.from, 4).map(at => ({
+            y: (at - rsvpPop.from) / 3600000 * rsvpPop.hourPx, label: Qt.locale().toString(new Date(at), "h AP"),
+            font: root.th.font, color: root.th.textSecondary, line: root.th.dividerSoft }))
+        readonly property var blockRows: rsvpPop.blocks.map(b => {
+            var colW = (323 - 52 - 4) / b.cols, top = Math.max(b.s, rsvpPop.from), bottom = Math.min(b.e, rsvpPop.until)
+            return { x: 52 + b.col * colW, y: (top - rsvpPop.from) / 3600000 * rsvpPop.hourPx, w: colW - 2,
+                     h: Math.max(20, (bottom - top) / 3600000 * rsvpPop.hourPx - 1), subject: b.subject, place: b.place,
+                     fill: root.th.pick("#E8EBFA", "#2F2F4A", "#000000"), bar: root.th.brand, edge: root.th.highContrast,
+                     text: root.th.text, sub: root.th.textSecondary, font: root.th.font }
+        })
+        function openFor(btn) {
+            const p = btn.mapToItem(null, 0, btn.height + 4)
+            x = Math.max(8, Math.min(p.x, rsvpPop.parent.width - width - 8)); y = p.y
+            notify = true; rsvpMail.text = ""
+            open()
+        }
+        function answer(r, btn) {
+            const send = rsvpPop.notify, note = rsvpPop.notify ? rsvpMail.text.trim() : ""
+            close()
+            if (root.isSeries) { seriesMenu.response = r; seriesMenu.send = send; seriesMenu.note = note; seriesMenu.parent = btn; seriesMenu.y = btn.height + 4; seriesMenu.open() }
+            else root.respond(r, send, note, false)
+        }
+        contentItem: Column {
+            spacing: 12
+            Item {
+                width: parent.width; height: 24
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter; width: parent.width - 32; elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    text: {
+                        const d = new Date(rsvpPop.meetingStart), t = new Date()
+                        const day = isNaN(d) ? "" : Qt.locale().toString(d, "dddd, MMMM d")
+                        return qsTr("RSVP") + " • " + (!isNaN(d) && d.toDateString() === t.toDateString() ? qsTr("Today, %1").arg(day) : day)
+                    }
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
+                }
+                FluentIcon {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    name: "dismiss-20"; size: 20; color: root.th.textSecondary
+                    TapHandler { onTapped: rsvpPop.close() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Close")
+                }
+            }
+            Rectangle {
+                width: parent.width; height: 220; radius: 4; clip: true
+                color: root.th.surface; border.width: 1; border.color: root.th.stroke
+                // the hours and the events, laid out here (a delegate reads only
+                // its own model)
+                Repeater {
+                    model: rsvpPop.hourRows
+                    Item {
+                        id: hourRow
+                        required property var modelData
+                        y: hourRow.modelData.y; width: 323; height: 1
+                        Text { x: 8; y: -8; width: 40; textFormat: Text.PlainText; text: hourRow.modelData.label; font.family: hourRow.modelData.font; font.pixelSize: 12; color: hourRow.modelData.color }
+                        Rectangle { x: 52; width: 271; height: 1; color: hourRow.modelData.line }
+                    }
+                }
+                Repeater {
+                    model: rsvpPop.blockRows
+                    Rectangle {
+                        id: rsvpBlock
+                        required property var modelData
+                        x: rsvpBlock.modelData.x; y: rsvpBlock.modelData.y; width: rsvpBlock.modelData.w; height: rsvpBlock.modelData.h
+                        radius: 2
+                        color: rsvpBlock.modelData.fill
+                        border.width: rsvpBlock.modelData.edge ? 1 : 0; border.color: rsvpBlock.modelData.text
+                        Rectangle { width: 3; height: rsvpBlock.height; color: rsvpBlock.modelData.bar }
+                        Column {
+                            x: 8; y: 2; width: rsvpBlock.width - 10
+                            Text { width: rsvpBlock.width - 10; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.subject; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: rsvpBlock.modelData.text }
+                            Text { visible: !!rsvpBlock.modelData.place; width: rsvpBlock.width - 10; elide: Text.ElideRight; textFormat: Text.PlainText; text: rsvpBlock.modelData.place; font.family: rsvpBlock.modelData.font; font.pixelSize: 12; color: rsvpBlock.modelData.sub }
+                        }
+                    }
+                }
+                // now
+                Rectangle {
+                    readonly property real now: Date.now()
+                    visible: now >= rsvpPop.from && now < rsvpPop.until
+                    x: 52; y: (now - rsvpPop.from) / 3600000 * rsvpPop.hourPx
+                    width: parent.width - 52; height: 2; color: root.th.hc("#C4314B", "#FFFF00")
+                }
+            }
+            Item {
+                width: parent.width; height: 24
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Notify organizer"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                OutlookSwitch {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    on: rsvpPop.notify; accessible: qsTr("Notify organizer")
+                    onToggled: rsvpPop.notify = !rsvpPop.notify
+                }
+            }
+            Rectangle {
+                visible: rsvpPop.notify
+                width: parent.width; height: 32; radius: 4
+                color: root.th.inputFilled
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: rsvpMail.activeFocus ? 2 : 1; color: rsvpMail.activeFocus ? root.th.brand : root.th.textSecondary }
+                TextInput {
+                    id: rsvpMail
+                    x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
+                    clip: true; selectByMouse: true
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                    Text { visible: !rsvpMail.text; textFormat: Text.PlainText; text: qsTr("Write an email (optional)"); font: rsvpMail.font; color: root.th.textSecondary }
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Write an email (optional)")
+                }
+            }
+            Row {
+                spacing: 8
+                OutlookButton { id: rsvpAccept; icon: "checkmark-20"; label: qsTr("Accept"); onClicked: rsvpPop.answer("Accept", rsvpAccept) }
+                OutlookButton { id: rsvpTentative; icon: "question-20"; label: qsTr("Tentative"); onClicked: rsvpPop.answer("Tentative", rsvpTentative) }
+                OutlookButton { id: rsvpDecline; icon: "dismiss-20"; label: qsTr("Decline"); onClicked: rsvpPop.answer("Decline", rsvpDecline) }
+            }
+        }
+    }
+
     // ── harness ─────────────────────────────────────────────────────
     /// The channel meeting page as drawn (--channel-meeting-page-test).
     function pageStateForTest() {
@@ -4398,6 +4619,14 @@ Item {
                  outlook: outlookPage, answered: outlookAnswer, bar: primaryLabel, dirty: dirty }
     }
     function addedTabActionForTest(key, t) { addedTabAction(key, t) }
+    /// The RSVP button and its popover (--activity-calendar-test): `show`
+    /// opens it (false closes it); what it shows.
+    function rsvpForTest(show) {
+        if (show && rsvpBarBtn.visible) rsvpPop.openFor(rsvpBarBtn)
+        else if (!show) rsvpPop.close()
+        return { button: rsvpBarBtn.visible, open: rsvpPop.opened, notify: rsvpPop.notify, events: rsvpPop.blockRows.map(b => b.subject),
+                 hours: rsvpPop.hourRows.map(h => h.label), x: Math.round(rsvpPop.x), y: Math.round(rsvpPop.y), w: rsvpPop.width, h: Math.round(rsvpPop.height) }
+    }
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
     /// An answered invitation's response menu (Accepted ▾), opened.

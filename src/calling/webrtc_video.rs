@@ -117,15 +117,25 @@ impl Reorder {
         }
         self.counts.early += 1;
         self.held.push(p);
-        let base = self.held[0].timestamp;
+        // The missing packet isn't coming: go on past hole after hole
+        // until what's still held is back inside the window (not one hole
+        // per packet that comes, which would hold a picture behind several
+        // losses for as many packets).
+        while self.over_limits() && self.give_up(out) {}
+    }
+
+    /// What's held is more than the window allows: too many packets, or
+    /// spanning more than `REORDER_TICKS` of the stream.
+    fn over_limits(&self) -> bool {
+        let Some(first) = self.held.first() else {
+            return false;
+        };
+        let base = first.timestamp;
         let (lo, hi) = self.held.iter().fold((0i32, 0i32), |(lo, hi), h| {
             let d = h.timestamp.wrapping_sub(base) as i32;
             (lo.min(d), hi.max(d))
         });
-        if self.held.len() > REORDER_PACKETS || hi.abs_diff(lo) > REORDER_TICKS {
-            // The missing packet isn't coming.
-            self.give_up(out);
-        }
+        self.held.len() > REORDER_PACKETS || hi.abs_diff(lo) > REORDER_TICKS
     }
 
     /// Goes on after the gap: the held packets from the oldest on (the
@@ -1399,13 +1409,14 @@ impl SendControl {
     }
 
     /// The most the peer's negotiated level takes (see
-    /// [`negotiated_limits`]); a processor's request may ask for less.
-    pub fn set_ceiling(&self, l: SendLimits) {
-        *self.ceiling.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
+    /// [`negotiated_limits`]; None: all we send); a processor's request may
+    /// ask for less. Set again whenever an answer negotiates the camera.
+    pub fn set_ceiling(&self, l: Option<SendLimits>) {
+        *self.ceiling.lock().unwrap_or_else(|e| e.into_inner()) = l;
     }
 
     /// The processor's latest request, held to the negotiated ceiling.
-    fn get(&self) -> Option<SendLimits> {
+    pub(super) fn get(&self) -> Option<SendLimits> {
         let asked = *self.limits.lock().unwrap_or_else(|e| e.into_inner());
         let ceiling = *self.ceiling.lock().unwrap_or_else(|e| e.into_inner());
         match (asked, ceiling) {
@@ -1422,7 +1433,9 @@ impl SendControl {
 /// What H.264 level `profile` (a profile-level-id, hex) takes, in
 /// macroblocks a frame and a second (Table A-1 of the standard), as the
 /// peer's `fmtp` (`max-fs`, `max-mbps` raise them, RFC 6184) allows. The
-/// frame rate is what the second's macroblocks leave at the largest frame.
+/// frame rate is what the second's macroblocks leave at the largest frame
+/// we send (no larger than the peer's frame limit): a peer that takes
+/// 1080p frames but 720p30's macroblocks a second gets 720p30.
 /// `None` when the level is unknown or takes all we send.
 pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
     let level = u32::from_str_radix(profile.get(4..6)?, 16).ok()?;
@@ -1450,8 +1463,9 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
     };
     let fs = fs.max(param("max-fs").unwrap_or(0));
     let mbps = mbps.max(param("max-mbps").unwrap_or(0));
-    let fps = (mbps / fs).clamp(1, SEND_FPS);
-    (fs < (SEND_W / 16) * (SEND_H / 16) || fps < SEND_FPS).then_some(SendLimits {
+    let largest_sent = (SEND_W / 16) * (SEND_H / 16);
+    let fps = (mbps / fs.min(largest_sent)).clamp(1, SEND_FPS);
+    (fs < largest_sent || fps < SEND_FPS).then_some(SendLimits {
         max_fs: fs,
         max_kbps: u32::MAX,
         max_fps: fps,
@@ -1604,14 +1618,45 @@ impl RtpLine {
 
     /// The next packet's sequence number (unique even while an old sender
     /// is still finishing beside a new one).
-    fn take_seq(&self) -> u16 {
+    pub(crate) fn take_seq(&self) -> u16 {
         self.next_seq.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// The sequence number after `last`, if nothing has taken it yet: a
+    /// probe numbers on from the last packet sent only while no other
+    /// packet has been numbered, so it never overtakes media waiting to go.
+    pub(crate) fn take_seq_after(&self, last: u16) -> Option<u16> {
+        let next = last.wrapping_add(1);
+        self.next_seq
+            .compare_exchange(
+                next,
+                next.wrapping_add(1),
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
+            .ok()
     }
 
     /// The RTP timestamp now (90 kHz from when the line was set up).
     fn timestamp(&self) -> u32 {
         (self.epoch.elapsed().as_micros() * 90 / 1000) as u32
     }
+}
+
+/// A padding-only RTP packet (RFC 3550 5.1: the P bit, `pad` bytes of
+/// which the last says how many), for bandwidth probes: receivers skip it
+/// as media but report its arrival in transport-wide feedback.
+pub fn padding_packet(pt: u8, seq: u16, timestamp: u32, ssrc: u32, pad: usize) -> Vec<u8> {
+    let pad = pad.clamp(1, 255);
+    let mut p = Vec::with_capacity(12 + pad);
+    p.push(0xA0);
+    p.push(pt & 0x7f);
+    p.extend_from_slice(&seq.to_be_bytes());
+    p.extend_from_slice(&timestamp.to_be_bytes());
+    p.extend_from_slice(&ssrc.to_be_bytes());
+    p.resize(12 + pad, 0);
+    p[11 + pad] = pad as u8;
+    p
 }
 
 impl VideoSender {
@@ -1864,7 +1909,9 @@ impl Overuse {
 /// picture is sharper than a 720p one starved of bits, so the size follows
 /// the bitrate. Steps are rare (each one is a new encoder and a keyframe):
 /// down after the rate stays too low for BITRATE_DOWN, up only after it
-/// stays clearly above the larger size's need for BITRATE_UP.
+/// stays clearly above the larger size's need, with room for that size's
+/// first keyframe, for all of BITRATE_UP (longer than an estimate's
+/// sawtooth on a tight link, so its peaks don't count).
 pub struct BitrateScaler {
     /// Index into BITRATE_FS.
     level: usize,
@@ -1885,8 +1932,17 @@ const BITRATE_MIN_KBPS: [u32; 5] = [1000, 500, 250, 150, 0];
 /// A larger size is only returned to at this much over its minimum, so a
 /// rate hovering around a limit doesn't flip back and forth.
 const BITRATE_UP_MARGIN: f64 = 1.3;
+/// A step up starts with a keyframe of about this many frames' bits, sent
+/// at once: the rate must have room for it on top, or on a link at its
+/// limit the keyframe is what gets lost (and the picture freezes).
+const BITRATE_UP_KEYFRAME_FRAMES: f64 = 8.0;
 const BITRATE_DOWN: std::time::Duration = std::time::Duration::from_secs(2);
-const BITRATE_UP: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long the rate must stay over a step up's need without a dip: a
+/// send-side estimate on a capped link saws between its limit and about
+/// 0.6 of it over 20 s or so, and a step up on a peak lands at the link's
+/// edge (measured on a 1 Mbit/s link, 2026-12-17: 540p at 857 kbit/s from
+/// a 10 s peak, then a 5 s freeze).
+const BITRATE_UP: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl Default for BitrateScaler {
     fn default() -> Self {
@@ -1932,6 +1988,13 @@ impl BitrateScaler {
         BITRATE_MIN_KBPS[level] as f64 * fps.clamp(1, 60) as f64 / 30.0
     }
 
+    /// What a step up to `level` needs, in kbit/s at `fps`: its minimum
+    /// with the margin, and its first keyframe's bits within a second.
+    fn up_kbps(level: usize, fps: u32) -> f64 {
+        let need = Self::min_kbps(level, fps);
+        need * BITRATE_UP_MARGIN + need / fps.clamp(1, 60) as f64 * BITRATE_UP_KEYFRAME_FRAMES
+    }
+
     /// The video rate is `kbps` at `fps` frames a second: the new step, if
     /// it changes.
     pub fn note(&mut self, kbps: u32, fps: u32) -> Option<usize> {
@@ -1941,8 +2004,7 @@ impl BitrateScaler {
     fn note_at(&mut self, kbps: u32, fps: u32, now: std::time::Instant) -> Option<usize> {
         let kbps = kbps as f64;
         let low = kbps < Self::min_kbps(self.level, fps);
-        let high =
-            self.level > 0 && kbps >= Self::min_kbps(self.level - 1, fps) * BITRATE_UP_MARGIN;
+        let high = self.level > 0 && kbps >= Self::up_kbps(self.level - 1, fps);
         self.below = low.then(|| self.below.unwrap_or(now));
         self.above = high.then(|| self.above.unwrap_or(now));
         let next = if self.below.is_some_and(|t| now - t >= BITRATE_DOWN) {
@@ -1967,16 +2029,40 @@ struct Rates {
     kbps: u32,
     /// None while the call's estimate is still settling.
     scaler_kbps: Option<u32>,
+    /// What it would send with the uplink to itself: what the call's other
+    /// video senders are told (see [`super::send_bwe::SendSide::want_video`]).
+    want: u32,
+}
+
+/// `budget` (kbit/s) split between video senders that would send `mine`
+/// and `others`, max-min fair: each gets what it wants up to an equal
+/// share, and what one leaves goes to the rest. Returns `mine`'s part.
+fn fair_share(budget: u32, mine: u32, others: &[u32]) -> u32 {
+    let mut wants: Vec<u32> = others.iter().copied().chain([mine]).collect();
+    wants.sort_unstable();
+    let (mut left, mut n) = (budget, wants.len() as u32);
+    for w in wants {
+        let equal = left / n;
+        if w > equal {
+            // This one and every larger one get the equal share.
+            return mine.min(equal);
+        }
+        left -= w;
+        n -= 1;
+    }
+    mine
 }
 
 /// The rates for `cfg` (`motion`: a shared screen that moves), given the
-/// call's send-side `estimate` (bit/s, settled) and a meeting processor's
-/// `limits`.
+/// call's send-side `estimate` (bit/s, settled), a meeting processor's
+/// `limits`, and what the call's other video senders would send (`others`,
+/// kbit/s: a camera and a shared screen split the estimate).
 fn rates(
     cfg: &SendConfig,
     motion: bool,
     estimate: Option<(u64, bool)>,
     limits: Option<SendLimits>,
+    others: &[u32],
 ) -> Rates {
     let (base_fps, base_kbps) = if motion {
         (MOTION_FPS, MOTION_KBPS)
@@ -1985,20 +2071,23 @@ fn rates(
     } else {
         (cfg.fps, cfg.kbps)
     };
-    // What the uplink takes for video: what the estimate leaves after
-    // audio and packet overhead (Teams' encoder follows its send limit the
-    // same way), else the configured rate.
+    let limit_kbps = limits.map_or(base_kbps, |l| l.max_kbps.clamp(50, 4000));
+    // What the uplink takes for this sender's video: its part of what the
+    // estimate leaves after audio and packet overhead (Teams' encoder
+    // follows its send limit the same way), else the configured rate. Its
+    // part as if it wanted all its rate, so a cap that is lifted doesn't
+    // leave the scaler small.
     let uplink_kbps = match estimate {
         Some((bps, _)) => {
-            base_kbps.min((((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32)
+            let budget = (((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32;
+            fair_share(budget, base_kbps, others).max(50)
         }
         None => base_kbps,
     };
     Rates {
         fps: limits.map_or(base_fps, |l| l.max_fps.clamp(1, 30)),
-        kbps: limits
-            .map_or(base_kbps, |l| l.max_kbps.clamp(50, 4000))
-            .min(uplink_kbps),
+        kbps: limit_kbps.min(uplink_kbps),
+        want: limit_kbps.min(base_kbps),
         // The bitrate scaler follows the uplink alone: a meeting's layer
         // request and efficiency mode come with their own size, and a cap
         // that is lifted mustn't leave the camera small. It waits until the
@@ -2048,6 +2137,34 @@ impl Cadence {
     }
 }
 
+/// Holds a sender to its frame rate: a frame goes when it is no more than
+/// a fifth of an interval ahead of its slot, and each frame sent moves the
+/// slot on by one interval. Over any stretch no more than `fps` frames a
+/// second go out (a 30 fps camera sent at a peer's 25 is thinned to 25,
+/// five frames in six), a slower camera is never thinned, and a frame a
+/// little early or late isn't dropped for it.
+#[derive(Default)]
+struct Pacer {
+    /// When the next frame is due.
+    due: Option<std::time::Instant>,
+}
+
+impl Pacer {
+    /// Whether a frame at `now` goes, at `fps` frames a second.
+    fn admit(&mut self, now: std::time::Instant, fps: u32) -> bool {
+        let interval = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
+        if self.due.is_some_and(|due| now + interval / 5 < due) {
+            return false;
+        }
+        // From the slot, not from now, so early frames don't add up and a
+        // late one doesn't cost the next; from at most one interval back,
+        // so a pause banks no more than one frame.
+        let floor = now.checked_sub(interval).unwrap_or(now);
+        self.due = Some(self.due.map_or(now, |due| due.max(floor)) + interval);
+        true
+    }
+}
+
 /// What a camera's sending took, logged every LOG_EVERY.
 #[derive(Default)]
 struct SendStats {
@@ -2061,6 +2178,23 @@ struct SendStats {
 }
 
 const LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A video sender's want on its call's send side, withdrawn when the
+/// sender stops (whichever way its loop ends).
+struct VideoWant {
+    bwe: Option<super::send_bwe::Shared>,
+    ssrc: u32,
+}
+
+impl Drop for VideoWant {
+    fn drop(&mut self) {
+        if let Some(b) = &self.bwe {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .want_video(self.ssrc, 0);
+        }
+    }
+}
 
 fn send_loop(
     frames: mpsc::Receiver<super::camera::YuvFrame>,
@@ -2081,6 +2215,19 @@ fn send_loop(
         bwe,
     } = out;
     let ssrc = line.ssrc();
+    // What the call's other video senders would send; ours is withdrawn
+    // when this sender stops.
+    let others_now = || {
+        bwe.as_ref().map_or_else(Vec::new, |b| {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .other_video(ssrc)
+        })
+    };
+    let _want = VideoWant {
+        bwe: bwe.clone(),
+        ssrc,
+    };
     // Call health: "H264 hw" while the GPU encodes, "H264 sw" (OpenH264)
     // otherwise.
     let media = super::call_health::current();
@@ -2088,7 +2235,7 @@ fn send_loop(
     let mut shown_hw = false;
     let health = media.stream(cfg.health, ssrc);
     let mut sent = 0u64;
-    let mut last_frame: Option<std::time::Instant> = None;
+    let mut pacer = Pacer::default();
     let mut effects = cfg.effects.then(ost_vfx::Processor::new);
     let mut overuse = Overuse::new();
     let mut cadence = Cadence::default();
@@ -2102,7 +2249,7 @@ fn send_loop(
     };
     // Without an estimate the size the configured rate suits from the
     // start (no extra encoder a moment into the call).
-    let start = rates(&cfg, false, estimate_now(), None);
+    let start = rates(&cfg, false, estimate_now(), None, &others_now());
     let mut scaler = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
     let mut stats = SendStats::default();
     let mut logged = std::time::Instant::now();
@@ -2118,16 +2265,20 @@ fn send_loop(
             fps,
             kbps,
             scaler_kbps,
-        } = rates(&cfg, motion, estimate, limits);
+            want,
+        } = rates(&cfg, motion, estimate, limits, &others_now());
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
-        let kbps = if efficient {
-            kbps.min(EFFICIENT_KBPS)
+        let (kbps, want) = if efficient {
+            (kbps.min(EFFICIENT_KBPS), want.min(EFFICIENT_KBPS))
         } else {
-            kbps
+            (kbps, want)
         };
-        // A little under the frame interval, so 15 fps cameras aren't halved.
-        let min_gap = std::time::Duration::from_millis(1000 / fps as u64 * 8 / 10);
+        if let Some(b) = &bwe {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .want_video(ssrc, want);
+        }
         let f = match frames.recv_timeout(std::time::Duration::from_millis(250)) {
             // The newest frame: any that waited while we were busy are
             // skipped, so a slow moment never leaves the picture behind.
@@ -2155,12 +2306,12 @@ fn send_loop(
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
             continue;
         }
-        // Cameras may ignore the frame rate asked for: pace to SEND_FPS.
+        // Cameras may ignore the frame rate asked for, and a peer's level or
+        // a processor may ask for less than the camera gives: pace to `fps`.
         let now = std::time::Instant::now();
-        if last_frame.is_some_and(|t: std::time::Instant| now - t < min_gap) {
+        if !pacer.admit(now, fps) {
             continue;
         }
-        last_frame = Some(now);
         last_sent = now;
         let started = std::time::Instant::now();
         // Overloaded: the camera a step smaller, before the effects, and
@@ -3030,6 +3181,45 @@ mod overuse_tests {
         assert!(c.interval(30) <= Duration::from_millis(60));
     }
 
+    /// How many of `n` frames `every` apart (every other one `2 * jitter`
+    /// late) the pacer lets through at `fps`.
+    fn paced(n: u32, every: Duration, jitter: Duration, fps: u32) -> u32 {
+        let (mut p, start) = (Pacer::default(), Instant::now());
+        (0..n)
+            .filter(|&i| {
+                let late = if i % 2 == 0 { jitter * 2 } else { Duration::ZERO };
+                p.admit(start + every * i + late, fps)
+            })
+            .count() as u32
+    }
+
+    #[test]
+    fn frames_are_paced_to_the_frame_rate_asked_for() {
+        let ms = Duration::from_millis;
+        let at_30 = Duration::from_secs_f64(1.0 / 30.0);
+        // A 30 fps camera for a peer whose level takes 25: 10 s carry 250
+        // frames, not 300 (the old 80 %-of-an-interval gap let all through).
+        assert_eq!(paced(300, at_30, ms(0), 25), 250);
+        // A camera at the rate asked for loses nothing, even a little
+        // early and late in turn.
+        assert_eq!(paced(300, at_30, ms(0), 30), 300);
+        assert_eq!(paced(300, at_30, ms(3), 30), 300);
+        // A 15 fps camera at 30 isn't halved, nor a 30 fps one at 24 thinned
+        // to less than 24.
+        assert_eq!(paced(150, at_30 * 2, ms(2), 30), 150);
+        assert_eq!(paced(300, at_30, ms(0), 24), 240);
+        // A screen captured at 30 for a 5 fps share: 5 a second.
+        assert!(paced(300, at_30, ms(0), 5) <= 51);
+        // A pause banks one frame at most: after 2 s without frames, the
+        // third of three frames 5 ms apart waits at 25 fps.
+        let (mut p, t) = (Pacer::default(), Instant::now());
+        let after = t + Duration::from_secs(2);
+        assert!(p.admit(t, 25));
+        assert!(p.admit(after, 25));
+        assert!(p.admit(after + ms(5), 25));
+        assert!(!p.admit(after + ms(10), 25));
+    }
+
     #[test]
     fn a_peer_level_below_720p30_bounds_the_camera() {
         // Baseline 3.0 with nothing raised: 1620 macroblocks, 40500 a
@@ -3046,6 +3236,12 @@ mod overuse_tests {
             None
         );
         assert_eq!(negotiated_limits("42e01f", ""), None);
+        // 3.1 with 1080p frames allowed: still 720p30's macroblocks a
+        // second, all a 720p camera needs (not 108000 / 8160 = 13 fps).
+        assert_eq!(negotiated_limits("42e01f", "max-fs=8160"), None);
+        // 3.0 raised to 1080p frames: 40500 a second is 11 fps at 720p.
+        let wide = negotiated_limits("42e01e", "max-fs=8160").expect("limited");
+        assert_eq!((wide.max_fs, wide.max_fps), (8160, 11));
         let low = negotiated_limits("42e00a", "").expect("1.0");
         assert_eq!((low.max_fs, low.max_fps), (99, 15));
         // Unknown levels and junk limit nothing.
@@ -3058,7 +3254,7 @@ mod overuse_tests {
         let c = SendControl::default();
         assert_eq!(c.get(), None);
         let level = negotiated_limits("42c01e", "").unwrap();
-        c.set_ceiling(level);
+        c.set_ceiling(Some(level));
         assert_eq!(c.get(), Some(level));
         // A larger request is held to it, a smaller one is kept.
         c.set(SendLimits {
@@ -3075,6 +3271,9 @@ mod overuse_tests {
         });
         let got = c.get().unwrap();
         assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (405, 291, 15));
+        // A later answer at a higher level lifts the ceiling.
+        c.set_ceiling(None);
+        assert_eq!(c.get().map(|l| l.max_fs), Some(405));
     }
 
     #[test]
@@ -3117,37 +3316,86 @@ mod bitrate_tests {
         // A 1:1 call without an estimate: the old 600 kbit/s, which the
         // scaler goes by too.
         assert_eq!(
-            rates(&CAMERA, false, None, None),
+            rates(&CAMERA, false, None, None, &[]),
             Rates {
                 fps: 30,
                 kbps: 600,
-                scaler_kbps: Some(600)
+                scaler_kbps: Some(600),
+                want: 600,
             }
         );
         // An estimate of 4 Mbit/s: up to 2.5 Mbit/s. A meeting's small
         // layer caps what is sent, not what the scaler sees.
         let settled = Some((4_000_000, true));
-        assert_eq!(rates(&CAMERA, false, settled, None).kbps, 2500);
-        let r = rates(&CAMERA, false, settled, Some(layer));
+        assert_eq!(rates(&CAMERA, false, settled, None, &[]).kbps, 2500);
+        let r = rates(&CAMERA, false, settled, Some(layer), &[]);
         assert_eq!((r.kbps, r.scaler_kbps), (300, Some(2500)));
         // A poor uplink: 85 % of what the estimate leaves after audio,
         // for both.
-        let r = rates(&CAMERA, false, Some((500_000, true)), None);
+        let r = rates(&CAMERA, false, Some((500_000, true)), None, &[]);
         assert_eq!((r.kbps, r.scaler_kbps), (370, Some(370)));
         // Still settling from the start rate: sent at what it allows, but
         // the size isn't changed yet.
-        let r = rates(&CAMERA, false, Some((600_000, false)), None);
+        let r = rates(&CAMERA, false, Some((600_000, false)), None, &[]);
         assert_eq!((r.kbps, r.scaler_kbps), (455, None));
+    }
+
+    #[test]
+    fn a_camera_and_a_shared_screen_split_the_estimate() {
+        let estimate = Some((2_000_000, true));
+        // 2 Mbit/s leaves 1645 kbit/s for video: the camera alone takes it.
+        let alone = rates(&CAMERA, false, estimate, None, &[]);
+        assert_eq!((alone.kbps, alone.want), (1645, 2500));
+        // With a screen shared at 1500 kbit/s, half each: together no more
+        // than the estimate leaves (each claimed all 1645 before).
+        let share = SendConfig {
+            fps: 10,
+            kbps: 1500,
+            estimated_kbps: 1500,
+            preview: None,
+            repeat: None,
+            health: super::super::call_health::Kind::ShareSend,
+            effects: false,
+        };
+        let camera = rates(&CAMERA, false, estimate, None, &[1500]);
+        let screen = rates(&share, false, estimate, None, &[camera.want]);
+        assert_eq!((camera.kbps, screen.kbps), (822, 822));
+        assert!(camera.kbps + screen.kbps <= 1645);
+        // The camera's scaler goes by its part.
+        assert_eq!(camera.scaler_kbps, Some(822));
+        // A screen the processor holds to 300 kbit/s leaves the rest.
+        let layer = SendLimits {
+            max_fs: 8160,
+            max_kbps: 300,
+            max_fps: 10,
+        };
+        let screen = rates(&share, false, estimate, Some(layer), &[2500]);
+        assert_eq!((screen.kbps, screen.want), (300, 300));
+        let camera = rates(&CAMERA, false, estimate, None, &[screen.want]);
+        assert_eq!(camera.kbps, 1345);
+        // Without an estimate nothing is split: the configured rates.
+        assert_eq!(rates(&CAMERA, false, None, None, &[1500]).kbps, 600);
+    }
+
+    #[test]
+    fn a_budget_is_split_max_min_fair() {
+        assert_eq!(fair_share(1000, 800, &[]), 800);
+        assert_eq!(fair_share(1000, 2500, &[]), 1000);
+        assert_eq!(fair_share(1000, 2500, &[1500]), 500);
+        assert_eq!(fair_share(1000, 2500, &[200]), 800);
+        assert_eq!(fair_share(1000, 200, &[2500]), 200);
+        assert_eq!(fair_share(1000, 300, &[300, 2500]), 300);
+        assert_eq!(fair_share(1000, 2500, &[300, 2500]), 350);
     }
 
     #[test]
     fn without_an_estimate_the_scaler_starts_at_the_rates_size() {
         // 600 kbit/s at 30 fps: 540p from the first frame.
-        let start = rates(&CAMERA, false, None, None);
+        let start = rates(&CAMERA, false, None, None, &[]);
         let s = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
         assert_eq!(s.max_fs(), 2040);
         // An estimate still settling: as it is until it has.
-        let start = rates(&CAMERA, false, Some((600_000, false)), None);
+        let start = rates(&CAMERA, false, Some((600_000, false)), None, &[]);
         assert_eq!(BitrateScaler::starting_at(start.scaler_kbps, 30).level(), 0);
         assert_eq!(BitrateScaler::starting_at(Some(1500), 30).level(), 0);
         assert_eq!(BitrateScaler::starting_at(Some(10), 30).level(), 4);
@@ -3180,15 +3428,38 @@ mod bitrate_tests {
     fn stepping_up_waits_longer_and_wants_a_margin() {
         let (mut s, t0) = (BitrateScaler::new(), Instant::now());
         assert_eq!(feed(&mut s, t0, 0, 3, 300, 30), Some(1));
-        // Just over 720p's minimum is not enough to go back.
-        assert_eq!(feed(&mut s, t0, 4, 30, 1100, 30), None);
+        // Just over 720p's minimum is not enough to go back, nor its margin
+        // without room for a 720p keyframe (1300 + 267 kbit/s).
+        assert_eq!(feed(&mut s, t0, 4, 40, 1100, 30), None);
+        assert_eq!(feed(&mut s, t0, 45, 40, 1500, 30), None);
         // Clearly over it, but not for long enough yet.
-        assert_eq!(feed(&mut s, t0, 40, 9, 1500, 30), None);
+        assert_eq!(feed(&mut s, t0, 90, 29, 1700, 30), None);
         // A dip restarts the wait.
-        assert_eq!(feed(&mut s, t0, 50, 1, 1100, 30), None);
-        assert_eq!(feed(&mut s, t0, 52, 9, 1500, 30), None);
-        assert_eq!(feed(&mut s, t0, 61, 2, 1500, 30), Some(0));
+        assert_eq!(feed(&mut s, t0, 120, 1, 1100, 30), None);
+        assert_eq!(feed(&mut s, t0, 122, 29, 1700, 30), None);
+        assert_eq!(feed(&mut s, t0, 151, 2, 1700, 30), Some(0));
         assert_eq!(s.max_fs(), 0);
+    }
+
+    #[test]
+    fn a_sawing_estimate_doesnt_step_up_to_the_links_edge() {
+        // 360p on a 1 Mbit/s link (2026-12-17): the video rate saws between
+        // about 590 kbit/s and peaks over 540p's 650 that last 19 s. The
+        // peaks used to step it up to 540p at the link's edge, and its
+        // keyframe froze the picture for 5 s.
+        let (mut s, t0) = (BitrateScaler::starting_at(Some(300), 30), Instant::now());
+        assert_eq!(s.max_fs(), 920);
+        for cycle in 0..8 {
+            let at = cycle * 25;
+            assert_eq!(feed(&mut s, t0, at, 4, 590, 30), None);
+            assert_eq!(feed(&mut s, t0, at + 5, 19, 900, 30), None);
+        }
+        assert_eq!(s.max_fs(), 920);
+        // Steady but with no room for 540p's keyframe (650 + 133): it stays.
+        assert_eq!(feed(&mut s, t0, 200, 120, 700, 30), None);
+        // Steady with room, for BITRATE_UP: 540p.
+        assert_eq!(feed(&mut s, t0, 321, 29, 800, 30), None);
+        assert_eq!(feed(&mut s, t0, 350, 2, 800, 30), Some(1));
     }
 
     #[test]

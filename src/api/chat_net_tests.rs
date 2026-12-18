@@ -1887,6 +1887,8 @@ async fn the_chat_list_as_teams_lists_it() {
         assert_eq!(group.member_title, "");
         assert!(group.member_names.contains(&"Ann Alpha".to_string()));
         assert!(group.member_names.contains(&"Ben Beta".to_string()));
+        // The roster the names came from: every known name is one of them.
+        assert!(group.member_count >= group.member_names.len() && group.member_count >= 2);
         assert_eq!(group.last_message_preview.as_deref(), Some("Sent an image"));
         assert!(group.last_message_system);
         assert_eq!(
@@ -1895,11 +1897,14 @@ async fn the_chat_list_as_teams_lists_it() {
         );
         assert_eq!(group.created_ms, 1700000000000);
 
+        // A named chat's members aren't read at start (TASK-0868): its
+        // member line comes once it's opened (below).
         let named = find(&chats, NAMED);
         assert_eq!(named.name, "Project X");
         assert!(named.named && named.hidden && named.cfet);
-        assert_eq!(named.member_title, "Ann");
-        assert!(named.member_names.contains(&"Ann Alpha".to_string()));
+        assert!(server.requests_to(&thread_url(NAMED)).is_empty());
+        assert_eq!(named.member_title, "");
+        assert!(named.member_names.is_empty());
         assert_eq!(
             named.last_message_preview.as_deref(),
             Some("Forwarded a message")
@@ -1945,6 +1950,21 @@ async fn the_chat_list_as_teams_lists_it() {
                 [me_mri(), ANN.to_string(), BEN.to_string()]
             );
             assert_eq!(kept.people[ANN].1.display, "Ann Alpha");
+        }
+
+        // The named chat opened (its members read, as chat_members does):
+        // the next list read shows its member line, and keeps it on disk.
+        thread_member_ids(&client, NAMED).await.unwrap();
+        let chats = list_chats_data(&client, 50).await.unwrap();
+        let named = find(&chats, NAMED);
+        assert_eq!(named.member_title, "Ann");
+        assert!(named.member_names.contains(&"Ann Alpha".to_string()));
+        assert_eq!(server.requests_to(&thread_url(NAMED)).len(), 1);
+        if crate::auth::session() == session {
+            let kept: KeptNames =
+                serde_json::from_slice(&std::fs::read(dir.join("chat-names.json")).unwrap())
+                    .unwrap();
+            assert_eq!(kept.chats[NAMED].1, [me_mri(), ANN.to_string()]);
         }
     }
 
@@ -2032,6 +2052,120 @@ async fn the_chat_list_as_teams_lists_it() {
             federated[0].header("authorization"),
             Some("Bearer test-access")
         );
+    }
+
+    // 7. A cold start with 9 untitled and 5 named group chats (TASK-0868: a
+    // first sign-in read every group chat's thread within a minute and the
+    // chat service held every call for over two minutes): no named chat's
+    // members are read; the untitled ones' are, in the list's order, four
+    // at a time with at least TITLE_READ_GAP between. A long wait the
+    // service asks for leaves the rest for a later list read.
+    {
+        use std::sync::{Arc, Mutex};
+        let server = MockServer::start();
+        let client = server.sign_in();
+        mock_aad(&server, "test-mt");
+        let untitled: Vec<String> = (0..9)
+            .map(|i| format!("19:cold-untitled-{i}-net0868@thread.v2"))
+            .collect();
+        let named: Vec<String> = (0..5)
+            .map(|i| format!("19:cold-named-{i}-net0868@thread.v2"))
+            .collect();
+        let rows: Vec<serde_json::Value> = untitled
+            .iter()
+            .map(|id| json!({"id": id, "threadProperties": {"threadType": "chat", "rosterVersion": "1"}}))
+            .chain(named.iter().enumerate().map(|(i, id)| {
+                json!({"id": id, "threadProperties": {"threadType": "chat", "topic": format!("Cold {i}"), "rosterVersion": "1"}})
+            }))
+            .collect();
+        server.json("GET", CSA, 200, json!({ "conversations": rows }));
+        let asked: Arc<Mutex<Vec<(String, std::time::Instant)>>> = Default::default();
+        for id in untitled.iter().chain(&named) {
+            let (asked, id2) = (asked.clone(), id.clone());
+            server.on("GET", &thread_url(id), move |_| {
+                asked
+                    .lock()
+                    .unwrap()
+                    .push((id2.clone(), std::time::Instant::now()));
+                Reply::json(
+                    200,
+                    json!({"members": [{"id": me_mri()}, {"id": ANN}, {"id": BEN}]}),
+                )
+            });
+        }
+        mock_short_profiles(
+            &server,
+            SHORT_PROFILE,
+            vec![
+                json!({"mri": ANN, "displayName": "Ann Alpha", "givenName": "Ann"}),
+                json!({"mri": BEN, "displayName": "Ben Beta", "givenName": "Ben"}),
+            ],
+        );
+        let chats = list_chats_data(&client, 50).await.unwrap();
+        let asked = asked.lock().unwrap().clone();
+        assert!(
+            asked.iter().all(|(id, _)| untitled.contains(id)),
+            "a named chat's members were read: {asked:?}"
+        );
+        let order: Vec<&String> = asked.iter().map(|(id, _)| id).collect();
+        assert_eq!(order.len(), 9);
+        for (n, chunk) in order.chunks(4).enumerate() {
+            let mut want: Vec<&String> = untitled[n * 4..(n * 4 + chunk.len())].iter().collect();
+            let mut got = chunk.to_vec();
+            want.sort();
+            got.sort();
+            assert_eq!(got, want, "the list's rows in order, four at a time");
+        }
+        for k in [4, 8] {
+            let gap = asked[k].1 - asked[k - 1].1;
+            assert!(
+                gap >= TITLE_READ_GAP - std::time::Duration::from_millis(20),
+                "{gap:?}"
+            );
+        }
+        assert!(!chat_names_left());
+        for id in &untitled {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        for (i, id) in named.iter().enumerate() {
+            assert_eq!(find(&chats, id).name, format!("Cold {i}"));
+        }
+
+        // The service asks for a long wait at the fifth read: the reads
+        // stop there, the rest are left for a later list read.
+        let server = MockServer::start();
+        let client = server.sign_in();
+        mock_aad(&server, "test-mt");
+        let later: Vec<String> = (0..9)
+            .map(|i| format!("19:cold-later-{i}-net0868@thread.v2"))
+            .collect();
+        let rows: Vec<serde_json::Value> = later
+            .iter()
+            .map(|id| json!({"id": id, "threadProperties": {"threadType": "chat", "rosterVersion": "1"}}))
+            .collect();
+        server.json("GET", CSA, 200, json!({ "conversations": rows }));
+        for (i, id) in later.iter().enumerate() {
+            if i == 4 {
+                server.on("GET", &thread_url(id), |_| {
+                    Reply::json(429, json!({})).header("retry-after", "30")
+                });
+            } else {
+                server.json(
+                    "GET",
+                    &thread_url(id),
+                    200,
+                    json!({"members": [{"id": me_mri()}, {"id": ANN}, {"id": BEN}]}),
+                );
+            }
+        }
+        mock_short_profiles(&server, SHORT_PROFILE, vec![]);
+        list_chats_data(&client, 50).await.unwrap();
+        // (The throttled one's chunk went out together; nothing after it.)
+        for id in &later[..5] {
+            assert_eq!(server.requests_to(&thread_url(id)).len(), 1, "{id}");
+        }
+        assert!(server.requests_to(&thread_url(&later[8])).is_empty());
+        assert!(chat_names_left());
     }
 
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);

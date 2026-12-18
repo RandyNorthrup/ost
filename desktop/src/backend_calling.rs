@@ -477,9 +477,21 @@ pub mod qobject {
         fn video_slot_count(self: &CallBackend) -> i32;
         /// The cameras: JSON {devices: [{path, name}], current: path (the
         /// chosen camera, else the first), opens: path (the camera that
-        /// opens: "" while the chosen one is missing)}.
+        /// opens: "" while the chosen one is missing), blocked: the
+        /// camera_blocked_text ("" unless the desktop's privacy settings
+        /// block the camera)}.
         #[qinvokable]
         fn video_devices(self: Pin<&mut CallBackend>) -> QString;
+        /// Teams' "Allow Teams to access your camera. Go to your privacy
+        /// settings to allow it." (naming the desktop's page) while the
+        /// desktop's privacy settings block the camera; "" otherwise.
+        #[qinvokable]
+        fn camera_blocked_text(self: &CallBackend) -> QString;
+        /// The text under Teams' permission coachmark's title ("OST needs
+        /// permission to access your device. Go to … to allow it.") while
+        /// the camera is blocked; "" otherwise.
+        #[qinvokable]
+        fn camera_blocked_detail(self: &CallBackend) -> QString;
         /// How many cameras there are, for the call bar (-1 while that
         /// would mean asking the Camera portal for access).
         #[qinvokable]
@@ -2805,11 +2817,22 @@ impl qobject::CallBackend {
             .iter()
             .map(|c| serde_json::json!({ "path": c.id, "name": c.name }))
             .collect();
+        // (Blocked by the desktop's privacy settings, said as such rather
+        // than as no camera.)
+        let blocked = crate::backend::camera_blocked_text();
         QString::from(
-            serde_json::json!({ "devices": list, "current": current, "opens": opens })
+            serde_json::json!({ "devices": list, "current": current, "opens": opens, "blocked": blocked })
                 .to_string()
                 .as_str(),
         )
+    }
+
+    pub fn camera_blocked_text(&self) -> QString {
+        QString::from(crate::backend::camera_blocked_text().as_str())
+    }
+
+    pub fn camera_blocked_detail(&self) -> QString {
+        QString::from(crate::backend::camera_blocked_detail().as_str())
     }
 
     pub fn set_camera_device(mut self: Pin<&mut Self>, path: &QString) {
@@ -7569,9 +7592,13 @@ impl qobject::CallBackend {
             let shown = note_camera_start(call_generation(), true);
             self.as_mut().set_call_camera_busy(shown);
         }
+        // Blocked by the desktop's privacy settings: where to allow it.
+        let blocked = crate::backend::camera_blocked_text();
         core_status(QString::from(
             if busy {
                 camera_busy_text()
+            } else if !blocked.is_empty() {
+                blocked
             } else {
                 tr("Your camera failed")
             }
@@ -7579,11 +7606,14 @@ impl qobject::CallBackend {
         ));
     }
 
-    /// Take "Your camera failed" or the busy camera's message (and nothing
-    /// else) off the status bar.
+    /// Take "Your camera failed", the busy camera's or the blocked camera's
+    /// message (and nothing else) off the status bar.
     pub(super) fn clear_camera_failed(self: Pin<&mut Self>) {
         let shown = core_get(|b| b.status_text().to_string());
-        if shown == tr("Your camera failed") || shown == camera_busy_text() {
+        if shown == tr("Your camera failed")
+            || shown == camera_busy_text()
+            || shown == crate::backend::camera_blocked_message()
+        {
             core_status(QString::default());
         }
     }
