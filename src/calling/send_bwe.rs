@@ -77,6 +77,9 @@ pub struct SendSide {
     first_feedback: Option<Instant>,
     /// When the first packet went (feedback is expected after it).
     first_sent: Option<Instant>,
+    /// What each of the call's video senders (camera, shared screen) would
+    /// send now, kbit/s by its SSRC: they split the estimate between them.
+    video_wants: BTreeMap<u32, u32>,
 }
 
 /// A send side under our own offers' id (`twcc::EXTENSION_ID`).
@@ -96,7 +99,26 @@ impl SendSide {
             bps: START_BPS,
             first_feedback: None,
             first_sent: None,
+            video_wants: BTreeMap::new(),
         }
+    }
+
+    /// Video sender `ssrc` would send `kbps` (0: it stopped).
+    pub fn want_video(&mut self, ssrc: u32, kbps: u32) {
+        if kbps == 0 {
+            self.video_wants.remove(&ssrc);
+        } else {
+            self.video_wants.insert(ssrc, kbps);
+        }
+    }
+
+    /// What the call's video senders other than `ssrc` would send.
+    pub fn other_video(&self, ssrc: u32) -> Vec<u32> {
+        self.video_wants
+            .iter()
+            .filter(|(s, _)| **s != ssrc)
+            .map(|(_, k)| *k)
+            .collect()
     }
 
     /// The estimate as a sender goes by it: (bit/s, settled), or None when
@@ -546,6 +568,19 @@ pub fn feedback_counts(rtcp: &[u8]) -> (usize, usize) {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_video_sender_sees_the_others_wants() {
+        let mut s = SendSide::default();
+        assert!(s.other_video(1).is_empty());
+        s.want_video(1, 2500);
+        s.want_video(2, 1500);
+        assert_eq!(s.other_video(1), vec![1500]);
+        assert_eq!(s.other_video(2), vec![2500]);
+        // A sender that stops leaves the budget to the rest.
+        s.want_video(2, 0);
+        assert!(s.other_video(1).is_empty());
+    }
 
     #[test]
     fn extension_is_added_as_teams_reads_it() {

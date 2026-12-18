@@ -1971,16 +1971,40 @@ struct Rates {
     kbps: u32,
     /// None while the call's estimate is still settling.
     scaler_kbps: Option<u32>,
+    /// What it would send with the uplink to itself: what the call's other
+    /// video senders are told (see [`super::send_bwe::SendSide::want_video`]).
+    want: u32,
+}
+
+/// `budget` (kbit/s) split between video senders that would send `mine`
+/// and `others`, max-min fair: each gets what it wants up to an equal
+/// share, and what one leaves goes to the rest. Returns `mine`'s part.
+fn fair_share(budget: u32, mine: u32, others: &[u32]) -> u32 {
+    let mut wants: Vec<u32> = others.iter().copied().chain([mine]).collect();
+    wants.sort_unstable();
+    let (mut left, mut n) = (budget, wants.len() as u32);
+    for w in wants {
+        let equal = left / n;
+        if w > equal {
+            // This one and every larger one get the equal share.
+            return mine.min(equal);
+        }
+        left -= w;
+        n -= 1;
+    }
+    mine
 }
 
 /// The rates for `cfg` (`motion`: a shared screen that moves), given the
-/// call's send-side `estimate` (bit/s, settled) and a meeting processor's
-/// `limits`.
+/// call's send-side `estimate` (bit/s, settled), a meeting processor's
+/// `limits`, and what the call's other video senders would send (`others`,
+/// kbit/s: a camera and a shared screen split the estimate).
 fn rates(
     cfg: &SendConfig,
     motion: bool,
     estimate: Option<(u64, bool)>,
     limits: Option<SendLimits>,
+    others: &[u32],
 ) -> Rates {
     let (base_fps, base_kbps) = if motion {
         (MOTION_FPS, MOTION_KBPS)
@@ -1989,20 +2013,23 @@ fn rates(
     } else {
         (cfg.fps, cfg.kbps)
     };
-    // What the uplink takes for video: what the estimate leaves after
-    // audio and packet overhead (Teams' encoder follows its send limit the
-    // same way), else the configured rate.
+    let limit_kbps = limits.map_or(base_kbps, |l| l.max_kbps.clamp(50, 4000));
+    // What the uplink takes for this sender's video: its part of what the
+    // estimate leaves after audio and packet overhead (Teams' encoder
+    // follows its send limit the same way), else the configured rate. Its
+    // part as if it wanted all its rate, so a cap that is lifted doesn't
+    // leave the scaler small.
     let uplink_kbps = match estimate {
         Some((bps, _)) => {
-            base_kbps.min((((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32)
+            let budget = (((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32;
+            fair_share(budget, base_kbps, others).max(50)
         }
         None => base_kbps,
     };
     Rates {
         fps: limits.map_or(base_fps, |l| l.max_fps.clamp(1, 30)),
-        kbps: limits
-            .map_or(base_kbps, |l| l.max_kbps.clamp(50, 4000))
-            .min(uplink_kbps),
+        kbps: limit_kbps.min(uplink_kbps),
+        want: limit_kbps.min(base_kbps),
         // The bitrate scaler follows the uplink alone: a meeting's layer
         // request and efficiency mode come with their own size, and a cap
         // that is lifted mustn't leave the camera small. It waits until the
@@ -2094,6 +2121,23 @@ struct SendStats {
 
 const LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// A video sender's want on its call's send side, withdrawn when the
+/// sender stops (whichever way its loop ends).
+struct VideoWant {
+    bwe: Option<super::send_bwe::Shared>,
+    ssrc: u32,
+}
+
+impl Drop for VideoWant {
+    fn drop(&mut self) {
+        if let Some(b) = &self.bwe {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .want_video(self.ssrc, 0);
+        }
+    }
+}
+
 fn send_loop(
     frames: mpsc::Receiver<super::camera::YuvFrame>,
     out: RtpOut,
@@ -2113,6 +2157,19 @@ fn send_loop(
         bwe,
     } = out;
     let ssrc = line.ssrc();
+    // What the call's other video senders would send; ours is withdrawn
+    // when this sender stops.
+    let others_now = || {
+        bwe.as_ref().map_or_else(Vec::new, |b| {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .other_video(ssrc)
+        })
+    };
+    let _want = VideoWant {
+        bwe: bwe.clone(),
+        ssrc,
+    };
     // Call health: OpenH264 encodes in software.
     let media = super::call_health::current();
     media.set_codec(cfg.health, "H264 sw");
@@ -2132,7 +2189,7 @@ fn send_loop(
     };
     // Without an estimate the size the configured rate suits from the
     // start (no extra encoder a moment into the call).
-    let start = rates(&cfg, false, estimate_now(), None);
+    let start = rates(&cfg, false, estimate_now(), None, &others_now());
     let mut scaler = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
     let mut stats = SendStats::default();
     let mut logged = std::time::Instant::now();
@@ -2148,14 +2205,20 @@ fn send_loop(
             fps,
             kbps,
             scaler_kbps,
-        } = rates(&cfg, motion, estimate, limits);
+            want,
+        } = rates(&cfg, motion, estimate, limits, &others_now());
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
-        let kbps = if efficient {
-            kbps.min(EFFICIENT_KBPS)
+        let (kbps, want) = if efficient {
+            (kbps.min(EFFICIENT_KBPS), want.min(EFFICIENT_KBPS))
         } else {
-            kbps
+            (kbps, want)
         };
+        if let Some(b) = &bwe {
+            b.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .want_video(ssrc, want);
+        }
         let f = match frames.recv_timeout(std::time::Duration::from_millis(250)) {
             // The newest frame: any that waited while we were busy are
             // skipped, so a slow moment never leaves the picture behind.
@@ -3182,37 +3245,86 @@ mod bitrate_tests {
         // A 1:1 call without an estimate: the old 600 kbit/s, which the
         // scaler goes by too.
         assert_eq!(
-            rates(&CAMERA, false, None, None),
+            rates(&CAMERA, false, None, None, &[]),
             Rates {
                 fps: 30,
                 kbps: 600,
-                scaler_kbps: Some(600)
+                scaler_kbps: Some(600),
+                want: 600,
             }
         );
         // An estimate of 4 Mbit/s: up to 2.5 Mbit/s. A meeting's small
         // layer caps what is sent, not what the scaler sees.
         let settled = Some((4_000_000, true));
-        assert_eq!(rates(&CAMERA, false, settled, None).kbps, 2500);
-        let r = rates(&CAMERA, false, settled, Some(layer));
+        assert_eq!(rates(&CAMERA, false, settled, None, &[]).kbps, 2500);
+        let r = rates(&CAMERA, false, settled, Some(layer), &[]);
         assert_eq!((r.kbps, r.scaler_kbps), (300, Some(2500)));
         // A poor uplink: 85 % of what the estimate leaves after audio,
         // for both.
-        let r = rates(&CAMERA, false, Some((500_000, true)), None);
+        let r = rates(&CAMERA, false, Some((500_000, true)), None, &[]);
         assert_eq!((r.kbps, r.scaler_kbps), (370, Some(370)));
         // Still settling from the start rate: sent at what it allows, but
         // the size isn't changed yet.
-        let r = rates(&CAMERA, false, Some((600_000, false)), None);
+        let r = rates(&CAMERA, false, Some((600_000, false)), None, &[]);
         assert_eq!((r.kbps, r.scaler_kbps), (455, None));
+    }
+
+    #[test]
+    fn a_camera_and_a_shared_screen_split_the_estimate() {
+        let estimate = Some((2_000_000, true));
+        // 2 Mbit/s leaves 1645 kbit/s for video: the camera alone takes it.
+        let alone = rates(&CAMERA, false, estimate, None, &[]);
+        assert_eq!((alone.kbps, alone.want), (1645, 2500));
+        // With a screen shared at 1500 kbit/s, half each: together no more
+        // than the estimate leaves (each claimed all 1645 before).
+        let share = SendConfig {
+            fps: 10,
+            kbps: 1500,
+            estimated_kbps: 1500,
+            preview: None,
+            repeat: None,
+            health: super::super::call_health::Kind::ShareSend,
+            effects: false,
+        };
+        let camera = rates(&CAMERA, false, estimate, None, &[1500]);
+        let screen = rates(&share, false, estimate, None, &[camera.want]);
+        assert_eq!((camera.kbps, screen.kbps), (822, 822));
+        assert!(camera.kbps + screen.kbps <= 1645);
+        // The camera's scaler goes by its part.
+        assert_eq!(camera.scaler_kbps, Some(822));
+        // A screen the processor holds to 300 kbit/s leaves the rest.
+        let layer = SendLimits {
+            max_fs: 8160,
+            max_kbps: 300,
+            max_fps: 10,
+        };
+        let screen = rates(&share, false, estimate, Some(layer), &[2500]);
+        assert_eq!((screen.kbps, screen.want), (300, 300));
+        let camera = rates(&CAMERA, false, estimate, None, &[screen.want]);
+        assert_eq!(camera.kbps, 1345);
+        // Without an estimate nothing is split: the configured rates.
+        assert_eq!(rates(&CAMERA, false, None, None, &[1500]).kbps, 600);
+    }
+
+    #[test]
+    fn a_budget_is_split_max_min_fair() {
+        assert_eq!(fair_share(1000, 800, &[]), 800);
+        assert_eq!(fair_share(1000, 2500, &[]), 1000);
+        assert_eq!(fair_share(1000, 2500, &[1500]), 500);
+        assert_eq!(fair_share(1000, 2500, &[200]), 800);
+        assert_eq!(fair_share(1000, 200, &[2500]), 200);
+        assert_eq!(fair_share(1000, 300, &[300, 2500]), 300);
+        assert_eq!(fair_share(1000, 2500, &[300, 2500]), 350);
     }
 
     #[test]
     fn without_an_estimate_the_scaler_starts_at_the_rates_size() {
         // 600 kbit/s at 30 fps: 540p from the first frame.
-        let start = rates(&CAMERA, false, None, None);
+        let start = rates(&CAMERA, false, None, None, &[]);
         let s = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
         assert_eq!(s.max_fs(), 2040);
         // An estimate still settling: as it is until it has.
-        let start = rates(&CAMERA, false, Some((600_000, false)), None);
+        let start = rates(&CAMERA, false, Some((600_000, false)), None, &[]);
         assert_eq!(BitrateScaler::starting_at(start.scaler_kbps, 30).level(), 0);
         assert_eq!(BitrateScaler::starting_at(Some(1500), 30).level(), 0);
         assert_eq!(BitrateScaler::starting_at(Some(10), 30).level(), 4);
