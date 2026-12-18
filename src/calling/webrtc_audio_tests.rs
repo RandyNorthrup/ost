@@ -602,6 +602,39 @@ async fn an_offer_with_a_two_byte_twcc_id_is_answered_without_it() {
     }
 }
 
+/// Each call's video senders go by that call's own send-side estimate
+/// (`RtpOut::bwe`, as `set_camera` and `start_share` pass it), never the
+/// process-wide one another call (a held one, still sending its silence)
+/// last wrote: two 1:1 calls at once, one with transport-wide congestion
+/// control (its camera and share line share its estimate) and one without
+/// (none, so no cap).
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn each_calls_senders_go_by_that_calls_own_estimate() {
+    use super::super::webrtc_video::sender_estimate;
+    let (la1, lb1) = (local(71, true).await, local(72, true).await);
+    let offer1 = la1.offer_sdp_with_video();
+    let answer1 = lb1.answer_sdp_with(&WebRtcOffer::parse(&offer1).unwrap(), true);
+    let (a1, _b1) = call(la1, lb1, &offer1, &answer1).await;
+    let (mut la2, mut lb2) = (local(73, true).await, local(74, true).await);
+    let offer2 = la2.offer_sdp_with_video();
+    lb2.twcc = false;
+    let answer2 = lb2.answer_sdp_with(&WebRtcOffer::parse(&offer2).unwrap(), true);
+    la2.take_answered_twcc(&WebRtcOffer::parse(&answer2).unwrap());
+    let (a2, _b2) = call(la2, lb2, &offer2, &answer2).await;
+    let camera1 = a1.video_out.as_ref().unwrap().bwe.as_ref();
+    let camera2 = a2.video_out.as_ref().unwrap().bwe.as_ref();
+    // Call 1's senders have its own (its start), call 2's none, whatever
+    // the process-wide value says (call 1 set it; other tests move it).
+    assert_eq!(sender_estimate(camera1), 600_000);
+    assert_eq!(sender_estimate(camera2), 0);
+    #[cfg(feature = "screencast")]
+    {
+        let share1 = a1.share_out.as_ref().unwrap().0.bwe.as_ref();
+        assert_eq!(sender_estimate(share1), 600_000);
+    }
+}
+
 /// A 1:1 call whose answer dropped transport-wide congestion control keeps
 /// its offer without it (`offer_to_keep`, as `start_tagged` caches it), so a
 /// later re-offer without it is answered without it too; one that kept it

@@ -1258,13 +1258,15 @@ impl RtpLine {
 impl VideoSender {
     /// Open the camera (`device`, else /dev/video0) and start sending RTP
     /// packets (payload type `pt`) on `line` to `out`; in a meeting,
-    /// `control` carries what the media processor asks for.
+    /// `control` carries what the media processor asks for, and `bwe` is
+    /// the call's send-side estimate when it has one.
     pub fn start(
         out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
         pt: u8,
         line: Arc<RtpLine>,
         device: Option<String>,
         control: Option<Arc<SendControl>>,
+        bwe: Option<super::send_bwe::Shared>,
     ) -> anyhow::Result<Self> {
         let (w, h, fps) = capture_format(device.as_deref());
         let cfg = if device.as_deref() == Some(super::camera::AVATAR_DEVICE) {
@@ -1282,7 +1284,12 @@ impl VideoSender {
                 let _camera = camera;
                 send_loop(
                     frames,
-                    RtpOut { tx: out, pt, line },
+                    RtpOut {
+                        tx: out,
+                        pt,
+                        line,
+                        bwe,
+                    },
                     &stop2,
                     &key2,
                     cfg,
@@ -1306,6 +1313,7 @@ impl VideoSender {
         capture: super::screencast::ScreenCapture,
         frames: mpsc::Receiver<super::camera::YuvFrame>,
         control: Option<Arc<SendControl>>,
+        bwe: Option<super::send_bwe::Shared>,
     ) -> anyhow::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let keyframe = Arc::new(AtomicBool::new(true));
@@ -1317,7 +1325,12 @@ impl VideoSender {
                 let _capture = capture;
                 send_loop(
                     frames,
-                    RtpOut { tx: out, pt, line },
+                    RtpOut {
+                        tx: out,
+                        pt,
+                        line,
+                        bwe,
+                    },
                     &stop2,
                     &key2,
                     SCREEN,
@@ -1353,11 +1366,20 @@ impl Drop for VideoSender {
     }
 }
 
-/// Where a sender's RTP goes: the channel, its payload type and line.
+/// Where a sender's RTP goes: the channel, its payload type and line, and
+/// the call's send-side estimate when it has one (its own: another call,
+/// a held one say, has its own).
 struct RtpOut {
     tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     pt: u8,
     line: Arc<RtpLine>,
+    bwe: Option<super::send_bwe::Shared>,
+}
+
+/// The estimate a sender goes by (bit/s; 0: its call has none): its own
+/// call's, never the process-wide one another call last wrote.
+pub(crate) fn sender_estimate(bwe: Option<&super::send_bwe::Shared>) -> u64 {
+    bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
 }
 
 fn send_loop(
@@ -1372,7 +1394,12 @@ fn send_loop(
     let mut encoder: Option<((u32, u32, u32, u32), super::codec::H264Encoder)> = None;
     let mut last: Option<super::camera::YuvFrame> = None;
     let mut last_sent = std::time::Instant::now();
-    let RtpOut { tx: out, pt, line } = out;
+    let RtpOut {
+        tx: out,
+        pt,
+        line,
+        bwe,
+    } = out;
     let ssrc = line.ssrc();
     // Call health: OpenH264 encodes in software.
     let media = super::call_health::current();
@@ -1400,7 +1427,7 @@ fn send_loop(
         // packet overhead (Teams' encoder follows its send limit the same
         // way). In a 1:1 call, not below the fixed rate until the estimate
         // has been above it.
-        let kbps = estimate_cap.apply(kbps, super::send_bwe::current_bps());
+        let kbps = estimate_cap.apply(kbps, sender_estimate(bwe.as_ref()));
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
         let kbps = if efficient {
