@@ -813,6 +813,29 @@ fn a_square_picture_reaches_the_model_bilinear() {
 }
 
 #[test]
+fn a_blurs_preparation_counts_in_the_effects_time() {
+    let _g = globals();
+    let _r = Reset;
+    set(Settings {
+        background: Background::Blur(Blur::Standard),
+        ..Settings::default()
+    });
+    let (w, h) = (64u32, 48u32);
+    // No mask yet: nothing is drawn, but the blur was made, and its time
+    // is the effects' (it was left out of every phase).
+    let (mut p, _rx) = with_mask(all(0.0));
+    p.newest.lock().unwrap().take();
+    let mut f = ramp(64, 48);
+    p.process(w, h, &mut f);
+    assert!(!p.have_mask);
+    assert!(p.stats().effects > Duration::ZERO);
+    // No background: no blur, no effects.
+    set(Settings::default());
+    p.process(w, h, &mut f);
+    assert_eq!(p.stats().effects, Duration::ZERO);
+}
+
+#[test]
 fn masks_are_eased_and_kept_until_a_new_one() {
     let _g = globals();
     let _r = Reset;

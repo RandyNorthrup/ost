@@ -671,7 +671,8 @@ pub struct Stats {
     /// How long the model took for the newest mask.
     pub segment: std::time::Duration,
     /// The last frame's steps: denoising, shrinking it for the model,
-    /// waiting for its mask, and the effects (background, soft focus).
+    /// waiting for its mask, and the effects (background, soft focus, and
+    /// a blurred background's blur, made before the wait).
     pub denoise: std::time::Duration,
     pub input: std::time::Duration,
     pub wait: std::time::Duration,
@@ -901,11 +902,14 @@ impl Processor {
         if let Some(inbox) = self.worker() {
             inbox.put((taken, input));
         }
-        // A blur needs no mask: made while the model works on this frame.
+        // A blur needs no mask: made while the model works on this frame
+        // (an effect's cost, so it counts in the effects' time).
+        let blurring = std::time::Instant::now();
         if let Background::Blur(kind) = &s.background {
             let f = if *kind == Blur::Portrait { 4 } else { 8 };
             blur_i420(data, w, h, f, &mut self.blurred);
         }
+        self.stats.effects = blurring.elapsed();
         let waited = std::time::Instant::now();
         let mut newest = self.newest.lock().unwrap();
         let model_keeps_up = self
@@ -954,7 +958,7 @@ impl Processor {
         self.stats.mask_age = self.mask_from.map(|t| taken.saturating_duration_since(t));
         let started = std::time::Instant::now();
         self.effects(&s, w, h, data);
-        self.stats.effects = started.elapsed();
+        self.stats.effects += started.elapsed();
     }
 
     /// Soft focus and the background, with the mask in hand.
