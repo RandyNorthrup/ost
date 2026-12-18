@@ -91,6 +91,29 @@ fn slot(client: &TeamsClient) -> Arc<Slot> {
         .clone()
 }
 
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// Whether a test keeps answers (`keep_in_this_test`): the tests that
+    /// change a mock's properties between reads read them each time.
+    static KEEP_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether an answer is used again: always, but in a test with its own mock
+/// server that didn't ask for it (readers asking at once still share one).
+fn keeping() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    if crate::auth::token_hosts::test_route::id().is_some() {
+        return KEEP_IN_TEST.with(|k| k.get());
+    }
+    true
+}
+
+/// This test's reads keep their answers, as the app's do.
+#[cfg(test)]
+fn keep_in_this_test() {
+    KEEP_IN_TEST.with(|k| k.set(true));
+}
+
 /// Whether `url` names the user's properties (any of them).
 fn is_user_properties(url: &str) -> bool {
     url.split('?')
@@ -112,11 +135,15 @@ pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
 pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Value>> {
     let url = properties_url(client);
     let slot = slot(client);
+    let asked = Instant::now();
     let mut kept = slot.kept.lock().await;
     let writes = slot.writes.load(Ordering::SeqCst);
+    // (Kept within the minute; in a test that doesn't keep answers, only
+    // one that came while this reader waited.)
     if let Some(k) = kept.as_ref()
         && k.writes == writes
         && k.at.elapsed() < KEPT_FOR
+        && (keeping() || k.at >= asked)
     {
         tracing::debug!("user properties shared");
         return k.answer.clone().into_result();
@@ -170,6 +197,7 @@ mod tests {
     /// next read ask again, and so does the minute passing.
     #[tokio::test]
     async fn start_ups_readers_share_one_read_kept_for_a_minute() {
+        keep_in_this_test();
         let server = MockServer::start();
         let client = server.sign_in();
         server.on("GET", PROPS, |_| {
@@ -229,6 +257,7 @@ mod tests {
     /// error isn't kept.
     #[tokio::test]
     async fn no_properties_reads_as_before_and_a_server_error_isnt_kept() {
+        keep_in_this_test();
         let server = MockServer::start();
         let client = server.sign_in();
         server.sequence(
