@@ -347,6 +347,69 @@ class Incremental(unittest.TestCase):
         self.assertIn('indexOf("--new-test") >= 0', self.read("HarnessMode_new_test.qml"))
         self.assertEqual(hm.check(self.qml), [])
 
+    def two_like_blocks(self, a, b):
+        """BASE: TIMERS plus two blocks that differ only in their flags/comment
+        and interval (a's 100, b's 200), split as main's tree."""
+
+        def block(flag, note, interval):
+            return (
+                f"    // {flag}: {note}.\n    Timer {{\n"
+                f'        running: Qt.application.arguments.indexOf("{flag}") >= 0 && backend.signedIn\n'
+                f"        interval: {interval}\n        repeat: true\n        property int step: 0\n"
+                f'        onTriggered: {{ step++; console.warn("STEP", step) }}\n    }}'
+            )
+
+        base = TIMERS.replace(
+            "    }\n    ]\n}",
+            "    },\n\n" + block(a[0], a[1], 100) + ",\n\n" + block(b[0], b[1], 200) + "\n    ]\n}",
+        )
+        with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
+            f.write(base)
+        for n in os.listdir(self.qml):
+            if n.startswith(hm.PREFIX):
+                os.remove(os.path.join(self.qml, n))
+        hm.split(self.qml)
+        return base
+
+    def main_removes(self, name, text):
+        path = os.path.join(self.qml, name)
+        cur = self.read(name)
+        start = cur.index(text)
+        end = cur.index("    }", start) + len("    }")
+        rest = cur[:start].rstrip().rstrip(",") + "\n" + cur[end:].lstrip(",\n")
+        with open(path, "w") as f:
+            f.write(rest)
+
+    def test_port_wont_move_an_edit_to_a_similar_block_of_another_mode(self):
+        # Codex on #736: main removed --alpha-test's timer and edited
+        # --beta-test's (the same boilerplate); this change edited alpha's.
+        # Beta mustn't get alpha's edit: a note, and beta stays main's.
+        base = self.two_like_blocks(("--alpha-test", "alpha"), ("--beta-test", "beta"))
+        os.remove(os.path.join(self.qml, "HarnessMode_alpha_test.qml"))
+        hm.write_if_changed(os.path.join(self.qml, hm.MODES), hm.manifest(self.qml))
+        self.main_edits("HarnessMode_beta_test.qml", "// --beta-test: beta.", "// --beta-test: beta, edited on main.")
+        mine = base.replace("interval: 100", "interval: 150")
+        notes = hm.port(self.qml, base, mine)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("isn't in the tree any more", notes[0])
+        beta = self.read("HarnessMode_beta_test.qml")
+        self.assertIn("interval: 200", beta)
+        self.assertNotIn("interval: 150", beta)
+
+    def test_port_wont_move_an_edit_to_a_sibling_block_of_the_same_mode(self):
+        # The same with two timers of one mode: main removed the first and
+        # edited the second; this change's edit of the first stays out of it.
+        base = self.two_like_blocks(("--gamma-test", "one"), ("--gamma-test", "two"))
+        self.main_removes("HarnessMode_gamma_test.qml", "    // --gamma-test: one.")
+        self.main_edits("HarnessMode_gamma_test.qml", "// --gamma-test: two.", "// --gamma-test: two, edited on main.")
+        mine = base.replace("interval: 100", "interval: 150")
+        notes = hm.port(self.qml, base, mine)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("isn't in the tree any more", notes[0])
+        text = self.read("HarnessMode_gamma_test.qml")
+        self.assertEqual(text.count("interval: 200"), 1)
+        self.assertIn("// --gamma-test: two, edited on main.", text)
+
     def test_port_keeps_an_import_the_split_dropped(self):
         imp = 'import "calendar_place.mjs" as CalPlace'
         base = TIMERS.replace('import "web_auth.mjs" as WebAuth', imp + '\nimport "web_auth.mjs" as WebAuth')

@@ -543,22 +543,39 @@ def port(qml, base_text, mine_text):
         return None, None
 
     # A block this change edited or removed that the tree no longer has as it
-    # was: main edited it too since. Its current version is the most similar
-    # block main changed or added since BASE (one BASE doesn't have as is), if
-    # one is close enough; the two edits are then merged line by line.
+    # was: main edited it too since. Its current version is the block main
+    # changed or added since BASE (one BASE doesn't have as is) that is most
+    # like it, at least 60% the same, runs for the same flag (none: none), and
+    # is more like it than like any other of BASE's blocks: a block main
+    # removed must not land on a similar one main kept (Codex on #736). The
+    # two edits are then merged line by line; with no such block, a note.
     base_blocks = set(bb)
 
+    def flags_of(text):
+        return set(FLAG.findall(text)) - MODIFIERS
+
+    def likeness(a, b, at_least):
+        m = difflib.SequenceMatcher(a=a.split("\n"), b=b.split("\n"), autojunk=False)
+        return m.ratio() if m.real_quick_ratio() >= at_least and m.quick_ratio() >= at_least else 0.0
+
     def main_version(block):
-        lines = block.split("\n")
-        best, best_ratio = (None, None), 0.0
+        own = flags_of(block)
+        best, best_ratio = (None, None), 0.6
         for n in files:
             for i, cur in enumerate(parts[n][1]):
                 if cur in base_blocks:
                     continue
-                m = difflib.SequenceMatcher(a=lines, b=cur.split("\n"), autojunk=False)
-                if m.quick_ratio() > best_ratio and m.ratio() > best_ratio:
-                    best, best_ratio = (n, i), m.ratio()
-        return best if best_ratio >= 0.6 else (None, None)
+                theirs = flags_of(cur)
+                if (own & theirs) if own else not theirs:
+                    r = likeness(block, cur, best_ratio)
+                    if r >= best_ratio:
+                        best, best_ratio = (n, i), r
+        if best[0] is None:
+            return None, None
+        cur = parts[best[0]][1][best[1]]
+        if any(likeness(b, cur, best_ratio) >= best_ratio for b in base_blocks if b != block):
+            return None, None
+        return best
 
     def merge3(cur, old, new, tmp):
         paths = []
