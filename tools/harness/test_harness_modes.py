@@ -277,6 +277,76 @@ class Incremental(unittest.TestCase):
         self.assertNotIn("HarnessMode_who.qml", self.read(hm.MODES))
         self.assertEqual(hm.check(self.qml), [])
 
+    def main_edits(self, name, old, new):
+        """An edit main made to a mode file after the split (and after BASE)."""
+        path = os.path.join(self.qml, name)
+        text = self.read(name)
+        self.assertEqual(text.count(old), 1)
+        with open(path, "w") as f:
+            f.write(text.replace(old, new))
+
+    def test_port_merges_a_block_main_edited_too(self):
+        # #425 (2026-12-18): it edited --link-preview-test's Timer, which main
+        # had edited elsewhere since; the two edits merge line by line, as git
+        # merged them before the split, and the block stays one block.
+        self.main_edits(
+            "HarnessMode_edit_test.qml", "// --edit-test: edits a message.", "// --edit-test: edits a message (main)."
+        )
+        mine = TIMERS.replace('console.warn("EDIT", OverlapCheck.x)', 'console.warn("EDITED", OverlapCheck.x)')
+        self.assertEqual(hm.port(self.qml, TIMERS, mine), [])
+        text = self.read("HarnessMode_edit_test.qml")
+        self.assertEqual(text.count("// --edit-test: edits a message (main)."), 1)
+        self.assertEqual(text.count('console.warn("EDITED", OverlapCheck.x)'), 1)
+        self.assertNotIn('console.warn("EDIT",', text)
+        self.assertEqual(text.count('indexOf("--edit-test") >= 0 && backend.signedIn'), 1)
+        self.assertNotIn("EDITED", self.read(hm.TIMERS))
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_port_marks_a_clash_in_a_block_main_edited_too(self):
+        self.main_edits("HarnessMode_edit_test.qml", "interval: 3000", "interval: 4000")
+        mine = TIMERS.replace("interval: 3000", "interval: 5000")
+        notes = hm.port(self.qml, TIMERS, mine)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("1 conflict(s) in a block this change and main both edited", notes[0])
+        self.assertIn("HarnessMode_edit_test.qml", notes[0])
+        text = self.read("HarnessMode_edit_test.qml")
+        self.assertEqual(text.count("<<<<<<< main (split)"), 1)
+        self.assertIn("interval: 4000\n=======\n        interval: 5000\n>>>>>>> this change", text)
+        self.assertEqual(text.count('console.warn("EDIT", OverlapCheck.x)'), 1)
+        self.assertNotIn("interval: 5000", self.read(hm.TIMERS))
+
+    def test_port_keeps_a_block_main_edited_that_this_change_removed(self):
+        self.main_edits("HarnessMode_edit_test.qml", "interval: 3000", "interval: 4000")
+        start = TIMERS.index("    // --edit-test: edits a message.")
+        end = TIMERS.index("    // --edit-test, the second step.")
+        notes = hm.port(self.qml, TIMERS, TIMERS[:start] + TIMERS[end:])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("a block this change removed was edited on main since", notes[0])
+        self.assertIn("interval: 4000", self.read("HarnessMode_edit_test.qml"))
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_port_pairs_an_edited_block_next_to_an_added_one(self):
+        # The change adds a block just before one it edits (and main edited
+        # that one too): the edit still goes with its own block.
+        self.main_edits(
+            "HarnessMode_edit_test.qml", "// --edit-test: edits a message.", "// --edit-test: edits a message (main)."
+        )
+        new_block = (
+            "    // --new-test: a mode of its own.\n    Timer {\n"
+            '        running: Qt.application.arguments.indexOf("--new-test") >= 0\n'
+            "        interval: 100\n    },\n\n"
+        )
+        at = TIMERS.index("    // --edit-test: edits a message.")
+        mine = TIMERS[:at] + new_block + TIMERS[at:]
+        mine = mine.replace('console.warn("EDIT", OverlapCheck.x)', 'console.warn("EDITED", OverlapCheck.x)')
+        self.assertEqual(hm.port(self.qml, TIMERS, mine), [])
+        text = self.read("HarnessMode_edit_test.qml")
+        self.assertEqual(text.count("// --edit-test: edits a message (main)."), 1)
+        self.assertEqual(text.count('console.warn("EDITED", OverlapCheck.x)'), 1)
+        self.assertNotIn("--new-test", text)
+        self.assertIn('indexOf("--new-test") >= 0', self.read("HarnessMode_new_test.qml"))
+        self.assertEqual(hm.check(self.qml), [])
+
     def test_port_keeps_an_import_the_split_dropped(self):
         imp = 'import "calendar_place.mjs" as CalPlace'
         base = TIMERS.replace('import "web_auth.mjs" as WebAuth', imp + '\nimport "web_auth.mjs" as WebAuth')
