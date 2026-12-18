@@ -510,10 +510,6 @@
   "desktop/qml/GreetingDialog.qml": {
    "unqualified": 1
   },
-  "desktop/qml/HarnessTimers.qml": {
-   "missing-property": 40,
-   "unused-imports": 4
-  },
   "desktop/qml/HelpView.qml": {
    "unqualified": 13
   },

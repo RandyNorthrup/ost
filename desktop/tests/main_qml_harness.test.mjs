@@ -47,7 +47,7 @@ const where = re =>
 test("Main.qml reads no launch flag but its few inline ones", () => {
     const flags = [...new Set([...code.matchAll(/["'`](--[a-z0-9][a-z0-9-]*=?)/g)].map(m => m[1]))];
     const harness = flags.filter(f => !inlineFlags.has(f));
-    assert.deepEqual(harness, [], "a harness flag's block goes in HarnessTimers.qml (or HarnessTests.qml for a test file's loader), not Main.qml");
+    assert.deepEqual(harness, [], "a harness flag's block goes in its own HarnessMode_<flag>.qml (or HarnessTests.qml for a test file's loader), not Main.qml");
 });
 
 test("Main.qml declares no --*-test or --*-check block", () => {

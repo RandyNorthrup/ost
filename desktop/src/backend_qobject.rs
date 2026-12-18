@@ -1639,6 +1639,11 @@ impl qobject::Backend {
                         }
                         this.as_mut().set_signed_in(true);
                         chat::set_chats_failed(false);
+                        // (Untitled chats a throttle left unnamed: named by
+                        // a later list read, TASK-0868.)
+                        if api::chat_names_left() {
+                            CHAT.with(|c| c.reload_chats_soon(false));
+                        }
                         let personal = teams_cli::config::Config::load()
                             .ok()
                             .and_then(|c| c.identity().map(|i| i.is_personal()))
@@ -5033,6 +5038,12 @@ impl qobject::Backend {
         });
     }
 
+    pub fn window_alpha_bits(&self, title: &QString) -> i32 {
+        let t = std::ffi::CString::new(title.to_string()).unwrap_or_default();
+        // SAFETY: on the Qt thread; the title is a C string.
+        unsafe { ost_window_alpha_bits(t.as_ptr()) }
+    }
+
     pub fn banner_support(&self) -> i32 {
         if banners_available() {
             // SAFETY: on the Qt thread.
@@ -5169,14 +5180,41 @@ impl qobject::Backend {
             c @ ("BR" | "TR" | "BL" | "TL") => std::ffi::CString::new(c).unwrap_or_default(),
             _ => c"BR".to_owned(),
         };
-        // SAFETY: on the Qt thread; both are C strings.
+        // The output Settings ▸ Notifications pins the banner to where the
+        // desktop has no primary output (desktop.json `bannerOutput`, an
+        // output's name; empty: the compositor's choice).
+        let output = with_settings(|m| {
+            m.get("bannerOutput")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
+        });
+        let output = std::ffi::CString::new(output).unwrap_or_default();
+        // SAFETY: on the Qt thread; all three are C strings.
         unsafe {
             ost_banner_place(
                 BANNER_WINDOW_TITLE.as_ptr(),
                 corner.as_ptr(),
                 BANNER_EDGE_MARGIN,
+                output.as_ptr(),
             )
         }
+    }
+
+    pub fn banner_output(&self) -> QString {
+        // SAFETY: on the Qt thread; native.cpp's line stays valid until the
+        // next placement, and is copied here at once.
+        let line = unsafe { ost_banner_output() };
+        if line.is_null() {
+            return QString::default();
+        }
+        // SAFETY: a NUL-terminated string from native.cpp (see above).
+        QString::from(&*unsafe { std::ffi::CStr::from_ptr(line) }.to_string_lossy())
+    }
+
+    pub fn banner_has_primary(&self) -> bool {
+        // SAFETY: on the Qt thread.
+        unsafe { ost_banner_has_primary() }
     }
 
     pub fn open_from_notification(

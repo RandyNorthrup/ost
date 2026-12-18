@@ -96,7 +96,7 @@ and how OST counters each:
 | CWE-190 (integer overflow) | Rust checks overflow in debug builds, and tests and fuzzing run in debug | Fixed: frame sizes through the checked `yuv420_len` (M-05, TASK-0472) |
 | CWE-400 (resource consumption) | Bounded `msteams:` links; connect and read timeouts on the main HTTP clients | Fixed: Trouter gunzip capped and unwrapping depth-limited (TASK-0460), SDP inflate capped (TASK-0454), card pictures capped at 10 MB and 30 s (M-01, TASK-0500), files streamed to disk (TASK-0468) |
 | CWE-434 (dangerous file upload) | Downloads aren't marked executable or opened automatically | Fixed: a file from someone else is handed to the desktop's app only when its type is on an allowlist (`link_gate::previewable_locally`; TASK-0477, TASK-0528) |
-| CWE-269 (privilege management) | No setuid binaries, maintainer scripts or udev rules; the optional headset helper asks before each system change | — |
+| CWE-269 (privilege management) | No setuid binaries or maintainer scripts; one udev rule, which gives the active local session's user access to Telephony HID devices only (headsets, speakerphones; checked from the report descriptor, `desktop/tests/hid_telephony_udev.test.mjs`); the optional headset helpers ask before each system change | — |
 
 ## Assurance that this stays true
 

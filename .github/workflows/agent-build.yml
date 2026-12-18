@@ -17,7 +17,7 @@ on:
       kind:
         description: What to build
         type: choice
-        options: [harness, harness-tests, tests-bin, clippy, example]
+        options: [harness, harness-tests, tests-bin, clippy, qmllint, example]
         default: harness
       filter:
         description: "harness-tests: test filter (CI's tests: teams-cli, ost-desktop, ost-vfx); tests-bin: packages, comma-separated (default CI's three); example: example name (letters, digits, _ : -)"
@@ -85,7 +85,9 @@ jobs:
           if [ "$KIND" = clippy ]; then
             DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy
           fi
+      # (qmllint builds nothing: no Rust cache.)
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: inputs.kind != 'qmllint'
         with:
           # CI's Build and test cache (saved on main), so dependencies come prebuilt
           shared-key: build-test
@@ -151,6 +153,18 @@ jobs:
               [ -s out/tests-bin/MANIFEST.txt ] || { echo "::error::no test executables were built"; exit 1; }
               cat out/tests-bin/MANIFEST.txt
               du -sh out/tests-bin ;;
+            qmllint)
+              # CI's QML lint (Lint's "QML (qmllint)" step: lint.sh qml, the
+              # wrapper's tests, then qmllint --strict over every file against
+              # the baseline), plus the keyboard check where the tree has one
+              # (tools/lint/qml_keyboard.py). The merge loop runs it on a pull
+              # request merged with main when every build box is booked
+              # (ghcheck.sh); the build dependencies above are the Qt QML
+              # modules and headers qmllint resolves against.
+              sh tools/lint/lint.sh qml 2>&1 | tee out/qmllint.log
+              if [ -f tools/lint/qml_keyboard.py ]; then
+                python3 tools/lint/qml_keyboard.py 2>&1 | tee out/keyboard.log
+              fi ;;
             clippy)
               cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee out/clippy.log
               cargo clippy --locked -p ost-desktop --all-targets --features test-harness -- -D warnings 2>&1 | tee -a out/clippy.log ;;

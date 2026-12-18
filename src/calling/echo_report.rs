@@ -77,9 +77,16 @@ impl Report {
     }
 
     /// The call ended (Teams' finalizeEchoBotReport): no camera chosen is
-    /// "None found"; a mic or speaker still muted is "Muted".
+    /// "None found" (not when the camera was refused: the desktop's privacy
+    /// settings blocking it hide the cameras, which are there all the same);
+    /// a mic or speaker still muted is "Muted".
     pub fn finish(&mut self, has_camera: bool, mic_muted: bool, speaker_muted: bool) {
-        if !has_camera && !self.camera.iter().any(|l| l == NOT_FOUND) {
+        if !has_camera
+            && !self
+                .camera
+                .iter()
+                .any(|l| l == NOT_FOUND || l == NEED_PERMISSION)
+        {
             self.camera.push(NOT_FOUND.to_string());
         }
         if mic_muted {
@@ -268,6 +275,21 @@ mod tests {
         assert_eq!(w.report.microphone, vec![MUTED]);
         assert_eq!(w.report.camera, vec![NOT_FOUND]);
         assert!(w.report.speaker.is_empty() && w.report.network.is_empty());
+    }
+
+    #[test]
+    fn a_refused_camera_isnt_also_none_found() {
+        use crate::calling::device_health::{Devices, Open};
+        let mut w = Watch::new();
+        w.devices(&Devices {
+            mic: Open::Ok,
+            speaker: Open::Ok,
+            camera: Open::Permission,
+            camera_silent_ms: None,
+            online: true,
+        });
+        w.report.finish(false, false, false);
+        assert_eq!(w.report.camera, vec![NEED_PERMISSION]);
     }
 
     #[test]
