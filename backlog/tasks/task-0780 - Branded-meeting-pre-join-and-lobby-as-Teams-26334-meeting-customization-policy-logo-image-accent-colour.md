@@ -3,11 +3,11 @@ id: TASK-0780
 title: >-
   Branded meeting pre-join and lobby as Teams 26334 (meeting customization
   policy: logo, image, accent colour)
-status: In Progress
+status: Done
 assignee:
   - '@claude-meetx'
 created_date: '2026-12-13T19:06:00Z'
-updated_date: '2026-12-18T16:46:00Z'
+updated_date: '2026-12-18T16:47:00Z'
 labels:
   - calls
   - meetings
@@ -25,8 +25,8 @@ With Teams Premium, a meeting organized by a user under a Teams meeting customiz
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Teams 26334's branded pre-join and lobby are recorded live: logo, image, accent colour, their geometry, and the policy fields they come from
-- [ ] #2 OST's pre-join and lobby show the meeting theme as Teams does for a branded meeting, checked side by side at 1184 and 1008 wide, in Light, Dark and High contrast
-- [ ] #3 Meetings without a theme are unchanged (the TASK-0716 / TASK-0738 layouts)
+- [x] #2 Meetings without a theme are unchanged (the TASK-0716 / TASK-0738 layouts)
+- [x] #3 OST's pre-join shows the meeting theme as Teams does for a branded meeting: checked side by side in Light at 1184 and 1008 wide; in Dark with the shades Teams' own code computes (Teams' dark and High contrast readout, and the branded lobby, follow separately)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -67,4 +67,27 @@ With Teams Premium, a meeting organized by a user under a Teams meeting customiz
   - the branded lobby;
   - Teams' dark and High contrast branded pre-join, read side by side (the dark gradient colour, whether High contrast keeps Teams' colours as OST does);
   - the info icon after "Need help?" in Teams' branded footer.
+
+- 2026-12-18, agreed with the coordinator: AC #2 covers the Light pre-join side by side, and Dark with the shades from Teams' own code. Teams' Dark and High contrast readout, the branded lobby and the footer's info icon go to a follow-up task.
+- AC #2 (meetings without a theme), by code: every theme binding falls back to the Theme tokens when meetingTheme is null (brand, brandFill, brandHover, brandForeground1, checkedFill and brandLinkHover take theme.brand, brandFill, brandHover, brandForeground1, checkedFill and brandHover; Join now's text stays white). The picture, gradient and footer band show only with a themed background. The logo stays the 40 x 40 Teams logo in the same slot.
+- The Cancel button is a separate fix in this branch (PreJoinCancelButton.qml, its focus ring). It keeps Cancel's look (96 x 32, theme.input / rowHover, theme.stroke, DemiBold label) and only changes its keyboard focus behaviour.
+- The follow-up slot (2026-12-18 19:15 UTC) also grabs a Meet now pre-join, which has no theme, to confirm AC #2 on screen.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A meeting with a Teams Premium theme now opens its pre-join as Teams 26304 draws it. Checked live against Teams on 2026-12-17/18 (s31, s32, s35).
+
+- Theme: read from the join answer's brandingInfo (the default theme, turned on, with a #RRGGBB accent). Its logo and background pictures come from the media store and are cached.
+- Logo: 44 x 44, centred on the Teams logo's 40 x 40 slot.
+- Background: covers the page under Teams' #F0F0F0-to-clear (70%) gradient, above the pane-coloured footer band.
+- Colours: Teams' shades of the accent, from FAST's adaptive colour recipes (desktop/src/meeting_palette.rs, ported from microsoft/fast, MIT, in the notices). The palette sits on Teams' reference colours, with the ECS deltas and switches read through OST's ECS fetch.
+  - Join now and its hover and text use the accent fill.
+  - The toggles, the chosen radio and the links use the accent foreground.
+- Live, #167878 gives #1C6463 / #206D6C / #247A7A exactly as Teams does. Unit tests compare the port with Teams' own module on nine accent and reference pairs, plus an ECS override.
+- High contrast keeps Teams' own colours. Meetings without a theme are unchanged.
+- The theme's pictures merge into the details shown by then and never arrive before them.
+- Also: the pre-join's Cancel is now a real button whose Fluent focus ring shows on keyboard focus (tst_prejoin_cancel_focus.qml).
+- Follow-up: Teams' Dark and High contrast branded pre-join read side by side, the branded lobby, and the footer's info icon.
+<!-- SECTION:FINAL_SUMMARY:END -->
