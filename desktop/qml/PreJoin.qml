@@ -808,6 +808,10 @@ Window {
     property bool pinned: false
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
     readonly property Item titleRowForTest: titleRow
+    /// The branding disclaimer's button and note, for the live checks
+    /// (TASK-0884).
+    readonly property Item brandInfoForTest: brandInfo
+    readonly property QtObject brandNoteForTest: brandNote
     /// The other-device banner under the title row, and the meeting's
     /// alert under it, push the page down.
     readonly property real bannerHeight: titleRow.height - 32 + alertBar.height
