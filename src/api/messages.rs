@@ -838,6 +838,11 @@ pub struct MessageView {
     /// Whether the message @mentions you (Teams marks it with an "@").
     #[serde(default)]
     pub mentions_me: bool,
+    /// The people it mentions (`{mri, name}`, from properties.mentions):
+    /// what the meeting masking reads, so a hidden person's name is known
+    /// and taken out of the text where the mention draws it (TASK-0642).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mentioned_people: Vec<serde_json::Value>,
     /// In a channel, the post this message belongs to: its own id for a
     /// post, the post's id for a reply. Empty in chats.
     #[serde(default)]
@@ -3700,6 +3705,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         carousel,
         reader_html,
         mentions_me: !my_mentions.is_empty() && !deleted,
+        mentioned_people: mentioned_people(&mentions),
         mention_kind: if deleted {
             String::new()
         } else {
@@ -4003,6 +4009,26 @@ fn mentions_of(props: Option<&serde_json::Value>) -> serde_json::Value {
         Some(v) => v.clone(),
         None => serde_json::Value::Null,
     }
+}
+
+/// The people a message's mentions (`mentions_of`) name, each with its MRI
+/// (a tag or a channel isn't one): `[{mri, name}]`.
+fn mentioned_people(list: &serde_json::Value) -> Vec<serde_json::Value> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let mri = m
+                .get("mri")
+                .and_then(|x| x.as_str())
+                .filter(|x| x.starts_with("8:"))?;
+            let name = m
+                .get("displayName")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default();
+            Some(serde_json::json!({ "mri": mri, "name": name }))
+        })
+        .collect()
 }
 
 /// The `itemid`s of a message's mentions that name `me`, from

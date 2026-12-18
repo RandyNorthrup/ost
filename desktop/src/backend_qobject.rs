@@ -4543,10 +4543,11 @@ impl qobject::Backend {
                 } else {
                     answer
                 };
-                // A recap's transcript names its speakers only by name: the
-                // speakers' pass too, with the masking as it is now (Codex).
+                // A recap names some people only by name (its transcript's
+                // speakers, its tasks' owners): their pass too, with the
+                // masking as it is now (Codex).
                 let answer = match &about {
-                    Some(thread) if kind == "recapOpen" => identity_mask::transcript_speakers(thread, &answer),
+                    Some(thread) if kind.starts_with("recap") => identity_mask::recap_bare_names(thread, &answer),
                     _ => answer,
                 };
                 // Your new picture everywhere it shows.

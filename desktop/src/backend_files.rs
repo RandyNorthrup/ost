@@ -777,6 +777,7 @@ impl qobject::FilesBackend {
         let path = crate::link_gate::file_url_to_path_string(&path.to_string());
         if path.is_empty() {
             if let PendingSave::Zip { op, .. } = pending {
+                // identity_mask: no people (a canceled save)
                 self.as_mut().drive_action_done(
                     QString::from(op.as_str()),
                     QString::default(),
@@ -805,6 +806,7 @@ impl qobject::FilesBackend {
                         Ok(v) => (v.to_string(), String::new()),
                         Err(e) => (String::new(), short_error(&e)),
                     };
+                    // identity_mask: no people (a zip save's result)
                     let _ = qt.queue(move |mut this| this.as_mut().drive_action_done(QString::from(op.as_str()), QString::from(v.as_str()), QString::from(e.as_str())));
                 });
             }
@@ -1095,6 +1097,7 @@ impl qobject::FilesBackend {
                             let v = json!({ "names": names }).to_string();
                             let o = part_op.clone();
                             let _ = q.queue(move |mut this| {
+                                // identity_mask: no people (file names)
                                 this.as_mut().drive_action_done(
                                     QString::from(o.as_str()),
                                     QString::from(v.as_str()),
@@ -1117,6 +1120,7 @@ impl qobject::FilesBackend {
                     }
                 };
                 let _ = qt.queue(move |mut this| {
+                    // identity_mask: no people (an upload's result)
                     this.as_mut().drive_action_done(
                         QString::from(op.as_str()),
                         QString::from(v.as_str()),
@@ -1141,6 +1145,7 @@ impl qobject::FilesBackend {
             .is_some_and(|(_, age)| is_from_disk(*age));
         let picker_shown = picker_hit.map(|(text, _)| text);
         if let Some(text) = &picker_shown {
+            // identity_mask: no people (the attach picker's kept listing)
             self.as_mut().drive_action_done(
                 QString::from(op.as_str()),
                 QString::from(text.as_str()),
@@ -1199,7 +1204,9 @@ impl qobject::FilesBackend {
                     "chat_shared" => {
                         let mut items = api::chat_shared::all(&client, &s("chat"), 10).await?;
                         items.sort_by(|a, b| b.shared.cmp(&a.shared));
-                        json!(items)
+                        // Who shared each, as a meeting's chat allows (the
+                        // name fields' audit).
+                        identity_mask::shared_items(&s("chat"), json!(items))
                     }
                     "libraries" => json!(api::drive::libraries(&client).await?),
                     // Quick access (pinned, then recent libraries) and its
@@ -1733,6 +1740,7 @@ impl qobject::FilesBackend {
                     (String::new(), short_error(&e))
                 }
             };
+            // identity_mask: chat_shared's people masked in its op (shared_items)
             let _ = qt.queue(move |mut this| this.as_mut().drive_action_done(QString::from(op.as_str()), QString::from(value.as_str()), QString::from(error.as_str())));
         });
     }

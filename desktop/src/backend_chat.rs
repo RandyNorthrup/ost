@@ -12226,6 +12226,7 @@ impl qobject::ChatBackend {
                     Err(e) if api::personal_files::is_storage_full(&e) => {
                         core_status(QString::default());
                         FILES.with(|f| {
+                            // identity_mask: no people (the chat's id)
                             f.drive_action_done(
                                 QString::from("personal-storage-full"),
                                 QString::from(json!({ "chat": sent_to }).to_string().as_str()),

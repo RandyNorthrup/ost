@@ -964,8 +964,10 @@ const NO_PEOPLE: [&str; 154] = [
 ];
 
 /// Signals that can name a meeting's people: masked where they're emitted.
-const PEOPLE_SIGNALS: [&str; 6] = [
+const PEOPLE_SIGNALS: [&str; 7] = [
     "chat_bubble",
+    // A chat's Shared tab (who shared each item; the name fields' audit).
+    "drive_action_done",
     "reaction_users_loaded",
     "screen_control_notice",
     "banner_requested",
@@ -974,7 +976,7 @@ const PEOPLE_SIGNALS: [&str; 6] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 89] = [
+const NO_PEOPLE_SIGNALS: [&str; 88] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -999,7 +1001,6 @@ const NO_PEOPLE_SIGNALS: [&str; 89] = [
     "ctrl_pressed",
     "delete_failed",
     "draft_arrived",
-    "drive_action_done",
     "drive_upload_progress",
     "editor_critiques",
     "editor_settings_changed",
@@ -2415,7 +2416,7 @@ fn a_held_call_drops_the_real_names_on_demotion() {
 #[test]
 fn recap_speakers_at_publication_and_every_break() {
     let src = include_str!("backend_qobject.rs");
-    assert!(src.contains("Some(thread) if kind == \"recapOpen\" => identity_mask::transcript_speakers(thread, &answer)"));
+    assert!(src.contains("Some(thread) if kind.starts_with(\"recap\") => identity_mask::recap_bare_names(thread, &answer)"));
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     forget();
     set(mask(true, "attendee"));
@@ -2574,5 +2575,862 @@ fn calls_history_rows_are_masked_by_their_meeting() {
     let calling = include_str!("backend_calling.rs");
     assert!(calling.contains("scrub_rows_by_chat(raw, \"thread_id\")"));
     assert!(!calling.contains("calls_json.to_string()"));
+    forget();
+}
+
+/// A recap's task owners are named with no identity, as its transcript's
+/// speakers are: one the masking hides is the attendee label, in the AI
+/// notes' tasks and in Meeting Recaps' action items alike; a presenter the
+/// roster shows keeps their name (Codex).
+#[test]
+fn recap_task_owners_with_no_identity_are_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let notes = json!({ "notes": [], "tasks": [
+        { "title": "Budget", "text": "Check the numbers.", "owner": "Ann Lee" },
+        { "title": "Room", "text": "Book the room.", "owner": "Pat Presenter" } ] });
+    let out: Value = serde_json::from_str(&recap_bare_names(THREAD, &notes.to_string())).unwrap();
+    assert_eq!(out["tasks"][0]["owner"], "Attendee");
+    assert_eq!(out["tasks"][1]["owner"], "Pat Presenter");
+    let list = json!({ "days": [{ "day": "2026-12-17", "meetings": [
+        { "threadId": THREAD, "subject": "Sync", "speakers": [],
+          "actionItems": [ { "actionItemTitle": "Budget", "displayCleanContent": "Check.", "ownerName": "Ann Lee" },
+                           { "actionItemTitle": "Room", "displayCleanContent": "Book.", "ownerName": "Pat Presenter" } ] } ] }] });
+    let out: Value = serde_json::from_str(&recap_meetings(&list.to_string())).unwrap();
+    let items = &out["days"][0]["meetings"][0]["actionItems"];
+    assert_eq!(items[0]["ownerName"], "Attendee");
+    assert_eq!(items[1]["ownerName"], "Pat Presenter");
+    // Every recap answer about a meeting gets the pass, not only recapOpen.
+    let qobject = include_str!("backend_qobject.rs");
+    assert!(qobject.contains("Some(thread) if kind.starts_with(\"recap\") => identity_mask::recap_bare_names(thread, &answer)"));
+    forget();
+}
+
+/// How a key that looks like it holds a person's name is shown in a
+/// meeting that hides attendees' names (the name fields' audit, Codex: it
+/// found a leak one surface per round).
+#[derive(Debug)]
+enum Name {
+    /// A name beside an identity (this key, in the same object): masked
+    /// with it (`name_keys`, or emptied as a DETAIL_KEYS detail).
+    Paired(&'static str),
+    /// It holds people's identities (an MRI, or objects with one): a token
+    /// when hidden, and the names beside them paired.
+    Identity(&'static str),
+    /// A name with no identity: the bare-name rule (shown only when the
+    /// roster shows that name as it is).
+    Bare(&'static str),
+    /// Shown as it is by design, as Teams shows it.
+    Shown(&'static str),
+    /// Not a meeting's people (why).
+    NotPeople(&'static str),
+}
+use Name::*;
+
+/// Words that look like they name someone (besides keys ending in "name"
+/// or "names").
+const NAME_WORDS: [&str; 36] = [
+    "owner",
+    "speaker",
+    "from",
+    "author",
+    "organizer",
+    "createdby",
+    "created_by",
+    "lastmodifiedby",
+    "last_modified_by",
+    "given",
+    "surname",
+    "sender",
+    "user",
+    "who",
+    "typing",
+    "reader",
+    "readers",
+    "by",
+    "first",
+    "last",
+    "initials",
+    "alias",
+    "caller",
+    "callee",
+    "peer",
+    "attendee",
+    "participant",
+    "mentioned",
+    "assignee",
+    "actor",
+    "creator",
+    "inviter",
+    "initiator",
+    "presenter",
+    "transferor",
+    "originator",
+];
+
+fn name_like(k: &str) -> bool {
+    let l = k.to_ascii_lowercase();
+    l.ends_with("name") || l.ends_with("names") || NAME_WORDS.contains(&l.as_str())
+}
+
+/// The name-like keys `src` (a source file, its tests cut off) puts in the
+/// JSON it builds: a JSON key (`"k": …`), an index set (`["k"] = …`), an
+/// insert (`.insert("k".…`), and a serialized struct's fields.
+fn name_like_keys(src: &str) -> Vec<String> {
+    let b = src.as_bytes();
+    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(off) = src[i..].find('"') {
+        let q = i + off;
+        let mut j = q + 1;
+        while j < b.len() && ident(b[j]) {
+            j += 1;
+        }
+        if j == q + 1 || j >= b.len() || b[j] != b'"' {
+            i = q + 1;
+            continue;
+        }
+        let k = &src[q + 1..j];
+        let mut t = j + 1;
+        while t < b.len() && matches!(b[t], b' ' | b'\t' | b'\r' | b'\n') {
+            t += 1;
+        }
+        let colon = b.get(t) == Some(&b':') && b.get(t + 1) != Some(&b':');
+        let index = !colon && b.get(t) == Some(&b']') && q > 0 && b[q - 1] == b'[' && {
+            let mut u = t + 1;
+            while u < b.len() && matches!(b[u], b' ' | b'\t') {
+                u += 1;
+            }
+            b.get(u) == Some(&b'=') && b.get(u + 1) != Some(&b'=')
+        };
+        let insert = !colon
+            && !index
+            && q >= 8
+            && &b[q - 8..q] == b".insert("
+            && b.get(j + 1) == Some(&b'.');
+        if (colon || index || insert) && name_like(k) {
+            out.push(k.to_string());
+        }
+        i = j + 1;
+    }
+    // Serialized structs' fields.
+    let mut p = 0;
+    while let Some(d) = src[p..].find("#[derive(").map(|d| p + d) {
+        let Some(e) = src[d..].find(")]").map(|e| d + e) else {
+            break;
+        };
+        p = e + 2;
+        if !src[d..e].contains("Serialize") {
+            continue;
+        }
+        let Some(st) = src[p..].find("struct ").map(|s| p + s) else {
+            continue;
+        };
+        let Some(br) = src[st..].find('{').map(|x| st + x) else {
+            continue;
+        };
+        if src[p..br].contains(';') {
+            continue;
+        }
+        let mut depth = 1;
+        let mut q = br + 1;
+        while q < b.len() && depth > 0 {
+            match b[q] {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+            q += 1;
+        }
+        for line in src[br + 1..q.saturating_sub(1)].split('\n') {
+            let l = line.trim();
+            let Some(rest) = l
+                .strip_prefix("pub(crate) ")
+                .or_else(|| l.strip_prefix("pub "))
+            else {
+                continue;
+            };
+            let name = rest.split(':').next().unwrap_or_default().trim();
+            if !name.is_empty() && name.bytes().all(ident) && name_like(name) {
+                out.push(name.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Every key that looks like it holds a person's name, in the JSON the app
+/// builds from what it reads (src/, src/api, src/calling, desktop/src),
+/// is classified once (NAME_FIELDS): masked beside an identity, an
+/// identity itself, the bare-name rule, shown by design, or not a
+/// meeting's people. A new one fails here until it is classified (Codex
+/// found the unclassified ones one surface per round).
+#[test]
+fn every_name_like_field_is_classified() {
+    let desktop = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = desktop.parent().unwrap();
+    let mut found = std::collections::BTreeSet::new();
+    for dir in [
+        root.join("src"),
+        root.join("src/api"),
+        root.join("src/calling"),
+        desktop.join("src"),
+    ] {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let file = path.file_name().unwrap().to_string_lossy().to_string();
+            if !file.ends_with(".rs") || file.ends_with("_tests.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let text = text
+                .find("\n#[cfg(test)]\nmod ")
+                .map_or(text.as_str(), |c| &text[..c]);
+            found.extend(name_like_keys(text));
+        }
+    }
+    let listed: std::collections::BTreeSet<String> =
+        NAME_FIELDS.iter().map(|(k, _)| k.to_string()).collect();
+    let new: Vec<_> = found.difference(&listed).collect();
+    assert!(
+        new.is_empty(),
+        "name-like fields not classified in NAME_FIELDS: {new:?}"
+    );
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        gone.is_empty(),
+        "NAME_FIELDS lists fields no longer built: {gone:?}"
+    );
+    // Each class holds: a paired name is one its identity's masking
+    // overwrites (or empties); a bare one is under the bare-name rule.
+    let mask = include_str!("backend_identity_mask.rs");
+    for (k, class) in NAME_FIELDS {
+        match class {
+            Paired(id) => assert!(
+                name_keys(id, true)
+                    .iter()
+                    .chain(&name_keys(id, false))
+                    .any(|n| n == k)
+                    || DETAIL_KEYS.contains(&k),
+                "{k}: not masked beside {id}"
+            ),
+            Bare(why) => assert!(
+                !why.is_empty() && mask.contains(&format!("\"{k}\"")),
+                "{k}: no bare-name rule names it"
+            ),
+            Identity(why) | Shown(why) | NotPeople(why) => assert!(!why.is_empty()),
+        }
+    }
+}
+
+/// Every name-like field the app builds, and how a meeting that hides
+/// attendees' names shows it (every_name_like_field_is_classified).
+const NAME_FIELDS: [(&str, Name); 159] = [
+    ("__typename", NotPeople("a GraphQL type tag")),
+    (
+        "actor",
+        Identity(
+            "a chat event's or an activity's actor (an MRI): a token when hidden; a file activity's actor is SharePoint data",
+        ),
+    ),
+    ("actor_name", Paired("actor_mri")),
+    (
+        "agentName",
+        NotPeople("an app, agent, bot or service's name"),
+    ),
+    (
+        "alias",
+        NotPeople("your contacts' and a channel's aliases: not a meeting's"),
+    ),
+    (
+        "app_name",
+        NotPeople("an app, agent, bot or service's name"),
+    ),
+    ("appName", NotPeople("an app, agent, bot or service's name")),
+    (
+        "AppName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "assignee",
+        Identity("the harness's stand-in card's person (an MRI)"),
+    ),
+    (
+        "attendantName",
+        NotPeople("a call's attendant type (\"PersonalAttendant\")"),
+    ),
+    (
+        "attendee",
+        NotPeople("the masking's attendee label, and a share gate's role"),
+    ),
+    (
+        "author",
+        NotPeople("app reviews, Discover posts and file comments; a Copilot request's role"),
+    ),
+    (
+        "Author",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "author_name",
+        NotPeople("a Discover post's author: not a meeting's"),
+    ),
+    (
+        "by",
+        NotPeople(
+            "files, versions and file search: SharePoint data, not a meeting's view; an event card's",
+        ),
+    ),
+    ("by_name", Paired("by_mri")),
+    (
+        "by_names",
+        Shown("an event's presenters: shown as Teams shows them"),
+    ),
+    (
+        "CalendarName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    ("categoryName", NotPeople("a category")),
+    (
+        "channel_name",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "channelDisplayName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "channelName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "ChannelName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    ("channelOrganizationName", NotPeople("an organization")),
+    (
+        "chatName",
+        NotPeople("a chat's name (its topic: text, scrubbed)"),
+    ),
+    (
+        "clientAppName",
+        NotPeople("an app, agent, bot or service's name"),
+    ),
+    ("commandName", NotPeople("a room remote's command")),
+    (
+        "created_by",
+        NotPeople("files, versions and file search: SharePoint data, not a meeting's view"),
+    ),
+    (
+        "createdBy",
+        NotPeople("files, versions and file search: SharePoint data, not a meeting's view"),
+    ),
+    (
+        "CreatedBy",
+        NotPeople("files, versions and file search: SharePoint data, not a meeting's view"),
+    ),
+    (
+        "creator",
+        Identity("a chat note's, custom emoji's or tab's creator (an MRI): a token when hidden"),
+    ),
+    ("creator_name", Paired("creator")),
+    ("CustomizedItemName", NotPeople("a copied item")),
+    ("developerName", NotPeople("an app's developer")),
+    ("device_name", NotPeople("a device")),
+    ("deviceName", NotPeople("a device")),
+    (
+        "DimensionName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    ("display_name", Paired("mri")),
+    ("displayName", Paired("id")),
+    (
+        "DisplayName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    ("eventTemplateName", NotPeople("an email template")),
+    ("fieldName", NotPeople("a form field")),
+    ("FieldName", NotPeople("a form field")),
+    ("file_name", NotPeople("a file")),
+    ("fileName", NotPeople("a file")),
+    ("FileName", NotPeople("a file")),
+    ("filename", NotPeople("a file")),
+    ("first", NotPeople("your contacts: not a meeting's")),
+    (
+        "firstChannelName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "firstName",
+        NotPeople("an event's registration form and your own profile"),
+    ),
+    (
+        "folderName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    ("foreign_language_name", NotPeople("a language")),
+    (
+        "friendlyname",
+        NotPeople("read into ChatEvent.names, which isn't serialized"),
+    ),
+    (
+        "from",
+        NotPeople(
+            "a request's or raw message's sender address; the views carry sender / sender_mri",
+        ),
+    ),
+    (
+        "From",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "from_name",
+        NotPeople("a voicemail's caller: a call, not a meeting"),
+    ),
+    ("given", Paired("mri")),
+    ("givenName", Paired("mri")),
+    (
+        "groupCallInitiatorDisplayName",
+        NotPeople("an incoming group call's caller (its toast; not a meeting view)"),
+    ),
+    (
+        "GroupName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    ("headerName", NotPeople("a 1:1 call toast's header")),
+    (
+        "hidden_names",
+        NotPeople("the masking's own kept state, not a view"),
+    ),
+    ("hostName", NotPeople("an app host")),
+    (
+        "imdisplayname",
+        NotPeople("the service's raw sender name, read into sender beside sender_mri"),
+    ),
+    (
+        "initiator",
+        Identity("a live call's or call log's initiator (an MRI): a token when hidden"),
+    ),
+    ("initiator_name", Paired("initiator")),
+    ("initiatorName", Paired("initiator")),
+    (
+        "inviter",
+        Identity("a chat request's inviter (an MRI): a token when hidden"),
+    ),
+    ("inviterName", Paired("inviter")),
+    ("last", NotPeople("your contacts: not a meeting's")),
+    (
+        "lastModifiedBy",
+        NotPeople("files, versions and file search: SharePoint data, not a meeting's view"),
+    ),
+    (
+        "lastName",
+        NotPeople("an event's registration form and your own profile"),
+    ),
+    (
+        "LastSharedWithMailboxOwnerByDisplayName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    ("loginName", NotPeople("a sharing link's login")),
+    ("manufacturerName", NotPeople("a device")),
+    (
+        "memberNames",
+        Bare("a chat row's members' names (go-to search): only those the roster shows (row_names)"),
+    ),
+    (
+        "mentioned",
+        Identity("a card mention's person ({id, name}): its name paired by its id"),
+    ),
+    ("mentionedByUserDisplayName", Paired("mentionedByUserId")),
+    (
+        "ModifiedByDisplayName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    ("name", Paired("id")),
+    (
+        "Name",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "names",
+        NotPeople("ChatEvent.names (not serialized), contacts and request fields"),
+    ),
+    ("native_name", NotPeople("a language")),
+    (
+        "newGroupName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    ("nickname", NotPeople("your contacts: not a meeting's")),
+    (
+        "nonMaskedDisplayName",
+        NotPeople("the roster's raw field, read into unmasked_name"),
+    ),
+    ("oldName", NotPeople("a file's")),
+    ("operationName", NotPeople("a GraphQL operation")),
+    (
+        "organizer",
+        Shown("a meeting's organizer: shown as is (Teams hides attendees, not organizers)"),
+    ),
+    (
+        "Organizer",
+        Shown("a meeting's organizer: shown as is (Teams hides attendees, not organizers)"),
+    ),
+    (
+        "organizer_name",
+        Shown("a meeting's organizer: shown as is (Teams hides attendees, not organizers)"),
+    ),
+    (
+        "OrganizerName",
+        Shown("a meeting's organizer: shown as is (Teams hides attendees, not organizers)"),
+    ),
+    (
+        "organizerName",
+        Shown("a meeting's organizer: shown as is (Teams hides attendees, not organizers)"),
+    ),
+    (
+        "originator",
+        Identity("a call log's originator (an MRI): a token when hidden"),
+    ),
+    ("originator_name", Paired("originator_mri")),
+    (
+        "owner",
+        Bare(
+            "a recap's task owner (RECAP_BARE_NAMES); a team's, channel's or file's owner elsewhere",
+        ),
+    ),
+    (
+        "OwnerDisplayName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "ownerName",
+        Bare("a Meeting Recaps action item's owner (RECAP_BARE_NAMES)"),
+    ),
+    ("parent_name", NotPeople("a folder")),
+    (
+        "participant",
+        Identity("a call's participant object ({id})"),
+    ),
+    ("peer_name", Paired("peer_mri")),
+    (
+        "plain_name",
+        NotPeople("a people search's name without highlights: the directory, not a meeting"),
+    ),
+    ("platformName", NotPeople("a platform")),
+    ("Playlist_listName", NotPeople("a playlist")),
+    ("preferred_username", NotPeople("your own sign-in")),
+    (
+        "presenter",
+        Identity("a share's presenter (an MRI): a token when hidden"),
+    ),
+    ("presenter_name", Paired("presenter")),
+    ("presenterName", Paired("presenter")),
+    (
+        "PropertyName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "providerDisplayName",
+        NotPeople("an app, agent, bot or service's name"),
+    ),
+    (
+        "ProviderDisplayName",
+        NotPeople("an app, agent, bot or service's name"),
+    ),
+    (
+        "ProviderName",
+        NotPeople("an app, agent, bot or service's name"),
+    ),
+    (
+        "readers",
+        Identity("a message's readers, each {mri, name}: their names paired"),
+    ),
+    ("rename", NotPeople("an action")),
+    ("roomName", NotPeople("a room")),
+    ("scenarioName", NotPeople("a Copilot scenario")),
+    ("sender", Paired("sender_mri")),
+    (
+        "Sender",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    ("sender_name", Paired("sender_mri")),
+    (
+        "SenderDisplayName",
+        NotPeople("files, versions and file search: SharePoint data, not a meeting's view"),
+    ),
+    ("senderName", Paired("sender_mri")),
+    (
+        "serviceName",
+        NotPeople("an app, agent, bot or service's name"),
+    ),
+    ("settingNames", NotPeople("settings")),
+    (
+        "SharedByDisplayName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    ("sharePointAssetName", NotPeople("a site asset")),
+    (
+        "sourceAppDisplayName",
+        NotPeople("an app, agent, bot or service's name"),
+    ),
+    (
+        "sourceChannelName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    ("SourceFileName", NotPeople("a file")),
+    (
+        "sourceTeamName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "sourceUserImDisplayName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "speaker",
+        Bare("a recap transcript's speaker (RECAP_BARE_NAMES); an audio device elsewhere"),
+    ),
+    (
+        "SpeakerName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    ("studioName", NotPeople("an avatar studio")),
+    ("suggest_translation_name", NotPeople("a language")),
+    ("suggestedDisplayName", NotPeople("a tab")),
+    ("surname", Paired("mri")),
+    (
+        "tag_name",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "tagname",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "tagName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "tagNames",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "team_name",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "teamName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "TeamName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "teams_channel_name",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "teams_name",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    ("tenantDisplayName", NotPeople("an organization")),
+    ("tenantName", NotPeople("an organization")),
+    (
+        "threadName",
+        NotPeople("a team, channel, chat, calendar, tag or folder's name"),
+    ),
+    (
+        "transferor",
+        Identity("a call's transferor (an MRI): a token when hidden"),
+    ),
+    ("transferor_name", Paired("transferor_mri")),
+    ("unique_name", NotPeople("your own sign-in")),
+    (
+        "unmasked_name",
+        Shown(
+            "the real name the service gives organizers and presenters only: \"Attendee (name)\"",
+        ),
+    ),
+    ("user", NotPeople("a request's or a file's user")),
+    (
+        "User",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "userDisplayName",
+        NotPeople("your own name, to an app or a room"),
+    ),
+    ("username", NotPeople("your own sign-in")),
+    ("userPrincipalName", Paired("id")),
+    (
+        "UserPrincipalName",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+    (
+        "who",
+        NotPeople(
+            "a service field the app reads or asks for; what it holds goes out under the app's own keys",
+        ),
+    ),
+];
+
+/// A roster that gives a hidden attendee only as "Attendee" (the service
+/// masked them for you): the masking doesn't know their real name, so it
+/// must come from an identity beside it, or the bare-name rule.
+fn masked_by_service() -> Mask {
+    let mut r = roster("attendee");
+    r[1]["name"] = json!("Attendee");
+    mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)")
+}
+
+/// The name fields' audit's leaks (Codex), each masked though the roster
+/// never gave the real name: a mention, a renamed member's new name, a chat
+/// row named by its sender and its members' names, an activity whose actor
+/// is an object id, a search hit's chat members, a live call's initiator.
+#[test]
+fn names_the_roster_never_gave_are_masked_by_their_identity() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(masked_by_service());
+    let m = current();
+    // A mention: its person rides beside the message (mentioned_people).
+    let mut v = json!([{ "sender_mri": PRESENTER, "sender": "Pat Presenter",
+        "html": "<p>ask <span class=\"mention\">Ann Lee</span></p>", "text": "ask Ann Lee",
+        "mentioned_people": [{ "mri": ANN, "name": "Ann Lee" }] }]);
+    m.scrub(&mut v, false);
+    assert!(!v.to_string().contains("Ann Lee"), "{v}");
+    assert_eq!(v[0]["sender"], "Pat Presenter");
+    // A renamed member: the new name is theirs too.
+    let mut v = json!({ "event": { "kind": "MemberRenamed", "actor": ANN, "value": "Annie Q",
+        "people": [{ "mri": ANN, "name": "Ann Lee" }] },
+        "text": "Ann Lee changed their display name to Annie Q." });
+    m.scrub(&mut v, false);
+    assert!(
+        !v.to_string().contains("Annie Q") && !v.to_string().contains("Ann Lee"),
+        "{v}"
+    );
+    // A live call's initiator (an MRI under a key that isn't an id key).
+    let mut v = json!({ "liveCall": { "initiator": ANN, "initiator_name": "Ann Lee" } });
+    m.scrub(&mut v, false);
+    assert_eq!(v["liveCall"]["initiator_name"], "Attendee");
+    assert!(
+        v["liveCall"]["initiator"]
+            .as_str()
+            .unwrap()
+            .starts_with(TOKEN)
+    );
+    // The chat list: a meeting chat with no topic named by its last sender,
+    // and its members' names (go-to search) only those shown.
+    let rows = json!([{ "id": THREAD, "topic": "", "name": "Ann Lee", "sender": "Ann Lee",
+        "memberNames": ["Ann Lee", "Pat Presenter"] }]);
+    let out: Value =
+        serde_json::from_str(&scrub_by_chat(&rows.to_string(), "id", Some("sender"))).unwrap();
+    assert_eq!(out[0]["name"], "Attendee");
+    assert_eq!(out[0]["memberNames"], json!(["Pat Presenter"]));
+    // An activity attributed to an object id (msGraph), not an MRI.
+    let oid = ANN.trim_start_matches("8:orgid:");
+    let feed = json!([{ "thread_id": THREAD, "actor_mri": oid, "actor_name": "Ann Lee",
+        "title": "Ann Lee replied" }]);
+    let out = scrub_by_chat(&feed.to_string(), "thread_id", None);
+    assert!(!out.contains("Ann Lee") && !out.contains(oid), "{out}");
+    // A search page's chat hit: its members beside their MRIs.
+    let hits = json!({ "chats": [{ "thread": THREAD, "members": ["Ann Lee", "Pat Presenter"],
+        "member_mris": [ANN, PRESENTER] }] });
+    let out: Value = serde_json::from_str(&scrub_hits(&hits.to_string())).unwrap();
+    assert_eq!(
+        out["chats"][0]["members"],
+        json!(["Attendee", "Pat Presenter"])
+    );
+    forget();
+}
+
+/// A chat's Shared tab: who shared each item is masked beside its MRI (or
+/// by the bare-name rule without one), their address goes, and the item's
+/// own name (a file's) stays; another chat's tab is as it was.
+#[test]
+fn a_meeting_chats_shared_tab_masks_who_shared() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(masked_by_service());
+    let items = json!([
+        { "kind": "file", "name": "Ann Lee notes.docx", "by_name": "Ann Lee", "by_mri": ANN, "by_smtp": "ann@contoso.com" },
+        { "kind": "link", "name": "https://x", "by_name": "Ann Lee", "by_mri": "", "by_smtp": "ann@contoso.com" },
+        { "kind": "file", "name": "plan.docx", "by_name": "Pat Presenter", "by_mri": PRESENTER, "by_smtp": "pat@contoso.com" }
+    ]);
+    let out = shared_items(THREAD, items.clone());
+    assert_eq!(out[0]["by_name"], "Attendee");
+    assert_eq!(out[0]["by_smtp"], "");
+    assert!(out[0]["by_mri"].as_str().unwrap().starts_with(TOKEN));
+    assert_eq!(out[0]["name"], "Ann Lee notes.docx");
+    assert_eq!(out[1]["by_name"], "Attendee");
+    assert_eq!(out[1]["by_smtp"], "");
+    assert_eq!(out[2]["by_name"], "Pat Presenter");
+    assert_eq!(out[2]["by_smtp"], "pat@contoso.com");
+    assert_eq!(shared_items("19:other@thread.v2", items.clone()), items);
+    // Published through it, and read again on a masking change.
+    let files = include_str!("backend_files.rs");
+    assert!(files.contains("identity_mask::shared_items(&s(\"chat\"), json!(items))"));
+    let tab = include_str!("../qml/ChatSharedTab.qml");
+    assert!(tab.contains("function onMaskingGenerationChanged() { root.items = []"));
+    forget();
+}
+
+/// A file's search hit has no chat: the hidden names the session's masks
+/// know are taken out of who changed or shared it.
+#[test]
+fn a_files_search_hit_drops_known_hidden_names() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let hits = json!({ "hits": [{ "file_name": "a.docx", "sender_name": "Ann Lee",
+        "file_by": "Shared by Ann Lee", "thread": "" }] });
+    let out: Value = serde_json::from_str(&scrub_hits(&hits.to_string())).unwrap();
+    assert_eq!(out["hits"][0]["sender_name"], "Attendee");
+    assert!(
+        !out["hits"][0]["file_by"]
+            .as_str()
+            .unwrap()
+            .contains("Ann Lee")
+    );
+    assert_eq!(out["hits"][0]["file_name"], "a.docx");
     forget();
 }
