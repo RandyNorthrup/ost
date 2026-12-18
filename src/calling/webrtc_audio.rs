@@ -1375,10 +1375,13 @@ impl LocalAudio {
     }
 
     /// Before answering a 1:1 offer: transport-wide congestion control
-    /// with the offer's extension id, or none when it has none.
+    /// with the offer's extension id, or none when it has none, or when the
+    /// id needs RFC 8285's two-byte form (15 and up): we write only the
+    /// one-byte form (`send_bwe::add_extension`), so the answer declines it.
     pub fn take_offered_twcc(&mut self, offer: &WebRtcOffer) {
-        self.twcc = offer.twcc_id.is_some();
-        self.twcc_id = offer.twcc_id.unwrap_or(super::twcc::EXTENSION_ID);
+        let id = offer.twcc_id.filter(|id| (1..=14).contains(id));
+        self.twcc = id.is_some();
+        self.twcc_id = id.unwrap_or(super::twcc::EXTENSION_ID);
     }
 
     /// After our 1:1 offer is answered: transport-wide congestion control

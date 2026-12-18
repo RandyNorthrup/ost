@@ -575,6 +575,33 @@ async fn a_one_to_one_call_takes_its_data_line_in_its_dtls_session() {
     assert_eq!(b.data_source_id(), None);
 }
 
+/// A 1:1 offer whose transport-wide extension has a two-byte id (17) is
+/// answered without it: we write only one-byte extensions (ids 1 to 14),
+/// so id 17 would go out as 1 and the peer could give no feedback. An id
+/// in the one-byte range is taken.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn an_offer_with_a_two_byte_twcc_id_is_answered_without_it() {
+    use super::super::twcc::{EXTENSION_ID, EXTENSION_URI};
+    let offerer = local(61, true).await;
+    let ours = offerer.offer_sdp_with_video();
+    let mine = format!("a=extmap:{EXTENSION_ID} {EXTENSION_URI}");
+    assert!(ours.contains(&mine));
+    for (id, taken) in [(17u8, false), (9, true)] {
+        let offer = ours.replace(&mine, &format!("a=extmap:{id} {EXTENSION_URI}"));
+        let parsed = WebRtcOffer::parse(&offer).unwrap();
+        assert_eq!(parsed.twcc_id, Some(id));
+        let mut answerer = local(62, true).await;
+        answerer.take_offered_twcc(&parsed);
+        assert_eq!(answerer.twcc, taken, "id {id}");
+        let answer = answerer.answer_sdp_with(&parsed, true);
+        assert_eq!(answer.contains(EXTENSION_URI), taken, "id {id}: {answer}");
+        if taken {
+            assert!(answer.contains(&format!("a=extmap:{id} {EXTENSION_URI}")));
+        }
+    }
+}
+
 /// A 1:1 call whose answer dropped transport-wide congestion control keeps
 /// its offer without it (`offer_to_keep`, as `start_tagged` caches it), so a
 /// later re-offer without it is answered without it too; one that kept it
