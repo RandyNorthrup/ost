@@ -3,9 +3,10 @@ id: TASK-0867
 title: >-
   Perf: a 1:1 video call's CPU, about 180 % of a core against Teams desktop's 29
   %: where it goes, and the biggest cost cut
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T11:03:00Z'
+updated_date: '2026-12-18T20:04:00Z'
 labels:
   - perf
   - calling
@@ -23,8 +24,18 @@ Built so far: TASK-0497 measured and cut an audio call's CPU (call_cpu_pct at or
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A per-thread CPU breakdown of OST in a 1:1 video call on the E3 rig, with the pwcam feeder and the rest of the harness measured apart from OST
-- [ ] #2 Where the unaccounted ~150 % goes, profiled (perf, eBPF or Qt's scene-graph timing) on the same rig
+- [x] #1 A per-thread CPU breakdown of OST in a 1:1 video call on the E3 rig, with the pwcam feeder and the rest of the harness measured apart from OST
+- [x] #2 Where the unaccounted ~150 % goes, profiled (perf, eBPF or Qt's scene-graph timing) on the same rig
 - [ ] #3 The biggest cost found is cut, measured before and after on the same rig, and nothing is above main
 - [ ] #4 The call's CPU is within reach of Teams desktop's on the same clip, or what remains is listed with its cause
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Where the CPU goes (2026-12-17/18):
+- testpc1's WSLg (the calls agent's runs, QSG_INFO): OST is drawn by llvmpipe (Mesa's software GL; the WSL user can't open the GPU). In a call (release, camera on, one video in), ost-desktop 217%: llvmpipe-0..11 162%, ost-video-tx (OpenH264) 25.7%, QSGRenderThread 11.2%, ost-camera-pw 8.6%; the gst-launch camera feeder (harness) 12.8% apart. So the 180% was the test rig's software rendering.
+- linuxlt, native GPU (Intel UHD CML GT2, Mesa iris), main's release build, the same clip through pwcam, Teams web answering with audio: ost-desktop 29.6% (Teams desktop: 29%): ost-camera-pw 20.7%, ost-video-tx 3.2% (640x360 at 15 fps), tokio 2.0%, QSGRenderThread 1.0%; the feeder 10.1% and kwin_wayland 2.9% apart. A frame drawn takes about 0.02-0.08 ms on the render thread. Without the camera, audio leads: Opus encoding (silk, celt) and WebRTC's echo canceller, about 4% each.
+- A Qt Quick software backend on llvmpipe isn't possible: Qt WebEngine needs OpenGL and the scene graph's backend is the whole process's.
+Built so far: the preview pacer (video_pace.rs): your camera's preview drawn with the call's other video when that video's next frame is due within a refresh (never held longer, nor for a slower, stalled or ended video). On linuxlt, two streams: 1112 frames drawn in 30 s against 1011, ost-desktop 34.6% against 33.9%. Its gain is under software GL. Next: the camera thread (about two thirds of OST's cost natively).
+<!-- SECTION:NOTES:END -->
