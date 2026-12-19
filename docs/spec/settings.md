@@ -16,6 +16,16 @@ targets). The dumps and screenshots live in the session scratchpad.
     at 16.7 and the label (14) at 49.7.
   - The open page is white with a 0.67 rgba(0,0,0,0.05) border, and its icon is filled in
     brand.
+  - The list is a vertical Fluent TabList (`data-tid=settings-list`, 13 tabs with About last;
+    Teams 26334.1703.5459.7547 on testpc2, 2026-12-19, over CDP). A page under the pointer
+    looks like the open one: white with a 1 px rgba(0,0,0,0.05) border (Dark #242424 with
+    rgba(255,255,255,0.1); High contrast #1AEBFF with black text, no border), radius 4, its
+    label NeutralForeground1 (#242424) and not bold; its icon stays regular. At rest the
+    labels are NeutralForeground2 (#424242, Dark #D6D6D6).
+  - Keyboard: Tab reaches the open page. Up and Down move the focus between pages without
+    opening them, and wrap (About Down goes to General, General Up to About). Home and End
+    go to the first and last page. Tab from the list goes into the page. The focused page
+    has a 2 px black ring just outside its 32 px box.
   - About sits at the bottom, 17 up.
 - **Page order:** General, Appearance, Chats and channels, Notifications and activity,
   Accounts and orgs, Privacy, Accessibility, Devices, Calls, Files and links, App permissions,
