@@ -156,6 +156,22 @@ fn write_builder_seeds() {
         &framed(depack.iter().map(Vec::as_slice)),
     );
 
+    // MJPEG: the JPEGs the GPU decoder's unit tests parse (a camera's
+    // 4:2:0, ffmpeg's 4:2:2, a greyscale one).
+    let testdata = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/calling/testdata");
+    for (name, file) in [
+        ("yuv420", "test96x64_420.jpg"),
+        ("yuv422", "test96x64_422.jpg"),
+        ("grey", "grey16x8.jpg"),
+        ("colour", "colour17x9.jpg"),
+    ] {
+        write(
+            "mjpeg_headers",
+            name,
+            &std::fs::read(testdata.join(file)).expect("test JPEG"),
+        );
+    }
+
     // RTCP: sender and receiver reports, TWCC feedback (after 20 sent).
     let send = rtcp::RtpSendStats {
         packets_sent: 10,
