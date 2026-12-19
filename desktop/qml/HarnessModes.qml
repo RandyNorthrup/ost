@@ -346,6 +346,7 @@ QtObject {
         ["HarnessMode_setj_pa.qml", ["--setj-pa"]],
         ["HarnessMode_settings_pages_test.qml", ["--settings-pages-test"]],
         ["HarnessMode_settings_search_test.qml", ["--settings-search-test"]],
+        ["HarnessMode_settings_tabs_test.qml", ["--settings-tabs-test"]],
         ["HarnessMode_settings_test.qml", ["--settings-test"]],
         ["HarnessMode_share_app.qml", ["--app-details"]],
         ["HarnessMode_share_contact_test.qml", ["--share-contact-test"]],

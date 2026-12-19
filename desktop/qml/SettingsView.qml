@@ -7,6 +7,7 @@ import QtQuick.Shapes
 import QtQuick.Dialogs
 import QtMultimedia
 import com.ost.desktop
+import "settings_tabs.mjs" as SettingsTabs
 
 // Settings (Ctrl+,), laid out as Teams desktop's (measured on winpc
 // 2026-11-10; the pane's width on testpc1 2026-12-11, TASK-0669):
@@ -605,31 +606,71 @@ Rectangle {
         // Teams runs the search 300 ms after the last keystroke
         // (junoSearchInputDebounceInterval).
         Timer { id: searchDebounce; interval: 300; onTriggered: root.runSearch() }
+        // A page (Teams' Fluent Tab in its vertical TabList, Teams desktop
+        // 26334.1703.5459.7547 on testpc2, 2026-12-19, TASK-0681): open or
+        // under the pointer it's the same white (#242424 Dark, #1AEBFF High
+        // contrast) with a 1 px rgba(0,0,0,0.05) border (rgba(255,255,255,
+        // 0.1) Dark, none High contrast), its label NeutralForeground1 and
+        // never bold; otherwise transparent with a NeutralForeground2 label.
+        // Keyboard: Tab reaches the open page, Up / Down move the focus
+        // between pages and wrap, Home / End go to the first and last
+        // (settings_tabs.mjs), Enter or Space opens the focused page; the
+        // focus ring is 2 px just outside the page (black, white in Dark
+        // and High contrast).
         component NavItem: Rectangle {
             id: ni
             property var def
             readonly property bool sel: root.page === def.key
+            readonly property bool lit: sel || nh.hovered
+            /// The view's theme (one lookup).
+            readonly property Theme th: root.th
             // (The pane less 34.)
             width: parent ? parent.width : 246; height: 32; radius: 4
-            color: sel ? theme.hc(theme.surface, theme.hcHighlight) : nh.hovered ? theme.rowHover : "transparent"
-            border.color: sel ? Qt.rgba(0, 0, 0, 0.05) : "transparent"; border.width: 0.67
-            FluentIcon { x: 16.7; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ni.sel ? ni.def.icon + "-filled" : ni.def.icon; color: theme.onFill(ni, ni.sel ? theme.brand : theme.textStrong) }
+            color: lit ? ni.th.pick("#FFFFFF", "#242424", ni.th.hcHighlight) : "transparent"
+            border.color: lit ? ni.th.pick(Qt.rgba(0, 0, 0, 0.05), Qt.rgba(1, 1, 1, 0.1), "transparent") : "transparent"; border.width: 0.67
+            FluentIcon { x: 16.7; anchors.verticalCenter: parent.verticalCenter; size: 20; name: ni.sel ? ni.def.icon + "-filled" : ni.def.icon; color: ni.th.onFill(ni, ni.sel ? ni.th.brand : ni.lit ? ni.th.text : ni.th.textStrong) }
             Text {
                 x: 49.7; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: ni.def.label
-                font.family: theme.font; font.pixelSize: 14
-                font.weight: nh.hovered && !ni.sel ? Font.DemiBold : Font.Normal
-                color: theme.onFill(ni, ni.sel ? theme.text : theme.textStrong)
+                font.family: ni.th.font; font.pixelSize: 14
+                color: ni.th.onFill(ni, ni.lit ? ni.th.text : ni.th.textStrong)
+            }
+            readonly property bool ringShown: ring.visible
+            Rectangle {
+                id: ring
+                visible: ni.activeFocus
+                x: -2; y: -2; width: parent.width + 4; height: parent.height + 4; radius: 6
+                color: "transparent"
+                border.width: 2; border.color: ni.th.dark || ni.th.highContrast ? "#FFFFFF" : "#000000"
             }
             HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
             // (A click and an assistive technology's press: TASK-0662.)
             function select() { root.page = ni.def.key; root.subPage = "" }
             TapHandler { onTapped: ni.select() }
+            activeFocusOnTab: sel
+            Keys.onPressed: e => {
+                const k = e.key === Qt.Key_Down ? "down" : e.key === Qt.Key_Up ? "up" : e.key === Qt.Key_Home ? "home" : e.key === Qt.Key_End ? "end" : ""
+                if (k) { nav.moveFocus(ni, k); e.accepted = true }
+                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { if (!e.isAutoRepeat) ni.select(); e.accepted = true }
+            }
             Accessible.role: Accessible.PageTab
             Accessible.name: def.label
             Accessible.selected: sel
             Accessible.onPressAction: ni.select()
+        }
+        /// The shown pages in order (About last) and the keyboard's move
+        /// between them.
+        function navItems() {
+            const out = []
+            for (let i = 0; i < navPages.count; i++) { const it = navPages.itemAt(i); if (it && it.visible) out.push(it) }
+            if (aboutNav.visible) out.push(aboutNav)
+            return out
+        }
+        function moveFocus(from, key) {
+            const items = navItems()
+            const i = SettingsTabs.tabKeyTarget(key, items.indexOf(from), items.length)
+            if (i >= 0) items[i].forceActiveFocus(Qt.TabFocusReason)
         }
         // While the box has a query its results take the pages' place
         // (About too).
@@ -639,11 +680,14 @@ Rectangle {
             x: 17; y: 120; width: nav.width - 34
             spacing: 1
             Repeater {
+                id: navPages
                 model: root.pages
                 NavItem { required property var modelData; def: modelData }
             }
+            Accessible.role: Accessible.PageTabList
+            Accessible.name: qsTr("Settings")
         }
-        NavItem { visible: !nav.searching; x: 17; y: parent.height - 49; width: nav.width - 34; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
+        NavItem { id: aboutNav; visible: !nav.searching; x: 17; y: parent.height - 49; width: nav.width - 34; def: ({ key: "about", label: qsTr("About OST"), icon: "info-20" }) }
         // The results (Teams' search-results list, measured on winpc
         // 2026-11-29): from 117 down, rows 246 x 40 (the pane less 34,
         // radius 4) at 17, 46
@@ -6392,6 +6436,20 @@ Rectangle {
     function oofForTest() { return oofPage }
     function scrollForTest() { content.contentY = Math.max(0, content.contentHeight - content.height) }
     function scrollByForTest(dy) { content.contentY = Math.max(0, Math.min(content.contentHeight - content.height, content.contentY + dy)) }
+    /// The pages list (TASK-0681's --settings-tabs-test): the open page
+    /// takes the focus as Tab would bring it there.
+    function focusOpenTabForTest() {
+        const it = nav.navItems().find(n => n.sel)
+        if (it) it.forceActiveFocus(Qt.TabFocusReason)
+        return !!it
+    }
+    /// The focused page's label ("" when the focus isn't on a page), the
+    /// open page, and whether the focused page shows its ring.
+    function tabsStateForTest() {
+        const tabs = nav.navItems(), i = Window.window ? tabs.indexOf(Window.window.activeFocusItem) : -1
+        const tab = i >= 0 ? tabs[i] : null
+        return { focused: tab ? tab.def.label : "", page: page, ring: tab ? tab.ringShown : false }
+    }
     function greetingDialogForTest() { return greetingDialog }
     /// Each visible card on the page: [y in the window, height, first text].
     function cardsForTest() {

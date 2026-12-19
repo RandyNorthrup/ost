@@ -3,9 +3,11 @@ id: TASK-0681
 title: >-
   Settings pages list keyboard and hover as Teams: arrow keys between pages,
   wrap, Enter opens
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-11T23:57:00Z'
+updated_date: '2026-12-19T11:14:00Z'
 labels:
   - parity
   - desktop
