@@ -2227,6 +2227,98 @@ async fn the_chat_list_as_teams_lists_it() {
         assert_eq!((reads(empty), reads(refused)), (2, 2));
     }
 
+    // 9. A start whose chat names are kept on disk (chat-names.json, loaded
+    // once as the first list read does) names its untitled and named group
+    // chats with no thread read and no short-profile read; only a chat
+    // whose roster version changed is read again (TASK-0885: TASK-0849's
+    // 2026-12-18 re-measure read all 18 untitled chats at start after a
+    // refused refresh token removed the file). (A step of this test: the
+    // list's process-wide state, older slices and the chat sync, is this
+    // test's.)
+    {
+        use std::sync::{Arc, Mutex};
+        let server = MockServer::start();
+        let client = server.sign_in();
+        mock_aad(&server, "test-mt");
+        let untitled = "19:kept-untitled-net0885@thread.v2";
+        let named = "19:kept-named-net0885@thread.v2";
+        let cat = "8:orgid:53100000-0000-0000-0000-000000088501";
+        let dan = "8:orgid:53100000-0000-0000-0000-000000088502";
+        let person = |mri: &str, given: &str| ChatPerson {
+            mri: mri.into(),
+            display: format!("{given} Kept"),
+            given: given.into(),
+            surname: "Kept".into(),
+        };
+        let members = vec![me_mri(), cat.to_string(), dan.to_string()];
+        let kept = KeptNames {
+            me: me_mri().to_ascii_lowercase(),
+            chats: [
+                (untitled.to_string(), ("7".to_string(), members.clone())),
+                (named.to_string(), ("7".to_string(), members.clone())),
+            ]
+            .into_iter()
+            .collect(),
+            // (Everyone in the kept chats, you too, as a list read saves them.)
+            people: [
+                (cat.to_string(), (unix_now(), person(cat, "Cat"))),
+                (dan.to_string(), (unix_now(), person(dan, "Dan"))),
+                (
+                    me_mri().to_ascii_lowercase(),
+                    (unix_now(), person(&me_mri(), "Test")),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let path = dir.join("chat-names.json");
+        std::fs::write(&path, serde_json::to_vec(&kept).unwrap()).unwrap();
+        // (As the first list read of a start loads it.)
+        load_kept_names(&path, &me_mri());
+
+        // (Roster versions are numbers, as the chat service gives them; kept as
+        // their text.)
+        let untitled_roster = Arc::new(Mutex::new(7u64));
+        let rows_roster = untitled_roster.clone();
+        server.on("GET", CSA, move |_| {
+            let r = *rows_roster.lock().unwrap();
+            Reply::json(
+                200,
+                json!({"conversations": [
+                    {"id": untitled, "threadProperties": {"threadType": "chat", "rosterVersion": r}},
+                    {"id": named, "threadProperties": {"threadType": "chat", "topic": "Kept named", "rosterVersion": 7}},
+                ]}),
+            )
+        });
+        for id in [untitled, named] {
+            server.json(
+                "GET",
+                &thread_url(id),
+                200,
+                json!({"members": [{"id": me_mri()}, {"id": cat}, {"id": dan}]}),
+            );
+        }
+        mock_short_profiles(&server, SHORT_PROFILE, vec![]);
+
+        let chats = list_chats_data(&client, 50).await.unwrap();
+        assert!(server.requests_to(&thread_url(untitled)).is_empty());
+        assert!(server.requests_to(&thread_url(named)).is_empty());
+        assert!(server.requests_to(SHORT_PROFILE).is_empty());
+        assert_eq!(find(&chats, untitled).name, "Cat and Dan");
+        assert_eq!(find(&chats, named).name, "Kept named");
+        assert!(
+            find(&chats, named).member_title.contains("Cat"),
+            "{}",
+            find(&chats, named).member_title
+        );
+
+        // The untitled chat's roster changed: it alone is read again.
+        *untitled_roster.lock().unwrap() = 8;
+        list_chats_data(&client, 50).await.unwrap();
+        assert_eq!(server.requests_to(&thread_url(untitled)).len(), 1);
+        assert!(server.requests_to(&thread_url(named)).is_empty());
+    }
+
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
 }
