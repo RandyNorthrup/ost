@@ -74,6 +74,7 @@ pub mod meeting_copilot;
 pub mod meeting_notes;
 pub mod meeting_options;
 pub mod messages;
+pub mod missing;
 pub mod msgactions;
 pub mod office_open;
 pub mod outbox;

@@ -6415,6 +6415,23 @@ impl qobject::ChatBackend {
         for id in ids.iter().filter(|i| i.starts_with("48:")) {
             api::quick_views::stream_changed(id);
         }
+        // (Drafts roamed from another device: the drafts list, kept as
+        // missing, is read again; a save, follow or reminder anywhere: any
+        // chat's rcmetadata may exist now; TASK-0916.)
+        if ids.iter().any(|i| i == "48:drafts") {
+            api::missing::changed(api::missing::What::Drafts);
+        }
+        // (A chat a push names may have changed its members: its read
+        // horizons, refused before, are asked for again.)
+        for id in ids.iter().filter(|i| !i.starts_with("48:")) {
+            api::missing::changed(api::missing::What::ReadHorizons(id));
+        }
+        if ids
+            .iter()
+            .any(|i| i == "48:saved" || i == "48:threads" || i == "48:reminders")
+        {
+            api::missing::rcmetadata_may_exist();
+        }
         // Followed threads, Saved or Mentions changed: the list's Quick
         // views recount.
         if ids
@@ -9302,6 +9319,7 @@ impl qobject::ChatBackend {
         self.reload_messages();
     }
 
+    #[track_caller]
     pub(super) fn reload_messages(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -9313,6 +9331,7 @@ impl qobject::ChatBackend {
     /// Read the open chat's newest page again, the rest kept from its last
     /// full read (TASK-0849: a push it couldn't apply in place, or pushes
     /// that may have been missed while the push channel reconnected).
+    #[track_caller]
     pub(super) fn reload_messages_page(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
@@ -9323,11 +9342,13 @@ impl qobject::ChatBackend {
 
     /// Load a chat's messages into the open chat's (applied only while it
     /// is the open one).
+    #[track_caller]
     pub(super) fn start_messages_load(self: Pin<&mut Self>, chat_id: String) {
         self.start_messages_load_as(chat_id, false);
     }
 
     /// [`start_messages_load`], `page_only` reading the newest page alone.
+    #[track_caller]
     fn start_messages_load_as(mut self: Pin<&mut Self>, chat_id: String, page_only: bool) {
         if self
             .rust()
@@ -9335,6 +9356,13 @@ impl qobject::ChatBackend {
             .as_ref()
             .is_some_and(|(c, _)| *c == chat_id)
         {
+            // (Who asked: TASK-0849's ten opens ran three chats' open round
+            // twice, from a load asked for while theirs ran; TASK-0916.)
+            tracing::debug!(
+                page_only,
+                at = %std::panic::Location::caller(),
+                "messages load asked again while one runs"
+            );
             self.as_mut().rust_mut().messages_load_again = true;
             if !page_only {
                 self.as_mut().rust_mut().messages_load_again_full = true;

@@ -69,6 +69,7 @@ on:
       - src/api/me.rs
       - src/api/meeting_notes.rs
       - src/api/messages.rs
+      - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
       - src/api/outbox.rs
@@ -278,6 +279,7 @@ on:
       - src/api/me.rs
       - src/api/meeting_notes.rs
       - src/api/messages.rs
+      - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
       - src/api/outbox.rs
