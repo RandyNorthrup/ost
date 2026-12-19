@@ -166,6 +166,75 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
     true
 }
 
+/// Where a card's messageBack display text goes: a channel post's card
+/// answers in the post's thread (`<channel>;messageid=<post>`), any other
+/// card in its own conversation.
+pub(crate) fn display_message_conversation(thread: &str, reply_root: &str) -> String {
+    if thread.ends_with("@thread.tacv2")
+        && !reply_root.is_empty()
+        && reply_root.bytes().all(|b| b.is_ascii_digit())
+    {
+        format!("{thread};messageid={reply_root}")
+    } else {
+        thread.to_string()
+    }
+}
+
+/// Pushed edits, deletes and reactions (`changes`) applied to the chat
+/// list's rows (`chats`) as a read of the list would show them (TASK-0882):
+/// a reaction, or a change to a message older than its row's newest,
+/// changes nothing a row shows; an edit of the row's newest message changes
+/// its preview (`row_preview`, as the list makes it from its last message).
+/// Returns whether a row changed, and the chats whose rows a change can't
+/// settle, which read the list: no row the list shows as it is (none, your
+/// notes, hidden, unlisted or empty), a delete of the newest message (what
+/// the row shows then is the service's), or a message newer than the row's
+/// or without a time.
+pub(crate) fn settle_message_changes(
+    chats: &mut [Value],
+    changes: &[teams_cli::event_hub::MessageChange],
+) -> (bool, HashSet<String>) {
+    use teams_cli::event_hub::MessageChangeKind;
+    let ms = |t: &str| teams_cli::clock::parse_instant(t).map(teams_cli::clock::millis);
+    let mut changed = false;
+    let mut unsettled = HashSet::new();
+    for c in changes {
+        let id = c.conversation_id.as_str();
+        let row = chats.iter_mut().find(|r| r["id"].as_str() == Some(id));
+        let Some(row) = row.filter(|r| {
+            let flag = |k: &str| r[k].as_bool().unwrap_or(false);
+            id != "48:notes" && !flag("hidden") && !flag("unlisted") && !flag("empty")
+        }) else {
+            unsettled.insert(id.to_string());
+            continue;
+        };
+        if c.kind == MessageChangeKind::Reaction {
+            continue;
+        }
+        let newest = row["time"].as_str().and_then(ms);
+        let this = message_time(&c.message).and_then(ms);
+        match (this, newest) {
+            (Some(m), Some(n)) if m < n => {}
+            (Some(m), Some(n)) if m == n && c.kind == MessageChangeKind::Edit => {
+                let (preview, system) = teams_cli::api::row_preview(
+                    c.message["content"].as_str().unwrap_or_default(),
+                    c.message["messagetype"].as_str().unwrap_or_default(),
+                    c.message.get("properties"),
+                );
+                if row["preview"] != json!(preview) || row["previewSystem"] != json!(system) {
+                    row["preview"] = json!(preview);
+                    row["previewSystem"] = json!(system);
+                    changed = true;
+                }
+            }
+            _ => {
+                unsettled.insert(id.to_string());
+            }
+        }
+    }
+    (changed, unsettled)
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -306,6 +375,55 @@ mod tests {
         assert_eq!(chats[2]["preview"], "old a");
     }
 
+    /// TASK-0882: pushed edits, deletes and reactions settle rows without
+    /// a read of the list where the push says what the row shows.
+    #[test]
+    fn pushed_edits_reactions_and_deletes_settle_rows() {
+        use teams_cli::event_hub::{MessageChange, MessageChangeKind as K};
+        let change = |id: &str, kind: K, time: &str, text: &str| MessageChange {
+            conversation_id: id.into(),
+            kind,
+            message: message(time, text),
+        };
+        let newest = "2026-12-13T16:00:00.000Z";
+        let older = "2026-12-13T15:59:00.000Z";
+        let mut chats = rows();
+        // A reaction anywhere, an edit or a delete of an older message:
+        // nothing changes, nothing to read.
+        let (changed, unsettled) = settle_message_changes(
+            &mut chats,
+            &[
+                change("19:a", K::Reaction, newest, "old a"),
+                change("19:a", K::Edit, older, "older, edited"),
+                change("19:a", K::Delete, older, ""),
+            ],
+        );
+        assert!(!changed && unsettled.is_empty());
+        assert_eq!(chats, rows());
+        // An edit of the newest message: its preview, as the list makes it.
+        let (changed, unsettled) =
+            settle_message_changes(&mut chats, &[change("19:a", K::Edit, newest, "a, edited")]);
+        assert!(changed && unsettled.is_empty());
+        assert_eq!(chats[1]["preview"], "a, edited");
+        assert_eq!(chats[1]["time"], newest);
+        assert_eq!(chats[1]["sender"], "A");
+        // What the push doesn't settle reads the list: a delete of the
+        // newest message, a message newer than the row's, a hidden row, a
+        // chat with no row.
+        let (_, unsettled) = settle_message_changes(
+            &mut chats,
+            &[
+                change("19:a", K::Delete, newest, ""),
+                change("19:b", K::Edit, "2026-12-13T15:30:00.000Z", "newer"),
+                change("19:h", K::Reaction, older, "x"),
+                change("19:none", K::Reaction, older, "x"),
+            ],
+        );
+        let mut unsettled: Vec<_> = unsettled.into_iter().collect();
+        unsettled.sort();
+        assert_eq!(unsettled, ["19:a", "19:b", "19:h", "19:none"]);
+    }
+
     /// Two chats updated by one push, the older message applied last,
     /// keep their messages' order: the row goes under newer ones.
     #[test]
@@ -416,5 +534,22 @@ mod tests {
             &message("2026-12-13T15:59:00Z", "older")
         ));
         assert_eq!(chats, rows());
+    }
+
+    #[test]
+    fn a_post_cards_display_text_answers_in_the_posts_thread() {
+        let channel = "19:c@thread.tacv2";
+        assert_eq!(
+            display_message_conversation(channel, "1700000000123"),
+            "19:c@thread.tacv2;messageid=1700000000123"
+        );
+        // A chat's card, or no post: its own conversation.
+        assert_eq!(display_message_conversation(channel, ""), channel);
+        assert_eq!(
+            display_message_conversation("19:chat@thread.v2", "1700000000123"),
+            "19:chat@thread.v2"
+        );
+        // (Only a post id: nothing else is put into the conversation id.)
+        assert_eq!(display_message_conversation(channel, "1;x"), channel);
     }
 }

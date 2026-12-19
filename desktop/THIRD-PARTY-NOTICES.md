@@ -10857,6 +10857,7 @@ Paths are relative to desktop/assets.
 | `dialogs/meeting-lock*.svg`, `dialogs/meeting-unlock.svg` | The illustration of Teams' "Lock the meeting?" / "Unlock the meeting" dialog, copied from the Teams client so the dialog looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `fonts/OSTSans-*.ttf` | OST Sans 1.0, a modified [Selawik](https://github.com/microsoft/Selawik) 1.01 (renamed; the Semibold's advance widths scaled: `fonts/FONTLOG.txt`, built by `tools/fonts/build_ost_sans.py`) | SIL Open Font License 1.1, see `fonts/OFL.txt` |
 | `fonts/CascadiaMono-Regular.ttf` | [Cascadia Code](https://github.com/microsoft/cascadia-code) 2407.24 (the code font Teams uses) | SIL Open Font License 1.1, see `fonts/CASCADIA-LICENSE.txt` |
+| `../src/meeting_palette.rs` (code, not an asset) | The adaptive colour recipes of [FAST](https://github.com/microsoft/fast) (its RGB palette, accent fill, accent foreground and foreground-on-accent recipes), ported to Rust so a meeting theme's shades come out as Teams 26304 makes them with FAST. Copyright (c) Microsoft Corporation | MIT, see `LICENSE-fast` |
 | `logo.svg`, `logo.png`, `../packaging/io.github.RandyNorthrup.ost.png`, `../../docs/logo_ost.png` | The OST app icon: a wide, centred "OST" plate in front of three people (one at each side, one in the middle), shaded with soft gradients in Fluent UI's brand purples, the people in pale lavender; drawn for this project by `make_logo.py` (the wordmark is Selawik Bold, outlined). It is OST's own mark, not Microsoft's: no Teams logo artwork, letterform or exact logo colours are used | MIT, as the rest of OST |
 | `../../src/api/app_permission_strings.json`, `../../src/api/app_permission_categories.json`, `../../src/api/app_locales.json` | Teams' app permission sentences (en-us), its permission category map and its locale names table, copied from the Teams client so the app details dialog reads the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/chat-info-pane-search-keywords.svg`, `illustrations/chat-info-pane-pin.svg`, `illustrations/chat-info-pane-document-add.svg` | The pictures of Teams' chat details pane ("In this chat": Find in chat, Pin messages, Create and share content), downloaded from Teams' public asset store (`evergreen-assets/messaging/`) so the pane looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -12318,6 +12319,34 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+````
+
+### FAST, whose colour recipes src/meeting_palette.rs ports (LICENSE-fast)
+
+````text
+    FAST - https://www.fast.design/
+
+    MIT License
+
+    Copyright (c) Microsoft Corporation. All rights reserved.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
 ````
 
 ## GNU Lesser General Public License, version 3

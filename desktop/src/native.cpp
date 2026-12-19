@@ -112,6 +112,35 @@ extern "C" bool ost_image_rgba(const char *path, int side, unsigned char *out, s
 #include <QtGui/QPixmap>
 #include <QtGui/QWindow>
 
+// A person's or group chat's cached picture as the round avatar Teams draws
+// (TASK-0853): the picture scaled to `size` square and filled into a circle
+// with antialiased edges, transparent outside, saved as PNG to `dst`. An
+// avatar then shows it with a plain Image, decoded at once: on the first
+// frame on every renderer (a Canvas drew it a moment later, with initials
+// meanwhile). Any thread (QImage and QPainter on an image are). False when
+// the picture doesn't decode or the PNG can't be written.
+extern "C" bool ost_round_picture(const char *src, const char *dst, int size) noexcept
+{
+    if (!src || !dst || size <= 0 || size > 1024)
+        return false;
+    QImageReader reader(QString::fromUtf8(src));
+    reader.setAutoTransform(true);
+    const QImage in = reader.read();
+    if (in.isNull())
+        return false;
+    QImage out(size, size, QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    {
+        QPainter p(&out);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QBrush(in.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
+        p.drawEllipse(QRectF(0, 0, size, size));
+    }
+    return out.save(QString::fromUtf8(dst), "PNG");
+}
+
 // Teams' taskbar badge (Windows' overlay on the taskbar button, measured
 // on winpc, 2026-11-08): a 16 px overlay on the 24 px icon, bottom-right.
 // With anything unread it is the count on a #C42B1C circle in white
@@ -1152,6 +1181,44 @@ extern "C" size_t ost_item_window_alpha(void *item, const char *path, char *out,
     std::memcpy(out, j.constData(), n);
     out[n] = 0;
     return n;
+}
+
+#include <QtGui/QMouseEvent>
+
+// A Rectangle's border as it stands, without making it: QML's `border` property creates the
+// rectangle's QQuickPen (parented to the rectangle) when first read, and Qt then draws the rectangle
+// as opaque (0,0,0,0) whenever its colour goes fully transparent (QTBUG-137166; TASK-0877, the
+// overlap scan's own reads). Looks for an existing pen among `obj`'s children and reads its width
+// and colour (ARGB). False when there's none: no border was set or read, so none is drawn.
+extern "C" bool ost_rect_border(void *obj, double *width, uint32_t *argb) noexcept
+{
+    if (!onGuiThread() || !obj)
+        return false;
+    for (QObject *c : static_cast<QObject *>(obj)->children()) {
+        if (qstrcmp(c->metaObject()->className(), "QQuickPen") != 0)
+            continue;
+        *width = c->property("width").toReal();
+        *argb = c->property("color").value<QColor>().rgba();
+        return true;
+    }
+    return false;
+}
+
+// A pointer move with no button to scene point (x, y) of `item`'s window, logical pixels: the
+// mouse resting there, so HoverHandlers and hovered states follow it as they do for a real
+// pointer. For the overlap scan's hovered states (OverlapScan.qml hoverAt, TASK-0877). False
+// when there's no window.
+extern "C" bool ost_item_window_hover(void *item, double x, double y) noexcept
+{
+    if (!onGuiThread())
+        return false;
+    auto *w = qobject_cast<QQuickWindow *>(item_window(item));
+    if (!w)
+        return false;
+    const QPointF scene(x, y);
+    QMouseEvent e(QEvent::MouseMove, scene, scene, w->mapToGlobal(scene), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(w, &e);
+    return true;
 }
 
 // Before the item's window first shows: a layer-shell surface on `layer`

@@ -244,7 +244,10 @@ class Block:
             local = next((ln for ln in lines if re.match(own, ln)), None)
             if local:
                 d = re.match(own + rf'\({a}\.find\(a => a\.startsWith\({f}\)\) \|\| ""\)', local)
-                if d:
+                # (Only when nothing after it gives the property a value of
+                # its own: `... || backend.accountsCmdFile()` runs on
+                # OST_ACCOUNTS_CMD without the flag; a final `|| ""` is fine.)
+                if d and not re.search(r'\|\|(?! ""\s*$)', local[d.end() :]):
                     return [d.group(1)]
         return []
 
@@ -542,20 +545,117 @@ def port(qml, base_text, mine_text):
                 return n, parts[n][1].index(block)
         return None, None
 
+    # A block this change edited or removed that the tree no longer has as it
+    # was: main edited it too since. Its current version is the block main
+    # changed or added since BASE (one BASE doesn't have as is) that is most
+    # like it, at least 60% the same, runs for the same flag (none: none), and
+    # is more like it than like any other of BASE's blocks: a block main
+    # removed must not land on a similar one main kept (Codex on #736). The
+    # two edits are then merged line by line; with no such block, a note.
+    base_blocks = set(bb)
+
+    def flags_of(text):
+        return set(FLAG.findall(text)) - MODIFIERS
+
+    def likeness(a, b, at_least):
+        m = difflib.SequenceMatcher(a=a.split("\n"), b=b.split("\n"), autojunk=False)
+        return m.ratio() if m.real_quick_ratio() >= at_least and m.quick_ratio() >= at_least else 0.0
+
+    def main_version(block):
+        own = flags_of(block)
+        best, best_ratio = (None, None), 0.6
+        for n in files:
+            for i, cur in enumerate(parts[n][1]):
+                if cur in base_blocks:
+                    continue
+                theirs = flags_of(cur)
+                if (own & theirs) if own else not theirs:
+                    r = likeness(block, cur, best_ratio)
+                    if r >= best_ratio:
+                        best, best_ratio = (n, i), r
+        if best[0] is None:
+            return None, None
+        cur = parts[best[0]][1][best[1]]
+        if any(likeness(b, cur, best_ratio) >= best_ratio for b in base_blocks if b != block):
+            return None, None
+        return best
+
+    def merge3(cur, old, new, tmp):
+        paths = []
+        for x, text in (("cur", cur), ("base", old), ("mine", new)):
+            paths.append(os.path.join(tmp, f"block.{x}"))
+            with open(paths[-1], "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+        run = subprocess.run(
+            ["git", "merge-file", "-p", "-L", "main (split)", "-L", "before", "-L", "this change", *paths],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if run.returncode < 0 or run.returncode > 127:
+            raise Problem(f"git merge-file failed: {run.stderr.strip()}")
+        return run.stdout[:-1] if run.stdout.endswith("\n") else run.stdout, run.returncode
+
+    def same_mode(a, b):
+        fa, fb = flags_of(a), flags_of(b)
+        return bool(fa & fb) if fa else not fb
+
+    def pair_up(old, new):
+        """A run of BASE's blocks the change replaced with a run of its own, as
+        (before, after) pairs: (block, None) removed, (None, block) added. As
+        many on each side, each pair of one mode: in order. Otherwise an old
+        block goes with a new one only when they run for the same flag, are
+        at least half the same, and are each other's best match (Codex on
+        #736: never another mode's block); the rest count as removed and
+        added, which keeps an unclear case to the notes."""
+        if len(old) == len(new) and all(same_mode(o, n) for o, n in zip(old, new, strict=True)):
+            return list(zip(old, new, strict=True))
+        score = {}
+        for i, o in enumerate(old):
+            for j, n in enumerate(new):
+                if same_mode(o, n):
+                    r = likeness(o, n, 0.5)
+                    if r >= 0.5:
+                        score[i, j] = r
+
+        def only_best(key, r):
+            i, j = key
+            rivals = [v for (a, b), v in score.items() if (a == i) != (b == j) and (a == i or b == j)]
+            return all(v < r for v in rivals)
+
+        paired = {i: j for (i, j), r in score.items() if only_best((i, j), r)}
+        used = set(paired.values())
+        pairs = [(o, new[paired[i]] if i in paired else None) for i, o in enumerate(old)]
+        return pairs + [(None, n) for j, n in enumerate(new) if j not in used]
+
     added = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=bb, b=mb, autojunk=False).get_opcodes():
         if tag == "equal":
             continue
-        old, new = bb[i1:i2], mb[j1:j2]
-        for k in range(max(len(old), len(new))):
-            o = old[k] if k < len(old) else None
-            n = new[k] if k < len(new) else None
+        for o, n in pair_up(bb[i1:i2], mb[j1:j2]):
             if o is None:
                 added.append(n)
                 continue
             f, i = where(o)
+            first = next((ln.strip() for ln in o.split("\n") if ln.strip()), "")
             if f is None:
-                first = next((ln.strip() for ln in o.split("\n") if ln.strip()), "")
+                f, i = main_version(o)
+                if f is not None and n is not None:
+                    with tempfile.TemporaryDirectory() as tmp:
+                        parts[f][1][i], conflicts = merge3(parts[f][1][i], o, n, tmp)
+                    changed.add(f)
+                    if conflicts:
+                        notes.append(
+                            f"{conflicts} conflict(s) in a block this change and main both edited ({first[:70]!r}, "
+                            f"now in {f}; marked <<<<<<<): resolve them"
+                        )
+                    continue
+                if f is not None:
+                    notes.append(
+                        f"a block this change removed was edited on main since ({first[:70]!r}, now in {f}): "
+                        "it stays; remove it by hand if it should go"
+                    )
+                    continue
                 notes.append(
                     f"a block this change {'edited' if n is not None else 'removed'} isn't in the tree any more "
                     f"({first[:70]!r}): bring it over by hand"

@@ -32,6 +32,7 @@ mod launcher_badge;
 mod link_gate;
 mod lock_watch;
 mod loopback_ws;
+mod meeting_palette;
 mod mem_trim;
 #[cfg(feature = "test-harness")]
 mod net_guard_test;
@@ -53,6 +54,7 @@ mod video_effects;
 mod video_item;
 #[cfg(feature = "test-harness")]
 mod video_item_test;
+mod video_pace;
 mod web_sso;
 #[cfg(feature = "test-harness")]
 mod websso_redirect_test;

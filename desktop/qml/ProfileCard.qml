@@ -46,17 +46,41 @@ Popup {
     /// Teams free reads them from its short profiles, not Graph.)
     readonly property bool tfl: Mri.isConsumer(who) || backend.personalAccount || !!card.tfl
     readonly property string mri: tfl ? (card.mri || who) : card.id ? Mri.work(card.id) : who
-    readonly property var p: card.presence || ({})
-    function show(id) { who = id; tab = "overview"; quick.text = ""; history = [id]; historyAt = 0; backend.loadProfileCard(id); open() }
+    /// What the opener already knew about `who` (TASK-0853): their name and
+    /// presence (the picture they were clicked on, the hover card, an org
+    /// chart row), so the card's first frame names them, with their picture
+    /// and presence, while it loads; the loaded card then refines it with no
+    /// placeholder between. {who, name, presence}.
+    property var seed: ({})
+    readonly property bool seeded: !!seed && seed.who === who
+    /// The person's name: the loaded card's, else what the opener knew,
+    /// else what the session knows.
+    readonly property string displayName: card.displayName || (seeded ? seed.name || "" : "")
+    readonly property var p: card.presence || (seeded && seed.presence ? { availability: seed.presence } : ({}))
+    function seedFor(id, opener) {
+        const s = opener && opener.who === id ? opener : { who: id }
+        // Yourself: your own name, as your loaded card has it (your notes
+        // chat's header passes "<you> (You)", which the card never shows).
+        // (One lookup of the backend: qmllint's unqualified count.)
+        const be = backend
+        const own = String(id).toLowerCase() === String(be.userMri || "").toLowerCase() && String(be.userName || "").length > 0
+        return { who: id, name: own ? be.userName : (s.name || be.knownPersonName(id)), presence: s.presence || "" }
+    }
+    /// Open `mri`'s card from a picture or name clicked anywhere
+    /// (backend.requestProfile): what the opener knew names it at once.
+    function request(mri, name, presence) { show(mri, { who: mri, name: name, presence: presence }) }
+    // `who` becomes `id`, named from what's known, and its card loads.
+    function load(id, opener) { seed = seedFor(id, opener); who = id; backend.loadProfileCard(id) }
+    function show(id, opener) { tab = "overview"; quick.text = ""; history = [id]; historyAt = 0; load(id, opener); open() }
     // The org chart's people: Home, Back to previous profile and Next
     // profile walk this list (Teams' org chart navigation).
     property var history: []
     property int historyAt: -1
-    function visit(id) {
+    function visit(id, opener) {
         history = history.slice(0, historyAt + 1).concat([id]); historyAt = history.length - 1
-        who = id; backend.loadProfileCard(id)
+        load(id, opener)
     }
-    function stepTo(i) { if (i < 0 || i >= history.length) return; historyAt = i; who = history[i]; backend.loadProfileCard(who) }
+    function stepTo(i) { if (i < 0 || i >= history.length) return; historyAt = i; load(history[i], null) }
     parent: Overlay.overlay
     modal: true; focus: true
     x: (parent.width - width) / 2; y: 47.5
@@ -153,14 +177,14 @@ Popup {
         // Header.
         Avatar {
             x: 24.7; y: 24.7; size: 100
-            name: root.card.displayName || ""
+            name: root.displayName
             photoId: root.mri
             presence: root.p.availability || ""
         }
         Text {
             x: 144.7; y: root.workUser ? 34 : 42.7; width: 600; elide: Text.ElideRight
             textFormat: Text.PlainText
-            text: root.card.displayName || ""
+            text: root.displayName
             font.family: root.th.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight
             color: root.th.text
             Accessible.role: Accessible.Heading
@@ -204,7 +228,7 @@ Popup {
                     HoverHandler { id: ah; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
-                            const n = root.card.displayName || ""
+                            const n = root.displayName
                             if (hcFill1.modelData.act === "chat") { root.close(); root.startChat(root.mri, n) }
                             else if (hcFill1.modelData.act === "org") root.tab = "organization"
                             else if (hcFill1.modelData.act === "more") { tflMenu.parent = hcFill1; tflMenu.x = 0; tflMenu.y = hcFill1.height; tflMenu.open() }
@@ -212,9 +236,9 @@ Popup {
                             else { root.close(); root.startCall(root.mri, n, hcFill1.modelData.act === "video") }
                         }
                     }
-                    ToolTip.visible: ah.hovered; ToolTip.delay: 500; ToolTip.text: modelData.label.arg(root.card.displayName || "")
+                    ToolTip.visible: ah.hovered; ToolTip.delay: 500; ToolTip.text: modelData.label.arg(root.displayName)
                     Accessible.role: Accessible.Button
-                    Accessible.name: modelData.label.arg(root.card.displayName || "")
+                    Accessible.name: modelData.label.arg(root.displayName)
                 }
             }
         }
@@ -272,7 +296,7 @@ Popup {
                 Text {
                     visible: root.workUser
                     x: -3; width: 773; wrapMode: Text.Wrap
-                    text: qsTr("%1 is using Teams with an account managed by an organization.").arg(root.th.esc(root.card.displayName))
+                    text: qsTr("%1 is using Teams with an account managed by an organization.").arg(root.th.esc(root.displayName))
                         + " <a href=\"https://support.microsoft.com/teams/personal/chat/can-i-chat-with-people-who-use-microsoft-teams-work-or-school-in-microsoft-teams-personal\">" + qsTr("Learn more") + "</a>"
                     textFormat: Text.StyledText; linkColor: root.th.brandForeground1
                     onLinkActivated: l => backend.openExternal(l)
@@ -311,7 +335,7 @@ Popup {
                 Text {
                     visible: !root.card.loading && tflOverview.items.length === 0
                     textFormat: Text.PlainText
-                    text: qsTr("%1's contact details are hidden in Teams.").arg(root.card.displayName || "")
+                    text: qsTr("%1's contact details are hidden in Teams.").arg(root.displayName)
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                 }
                 Flow {
@@ -380,7 +404,7 @@ Popup {
                     }
                     Rectangle {
                         id: send
-                        function go() { if (!quick.text.trim()) return; root.quickMessage(root.mri, root.card.displayName || "", quick.text.trim()); quick.text = "" }
+                        function go() { if (!quick.text.trim()) return; root.quickMessage(root.mri, root.displayName, quick.text.trim()); quick.text = "" }
                         width: 44; height: 32; radius: 4
                         color: sendHover.hovered ? root.th.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: "send-20"; size: 20; color: root.th.onFill(send, quick.text.trim() ? root.th.brand : root.th.textStrong) }
@@ -439,7 +463,7 @@ Popup {
                                 x: 4; y: 9; width: 366.3; height: 36; radius: 4
                                 color: cellTap.hovered && cell.link ? root.th.menuHover : "transparent"
                                 HoverHandler { id: cellTap; cursorShape: cell.link ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                TapHandler { onTapped: { if (cell.modelData.chat) { root.close(); root.startChat(root.mri, root.card.displayName || "") } else if (cell.modelData.url) backend.openExternal(cell.modelData.url) } }
+                                TapHandler { onTapped: { if (cell.modelData.chat) { root.close(); root.startChat(root.mri, root.displayName) } else if (cell.modelData.url) backend.openExternal(cell.modelData.url) } }
                             }
                             FluentIcon { x: 7; y: 17; name: cell.modelData.icon; size: 20; color: root.th.textStrong }
                             Text { x: 39; y: 9; textFormat: Text.PlainText; text: cell.modelData.label; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
@@ -474,7 +498,7 @@ Popup {
                     visible: root.tab === "overview" && ((root.card.reports || []).length > 0 || !!root.card.manager)
                     x: 3.3
                     textFormat: Text.PlainText
-                    text: (root.card.reports || []).length ? qsTr("People reporting to %1 (%2)").arg(root.card.displayName || "").arg(root.card.reports.length) : qsTr("Reports to")
+                    text: (root.card.reports || []).length ? qsTr("People reporting to %1 (%2)").arg(root.displayName).arg(root.card.reports.length) : qsTr("Reports to")
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong
                 }
                 Item { visible: root.tab === "overview"; width: 1; height: 8 }
@@ -613,7 +637,7 @@ Popup {
                         Text { anchors.right: parent.right; textFormat: Text.PlainText; text: qsTr("%1 direct").arg(pc.person.directs || 0); font.family: root.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }
                     HoverHandler { enabled: !pc.inFocus; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: !pc.inFocus; onTapped: if (pc.person.mri) root.visit(pc.person.mri) }
+                    TapHandler { enabled: !pc.inFocus; onTapped: if (pc.person.mri) root.visit(pc.person.mri, { who: pc.person.mri, name: pc.person.name || "", presence: pc.person.availability || "" }) }
                     Accessible.role: Accessible.Button
                     Accessible.name: (pc.person.name || "") + (pc.person.reports ? ", " + (pc.person.reports === 1 ? qsTr("1 report") : qsTr("%1 reports").arg(pc.person.reports)) : "")
                 }
@@ -673,7 +697,7 @@ Popup {
                                 }
                                 FluentIcon { x: parent.width - 12 - 20; y: 16; size: 16; name: "contact-card-20"; color: root.th.onFill(rc, root.th.textStrong) }
                                 HoverHandler { id: rch; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: if (rc.modelData.mri) root.visit(rc.modelData.mri) }
+                                TapHandler { onTapped: if (rc.modelData.mri) root.visit(rc.modelData.mri, { who: rc.modelData.mri, name: rc.modelData.name || "", presence: rc.modelData.availability || "" }) }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("%1, currently: %2").arg(rc.modelData.name || "").arg(Presence.label(rc.modelData.availability) || rc.modelData.availability || "")
                             }
@@ -702,7 +726,7 @@ Popup {
                                 Avatar { anchors.horizontalCenter: parent.horizontalCenter; y: 16.7; size: 48; name: wc.modelData.name || ""; photoId: wc.modelData.mri || ""; presence: wc.modelData.availability || "" }
                                 Text { x: 8; y: 72.7; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: wc.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(wc, root.th.text) }
                                 HoverHandler { id: wch; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: if (wc.modelData.mri) root.visit(wc.modelData.mri) }
+                                TapHandler { onTapped: if (wc.modelData.mri) root.visit(wc.modelData.mri, { who: wc.modelData.mri, name: wc.modelData.name || "", presence: wc.modelData.availability || "" }) }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("%1, currently: %2").arg(wc.modelData.name || "").arg(Presence.label(wc.modelData.availability) || wc.modelData.availability || "")
                             }
@@ -727,15 +751,15 @@ Popup {
                         x: 48; y: 12; width: parent.width - 48 - 16
                         wrapMode: Text.Wrap
                         textFormat: Text.PlainText
-                        text: qsTr("We don't have the necessary details to show the organization chart for %1. Organization details are provided by your admin or human resources department.").arg(root.card.displayName || "")
+                        text: qsTr("We don't have the necessary details to show the organization chart for %1. Organization details are provided by your admin or human resources department.").arg(root.displayName)
                         font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                         color: root.th.textStrong
                     }
                 }
                 Heading { visible: !!root.card.manager; text: qsTr("Reports to") }
                 PersonTile { visible: !!root.card.manager; person: root.card.manager || ({}) }
-                Heading { visible: !orgTab.noOrg; textFormat: Text.PlainText; text: root.card.displayName || "" }
-                Heading { visible: (root.card.reports || []).length > 0; textFormat: Text.PlainText; text: qsTr("People reporting to %1 (%2)").arg(root.card.displayName || "").arg((root.card.reports || []).length) }
+                Heading { visible: !orgTab.noOrg; textFormat: Text.PlainText; text: root.displayName }
+                Heading { visible: (root.card.reports || []).length > 0; textFormat: Text.PlainText; text: qsTr("People reporting to %1 (%2)").arg(root.displayName).arg((root.card.reports || []).length) }
                 Flow {
                     width: parent.width; spacing: 8
                     Repeater { model: root.card.reports || []; PersonTile { required property var modelData; person: modelData } }
@@ -773,7 +797,7 @@ Popup {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 400; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                     textFormat: Text.PlainText
-                    text: qsTr("%1 isn't sharing LinkedIn profile information here or doesn't have a LinkedIn profile.").arg(root.card.displayName || "")
+                    text: qsTr("%1 isn't sharing LinkedIn profile information here or doesn't have a LinkedIn profile.").arg(root.displayName)
                     font.family: root.th.font; font.pixelSize: 14; lineHeight: 18.67; lineHeightMode: Text.FixedHeight
                     color: root.th.text
                 }
@@ -888,7 +912,7 @@ Popup {
         Text { x: 8; y: 68; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: pt.person.name || ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(pt, root.th.text) }
         Text { x: 8; y: 112; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: pt.person.jobTitle || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(pt, root.th.textStrong) }
         HoverHandler { id: pth; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (pt.person.mri) root.visit(pt.person.mri) }
+        TapHandler { onTapped: if (pt.person.mri) root.visit(pt.person.mri, { who: pt.person.mri, name: pt.person.name || "", presence: pt.person.availability || "" }) }
         Accessible.role: Accessible.Button
         Accessible.name: (pt.person.name || "") + (pt.person.jobTitle ? ", " + pt.person.jobTitle : "")
     }
