@@ -100,6 +100,9 @@ QtObject {
             if (st === 1) {
                 cal = activityView.items.filter(i => !!window.activityMeetingOf(i))
                 log("calendar items", cal.length, cal.slice(0, 4).map(i => [i.title, i.preview, window.activityMeetingOf(i)]))
+                // (What the service sent with each: an update's old time,
+                // TASK-0863's banner.)
+                cal.slice(0, 4).forEach(i => log("calendar item data", i.activity_subtype || "", i.template_params || null, i.location || null))
                 if (cal.length) {
                     const l = /^https:\/\/([^/?#]+)(\/[^?#]*)/.exec(cal[0].link || "")
                     log("link", l ? l[1] + l[2] : "", "eventId", /[?&]eventId=/.test(cal[0].link || ""))
