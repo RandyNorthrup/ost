@@ -1092,6 +1092,99 @@ async fn every_read_of_a_chat_open_asks_again_after_a_throttle() {
     }
 }
 
+/// TASK-0916: an open asks nothing the service already answered as
+/// missing, and reads the conversation once. TASK-0849's ten opens read
+/// your drafts list (404: none) and six chats' rcmetadata (404) on every
+/// open, a refused chat's read horizons (403) on every open, and the
+/// conversation twice per open (its facts and its suggested replies).
+/// Teams 26334 read none of them.
+#[tokio::test]
+async fn an_open_asks_nothing_answered_as_missing_and_reads_the_conversation_once() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:open-missing-net0916@thread.v2";
+    let seg = "19%3Aopen-missing-net0916%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let drafts = format!("{CHAT_SVC}/v1/users/ME/drafts");
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    // (Answered after a moment: the open's readers ask while it's on its
+    // way, as in a real open.)
+    server.on("GET", &format!("{conv}?"), move |_| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Reply::json(
+            200,
+            json!({ "id": "19:open-missing-net0916@thread.v2", "properties": {} }),
+        )
+    });
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        403,
+        json!({ "message": "You don't have access to this" }),
+    );
+    server.json("GET", &format!("{conv}/rcmetadata"), 404, json!({}));
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "properties": {} }),
+    );
+    server.json("GET", &drafts, 404, json!({}));
+    let cl = &client;
+    let open = move || async move {
+        let (reads, suggestions, drafts_page) = tokio::join!(
+            open_reads(cl, chat),
+            teams_cli::api::smart_replies::for_chat(cl, chat),
+            teams_cli::api::drafts::page(cl),
+        );
+        let (page, state, horizons, rc, _) = reads;
+        assert!(page.is_ok() && state.is_ok(), "{:?}", state.err());
+        // (Refused: no read receipts in this chat, not an error.)
+        assert!(horizons.unwrap().is_none());
+        assert!(rc.unwrap().0.is_empty());
+        assert!(suggestions.unwrap().is_none());
+        assert_eq!(drafts_page.unwrap()["drafts"], json!([]));
+    };
+    open().await;
+    open().await;
+    let count = |p: &str| server.requests_to(p).len();
+    assert_eq!(count(&format!("{conv}/messages")), 2);
+    // Once per open: the facts and the suggested replies share it.
+    assert_eq!(count(&format!("{conv}?")), 2);
+    // Once in all: what answered 404 or 403 isn't asked again.
+    assert_eq!(count(&format!("{thread}/consumptionhorizons")), 1);
+    assert_eq!(count(&format!("{conv}/rcmetadata")), 1);
+    assert_eq!(count(&format!("{drafts}?")), 1);
+    // A draft written here (a scheduled message cancelled) and the chat's
+    // reply-chain metadata written (a follow): each is asked for again.
+    server.json("DELETE", &format!("{drafts}/1700000000001"), 200, json!({}));
+    teams_cli::api::scheduled::cancel(&client, "1700000000001")
+        .await
+        .unwrap();
+    server.json("PUT", &format!("{conv}/rcmetadata/100"), 200, json!({}));
+    server.json(
+        "PUT",
+        &format!("{conv}/messages/100/properties"),
+        200,
+        json!({}),
+    );
+    teams_cli::api::msgactions::set_following(&client, chat, "100", true)
+        .await
+        .unwrap();
+    // A push naming the chat: its read horizons too.
+    teams_cli::api::missing::changed(teams_cli::api::missing::What::ReadHorizons(chat));
+    open().await;
+    assert_eq!(count(&format!("{conv}/rcmetadata")), 2);
+    assert_eq!(count(&format!("{drafts}?")), 2);
+    assert_eq!(count(&format!("{thread}/consumptionhorizons")), 2);
+}
+
 /// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
 /// open round (its pins, and a group chat's members for its read
 /// receipts), the members pane, the layout, the meeting and the chat's tabs

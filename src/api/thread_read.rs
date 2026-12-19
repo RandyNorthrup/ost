@@ -146,8 +146,51 @@ fn key(client: &TeamsClient, url: &str) -> String {
 /// The thread `thread` as the chat service has it, read once for everyone
 /// asking while a read is on its way.
 pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde_json::Value>> {
-    let url = thread_url(client, thread);
-    let hold = Hold::take(key(client, &url));
+    shared(client, &thread_url(client, thread), Kind::Thread, thread).await
+}
+
+fn conversation_url(client: &TeamsClient, conversation: &str) -> String {
+    format!(
+        "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
+        client.chat_service_url(),
+        super::path_segment(conversation)
+    )
+}
+
+/// Your conversation `conversation` as the chat service has it (its
+/// properties: your read position, its suggested replies), read once for
+/// everyone asking while a read is on its way, as a thread is (TASK-0916:
+/// a chat's open asked for it twice at once, for its facts and read
+/// position and for its suggested replies).
+pub async fn conversation_view(
+    client: &TeamsClient,
+    conversation: &str,
+) -> Result<Arc<serde_json::Value>> {
+    shared(
+        client,
+        &conversation_url(client, conversation),
+        Kind::Conversation,
+        conversation,
+    )
+    .await
+}
+
+/// What a shared read reads.
+#[derive(Clone, Copy)]
+enum Kind {
+    Thread,
+    Conversation,
+}
+
+/// `url`'s answer, read once for everyone asking while a read of it is on
+/// its way.
+async fn shared(
+    client: &TeamsClient,
+    url: &str,
+    kind: Kind,
+    id: &str,
+) -> Result<Arc<serde_json::Value>> {
+    let hold = Hold::take(key(client, url));
     let slot = hold.slot();
     let asked = slot.finished.load(Ordering::SeqCst);
     // (The last reader out takes the slot away as its hold goes: nothing
@@ -157,20 +200,34 @@ pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde
         // (A read that finished after this one was asked for: it was
         // on its way.)
         Some(answer) if slot.finished.load(Ordering::SeqCst) > asked => {
-            tracing::debug!(thread, "thread read shared");
+            match kind {
+                Kind::Thread => tracing::debug!(thread = id, "thread read shared"),
+                Kind::Conversation => {
+                    tracing::debug!(conversation = id, "conversation read shared")
+                }
+            }
             answer.clone().into_result()
         }
         _ => {
-            // (With "thread read shared", what a run's log needs to tell
-            // a reader that shared a read from one that sent its own.)
-            tracing::debug!(thread, asked, "thread read sent");
+            // (With "… read shared", what a run's log needs to tell a
+            // reader that shared a read from one that sent its own.)
+            match kind {
+                Kind::Thread => tracing::debug!(thread = id, asked, "thread read sent"),
+                Kind::Conversation => {
+                    tracing::debug!(conversation = id, asked, "conversation read sent")
+                }
+            }
             let read = async {
-                let v: serde_json::Value = client
-                    .chat_get(&url)
-                    .await?
-                    .json()
-                    .await
-                    .context("Thread reply")?;
+                let v: serde_json::Value =
+                    client
+                        .chat_get(url)
+                        .await?
+                        .json()
+                        .await
+                        .context(match kind {
+                            Kind::Thread => "Thread reply",
+                            Kind::Conversation => "Conversation reply",
+                        })?;
                 Ok(Arc::new(v))
             }
             .await;
@@ -191,6 +248,18 @@ pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde
 pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
     if method == reqwest::Method::GET {
         return;
+    }
+    // (A conversation changed too: its properties, your read position, a
+    // message in it; TASK-0916.)
+    if let Some(rest) = url.split("/v1/users/ME/conversations/").nth(1) {
+        let seg = rest.split(['/', '?']).next().unwrap_or_default();
+        if !seg.is_empty() {
+            let conversation = crate::text::percent_decode(seg);
+            let key = key(client, &conversation_url(client, &conversation));
+            if let Some(map) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                map.remove(&key);
+            }
+        }
     }
     let Some(rest) = url.split("/v1/threads/").nth(1) else {
         return;
@@ -342,6 +411,46 @@ mod tests {
         assert_eq!(server.requests_to(&url_of(thread)).len(), 2);
         // (A read doesn't count as a write.)
         wrote(&client, &reqwest::Method::GET, &url_of(thread));
+    }
+
+    /// TASK-0916: your conversation's read is shared the same way, and a
+    /// write to it (your read position, say) makes the next read new.
+    #[tokio::test]
+    async fn a_conversation_read_is_shared_until_a_write_to_it() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let conv = "19:conversation-net0916@thread.v2";
+        let seg = crate::api::path_segment(conv);
+        let url = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}?");
+        server.on("GET", &url, |_| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            Reply::json(
+                200,
+                json!({ "properties": { "consumptionhorizon": "1;2;3" } }),
+            )
+        });
+        let (a, b) = tokio::join!(
+            conversation_view(&client, conv),
+            crate::api::messages::conversation_state(&client, conv),
+        );
+        assert!(a.is_ok() && b.is_ok());
+        assert_eq!(server.requests_to(&url).len(), 1);
+        let props = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{seg}/properties?name=consumptionhorizon"
+        );
+        server.json("PUT", &props, 200, json!({}));
+        let first = conversation_view(&client, conv);
+        let after_write = async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            client
+                .chat_request(reqwest::Method::PUT, &props, &json!({}))
+                .await
+                .unwrap();
+            conversation_view(&client, conv).await
+        };
+        let (a, b) = tokio::join!(first, after_write);
+        assert!(a.is_ok() && b.is_ok());
+        assert_eq!(server.requests_to(&url).len(), 3);
     }
 
     #[tokio::test]
