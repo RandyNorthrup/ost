@@ -611,7 +611,10 @@ async fn an_offer_with_a_two_byte_twcc_id_is_answered_without_it() {
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn each_calls_senders_go_by_that_calls_own_estimate() {
-    use super::super::webrtc_video::sender_estimate;
+    // What a sender goes by: its own call's send side (RtpOut::bwe).
+    let sender_estimate = |bwe: Option<&super::super::send_bwe::Shared>| {
+        bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
+    };
     let (la1, lb1) = (local(71, true).await, local(72, true).await);
     let offer1 = la1.offer_sdp_with_video();
     let answer1 = lb1.answer_sdp_with(&WebRtcOffer::parse(&offer1).unwrap(), true);
