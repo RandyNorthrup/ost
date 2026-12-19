@@ -222,6 +222,17 @@ Window {
     /// didn't choose #3FF23F (its disabled colour), border and all, with
     /// black labels (s40, 2026-12-19).
     readonly property bool hcLobby: theme.highContrast && lobby
+    /// Teams 26334's pre-join (s40, 2026-12-19, without a theme): the page
+    /// #F5F5F5 (Dark #1F1F1F) and its cards, the account card, the video
+    /// panel and the audio options, #FFFFFF (Dark #292929, with #525252
+    /// edges). The app's panes and surfaces are a step darker in Dark
+    /// (#1A1A1A and #1F1F1F).
+    readonly property color pageFill: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+    readonly property color cardFill: theme.pick("#FFFFFF", "#292929", "#000000")
+    /// The audio options' radios: their ring 23.17 in from the card's edge,
+    /// the label 55.17 (Teams 26334's, s40 at 1184 and 1008: ring from 653
+    /// and label at 685.17 on a card at 630.17).
+    readonly property real radioX: 23.17
     /// Someone is in the meeting (else Teams says "when the meeting
     /// starts").
     property bool presenterConnected: true
@@ -429,12 +440,13 @@ Window {
     /// meeting's, with no title field, 550 (528) (Teams 26334, read at 650,
     /// 712 and 800 tall under the account card, 2026-12-12).
     readonly property real blockH: (meetNow ? (compactLayout ? 542 : 564) : (compactLayout ? 528 : 550)) - noLogoCut
-    /// A meeting theme in High contrast: Teams draws no logo at all there
-    /// (neither the theme's nor its own) and closes the block up, still
-    /// centred: its title and panels sat 28.2-28.5 higher (s36 and s37,
+    /// High contrast: Teams draws no logo at all there, for any meeting
+    /// (a theme's or its own), and closes the block up, still centred: its
+    /// title and panels sat 28.2-28.5 higher with a theme (s36 and s37,
     /// Teams 26334.1703.5459.7547, 2026-12-18/19, 1184 and 1008 wide;
-    /// TASK-0884): the block is 57 shorter, the heading 2 under its top.
-    readonly property bool noLogo: !!meetingTheme && theme.highContrast
+    /// TASK-0884) and 30.5 higher without one (s40, 2026-12-19,
+    /// TASK-0905): the block is 57 shorter, the heading 2 under its top.
+    readonly property bool noLogo: theme.highContrast
     readonly property real noLogoCut: noLogo ? logoBlockH - 2 : 0
     /// The logo and the gaps under it down to the heading: 40 + 6 + 7 + 6
     /// (Meet now's large layout 13 for the 7).
@@ -491,7 +503,7 @@ Window {
         policy: QC.ScrollBar.AlwaysOn
         z: 5
     }
-    color: theme.pane
+    color: win.pageFill
     title: qsTr("Meeting join | %1").arg(subject)
 
     function openMeetNow(channel, subj, rootId) {
@@ -909,7 +921,7 @@ Window {
         // (It stays in the lobby, its Change disabled: Teams 26334, s39.)
         visible: win.fromLink || (!win.meetNow && win.contextType)
         depth: 4; radius: 4
-        color: theme.surface
+        color: win.cardFill
         // (Hanging from the title row, or the alert under it.)
         y: titleRow.height + alertBar.height - 4
         anchors.horizontalCenter: parent.horizontalCenter
@@ -1349,7 +1361,7 @@ Window {
             readonly property real barY: win.narrow ? Math.round(width * 9 / 16) : win.columnH - 44
             height: barY + 44 + (win.effectsOpen ? picker.height : 0); radius: 4
             // Teams: a 1 px NeutralStroke2 edge and shadow 2 on each card.
-            color: theme.surface; border.color: theme.divider
+            color: win.cardFill; border.color: theme.divider
             VideoFrame {
                 id: preview
                 visible: (win.cameraOn || win.avatarPreview) && hasFrame
@@ -1682,8 +1694,10 @@ Window {
                 clip: true
                 // (High contrast in the lobby, not chosen: filled #3FF23F as
                 // the other options Teams 26334 fills there, s40.)
-                color: win.hcLobby && win.audio !== "computer" ? "#3FF23F" : theme.surface
-                border.color: win.hcLobby && win.audio !== "computer" ? "#3FF23F" : theme.divider
+                color: win.hcLobby && win.audio !== "computer" ? "#3FF23F" : win.cardFill
+                // (High contrast: the chosen option's card edged #1AEBFF too;
+                // Teams 26334, s40.)
+                border.color: win.hcLobby && win.audio !== "computer" ? "#3FF23F" : theme.highContrast && win.audio === "computer" ? theme.hcHighlight : theme.divider
                 // In the lobby Teams 26334 shades the chosen option's header:
                 // #F5F5F5 in Light (s39), #1F1F1F in Dark; High contrast keeps
                 // its #1AEBFF band (s40, 2026-12-19). The options not chosen
@@ -1700,7 +1714,7 @@ Window {
                     color: theme.hcHighlight
                 }
                 Radio {
-                    x: 16; y: win.compactLayout ? 24 : 16; on: win.audio === "computer"; label: qsTr("Computer audio")
+                    x: win.radioX; y: win.compactLayout ? 24 : 16; on: win.audio === "computer"; label: qsTr("Computer audio")
                     highlighted: win.audio === "computer"; unusable: win.lobby
                     TapHandler { enabled: !win.lobby; onTapped: win.audio = "computer" }
                 }
@@ -1778,16 +1792,20 @@ Window {
                 id: phoneCard
                 readonly property bool selected: win.audio === "phone"
                 readonly property bool usable: win.phoneAvailable && !win.lobby
+                // High contrast: an option you can't choose (no dial-in, or
+                // in the lobby) is filled #3FF23F, edge and all, with a black
+                // label, as Teams 26334 draws it (s40, 2026-12-19).
+                readonly property bool hcOff: theme.highContrast && !selected && !usable
                 width: parent.width; radius: 4
                 height: selected ? phoneHeader.height + 89.3 : win.otherCardHeight
-                color: win.hcLobby && !selected ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : theme.surface
-                border.color: win.hcLobby && !selected ? "#3FF23F" : theme.divider; border.width: 1
+                color: hcOff ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : win.cardFill
+                border.color: hcOff ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : theme.divider; border.width: 1
                 Item {
                     id: phoneHeader
                     width: parent.width
                     height: phoneCard.selected ? Math.max(44.7, win.columnH - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : parent.height
                     Radio {
-                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        x: win.radioX; anchors.verticalCenter: parent.verticalCenter
                         on: phoneCard.selected; label: qsTr("Phone audio")
                         highlighted: phoneCard.selected; unusable: !phoneCard.usable
                         opacity: phoneCard.usable || theme.highContrast || win.lobby ? 1 : 0.45
@@ -1837,7 +1855,7 @@ Window {
                 readonly property bool selected: win.audio === "room"
                 width: parent.width; radius: 4
                 height: selected ? roomHeader.height + 89.2 : win.otherCardHeight
-                color: win.hcLobby && !selected ? "#3FF23F" : theme.surface
+                color: win.hcLobby && !selected ? "#3FF23F" : win.cardFill
                 border.color: win.hcLobby && !selected ? "#3FF23F" : theme.divider; border.width: 1
                 Item {
                     id: roomHeader
@@ -1845,12 +1863,12 @@ Window {
                     height: roomCard.selected ? Math.max(44.7, win.columnH - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.2) : parent.height
                     Radio {
                         id: roomRadio
-                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        x: win.radioX; anchors.verticalCenter: parent.verticalCenter
                         on: roomCard.selected; label: ""
                     }
                     Column {
-                        x: 48; anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 48 - 20
+                        x: win.radioX + 32; anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - x - 20
                         Item {
                             width: parent.width; height: 20
                             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Room audio"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: win.hcLobby && !roomCard.selected ? "#000000" : (win.connecting || win.lobby) && !roomCard.selected ? theme.disabled : theme.textStrong }
@@ -1917,14 +1935,14 @@ Window {
                 readonly property real headerHeight: selected ? Math.max(44.7, win.columnH - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : win.otherCardHeight
                 width: parent.width; radius: 4
                 height: selected ? headerHeight + 89.3 : win.otherCardHeight
-                color: win.hcLobby && !selected ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : theme.surface
-                border.color: win.hcLobby && !selected ? "#3FF23F" : theme.divider; border.width: 1
+                color: win.hcLobby && !selected ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : win.cardFill
+                border.color: win.hcLobby && !selected ? "#3FF23F" : theme.highContrast && selected ? theme.hcHighlight : theme.divider; border.width: 1
                 Item {
                     id: noneHeader
                     width: parent.width
                     height: noneCard.headerHeight
                     Radio {
-                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        x: win.radioX; anchors.verticalCenter: parent.verticalCenter
                         on: noneCard.selected; label: qsTr("Don't use audio")
                         highlighted: noneCard.selected; unusable: win.lobby
                     }
@@ -1968,6 +1986,7 @@ Window {
         PreJoinCancelButton {
             id: cancelButton
             th: theme
+            restColor: win.pageFill
             width: win.narrow ? (win.narrowW - 8) / 2 : 96; height: 32
             onClicked: win.cancel()
         }
@@ -2419,7 +2438,7 @@ Window {
             color: "transparent"; border.color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : parent.on ? win.brand : win.th.textStrong; border.width: 1
             Rectangle { visible: radio.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : win.brand }
         }
-        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: win.th.font; font.pixelSize: win.th.base; font.weight: Font.DemiBold; color: win.hcLobby ? "#000000" : radio.ink.length ? radio.ink : radio.off && !radio.on ? win.th.disabled : win.th.textStrong }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: win.th.font; font.pixelSize: win.th.base; font.weight: Font.DemiBold; color: win.th.highContrast && (win.lobby || radio.unusable) ? "#000000" : radio.ink.length ? radio.ink : radio.off && !radio.on ? win.th.disabled : win.th.textStrong }
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
         Accessible.checked: on
@@ -2792,5 +2811,17 @@ Window {
         reason: win.retryReason
         onRetry: { win.retryReason = ""; win.rejoin() }
         onDismiss: { win.retryReason = ""; win.close() }
+    }
+    // High contrast: Teams 26334 draws a 1 px #FFFFFF frame round the whole
+    // window (s40, 2026-12-19: its edge pixels white all round). Teams'
+    // content sits inside it, 1 px in; OST's isn't moved, so it sits 1 px
+    // higher and further left there (the footer link already takes
+    // Teams' 686).
+    Rectangle {
+        visible: theme.highContrast
+        anchors.fill: parent
+        z: 1000
+        color: "transparent"
+        border.width: 1; border.color: "#FFFFFF"
     }
 }
