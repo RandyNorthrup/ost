@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --cal-test --cal-watch
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -32,7 +32,7 @@ QtObject {
         property int step: 0
         property var cardSeen: []
         onRunningChanged: console.warn("CALTEST running", running)
-        Component.onCompleted: console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, calendarBackend.calendarJson.length)
+        Component.onCompleted: if (args.indexOf("--cal-test") >= 0) console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, calendarBackend.calendarJson.length)
         property string done: ""
         property int deletedAt: 0
         property bool liveDialogShot: false
@@ -77,7 +77,7 @@ QtObject {
         // that subject (live sync: TASK-0636), the time (ms since the epoch).
         property var watchConn: Connections {
             target: calendarBackend
-            enabled: !!calTest.arg("cal-watch")
+            enabled: Qt.application.arguments.some(a => a.startsWith("--cal-watch=")) && !!calTest.arg("cal-watch")
             function onCalendarJsonChanged() { console.warn("CALTEST watch", calTest.arg("cal-watch"), calendarBackend.calendarJson.indexOf(calTest.arg("cal-watch")) >= 0 ? "present" : "absent", Date.now()) }
         }
         // --cal-week: your week as Outlook keeps it (first day, work days,

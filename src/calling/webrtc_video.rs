@@ -1703,6 +1703,60 @@ fn capture_format(device: Option<&str>) -> (u32, u32, u32) {
     }
 }
 
+/// What a send-side estimate (bit/s; 0 when none) leaves for video, in
+/// kbit/s, after audio and packet overhead.
+fn video_kbps_of(bps: u64) -> u32 {
+    (((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32
+}
+
+/// The estimate's cap on a sender's bitrate. A meeting follows it from the
+/// start. A 1:1 call starts from the estimate's own start value, which a
+/// sender sending below its target never lifts (so the cap would be about
+/// 463 kbit/s): there a sender keeps its own rate, as on main, until the
+/// estimate has been above that rate, and from then on the cap follows
+/// the estimate, down as well.
+pub(crate) struct EstimateCap {
+    /// Waiting for the estimate to rise above the sender's own rate (1:1
+    /// calls).
+    floored: bool,
+}
+
+impl EstimateCap {
+    /// The cap for a sender with `control`: floored in a 1:1 call, as the
+    /// call's own controls say (every sender in a call has one).
+    pub(crate) fn for_sender(control: Option<&SendControl>) -> Self {
+        Self::new(control.is_some_and(|c| c.one_to_one))
+    }
+
+    fn new(one_to_one: bool) -> Self {
+        Self {
+            floored: one_to_one,
+        }
+    }
+
+    /// Whether a sender whose own rate is `kbps` goes by the call's
+    /// estimate (`bps`; 0: none) yet: in a meeting whenever there is one,
+    /// in a 1:1 call once the estimate has left more than `kbps` for video,
+    /// and from then on (down as well).
+    pub(crate) fn follows(&mut self, kbps: u32, bps: u64) -> bool {
+        if bps == 0 || (self.floored && video_kbps_of(bps) <= kbps) {
+            return false;
+        }
+        self.floored = false;
+        true
+    }
+
+    /// `kbps` as the estimate caps it for this sender (`follows`).
+    #[cfg(test)]
+    pub(crate) fn apply(&mut self, kbps: u32, bps: u64) -> u32 {
+        if self.follows(kbps, bps) {
+            kbps.min(video_kbps_of(bps))
+        } else {
+            kbps
+        }
+    }
+}
+
 const CAMERA: SendConfig = SendConfig {
     fps: SEND_FPS,
     kbps: SEND_KBPS,
@@ -1741,6 +1795,27 @@ pub struct SendLimits {
     pub max_fs: u32,
     pub max_kbps: u32,
     pub max_fps: u32,
+    /// The macroblocks a second the peer's level takes (0: no such limit):
+    /// a smaller frame than `max_fs` may go at more frames a second
+    /// (`fps_at`).
+    pub max_mbps: u32,
+}
+
+impl SendLimits {
+    /// The frame rate these limits take at frames of `fs` macroblocks: the
+    /// level's macroblocks a second at that size, where the level (not an
+    /// explicit max-fps) is what holds `max_fps` down.
+    fn fps_at(&self, fs: u32) -> u32 {
+        let largest = (SEND_W / 16) * (SEND_H / 16);
+        if self.max_mbps == 0 {
+            return self.max_fps;
+        }
+        let at_most = (self.max_mbps / self.max_fs.clamp(1, largest)).clamp(1, SEND_FPS);
+        if self.max_fps < at_most {
+            return self.max_fps;
+        }
+        (self.max_mbps / fs.clamp(1, largest)).clamp(1, SEND_FPS)
+    }
 }
 
 /// The latest limits, shared between the media control plane and the
@@ -1751,9 +1826,20 @@ pub struct SendControl {
     /// What the peer's negotiated H.264 level takes, if that is less than
     /// we would send.
     ceiling: std::sync::Mutex<Option<SendLimits>>,
+    /// A 1:1 call (no media processor): the sender keeps its own rate
+    /// until the send-side estimate has been above it (`EstimateCap`).
+    one_to_one: bool,
 }
 
 impl SendControl {
+    /// A call's control for one of its senders; `meeting` as the call is.
+    pub fn for_call(meeting: bool) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            one_to_one: !meeting,
+            ..Self::default()
+        })
+    }
+
     pub fn set(&self, l: SendLimits) {
         *self.limits.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
     }
@@ -1770,11 +1856,17 @@ impl SendControl {
         let asked = *self.limits.lock().unwrap_or_else(|e| e.into_inner());
         let ceiling = *self.ceiling.lock().unwrap_or_else(|e| e.into_inner());
         match (asked, ceiling) {
-            (Some(a), Some(c)) => Some(SendLimits {
-                max_fs: a.max_fs.min(c.max_fs),
-                max_kbps: a.max_kbps.min(c.max_kbps),
-                max_fps: a.max_fps.min(c.max_fps),
-            }),
+            (Some(a), Some(c)) => {
+                // The frame rate the level takes at the size asked for,
+                // not at the largest frame it takes.
+                let max_fs = a.max_fs.min(c.max_fs);
+                Some(SendLimits {
+                    max_fs,
+                    max_kbps: a.max_kbps.min(c.max_kbps),
+                    max_fps: a.max_fps.min(c.fps_at(max_fs)),
+                    max_mbps: c.max_mbps,
+                })
+            }
             (a, c) => a.or(c),
         }
     }
@@ -1831,6 +1923,7 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
         max_fs: fs,
         max_kbps: u32::MAX,
         max_fps: fps,
+        max_mbps: mbps,
     })
 }
 
@@ -1851,6 +1944,7 @@ pub fn parse_layer(layer: &str) -> Option<(SendLimits, bool)> {
             max_fs: field("max-fs")? as u32,
             max_kbps: field("max-br")? as u32,
             max_fps: ((field("max-fps")? / 100.0).round() as u32).max(1),
+            max_mbps: 0,
         },
         field("KeyFrame").is_some_and(|k| k >= 1.0),
     ))
@@ -2155,7 +2249,9 @@ impl Drop for VideoSender {
     }
 }
 
-/// Where a sender's RTP goes: the channel, its payload type and line.
+/// Where a sender's RTP goes: the channel, its payload type and line, and
+/// the call's send-side estimate when it has one (its own: another call,
+/// a held one say, has its own).
 struct RtpOut {
     tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     pt: u8,
@@ -2531,6 +2627,12 @@ impl Cadence {
                 }
                 _ => self.seen = Some((own, now)),
             }
+            // Faster at once: frames are let through at the limit, so the
+            // encoder is set up for the limit again straight away (one new
+            // encoder, not one per step as the rate climbs back).
+            if self.rate.is_some_and(|r| own > r) {
+                self.rate = None;
+            }
         }
     }
 
@@ -2553,6 +2655,18 @@ impl Cadence {
             Some(own) if (own as f64) < fps as f64 * 0.9 => own.clamp(1, fps),
             _ => fps,
         }
+    }
+}
+
+/// The frame rate a sender's frames go out at, at a send limit of `fps`:
+/// a camera's own rate where it is slower (`Cadence::camera_fps`); a
+/// shared screen at the limit (its frames come when the screen changes,
+/// so their pace says nothing about a rate to encode for).
+fn send_rate(cadence: &Cadence, fps: u32, camera: bool) -> u32 {
+    if camera {
+        cadence.camera_fps(fps)
+    } else {
+        fps.max(1)
     }
 }
 
@@ -2666,9 +2780,14 @@ fn send_loop(
                 .estimate(std::time::Instant::now())
         })
     };
+    // A 1:1 call goes by its estimate only once it has been above this
+    // sender's own rate (EstimateCap, #640).
+    let mut estimate_cap = EstimateCap::for_sender(control.as_deref());
     // Without an estimate the size the configured rate suits from the
     // start (no extra encoder a moment into the call).
-    let start = rates(&cfg, false, estimate_now(), None, &others_now());
+    let first = estimate_now()
+        .filter(|(bps, _)| estimate_cap.follows(rates(&cfg, false, None, None, &[]).kbps, *bps));
+    let start = rates(&cfg, false, first, None, &others_now());
     let mut scaler = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
     let mut stats = SendStats::default();
     let mut logged = std::time::Instant::now();
@@ -2679,7 +2798,12 @@ fn send_loop(
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());
         let motion = cfg.health == super::call_health::Kind::ShareSend && screen_motion();
-        let estimate = estimate_now();
+        // A 1:1 call goes without its estimate until the estimate has been
+        // above what this sender sends without one (#640): until then the
+        // camera keeps main's rate, and the scaler sizes it to that.
+        let estimate = estimate_now().filter(|(bps, _)| {
+            estimate_cap.follows(rates(&cfg, motion, None, limits, &[]).kbps, *bps)
+        });
         let Rates {
             fps,
             kbps,
@@ -2812,7 +2936,7 @@ fn send_loop(
         // The rate frames go out at: the camera's own where it delivers
         // fewer than the limit (a 15 fps camera at a 30 fps limit), so the
         // encoder spreads the bitrate over the frames there are.
-        let send_fps = cadence.camera_fps(fps);
+        let send_fps = send_rate(&cadence, fps, cfg.effects);
         // A new encoder for a new size or frame rate; a new bitrate is set
         // in place (no keyframe).
         if let Some(((w, h, k, r), enc)) = encoder.as_mut()
@@ -3321,7 +3445,8 @@ mod tests {
             SendLimits {
                 max_fs: 405,
                 max_kbps: 291,
-                max_fps: 15
+                max_fps: 15,
+                max_mbps: 0,
             }
         );
         assert!(key);
@@ -3863,6 +3988,7 @@ mod overuse_tests {
             max_fs: 8160,
             max_kbps: 1000,
             max_fps: 30,
+            max_mbps: 0,
         });
         let got = c.get().unwrap();
         assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (1620, 1000, 25));
@@ -3870,12 +3996,32 @@ mod overuse_tests {
             max_fs: 405,
             max_kbps: 291,
             max_fps: 15,
+            max_mbps: 0,
         });
         let got = c.get().unwrap();
         assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (405, 291, 15));
         // A later answer at a higher level lifts the ceiling.
         c.set_ceiling(None);
         assert_eq!(c.get().map(|l| l.max_fs), Some(405));
+
+        // A level whose macroblocks a second hold its largest frame to
+        // 11 fps (3.0 raised to 720p frames) takes 30 at the 920-macroblock
+        // layer a meeting asks for: 27600 of its 40500 a second.
+        let c = SendControl::default();
+        c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600"));
+        assert_eq!(c.get().map(|l| l.max_fps), Some(11));
+        let layer = SendLimits {
+            max_fs: 920,
+            max_kbps: 586,
+            max_fps: 30,
+            max_mbps: 0,
+        };
+        c.set(layer);
+        let got = c.get().unwrap();
+        assert_eq!((got.max_fs, got.max_fps), (920, 30));
+        // An explicit max-fps holds at any size.
+        c.set_ceiling(negotiated_limits("42e01f", "max-fps=1500"));
+        assert_eq!(c.get().unwrap().max_fps, 15);
     }
 
     #[test]
@@ -3914,6 +4060,7 @@ mod bitrate_tests {
             max_fs: 920,
             max_kbps: 300,
             max_fps: 30,
+            max_mbps: 0,
         };
         // A 1:1 call without an estimate: the old 600 kbit/s, which the
         // scaler goes by too.
@@ -3970,6 +4117,7 @@ mod bitrate_tests {
             max_fs: 8160,
             max_kbps: 300,
             max_fps: 10,
+            max_mbps: 0,
         };
         let screen = rates(&share, false, estimate, Some(layer), &[2500]);
         assert_eq!((screen.kbps, screen.want), (300, 300));
@@ -4080,6 +4228,27 @@ mod bitrate_tests {
         assert_eq!(c.camera_fps(30), 25);
         // Never over the limit.
         assert_eq!(c.camera_fps(15), 15);
+        // Faster again: at the limit at once, not 2 s later (frames are
+        // let through at the limit meanwhile). Settled at 15 first.
+        let (mut c, mut t) = (Cadence::default(), Instant::now());
+        for _ in 0..40 {
+            t += Duration::from_millis(67);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 15);
+        for _ in 0..5 {
+            t += Duration::from_millis(34);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 30);
+        // A shared screen goes at the limit whatever its frames' pace.
+        assert_eq!(send_rate(&c, 30, true), 30);
+        let mut slow = Cadence::default();
+        for i in 0..60u32 {
+            slow.note(t + Duration::from_millis(200) * i, 1);
+        }
+        assert_eq!(send_rate(&slow, 30, true), 5);
+        assert_eq!(send_rate(&slow, 30, false), 30);
         // A stall or a slow moment at 30 fps isn't a slower camera: the
         // rate it sends at stays (no new encoder, no keyframe).
         let (mut c, mut t) = (Cadence::default(), Instant::now());

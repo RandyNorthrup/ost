@@ -466,6 +466,32 @@ fn use_own_qml_cache() {
     unsafe { std::env::set_var("QML_DISK_CACHE_PATH", &dir) };
 }
 
+/// Qt Quick's scene graph without its depth buffer (`QSG_NO_DEPTH_BUFFER=1`), unless the user set
+/// the variable themselves: any value is theirs. (Qt reads any non-empty value, "0" too, as "no
+/// depth buffer", and an empty one as unset, so `QSG_NO_DEPTH_BUFFER=` keeps Qt's depth buffer.) With the depth buffer, a Rectangle
+/// whose `border` has been read (by OST's own code, an inspector or the QML debugger) is drawn as
+/// an opaque (0,0,0,0) box, black, whenever its colour goes fully transparent: QTBUG-137166,
+/// reproduced on Qt 6.10.2, 6.11.2 and 6.12.1 (TASK-0877). Without it that can't happen, and it
+/// cost nothing measurable: frame pacing, chat switches, startup and CPU on linuxlt's Intel GPU and
+/// on llvmpipe, where it used ~7% less CPU (TASK-0877's ABBA runs, 2026-12-18 and 19). The value to
+/// set, or None to leave the environment as it is.
+fn qsg_depth_buffer_default(user_set: Option<&std::ffi::OsStr>) -> Option<&'static str> {
+    match user_set {
+        Some(_) => None,
+        None => Some("1"),
+    }
+}
+
+/// Applies [`qsg_depth_buffer_default`]. Called first in `main`, before any other thread and before
+/// Qt reads it (the scene graph renderer, when the first window renders).
+fn use_no_depth_buffer() {
+    if let Some(v) = qsg_depth_buffer_default(std::env::var_os("QSG_NO_DEPTH_BUFFER").as_deref()) {
+        // SAFETY: called first thing in `main`, before any other thread exists to read the
+        // environment (as use_own_qml_cache).
+        unsafe { std::env::set_var("QSG_NO_DEPTH_BUFFER", v) };
+    }
+}
+
 /// Whether `dir` is a folder [`use_own_qml_cache`] chooses: a key folder
 /// under `root` (16 hex digits), any build's.
 fn is_own_qml_cache(root: &std::path::Path, dir: &std::path::Path) -> bool {
@@ -505,6 +531,22 @@ fn remove_other_qml_caches() {
         });
     if let Err(e) = spawned {
         tracing::warn!("QML cache sweep not started: {e}");
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod no_depth_buffer_tests {
+    use std::ffi::OsStr;
+
+    /// OST turns the scene graph's depth buffer off (QTBUG-137166, TASK-0877), but a value the
+    /// user set, any value, is left alone (an empty one is how they keep Qt's depth buffer).
+    #[test]
+    fn the_depth_buffer_is_off_unless_the_user_chose() {
+        assert_eq!(crate::qsg_depth_buffer_default(None), Some("1"));
+        assert_eq!(crate::qsg_depth_buffer_default(Some(OsStr::new("0"))), None);
+        assert_eq!(crate::qsg_depth_buffer_default(Some(OsStr::new("1"))), None);
+        assert_eq!(crate::qsg_depth_buffer_default(Some(OsStr::new(""))), None);
     }
 }
 
@@ -969,6 +1011,7 @@ fn main() {
     teams_cli::api::client::use_desktop_wording();
     prepare_private_folders();
     use_own_qml_cache();
+    use_no_depth_buffer();
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;
     }

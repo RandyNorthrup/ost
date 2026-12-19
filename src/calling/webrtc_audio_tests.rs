@@ -72,6 +72,7 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         dtmf_pt: Some(PT_DTMF_DEFAULT),
         meeting: false,
         twcc_id: super::super::twcc::EXTENSION_ID,
+        twcc: true,
         answered_pts: None,
         start_muted: false,
         start_held: false,
@@ -574,6 +575,131 @@ async fn a_one_to_one_call_takes_its_data_line_in_its_dtls_session() {
     assert_eq!(b.data_source_id(), None);
 }
 
+/// A 1:1 offer whose transport-wide extension has a two-byte id (17) is
+/// answered without it: we write only one-byte extensions (ids 1 to 14),
+/// so id 17 would go out as 1 and the peer could give no feedback. An id
+/// in the one-byte range is taken.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn an_offer_with_a_two_byte_twcc_id_is_answered_without_it() {
+    use super::super::twcc::{EXTENSION_ID, EXTENSION_URI};
+    let offerer = local(61, true).await;
+    let ours = offerer.offer_sdp_with_video();
+    let mine = format!("a=extmap:{EXTENSION_ID} {EXTENSION_URI}");
+    assert!(ours.contains(&mine));
+    for (id, taken) in [(17u8, false), (9, true)] {
+        let offer = ours.replace(&mine, &format!("a=extmap:{id} {EXTENSION_URI}"));
+        let parsed = WebRtcOffer::parse(&offer).unwrap();
+        assert_eq!(parsed.twcc_id, Some(id));
+        let mut answerer = local(62, true).await;
+        answerer.take_offered_twcc(&parsed);
+        assert_eq!(answerer.twcc, taken, "id {id}");
+        let answer = answerer.answer_sdp_with(&parsed, true);
+        assert_eq!(answer.contains(EXTENSION_URI), taken, "id {id}: {answer}");
+        if taken {
+            assert!(answer.contains(&format!("a=extmap:{id} {EXTENSION_URI}")));
+        }
+    }
+}
+
+/// Each call's video senders go by that call's own send-side estimate
+/// (`RtpOut::bwe`, as `set_camera` and `start_share` pass it), never the
+/// process-wide one another call (a held one, still sending its silence)
+/// last wrote: two 1:1 calls at once, one with transport-wide congestion
+/// control (its camera and share line share its estimate) and one without
+/// (none, so no cap).
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn each_calls_senders_go_by_that_calls_own_estimate() {
+    // What a sender goes by: its own call's send side (RtpOut::bwe).
+    let sender_estimate = |bwe: Option<&super::super::send_bwe::Shared>| {
+        bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
+    };
+    let (la1, lb1) = (local(71, true).await, local(72, true).await);
+    let offer1 = la1.offer_sdp_with_video();
+    let answer1 = lb1.answer_sdp_with(&WebRtcOffer::parse(&offer1).unwrap(), true);
+    let (a1, _b1) = call(la1, lb1, &offer1, &answer1).await;
+    let (mut la2, mut lb2) = (local(73, true).await, local(74, true).await);
+    let offer2 = la2.offer_sdp_with_video();
+    lb2.twcc = false;
+    let answer2 = lb2.answer_sdp_with(&WebRtcOffer::parse(&offer2).unwrap(), true);
+    la2.take_answered_twcc(&WebRtcOffer::parse(&answer2).unwrap());
+    let (a2, _b2) = call(la2, lb2, &offer2, &answer2).await;
+    let camera1 = a1.video_out.as_ref().unwrap().bwe.as_ref();
+    let camera2 = a2.video_out.as_ref().unwrap().bwe.as_ref();
+    // Call 1's senders have its own (its start), call 2's none, whatever
+    // the process-wide value says (call 1 set it; other tests move it).
+    assert_eq!(sender_estimate(camera1), 600_000);
+    assert_eq!(sender_estimate(camera2), 0);
+    #[cfg(feature = "screencast")]
+    {
+        let share1 = a1.share_out.as_ref().unwrap().0.bwe.as_ref();
+        assert_eq!(sender_estimate(share1), 600_000);
+    }
+}
+
+/// A 1:1 call whose answer dropped transport-wide congestion control keeps
+/// its offer without it (`offer_to_keep`, as `start_tagged` caches it), so a
+/// later re-offer without it is answered without it too; one that kept it
+/// still answers with it.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_call_answered_without_twcc_re_answers_without_it() {
+    use super::super::twcc::EXTENSION_URI;
+    for answered_twcc in [false, true] {
+        let (mut la, mut lb) = (local(51, true).await, local(52, true).await);
+        let offer_sdp = la.offer_sdp_with_video();
+        assert!(offer_sdp.contains(EXTENSION_URI));
+        lb.twcc = answered_twcc;
+        let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&offer_sdp).unwrap(), true);
+        la.take_answered_twcc(&WebRtcOffer::parse(&answer_sdp).unwrap());
+        assert_eq!(la.twcc, answered_twcc);
+        let kept = offer_to_keep(&offer_sdp, la.twcc);
+        let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+        a.set_local_sdp(&kept);
+        // The callee turns its camera on: a re-offer from its own answer.
+        let reoffer = b.reoffer(Reoffer::Camera(true)).unwrap();
+        assert_eq!(reoffer.contains(EXTENSION_URI), answered_twcc);
+        let reanswer = a.answer_reoffer(&reoffer).unwrap();
+        assert_eq!(
+            reanswer.contains(EXTENSION_URI),
+            answered_twcc,
+            "{reanswer}"
+        );
+        assert_eq!(
+            reanswer.contains("transport-cc"),
+            answered_twcc,
+            "{reanswer}"
+        );
+    }
+}
+
+/// The 1:1 floor through a call's own set-up: every sender in a call has
+/// a control (`set_camera` and `start_share` pass it), so the floor has to
+/// come from the call, not from whether there is one. In a 1:1 call the
+/// camera and the shared screen keep their own rate while the estimate is
+/// at its start (608 kbit/s, which would cap them at 462); a meeting's
+/// senders follow the estimate from the start.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_one_to_one_calls_senders_keep_their_rate_while_the_estimate_is_at_its_start() {
+    use super::super::webrtc_video::{EstimateCap, SendControl};
+    let (la, lb) = (local(41, true).await, local(42, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let parsed = WebRtcOffer::parse(&offer_sdp).unwrap();
+    let answer_sdp = lb.answer_sdp_with(&parsed, true);
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    for session in [&a, &b] {
+        for control in [&session.send_control, &session.share_control] {
+            let mut cap = EstimateCap::for_sender(Some(control));
+            assert_eq!(cap.apply(600, 608_000), 600, "the camera's rate");
+            assert_eq!(cap.apply(1500, 608_000), 1500, "a share's rate");
+        }
+    }
+    let mut meeting = EstimateCap::for_sender(Some(&SendControl::for_call(true)));
+    assert_eq!(meeting.apply(600, 608_000), 462);
+}
+
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {
@@ -616,6 +742,23 @@ async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {
     assert!(!a.reoffer_pending());
 }
 
+/// `answer` with its screen-sharing line turned down (inactive).
+#[cfg(feature = "video")]
+fn without_share(answer: &str) -> String {
+    answer
+        .split_inclusive("m=")
+        .map(|part| {
+            if part.contains("a=label:applicationsharing-video") {
+                part.replace("a=sendrecv", "a=inactive")
+                    .replace("a=recvonly", "a=inactive")
+                    .replace("a=sendonly", "a=inactive")
+            } else {
+                part.to_string()
+            }
+        })
+        .collect()
+}
+
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn an_answer_taking_the_camera_sets_the_peers_level_again() {
@@ -649,6 +792,24 @@ async fn an_answer_taking_the_camera_sets_the_peers_level_again() {
     assert_eq!(
         a.take_reoffer_answer(&refused).unwrap(),
         (Reoffer::Camera(true), false)
+    );
+    assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
+
+    // Answered at 3.1 again: the ceiling is lifted.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    assert_eq!(a.send_control.get(), None);
+
+    // Our screen refused, while the same answer's camera line is at 3.0:
+    // the camera is held to it all the same.
+    let reoffer = a.reoffer(Reoffer::Share(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    let refused =
+        without_share(&answer).replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    assert_eq!(
+        a.take_reoffer_answer(&refused).unwrap(),
+        (Reoffer::Share(true), false)
     );
     assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
 
