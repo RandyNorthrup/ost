@@ -1546,7 +1546,12 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
         32 => (216000, 5120),
         40 | 41 => (245760, 8192),
         42 => (522240, 8704),
-        _ => return None,
+        50 => (589824, 22080),
+        51 => (983040, 36864),
+        52 => (2073600, 36864),
+        // A level we don't know takes at least what we send: only explicit
+        // limits (max-fps) hold.
+        _ => (u32::MAX, u32::MAX),
     };
     let param = |k: &str| {
         fmtp.split(';').find_map(|kv| {
@@ -3507,6 +3512,15 @@ mod overuse_tests {
         assert_eq!((low.max_fs, low.max_fps), (99, 15));
         // Unknown levels and junk limit nothing.
         assert_eq!(negotiated_limits("42e0ff", ""), None);
+        // Level 5.0 (or one we don't know) with an explicit max-fps: held
+        // to it all the same.
+        let l50 = negotiated_limits("42e032", "packetization-mode=1;max-fps=1500").expect("15 fps");
+        assert_eq!(l50.max_fps, 15);
+        assert_eq!(
+            negotiated_limits("42e0ff", "max-fps=1500").map(|l| l.max_fps),
+            Some(15)
+        );
+        assert_eq!(negotiated_limits("42e033", ""), None);
         assert_eq!(negotiated_limits("", ""), None);
     }
 
