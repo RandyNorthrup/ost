@@ -2308,6 +2308,18 @@ impl Cadence {
     }
 }
 
+/// The frame rate a sender's frames go out at, at a send limit of `fps`:
+/// a camera's own rate where it is slower (`Cadence::camera_fps`); a
+/// shared screen at the limit (its frames come when the screen changes,
+/// so their pace says nothing about a rate to encode for).
+fn send_rate(cadence: &Cadence, fps: u32, camera: bool) -> u32 {
+    if camera {
+        cadence.camera_fps(fps)
+    } else {
+        fps.max(1)
+    }
+}
+
 /// Holds a sender to its frame rate: a frame goes when it is no more than
 /// a fifth of an interval ahead of its slot, and each frame sent moves the
 /// slot on by one interval. Over any stretch no more than `fps` frames a
@@ -2572,7 +2584,7 @@ fn send_loop(
         // The rate frames go out at: the camera's own where it delivers
         // fewer than the limit (a 15 fps camera at a 30 fps limit), so the
         // encoder spreads the bitrate over the frames there are.
-        let send_fps = cadence.camera_fps(fps);
+        let send_fps = send_rate(&cadence, fps, cfg.effects);
         // A new encoder for a new size or frame rate; a new bitrate is set
         // in place (no keyframe).
         if let Some(((w, h, k, r), enc)) = encoder.as_mut()
@@ -3757,6 +3769,14 @@ mod bitrate_tests {
             c.note(t, 1);
         }
         assert_eq!(c.camera_fps(30), 30);
+        // A shared screen goes at the limit whatever its frames' pace.
+        assert_eq!(send_rate(&c, 30, true), 30);
+        let mut slow = Cadence::default();
+        for i in 0..60u32 {
+            slow.note(t + Duration::from_millis(200) * i, 1);
+        }
+        assert_eq!(send_rate(&slow, 30, true), 5);
+        assert_eq!(send_rate(&slow, 30, false), 30);
         // A stall or a slow moment at 30 fps isn't a slower camera: the
         // rate it sends at stays (no new encoder, no keyframe).
         let (mut c, mut t) = (Cadence::default(), Instant::now());
