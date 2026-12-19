@@ -213,6 +213,11 @@ really resizing the window to 1000 x 800 (the same rows), then the width emulate
   card); the tentative meeting row's value fits on one line, so it's 96 too.
 - **Dismiss notifications after this amount of time:** its 294 px dropdown sits at the row's
   end (67 in from the card's edge) from an area 834 wide, and 10 under the label below that.
+- **The dropdowns** (Fluent's outline Dropdown): 250 x 32 with a 1 px border, #D1D1D1 with a
+  #616161 bottom (Dark #666666 and #ADADAD, High contrast white), radius 4, on white (Dark
+  #292929, High contrast black); the value 14/20 12 in, a 20 px chevron 10 from the end. The
+  listbox: white (Dark #292929, High contrast black), radius 4, padding 4, Fluent's shadow16;
+  options 32 tall, radius 4, the chosen one's 16 px check 6 in.
 - **Sound:** a grid of the checkbox's 32, two equal columns and Preview's 32, in a row 62
   narrower than the card. Labels wrap in their column (234 at 984, 472 at 1600). The dropdown
   is as wide as its column up to 250, and ends 45 in from the card's edge. Only an area
