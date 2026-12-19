@@ -36,6 +36,8 @@ QtObject {
                 rail.current = "calendar"
                 const s = new Date(); s.setDate(s.getDate() + 1); s.setHours(15, 0, 0, 0)
                 const e = new Date(s.getTime() + 30 * 60000)
+                // (The whole week: tomorrow can be a weekend day, which the work week view leaves out.)
+                needCalendar().view = "week"
                 needCalendar().start = needCalendar().startFor(s)
                 subject = CalTestEvents.runSubject("OST calendar test: created from OST", new Date())
                 backend.createEvent(subject, s.toISOString().replace(/\.\d+Z$/, "Z"), e.toISOString().replace(/\.\d+Z$/, "Z"), "", true)
