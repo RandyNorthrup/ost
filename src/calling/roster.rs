@@ -957,6 +957,38 @@ pub fn list_additions(
         .collect()
 }
 
+/// What a participant list read while a call's roster pushes are missing
+/// (TASK-0876) changes in its roster: who it names that the roster doesn't
+/// have (as the list gives them), whose meeting role it gives otherwise
+/// (only that changes), and, when the list is the whole call (it names
+/// `me`), who it no longer names: they left. (People waiting in the lobby
+/// aren't in the roster: the call's lobby list keeps them.)
+pub fn list_changes(roster: &[Participant], list: &[Participant], me: &str) -> Vec<Participant> {
+    let mut out = Vec::new();
+    for p in list {
+        match roster.iter().find(|r| r.id == p.id) {
+            None => out.push(p.clone()),
+            Some(r) if !p.role.is_empty() && !p.role.eq_ignore_ascii_case(&r.role) => {
+                let mut changed = r.clone();
+                changed.role = p.role.clone();
+                out.push(changed);
+            }
+            Some(_) => {}
+        }
+    }
+    if list.iter().any(|p| p.id == me) {
+        for r in roster
+            .iter()
+            .filter(|r| r.active && r.id != me && !list.iter().any(|p| p.id == r.id))
+        {
+            let mut gone = r.clone();
+            gone.active = false;
+            out.push(gone);
+        }
+    }
+    out
+}
+
 /// Teams' per-attendee restriction states (its PublishStateType): mic off
 /// for them alone, or allowed in a meeting whose attendees can't unmute;
 /// camera likewise.
@@ -1426,6 +1458,57 @@ mod tests {
         // Without live updates, everyone the roster lacks.
         let none = std::collections::HashSet::new();
         assert_eq!(list_additions(&roster, &none, list).len(), 2);
+    }
+
+    /// TASK-0876: a call that gets no roster pushes reads the participant
+    /// list again; it adds who's new, changes only the role of whose role
+    /// it gives otherwise, and, being the whole call (it names you), takes
+    /// out who it no longer names.
+    #[test]
+    fn a_participant_list_read_without_pushes_changes_the_roster() {
+        let people = |ids: &[(&str, &str)]| {
+            let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants":
+                ids.iter().map(|(id, role)| (id.to_string(), serde_json::json!({
+                    "state": "active", "details": {"displayName": id}, "meetingRole": role })))
+                    .collect::<serde_json::Map<_, _>>()
+            }});
+            roster_delta(&ev.to_string()).unwrap()
+        };
+        let me = "8:orgid:me";
+        let roster = people(&[
+            ("8:orgid:me", "organizer"),
+            ("8:orgid:ann", "attendee"),
+            ("8:orgid:bo", "attendee"),
+        ]);
+        // Bo left, Cy came, Ann is a presenter now.
+        let list = people(&[
+            ("8:orgid:me", "organizer"),
+            ("8:orgid:ann", "presenter"),
+            ("8:orgid:cy", ""),
+        ]);
+        let changes = list_changes(&roster, &list, me);
+        let summary: Vec<(&str, &str, bool)> = changes
+            .iter()
+            .map(|p| (p.id.as_str(), p.role.as_str(), p.active))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("8:orgid:ann", "presenter", true),
+                ("8:orgid:cy", "", true),
+                ("8:orgid:bo", "attendee", false),
+            ]
+        );
+        let mut after = roster.clone();
+        apply(&mut after, changes);
+        let ids: Vec<&str> = after.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["8:orgid:ann", "8:orgid:me", "8:orgid:cy"]);
+        // A list without you isn't the whole call: nobody is taken out.
+        let partial = people(&[("8:orgid:cy", "")]);
+        let changes = list_changes(&roster, &partial, me);
+        assert!(changes.iter().all(|p| p.active), "{changes:?}");
+        // Nothing new: nothing changes.
+        assert!(list_changes(&roster, &roster, me).is_empty());
     }
 
     #[test]

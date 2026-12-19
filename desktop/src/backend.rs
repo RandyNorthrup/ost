@@ -11592,6 +11592,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         tracing::debug!(tag = ?call_tag, "event for a call tag this run never gave out");
         return;
     }
+    // Each call's roster pushes, counted whoever they're for (the
+    // preheat's too): whether that call's push delivery works (TASK-0876).
+    if let Some(tag) = call_tag.as_deref()
+        && json.contains("conversation/rosterUpdate")
+    {
+        note_roster_push(tag);
+    }
     // The consult call's events (its own callback tag): its end takes us
     // back to the held call; the rest is its own.
     if let Some(tag) = call_tag.clone() {
@@ -14302,6 +14309,15 @@ fn seed_roster(
         .map(|p| p.server_muted);
     tracing::info!(count = joined.len(), ?own_server_muted, "joined roster");
     let _ = qt.queue(move |mut this| this.as_mut().apply_roster(joined));
+    // A meeting whose roster pushes don't come (TASK-0876): watched.
+    if call.meeting_info().is_some() {
+        let (qt, call_id, tag) = (
+            qt.clone(),
+            call.call_id().to_string(),
+            call.call_tag().to_string(),
+        );
+        runtime().spawn(async move { watch_call_roster_pushes(qt, call_id, tag).await });
+    }
     // A compliance recorder already recording when we joined (TASK-0642):
     // its notice now, not at its next update.
     let recorders = call.joined_compliance();
@@ -14397,6 +14413,173 @@ fn note_live_roster(delta: &[teams_cli::calling::roster::Participant]) {
     {
         named.extend(delta.iter().map(|p| p.id.clone()));
     }
+}
+
+/// How long after a meeting's join its first pushed rosterUpdate may take
+/// before its pushes count as missing (TASK-0876): healthy joins had theirs
+/// within about 0.5 s of the join answer.
+const ROSTER_PUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+/// While a call's roster pushes are missing, its participant list is read
+/// again this often (and only then).
+const ROSTER_REREAD: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The pushed rosterUpdates seen this run, per call tag (TASK-0876).
+fn roster_pushes() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static PUSHES: OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+        OnceLock::new();
+    PUSHES.get_or_init(Default::default)
+}
+
+/// A pushed rosterUpdate for the call tagged `tag`.
+fn note_roster_push(tag: &str) {
+    let mut pushes = roster_pushes().lock().unwrap_or_else(|e| e.into_inner());
+    // (A few calls' worth: an old call's count is never asked about again.)
+    if pushes.len() > 32 && !pushes.contains_key(tag) {
+        pushes.clear();
+    }
+    *pushes.entry(tag.to_string()).or_default() += 1;
+}
+
+/// How many rosterUpdates were pushed for the call tagged `tag`.
+fn roster_pushes_of(tag: &str) -> u64 {
+    roster_pushes()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(tag)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// How a roster push watch ended.
+#[derive(Debug, PartialEq, Eq)]
+enum PushWatchEnd {
+    /// The pushes came in time.
+    Pushed,
+    /// They came late, after the participant list was read this many times.
+    PushedLate(u32),
+    /// The call ended (or another took its place) while they were missing.
+    CallGone(u32),
+}
+
+/// A joined meeting's roster pushes, watched (TASK-0876): if none has come
+/// ROSTER_PUSH_WAIT after the join, it says so, and reads the participant
+/// list again at once and every ROSTER_REREAD while they stay missing and
+/// it's still this call. Everything else a roster push carries (mutes, a
+/// compliance recorder's state, streams) can't be had that way: what OST
+/// shows of them is only as good as the pushes reaching it.
+async fn roster_push_watch<F: std::future::Future<Output = ()>>(
+    pushed: impl Fn() -> bool,
+    current: impl Fn() -> bool,
+    mut reread: impl FnMut() -> F,
+) -> PushWatchEnd {
+    let joined = tokio::time::Instant::now();
+    tokio::time::sleep(ROSTER_PUSH_WAIT).await;
+    if pushed() {
+        return PushWatchEnd::Pushed;
+    }
+    if !current() {
+        return PushWatchEnd::CallGone(0);
+    }
+    tracing::warn!(
+        waited_ms = joined.elapsed().as_millis() as u64,
+        missing = "who joins or leaves, roles, mutes, streams, a compliance recorder's state",
+        "roster: no rosterUpdate pushed for this call since its join; reading its participant list every {} s while none comes",
+        ROSTER_REREAD.as_secs()
+    );
+    let mut reads = 0;
+    loop {
+        reread().await;
+        reads += 1;
+        tokio::time::sleep(ROSTER_REREAD).await;
+        if pushed() {
+            tracing::info!(
+                after_ms = joined.elapsed().as_millis() as u64,
+                reads,
+                "roster: its pushes came after all; the participant list isn't read again"
+            );
+            return PushWatchEnd::PushedLate(reads);
+        }
+        if !current() {
+            return PushWatchEnd::CallGone(reads);
+        }
+    }
+}
+
+/// [`roster_push_watch`] for the placed call `call_id` (tagged `tag`).
+async fn watch_call_roster_pushes(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call_id: String,
+    tag: String,
+) {
+    let current = || {
+        last_call_ids()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .placed
+            .as_ref()
+            .is_some_and(|p| p.0 == call_id)
+    };
+    let end = roster_push_watch(
+        || roster_pushes_of(&tag) > 0,
+        current,
+        || reread_call_roster(qt.clone(), call_id.clone()),
+    )
+    .await;
+    if end != PushWatchEnd::Pushed {
+        tracing::info!(call = %call_id, ?end, "roster: the push watch ended");
+    }
+}
+
+/// The placed call `call_id`'s participant list, read again while its
+/// roster pushes are missing, and what it changes applied (who joined, who
+/// left, whose role changed: roster::list_changes).
+async fn reread_call_roster(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call_id: String,
+) {
+    let request = {
+        let slot = call_slot().lock().await;
+        slot.outgoing
+            .as_ref()
+            .filter(|c| c.call_id() == call_id)
+            .map(|c| c.participants_request())
+    };
+    let request = match request {
+        Some(Ok(r)) => r,
+        Some(Err(e)) => {
+            tracing::info!("roster: no participant list: {}", short_error(&e));
+            return;
+        }
+        None => return,
+    };
+    let people = match request.await {
+        Ok(people) => people,
+        Err(e) => {
+            tracing::info!("roster: the participant list: {}", short_error(&e));
+            return;
+        }
+    };
+    let _ = qt.queue(move |mut this| {
+        let same_call = last_call_ids()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .placed
+            .as_ref()
+            .is_some_and(|p| p.0 == call_id);
+        if !same_call {
+            return;
+        }
+        let me = core_user_mri().to_ascii_lowercase();
+        let changes = teams_cli::calling::roster::list_changes(&this.rust().roster, &people, &me);
+        tracing::info!(
+            listed = people.len(),
+            changes = changes.len(),
+            "roster: the participant list read again (no pushes)"
+        );
+        if !changes.is_empty() {
+            this.as_mut().apply_roster(changes);
+        }
+    });
 }
 
 /// Where a custom emoji's picture is cached (~/.cache/ost/custom-emoji).
