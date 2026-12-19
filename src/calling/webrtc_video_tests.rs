@@ -220,6 +220,7 @@ fn the_sender_encodes_frames_paces_them_and_follows_the_processors_limits() {
         max_kbps: 100,
         max_fps: 10,
         max_mbps: 0,
+        fps_cap: 0,
     });
     // The loop takes new limits up from its next frame on: two frames,
     // decoded in turn by a decoder that starts at the small keyframe.
@@ -240,6 +241,7 @@ fn the_sender_encodes_frames_paces_them_and_follows_the_processors_limits() {
         max_kbps: 80,
         max_fps: 10,
         max_mbps: 0,
+        fps_cap: 0,
     });
     std::thread::sleep(Duration::from_millis(60));
     let same = tx.frame(frame(16, W, H));
