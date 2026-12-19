@@ -900,6 +900,11 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
   2. Speaker row (833394): speaker on/off ("Turn speaker off/on ({{shortcut}})"), volume slider (`enablePrejoinComputerAudioVolumeSlider` true), speaker-name flyout.
      - Measured on Teams desktop 26304 (testpc2, Windows 11, 2026-12-09): the speaker glyph itself is the on/off button (33 x 36, 17 in from the card's edge, 111 down; "Turn speaker off (Ctrl+Shift+U)", off: the muted speaker and "Turn speaker on (Ctrl+Shift+U)"), then the speaker's name as its flyout button. There is **no volume slider** there: the flag's prod value is limited to other platforms (`platform: [51, 49]`). Joining with it off joins with the speaker off (OST: the call's speaker volume 0 once connected, as the in-call audio pane's speaker button turns it off).
   3. "Test mic and speaker" (773962). Disabled in another call or in the lobby: "Testing isn't available while you're in another meeting." / "…waiting to join the meeting." Teams 26334's lobby keeps it working: its link colour (#4F52B2; s39), and a click opens the test (s40, 2026-12-19).
+- **The pre-join in Dark and High contrast as Teams 26334.1703.5459.7547 draws it** (no theme, testpc2, 2026-12-19, s40; TASK-0905):
+  - Dark: the page #1F1F1F, its cards (the account card, the video panel, the audio options) #292929 with #525252 edges; Computer audio's device rows #1A1A1A.
+  - Cancel's fill at rest is the page's (#F5F5F5, Dark #1F1F1F, High contrast black), its edge #D1D1D1 (Dark #666666).
+  - The radios' rings start 22.83 px in from the card's edge, their labels at 55.17.
+  - High contrast: no logo for any meeting (not only a themed one) and the block closes up (the title at 158.36 of 712 at 1184, 30.5 above Light's); an option you can't choose (Phone audio without dial-in) is filled #3FF23F, edge and all, with a black label; the chosen card is edged #1AEBFF; a 1 px #FFFFFF frame runs round the window, the content 1 px inside it (the viewport 711 tall), so the footer link sits at 686.
 - **The lobby as Teams 26334.1703.5459.7547 draws it** (no theme, testpc2, 2026-12-19, s39 in Light, s40 in Light, Dark and High contrast; TASK-0888):
   - The pre-join stays as it was, with these changes.
   - The account card stays at the top, its Change disabled (#BDBDBD).
