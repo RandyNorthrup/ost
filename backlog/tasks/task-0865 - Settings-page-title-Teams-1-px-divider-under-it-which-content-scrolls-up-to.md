@@ -1,9 +1,11 @@
 ---
 id: TASK-0865
 title: 'Settings page title: Teams'' 1 px divider under it, which content scrolls up to'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-17T07:36:00Z'
+updated_date: '2026-12-19T11:06:00Z'
 labels:
   - overlap
   - translucency
