@@ -7,6 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-19T09:34:00Z'
+updated_date: '2026-12-19T10:40:00Z'
 labels:
   - calls
   - video
@@ -29,3 +30,24 @@ Found in the 2026-12-19 08:45 UTC live check of #652 (leg DESK: Teams desktop 26
 - [ ] #3 Red drill: tests for both fail on the old code and pass with the fix
 - [ ] #4 Live: turning the camera on and off in a 1:1 with Teams desktop and in a call with Teams web still works (no regression)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- What Teams does (calling-pluginless bundle, Teams 26304 web build, its RenegotiationManager and call):
+  - **Timeout:** its own re-offer starts a MEDIA_ANSWER timer of mediaAnswerTimeoutSec (35 s by default) once the request is out. When it runs out, handleMediaAnswerTimeout fails the renegotiation (TIMEOUT, MEDIA_FINAL_ANSWER_TIMEOUT 3105) the same way as a rejection: the FSM goes back to connected and the call's onMediaRenegotiationRejection runs. An answer that arrives later finds the FSM connected and is ignored. Teams doesn't match answers to offers by id either.
+  - **Glare:** a re-offer that arrives while Teams' own waits moves its FSM to RENEGOTIATION_GLARE, and the incoming offer is still raised and answered. Teams' own offer fails with RENEGOTIATION_ERROR.glare, which sets retryOutgoingRenegotiation; once the other negotiation completes it renegotiates again (updateMediaModalities). enableGlareReconciliation is on, with renegotiationAttempts 3.
+  - **Refusing for glare:** a re-offer Teams can't take while it renegotiates is refused with mediaNegotiationFailure GLARE_ERROR 491, MEDIA_GLARE_ERROR 3118, "NegotiationIsInProgress".
+- Fix in webrtc_audio:
+  - REOFFER_ANSWER_TIMEOUT is 35 s and GLARE_RETRIES is 3.
+  - expire_reoffer(version) drops our re-offer only if it's still that one. cancel_reoffer returns what it was for. Both move the version on, so what we send next is newer than an offer that may still reach the other side.
+  - answer_reoffer drops a re-offer of ours that waits, answers theirs (newer than ours), and keeps ours for take_glare_resend. note_glare does the same for a glare refusal. take_glare_resend gives up after GLARE_RETRIES in a row, and an answer resets the count.
+  - incoming::reoffer_reply returns a ReofferRefused error; is_glare recognises 491, 3118 or the phrase.
+- Fix in the desktop:
+  - Every re-offer (MediaCall::offer_media_op, plus spatial audio's) gets a 35 s watch (watch_reoffer). If it's still unanswered then, reoffer_timed_out drops it as refused, lets go of a share capture that waited for it, and shows what a refusal shows: "The call didn't take your camera" or "... your screen". The camera and Share then work again.
+  - After we answer their re-offer, resend_after_glare sends ours again. A glare refusal does the same: at once if their re-offer comes, otherwise after 2 s. After 3 tries it's given up as refused.
+  - A refused camera no longer turns Share off (refusal_stops_sharing).
+- Not matched exactly:
+  - The text shown is OST's existing refusal text. Teams' strings for a camera that doesn't start ("We couldn't start video", "Couldn't turn on your camera") weren't traced to this path.
+  - A late answer that arrives while a newer re-offer of ours waits is taken as that one's answer, as Teams' FSM would take it.
+<!-- SECTION:NOTES:END -->

@@ -12002,20 +12002,44 @@ pub(crate) async fn reoffer_reply(
     let answered = media_call_id(&call);
     // The answer's acknowledgement link: acknowledged once the slot is let go.
     let mut ack = None;
+    // What a refusal dropped (the window shows only that change failing).
+    let mut failed = None;
     let outcome = match reply {
         Ok(answer) => {
             ack = answer.ack.clone();
             call.take_reoffer_answer(&answer.sdp)
         }
         Err(e) => {
-            call.cancel_reoffer();
+            failed = call.cancel_reoffer();
+            // Glare: refused while its own renegotiation was in progress.
+            // Ours goes again once theirs is answered (or shortly, if none
+            // comes), as Teams does; what waits for it (a capture) waits on.
+            if let Some(change) = failed
+                && teams_cli::calling::incoming::is_glare(&e)
+            {
+                call.note_glare(change);
+                slot.share_pending = pending;
+                drop(guard);
+                tracing::info!(?change, "re-offer refused for glare; it goes again");
+                let qt = qt.clone();
+                runtime().spawn(async move {
+                    tokio::time::sleep(GLARE_FALLBACK).await;
+                    resend_after_glare(&qt).await;
+                });
+                return true;
+            }
             Err(e)
         }
     };
     // What the UI shows afterwards: (camera, sharing), when they change.
     // A camera that didn't start counts as Teams counts a busy camera.
     let mut camera_start = false;
-    let step = outcome.map(|(change, taken)| calling_logic::reoffer_step(change, taken, pending));
+    let step = outcome.map(|(change, taken)| {
+        if !taken {
+            failed = Some(change);
+        }
+        calling_logic::reoffer_step(change, taken, pending)
+    });
     let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
         // The policy as it is now: it may have changed while Teams answered.
         Ok(ReofferStep::StartShare(_)) if !share_still_allowed() => {
@@ -12077,16 +12101,7 @@ pub(crate) async fn reoffer_reply(
                 }
             });
         }
-        Err(e) => {
-            tracing::warn!("re-offer: {}", short_error(&e));
-            let _ = qt.queue(move |_| {
-                if call_generation() != generation {
-                    return;
-                }
-                calling::set_call_sharing(false);
-                core_status(QString::from(short_error(&e).as_str()));
-            });
-        }
+        Err(e) => show_reoffer_refused(qt, generation, failed, &e),
     }
     if let Some(link) = ack {
         let auth = answered_call_auth().await;
@@ -12103,6 +12118,146 @@ pub(crate) async fn reoffer_reply(
         }
     }
     true
+}
+
+/// How long a re-offer refused for glare waits for the other side's own
+/// re-offer (whose answer sends ours again at once) before it goes again
+/// anyway: Teams retries once its in-progress negotiation completes, which
+/// we see only when it is a re-offer to us.
+const GLARE_FALLBACK: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// A re-offer of ours that came to nothing (refused, unanswered, or given up
+/// after glare): the window says so. Sharing shows off only when it was our
+/// screen's (or isn't known).
+fn show_reoffer_refused(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    generation: u64,
+    failed: Option<Reoffer>,
+    e: &anyhow::Error,
+) {
+    tracing::warn!(?failed, "re-offer: {}", short_error(e));
+    let text = short_error(e);
+    let share = calling_logic::refusal_stops_sharing(failed);
+    let _ = qt.queue(move |_| {
+        if call_generation() != generation {
+            return;
+        }
+        if share {
+            calling::set_call_sharing(false);
+        }
+        core_status(QString::from(text.as_str()));
+    });
+}
+
+/// `change` came to nothing (no answer in time, or given up after glare),
+/// as the call refusing it: a capture waiting for it is let go and the
+/// window says so, so the camera and Share work again (TASK-0906).
+fn reoffer_came_to_nothing(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    generation: u64,
+    change: Reoffer,
+) {
+    match calling_logic::reoffer_step(change, false, None::<()>) {
+        ReofferStep::Refused(why) => {
+            show_reoffer_refused(qt, generation, Some(change), &anyhow::anyhow!(why));
+        }
+        ReofferStep::Show(camera, sharing) => {
+            let _ = qt.queue(move |mut this| {
+                if call_generation() != generation {
+                    return;
+                }
+                if let Some(c) = camera {
+                    this.as_mut().show_call_camera(c);
+                }
+                if let Some(s) = sharing {
+                    calling::set_call_sharing(s);
+                }
+            });
+        }
+        ReofferStep::Unmixed { asked, .. } => {
+            tracing::info!(
+                asked,
+                "spatial audio: the meeting's audio wasn't renegotiated"
+            );
+        }
+        ReofferStep::StartCamera | ReofferStep::StartShare(()) => {}
+    }
+}
+
+/// No answer came to our re-offer `version` on call `id` in
+/// [`teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT`]: it's
+/// dropped as refused, as Teams drops its own (its MEDIA_FINAL_ANSWER_TIMEOUT
+/// goes the way of a rejection), and the window says so. Nothing when it
+/// was answered or replaced meanwhile.
+pub(crate) async fn reoffer_timed_out(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    id: Option<String>,
+    version: u64,
+) {
+    let generation = call_generation();
+    let mut guard = call_slot().lock().await;
+    let slot = &mut *guard;
+    let Some(change) = MediaCall::of(slot)
+        .filter(|c| media_call_id(c) == id)
+        .and_then(|c| c.expire_reoffer(version))
+    else {
+        return;
+    };
+    if change == Reoffer::Share(true) {
+        slot.share_pending = None;
+    }
+    drop(guard);
+    tracing::warn!(
+        ?change,
+        secs = teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT.as_secs(),
+        "re-offer: no answer; dropped as refused"
+    );
+    reoffer_came_to_nothing(qt, generation, change);
+}
+
+/// A re-offer of ours dropped by glare goes again (the other side's own
+/// re-offer was just answered, or it refused ours while renegotiating), up
+/// to [`teams_cli::calling::webrtc_audio::GLARE_RETRIES`] times as Teams
+/// does; then it's given up as refused. Nothing when none waits.
+pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
+    let generation = call_generation();
+    if !MediaCall::of(&mut *call_slot().lock().await).is_some_and(|c| c.glare_waiting()) {
+        return;
+    }
+    let auth = answered_call_auth().await;
+    // (what went again or was given up, given up)
+    let mut what = None;
+    let sent = media_op(|slot, queue| {
+        let (change, again) = media_by_queue(slot, queue)?.take_glare_resend()?;
+        what = Some((change, !again));
+        if !again {
+            if change == Reoffer::Share(true) {
+                slot.share_pending = None;
+            }
+            return None;
+        }
+        tracing::info!(?change, "glare: our re-offer goes again");
+        Some(media_by_queue(slot, queue)?.offer_media_op(&auth, change))
+    })
+    .await;
+    match (what, sent) {
+        (Some((change, true)), _) => {
+            tracing::warn!(
+                ?change,
+                "glare: our re-offer was refused every time; given up"
+            );
+            reoffer_came_to_nothing(qt, generation, change);
+        }
+        (Some((change, false)), Some(Err(e))) => {
+            tracing::warn!(
+                ?change,
+                "glare: our re-offer didn't go again: {}",
+                short_error(&e)
+            );
+            reoffer_came_to_nothing(qt, generation, change);
+        }
+        _ => {}
+    }
 }
 
 /// What the hand shows once the roster says `roster` (raised or not)
