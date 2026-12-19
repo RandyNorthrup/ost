@@ -739,6 +739,23 @@ async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {
     assert!(!a.reoffer_pending());
 }
 
+/// `answer` with its screen-sharing line turned down (inactive).
+#[cfg(feature = "video")]
+fn without_share(answer: &str) -> String {
+    answer
+        .split_inclusive("m=")
+        .map(|part| {
+            if part.contains("a=label:applicationsharing-video") {
+                part.replace("a=sendrecv", "a=inactive")
+                    .replace("a=recvonly", "a=inactive")
+                    .replace("a=sendonly", "a=inactive")
+            } else {
+                part.to_string()
+            }
+        })
+        .collect()
+}
+
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn an_answer_taking_the_camera_sets_the_peers_level_again() {
@@ -772,6 +789,24 @@ async fn an_answer_taking_the_camera_sets_the_peers_level_again() {
     assert_eq!(
         a.take_reoffer_answer(&refused).unwrap(),
         (Reoffer::Camera(true), false)
+    );
+    assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
+
+    // Answered at 3.1 again: the ceiling is lifted.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    assert_eq!(a.send_control.get(), None);
+
+    // Our screen refused, while the same answer's camera line is at 3.0:
+    // the camera is held to it all the same.
+    let reoffer = a.reoffer(Reoffer::Share(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    let refused =
+        without_share(&answer).replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    assert_eq!(
+        a.take_reoffer_answer(&refused).unwrap(),
+        (Reoffer::Share(true), false)
     );
     assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
 

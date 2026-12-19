@@ -2973,12 +2973,13 @@ impl WebRtcAudioSession {
         }
         // An answer that takes our camera says again what the peer's level
         // takes: a call whose first answer had no video (or a lower or
-        // higher level) is held to this one's.
+        // higher level) is held to this one's. Whatever the re-offer was
+        // for: an answer refusing our screen can still lower the camera's.
         #[cfg(feature = "video")]
         if let Some(ceiling) = self
             .video_mid
             .as_deref()
-            .filter(|mid| accepted && answer_receives(answer, mid))
+            .filter(|mid| answer_receives(answer, mid))
             .zip(self.video_out.as_ref())
             .and_then(|(mid, v)| camera_ceiling(answer, mid, v.pt.load(Ordering::Relaxed)))
         {
