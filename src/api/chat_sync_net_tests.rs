@@ -387,20 +387,25 @@ async fn a_new_start_goes_on_from_the_kept_token() {
     );
     assert_eq!(server.requests_to(CLEAN).len(), 1);
 
-    // The next start: the chat is known, nothing is asked for it.
+    // The next start: a delta from the kept token, as Teams' start-up delta
+    // (the listed meeting chats' RSVPs may have changed: Codex on #767); the
+    // chat's kind is the kept one.
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    assert_eq!(
-        meeting_kinds(&client, std::slice::from_ref(&a)).await[&a],
-        "meeting"
-    );
-    assert!(server.requests_to(DELTA).is_empty());
-    // Its first sync (the communities) is a delta from the kept token.
     server.json(
         "GET",
         DELTA,
         200,
         json!({ "chats": [], "metadata": {"syncToken": "token-2"} }),
     );
+    assert_eq!(
+        meeting_kinds(&client, std::slice::from_ref(&a)).await[&a],
+        "meeting"
+    );
+    assert_eq!(server.requests_to(CLEAN).len(), 1);
+    let d = server.requests_to(DELTA);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].header("x-ms-synctoken"), Some("token-1"));
+    // The communities came with it: the kept ones, not asked again.
     let names: Vec<String> = engage_communities(&client)
         .await
         .unwrap()
@@ -408,10 +413,10 @@ async fn a_new_start_goes_on_from_the_kept_token() {
         .map(|c| c.name)
         .collect();
     assert_eq!(names, ["Club"]);
-    assert_eq!(server.requests_to(CLEAN).len(), 1);
-    let d = server.requests_to(DELTA);
-    assert_eq!(d.len(), 1);
-    assert_eq!(d[0].header("x-ms-synctoken"), Some("token-1"));
+    assert_eq!(server.requests_to(DELTA).len(), 1);
+    // Within the start, the chat isn't asked about again.
+    meeting_kinds(&client, std::slice::from_ref(&a)).await;
+    assert_eq!(server.requests_to(DELTA).len(), 1);
 
     // A start whose kept token the service refuses: the sync after it is
     // clean.

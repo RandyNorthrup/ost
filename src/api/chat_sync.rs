@@ -30,9 +30,14 @@
 //! sync leaves out. OST keeps the same on disk with the profile: the
 //! token, the chats' kinds, meeting rosters and communities.
 //!
-//! OST does the same: one clean sync per account, then a delta, only when
-//! the chat list shows a titled meeting chat no sync has been asked about
-//! yet (a new one), at most once a minute. A chat a sync left out stays
+//! OST does the same: one clean sync per account, then a delta, when the
+//! chat list shows a titled meeting chat no sync has been asked about yet
+//! (a new one), at most once a minute. While the list shows titled meeting
+//! chats, it also asks a delta at each start and again once Teams' interval
+//! is up, as Teams does (its start-up delta, and MessagingSyncStrategy's
+//! interval delta, `syncIntervalSeconds` 1800 in production; Teams 26334's
+//! shared worker): their RSVPs come only from the sync, and one may have
+//! been answered in Teams or Outlook since. A chat a sync left out stays
 //! unnamed (its plain title) rather than being asked about again. A
 //! refused sync is remembered: nothing is asked again before its
 //! `Retry-After`, or a backoff (5 s doubling to 5 min) when it gave none.
@@ -54,9 +59,12 @@ const DELTA_EVERY: Duration = Duration::from_secs(60);
 /// How long the communities a sync named stand before the list asks
 /// again (Teams' engageCommunitySyncIntervalInMs, 600000 in production).
 const COMMUNITIES_EVERY: Duration = Duration::from_secs(600);
-/// How often a chat list read syncs again for a meeting chat the kept syncs
-/// have as Declined, so one accepted in Teams since is listed again.
-const RSVP_EVERY: Duration = Duration::from_secs(600);
+/// After how long a chat list read syncs again for its meeting chats'
+/// RSVPs, whatever they were: Teams' messaging interval delta
+/// (`syncIntervalSeconds`, 1800 in production; Teams 26334's shared worker,
+/// MessagingSyncStrategy.onInterval). Teams makes no other timed sync: none
+/// in 10 idle minutes, as measured (Codex on #767).
+const RSVP_EVERY: Duration = Duration::from_secs(1800);
 /// The first wait after a refused sync that named no `Retry-After`.
 const BACKOFF_FIRST: Duration = Duration::from_secs(5);
 /// The longest wait after refused syncs.
@@ -550,22 +558,18 @@ fn backoff(failures: u32, retry_after: Option<Duration>) -> Duration {
 }
 
 /// Whether a sync is due for these titled meeting chats: one of them no
-/// sync has been asked about yet (or, every [`RSVP_EVERY`], one the kept
-/// syncs have as Declined, whose RSVP may have changed in Teams since:
-/// Codex on #767), no refused sync's wait is running, and the last sync is
-/// a minute old.
+/// sync has been asked about yet, or their RSVPs are due (at a new start,
+/// and every [`RSVP_EVERY`], whatever they were: an RSVP answered in Teams
+/// or Outlook since comes in, into Declined as well as out of it; Codex on
+/// #767), no refused sync's wait is running, and the last sync is a minute
+/// old.
 fn due(s: &SyncState, wanted: &[String], now: Instant) -> bool {
-    let declined = || {
-        wanted
-            .iter()
-            .any(|id| s.rsvp.get(id).is_some_and(|(r, _)| r == "Declined"))
-            && s.synced_at.is_none_or(|at| now >= at + RSVP_EVERY)
-    };
+    let rsvps_due = !wanted.is_empty() && s.synced_at.is_none_or(|at| now >= at + RSVP_EVERY);
     if wanted
         .iter()
         .all(|id| s.kinds.contains_key(id) || s.asked.contains(id))
         && s.stale_rosters.is_empty()
-        && !declined()
+        && !rsvps_due
     {
         return false;
     }
@@ -1123,29 +1127,44 @@ mod tests {
         assert_eq!(none, None);
     }
 
-    // Codex on #767: a meeting chat the kept syncs have as Declined makes
-    // a chat list read sync again every RSVP_EVERY, though its kind is
-    // known, so an RSVP changed in Teams since (accepted) comes in.
+    // Codex on #767 (twice): a chat list read asks a sync for its meeting
+    // chats' RSVPs at a new start and every RSVP_EVERY (Teams' start-up and
+    // interval deltas), though their kinds are known, whatever the kept
+    // RSVPs are: one answered in Teams or Outlook since comes in, into
+    // Declined as well as out of it.
     #[test]
-    fn a_declined_meeting_chat_is_synced_again_for_its_rsvp() {
+    fn meeting_chats_rsvps_are_synced_at_a_start_and_at_teams_interval() {
         let now = Instant::now();
-        let id = "19:meeting_declined@thread.v2".to_string();
+        let id = "19:meeting_m@thread.v2".to_string();
+        let wanted = std::slice::from_ref(&id);
         let mut s = SyncState::default();
         s.kinds.insert(id.clone(), String::new());
+        // A new start (nothing synced in it yet): due.
+        assert!(due(&s, wanted, now));
         s.synced_at = Some(now);
-        assert!(!due(&s, std::slice::from_ref(&id), now));
-        s.rsvp.insert(id.clone(), ("Declined".into(), 0));
-        // Not before RSVP_EVERY…
-        assert!(!due(
-            &s,
-            std::slice::from_ref(&id),
-            now + Duration::from_secs(60)
-        ));
-        // …then due.
-        assert!(due(&s, std::slice::from_ref(&id), now + RSVP_EVERY));
-        // Accepted: not again.
-        s.rsvp.insert(id.clone(), ("Accepted".into(), 0));
-        assert!(!due(&s, std::slice::from_ref(&id), now + RSVP_EVERY));
+        for rsvp in [None, Some("Accepted"), Some("None"), Some("Declined")] {
+            match rsvp {
+                Some(r) => {
+                    s.rsvp.insert(id.clone(), (r.into(), 0));
+                }
+                None => {
+                    s.rsvp.remove(&id);
+                }
+            }
+            // Not before Teams' interval (Teams makes no sync in 10 idle
+            // minutes)…
+            assert!(!due(&s, wanted, now + Duration::from_secs(600)), "{rsvp:?}");
+            assert!(
+                !due(&s, wanted, now + RSVP_EVERY - Duration::from_secs(1)),
+                "{rsvp:?}"
+            );
+            // …then due.
+            assert!(due(&s, wanted, now + RSVP_EVERY), "{rsvp:?}");
+        }
+        // No meeting chat listed: nothing to sync for.
+        assert!(!due(&s, &[], now + RSVP_EVERY));
+        s.synced_at = None;
+        assert!(!due(&s, &[], now));
     }
 
     #[test]
@@ -1155,8 +1174,9 @@ mod tests {
         let mut s = SyncState::default();
         // Never synced: due.
         assert!(due(&s, &wanted, now));
-        // Everything wanted known: nothing asked.
+        // Everything wanted known, and synced in this start: nothing asked.
         s.kinds.insert(wanted[0].clone(), String::new());
+        s.synced_at = Some(now);
         assert!(!due(&s, &wanted, now));
         s.kinds.clear();
         // A chat a sync was asked about and left out: not asked again.
