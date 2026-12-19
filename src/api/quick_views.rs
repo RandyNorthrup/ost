@@ -580,9 +580,30 @@ static MAY_EXIST_SINCE: std::sync::Mutex<Option<MadeAt>> = std::sync::Mutex::new
 /// How long after something here may have made a stream its 404 isn't kept.
 const STREAM_MADE_IN: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// How many pushes have named each stream: a 404 asked for before a push
+/// named it is older than the push, and isn't kept (Codex on #764).
+static STREAM_CHANGES: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+fn stream_changes(conv: &str) -> u64 {
+    STREAM_CHANGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(conv).copied())
+        .unwrap_or(0)
+}
+
 /// A push named `conv` (a `48:` stream): it exists now, and the next read
-/// asks the service.
+/// asks the service; a read already on its way that finds it missing
+/// doesn't say so for later ones.
 pub fn stream_changed(conv: &str) {
+    *STREAM_CHANGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(conv.to_string())
+        .or_insert(0) += 1;
     if let Some(set) = MISSING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         let tail = format!(" {conv}");
         set.retain(|k| !k.ends_with(&tail));
@@ -600,6 +621,7 @@ async fn read(client: &TeamsClient, conv: &str) -> Result<serde_json::Value> {
     {
         return Ok(empty());
     }
+    let changes = stream_changes(conv);
     let url = format!(
         "{}/v1/users/ME/conversations/{conv}/messages?view=msnp24Equivalent&pageSize=100",
         client.chat_service_url()
@@ -616,7 +638,8 @@ async fn read(client: &TeamsClient, conv: &str) -> Result<serde_json::Value> {
                 .as_ref()
                 .and_then(|m| m.get(&account_key(client)))
                 .is_some_and(|at| at.elapsed() < STREAM_MADE_IN);
-            if !making {
+            // (A push named it while this read was on its way: it exists.)
+            if !making && stream_changes(conv) == changes {
                 MISSING
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())

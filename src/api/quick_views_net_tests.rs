@@ -289,3 +289,20 @@ async fn a_missing_stream_is_asked_once_until_it_may_exist() {
     followed(&client).await.unwrap();
     assert_eq!(reads("48:threads"), 3);
 }
+
+/// Codex on #764: a push naming a stream while its first read is on its
+/// way (made by another client meanwhile) outdates that read's 404, which
+/// isn't kept: the next read asks the service.
+#[tokio::test]
+async fn a_404_older_than_a_push_naming_the_stream_isnt_kept() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.on("GET", &stream("48:mentions"), |_| {
+        // The push arrives before the answer does.
+        stream_changed("48:mentions");
+        Reply::json(404, json!({}))
+    });
+    assert!(mentions(&client).await.unwrap().is_empty());
+    assert!(mentions(&client).await.unwrap().is_empty());
+    assert_eq!(server.requests_to(&stream("48:mentions")).len(), 2);
+}
