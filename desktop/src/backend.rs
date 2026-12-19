@@ -15244,7 +15244,7 @@ fn store_photo(
             })
         }
         // (304 with nothing kept: the ETag went with its file)
-        Picture::NotModified => return Err(PictureNotKept.into()),
+        Picture::NotModified => Err(PictureNotKept.into()),
         Picture::Bytes { bytes, etag } => {
             let same = std::fs::read(&jpg).is_ok_and(|old| old == bytes);
             match &etag {
