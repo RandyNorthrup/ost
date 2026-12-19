@@ -114,7 +114,8 @@ fn tls_identity() -> &'static (
         b.set_subject_name(&name).unwrap();
         b.set_issuer_name(&name).unwrap();
         b.set_pubkey(&key).unwrap();
-        b.set_not_before(&openssl::asn1::Asn1Time::days_from_now(0).unwrap())
+        // (From a day ago: a clock stepping back mustn't make it not yet valid; TASK-0900.)
+        b.set_not_before(&crate::test_support::cert_valid_from())
             .unwrap();
         b.set_not_after(&openssl::asn1::Asn1Time::days_from_now(2).unwrap())
             .unwrap();

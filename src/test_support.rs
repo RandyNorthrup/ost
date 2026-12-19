@@ -182,6 +182,19 @@ struct Authority {
     issued: Mutex<HashMap<String, (X509, PKey<Private>)>>,
 }
 
+/// When a test certificate becomes valid: a day ago, not now. Issued valid
+/// from now (to the second), a certificate is "not yet valid" to the client
+/// if the wall clock steps back a moment between issuing it and the
+/// handshake, as a VM's does when it's kept in step with its host under
+/// load: every test handshaking then failed with a Connect error (TASK-0900).
+pub fn cert_valid_from() -> Asn1Time {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_secs() as i64;
+    Asn1Time::from_unix(now - 86_400).unwrap()
+}
+
 fn ec_key() -> PKey<Private> {
     let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
     PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap()
@@ -206,8 +219,7 @@ impl Authority {
         b.set_subject_name(&name).unwrap();
         b.set_issuer_name(&name).unwrap();
         b.set_pubkey(&key).unwrap();
-        b.set_not_before(&Asn1Time::days_from_now(0).unwrap())
-            .unwrap();
+        b.set_not_before(&cert_valid_from()).unwrap();
         b.set_not_after(&Asn1Time::days_from_now(2).unwrap())
             .unwrap();
         b.append_extension(BasicConstraints::new().critical().ca().build().unwrap())
@@ -243,8 +255,7 @@ impl Authority {
         b.set_subject_name(&name).unwrap();
         b.set_issuer_name(self.cert.subject_name()).unwrap();
         b.set_pubkey(&key).unwrap();
-        b.set_not_before(&Asn1Time::days_from_now(0).unwrap())
-            .unwrap();
+        b.set_not_before(&cert_valid_from()).unwrap();
         b.set_not_after(&Asn1Time::days_from_now(1).unwrap())
             .unwrap();
         let san = SubjectAlternativeName::new()
@@ -878,6 +889,36 @@ fn reason(status: u16) -> &'static str {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// The mock's certificates hold for a clock that steps back (TASK-0900):
+    /// a leaf it issued verifies against its authority at a time ten
+    /// minutes before both were made.
+    #[test]
+    fn the_mocks_certificates_hold_for_a_clock_that_steps_back() {
+        use openssl::stack::Stack;
+        use openssl::x509::X509StoreContext;
+        use openssl::x509::store::X509StoreBuilder;
+        use openssl::x509::verify::X509VerifyParam;
+        let ca = Authority::new();
+        let (leaf, _) = ca.leaf("graph.microsoft.com");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let mut param = X509VerifyParam::new().unwrap();
+        param.set_time((now - 600) as _);
+        let mut store = X509StoreBuilder::new().unwrap();
+        store.add_cert(ca.cert.clone()).unwrap();
+        store.set_param(&param).unwrap();
+        let store = store.build();
+        let mut ctx = X509StoreContext::new().unwrap();
+        let (ok, why) = ctx
+            .init(&store, &leaf, &Stack::new().unwrap(), |c| {
+                Ok((c.verify_cert()?, c.error().to_string()))
+            })
+            .unwrap();
+        assert!(ok, "verified as of ten minutes ago: {why}");
+    }
 
     #[tokio::test]
     async fn the_shared_client_reaches_the_mock_over_https_for_any_host() {
