@@ -85,9 +85,9 @@ struct Kept {
     /// learned of but didn't get to read is read at the next one.
     #[serde(default)]
     pending_new: HashSet<String>,
-    /// [`SyncState::rsvp`].
+    /// [`SyncState::rsvp`]; None in a file from before RSVPs were kept.
     #[serde(default)]
-    rsvp: HashMap<String, (String, i64)>,
+    rsvp: Option<HashMap<String, (String, i64)>>,
 }
 
 #[cfg(test)]
@@ -129,13 +129,21 @@ fn load_kept(s: &mut SyncState, me: &str) {
     else {
         return;
     };
-    s.token = kept.token;
+    // (A file from before RSVPs were kept names none, and a meeting
+    // answered before its token is in no delta: its token goes, so the next
+    // sync is a clean one that names every meeting's RSVP. Codex on #767.)
+    match kept.rsvp {
+        Some(rsvp) => {
+            s.token = kept.token;
+            s.rsvp = rsvp;
+        }
+        None => s.token = None,
+    }
     s.kinds = kept.kinds;
     s.members = kept.members;
     s.member_versions = kept.member_versions;
     s.asked = kept.asked;
     s.pending_new = kept.pending_new;
-    s.rsvp = kept.rsvp;
     s.communities = kept
         .communities
         .map(|list| list.into_iter().map(|c| (c.id.clone(), c)).collect());
@@ -159,7 +167,7 @@ fn kept_snapshot(s: &SyncState) -> KeptSnapshot {
             .as_ref()
             .map(|m| m.values().cloned().collect()),
         pending_new: s.pending_new.clone(),
-        rsvp: s.rsvp.clone(),
+        rsvp: Some(s.rsvp.clone()),
     };
     let bytes = serde_json::to_vec(&kept).ok()?;
     Some((p, bytes, crate::private_fs::next_snapshot()))
@@ -1165,6 +1173,41 @@ mod tests {
         assert!(!due(&s, &[], now + RSVP_EVERY));
         s.synced_at = None;
         assert!(!due(&s, &[], now));
+    }
+
+    // Codex on #767: a kept file from before RSVPs were kept (no "rsvp")
+    // gives up its token, so the next sync is a clean one that names every
+    // meeting's RSVP; a file that has them keeps its token and RSVPs.
+    #[test]
+    fn a_kept_file_from_before_rsvps_were_kept_is_synced_clean() {
+        let dir = std::env::temp_dir().join(format!("ost-chat-sync-old-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        KEPT_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+        let path = dir.join("chat-sync.json");
+        let m = "19:meeting_m@thread.v2";
+        let old = serde_json::json!({
+            "me": "8:orgid:a", "token": "t-old", "kinds": {m: ""}, "members": {},
+            "member_versions": {}, "asked": [], "communities": null
+        });
+        std::fs::write(&path, old.to_string()).unwrap();
+        let mut s = SyncState::default();
+        load_kept(&mut s, "8:orgid:a");
+        assert_eq!(s.token, None);
+        assert!(s.kinds.contains_key(m));
+        assert!(s.rsvp.is_empty());
+        let mut new = old.clone();
+        new["rsvp"] = serde_json::json!({m: ["Declined", 0]});
+        std::fs::write(&path, new.to_string()).unwrap();
+        let mut s = SyncState::default();
+        load_kept(&mut s, "8:orgid:a");
+        assert_eq!(s.token.as_deref(), Some("t-old"));
+        assert_eq!(s.rsvp.get(m), Some(&("Declined".to_string(), 0)));
+        // What's written back names its RSVPs, so it isn't taken as old again.
+        let written = kept_snapshot(&s).unwrap().1;
+        let back: serde_json::Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(back["rsvp"][m][0], "Declined");
+        KEPT_DIR.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
