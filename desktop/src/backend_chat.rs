@@ -1224,8 +1224,6 @@ use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
 
-/// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
-/// them in its people-targeting cache).
 /// Suggested-reply sets pushed so far (TASK-0879): a read's answer counts
 /// only if none came while it was on its way (Codex on #740).
 static SMART_REPLIES_PUSHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1236,6 +1234,19 @@ pub(super) fn read_answer_still_current(asked: u64, now: u64) -> bool {
     asked == now
 }
 
+/// Whether a chat's pushed suggested replies are shown anywhere: the open
+/// chat, or a chat in a window of its own (its Conversation takes them by
+/// chat id; Codex on #740).
+pub(super) fn pushed_replies_shown(
+    current: &str,
+    windows: &HashMap<String, u32>,
+    chat: &str,
+) -> bool {
+    current == chat || windows.get(&format!("win:{chat}")).is_some_and(|n| *n > 0)
+}
+
+/// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
+/// them in its people-targeting cache).
 static TAG_CARDS: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>)>> =
     std::sync::Mutex::new(None);
 
@@ -3814,9 +3825,14 @@ impl qobject::ChatBackend {
     }
 
     /// Suggested replies a pushed conversation update carried (TASK-0879):
-    /// the open chat's shown from it, as Teams does, with no read.
+    /// a shown chat's (the open one, or one in its own window) shown from
+    /// it, as Teams does, with no read.
     pub(super) fn on_pushed_suggested_replies(self: Pin<&mut Self>, chat_id: String, set: String) {
-        if self.rust().current_chat_id.to_string() != chat_id {
+        if !pushed_replies_shown(
+            &self.rust().current_chat_id.to_string(),
+            &self.rust().chat_window_refs,
+            &chat_id,
+        ) {
             return;
         }
         // (A read of them on its way began before this set: its answer is

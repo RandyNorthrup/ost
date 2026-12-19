@@ -1957,3 +1957,34 @@ fn a_suggested_reply_read_yields_to_a_set_pushed_meanwhile() {
     assert!(chat::read_answer_still_current(3, 3));
     assert!(!chat::read_answer_still_current(3, 4));
 }
+
+/// Codex on #740: a chat in a window of its own takes its pushed suggested
+/// replies too, whichever chat the main window has open.
+#[test]
+fn pushed_suggested_replies_reach_a_chat_in_its_own_window() {
+    let mut windows = std::collections::HashMap::new();
+    assert!(chat::pushed_replies_shown(
+        "19:a@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+    assert!(!chat::pushed_replies_shown(
+        "19:b@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+    windows.insert("win:19:a@thread.v2".to_string(), 1);
+    assert!(chat::pushed_replies_shown(
+        "19:b@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+    assert!(chat::pushed_replies_shown("", &windows, "19:a@thread.v2"));
+    // A closed window's count left at nothing shows nothing.
+    windows.insert("win:19:a@thread.v2".to_string(), 0);
+    assert!(!chat::pushed_replies_shown(
+        "19:b@thread.v2",
+        &windows,
+        "19:a@thread.v2"
+    ));
+}
