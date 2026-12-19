@@ -149,7 +149,7 @@ pub fn min_stride(fmt: PixelFormat, w: u32) -> usize {
 /// decode.
 pub fn to_i420(fmt: PixelFormat, w: u32, h: u32, planes: &[Plane<'_>]) -> Option<YuvFrame> {
     if fmt == PixelFormat::Mjpg {
-        return mjpg_to_i420(planes.first()?.data);
+        return mjpg_to_i420(planes.first()?.data, None);
     }
     let (w, h) = ((w & !1) as usize, (h & !1) as usize);
     if w == 0 || h == 0 {
@@ -266,6 +266,151 @@ pub fn to_i420(fmt: PixelFormat, w: u32, h: u32, planes: &[Plane<'_>]) -> Option
     })
 }
 
+/// [`to_i420`] for a picture to be brought down to fit in `want`: when
+/// that's exactly half its size (a 1280x720 camera for a call's 640x360),
+/// converted and halved in one pass, without the full-size frame. The
+/// same picture as converting and then halving with
+/// `webrtc_video::scale_i420` (TASK-0867: once scaling was cheap, the
+/// full-size conversion was the camera thread's biggest cost). Otherwise,
+/// and for RGB, the full-size picture, for `camera::fit` to bring down.
+pub fn to_i420_for(
+    fmt: PixelFormat,
+    w: u32,
+    h: u32,
+    planes: &[Plane<'_>],
+    want: (u32, u32),
+) -> Option<YuvFrame> {
+    if fmt == PixelFormat::Mjpg {
+        return mjpg_to_i420(planes.first()?.data, Some(want));
+    }
+    let (ew, eh) = (w & !1, h & !1);
+    if halves(ew, eh, want)
+        && let Some(f) = to_i420_half(fmt, ew as usize, eh as usize, planes)
+    {
+        return Some(f);
+    }
+    to_i420(fmt, w, h, planes)
+}
+
+/// Whether exactly half of `w`x`h` is what fits in `want` (as
+/// `camera::fit` works it out), with sides that halve twice (the chroma).
+fn halves(w: u32, h: u32, want: (u32, u32)) -> bool {
+    w % 4 == 0
+        && h % 4 == 0
+        && w > 0
+        && h > 0
+        && fit_within(w, h, want.0.max(2), want.1.max(2)) == (w / 2, h / 2)
+}
+
+/// A `w`x`h` picture (sides a multiple of 4) as I420 at half its size:
+/// `None` for RGB, or when the planes are too short.
+fn to_i420_half(fmt: PixelFormat, w: usize, h: usize, planes: &[Plane<'_>]) -> Option<YuvFrame> {
+    let (ow, oh) = (w / 2, h / 2);
+    let (cw, ch) = (ow / 2, oh / 2);
+    let fits = |p: &Plane<'_>, rows: usize, len: usize| {
+        p.stride >= len && p.data.len() >= p.stride * (rows - 1) + len
+    };
+    let mut out = vec![0u8; ow * oh + 2 * cw * ch];
+    let (y_out, c_out) = out.split_at_mut(ow * oh);
+    let (u_out, v_out) = c_out.split_at_mut(cw * ch);
+    match fmt {
+        PixelFormat::I420 | PixelFormat::Yv12 => {
+            let [yp, a, b] = planes else { return None };
+            let (up, vp) = if fmt == PixelFormat::I420 {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            if !fits(yp, h, w) || !fits(up, h / 2, w / 2) || !fits(vp, h / 2, w / 2) {
+                return None;
+            }
+            half_plane::<1, 0>(yp, y_out, ow);
+            half_plane::<1, 0>(up, u_out, cw);
+            half_plane::<1, 0>(vp, v_out, cw);
+        }
+        PixelFormat::Nv12 | PixelFormat::Nv21 => {
+            let [yp, uv] = planes else { return None };
+            if !fits(yp, h, w) || !fits(uv, h / 2, w) {
+                return None;
+            }
+            let (u_out, v_out) = if fmt == PixelFormat::Nv12 {
+                (u_out, v_out)
+            } else {
+                (v_out, u_out)
+            };
+            half_plane::<1, 0>(yp, y_out, ow);
+            half_plane::<2, 0>(uv, u_out, cw);
+            half_plane::<2, 1>(uv, v_out, cw);
+        }
+        // Every packed 4:2:2 layout has its second luma two bytes after
+        // the first. The byte offsets are type parameters, so the loops
+        // are vectorised (3x faster than with offsets known only at run
+        // time).
+        PixelFormat::Packed422 { y0, u, y1, v } if y0 <= 1 && y1 == y0 + 2 && u < 4 && v < 4 => {
+            let p = planes.first()?;
+            if !fits(p, h, w * 2) {
+                return None;
+            }
+            if y0 == 0 {
+                half_plane::<2, 0>(p, y_out, ow);
+            } else {
+                half_plane::<2, 1>(p, y_out, ow);
+            }
+            for (c, out) in [(u, u_out), (v, v_out)] {
+                match c {
+                    0 => quarter_422::<0>(p, out, cw),
+                    1 => quarter_422::<1>(p, out, cw),
+                    2 => quarter_422::<2>(p, out, cw),
+                    _ => quarter_422::<3>(p, out, cw),
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(YuvFrame {
+        width: ow as u32,
+        height: oh as u32,
+        data: out,
+    })
+}
+
+/// `out` (rows `ow` wide) as the average of each 2x2 block of a plane's
+/// samples, sample `x` of a row being byte `x * STEP + OFF`.
+fn half_plane<const STEP: usize, const OFF: usize>(p: &Plane<'_>, out: &mut [u8], ow: usize) {
+    let len = 2 * ow * STEP;
+    for (y, row) in out.chunks_exact_mut(ow).enumerate() {
+        let (a, b) = (2 * y * p.stride, (2 * y + 1) * p.stride);
+        let (a, b) = (&p.data[a..a + len], &p.data[b..b + len]);
+        for ((o, pa), pb) in row
+            .iter_mut()
+            .zip(a.chunks_exact(2 * STEP))
+            .zip(b.chunks_exact(2 * STEP))
+        {
+            let sum =
+                pa[OFF] as u16 + pa[STEP + OFF] as u16 + pb[OFF] as u16 + pb[STEP + OFF] as u16;
+            *o = ((sum + 2) >> 2) as u8;
+        }
+    }
+}
+
+/// One chroma plane of packed 4:2:2 (byte `C` of each 4) at a quarter of
+/// the picture's width and height (rows `cw` wide): each pair of rows
+/// averaged, as [`to_i420`] does, then each 2x2 block of those.
+fn quarter_422<const C: usize>(p: &Plane<'_>, out: &mut [u8], cw: usize) {
+    let len = 8 * cw;
+    for (y, row) in out.chunks_exact_mut(cw).enumerate() {
+        let r = |k: usize| {
+            let at = (4 * y + k) * p.stride;
+            p.data[at..at + len].chunks_exact(8)
+        };
+        for ((((o, p0), p1), p2), p3) in row.iter_mut().zip(r(0)).zip(r(1)).zip(r(2)).zip(r(3)) {
+            let top = avg2(p0[C], p1[C]) as u16 + avg2(p0[C + 4], p1[C + 4]) as u16;
+            let bottom = avg2(p2[C], p3[C]) as u16 + avg2(p2[C + 4], p3[C + 4]) as u16;
+            *o = ((top + bottom + 2) >> 2) as u8;
+        }
+    }
+}
+
 fn copy_plane(p: &Plane<'_>, w: usize, h: usize, out: &mut [u8]) {
     for row in 0..h {
         out[row * w..(row + 1) * w].copy_from_slice(&p.data[row * p.stride..row * p.stride + w]);
@@ -286,8 +431,9 @@ fn luma(r: i32, g: i32, b: i32) -> u8 {
 }
 
 /// Decode a Motion JPEG frame (full-range YCbCr, as JFIF has it) to
-/// studio-range I420.
-fn mjpg_to_i420(jpeg: &[u8]) -> Option<YuvFrame> {
+/// studio-range I420; at half its size when that's what fits in `want`
+/// (the same picture as [`to_i420_for`]'s other formats give).
+fn mjpg_to_i420(jpeg: &[u8], want: Option<(u32, u32)>) -> Option<YuvFrame> {
     use zune_jpeg::JpegDecoder;
     use zune_jpeg::zune_core::bytestream::ZCursor;
     use zune_jpeg::zune_core::colorspace::ColorSpace;
@@ -316,14 +462,17 @@ fn mjpg_to_i420(jpeg: &[u8]) -> Option<YuvFrame> {
     if w == 0 || h == 0 {
         return None;
     }
-    let (cw, ch) = (w / 2, h / 2);
-    let mut out = vec![128u8; w * h + 2 * cw * ch];
-    let (y_out, c_out) = out.split_at_mut(w * h);
-    let (u_out, v_out) = c_out.split_at_mut(cw * ch);
     // Full range to studio range: Y 16..235, Cb/Cr 16..240.
     let y_lim = |y: u8| (16 + (y as u32 * 219 + 127) / 255) as u8;
     let c_lim =
         |c: u32| (128 + ((c as i32 - 128) * 224 + 127 * (c as i32 - 128).signum()) / 255) as u8;
+    if want.is_some_and(|want| halves(w as u32, h as u32, want)) {
+        return Some(ycbcr_half(&px, sw, (w, h), gray, y_lim, c_lim));
+    }
+    let (cw, ch) = (w / 2, h / 2);
+    let mut out = vec![128u8; w * h + 2 * cw * ch];
+    let (y_out, c_out) = out.split_at_mut(w * h);
+    let (u_out, v_out) = c_out.split_at_mut(cw * ch);
     for row in 0..h {
         for col in 0..w {
             y_out[row * w + col] = y_lim(px[(row * sw + col) * bpp]);
@@ -348,6 +497,62 @@ fn mjpg_to_i420(jpeg: &[u8]) -> Option<YuvFrame> {
         height: h as u32,
         data: out,
     })
+}
+
+/// A decoded JPEG (`sw` pixels a row, `bpp` 1 or 3) at half of `w`x`h`
+/// (a multiple of 4): each 2x2 block of studio-range luma averaged, and
+/// each 2x2 block of the 2x2-averaged chroma; the values converting at
+/// full size and then halving give.
+fn ycbcr_half(
+    px: &[u8],
+    sw: usize,
+    (w, h): (usize, usize),
+    gray: bool,
+    y_lim: impl Fn(u8) -> u8,
+    c_lim: impl Fn(u32) -> u8,
+) -> YuvFrame {
+    let bpp = if gray { 1 } else { 3 };
+    let (ow, oh) = (w / 2, h / 2);
+    let cw = ow / 2;
+    let mut out = vec![128u8; ow * oh * 3 / 2];
+    let (y_out, c_out) = out.split_at_mut(ow * oh);
+    let (u_out, v_out) = c_out.split_at_mut(ow * oh / 4);
+    let at = |row: usize, col: usize, k: usize| px[(row * sw + col) * bpp + k];
+    for (y, row) in y_out.chunks_exact_mut(ow).enumerate() {
+        for (x, o) in row.iter_mut().enumerate() {
+            let sum: u16 = [(0, 0), (0, 1), (1, 0), (1, 1)]
+                .iter()
+                .map(|&(dy, dx)| y_lim(at(2 * y + dy, 2 * x + dx, 0)) as u16)
+                .sum();
+            *o = ((sum + 2) >> 2) as u8;
+        }
+    }
+    if !gray {
+        // A full-size chroma sample: its 2x2 block averaged.
+        let full = |row: usize, col: usize, k: usize| {
+            let sum: u32 = [(0, 0), (0, 1), (1, 0), (1, 1)]
+                .iter()
+                .map(|&(dy, dx)| at(2 * row + dy, 2 * col + dx, k) as u32)
+                .sum();
+            c_lim((sum + 2) / 4) as u16
+        };
+        for (plane, k) in [(&mut *u_out, 1), (&mut *v_out, 2)] {
+            for (y, row) in plane.chunks_exact_mut(cw).enumerate() {
+                for (x, o) in row.iter_mut().enumerate() {
+                    let sum = full(2 * y, 2 * x, k)
+                        + full(2 * y, 2 * x + 1, k)
+                        + full(2 * y + 1, 2 * x, k)
+                        + full(2 * y + 1, 2 * x + 1, k);
+                    *o = ((sum + 2) >> 2) as u8;
+                }
+            }
+        }
+    }
+    YuvFrame {
+        width: ow as u32,
+        height: oh as u32,
+        data: out,
+    }
 }
 
 /// The size a `w`x`h` picture is brought down to so it fits in

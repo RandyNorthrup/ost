@@ -968,7 +968,7 @@ fn capture_loop(
             n => n.min(buf.len()),
         };
         let planes = pixfmt::split(pixel, height, &buf[..used], stride);
-        let Some(frame) = pixfmt::to_i420(pixel, width, height, &planes) else {
+        let Some(frame) = pixfmt::to_i420_for(pixel, width, height, &planes, want) else {
             if !warned {
                 tracing::warn!(used, ?pixel, "camera frame doesn't convert");
                 warned = true;
