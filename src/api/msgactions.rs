@@ -136,7 +136,7 @@ pub async fn set_saved(
         )
         .await?;
     // (The saved stream exists now: TASK-0893.)
-    super::quick_views::streams_may_exist();
+    super::quick_views::streams_may_exist(client);
     Ok(())
 }
 
@@ -260,7 +260,7 @@ async fn put_rc_metadata(
         .chat_request(reqwest::Method::PUT, &url, &body(mid))
         .await?;
     // (A reminder's or a follow's stream exists now: TASK-0893.)
-    super::quick_views::streams_may_exist();
+    super::quick_views::streams_may_exist(client);
     Ok(())
 }
 

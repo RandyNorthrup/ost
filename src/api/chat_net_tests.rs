@@ -1321,7 +1321,7 @@ async fn a_bots_chat_is_found_either_way_round() {
         200,
         json!({"id": second, "properties": {"messagingdisabled": "true"}}),
     );
-    note_listed(&client, &[listed_chat(&second)]);
+    note_listed(&client, Some(&[listed_chat(&second)]));
     let before = server.requests().len();
     assert_eq!(bot_chat(&client, bot).await, Some((second.clone(), true)));
     let sent: Vec<String> = server.requests()[before..]
@@ -1334,6 +1334,12 @@ async fn a_bots_chat_is_found_either_way_round() {
     let before = server.requests().len();
     assert_eq!(bot_chat(&client, other).await, None);
     assert_eq!(server.requests().len(), before);
+    // A list read that read only part of the list (an older slice failed):
+    // a bot it leaves out is looked up as before (Codex on #764).
+    note_listed(&client, None);
+    let before = server.requests().len();
+    assert_eq!(bot_chat(&client, other).await, None);
+    assert_eq!(server.requests().len(), before + 2);
 }
 
 // -- Names --------------------------------------------------------------
