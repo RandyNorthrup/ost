@@ -70,6 +70,9 @@ cxx-qt-build = "0.10"
 teams-cli = { path = "..", features = ["test-support"] }
 # Paused-clock tests (`#[tokio::test(start_paused = true)]`).
 tokio = { version = "1", features = ["test-util"] }
+# The QML copy audit's scanner (backend_identity_mask_tests.rs, TASK-0898);
+# the engine's own regex, so nothing new is built.
+regex = "1"
 # Peer-to-peer D-Bus connections over a socket pair (hfp_calls_bus_tests.rs):
 # the call objects tested without a bus daemon.
 zbus = { version = "6.2", features = ["tokio", "p2p"] }
