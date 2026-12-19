@@ -238,6 +238,7 @@ QtObject {
         ["HarnessMode_note_query_test.qml", ["--note-query-test"]],
         ["HarnessMode_notif_banner_live_test.qml", ["--notif-banner-live-test"]],
         ["HarnessMode_notif_banner_test.qml", ["--notif-banner-test"]],
+        ["HarnessMode_notif_rows_test.qml", ["--notif-rows-test"]],
         ["HarnessMode_notif_test.qml", ["--notif-test"]],
         ["HarnessMode_offline_banner_test.qml", ["--offline-banner-test"]],
         ["HarnessMode_onedrive_columns_test.qml", ["--onedrive-columns-test"]],
