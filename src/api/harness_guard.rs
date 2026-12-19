@@ -489,6 +489,7 @@ pub(crate) enum Kind {
 /// body; None for a read or for something that isn't a calendar's (the
 /// tests' view of [`kind`]).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn classify(
     method: &Method,
     url: &reqwest::Url,
