@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-17T11:03:00Z'
-updated_date: '2026-12-19T01:50:00Z'
+updated_date: '2026-12-19T10:30:00Z'
 labels:
   - perf
   - calling
@@ -44,4 +44,6 @@ Built so far (the I420 scaler, 2026-12-18): scale_i420 shrinks every camera fram
 Measured in OST (linuxlt, 2026-12-19 01:30-01:40 UTC, two-stream call, camera on, pacer on; OST's log: test camera YUY2 1280x720 at 30 fps, encoder 640x360 at 15 fps): before the scaler (B1, B2) ost-desktop 33.9 / 33.8 %, ost-camera-pw 23.0 / 22.6 %; with it (S1) 19.7 % and 7.9 %. QSG_NO_DEPTH_BUFFER=1 (C1, C2 against B1, B2): 33.5 / 33.6 % against 33.9 / 33.8 %, render thread 1.8 % against 1.9 %, no measurable difference. The camera thread's profile with the scaler: pixfmt::to_i420 (full-size YUY2 to I420) 68 %, scale_plane 16 %, memset 3 %.
 Real cameras: camera_mode picks the smallest mode covering the call's 640x360 that's fast enough, raw before Motion JPEG. A camera whose smallest such mode is 1280x720 takes the halving path (now one pass); a 4:3 camera at 640x480 is fitted to 480x360 and a 1080p-only one to a third, both through the general scaler (5x faster since the scaler change). Motion JPEG (capture cards, cameras whose raw modes are too slow) is mostly its decode: at 1280x720 4:2:2 on an i7-8550U, 6.9 ms a frame decoded, converted and halved, 4.6 ms with the one pass.
 Built so far (one-pass conversion, 2026-12-19): pixfmt::to_i420_for converts and halves in one pass when half the picture is what's wanted, the same bytes as converting then halving (I420, YV12, NV12, NV21, packed 4:2:2, Motion JPEG). 1280x720 to 640x360 on an i7-8550U: YUY2 1.95 -> 0.42 ms, NV12 0.78 -> 0.27 ms. Measured in OST: next.
+
+Measured in OST (one-pass conversion; linuxlt, 2026-12-19 10:16-10:29 UTC, the same two-stream call and rig, pacer on; S = #742's head, H = this change, legs S1 H1 H2 S2): H1 / H2 ost-desktop 14.6 / 15.2 %, ost-camera-pw 2.6 / 2.9 %; S2 19.4 % and 7.6 % (the night before, S1 on a quiet linuxlt: 19.7 % and 7.9 %). S1 (18.1 %, 6.6 %) is left out: its sample (about 10:20:05-10:20:40) fell inside another agent's nice'd file work on linuxlt (10:12-10:21). QSGRenderThread 1.9-2.1 % and frames drawn 1010-1027 in 30 s in every leg; ost-video-tx 3.4-4.0 % (the profile gives the encoder thread the same absolute time in both builds). The camera thread's profile with the change: to_i420_for 48 % (the chroma, inlined), half_plane 32 % (the luma), the rest PipeWire and the kernel.
 <!-- SECTION:NOTES:END -->
