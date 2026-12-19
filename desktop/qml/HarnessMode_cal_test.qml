@@ -12,6 +12,7 @@
 
 import QtQuick
 import "overlap_check.mjs" as OverlapCheck
+import "cal_test_events.mjs" as CalTestEvents
 // The names this file reads unqualified are HarnessTimers.qml's and
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
@@ -34,6 +35,8 @@ QtObject {
         onRunningChanged: console.warn("CALTEST running", running)
         Component.onCompleted: if (args.indexOf("--cal-test") >= 0) console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, calendarBackend.calendarJson.length)
         property string done: ""
+        // --cal-cancel: the id of the event whose page it opened (TASK-0835).
+        property string cancelId: ""
         property int deletedAt: 0
         property bool liveDialogShot: false
         property int liveOpenedAt: 0
@@ -364,11 +367,23 @@ QtObject {
             else if (arg("cal-window-close") && step === 19) { cap("window-discard"); needCalendar().pageFormForTest().discardOkForTest(); Qt.callLater(() => console.warn("CALTEST window-close discard ok shown", needCalendar().formShownForTest())) }
             else if (arg("cal-window-close") && step === 21) Qt.quit()
             else if (arg("cal-cancel") && step === 2) {
-                // --cal-cancel=<subject> [--cal-cancel-note=<text>]: the event page's Cancel meeting.
-                console.warn("CALTEST cancel page", needCalendar().pageForTest(arg("cal-cancel")))
-            } else if (arg("cal-cancel") && step === 3) { needCalendar().pageFormForTest().openCancelForTest(); }
-            else if (arg("cal-cancel") && step === 4) { cap("cancel"); needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-cancel-note")) }
-            else if (arg("cal-cancel") && step === 9) { console.warn("CALTEST cancelled", !ev(arg("cal-cancel")) || ev(arg("cal-cancel")).is_cancelled); Qt.quit() }
+                // --cal-cancel=<subject> [--cal-cancel-id=<id>] [--cal-cancel-note=<text>]: the
+                // event page's Cancel meeting, for the event with that id, else the only one with
+                // that subject. Two or more with the subject and no id: it names them and stops
+                // rather than pick one (TASK-0835). The check after follows the opened event's id.
+                const evs = JSON.parse(calendarBackend.calendarJson || "[]")
+                const want = arg("cal-cancel-id"), subj = arg("cal-cancel"), ch = subj.endsWith("#channel")
+                const found = want ? { event: evs.find(e => e.id === want) || null, ids: [want], ambiguous: false }
+                    : CalTestEvents.bySubject(ch ? evs.filter(e => !!e.channel_id) : evs, ch ? subj.slice(0, -8) : subj)
+                if (found.ambiguous) { console.warn("CALTEST cancel ambiguous", found.ids.length, found.ids.join(" ")); Qt.quit() }
+                else {
+                    calTest.cancelId = found.event ? found.event.id : ""
+                    console.warn("CALTEST cancel page", !!calTest.cancelId && needCalendar().pageByIdForTest(calTest.cancelId), "id", calTest.cancelId)
+                    if (!calTest.cancelId) Qt.quit()
+                }
+            } else if (arg("cal-cancel") && step === 3 && calTest.cancelId) { needCalendar().pageFormForTest().openCancelForTest(); }
+            else if (arg("cal-cancel") && step === 4 && calTest.cancelId) { cap("cancel"); needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-cancel-note")) }
+            else if (arg("cal-cancel") && step === 9 && calTest.cancelId) { console.warn("CALTEST cancelled", CalTestEvents.cancelledById(JSON.parse(calendarBackend.calendarJson || "[]"), calTest.cancelId), "id", calTest.cancelId); Qt.quit() }
             // --cal-joinid=<meeting ID>|<passcode>: Join with an ID, its
             // pre-join captured, then cancelled (never joined).
             else if (arg("cal-joinid") && step === 2) { const p = arg("cal-joinid").split("|"); needCalendar().joinIdForTest.openFresh(); needCalendar().joinIdForTest.close(); needCalendar().joinWithId(p[0], p[1] || "") }
