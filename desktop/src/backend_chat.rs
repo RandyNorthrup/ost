@@ -3684,8 +3684,10 @@ impl qobject::ChatBackend {
         automatic: bool,
     ) {
         let op = op.to_string();
-        let target: api::bot_invoke::Target =
+        let raw: serde_json::Value =
             serde_json::from_str(&target_json.to_string()).unwrap_or_default();
+        let target: api::bot_invoke::Target =
+            serde_json::from_value(raw.clone()).unwrap_or_default();
         let action: serde_json::Value =
             serde_json::from_str(&action_json.to_string()).unwrap_or_default();
         let inputs: serde_json::Value =
@@ -3699,7 +3701,12 @@ impl qobject::ChatBackend {
             && !teams_cli::policy::current().app_allowed(&target.app_id, false);
         let message_back = api::bot_invoke::message_back(&action, &inputs).filter(|_| !blocked);
         if let Some(text) = message_back.as_ref().and_then(|m| m.display_text.clone()) {
-            let chat = target.thread_id.clone();
+            // A post's card: a reply in the post's thread (reply_root, its
+            // post), as an imBack's.
+            let chat = chat_logic::display_message_conversation(
+                &target.thread_id,
+                raw["reply_root"].as_str().unwrap_or_default(),
+            );
             let mut o = self.outgoing(
                 &chat,
                 chat.clone(),

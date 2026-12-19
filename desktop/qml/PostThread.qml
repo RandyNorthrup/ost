@@ -55,14 +55,14 @@ import "hover_bar.js" as HoverPlace
 //   with no divider. The header's second line is the post's subject
 //   ("Post by {author}" without one). Under 720 wide the card is 30 in;
 //   a window from 720 wide is the pane's wide layout, the card at most 910.
-// - A Threads channel's followed thread (`chatThread`, winpc 2026-11-24):
-//   this header (its second line the first message) over the thread as a
-//   chat (Main's followedChat); More adds Mark as unread and Copy link.
-// - A channel meeting's post: the header's second line is the meeting's
-//   title, and its calendar card (ScheduledMeetingCard) sits over the text.
-// The view stays on its thread (the backend keeps it loaded and live).
+// - Followed Threads channel (chatThread, winpc 2026-11-24): first message
+//   in header over Main's followedChat. More adds Mark as unread and Copy link.
+// - Channel meetings show the title and a ScheduledMeetingCard above the text.
 Item {
     id: win
+    readonly property var chatApi: chatBackend
+    readonly property var appApi: backend
+    BotCardActions { id: botCards; threadId: win.channelId; chatApi: win.chatApi; appApi: win.appApi }
     property string channelId: ""
     property string rootId: ""
     property string teamId: ""
@@ -136,7 +136,7 @@ Item {
     readonly property string threadKey: channelId + ";messageid=" + rootId
     /// The post and its replies, oldest first.
     readonly property var thread: {
-        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
+        const all = win.chatApi.threadWindowsJson ? JSON.parse(win.chatApi.threadWindowsJson) : {}
         return all[threadKey] || []
     }
     readonly property var post: thread.find(m => m.id === rootId) || null
@@ -157,11 +157,11 @@ Item {
         if ((chatThread && !readsChatThread) || !post || !visible || !windowActive || !rootId) return
         if ((Number(post.thread_bookmark) || 0) > 0 && markedTo !== "clear:" + rootId) {
             markedTo = "clear:" + rootId
-            chatBackend.setThreadRead(rootId, "clear", "")
+            win.chatApi.setThreadRead(rootId, "clear", "")
         }
         if (newestId && Number(newestId) > (Number(post.thread_read_to) || 0) && markedTo !== newestId) {
             markedTo = newestId
-            chatBackend.setThreadRead(rootId, "read", newestId)
+            win.chatApi.setThreadRead(rootId, "read", newestId)
         }
     }
     onNewestIdChanged: Qt.callLater(markRead)
@@ -253,13 +253,12 @@ Item {
         ? (meetingLive ? (post.meeting_title || qsTr("Meeting in \"%1\"").arg(channelName)) : qsTr("%1 ended").arg(post.meeting_title || qsTr("Meeting in \"%1\"").arg(channelName)))
         : (post.subject || "")
     // Call events name people only by MRI.
-    readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    readonly property var peopleNames: win.appApi.peopleNamesJson ? JSON.parse(win.appApi.peopleNamesJson) : ({})
     function senderOf(m) { return !m ? "" : m.sender || peopleNames[m.sender_mri] || "" }
-    // The post's and replies' authors' presence on their pictures, as in
-    // the channel (ChannelPosts; kept current by the backend's poll).
+    // Author pictures show presence from the same poll as ChannelPosts.
     readonly property var presences: {
         const out = {}
-        try { const m = JSON.parse(chatBackend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        try { const m = JSON.parse(win.chatApi.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
         return out
     }
     function presenceOf(m) {
@@ -268,13 +267,12 @@ Item {
     }
     onThreadChanged: {
         const ask = Array.from(new Set(thread.filter(m => !m.sender_app && String(m.sender_mri || "").toLowerCase().indexOf("8:orgid:") === 0 && !(String(m.sender_mri).toLowerCase() in presences)).map(m => m.sender_mri)))
-        if (ask.length) chatBackend.loadPresences(JSON.stringify(ask))
-        // (A deep link resolves once its thread is there.)
+        if (ask.length) win.chatApi.loadPresences(JSON.stringify(ask))
         if (deeplinkId && (deeplinkState === "" || deeplinkState === "notfound")) Qt.callLater(resolveDeeplink)
     }
     onPostChanged: {
         if (post && readAtOpen < 0) readAtOpen = Number(post.thread_read_to) || 0
-        if (post && !post.sender && post.sender_mri && !peopleNames[post.sender_mri]) backend.resolveNames(JSON.stringify([post.sender_mri]))
+        if (post && !post.sender && post.sender_mri && !peopleNames[post.sender_mri]) win.appApi.resolveNames(JSON.stringify([post.sender_mri]))
         Qt.callLater(markRead)
     }
     // The card: the channel's width in the pane, 30 in in the window.
@@ -805,6 +803,7 @@ Item {
                     }
                     PostBody {
                         id: postBody
+                        actions: botCards; postId: win.rootId
                         visible: !!postItem.m && !postItem.editing && !win.meetingPost
                         height: win.meetingPost ? 0 : implicitHeight
                         x: postItem.tomb ? 58 : postItem.cx
@@ -1097,6 +1096,7 @@ Item {
                         }
                         PostBody {
                             id: repBody
+                            actions: botCards; postId: win.rootId
                             visible: !rep.editing && !rep.callRow
                             x: rep.tomb ? 48 : win.selecting ? 52 : 50; y: rep.bodyY; width: card.width - 20 - x - (repUndo.visible ? repUndo.reserve : 0)
                             message: rep.modelData

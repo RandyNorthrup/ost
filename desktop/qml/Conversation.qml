@@ -4681,8 +4681,8 @@ Rectangle {
                                     readonly property string cardKey: msg.modelData.id + ":" + cardLoader.index
                                     readonly property var override: root.cardOverrides[cardKey] || null
                                     readonly property var footerState: root.cardFooters[cardKey] || null
-                                    onAction: (a, inputs) => root.cardAction(msg.modelData, cardLoader.index, a, inputs)
-                                    Component.onCompleted: root.maybeRefreshCard(msg.modelData, cardLoader.index, modelData.content)
+                                    onAction: (a, inputs) => botCards.cardAction(msg.modelData, cardLoader.index, a, inputs)
+                                    Component.onCompleted: botCards.maybeRefreshCard(msg.modelData, cardLoader.index, modelData.content)
                                     CardResponseBar {
                                         visible: !!ac.footerState
                                         anchors.bottom: parent.bottom
@@ -4690,7 +4690,7 @@ Rectangle {
                                         busy: !!ac.footerState && ac.footerState.busy === true
                                         text: ac.footerState ? ac.footerState.text : ""
                                         error: !!ac.footerState && ac.footerState.error === true
-                                        onDismissed: root.setCardFooter(ac.cardKey, null)
+                                        onDismissed: botCards.setCardFooter(ac.cardKey, null)
                                     }
                                     // A shared app's card (Teams' app-store link preview):
                                     // 16 from the top and Teams' links and buttons under it.
@@ -4754,7 +4754,7 @@ Rectangle {
                                     bottomExtra: footerState ? 28.67 : 0
                                     onImBack: t => root.send(t)
                                     // A messageBack button goes to the bot (Teams).
-                                    onMessageBack: b => root.cardAction(msg.modelData, cardLoader.index, b, {})
+                                    onMessageBack: b => botCards.cardAction(msg.modelData, cardLoader.index, b, {})
                                     CardResponseBar {
                                         visible: !!hc.footerState
                                         anchors.bottom: parent.bottom
@@ -4762,7 +4762,7 @@ Rectangle {
                                         busy: !!hc.footerState && hc.footerState.busy === true
                                         text: hc.footerState ? hc.footerState.text : ""
                                         error: !!hc.footerState && hc.footerState.error === true
-                                        onDismissed: root.setCardFooter(hc.cardKey, null)
+                                        onDismissed: botCards.setCardFooter(hc.cardKey, null)
                                     }
                                 }
                             }
@@ -7253,15 +7253,13 @@ Rectangle {
                                      : qsTr("The recipient can’t access this item"), false, 10000, false, qsTr("Manage access"))
         }
     }
-    // Bot cards' actions (api::bot_invoke, docs/spec/messages-and-composer.md
-    // "Bot card actions"): an invoke Action.Submit or an Action.Execute goes
-    // to the message's bot; a card's refresh runs once a session for the
-    // people it names. What comes back replaces the card (shown "Updated")
-    // or fills Teams' response bar under it.
-    property var cardOverrides: ({})
-    property var cardFooters: ({})
-    property var cardRefreshed: ({})
-    readonly property string cardInvokeTag: "conv-invoke-" + Math.floor(Math.random() * 1e9) + ":"
+    BotCardActions {
+        id: botCards
+        threadId: root.chatId; chatApi: chatBackend; appApi: backend
+        onSend: text => root.send(text)
+    }
+    readonly property var cardOverrides: botCards.cardOverrides
+    readonly property var cardFooters: botCards.cardFooters
     /// Teams' "Never translate German": the language joins "Never translate
     /// messages in these languages" (Settings ▸ General ▸ Translation).
     function neverTranslate(code) {
@@ -7271,60 +7269,6 @@ Rectangle {
     }
     function senderLabel(m) { return m.on_behalf_of ? m.on_behalf_of + " via " + (m.sender || "") : (m.sender || "") }
     function cardUpdated(id) { for (const k in root.cardOverrides) if (k.indexOf(id + ":") === 0) return true; return false }
-    function setCardFooter(key, state) { const f = Object.assign({}, root.cardFooters); if (state) f[key] = state; else delete f[key]; root.cardFooters = f }
-    function cardTarget(m) {
-        return { thread_id: root.chatId, server_message_id: m.id, client_message_id: m.client_message_id || "",
-                 bot_mri: m.sender_mri || "", app_id: "", message_type: "RichText/Media_Card" }
-    }
-    function cardAction(m, index, a, inputs) {
-        const t = String(a.type || "").toLowerCase()
-        const key = m.id + ":" + index
-        if (t === "action.submit") {
-            const ms = a.data && a.data.msteams ? a.data.msteams : null
-            const mtype = ms ? String(ms.type || "").toLowerCase() : ""
-            if (mtype === "imback") { root.send(String(ms.value || a.title || "")); return }
-            // Invoke, messageBack and a plain Action.Submit go to the bot
-            // (Teams: a plain submit is a messageBack); sign-in and task
-            // modules aren't built yet.
-            if (mtype && mtype !== "invoke" && mtype !== "messageback") { console.warn("card: Action.Submit " + mtype + " isn't sent", JSON.stringify(a.data || {})); return }
-        } else if (t !== "action.execute" && t !== "messageback") return
-        if (!String(m.sender_mri || "").startsWith("28:")) return
-        root.setCardFooter(key, { busy: true, text: "" })
-        chatBackend.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
-    }
-    function maybeRefreshCard(m, index, content) {
-        const r = content && content.refresh
-        if (!r || !r.action || !String(m.sender_mri || "").startsWith("28:")) return
-        const key = m.id + ":" + index
-        if (root.cardRefreshed[key]) return
-        // Teams refreshes for the people the card names (all, if it names none).
-        const ids = r.userIds || []
-        if (ids.length && ids.indexOf(backend.userMri) < 0) return
-        const done = Object.assign({}, root.cardRefreshed); done[key] = true; root.cardRefreshed = done
-        chatBackend.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(r.action), "{}", true)
-    }
-    Connections {
-        target: chatBackend
-        function onCardInvokeDone(op, result, error) {
-            if (!op.startsWith(root.cardInvokeTag)) return
-            let key = op.slice(root.cardInvokeTag.length)
-            const refresh = key.startsWith("refresh:")
-            if (refresh) key = key.slice("refresh:".length)
-            const v = result ? JSON.parse(result) : null
-            if (v && v.kind === "card") {
-                const o = Object.assign({}, root.cardOverrides); o[key] = v.card; root.cardOverrides = o
-                if (!refresh) root.setCardFooter(key, null)
-                return
-            }
-            if (refresh) return
-            // The bot couldn't be reached (the service answered with an
-            // error): Teams' red bar under the card (OST TEST 169, winpc).
-            if (error) root.setCardFooter(key, { error: true, text: qsTr("Unable to reach app. Please try again.") })
-            else if (v && v.kind === "message") root.setCardFooter(key, { text: v.message })
-            else if (v && v.kind === "error") root.setCardFooter(key, { error: true, text: v.message })
-            else root.setCardFooter(key, { text: qsTr("Your response was sent to the app") })
-        }
-    }
     /// Run a card's action by its title, with the given inputs (tests).
     function cardActionForTest(id, index, title, inputs) {
         const m = root.messages.find(x => x.id === id)
@@ -7332,7 +7276,7 @@ Rectangle {
         const content = root.cardOverrides[id + ":" + index] || m.cards[index].content
         const a = (content.actions || []).find(x => x.title === title)
         if (!a) return "no action " + title
-        root.cardAction(m, index, a, inputs)
+        botCards.cardAction(m, index, a, inputs)
         return "sent"
     }
     function cardStateForTest(id) {
