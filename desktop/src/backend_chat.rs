@@ -3001,7 +3001,13 @@ impl qobject::ChatBackend {
                     String::new(),
                 )
             } else {
-                (title_shown, place, preview)
+                // (Teams' toast's headline where it differs from the
+                // feed's: TASK-0725.)
+                (
+                    api::activity::toast_title(it, &actor_name, &title_shown),
+                    place,
+                    preview,
+                )
             };
             if banners_available() {
                 let banner = serde_json::json!({
@@ -3013,6 +3019,8 @@ impl qobject::ChatBackend {
                     // A reaction's emoticon (Teams' badge on the picture);
                     // none on a redacted banner.
                     "reaction": if decision == Toast::Redacted || it.kind != "reaction" { "" } else { it.reaction.as_str() },
+                    // Teams' badge on the picture ("team": an @team mention).
+                    "badge": if decision == Toast::Redacted { "" } else { api::activity::toast_badge(it) },
                     "seconds": prefs.seconds,
                     "silent": silent,
                     "sound": prefs.sound_file,
@@ -4720,6 +4728,9 @@ impl qobject::ChatBackend {
                 "messageId": m.message_id,
                 "senderMri": m.sender_mri, "senderName": m.sender_name,
                 "urgent": m.urgent,
+                // Teams' red @ on the picture of an @mention's toast
+                // (TASK-0725).
+                "badge": if mention && decision != Toast::Redacted { "mention" } else { "" },
                 "quickReply": quick_reply,
                 "seconds": prefs.seconds,
                 "silent": silent,
