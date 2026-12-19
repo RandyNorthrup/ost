@@ -1226,6 +1226,16 @@ domain::domain_slot!(CHAT, qobject::ChatBackend);
 
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
 /// them in its people-targeting cache).
+/// Suggested-reply sets pushed so far (TASK-0879): a read's answer counts
+/// only if none came while it was on its way (Codex on #740).
+static SMART_REPLIES_PUSHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether a read asked when `asked` sets had been pushed still stands now
+/// that `now` have.
+pub(super) fn read_answer_still_current(asked: u64, now: u64) -> bool {
+    asked == now
+}
+
 static TAG_CARDS: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>)>> =
     std::sync::Mutex::new(None);
 
@@ -3831,6 +3841,9 @@ impl qobject::ChatBackend {
         if self.rust().current_chat_id.to_string() != chat_id {
             return;
         }
+        // (A read of them on its way began before this set: its answer is
+        // older, and doesn't replace it; Codex on #740.)
+        SMART_REPLIES_PUSHED.fetch_add(1, Ordering::SeqCst);
         let json = serde_json::to_string(&api::smart_replies::parse(&set))
             .unwrap_or_else(|_| "null".into());
         self.smart_replies_ready(
@@ -3839,12 +3852,15 @@ impl qobject::ChatBackend {
         );
     }
 
+    /// Read the open chat's suggested replies (on opening it, TASK-0879);
+    /// a set pushed while the read is on its way wins over its answer.
     pub fn load_smart_replies(self: Pin<&mut Self>, chat_id: &QString) {
         let chat = chat_id.to_string();
         if chat.is_empty() {
             return;
         }
         let qt = self.qt_thread();
+        let pushed = SMART_REPLIES_PUSHED.load(Ordering::SeqCst);
         runtime().spawn(async move {
             let set = match TeamsClient::new().await {
                 Ok(client) => api::smart_replies::for_chat(&client, &chat)
@@ -3857,6 +3873,9 @@ impl qobject::ChatBackend {
             };
             let json = serde_json::to_string(&set).unwrap_or_else(|_| "null".into());
             let _ = qt.queue(move |mut this| {
+                if !read_answer_still_current(pushed, SMART_REPLIES_PUSHED.load(Ordering::SeqCst)) {
+                    return;
+                }
                 // (A suggestion can name someone the chat's meeting hides:
                 // as it allows; the manual sweep, TASK-0642.)
                 let json = identity_mask::scrub_chat_json(&chat, &json);
