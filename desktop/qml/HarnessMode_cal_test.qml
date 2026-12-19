@@ -271,7 +271,22 @@ QtObject {
             else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) needCalendar().pageFormForTest().submitForTest(); else Qt.quit() }
             else if (arg("cal-schedule") && step === 12) { const e = ev(arg("cal-schedule")); console.warn("CALTEST scheduled", arg("cal-schedule"), !!e, e ? JSON.stringify({ join: !!e.join_url, channel: e.channel_id, attendees: e.attendees.length, type: e.event_type, categories: e.categories, sensitivity: e.sensitivity, calendar: e.calendar_id || "" }) : ""); if (e) needCalendar().cardForTest(e.subject) }
             else if (arg("cal-schedule") && step === 13) cap("scheduled")
-            else if (arg("cal-schedule") && step === 14) Qt.quit()
+            else if (arg("cal-schedule") && step === 14 && args.indexOf("--cal-schedule-cancel") < 0) Qt.quit()
+            // --cal-schedule-cancel: cancel the meeting just made, from its event page, under the id
+            // OST holds for it now (the schedule result's REST id when its immutable id wasn't found
+            // yet; TASK-0869), then check that id is gone or cancelled. In a test run the guard reads
+            // its people first; a refusal shows as "Refused in a test run" and false.
+            else if (arg("cal-schedule") && step === 14) {
+                const e = ev(arg("cal-schedule"))
+                calTest.cancelId = e ? e.id : ""
+                console.warn("CALTEST schedule-cancel id", calTest.cancelId, "form", calTest.cancelId.length > 100 ? "rest" : "immutable", "page", !!e && needCalendar().pageByIdForTest(calTest.cancelId))
+                if (!e) Qt.quit()
+            } else if (arg("cal-schedule") && step === 15) needCalendar().pageFormForTest().openCancelForTest()
+            else if (arg("cal-schedule") && step === 16) needCalendar().pageFormForTest().confirmCancelForTest("")
+            else if (arg("cal-schedule") && step === 21) {
+                console.warn("CALTEST schedule-cancel cancelled", CalTestEvents.cancelledById(JSON.parse(calendarBackend.calendarJson || "[]"), calTest.cancelId), "id", calTest.cancelId)
+                Qt.quit()
+            }
             // --cal-card-cancel=<subject>|<single|occurrence|following|series>|<message>:
             // the card's Cancel (a series' ▾ menu), the cancel message, Send.
             else if (arg("cal-card-cancel") && step === 5) {
