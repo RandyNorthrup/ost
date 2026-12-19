@@ -4,6 +4,19 @@ This page compares how many requests OST and Teams desktop send to the chat serv
 
 TASK-0849 (issue #671) set the goal. OST drew HTTP 429 throttles (Retry-After up to 180 s) on an account where Teams desktop drew none. So OST should send no more requests than Teams in each situation, or explain why it sends more.
 
+## Where OST stands
+
+These are the latest runs, all for OST Test 2 against Teams 26334.1703.5459.7547. The burst used Teams 26304 and a second sender.
+
+| Situation | OST | Teams | What's left |
+|---|---|---|---|
+| Start-up, warm, first 120 s | 36 | 8 | TASK-0908, TASK-0909, TASK-0902 |
+| Opening ten chats | 89 | 22 | TASK-0916, TASK-0917 |
+| Idle, 10 minutes | 0 | 0 | none (TASK-0907) |
+| Receiving the 5-minute burst | 9 (7 with #726's delete fix) | 6 | none |
+
+No run on this page has drawn a 429 since #726 and #764.
+
 ## Method
 
 ### Clients
@@ -82,7 +95,38 @@ With #764 (2026-12-19 05:20 UTC, testpc1, OST Test 1):
 
 ## Opening ten chats in a row
 
-(The 13:20 UTC re-run's results go here: the ten chats from Teams' own first ten rows, opened 6 s apart.)
+### 2026-12-19, 13:20 UTC re-run
+
+- **Machine and clients:** testpc2, Teams 26334.1703.5459.7547.
+- **OST build:** main 69272b56f plus three open PRs: #740 (TASK-0879, 8960e91fc), #764 (TASK-0893, 683049127) and #778 (TASK-0907, 3536daa55). It was built on linuxlt; build id 2bd993ea740a4616523f7fde1c04bd4588a7a7e3.
+- **The chats:** the first ten rows of Teams' chat list, without your own notes. Both clients opened all ten: Teams 6 s apart, OST 10 s apart.
+- **Window:** counted from the first open to the end of the last one's requests.
+
+| Requests | OST | Teams 26334 |
+|---|---|---|
+| Read horizons (GET) | 13 | 10 |
+| Your read written (PUT consumptionhorizon) | 5 (the unread chats) | 10 (every open) |
+| Message pages | 13 | 2 |
+| The conversation (`/conversations/{id}`, and again with `?view=…`) | 22 | 0 |
+| rcmetadata | 13 (6 chats answered 404) | 0 |
+| Thread | 13 | 0 |
+| Drafts (`/v1/users/ME/drafts`) | 10 (404 each time) | 0 |
+| **Total** | **89** | **22** |
+
+No 429 on either side.
+
+**Teams** opens a chat from its own store. On each open it reads the read horizons and writes your read. It read a page for only 2 of the ten chats.
+
+**OST** reads each chat afresh on every open:
+- the conversation twice;
+- the page, the read horizons, rcmetadata and the thread;
+- the drafts list, which this account doesn't have.
+
+Three chats ran their open round two or three times. Each of those rounds had an error answer in it: a 404 on rcmetadata, or a 403 on the read horizons of "OST meet now check 3".
+
+Follow-ups:
+- TASK-0916: nothing re-asked that answered 404, one conversation read, no second round after an error answer, and the 403 explained.
+- TASK-0917: opens from a kept store, as Teams does.
 
 ## Idle for ten minutes
 
@@ -98,7 +142,15 @@ A chat was open (your own notes) and nothing happened.
 - **The read-horizon poll:** `Main.qml` re-checked the open chat's read horizons every 20 s while your newest message there was unseen. Since #726 the open chat applies read receipts from the push, so TASK-0907 (#778) removes the timer.
 - **The call store read:** it is the calls area's once-a-minute check for "You're in a call on another device". It is followed up separately.
 
-(The 13:20 UTC re-run, with TASK-0907, goes here.)
+### 2026-12-19, 13:20 UTC re-run, with TASK-0907
+
+This run used the same build as the opens, with your own notes chat open.
+
+| Requests in 10 minutes | OST | Teams 26334 |
+|---|---|---|
+| Chat service and CSA | 0 | 0 |
+
+The read-horizon poll is gone. The call store read (others, above) is the calls area's to remove.
 
 ## The scripted burst (receiving)
 
@@ -135,5 +187,5 @@ With #726's delete fix the burst comes to 7, all read-horizon writes for message
 |---|---|
 | Burst, 2026-12-17 19:05, OST with #726 | 1 (Retry-After 180 s) |
 | Cold start before #764 | 1 |
-| Every run on this page since #726's in-place pushes and #764 | 0 |
+| Every run on this page since #726's in-place pushes and #764 (the burst, the cold start, both AC runs) | 0 |
 | Teams, every run | 0 |
