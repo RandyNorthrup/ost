@@ -765,24 +765,24 @@ async fn video_pair() -> (WebRtcAudioSession, WebRtcAudioSession) {
 async fn an_unanswered_reoffer_is_dropped_by_its_timer_and_the_camera_works_again() {
     let (a, b) = video_pair().await;
     let first = a.reoffer(Reoffer::Camera(true)).unwrap();
-    let (version, change) = a.pending_reoffer().unwrap();
-    assert_eq!(
-        (sdp_version(&first), change),
-        (version, Reoffer::Camera(true))
-    );
+    let (token, change) = a.pending_reoffer().unwrap();
+    assert_eq!(change, Reoffer::Camera(true));
     // Unanswered, it holds every other change back (as before).
     assert!(format!("{}", a.reoffer(Reoffer::Share(true)).unwrap_err()).contains("still waiting"));
-    // An earlier re-offer's timer drops nothing.
-    assert_eq!(a.expire_reoffer(version - 1), None);
+    // Another re-offer's timer drops nothing.
+    assert_eq!(a.expire_reoffer(token + 1), None);
     assert!(a.reoffer_pending());
     // Its own drops it as refused: nothing negotiated changes.
-    assert_eq!(a.expire_reoffer(version), Some(Reoffer::Camera(true)));
+    assert_eq!(a.expire_reoffer(token), Some(Reoffer::Camera(true)));
     assert!(!a.reoffer_pending() && !a.camera_negotiated());
-    assert_eq!(a.expire_reoffer(version), None);
+    assert_eq!(a.expire_reoffer(token), None);
     // The camera can be asked for again, newer than the dropped offer, and
     // is answered as usual.
     let again = a.reoffer(Reoffer::Camera(true)).unwrap();
-    assert!(sdp_version(&again) > version);
+    assert!(sdp_version(&again) > sdp_version(&first));
+    // Its token is its own: the first one's timer can't drop it.
+    assert_ne!(a.pending_reoffer().unwrap().0, token);
+    assert_eq!(a.expire_reoffer(token), None);
     let answer = b.answer_reoffer(&again).unwrap();
     assert_eq!(
         a.take_reoffer_answer(&answer).unwrap(),
@@ -805,9 +805,20 @@ async fn glare_their_reoffer_is_answered_and_ours_goes_again() {
     let ours = a.reoffer(Reoffer::Camera(true)).unwrap();
     // B re-offers before ours reaches it (its camera on).
     let theirs = b.reoffer(Reoffer::Camera(true)).unwrap();
+    // Tokens are never reused, across sessions too (a new media session
+    // starts its versions over): one side's timer can't drop the other's.
+    let (a_token, b_token) = (
+        a.pending_reoffer().unwrap().0,
+        b.pending_reoffer().unwrap().0,
+    );
+    assert_ne!(a_token, b_token);
+    assert_eq!(b.expire_reoffer(a_token), None);
     let answer = a.answer_reoffer(&theirs).unwrap();
     assert!(sdp_version(&answer) > sdp_version(&ours));
     assert!(!a.reoffer_pending());
+    // Ours, dropped, still goes first: another change waits for it.
+    assert!(a.glare_waiting());
+    assert!(format!("{}", a.reoffer(Reoffer::Share(true)).unwrap_err()).contains("still waiting"));
     assert_eq!(
         b.take_reoffer_answer(&answer).unwrap(),
         (Reoffer::Camera(true), true)
@@ -815,6 +826,7 @@ async fn glare_their_reoffer_is_answered_and_ours_goes_again() {
     // Ours goes again (once), newer than that answer, and B answers it.
     assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
     assert_eq!(a.take_glare_resend(), None);
+    assert!(!a.glare_waiting());
     let again = a.reoffer(Reoffer::Camera(true)).unwrap();
     assert!(sdp_version(&again) > sdp_version(&answer));
     let answered = b.answer_reoffer(&again).unwrap();

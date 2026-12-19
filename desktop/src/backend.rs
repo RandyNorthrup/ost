@@ -2154,8 +2154,8 @@ impl MediaCall<'_> {
         either!(self, c => c.pending_reoffer())
     }
 
-    fn expire_reoffer(&self, version: u64) -> Option<Reoffer> {
-        either!(self, c => c.expire_reoffer(version))
+    fn expire_reoffer(&self, token: u64) -> Option<Reoffer> {
+        either!(self, c => c.expire_reoffer(token))
     }
 
     fn note_glare(&self, change: Reoffer) {
@@ -4584,13 +4584,13 @@ fn call_qt() -> Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>> {
 /// window says so ([`calling::reoffer_timed_out`]), so the camera and Share
 /// work again (TASK-0906).
 fn watch_reoffer(call: &MediaCall<'_>) {
-    let (Some((version, _)), id) = (call.pending_reoffer(), media_call_id(call)) else {
+    let (Some((token, _)), id) = (call.pending_reoffer(), media_call_id(call)) else {
         return;
     };
     runtime().spawn(async move {
         tokio::time::sleep(teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT).await;
         if let Some(qt) = call_qt() {
-            calling::reoffer_timed_out(&qt, id, version).await;
+            calling::reoffer_timed_out(&qt, id, token).await;
         }
     });
 }

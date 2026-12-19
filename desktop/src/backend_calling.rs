@@ -12184,7 +12184,8 @@ fn reoffer_came_to_nothing(
     }
 }
 
-/// No answer came to our re-offer `version` on call `id` in
+/// No answer came to our re-offer `token` (never reused, even by a new media
+/// session of the same call) on call `id` in
 /// [`teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT`]: it's
 /// dropped as refused, as Teams drops its own (its MEDIA_FINAL_ANSWER_TIMEOUT
 /// goes the way of a rejection), and the window says so. Nothing when it
@@ -12192,14 +12193,14 @@ fn reoffer_came_to_nothing(
 pub(crate) async fn reoffer_timed_out(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     id: Option<String>,
-    version: u64,
+    token: u64,
 ) {
     let generation = call_generation();
     let mut guard = call_slot().lock().await;
     let slot = &mut *guard;
     let Some(change) = MediaCall::of(slot)
         .filter(|c| media_call_id(c) == id)
-        .and_then(|c| c.expire_reoffer(version))
+        .and_then(|c| c.expire_reoffer(token))
     else {
         return;
     };
@@ -12225,11 +12226,11 @@ pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject
         return;
     }
     let auth = answered_call_auth().await;
-    // (what went again or was given up, given up)
+    // (what went again or was given up, given up, the call's queue)
     let mut what = None;
     let sent = media_op(|slot, queue| {
         let (change, again) = media_by_queue(slot, queue)?.take_glare_resend()?;
-        what = Some((change, !again));
+        what = Some((change, !again, queue.clone()));
         if !again {
             if change == Reoffer::Share(true) {
                 slot.share_pending = None;
@@ -12241,19 +12242,27 @@ pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject
     })
     .await;
     match (what, sent) {
-        (Some((change, true)), _) => {
+        (Some((change, true, _)), _) => {
             tracing::warn!(
                 ?change,
                 "glare: our re-offer was refused every time; given up"
             );
             reoffer_came_to_nothing(qt, generation, change);
         }
-        (Some((change, false)), Some(Err(e))) => {
+        (Some((change, false, queue)), Some(Err(e))) => {
             tracing::warn!(
                 ?change,
                 "glare: our re-offer didn't go again: {}",
                 short_error(&e)
             );
+            // Its screen capture waited for it: let go of it on that call,
+            // as a share's first re-offer that fails to go out does.
+            if change == Reoffer::Share(true) {
+                let mut slot = call_slot().lock().await;
+                if MediaCall::of(&mut slot).is_some_and(|c| c.queue().same(&queue)) {
+                    slot.share_pending = None;
+                }
+            }
             reoffer_came_to_nothing(qt, generation, change);
         }
         _ => {}
