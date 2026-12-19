@@ -115,6 +115,19 @@ pub(crate) fn message_ms(msg: &Value) -> i64 {
 /// shows as it is (none, your notes, hidden, unlisted or empty, which a
 /// read of the list settles), or the message has no time. A message
 /// older than the row's own changes nothing.
+/// A chat you opened or made in this sign-in is listed from now on, though
+/// nothing's been said in it (TASK-0890): Teams lists a chat it fetched for
+/// you. True if its row changed.
+pub(crate) fn list_opened_chat(chats: &mut [Value], id: &str) -> bool {
+    match chats.iter_mut().find(|c| c["id"].as_str() == Some(id)) {
+        Some(row) if row["noLastMessage"].as_bool() == Some(true) => {
+            row["noLastMessage"] = json!(false);
+            true
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value) -> bool {
     let Some(i) = chats.iter().position(|c| c["id"].as_str() == Some(id)) else {
         return false;
@@ -151,6 +164,8 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
         row["activity"] = json!(activity(&row).map_or(n, |a| a.max(n)));
     }
     row["time"] = json!(time);
+    // (It has a last message now: listed, as in Teams; TASK-0890.)
+    row["noLastMessage"] = json!(false);
     row["sender"] = json!(msg["imdisplayname"].as_str());
     row["preview"] = json!(preview);
     row["previewSystem"] = json!(system);
@@ -225,6 +240,25 @@ pub(crate) fn settle_message_changes(
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    // TASK-0890: a chat with no last message (left out, as Teams' list rule)
+    // is listed once you open it, and once a message comes in it.
+    #[test]
+    fn an_empty_chat_is_listed_once_opened_or_a_message_comes() {
+        let row = |id: &str| json!({"id": id, "name": id, "noLastMessage": true, "time": ""});
+        let mut chats = vec![row("19:a@thread.v2"), row("19:b@thread.v2")];
+        assert!(list_opened_chat(&mut chats, "19:a@thread.v2"));
+        assert_eq!(chats[0]["noLastMessage"], json!(false));
+        // Once only; and a chat not in the list changes nothing.
+        assert!(!list_opened_chat(&mut chats, "19:a@thread.v2"));
+        assert!(!list_opened_chat(&mut chats, "19:none@thread.v2"));
+        // A message pushed in the other: listed.
+        let msg = json!({"originalarrivaltime": "2026-12-18T10:00:00Z", "content": "<p>hi</p>",
+                         "messagetype": "RichText/Html", "imdisplayname": "Flow Colleague"});
+        assert!(apply_pushed_message(&mut chats, "19:b@thread.v2", &msg));
+        let b = chats.iter().find(|c| c["id"] == "19:b@thread.v2").unwrap();
+        assert_eq!(b["noLastMessage"], json!(false));
+    }
 
     fn teams() -> Value {
         json!([

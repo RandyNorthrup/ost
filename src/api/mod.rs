@@ -125,7 +125,7 @@ use anyhow::Result;
 // Re-export data types for TUI integration
 pub use chat::{
     ChatInfo, ChatRefused, MessageInfo, bot_chat, cfet_threads, is_chat_refused,
-    known_one_on_one_thread, set_messaging_disabled,
+    known_one_on_one_thread, note_chat_opened, set_messaging_disabled,
 };
 pub use chat_sync::{
     Community, chat_recovered, community_link, community_link_text, community_unfollow_or_leave,

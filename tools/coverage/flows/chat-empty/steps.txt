@@ -1,0 +1,16 @@
+# Chats with nothing said in them (TASK-0890), as Teams' chat list has them: one the
+# chat service lists with an empty last message isn't listed; one you open (as from
+# search, people, a profile card or a link) is listed while open and after; a group
+# chat you make, with nothing sent yet, is listed and selected. Needs the mock's phase
+# routes (#748). The row's noLastMessage is cleared as the chat is opened
+# (chat_logic::list_opened_chat), so it stays listed after it's left.
+timeout 150
+expect 30 chatList.chats.filter(c => chatList.chatShown(c)).map(c => c.name).indexOf("Flow check empty") == -1
+rc js chatBackend.selectChat("19:flowempty@thread.v2", "Flow check empty")
+expect 20 [chatBackend.currentChatId, chatList.chats.filter(c => chatList.chatShown(c)).map(c => c.name).indexOf("Flow check empty") >= 0] == ["19:flowempty@thread.v2",true]
+rc js chatBackend.selectChat("19:flowgroup@thread.v2", "Flow check group")
+expect 20 [chatBackend.currentChatId, chatList.chats.filter(c => chatList.chatShown(c)).map(c => c.name).indexOf("Flow check empty") >= 0] == ["19:flowgroup@thread.v2",true]
+phase made
+rc js chatBackend.createGroupChat("55555555-0000-4000-8000-000000000002", "Flow check made", "")
+expect 30 [chatBackend.currentChatId, chatList.chats.filter(c => chatList.chatShown(c)).map(c => c.name).indexOf("Flow check made") >= 0] == ["19:flowmade@thread.v2",true]
+request POST https://amer.ng.msg.teams.microsoft.com/v1/threads

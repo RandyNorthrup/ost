@@ -776,6 +776,12 @@ Item {
             if (s === 75) {
                 root.log("unread:", L.chats.filter(c => c.unread).map(c => c.name).join(" ; "))
                 for (const c of L.chats.filter(c => /^OST perf chat (1|2|14)$|^OST TEST 350 copy$|^OST large chat test$/.test(c.name || ""))) root.log("chat", c.name, JSON.stringify({ unread: c.unread, hidden: c.hidden, muted: c.muted, shown: L.chatShown(c), time: c.time, read: c.readHorizon || c.consumption || c.read_at || "", lastMine: c.lastFromMe || c.last_mine || "" }))
+                // (TASK-0890: every chat a section's number counts, by id, so a
+                // count can be compared with Teams' chat by chat.)
+                const counted = c => c && c.unread && !c.muted && !c.hidden
+                for (const c of L.others.filter(counted)) root.log("counted RecentChats", c.id, c.name)
+                for (const f of L.folders.filter(f => f.kind === "Favorites" || L.isUsers(f)))
+                    for (const c of (f.id ? f.items.map(i => L.chatById(i)) : L.favorites).filter(counted)) root.log("counted", f.kind, f.title || "", c.id, c.name)
             }
             const tc = root.folderOf("TeamsAndChannels")
             root.check("Teams and channels has no number badge", !tc || L.sectionBadge(tc) === 0)

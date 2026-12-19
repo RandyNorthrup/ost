@@ -74,6 +74,9 @@ struct Kept {
     /// learned of but didn't get to read is read at the next one.
     #[serde(default)]
     pending_new: HashSet<String>,
+    /// [`SyncState::rsvp`].
+    #[serde(default)]
+    rsvp: HashMap<String, (String, i64)>,
 }
 
 #[cfg(test)]
@@ -121,6 +124,7 @@ fn load_kept(s: &mut SyncState, me: &str) {
     s.member_versions = kept.member_versions;
     s.asked = kept.asked;
     s.pending_new = kept.pending_new;
+    s.rsvp = kept.rsvp;
     s.communities = kept
         .communities
         .map(|list| list.into_iter().map(|c| (c.id.clone(), c)).collect());
@@ -144,6 +148,7 @@ fn kept_snapshot(s: &SyncState) -> KeptSnapshot {
             .as_ref()
             .map(|m| m.values().cloned().collect()),
         pending_new: s.pending_new.clone(),
+        rsvp: s.rsvp.clone(),
     };
     let bytes = serde_json::to_vec(&kept).ok()?;
     Some((p, bytes, crate::private_fs::next_snapshot()))
@@ -217,6 +222,10 @@ struct SyncState {
     /// 2026-12-17). Kept with the profile until read, so a read that fails
     /// is tried again at the next loss report (Codex on #486).
     pending_new: HashSet<String>,
+    /// Meeting chats' RSVP and unhide time as the sync names them
+    /// (`userMeetingInfo`'s `rsvpStatus`, `lastMeetingUnhideTime`): what
+    /// Teams' declined-meeting rule reads (TASK-0890).
+    rsvp: HashMap<String, (String, i64)>,
 }
 
 /// A Viva Engage community you belong to, as Teams' chat list lists it
@@ -487,6 +496,46 @@ pub(crate) fn kinds_from(v: &serde_json::Value) -> (HashMap<String, String>, Opt
     (kinds, token)
 }
 
+/// A time property as Teams' syncs give it (milliseconds, as a number or a
+/// string, or a date), in milliseconds; 0 when unreadable.
+pub(crate) fn time_ms(v: &serde_json::Value) -> i64 {
+    v.as_i64()
+        .or_else(|| {
+            let s = v.as_str()?;
+            s.parse()
+                .ok()
+                .or_else(|| crate::clock::parse_instant(s).map(crate::clock::millis))
+        })
+        .unwrap_or(0)
+}
+
+/// The meeting chats' RSVP and unhide time a sync names
+/// ([`SyncState::rsvp`]).
+fn rsvp_from(v: &serde_json::Value) -> HashMap<String, (String, i64)> {
+    v.get("chats")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let id = c.get("id")?.as_str()?.to_string();
+            let info = match c.get("userMeetingInfo")? {
+                serde_json::Value::String(s) => {
+                    serde_json::from_str::<serde_json::Value>(s).ok()?
+                }
+                v => v.clone(),
+            };
+            let rsvp = info.get("rsvpStatus")?.as_str()?.to_string();
+            let unhide = c.get("lastMeetingUnhideTime").map_or(0, time_ms);
+            Some((id, (rsvp, unhide)))
+        })
+        .collect()
+}
+
+/// A meeting chat's RSVP and unhide time as the kept syncs name them.
+pub(crate) fn meeting_rsvp(id: &str) -> Option<(String, i64)> {
+    with_state(|s| s.rsvp.get(id).cloned())
+}
+
 /// The wait before asking again after `failures` refused syncs in a row,
 /// the last one asking for `retry_after`.
 fn backoff(failures: u32, retry_after: Option<Duration>) -> Duration {
@@ -539,6 +588,25 @@ async fn sync(client: &TeamsClient, token: Option<&str>) -> Result<serde_json::V
         .into());
     }
     let v: serde_json::Value = resp.json().await?;
+    // OST_DEBUG_UNREAD=1: each chat the sync names (TASK-0890: Teams lists
+    // the chats its clean sync and delta name, and keeps out those it learns
+    // only from its group-chats and non-recent-chats start-up reads).
+    if std::env::var_os("OST_DEBUG_UNREAD").is_some() {
+        for c in v
+            .get("chats")
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+        {
+            tracing::info!(
+                delta = token.is_some(),
+                rsvp = ?c.get("userMeetingInfo").map(|m| m.to_string().chars().take(120).collect::<String>()),
+                unhide = ?c.get("lastMeetingUnhideTime"),
+                "CSA-SYNC-CHAT {}",
+                c.get("id").and_then(|i| i.as_str()).unwrap_or_default()
+            );
+        }
+    }
     // A chat it says is empty yet names a last message for (a delta after
     // the chat was made can): kept for the unread rule (TASK-0707).
     let me = client.self_mri().unwrap_or_default();
@@ -612,6 +680,7 @@ pub(crate) async fn meeting_kinds(
                     kinds.values().filter(|k| !k.is_empty()).count(),
                 );
                 s.kinds.extend(kinds);
+                s.rsvp.extend(rsvp_from(&v));
                 s.asked.extend(wanted.iter().cloned());
                 let left_out = wanted.iter().filter(|id| !s.kinds.contains_key(*id));
                 tracing::info!(
@@ -713,6 +782,7 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 absorb_communities(s, &v, delta, now);
                 s.members.extend(members_from(&v));
                 s.kinds.extend(kinds);
+                s.rsvp.extend(rsvp_from(&v));
                 if next.is_some() {
                     s.token = next;
                 }
@@ -983,6 +1053,28 @@ mod tests {
         assert!(!communities_due(&s, now));
     }
 
+    // TASK-0890: the RSVP Teams' declined-meeting rule reads comes with the
+    // sync (`userMeetingInfo`, as an object or a JSON string) and so does
+    // the unhide time (milliseconds or a date).
+    #[test]
+    fn a_sync_names_its_meeting_chats_rsvp_and_unhide_time() {
+        let v = serde_json::json!({"chats": [
+            {"id": "19:meeting_a@thread.v2", "userMeetingInfo": {"rsvpStatus": "Declined"}},
+            {"id": "19:meeting_b@thread.v2", "userMeetingInfo": "{\"rsvpStatus\":\"Declined\"}",
+             "lastMeetingUnhideTime": "2026-12-18T10:00:00.000Z"},
+            {"id": "19:meeting_c@thread.v2", "userMeetingInfo": {"rsvpStatus": "Accepted"}, "lastMeetingUnhideTime": 5},
+            {"id": "19:x@thread.v2"}
+        ]});
+        let r = rsvp_from(&v);
+        assert_eq!(r["19:meeting_a@thread.v2"], ("Declined".to_string(), 0));
+        assert_eq!(r["19:meeting_b@thread.v2"].0, "Declined");
+        assert!(r["19:meeting_b@thread.v2"].1 > 1_700_000_000_000);
+        assert_eq!(r["19:meeting_c@thread.v2"], ("Accepted".to_string(), 5));
+        assert!(!r.contains_key("19:x@thread.v2"));
+        assert_eq!(time_ms(&serde_json::json!("1797300000000")), 1797300000000);
+        assert_eq!(time_ms(&serde_json::json!("not a time")), 0);
+    }
+
     #[test]
     fn a_sync_names_backrooms_by_their_template() {
         let v = serde_json::json!({
@@ -1126,6 +1218,7 @@ pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
                 absorb_communities(s, &v, true, now);
                 s.members.extend(members_from(&v));
                 s.kinds.extend(kinds);
+                s.rsvp.extend(rsvp_from(&v));
                 if next.is_some() {
                     s.token = next;
                 }
