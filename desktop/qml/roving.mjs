@@ -23,7 +23,9 @@
 // accessible press action). `node --test desktop/tests/`.
 
 /// The items the arrows go to now, in order: `items` with each Repeater
-/// standing for its items, the hidden and disabled ones left out.
+/// standing for its items, the hidden and disabled ones left out (disabled:
+/// `enabled` false, or an item's own `disabled` true, as ToolButton32's,
+/// which stays enabled for its hover tooltip).
 export function stops(items) {
     const out = [];
     for (const it of items) {
@@ -33,7 +35,7 @@ export function stops(items) {
             out.push(it);
         }
     }
-    return out.filter(it => it && it.visible && it.enabled);
+    return out.filter(it => it && it.visible && it.enabled && it.disabled !== true);
 }
 
 /// The stop in `s` that holds `it` (or is it), looking no further up than
