@@ -624,6 +624,17 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
         );
+        /// A card's or suggested action's item (an imBack button, a
+        /// suggested imBack) as the bot gave it, from the masked view's
+        /// copy (its JSON; `shown_key` the card version the view shows, or
+        /// empty): what an imBack sends as you (TASK-0642, Codex).
+        #[qinvokable]
+        fn item_as_sent(
+            self: Pin<&mut ChatBackend>,
+            target_json: &QString,
+            shown_key: &QString,
+            item_json: &QString,
+        ) -> QString;
         #[qinvokable]
         fn card_invoke(
             self: Pin<&mut ChatBackend>,
@@ -3798,6 +3809,22 @@ impl qobject::ChatBackend {
                     .smart_replies_ready(QString::from(chat.as_str()), QString::from(json.as_str()))
             });
         });
+    }
+
+    pub fn item_as_sent(
+        self: Pin<&mut Self>,
+        target_json: &QString,
+        shown_key: &QString,
+        item_json: &QString,
+    ) -> QString {
+        let target: api::bot_invoke::Target =
+            serde_json::from_str(&target_json.to_string()).unwrap_or_default();
+        let item: serde_json::Value =
+            serde_json::from_str(&item_json.to_string()).unwrap_or_default();
+        let shown = shown_key.to_string();
+        let shown = (!shown.is_empty()).then_some(shown.as_str());
+        let (item, _) = self.card_from_store(&target, shown, item, json!({}));
+        QString::from(item.to_string().as_str())
     }
 
     pub fn card_invoke(
@@ -13034,8 +13061,10 @@ pub(super) fn card_pairs(
     ) {
         match (r, m) {
             (serde_json::Value::Object(ro), serde_json::Value::Object(mo)) => {
+                // (A suggested action names its kind under "kind".)
                 let kind = ro
                     .get("type")
+                    .or_else(|| ro.get("kind"))
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or_default()
                     .to_ascii_lowercase();

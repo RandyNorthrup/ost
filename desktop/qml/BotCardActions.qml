@@ -26,6 +26,16 @@ QtObject {
         root.chatApi.sendThreadReply(root.threadId, postId, html, "[]", "", false)
     }
 
+    // A card's imBack button (a hero, thumbnail or list card's): its value
+    // sent as you, or as a reply in a post's thread, as the bot gave it: the
+    // view's copy is masked in a meeting that hides names (TASK-0642; the
+    // backend maps it back to the stored one, chatApi.itemAsSent).
+    function imBackButton(b, m, index, postId) {
+        const key = m.id + ":" + index
+        const sent = JSON.parse(root.chatApi.itemAsSent(JSON.stringify(root.cardTarget(m, postId)), root.cardInvokeTag + key, JSON.stringify(b)) || "{}")
+        root.imBack(String(sent.value || sent.title || ""), postId, m)
+    }
+
     // Bot cards' actions (api::bot_invoke, docs/spec/messages-and-composer.md
     // "Bot card actions"): an invoke Action.Submit or an Action.Execute goes
     // to the message's bot; a card's refresh runs once a session for the

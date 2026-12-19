@@ -4202,3 +4202,48 @@ fn every_popup_with_typed_input_says_whether_it_keeps_on_masking() {
         "popups with typed input that don't say keepOnMasking: {missing:?}"
     );
 }
+
+/// An imBack (a hero, thumbnail or list card's button, a bot's suggested
+/// imBack) goes as you as the bot gave it: the view's copy is masked, and
+/// the backend maps it back to the stored one (item_as_sent), as a
+/// messageBack's is (Codex).
+#[test]
+fn an_im_back_goes_as_the_bot_gave_it() {
+    use crate::backend::chat::{card_pairs, card_restored};
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let raw = json!([{ "id": "1", "sender_mri": "28:bot",
+        "cards": [{ "content": { "title": "Tasks", "buttons": [
+            { "type": "imBack", "title": "Assign Ann Lee", "value": "assign Ann Lee" } ] } }],
+        "suggested": [{ "title": "Ping Ann Lee", "kind": "imBack", "text": "ping Ann Lee" }] }]);
+    let masked: Value = serde_json::from_str(&scrub_chat_json(THREAD, &raw.to_string())).unwrap();
+    let pairs = card_pairs(&raw[0], &masked[0]);
+    let button = masked[0]["cards"][0]["content"]["buttons"][0].clone();
+    assert!(!button.to_string().contains("Ann Lee"), "{button}");
+    let (sent, _) = card_restored(&pairs, button, json!({}));
+    assert_eq!(sent["value"], "assign Ann Lee");
+    let suggested = masked[0]["suggested"][0].clone();
+    assert!(!suggested.to_string().contains("Ann Lee"), "{suggested}");
+    let (sent, _) = card_restored(&pairs, suggested, json!({}));
+    assert_eq!(sent["text"], "ping Ann Lee");
+    // Every imBack goes through it.
+    let conversation = include_str!("../qml/Conversation.qml");
+    assert_eq!(
+        conversation
+            .matches("onImBack: b => root.sendImBack(msg.modelData, cardLoader.index, b)")
+            .count(),
+        2
+    );
+    assert!(conversation.contains("chatBackend.itemAsSent(JSON.stringify(root.cardTarget(m))"));
+    for card in [
+        include_str!("../qml/HeroCard.qml"),
+        include_str!("../qml/ListCard.qml"),
+    ] {
+        assert!(card.contains("else if (t === \"imback\") card.imBack(b)"));
+    }
+    let main = include_str!("../qml/Main.qml");
+    assert_eq!(main.matches("chatBackend.itemAsSent(").count(), 2);
+    assert!(!main.contains("esc(action.text)"));
+    forget();
+}

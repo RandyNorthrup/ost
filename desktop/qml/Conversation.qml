@@ -4770,7 +4770,7 @@ Rectangle {
                                 ListCard {
                                     content: modelData.content
                                     cardWidth: list.width >= 720 ? 452 : 360
-                                    onImBack: t => root.send(t)
+                                    onImBack: b => botCards.imBackButton(b, msg.modelData, cardLoader.index, "")
                                 }
                             }
                             Component {
@@ -4790,7 +4790,7 @@ Rectangle {
                                     thumbnail: modelData.content_type === "application/vnd.microsoft.card.thumbnail"
                                     cardWidth: list.width >= 720 ? 452 : 360
                                     bottomExtra: footerState ? 28.67 : 0
-                                    onImBack: t => root.send(t)
+                                    onImBack: b => botCards.imBackButton(b, msg.modelData, cardLoader.index, "")
                                     // A messageBack button goes to the bot (Teams).
                                     onMessageBack: b => botCards.cardAction(msg.modelData, cardLoader.index, b, {})
                                     CardResponseBar {
