@@ -46,3 +46,43 @@ test("one event or none by subject; no id is never cancelled", () => {
     assert.deepEqual(bySubject(null, "Other"), { event: null, ids: [], ambiguous: false });
     assert.equal(cancelledById([only], ""), false);
 });
+
+// The work-week trap (live, 2026-12-19, a Saturday): the calendar's default view, the work week,
+// leaves the weekend out, so tomorrow's meeting was never found. The harness's lookups use
+// LOOKUP_VIEW, which must hold every day of the week, weekends included, whichever day the week
+// starts on; the work week (Monday to Friday) holds no Saturday or Sunday.
+import { LOOKUP_VIEW } from "../qml/cal_test_events.mjs";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const layout = (() => {
+    const src = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
+    const out = {};
+    vm.runInNewContext(src + "\nObject.assign(out, { weekStartOf, workWeekDays });", { out, Date });
+    return out;
+})();
+// The days a view shows for a day, as CalendarView.daysFor lays them out (week: 7 days from the
+// week's first day; workweek: its work days).
+const daysOf = (view, d, weekStart) => view === "workweek"
+    ? Array.from(layout.workWeekDays(d, weekStart, [1, 2, 3, 4, 5]))
+    : Array.from({ length: 7 }, (_, i) => { const s = layout.weekStartOf(d, weekStart); return new Date(s.getFullYear(), s.getMonth(), s.getDate() + i); });
+const ymd = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+
+test("the harness's lookup view holds a weekend meeting; the default work week doesn't", () => {
+    assert.equal(LOOKUP_VIEW, "week");
+    const sunday = new Date(2026, 11, 20, 15, 0), saturday = new Date(2026, 11, 26, 10, 0);
+    for (const weekStart of [0, 1]) {
+        for (const d of [sunday, saturday, new Date(2026, 11, 22, 9, 0)]) {
+            assert.ok(daysOf(LOOKUP_VIEW, d, weekStart).some(x => ymd(x) === ymd(d)), `${ymd(d)} in ${LOOKUP_VIEW} (week from ${weekStart})`);
+        }
+        for (const d of [sunday, saturday]) {
+            assert.ok(!daysOf("workweek", d, weekStart).some(x => ymd(x) === ymd(d)), `the trap: ${ymd(d)} not in the work week`);
+        }
+    }
+});
+
+test("--calendar-test and --cal-cancel set the lookup view", () => {
+    const read = f => readFileSync(new URL(`../qml/${f}`, import.meta.url), "utf8");
+    assert.match(read("HarnessMode_calendar_test.qml"), /needCalendar\(\)\.view = CalTestEvents\.LOOKUP_VIEW/);
+    assert.match(read("HarnessMode_cal_test.qml"), /else if \(arg\("cal-cancel"\)\) needCalendar\(\)\.view = CalTestEvents\.LOOKUP_VIEW/);
+});
