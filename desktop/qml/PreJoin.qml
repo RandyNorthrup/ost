@@ -2543,19 +2543,40 @@ Window {
                 color: theme.pick("#FFFFFF", "#292929", "#000000")
             }
         }
-        contentItem: Text {
-            id: noteText
-            width: Math.min(implicitWidth, 238)
-            wrapMode: Text.Wrap
-            textFormat: Text.StyledText
-            linkColor: win.brandForeground1
-            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
-            text: theme.esc(qsTr("Custom images aren't reviewed by Microsoft.")) + " <a href=\"learn-more\">" + theme.esc(qsTr("Learn more")) + "</a>"
-            onLinkActivated: win.core.openExternal(win.brandingLearnMoreLink)
-            HoverHandler { cursorShape: noteText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            Accessible.role: Accessible.StaticText
+        // The note as one keyboard stop, a link named with the whole note as
+        // Teams' (its Learn more's aria-label is the sentence and the link):
+        // Tab reaches it, Enter or Space opens Learn more, its focus ring
+        // only for the keyboard; the mouse opens it from the inline link.
+        contentItem: QC.Control {
+            id: noteLink
+            padding: 0
+            focusPolicy: Qt.TabFocus
+            focus: true
+            Accessible.role: Accessible.Link
             Accessible.name: qsTr("Custom images aren't reviewed by Microsoft.") + " " + qsTr("Learn more")
+            Accessible.onPressAction: win.core.openExternal(win.brandingLearnMoreLink)
+            Keys.onReturnPressed: win.core.openExternal(win.brandingLearnMoreLink)
+            Keys.onEnterPressed: win.core.openExternal(win.brandingLearnMoreLink)
+            Keys.onSpacePressed: win.core.openExternal(win.brandingLearnMoreLink)
+            contentItem: Text {
+                id: noteText
+                width: Math.min(implicitWidth, 238)
+                wrapMode: Text.Wrap
+                textFormat: Text.StyledText
+                linkColor: win.brandForeground1
+                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                color: theme.text
+                text: theme.esc(qsTr("Custom images aren't reviewed by Microsoft.")) + " <a href=\"learn-more\">" + theme.esc(qsTr("Learn more")) + "</a>"
+                onLinkActivated: win.core.openExternal(win.brandingLearnMoreLink)
+                HoverHandler { cursorShape: noteText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                Accessible.ignored: true
+            }
+            background: Rectangle {
+                visible: noteLink.visualFocus
+                anchors.fill: parent; anchors.margins: -2; radius: 2
+                color: "transparent"; border.width: 2
+                border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            }
         }
     }
     // The device rows' pickers: Teams' audio flyout in its speakerOnly /
