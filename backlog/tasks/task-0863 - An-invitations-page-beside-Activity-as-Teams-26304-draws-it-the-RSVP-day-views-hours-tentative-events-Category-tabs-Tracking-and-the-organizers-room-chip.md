@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T06:24:00Z'
-updated_date: '2026-12-19T04:02:00Z'
+updated_date: '2026-12-19T11:59:00Z'
 labels:
   - parity
   - desktop
@@ -50,4 +50,8 @@ cal34 (testpc2, Teams 26334.1703.5459.7547, 2026-12-19 03:30-03:43 UTC; test acc
 - AC #2, the invitation's page beside Activity: tabs Chat, Shared, Details, Recap, Meeting Whiteboard, +1 (Q&A), Add a tab, as on 26304; labels 14/20 #424242, the picked one 600 #242424 with a 3 px #5B5FC7 line 8 in; +1 #616161; the tabs 2 after the whole title (448 of a 1112 px page). Join 96x32 #5B5FC7, 14/600, no icon. Tracking 234 wide, its rows where OST's are; an unanswered attendee 'No response'. An updated invitation's time row is a banner: #FFFEF5 / #4C4400 / black, a 1 px #FDE300 / #FDEA3D / white edge, radius 3, a 16 px calendar, the new time 14/500 then the old one struck through, #817400 / #FEEE66 / white. Teams' event (mt v2.0) has no old time: it comes with the Activity item (read in cal35).
 - The organizer's page: the command bar as on 26304 (from Series on, Teams' items 3 to 5 px further right: text widths). Tracking lists the room under its answer: a 20 px door on #5B5FC7 / #7F85F5 / #FFF200 (white / #242424 / black), its name alone #616161 / #ADADAD / white; group headings 12/600 #707070 / #999999 / #999999. The room chip's glyph is Fluent's filled conference room at 14.
 - Built on cal-invite-page: the tabs (from the meeting's chat: SkypeTeamsProperties cid, else the join link), Shared, Add a tab on the meeting chat, 'No response', the room in Tracking, Join without its icon, the title and Tracking widths, the chip glyph, the banner (its old time to come).
+
+cal36 (OST on testpc2, 2026-12-19 11:40-11:54 UTC, a harness build of cal-invite-page with #770; test accounts, deleted after; Light, Dark, High contrast):
+- AC #2 side by side with cal34: the invitation's page beside Activity opened cal36's update each time; its tabs (Chat, Shared, Details, Recap, Meeting Whiteboard; Q&A fits in OST's page, 41 px wider than Teams' 1112, where Teams shows +1), Join without its icon, the whole title, Tracking 234 wide with 'No response' match. Still different: the page's details (Teams: the time row or its banner, the place with its icon, Hide meeting info; OST: its filled read-only fields), and the banner's old time: the update's Activity item has none in its templateParameters ({}) or location (the new DateTimeRange only); Activity now keeps the whole activityContext and the harness logs it, to read next.
+- The organizer's page (checked opened): the chip 'OST Test Room, Available' 162 wide; Tracking's room under 'Accepted: 1' with Teams' door and colours in all three themes; the headings' colours set to Teams 26334's (#707070 / #999999 / #999999).
 <!-- SECTION:NOTES:END -->
