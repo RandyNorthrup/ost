@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T00:37:00Z'
-updated_date: '2026-12-19T15:43:00Z'
+updated_date: '2026-12-19T15:47:00Z'
 labels:
   - parity
   - performance
@@ -62,6 +62,8 @@ Built so far (the #671 PR):
   - Idle 10 min: OST 0, Teams 0 (the receipt poll is gone with #778).
   - No 429.
 - Every remaining difference is explained in docs/perf/chat-service-requests.md, with its follow-up.
+
+- Correction (2026-12-19 16:00 UTC): Teams' count for the ten opens is 11, not 22. The recorder attached to some targets twice in `record` mode, so each request was logged twice; cmp849.py now counts a request once per target and millisecond, and the recorder attaches once. Start-up (record-launch) and idle were not affected.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -82,7 +84,7 @@ What was cut (each change in its own PR):
 
 Measured, 2026-12-19 (testpc2, OST Test 2):
 - Start-up, first 120 s: OST 36, Teams 8.
-- Opening ten chats: OST 89, Teams 22.
+- Opening ten chats: OST 89, Teams 11.
 - Idle 10 min: 0 for both.
 
 The write-up explains each remaining difference: Teams works from its own store and CSA's delta, while OST re-reads the chat list's older slices, the 48: streams, and each chat's page, thread and metadata. Each one has a follow-up task there.

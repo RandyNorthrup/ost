@@ -11,7 +11,7 @@ These are the latest runs, all for OST Test 2 against Teams 26334.1703.5459.7547
 | Situation | OST | Teams | What's left |
 |---|---|---|---|
 | Start-up, warm, first 120 s | 36 | 8 | TASK-0908, TASK-0909, TASK-0902 |
-| Opening ten chats | 89 | 22 | TASK-0916, TASK-0917 |
+| Opening ten chats | 89 | 11 | TASK-0916, TASK-0917 |
 | Idle, 10 minutes | 0 | 0 | none (TASK-0907) |
 | Receiving the 5-minute burst | 9 (7 with #726's delete fix) | 6 | none |
 
@@ -24,7 +24,7 @@ No run on this page has drawn a 429 since #726 and #764.
 - **Account:** OST Test 2, one client at a time. Teams desktop is stopped while OST runs, and OST is quit while Teams runs.
 - **Teams:** new Teams desktop on testpc2. Each run records its version and WebView2's.
   - Its network log comes from the WebView2 DevTools port: `record-launch` from the launch, `record` otherwise.
-  - Duplicates from the service worker are dropped.
+  - Duplicates from the service worker are dropped. A request logged twice, from the same target to the same millisecond, is counted once. In `record` mode the recorder attached to some targets twice until 2026-12-19, and the first count of the 13:20 opens (22) had each Teams request twice.
 - **OST:** a test-harness build in testpc2's WSL. The build's tree is named with each run.
   - The measured OST logs each request at debug (`RUST_LOG=…,teams_cli::api::client=debug`).
   - A first OST signs in a fresh profile. The measured OST then starts from that profile, as a returning user's start.
@@ -104,18 +104,18 @@ With #764 (2026-12-19 05:20 UTC, testpc1, OST Test 1):
 
 | Requests | OST | Teams 26334 |
 |---|---|---|
-| Read horizons (GET) | 13 | 10 |
-| Your read written (PUT consumptionhorizon) | 5 (the unread chats) | 10 (every open) |
-| Message pages | 13 | 2 |
+| Read horizons (GET) | 13 | 5 |
+| Your read written (PUT consumptionhorizon) | 5 (the unread chats) | 5 (3 chats) |
+| Message pages | 13 | 1 |
 | The conversation (`/conversations/{id}`, and again with `?view=…`) | 22 | 0 |
 | rcmetadata | 13 (6 chats answered 404) | 0 |
 | Thread | 13 | 0 |
 | Drafts (`/v1/users/ME/drafts`) | 10 (404 each time) | 0 |
-| **Total** | **89** | **22** |
+| **Total** | **89** | **11** |
 
 No 429 on either side.
 
-**Teams** opens a chat from its own store. On each open it reads the read horizons and writes your read. It read a page for only 2 of the ten chats.
+**Teams** opens a chat from its own store. It read the read horizons of 5 of the ten chats and wrote your read in 3 of them. It read a page for only 1 chat ("OST meet now check 3"), and no thread, rcmetadata or conversation.
 
 **OST** reads each chat afresh on every open:
 - the conversation twice;
