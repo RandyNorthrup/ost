@@ -899,14 +899,16 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
      - Next to it, the device name as a button (aria "Selected microphone: {{deviceName}}, open microphone options"). It opens a flyout: "Microphone" list, 17-segment level meter, "More audio settings".
   2. Speaker row (833394): speaker on/off ("Turn speaker off/on ({{shortcut}})"), volume slider (`enablePrejoinComputerAudioVolumeSlider` true), speaker-name flyout.
      - Measured on Teams desktop 26304 (testpc2, Windows 11, 2026-12-09): the speaker glyph itself is the on/off button (33 x 36, 17 in from the card's edge, 111 down; "Turn speaker off (Ctrl+Shift+U)", off: the muted speaker and "Turn speaker on (Ctrl+Shift+U)"), then the speaker's name as its flyout button. There is **no volume slider** there: the flag's prod value is limited to other platforms (`platform: [51, 49]`). Joining with it off joins with the speaker off (OST: the call's speaker volume 0 once connected, as the in-call audio pane's speaker button turns it off).
-  3. "Test mic and speaker" (773962). Disabled in another call or in the lobby: "Testing isn't available while you're in another meeting." / "…waiting to join the meeting." In Teams 26334's lobby it keeps its link colour (#4F52B2; s39, 2026-12-19).
-- **The lobby as Teams 26334.1703.5459.7547 draws it** (no theme, testpc2, 2026-12-19, s39; TASK-0888):
+  3. "Test mic and speaker" (773962). Disabled in another call or in the lobby: "Testing isn't available while you're in another meeting." / "…waiting to join the meeting." Teams 26334's lobby keeps it working: its link colour (#4F52B2; s39), and a click opens the test (s40, 2026-12-19).
+- **The lobby as Teams 26334.1703.5459.7547 draws it** (no theme, testpc2, 2026-12-19, s39 in Light, s40 in Light, Dark and High contrast; TASK-0888):
   - The pre-join stays as it was, with these changes.
   - The account card stays at the top, its Change disabled (#BDBDBD).
   - The heading becomes "Hi, <name>. Someone will let you in shortly." (20/600, compact 16), with the meeting's title under it in the date line's place (14/600 #424242, 37 under the heading's top, compact 31).
-  - The audio options are disabled: radios grey, the chosen option's label as it was and the others' #BDBDBD. Computer audio's header turns #F5F5F5 (Light).
-  - Join now is disabled (#F0F0F0, its text #BDBDBD) and Cancel stays.
-  - The footer stays: "Need help?" at 688 without a theme, 686 with the theme's info button in the row or in High contrast.
+  - The audio options are disabled: radios grey, the chosen option's label as it was and the others' #BDBDBD (Dark #5C5C5C). Computer audio's header turns #F5F5F5 (Dark #1F1F1F).
+  - High contrast: Computer audio keeps its #1AEBFF band, its ring and dot #3FF23F; the other options' cards fill #3FF23F, border and all, their labels black.
+  - "Test mic and speaker" still opens the test.
+  - Join now is disabled (#F0F0F0, its text #BDBDBD; Dark #141414 and #5C5C5C; High contrast black and #3FF23F), with no border, and Cancel stays.
+  - The footer stays: "Need help?" at 688 without a theme in Light and Dark, 686 with the theme's info button in the row. High contrast draws a 1 px frame round the window, so the footer row ends 2 higher: 686.
   - Auto-mute notice: "There are already {{participantsCount}} people in the meeting. We have muted your mic." Traced (calling-app `U8`/`V8`, 527114 `shouldParticipantBeMuted`): the preheated call's `subscribedCallChangedEvent{numParticipantsNoBots, newAutomuteValue}`; `newAutomuteValue` is true when you aren't muted already and the call isn't disconnected and its participant count is at least `preJoinAutoMuteParticipantThreshold` (4 in prod). The pre-join then switches the mic off once (`withAudio: false, wasAutomuteTriggered`) and shows the text as the mic switch's tooltip (`calling-pre-join-automute-tooltip-with-timer`). OST counts the preheated call's people the same way (`roster::prejoin_people`: connected, no bots, not our endpoint).
 - Toggles call `setCallPrejoinState(newState, callingIntentId)` and `updatePrejoinDevicesConfiguration(callingIntentId, cameraOn, microphoneOn, speakerOn)`.
 
