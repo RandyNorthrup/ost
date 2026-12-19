@@ -23,6 +23,12 @@ build-options:
     # (6.140.0: build 1's, 2026-12-15 00:00 UTC). Set a new one with a new
     # version, never with a new build of the same one.
     SOURCE_DATE_EPOCH: '1797292800'
+    # Python's string hashing fixed: Qt WebEngine's gn_find_mocables.py
+    # prints the headers to moc from a set, so with a random hash seed each
+    # build listed them, and linked their moc objects, in another order (the
+    # only difference between two clean builds of 6.140.0 on different
+    # hosts, 2026-12-19). It changes nothing else.
+    PYTHONHASHSEED: '0'
 modules:
   # 7-Zip for Qt's archives (fetch-qt.sh), build time only.
   - name: 7zip
