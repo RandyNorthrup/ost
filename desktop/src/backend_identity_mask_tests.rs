@@ -1614,7 +1614,7 @@ fn card_inputs_come_back_from_the_version_shown() {
     let src = include_str!("backend_chat.rs");
     let at = src.find("pub fn card_invoke(").unwrap();
     let invoke = &src[at..at + 9000];
-    assert!(invoke.contains("let shown_key = op.replacen(\"refresh:\", \"\", 1);"));
+    assert!(invoke.contains("let shown_key = card_shown_key(&op);"));
     assert!(invoke.contains("self.card_from_store(&target, Some(&shown_key), action, inputs)"));
     assert!(
         invoke.contains(".card_shown\n                        .insert(shown_key, value.clone())")
@@ -1626,8 +1626,12 @@ fn card_inputs_come_back_from_the_version_shown() {
     let remask = &src[at..];
     let remask = &remask[..remask.find("\n}\n").unwrap()];
     assert!(remask.contains("card_shown.clear()"));
-    let qml = include_str!("../qml/Conversation.qml");
-    assert!(qml.contains("root.cardOverrides = ({})"));
+    // (The cards' actions live in BotCardActions, every view's: Conversation,
+    // posts, Discover.)
+    let qml = include_str!("../qml/BotCardActions.qml");
+    let at = qml.find("function onMaskingGenerationChanged()").unwrap();
+    assert!(qml[at..at + 300].contains("root.cardOverrides = ({})"));
+    assert!(qml.contains("if (req && req.seq <= root.maskedBefore) return"));
 }
 
 /// The main meeting a breakout room returns to through its lobby keeps the
@@ -1775,9 +1779,9 @@ fn a_hidden_name_in_a_body_without_tags_is_masked() {
 /// call it was asked for.
 #[test]
 fn edits_card_answers_and_late_recorder_answers_follow_their_own_view() {
-    let qml = include_str!("../qml/Conversation.qml");
+    let qml = include_str!("../qml/BotCardActions.qml");
     let at = qml.find("function onMaskingGenerationChanged()").unwrap();
-    assert!(qml[at..at + 600].contains("root.cardFooters = ({})"));
+    assert!(qml[at..at + 300].contains("root.cardFooters = ({})"));
     let chat = include_str!("backend_chat.rs");
     assert_eq!(
         chat.matches("self.quote_from_view(&self.chat_of(&message_id.to_string()), quote_json)")
@@ -4254,15 +4258,25 @@ fn an_im_back_goes_as_the_bot_gave_it() {
     assert!(!suggested.to_string().contains("Ann Lee"), "{suggested}");
     let (sent, _) = card_restored(&pairs, suggested, json!({}));
     assert_eq!(sent["text"], "ping Ann Lee");
-    // Every imBack goes through it.
+    // Every imBack goes through it: a chat's cards, a post's, and a bot's
+    // suggested imBack.
     let conversation = include_str!("../qml/Conversation.qml");
     assert_eq!(
         conversation
-            .matches("onImBack: b => root.sendImBack(msg.modelData, cardLoader.index, b)")
+            .matches(
+                "onImBack: b => botCards.imBackButton(b, msg.modelData, cardLoader.index, \"\")"
+            )
             .count(),
         2
     );
-    assert!(conversation.contains("root.chats.itemAsSent(JSON.stringify(root.cardTarget(m))"));
+    let actions = include_str!("../qml/BotCardActions.qml");
+    assert!(actions.contains("root.chatApi.itemAsSent(JSON.stringify(root.cardTarget(m, postId)), root.cardInvokeTag + key,"));
+    let post = include_str!("../qml/PostBody.qml");
+    assert_eq!(
+        post.matches("onImBack: b => root.actions.imBackButton(b, root.message,")
+            .count(),
+        2
+    );
     for card in [
         include_str!("../qml/HeroCard.qml"),
         include_str!("../qml/ListCard.qml"),
@@ -4272,6 +4286,15 @@ fn an_im_back_goes_as_the_bot_gave_it() {
     let main = include_str!("../qml/Main.qml");
     assert_eq!(main.matches("Backends.chat.itemAsSent(").count(), 2);
     assert!(!main.contains("esc(action.text)"));
+    // The card version a request is about is the same for every request on
+    // the card, whichever view's form its op takes.
+    use crate::backend::chat::card_shown_key;
+    assert_eq!(card_shown_key("conv-invoke-12:1:0"), "conv-invoke-12:1:0");
+    assert_eq!(
+        card_shown_key("card-invoke-34:7|refresh:1:0"),
+        "card-invoke-34:1:0"
+    );
+    assert_eq!(card_shown_key("card-invoke-34:8|1:0"), "card-invoke-34:1:0");
     forget();
 }
 

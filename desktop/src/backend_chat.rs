@@ -3821,7 +3821,7 @@ impl qobject::ChatBackend {
             serde_json::from_str(&target_json.to_string()).unwrap_or_default();
         let item: serde_json::Value =
             serde_json::from_str(&item_json.to_string()).unwrap_or_default();
-        let shown = shown_key.to_string();
+        let shown = card_shown_key(&shown_key.to_string());
         let shown = (!shown.is_empty()).then_some(shown.as_str());
         let (item, _) = self.card_from_store(&target, shown, item, json!({}));
         QString::from(item.to_string().as_str())
@@ -3846,7 +3846,7 @@ impl qobject::ChatBackend {
             serde_json::from_str(&inputs_json.to_string()).unwrap_or(json!({}));
         // As the bot sent it, not as the masked view shows it (Codex): from
         // the card version this view shows.
-        let shown_key = op.replacen("refresh:", "", 1);
+        let shown_key = card_shown_key(&op);
         let (action, inputs) = self.card_from_store(&target, Some(&shown_key), action, inputs);
         // A messageBack (a plain Action.Submit, msteams messageBack, or a
         // hero card's button): its displayText goes to the chat first, as
@@ -13066,6 +13066,22 @@ pub(super) fn card_pairs(
 /// `action` and `inputs` with what the view showed (`pairs`' first) put
 /// back as it was sent (their second): the action whole, and each input's
 /// value by that input's own pair.
+/// The card version a request's `op` is about, the same for every request
+/// on that card (a refresh's too): the view's tag and the card's key, from
+/// "<tag><key>" or BotCardActions' "<tag><seq>|[refresh:]<key>". What the
+/// bot's answer replaced the card with is kept by it (card_shown), so the
+/// next action on the card maps back to what the bot sent (TASK-0642).
+pub(super) fn card_shown_key(op: &str) -> String {
+    let op = op.replacen("refresh:", "", 1);
+    match op.split_once('|') {
+        Some((head, key)) => {
+            let tag = head.trim_end_matches(|c: char| c.is_ascii_digit());
+            format!("{tag}{key}")
+        }
+        None => op,
+    }
+}
+
 pub(super) fn card_restored(
     pairs: &[(serde_json::Value, serde_json::Value)],
     action: serde_json::Value,
