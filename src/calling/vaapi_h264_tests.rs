@@ -61,7 +61,9 @@ fn the_low_power_encoder_is_taken_where_its_the_only_one() {
 fn a_drivers_own_parameter_sets_are_left_out() {
     // A coded IDR as a driver may write it: its own SPS and PPS, then the
     // slice. Ours go first; the driver's would be a second, different set.
-    let coded = [0, 0, 0, 1, 0x67, 0x42, 0, 0, 1, 0x68, 0xce, 0, 0, 1, 0x65, 0x88, 0x84];
+    let coded = [
+        0, 0, 0, 1, 0x67, 0x42, 0, 0, 1, 0x68, 0xce, 0, 0, 1, 0x65, 0x88, 0x84,
+    ];
     assert_eq!(slices(&coded), vec![vec![0x65, 0x88, 0x84]]);
     let p = [0, 0, 0, 1, 0x41, 0x9a];
     assert_eq!(slices(&p), vec![vec![0x41, 0x9a]]);
