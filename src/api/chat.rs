@@ -3585,8 +3585,11 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .and_then(|c| c.as_str())
                 .unwrap_or_default();
             let alerts = conv.properties.as_ref().and_then(|p| p.get("alerts"));
+            // (Teams takes a chat's hidden time from historyHiddenTime, else
+            // unpinnedTime: module 141703's R6.)
+            let unpinned = conv.properties.as_ref().and_then(|p| p.get("unpinnedTime"));
             tracing::info!(
-                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} declined_hidden={declined_hidden} no_last={no_last} creator_is_me={} alerts={alerts:?}",
+                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} unpinned={unpinned:?} declined_hidden={declined_hidden} no_last={no_last} creator_is_me={} alerts={alerts:?}",
                 !creator.is_empty() && creator.eq_ignore_ascii_case(&me)
             );
         }
