@@ -150,6 +150,8 @@ lint_py() {
   python3 -m unittest tools/fonts/test_ost_sans.py || return 1
   # The virtual FIDO2 key's authenticator and CTAPHID framing (no device or root needed).
   python3 -m unittest tools/testinfra/fidokey/test_fidokey.py || return 1
+  # The harness's args-file runner (tools/testinfra/harness/ost-run-args.sh, TASK-0835).
+  python3 -m unittest tools/testinfra/harness/test_ost_run_args.py || return 1
   # The overlap scan's pixel checks (bleed.py, seethrough.py) over synthetic windows. They need
   # Pillow (python3-pil), which the lint venv (Ruff only) hasn't: the system interpreter runs them.
   /usr/bin/python3 -m unittest tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py

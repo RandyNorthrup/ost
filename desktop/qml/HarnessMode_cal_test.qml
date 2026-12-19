@@ -33,7 +33,14 @@ QtObject {
         property int step: 0
         property var cardSeen: []
         onRunningChanged: console.warn("CALTEST running", running)
-        Component.onCompleted: if (args.indexOf("--cal-test") >= 0) console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, calendarBackend.calendarJson.length)
+        Component.onCompleted: if (args.indexOf("--cal-test") >= 0) {
+            console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, calendarBackend.calendarJson.length)
+            // A picture path as the first argument makes other harness runs take their picture
+            // after ~30 s and quit. A --cal-test run quits by itself, and quitting under it cut a
+            // schedule-and-cancel run short after it had sent (TASK-0835, 2026-12-19): ignored
+            // here (HarnessMode_see_more_test.qml leaves --cal-test runs alone). Pictures: --shots=<dir>.
+            if (window.shotPath.length > 0) console.warn("CALTEST picture-and-quit ignored: --cal-test quits by itself; use --shots=<dir> for pictures (got", window.shotPath + ")")
+        }
         property string done: ""
         // --cal-cancel: the id of the event whose page it opened (TASK-0835).
         property string cancelId: ""
