@@ -132,7 +132,15 @@ function elevatedFlyout(it) {
 /** A Rectangle, or a QML type built on one (a Foo.qml whose root is a Rectangle keeps its own
  * name, so it's known by its properties). */
 const isRectLike = it => typeOf(it) === "QQuickRectangle"
-    || (it.color !== undefined && it.radius !== undefined && it.border !== undefined && it.gradient !== undefined);
+    || (it.color !== undefined && it.radius !== undefined && "border" in it && it.gradient !== undefined);
+/** How a Rectangle's border is read (opts.borderOf). Reading QML's `border` makes the rectangle's
+ * pen, and from then on Qt draws the rectangle as opaque (0,0,0,0), a black box, whenever its colour
+ * goes fully transparent (QTBUG-137166; TASK-0877: the scan's own reads turned the hover card's
+ * hovered row black once the pointer left it). The scan passes a reader that doesn't make the pen
+ * (OverlapScan.qml: WindowTool.rectBorder, null when the rectangle has none); without one (the
+ * unit tests' plain objects) the property is read. Never read `border` directly here. */
+let borderOf = it => it.border;
+const hasOutline = it => { const b = borderOf(it); return !!b && b.width > 0 && !!b.color && b.color.a > 0.02; };
 /** The opacity an item is painted with: its own times each of its ancestors'. */
 function chainOpacity(it) {
     let o = 1;
@@ -182,7 +190,7 @@ const isHolder = it => /^QQuick(Item|MouseArea|Flickable|ListView|GridView|PathV
  * anything else that draws (a Canvas, a Shape, an effect), with its shown rectangle. */
 function paintersOf(it, out = []) {
     if (!it || !it.visible || it.opacity < 0.02) return out;
-    const paints = isRectLike(it) ? peakAlpha(it) > 0.02 || (it.border && it.border.width > 0 && it.border.color && it.border.color.a > 0.02) : !isHolder(it);
+    const paints = isRectLike(it) ? peakAlpha(it) > 0.02 || hasOutline(it) : !isHolder(it);
     if (paints && it.width > 0 && it.height > 0) {
         const v = shown(it);
         if (v.w > 0 && v.h > 0) out.push({ it, r: v, fill: isRectLike(it) && peakAlpha(it) > 0.02 });
@@ -566,6 +574,11 @@ export function deliberateStack(f) {
  * it, texts that overlap by 2 x 2 px or more count, but for looseTouch.
  */
 export function findOverlaps(root, windowWidth, T, limit = 80, opts = {}) {
+    const before = borderOf;
+    if (opts && typeof opts.borderOf === "function") borderOf = opts.borderOf;
+    try { return findOverlapsWith(root, windowWidth, T, limit, opts); } finally { borderOf = before; }
+}
+function findOverlapsWith(root, windowWidth, T, limit, opts) {
     const order = [], paint = new Map(), layer = new Map();
     (function walk(it, lay) {
         if (!it || !it.visible || it.opacity < 0.02) return;

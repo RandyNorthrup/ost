@@ -72,9 +72,17 @@ const CHATSVCAGG: &str = "https://chatsvcagg.teams.microsoft.com";
 pub struct TeamsClient {
     http: reqwest::Client,
     config: std::sync::Arc<Config>,
+    session: u64,
 }
 
 impl TeamsClient {
+    /// The sign-in session this client was made in ([`crate::auth::session`]):
+    /// work done with it keeps what it brings only while that sign-in holds
+    /// (a sign-out, or a sign-in as another account, ends it).
+    pub fn session(&self) -> u64 {
+        self.session
+    }
+
     /// The signed-in user's display name, for message `imdisplayname`.
     pub fn display_name(&self) -> Option<String> {
         self.config.display_name()
@@ -153,6 +161,8 @@ impl TeamsClient {
     /// than its other tokens; see [`crate::auth::oauth::refresh_expired`]).
     pub async fn new() -> Result<Self> {
         let started = std::time::Instant::now();
+        // (Before the config: the sign-in it belongs to.)
+        let session = crate::auth::session();
         let mut config = Config::shared()?;
 
         if crate::auth::oauth::needs_refresh(&config) {
@@ -187,7 +197,11 @@ impl TeamsClient {
             ms = started.elapsed().as_millis() as u64,
             "TeamsClient::new"
         );
-        Ok(Self { http, config })
+        Ok(Self {
+            http,
+            config,
+            session,
+        })
     }
 
     /// A client over `config` as it is (no refresh), through this thread's
@@ -198,6 +212,7 @@ impl TeamsClient {
         Self {
             http: token_hosts::http_client(),
             config: std::sync::Arc::new(config),
+            session: crate::auth::session(),
         }
     }
 
@@ -987,10 +1002,12 @@ impl TeamsClient {
             .iter()
             .fold(req, |r, (k, v)| r.header(*k, *v))
             .json(body);
-        let resp = self
-            .chat_send(url, req)
-            .await
-            .with_context(|| format!("Chat {} {} failed", method, url))?;
+        // (A user property written: the kept properties are read again,
+        // TASK-0883.)
+        super::user_props::wrote(self, &method, url);
+        let resp = self.chat_send(url, req).await;
+        super::user_props::wrote(self, &method, url);
+        let resp = resp.with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
     }
 
@@ -1009,10 +1026,12 @@ impl TeamsClient {
             .request(method.clone(), url)
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
-        let resp = self
-            .chat_send(url, self.chat_product(resp))
-            .await
-            .with_context(|| format!("Chat {} {} failed", method, url))?;
+        // (A user property written: the kept properties are read again,
+        // TASK-0883.)
+        super::user_props::wrote(self, &method, url);
+        let resp = self.chat_send(url, self.chat_product(resp)).await;
+        super::user_props::wrote(self, &method, url);
+        let resp = resp.with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
     }
 

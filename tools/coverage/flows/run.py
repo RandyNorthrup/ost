@@ -10,6 +10,9 @@ Each flow is a directory with:
                  timeout <secs>         the flow's own time limit, from the app's start
                                         through its last step (default 120); a flow over it
                                         fails. Once, before the other steps.
+                 log <targets>          more of the app's log for this flow (RUST_LOG
+                                        directives added to the run's, such as
+                                        teams_cli::api::chat_sync=info). Before the others.
                  wait <secs> <regex>    until the app's log has a line matching it
                  rc <command>           a harness command (desktop/qml/HarnessTimers.qml:
                                         "js <expression>" logs "RC js <its JSON>")
@@ -29,6 +32,15 @@ Each flow is a directory with:
                                         sent
                  nolog <regex>          checked once the app has quit: no line of the app's
                                         log matches it
+                 phase <name>           the mock services' routes for that phase answer from now
+                                        on (routes.json "phase"; something that changed while
+                                        the app was closed, say)
+                 restart                quit the app through the harness (its profile written)
+                                        and start it again on the same profile and mock
+                                        services, as a user reopening it
+                 samequery <METHOD> <url prefix> <query name>
+                                        checked once the app has quit: such requests were sent
+                                        more than once, all with the same value for that name
                In a step, {work} is the flow's own folder (the app's downloads go to its
                downloads/, XDG_DOWNLOAD_DIR).
 
@@ -60,6 +72,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 # A flow's time limit when its steps.txt names none.
 DEFAULT_TIMEOUT = 120
@@ -88,6 +101,7 @@ class Flow:
         self.wanted = []
         self.unwanted = []
         self.unlogged = []
+        self.same = []
         self.pushes = 0
         self.steps = self.read_steps()
         first = self.steps[0][1].split() if self.steps else []
@@ -96,8 +110,12 @@ class Flow:
             self.steps = self.steps[1:]
         else:
             self.timeout = DEFAULT_TIMEOUT
-        if any(line.split()[0] == "timeout" for _, line in self.steps):
-            raise FlowFailed("timeout goes first in steps.txt, once")
+        self.log_targets = ""
+        while self.steps and self.steps[0][1].split()[0] == "log":
+            self.log_targets += "," + self.steps[0][1].split(" ", 1)[1].strip()
+            self.steps = self.steps[1:]
+        if any(line.split()[0] in ("timeout", "log") for _, line in self.steps):
+            raise FlowFailed("timeout and log go first in steps.txt")
         self.deadline = None
 
     def read_steps(self):
@@ -169,18 +187,58 @@ class Flow:
             # from the network is ever loaded here)
             QTWEBENGINE_DISABLE_SANDBOX="1",
             XDG_RUNTIME_DIR=self.runtime_dir(),
-            RUST_LOG=os.environ.get("RUST_LOG", "warn,ost_desktop=info"),
+            RUST_LOG=os.environ.get("RUST_LOG", "warn,ost_desktop=info") + self.log_targets,
             NO_COLOR="1",
         )
         os.makedirs(env["XDG_DOWNLOAD_DIR"], exist_ok=True)
-        open(self.rc, "w").close()
+        self.app_env = env
+        open(self.log, "w").close()
         self.deadline = time.time() + self.timeout
+        self.launch()
+
+    def launch(self):
+        """Start the app, its harness reading a new, empty rc file (a second
+        run must not replay the first's commands); its log goes on."""
+        open(self.rc, "w").close()
+        self.rc_count = 0
         self.app_proc = subprocess.Popen(
             self.app + [f"--rc-commands={self.rc}"],
-            env=env,
-            stdout=open(self.log, "w"),
+            env=self.app_env,
+            stdout=open(self.log, "a"),
             stderr=subprocess.STDOUT,
         )
+
+    def quit_app(self):
+        """Quit the app through the harness (a coverage build writes its
+        profile at a normal exit); None when it quit cleanly, else what went
+        wrong."""
+        if not self.app_proc or self.app_proc.poll() is not None:
+            return (
+                None
+                if not self.app_proc or self.app_proc.returncode == 0
+                else (f"the app exited with status {self.app_proc.returncode}")
+            )
+        self.send("js Qt.callLater(Qt.quit)")
+        try:
+            self.app_proc.wait(45)
+        except subprocess.TimeoutExpired:
+            self.app_proc.send_signal(signal.SIGTERM)
+            try:
+                self.app_proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.app_proc.kill()
+            return "the app didn't quit through the harness within 45 s"
+        if self.app_proc.returncode != 0:
+            return f"the app exited with status {self.app_proc.returncode}"
+        return None
+
+    def restart(self):
+        problem = self.quit_app()
+        if problem:
+            raise FlowFailed(problem)
+        since = len(self.lines())
+        self.launch()
+        self.wait(120, STARTED, since)
 
     def runtime_dir(self):
         d = os.path.join(self.dir, "run")
@@ -292,6 +350,12 @@ class Flow:
                     self.unwanted.append(rest.split(" ", 1))
                 elif word == "nolog":
                     self.unlogged.append(rest)
+                elif word == "phase":
+                    open(os.path.join(self.state, f"phase-{rest.strip()}"), "w").close()
+                elif word == "restart":
+                    self.restart()
+                elif word == "samequery":
+                    self.same.append(rest.split(" ", 2))
                 else:
                     raise FlowFailed(f"unknown step {word!r}")
             except FlowFailed as e:
@@ -302,20 +366,7 @@ class Flow:
         profile at a normal exit) and stop the mock services. None when the
         app quit cleanly (exit status 0), else what went wrong: a crash
         before or during the quit fails the flow too."""
-        problem = None
-        if self.app_proc and self.app_proc.poll() is None:
-            self.send("js Qt.callLater(Qt.quit)")
-            try:
-                self.app_proc.wait(45)
-            except subprocess.TimeoutExpired:
-                problem = "the app didn't quit through the harness within 45 s"
-                self.app_proc.send_signal(signal.SIGTERM)
-                try:
-                    self.app_proc.wait(10)
-                except subprocess.TimeoutExpired:
-                    self.app_proc.kill()
-        if problem is None and self.app_proc and self.app_proc.returncode != 0:
-            problem = f"the app exited with status {self.app_proc.returncode}"
+        problem = self.quit_app()
         if self.mock_proc:
             open(os.path.join(self.state, "stop"), "w").close()
             try:
@@ -343,6 +394,16 @@ class Flow:
             hit = next((r for r in sent if r["method"] == method and r["url"].startswith(prefix)), None)
             if hit:
                 raise FlowFailed(f"norequest: {method} {hit['url'][:200]} was sent")
+        for method, prefix, name in self.same:
+            values = [
+                urllib.parse.parse_qs(urllib.parse.urlsplit(r["url"]).query).get(name, [""])[0]
+                for r in sent
+                if r["method"] == method and r["url"].startswith(prefix)
+            ]
+            if len(values) < 2 or len(set(values)) != 1:
+                raise FlowFailed(
+                    f"samequery: {method} {prefix} sent {len(values)} times with {name}={sorted(set(values))}"
+                )
         for regex in self.unlogged:
             pat = re.compile(regex)
             hit = next((line for line in self.lines() if pat.search(line)), None)

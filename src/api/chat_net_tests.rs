@@ -2168,6 +2168,65 @@ async fn the_chat_list_as_teams_lists_it() {
         assert!(chat_names_left());
     }
 
+    // 8. An untitled chat whose member read finds no members, or that the
+    // service refuses (a chat you left), isn't read again at the next list
+    // read (TASK-0880: one was read after every list read of a burst); a
+    // changed roster, or the TTL passing, reads it again. A server error
+    // is asked again at the next list read.
+    {
+        use std::sync::{Arc, Mutex};
+        let server = MockServer::start();
+        let client = server.sign_in();
+        mock_aad(&server, "test-mt");
+        let empty = "19:none-empty-net0880@thread.v2";
+        let refused = "19:none-refused-net0880@thread.v2";
+        let failing = "19:none-failing-net0880@thread.v2";
+        let roster = Arc::new(Mutex::new("1".to_string()));
+        let rows_roster = roster.clone();
+        server.on("GET", CSA, move |_| {
+            let empty_roster = rows_roster.lock().unwrap().clone();
+            Reply::json(
+                200,
+                json!({"conversations": [
+                    {"id": empty, "threadProperties": {"threadType": "chat", "rosterVersion": empty_roster}},
+                    {"id": refused, "threadProperties": {"threadType": "chat", "rosterVersion": "1"}},
+                    {"id": failing, "threadProperties": {"threadType": "chat", "rosterVersion": "1"}},
+                ]}),
+            )
+        });
+        server.json("GET", &thread_url(empty), 200, json!({"members": []}));
+        server.json("GET", &thread_url(refused), 403, json!({}));
+        server.json("GET", &thread_url(failing), 500, json!({}));
+        mock_short_profiles(&server, SHORT_PROFILE, vec![]);
+        let reads = |id: &str| server.requests_to(&thread_url(id)).len();
+
+        list_chats_data(&client, 50).await.unwrap();
+        assert_eq!((reads(empty), reads(refused)), (1, 1));
+        let failed = reads(failing);
+        assert!(failed >= 1);
+        list_chats_data(&client, 50).await.unwrap();
+        assert_eq!((reads(empty), reads(refused)), (1, 1), "read again");
+        assert!(reads(failing) > failed, "a server error is asked again");
+
+        // The empty chat's roster changes; the refused one's answer is
+        // older than the TTL: both are read again, once.
+        *roster.lock().unwrap() = "2".to_string();
+        {
+            let mut missing = TITLE_MEMBERS_MISSING.lock().unwrap();
+            let (_, at) = missing
+                .as_mut()
+                .and_then(|m| m.get_mut(refused))
+                .expect("the refused read is kept");
+            *at = std::time::Instant::now()
+                .checked_sub(TITLE_MISSING_TTL + std::time::Duration::from_secs(1))
+                .unwrap();
+        }
+        list_chats_data(&client, 50).await.unwrap();
+        assert_eq!((reads(empty), reads(refused)), (2, 2));
+        list_chats_data(&client, 50).await.unwrap();
+        assert_eq!((reads(empty), reads(refused)), (2, 2));
+    }
+
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
 }

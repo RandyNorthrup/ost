@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: --accounts-cmd
+// harness-flags: always
+// always: OST_ACCOUNTS_CMD=<file> runs it without --accounts-cmd (a plain
+//   launch, as the account switcher needs; docs/desktop.md).
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes

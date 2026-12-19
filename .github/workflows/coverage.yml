@@ -177,9 +177,21 @@ jobs:
           fi
           built=$(date +%s)
           python3 tools/coverage/flows/run.py --app "$app" --mock target/llvm-cov-target/debug/ost-mock-services \
-            --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/settings tools/coverage/flows/calendar tools/coverage/flows/files tools/coverage/flows/chat tools/coverage/flows/chat_load
+            --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/settings tools/coverage/flows/calendar tools/coverage/flows/files tools/coverage/flows/chat tools/coverage/flows/chat_load tools/coverage/flows/chat-cold
           end=$(date +%s)
           echo "Integration flows: $((end - start)) s in all, $((built - start)) s of it building, $((end - built)) s running the flows" | tee -a "$GITHUB_STEP_SUMMARY"
+      # A failed flow's logs and what the mock services got (synthetic data
+      # only: the flows' fake account, ids and tokens).
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flow-logs
+          path: |
+            ${{ runner.temp }}/flows/*/app.log
+            ${{ runner.temp }}/flows/*/mock.log
+            ${{ runner.temp }}/flows/*/mock/requests.json
+            ${{ runner.temp }}/flows/*/mock/trouter.jsonl
+          retention-days: 7
       # The report needs the packages again: without them it covers only the
       # root package's (teams-cli's) files and leaves the desktop out.
       - name: Coverage summary

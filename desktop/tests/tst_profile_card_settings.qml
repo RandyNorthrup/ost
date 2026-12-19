@@ -29,6 +29,15 @@ Item {
         function loadProfileCard(id) {}
         function openExternal(url) { opened = opened.concat([url]) }
         function copyText(text) {}
+        // (The card's avatar: a person's name and picture, TASK-0853.)
+        property string userMri: ""
+        signal photoReady(string id)
+        signal personNameReady(string id, string name)
+        function personName(id) { return "" }
+        function knownPersonName(id) { return "" }
+        function photoFor(id, name) { return "" }
+        function photoAbsent(id, name) { return false }
+        function rememberPersonName(id, name) {}
     }
     QtObject {
         id: chatBackend

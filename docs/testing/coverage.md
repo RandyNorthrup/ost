@@ -243,9 +243,22 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   drive the app with harness commands (`rc js …`), wait for log lines,
   check values the app shows (`expect … == <JSON>`) and check the requests
   the services got (`request`; `norequest` for one that must not be sent,
-  `nolog` for a log line that must not appear). `rc watch <backend> <signal>,…` logs a
-  backend's signals (an action's answer) for a wait. Any miss fails the
-  flow, and any failed flow fails the job.
+  `nolog` for a log line that must not appear). `rc watch <backend>
+  <signal>,…` logs a backend's signals (an action's answer) for a wait.
+  Any miss fails the flow, and any failed flow fails the job; the job
+  keeps each failed flow's app log, the mock services' log, the requests
+  they got and the pushes they sent (the `flow-logs` artifact, 7 days).
+- **Starts.** `restart` quits the app through its harness and starts it
+  again on the same profile and mock services, as a user reopening it, so
+  a flow can check what one start keeps for the next. `phase <name>`
+  changes the services' answers from then on: a route that names that
+  phase (`"phase": "<name>"`) answers in place of the others for its
+  method and prefix, as when something changed while the app was closed.
+  A route that names a header (`"header": {"name": …, "value": …}`)
+  answers only requests with it (Teams' sync token, say). `samequery
+  <METHOD> <url> <name>` checks that every such request had the same
+  value for that query parameter (Trouter's endpoint id across a
+  restart), and a flow's `log <targets>` adds to the app's log for it.
 - **Time.** Each flow names its own limit (`timeout <secs>`, its first
   step; 120 s when it names none) and fails past it. The workflow gives
   all the flows 10 minutes together (`run.py --budget 600`): a flow that
@@ -271,7 +284,12 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   and chats: the chat list, a chat opened and read, a message sent, pushes
   on the push channel (a new message in the open chat, one in another chat
   that turns it unread, someone typing) and the open chat's menus (a
-  reaction, Pin, Rename, Mute, Delete).
+  reaction, Pin, Rename, Mute, Delete); a chat the chat service fails to
+  load (issue #671: its pane says why, and the app-wide error line stays
+  down); and a chat made for you while OST was closed (TASK-0707): at the
+  next start, the push channel's report of lost pushes, the chat sync
+  read from the token the last start kept, the new chat's first page read
+  and the chat shown unread, under the same push endpoint.
 
 ## Left out of the measurement
 

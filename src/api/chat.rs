@@ -949,6 +949,29 @@ const TITLE_READ_GAP: std::time::Duration = std::time::Duration::from_millis(500
 /// out (as the gate itself does); a longer one leaves them for later.
 const TITLE_HOLD_WAITED: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// Group chats whose member read for their name found no members, or
+/// was refused (HTTP 4xx other than 429: a chat you left stays listed), by
+/// chat: the roster version it was read at and when (TASK-0880). The chat
+/// list doesn't read them again while the roster is the same, for
+/// `TITLE_MISSING_TTL`.
+type MissingMembers = std::collections::HashMap<String, (String, std::time::Instant)>;
+static TITLE_MEMBERS_MISSING: std::sync::Mutex<Option<MissingMembers>> =
+    std::sync::Mutex::new(None);
+const TITLE_MISSING_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Whether a member read for a chat's name answered for now: it found no
+/// members, or the service refused it (not a throttle, a server error or
+/// a failed connection, which are asked again at the next list read).
+fn members_missing(read: &Result<Vec<String>>) -> bool {
+    match read {
+        Ok(m) => m.is_empty(),
+        Err(e) => e
+            .chain()
+            .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+            .is_some_and(|h| (400..500).contains(&h.status) && h.status != 429),
+    }
+}
+
 /// The last list read left some untitled chats' members unread (the chat
 /// service asked to wait): the next list read names them.
 static TITLES_LEFT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1292,6 +1315,9 @@ async fn generated_titles(
     let mut need: Vec<(String, String)> = Vec::new();
     {
         let cache = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
+        let missing = TITLE_MEMBERS_MISSING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         for (id, roster) in read {
             match cache
                 .as_ref()
@@ -1301,6 +1327,11 @@ async fn generated_titles(
                 Some((_, m)) => {
                     members.insert(id.clone(), m.clone());
                 }
+                // (Read lately and found none: not again yet.)
+                None if missing
+                    .as_ref()
+                    .and_then(|m| m.get(id))
+                    .is_some_and(|(r, at)| r == roster && at.elapsed() < TITLE_MISSING_TTL) => {}
                 None => need.push((id.clone(), roster.clone())),
             }
         }
@@ -1344,7 +1375,16 @@ async fn generated_titles(
                 .await;
         let mut cache = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
         let cache = cache.get_or_insert_with(Default::default);
+        let mut missing = TITLE_MEMBERS_MISSING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let missing = missing.get_or_insert_with(Default::default);
         for ((id, roster), m) in chunk.into_iter().zip(read) {
+            if members_missing(&m) {
+                missing.insert(id.clone(), (roster.clone(), std::time::Instant::now()));
+            } else if m.is_ok() {
+                missing.remove(&id);
+            }
             match m {
                 Ok(m) if !m.is_empty() => {
                     cache.insert(id.clone(), (roster, m.clone()));
@@ -3149,15 +3189,19 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     );
     // (A meeting chat whose roster changed since the sync listed its
     // members makes the next sync due.)
-    super::chat_sync::note_meeting_rosters(conversations.iter().filter_map(|c| {
-        let id = c.id.as_deref().filter(|id| id.starts_with("19:meeting_"))?;
-        let p = c.thread_properties.as_ref()?;
-        let v = p
-            .extra
-            .get("rosterVersion")
-            .or_else(|| p.extra.get("version"))?;
-        Some((id.to_string(), v.to_string()))
-    }));
+    super::chat_sync::note_meeting_rosters(
+        &me,
+        client.session(),
+        conversations.iter().filter_map(|c| {
+            let id = c.id.as_deref().filter(|id| id.starts_with("19:meeting_"))?;
+            let p = c.thread_properties.as_ref()?;
+            let v = p
+                .extra
+                .get("rosterVersion")
+                .or_else(|| p.extra.get("version"))?;
+            Some((id.to_string(), v.to_string()))
+        }),
+    );
     let backrooms = super::chat_sync::meeting_kinds(client, &meeting_ids).await;
     // Meeting chats' members as the chat sync listed them (Teams names a
     // meeting chat's roster from its sync, for up to 50 members), with

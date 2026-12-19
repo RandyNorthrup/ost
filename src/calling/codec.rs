@@ -101,7 +101,8 @@ impl H264Encoder {
     }
 
     /// An encoder for live calls: on the GPU where it has an H.264 encoder
-    /// (OpenH264 otherwise), constrained baseline, a keyframe every
+    /// and `OST_VAAPI_ENCODE=1` asks for it (OpenH264 otherwise; see
+    /// `vaapi_h264::enabled`), constrained baseline, a keyframe every
     /// `keyframe_every` frames, every frame sent.
     pub fn new_realtime(
         width: u32,
@@ -111,13 +112,15 @@ impl H264Encoder {
         keyframe_every: u32,
     ) -> Result<Self> {
         #[cfg(target_os = "linux")]
-        if let Some(e) = super::vaapi_h264::Encoder::new(
-            width,
-            height,
-            fps.round() as u32,
-            bitrate_kbps,
-            keyframe_every,
-        ) {
+        if super::vaapi_h264::enabled()
+            && let Some(e) = super::vaapi_h264::Encoder::new(
+                width,
+                height,
+                fps.round() as u32,
+                bitrate_kbps,
+                keyframe_every,
+            )
+        {
             return Ok(Self {
                 backend: Backend::Gpu(Box::new(e)),
                 width,
