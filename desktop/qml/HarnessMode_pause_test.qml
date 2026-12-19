@@ -103,7 +103,7 @@ QtObject {
             // its Profile (pc-profile), Organization (pc-org) and LinkedIn
             // (pc-linkedin) tabs.
             if (mode.indexOf("profile:") === 0) {
-                if (step === 1) backend.requestProfile(mode.slice(8))
+                if (step === 1) backend.requestProfile(mode.slice(8), "", "")
                 else if (step === 4) { console.warn("PC", backend.profileCardJson.slice(0, 600)); shot("pc-overview") }
                 else if (step === 5) needProfileCard().tab = "profile"
                 else if (step === 6) shot("pc-profile")

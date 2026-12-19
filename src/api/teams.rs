@@ -611,14 +611,12 @@ async fn teams_order(
     // Teams keeps it among your user properties (where it writes it, and
     // reads it back as a user preference); the discover preferences are
     // the older copy.
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    if let Ok(r) = client.chat_get(&url).await {
-        let props: serde_json::Value = r.json().await.unwrap_or_default();
-        if props.get("teamsOrder").is_some() {
-            return Ok(teams_order_from(
-                &serde_json::json!({ "teamsOrder": props["teamsOrder"] }),
-            ));
-        }
+    if let Ok(props) = super::user_props::user_properties(client).await
+        && props.get("teamsOrder").is_some()
+    {
+        return Ok(teams_order_from(
+            &serde_json::json!({ "teamsOrder": props["teamsOrder"] }),
+        ));
     }
     let v: serde_json::Value = client
         .http()

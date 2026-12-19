@@ -11,10 +11,13 @@
 const CACHE = "a file Rust downloaded into OST's cache (file://)";
 const PICKED = "a file the user picked (FileDialog), or OST's own copy of it";
 const THUMB = "a thumbnail Rust wrote into OST's cache (drive/files thumbnail, file://)";
+const THEME = "a meeting theme's picture (TASK-0780): empty until backend.rs's preheat merges in the file:// path video_effects::theme_image "
+  + "downloaded from AMS (https only, capped) into OST's cache, and empty if that failed";
 export const REMOTE_IMAGE_ALLOW = [
   { file: "AdaptiveCard.qml", id: "a7005b4005", why: "a data:image/svg+xml OST builds from the icon's path data" }, // ic.svg
   { file: "AudioTestDialog.qml", id: "3aaa3fc468", why: "picture() returns bundled ../assets illustrations" }, // root.picture(...)
   { file: "Avatar.qml", id: "191bcd3b3c", why: "photo is backend.photoFor's cache file (people's photos, bot icons through the checked fetch)" }, // root.photo
+  { file: "Avatar.qml", id: "cb05d074dd", why: "canvasPhoto is root.photo, a square avatar's cache file with .round.png swapped for the .jpg beside it (TASK-0853): the same local file's original" }, // root.canvasPhoto
   { file: "BannerImageDialog.qml", id: "5c048d0210", why: PICKED }, // dlg.source
   { file: "CalendarView.qml", id: "6eceb44ddd", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash, 2)
   { file: "CalendarView.qml", id: "63c0f08ed2", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calPrimary)
@@ -59,6 +62,8 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "OneDriveView.qml", id: "8a0fa23c77", why: THUMB }, // tile.thumb
   { file: "PersonalPhotosTab.qml", id: "b4c061570b", why: "personal_thumb: " + CACHE }, // root.thumbs[...]
   { file: "PostBody.qml", id: "01c778d730", why: "local_path: " + CACHE }, // picBox.p.local_path
+  { file: "PreJoin.qml", id: "8aafdef421", why: THEME }, // win.themeBackground
+  { file: "PreJoin.qml", id: "6aa2efdc73", why: THEME + "; else the bundled logo" }, // win.themeLogo || "../assets/logo.png"
   { file: "PreviewBody.qml", id: "801582dd03", why: "drive preview streamed to a local file" }, // root.preview.path
   { file: "ProfilePictureDialog.qml", id: "64437319bd", why: PICKED }, // root.chosen
   { file: "RecapCard.qml", id: "fd99f26f46", why: "thumb_local: " + CACHE }, // root.recs[0].thumb_local
