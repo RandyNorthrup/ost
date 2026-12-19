@@ -661,6 +661,61 @@ class Gating(unittest.TestCase):
         self.assertEqual(self.block("Timer", f'running: {a}.includes("--x")'), ["--x"])
         self.assertEqual(self.block("Timer", f'running: {a}.some(a => a.endsWith("--x"))'), [])
 
+    def held(self, *lines):
+        lines = ["    Timer {", *lines, "    }"]
+        return hm.Block(lines, 0, 0, len(lines), {}).gate
+
+    def test_objects_a_block_holds(self):
+        # Codex on #753: the calendar mode's --cal-watch Connections, held by
+        # its --cal-test timer, has an enabled: of its own; the file must load
+        # for either flag.
+        a = "Qt.application.arguments"
+        run = f'        running: {a}.indexOf("--x") >= 0'
+        conn = "        property var conn: Connections {"
+        self.assertEqual(
+            self.held(
+                run,
+                conn,
+                "            target: backend",
+                f'            enabled: {a}.some(a => a.startsWith("--y="))',
+                "        }",
+            ),
+            ["--x", "--y"],
+        )
+        # enabled by something the gating can't follow: made in every run
+        self.assertEqual(self.held(run, conn, '            enabled: !!t.arg("y")', "        }"), [])
+        # no enabled: and an always-there target: on in every run
+        self.assertEqual(
+            self.held(run, conn, "            target: backend", "            function onX() { go() }", "        }"), []
+        )
+        # gated by the block itself, through its id
+        self.assertEqual(
+            self.held(
+                "        id: t", run, conn, "            target: backend", "            enabled: t.running", "        }"
+            ),
+            ["--x"],
+        )
+        self.assertEqual(
+            self.held("        id: t", run, conn, "            target: t.running ? backend : null", "        }"),
+            ["--x"],
+        )
+        # inert: a Timer nothing starts, a Component, a Loader's sourceComponent, an object with no handlers
+        self.assertEqual(self.held(run, "        property Timer wait: Timer { interval: 3000 }"), ["--x"])
+        self.assertEqual(
+            self.held(
+                run,
+                "        property Component c: Component {",
+                "            Item { Component.onCompleted: go() }",
+                "        }",
+            ),
+            ["--x"],
+        )
+        self.assertEqual(self.held(run, "        property TextEdit clip: TextEdit {}"), ["--x"])
+        # an object whose own handler runs when it is made
+        self.assertEqual(
+            self.held(run, "        property var i: Item {", "            Component.onCompleted: go()", "        }"), []
+        )
+
     def test_a_flag_property_with_a_value_of_its_own(self):
         # HarnessMode_accounts_cmd.qml: --accounts-cmd=<file>, or
         # OST_ACCOUNTS_CMD without the flag, so it is made in every run.

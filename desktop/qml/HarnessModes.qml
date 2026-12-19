@@ -53,7 +53,7 @@ QtObject {
         ["HarnessMode_breakout_test.qml", ["--breakout-test"]],
         ["HarnessMode_breakout_watch.qml", ["--breakout-watch"]],
         ["HarnessMode_breakpoints_test.qml", ["--breakpoints-test"]],
-        ["HarnessMode_cal_test.qml", ["--cal-test"]],
+        ["HarnessMode_cal_test.qml", ["--cal-test", "--cal-watch"]],
         ["HarnessMode_calendar_test.qml", ["--calendar-test"]],
         ["HarnessMode_call_bar_test.qml", ["--call-bar-test"]],
         ["HarnessMode_call_encryption.qml", ["--call-encryption"]],

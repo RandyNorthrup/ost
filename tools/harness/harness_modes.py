@@ -458,7 +458,111 @@ def test_flags(expr, props, aliases, depth=0):
     f = bool_flags(expr, aliases)
     if f is not None:
         return f
+    if isinstance(props.get(expr), frozenset):  # (an enclosing block's `<id>.running`)
+        return set(props[expr])
     return prop_flags(expr, props, aliases, depth)
+
+
+# What turns each kind of object on, and its own handlers that run even
+# when it is off (so it does something in every run). (A Timer's
+# onRunningChanged only runs once running: has turned it on.)
+SWITCH = {"Timer": "running", "Connections": "enabled", "Loader": "active"}
+SELF = {
+    "Timer": r"Component\.onCompleted|on(?!Running)[A-Z]\w*Changed",
+    "Connections": r"Component\.onCompleted|on(Enabled|Target)Changed",
+    "Loader": r"Component\.onCompleted|on(Active|Source|SourceComponent)Changed",
+}
+# An object a block holds (`property var conn: Connections {`, a child
+# `Timer {`), with the object's own `{` ending the line or the object on it.
+NESTED = re.compile(r"^        (?:(?:readonly )?property \S+ \w+: |(\w+): )?([A-Z][A-Za-z.]*) \{(.*)$")
+
+
+def object_gate(kind, lines, defs, outer=None):
+    """The flags a block (`lines`: "    <kind> {" and its members, 8 spaces
+    in) does anything only with, [] when it may do something without them:
+    its running: (a Connections' enabled:, or a target: that is null without
+    them; a Loader's active:) is false unless the run has one of them; each
+    of its own handlers that runs without that starts with
+    `if (<a test of them>)`; and each object it holds is inert (a Component,
+    a Loader's sourceComponent, a Timer it never starts, an object with no
+    handlers) or gated in the same way, by flags or by `<its id>.running`
+    (Codex on #753: --cal-watch's Connections in the calendar mode)."""
+    key = SWITCH.get(kind)
+    if not key:
+        return []
+    # The block's own members, each with the lines it continues on.
+    members = []
+    for ln in lines[1:]:
+        if re.match(r"^        \S", ln):
+            members.append(ln.strip())
+        elif members and re.match(r"^         +\S", ln):
+            members[-1] += " " + ln.strip()
+    # Its own properties (writable ones too when it has no id: then only
+    # its own handlers set them), the enclosing block's (`outer`), then
+    # HarnessTimers.qml's read-only ones (`defs`: harness.<name> or the bare
+    # name).
+    props = {}
+    for n, d in (defs or {}).items():
+        props[n] = props["harness." + n] = d
+    props.update(outer or {})
+    has_id = any(re.match(r"^id:", m) for m in members)
+    for m in members:
+        m = re.match(rf"^{'readonly ' if has_id else '(?:readonly )?'}property \w+(?:<\w+>)? (\w+): (.*)$", m)
+        if m and not NESTED.match("        " + m.group(0)):
+            props[m.group(1)] = m.group(2).strip()
+    aliases = {n for n, d in props.items() if d == ARGS}
+
+    def flags_of(expr):
+        return test_flags(re.sub(r";\s*\w+\s*:.*$", "", expr).strip(), props, aliases)  # (running: x; interval: 5)
+
+    cond = next((m.split(":", 1)[1] for m in members if re.match(rf"^{key}:", m)), None)
+    flags = flags_of(cond) if cond is not None else None
+    if flags is None and kind == "Connections" and cond is None:
+        target = next((m.split(":", 1)[1].strip() for m in members if re.match(r"^target:", m)), "")
+        parts = re.match(r"^(.*) \? .* : null$", target)
+        flags = flags_of(parts.group(1)) if parts and len(split_top(target, "?")) == 2 else None
+    if not flags:
+        return []
+    for m in members:
+        h = re.match(rf"^({SELF[kind]}): (.*)$", m)
+        if not h:
+            continue
+        guard = call_of(m.split(":", 1)[1].strip(), "if ")
+        own = test_flags(guard[0], props, aliases) if guard else None
+        if own is None:
+            return []
+        flags |= own
+    # The objects it holds, made with it whether it runs or not.
+    ids = [re.match(r"^id:\s*(\w+)", m).group(1) for m in members if re.match(r"^id:\s*\w+", m)]
+    known = {f"{i}.running": frozenset(flags) for i in ids} if kind == "Timer" else {}
+    i = 1
+    while i < len(lines):
+        m = NESTED.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        # To the line that closes it at the same depth, or this one when it closes here.
+        j = i
+        if m.group(3).count("}") <= m.group(3).count("{"):
+            while j + 1 < len(lines) and not re.match(r"^        \}", lines[j + 1]):
+                j += 1
+            j += 1
+        held = [ln[4:] for ln in lines[i : j + 1]]
+        held[0] = "    " + m.group(2) + " {" + m.group(3)
+        i = j + 1
+        if m.group(1) == "sourceComponent" or m.group(2) == "Component":
+            continue  # (made only when loaded)
+        inner = [ln for ln in held[1:] if re.match(r"^        \S", ln)]
+        if m.group(2) == "Timer" and not any(re.match(r"^        running:", ln) for ln in inner):
+            continue  # (a Timer nothing in it starts: started from a gated handler, if at all)
+        if m.group(2) in SWITCH:
+            got = object_gate(m.group(2), held, defs, {**(outer or {}), **known})
+            if not got:
+                return []
+            flags |= set(got)
+        elif any(re.match(r"^        (on[A-Z]\w*|Component\.on\w+)\s*:|^        function on[A-Z]", ln) for ln in inner):
+            return []
+    return sorted(flags)
 
 
 class Block:
@@ -474,67 +578,10 @@ class Block:
         own = [f for f in FLAG.findall(run) if f not in MODIFIERS]
         self.primary = (own or [f for f in FLAG.findall(self.code) if f not in MODIFIERS] or self.flags or [""])[0]
 
-    # What turns each kind of block on, and its own handlers that run even
-    # when it is off (so it does something in every run). (A Timer's
-    # onRunningChanged only runs once running: has turned it on.)
-    SWITCH = {"Timer": "running", "Connections": "enabled", "Loader": "active"}
-    SELF = {
-        "Timer": r"Component\.onCompleted|on(?!Running)[A-Z]\w*Changed",
-        "Connections": r"Component\.onCompleted|on(Enabled|Target)Changed",
-        "Loader": r"Component\.onCompleted|on(Active|Source|SourceComponent)Changed",
-    }
-
     def gating(self, lines, defs):
         """The flags this block runs only with ([] when it may run without):
-        its running: (a Connections' enabled:, or a target: that is null
-        without them; a Loader's active:) is false unless the run has one of
-        them, and so is each of its own handlers that runs without that, if
-        it starts with `if (<a test of them>)` (TASK-0889)."""
-        key = self.SWITCH.get(self.type)
-        if not key:
-            return []
-        # The block's own members, each with the lines it continues on.
-        members = []
-        for ln in lines[1:]:
-            if re.match(r"^        \S", ln):
-                members.append(ln.strip())
-            elif members and re.match(r"^         +\S", ln):
-                members[-1] += " " + ln.strip()
-        # Its own properties (writable ones too when it has no id: then only
-        # its own handlers set them), then HarnessTimers.qml's read-only ones
-        # (`defs`: harness.<name> or the bare name).
-        props = {}
-        for n, d in (defs or {}).items():
-            props[n] = props["harness." + n] = d
-        has_id = any(re.match(r"^id:", m) for m in members)
-        for m in members:
-            m = re.match(rf"^{'readonly ' if has_id else '(?:readonly )?'}property \w+(?:<\w+>)? (\w+): (.*)$", m)
-            if m:
-                props[m.group(1)] = m.group(2).strip()
-        aliases = {n for n, d in props.items() if d == ARGS}
-
-        def flags_of(expr):
-            return test_flags(re.sub(r";\s*\w+\s*:.*$", "", expr).strip(), props, aliases)  # (running: x; interval: 5)
-
-        cond = next((m.split(":", 1)[1] for m in members if re.match(rf"^{key}:", m)), None)
-        flags = flags_of(cond) if cond is not None else None
-        if flags is None and self.type == "Connections" and cond is None:
-            target = next((m.split(":", 1)[1].strip() for m in members if re.match(r"^target:", m)), "")
-            parts = re.match(r"^(.*) \? .* : null$", target)
-            flags = flags_of(parts.group(1)) if parts and len(split_top(target, "?")) == 2 else None
-        if not flags:
-            return []
-        for m in members:
-            h = re.match(rf"^({self.SELF[self.type]}): (.*)$", m)
-            if not h:
-                continue
-            body = m.split(":", 1)[1].strip()
-            guard = call_of(body, "if ")
-            own = test_flags(guard[0], props, aliases) if guard else None
-            if own is None:
-                return []
-            flags |= own
-        return sorted(flags)
+        see object_gate (TASK-0889)."""
+        return object_gate(self.type, lines, defs)
 
 
 def mode_file_name(flag):
