@@ -1139,20 +1139,24 @@ Item {
             return
         }
         if (root.ms === "rsvp") {
+            // (Sent: only the answer is waited for. A declined meeting leaves
+            // the calendar, as Outlook moves it to Deleted Items, so the
+            // event isn't looked for again: the live check of 2026-12-19
+            // 12:20 UTC timed out on that.)
+            if (root.md.sent) {
+                if (!root.md.done_respond) return
+                root.check("answered " + root.meetingPhase.slice(5), root.md.done_respond === "ok")
+                if (root.md.done_respond !== "ok") root.log(root.md.done_respond)
+                finish()
+                return
+            }
             if (s % 6 === 0) root.loadCal()
             const ev = root.testMeeting()
             if (!ev) return
-            if (!root.md.sent) {
-                const response = root.rsvpWords[root.meetingPhase.slice(5)]
-                root.log("rsvp:", response, "event response before:", ev.response, "chat:", root.meetingChat(ev))
-                Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: response, send: true, note: "" }))
-                root.md = Object.assign({}, root.md, { sent: true })
-                return
-            }
-            if (!root.md.done_respond) return
-            root.check("answered " + root.meetingPhase.slice(5), root.md.done_respond === "ok")
-            if (root.md.done_respond !== "ok") root.log(root.md.done_respond)
-            finish()
+            const response = root.rsvpWords[root.meetingPhase.slice(5)]
+            root.log("rsvp:", response, "event response before:", ev.response, "chat:", root.meetingChat(ev))
+            Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: response, send: true, note: "" }))
+            root.md = Object.assign({}, root.md, { sent: true })
             return
         }
         if (root.ms === "declined") {
