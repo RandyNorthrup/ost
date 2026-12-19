@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T05:29:00Z'
-updated_date: '2026-12-19T11:59:00Z'
+updated_date: '2026-12-19T12:01:00Z'
 labels:
   - desktop
   - parity
@@ -37,4 +37,6 @@ What it changes for people: Teams' meeting chat shows its RSVP state from the ch
 <!-- SECTION:NOTES:BEGIN -->
 Built on cal-rsvp-mt (#770): the browser sign-in answers through the calendar service first; Outlook only after its HTTP error status or when nothing was sent (no token), for an event without an iCalUId, and for a proposed time. A request that got no answer counts only if the event's responseStatus says this answer was given since (30 s allowed for the clocks); otherwise the error stands, so the organizer never gets a second response. Network tests for each case.
 Live (cal36, testpc2, 2026-12-19 11:40-11:54 UTC, test accounts, deleted after): OST (a harness build with #770) answered test3's invitation as test2 from Activity's page, RSVP popover, Accept: its log says 'answered through Teams' calendar service'; Graph as test3 then had OST Test 2 accepted. The meeting chat's userMeetingInfo isn't checked: no OST hook reads it (AC #3's second half still open).
+
+AC #3's second half (the meeting chat's userMeetingInfo changing as when Teams answers) is left for the coverage agent's re-measure: its LIST-DEBUG line (#767) logs each meeting chat's RSVP from the CSA sync, so once #770 and #767 are on main a coverage run can tick it.
 <!-- SECTION:NOTES:END -->
