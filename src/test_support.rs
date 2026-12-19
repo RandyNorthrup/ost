@@ -136,6 +136,16 @@ impl Reply {
         self.headers.push((name.to_ascii_lowercase(), value.into()));
         self
     }
+
+    /// No answer: the connection closes once the request is read (a lost
+    /// connection, or a timeout, as the client sees it).
+    pub fn hang_up() -> Self {
+        Self {
+            status: 0,
+            headers: Vec::new(),
+            body: Vec::new(),
+        }
+    }
 }
 
 type Handler = Arc<dyn Fn(&Request) -> Reply + Send + Sync>;
@@ -810,6 +820,9 @@ fn serve(acceptor: &SslAcceptor, stream: TcpStream, state: &State) {
         } else {
             state.answer(&req)
         };
+        if reply.status == 0 {
+            return;
+        }
         let mut out = format!(
             "HTTP/1.1 {} {}\r\ncontent-length: {}\r\n",
             reply.status,
