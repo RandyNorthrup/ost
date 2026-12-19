@@ -1665,12 +1665,16 @@ Window {
                 // preview.)
                 width: parent.width; height: win.audio === "computer" ? Math.max(win.audioHeaderH + (win.compactLayout ? 105 : 139), win.columnH - 3 * (win.otherCardHeight + audioColumn.spacing)) : win.otherCardHeight; radius: 4
                 clip: true
-                color: theme.surface; border.color: theme.divider
-                // In the lobby Teams 26334 shades the header: #F5F5F5 in Light
-                // (s39), #1F1F1F in Dark; High contrast keeps its #1AEBFF band
-                // (s40, 2026-12-19).
+                // (High contrast in the lobby, not chosen: filled #3FF23F as
+                // the other options Teams 26334 fills there, s40.)
+                color: win.hcLobby && win.audio !== "computer" ? "#3FF23F" : theme.surface
+                border.color: win.hcLobby && win.audio !== "computer" ? "#3FF23F" : theme.divider
+                // In the lobby Teams 26334 shades the chosen option's header:
+                // #F5F5F5 in Light (s39), #1F1F1F in Dark; High contrast keeps
+                // its #1AEBFF band (s40, 2026-12-19). The options not chosen
+                // keep their card's colour.
                 Rectangle {
-                    visible: win.lobby && !theme.highContrast
+                    visible: win.lobby && !theme.highContrast && win.audio === "computer"
                     x: 1; y: 1; width: parent.width - 2; height: win.audioHeaderH - 2; topLeftRadius: 3; topRightRadius: 3
                     color: theme.dark ? "#1F1F1F" : "#F5F5F5"
                 }

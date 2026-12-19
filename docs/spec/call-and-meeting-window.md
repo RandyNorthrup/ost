@@ -904,8 +904,8 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
   - The pre-join stays as it was, with these changes.
   - The account card stays at the top, its Change disabled (#BDBDBD).
   - The heading becomes "Hi, <name>. Someone will let you in shortly." (20/600, compact 16), with the meeting's title under it in the date line's place (14/600 #424242, 37 under the heading's top, compact 31).
-  - The audio options are disabled: radios grey, the chosen option's label as it was and the others' #BDBDBD (Dark #5C5C5C). Computer audio's header turns #F5F5F5 (Dark #1F1F1F).
-  - High contrast: Computer audio keeps its #1AEBFF band, its ring and dot #3FF23F; the other options' cards fill #3FF23F, border and all, their labels black.
+  - The audio options are disabled: radios grey, the chosen option's label as it was and the others' #BDBDBD (Dark #5C5C5C). Computer audio's header, when chosen, turns #F5F5F5 (Dark #1F1F1F).
+  - High contrast: Computer audio keeps its #1AEBFF band, its ring and dot #3FF23F; the other options' cards fill #3FF23F, border and all, their labels black (Computer audio's too when another option is chosen).
   - "Test mic and speaker" still opens the test.
   - Join now is disabled (#F0F0F0, its text #BDBDBD; Dark #141414 and #5C5C5C; High contrast black and #3FF23F), with no border, and Cancel stays.
   - The footer stays: "Need help?" at 688 without a theme in Light and Dark, 686 with the theme's info button in the row. High contrast draws a 1 px frame round the window, so the footer row ends 2 higher: 686.
