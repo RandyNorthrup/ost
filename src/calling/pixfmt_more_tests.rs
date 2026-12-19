@@ -101,3 +101,104 @@ fn a_buffer_splits_into_its_planes() {
     // A zero stride counts as one.
     assert_eq!(split(YUYV, 1, &data, 0)[0].stride, 1);
 }
+
+/// Bytes that vary from one to the next (a small LCG), for pictures with
+/// detail in every plane.
+fn noise(n: usize, seed: u32) -> Vec<u8> {
+    let mut x = seed;
+    (0..n)
+        .map(|_| {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (x >> 16) as u8
+        })
+        .collect()
+}
+
+/// A `w`x`h` picture of `fmt` in its own buffers, each row `pad` bytes
+/// longer than it needs.
+fn picture(fmt: PixelFormat, w: usize, h: usize, pad: usize) -> Vec<(Vec<u8>, usize)> {
+    match fmt {
+        PixelFormat::I420 | PixelFormat::Yv12 => vec![
+            (noise((w + pad) * h, 1), w + pad),
+            (noise((w / 2 + pad) * h / 2, 2), w / 2 + pad),
+            (noise((w / 2 + pad) * h / 2, 3), w / 2 + pad),
+        ],
+        PixelFormat::Nv12 | PixelFormat::Nv21 => vec![
+            (noise((w + pad) * h, 4), w + pad),
+            (noise((w + pad) * h / 2, 5), w + pad),
+        ],
+        _ => vec![(
+            noise((min_stride(fmt, w as u32) + pad) * h, 6),
+            min_stride(fmt, w as u32) + pad,
+        )],
+    }
+}
+
+fn planes_of(bufs: &[(Vec<u8>, usize)]) -> Vec<Plane<'_>> {
+    bufs.iter()
+        .map(|(data, stride)| Plane {
+            data,
+            stride: *stride,
+        })
+        .collect()
+}
+
+/// Converted and halved in one pass: exactly what converting at full size
+/// and then halving gives, in every format a camera sends that way.
+#[test]
+fn converting_at_half_size_is_converting_then_halving() {
+    use crate::calling::webrtc_video::scale_i420;
+    use PixelFormat::*;
+    let (w, h) = (24u32, 16u32);
+    for fmt in [I420, Yv12, Nv12, Nv21, YUYV, YVYU, UYVY] {
+        for pad in [0, 3] {
+            let bufs = picture(fmt, w as usize, h as usize, pad);
+            let planes = planes_of(&bufs);
+            let full = to_i420(fmt, w, h, &planes).unwrap();
+            let half = to_i420_for(fmt, w, h, &planes, (w / 2, h / 2)).unwrap();
+            assert_eq!((half.width, half.height), (w / 2, h / 2), "{fmt:?}");
+            assert_eq!(
+                half.data,
+                scale_i420(&full.data, w, h, w / 2, h / 2),
+                "{fmt:?} pad {pad}"
+            );
+            // A size that isn't half: the full picture, for fit to scale.
+            let other = to_i420_for(fmt, w, h, &planes, (18, 12)).unwrap();
+            assert_eq!(other.data, full.data, "{fmt:?}");
+        }
+    }
+    // Sides that don't halve twice, and RGB: converted at full size.
+    let bufs = picture(YUYV, 20, 14, 0);
+    let f = to_i420_for(YUYV, 20, 14, &planes_of(&bufs), (10, 7)).unwrap();
+    assert_eq!((f.width, f.height), (20, 14));
+    let rgb = Rgb24 { r: 0, g: 1, b: 2 };
+    let bufs = picture(rgb, 24, 16, 0);
+    let f = to_i420_for(rgb, 24, 16, &planes_of(&bufs), (12, 8)).unwrap();
+    assert_eq!((f.width, f.height), (24, 16));
+    // Too short a buffer: nothing, as at full size.
+    let short = noise(24 * 2 * 15, 7);
+    let p = [Plane {
+        data: &short,
+        stride: 48,
+    }];
+    assert!(to_i420_for(YUYV, 24, 16, &p, (12, 8)).is_none());
+}
+
+/// A Motion JPEG frame (64x32, 4:2:0, ffmpeg's testsrc2 pattern) decoded
+/// at half size: what decoding at full size and then halving gives.
+#[test]
+fn motion_jpeg_at_half_size_is_decoding_then_halving() {
+    use crate::calling::webrtc_video::scale_i420;
+    let jpeg = include_bytes!("testdata/test64x32.jpg");
+    let planes = [Plane {
+        data: jpeg,
+        stride: 0,
+    }];
+    let full = to_i420(PixelFormat::Mjpg, 0, 0, &planes).unwrap();
+    assert_eq!((full.width, full.height), (64, 32));
+    let half = to_i420_for(PixelFormat::Mjpg, 0, 0, &planes, (32, 16)).unwrap();
+    assert_eq!((half.width, half.height), (32, 16));
+    assert_eq!(half.data, scale_i420(&full.data, 64, 32, 32, 16));
+    let other = to_i420_for(PixelFormat::Mjpg, 0, 0, &planes, (48, 24)).unwrap();
+    assert_eq!(other.data, full.data);
+}
