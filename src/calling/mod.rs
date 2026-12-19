@@ -115,6 +115,10 @@ pub mod transcript;
 pub mod turn;
 pub mod twcc;
 pub mod ubar;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi_jpeg;
 pub mod video;
 pub mod voice_isolation;
 pub mod webrtc_audio;

@@ -349,6 +349,7 @@ summary, and the branch job does the same for branches. Quote both.
 | `src/calling/system_sound.rs` | 318 | Capture of the computer's sound through PipeWire (Include computer sound). |
 | `src/calling/screencast.rs` | 500 | Screen capture through the ScreenCast portal and its PipeWire stream. |
 | `src/calling/remote_input.rs` | 178 | Remote control input through the RemoteDesktop portal. |
+| `src/calling/vaapi.rs` | ~270 | libva loaded at run time and a VA-API display on the machine's GPU render node, shared by the GPU video decoders and encoders. CI's runners have no GPU. The decoders' and encoders' own parsing and bitstream writing are in their files, measured and unit-tested; their GPU tests skip without a VA-API device. |
 
 Line counts are llvm-cov's (lines with code) when the file was left out.
 
