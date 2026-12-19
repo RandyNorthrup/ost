@@ -1398,6 +1398,7 @@ impl EstimateCap {
 
     /// `kbps` as the estimate caps it for this sender (`follows`).
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(crate) fn apply(&mut self, kbps: u32, bps: u64) -> u32 {
         if self.follows(kbps, bps) {
             kbps.min(video_kbps_of(bps))
