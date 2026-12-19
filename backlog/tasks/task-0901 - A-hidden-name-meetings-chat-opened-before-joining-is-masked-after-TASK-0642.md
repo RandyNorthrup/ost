@@ -5,6 +5,7 @@ status: To Do
 assignee:
   - '@claude'
 created_date: '2026-12-19T05:54:00Z'
+updated_date: '2026-12-19T05:57:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -20,7 +21,7 @@ Teams' bundle (read-only pass, 2026-12-19, the Teams web chunks extracted 2026-1
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Live: what the chat service gives an attendee in a hidden-name meeting's chat before joining (members, messages, typing) is recorded against Teams desktop
+- [ ] #1 Live, re-confirmed on the current Teams desktop build: what the chat service gives an attendee in a hidden-name meeting's chat before joining (members, messages, typing) is recorded against Teams desktop (the bundles, Teams 26304 desktop and Teams web, show Teams does no client-side masking there)
 - [ ] #2 If the service doesn't mask it: OST learns the meeting's maskIdentitiesForRole at chat open and masks the chat by it before any join, without masking chats of meetings that don't hide names
 - [ ] #3 A test covers a hidden-name meeting chat opened before joining
 <!-- AC:END -->
