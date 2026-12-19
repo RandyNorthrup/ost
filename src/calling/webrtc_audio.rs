@@ -256,6 +256,8 @@ pub struct WebRtcOffer {
     /// The peer asks for an end-to-end encrypted call (Teams' session-level
     /// `a=x-e2ee`, sent while its End-to-end encrypted calls setting is on).
     pub e2ee: bool,
+    /// The transport-wide sequence extension's id, when offered.
+    pub twcc_id: Option<u8>,
 }
 
 /// The payload type of `telephone-event/8000` in an audio section.
@@ -459,6 +461,25 @@ pub fn offer_holds(offer: &str) -> bool {
         .iter()
         .find(|(_, b)| b.starts_with("m=audio"))
         .is_some_and(|(_, b)| matches!(section_direction(b), "sendonly" | "inactive"))
+}
+
+/// The SDP to keep for answering re-offers, after our offer was answered:
+/// as sent, but without transport-wide congestion control (its extmap and
+/// `transport-cc` feedback) when the answer didn't keep it (`twcc` false),
+/// so re-answers don't advertise an extension the call doesn't use.
+pub(crate) fn offer_to_keep(offer: &str, twcc: bool) -> String {
+    if twcc {
+        return offer.to_string();
+    }
+    offer
+        .split_inclusive('\n')
+        .filter(|l| {
+            let l = l.trim_end();
+            let extmap = l.starts_with("a=extmap:") && l.ends_with(super::twcc::EXTENSION_URI);
+            let feedback = l.starts_with("a=rtcp-fb:") && l.ends_with(" transport-cc");
+            !(extmap || feedback)
+        })
+        .collect()
 }
 
 /// Answer a re-offer (hold, resume, a camera turned on, a media processor
@@ -1163,6 +1184,8 @@ struct VideoLine<'a> {
     /// main-video or applicationsharing-video.
     label: &'a str,
     ssrc: u32,
+    /// Carries the transport-wide extension (and `transport-cc`).
+    twcc: bool,
 }
 
 impl WebRtcOffer {
@@ -1220,6 +1243,7 @@ impl WebRtcOffer {
             audio_mid,
             setup: in_audio("a=setup:").unwrap_or_else(|| "actpass".into()),
             e2ee: sdp.lines().any(|l| l.trim_end() == E2EE_ATTRIBUTE),
+            twcc_id: super::twcc::offered_extension_id(sdp),
         })
     }
 
@@ -1295,6 +1319,12 @@ pub struct LocalAudio {
     /// The transport-wide sequence extension's id (ours when offering;
     /// the processor's offer's when answering it).
     pub twcc_id: u8,
+    /// Transport-wide congestion control in this call: the other side
+    /// learns our downlink from our feedback (and sizes what it sends us
+    /// to it), we our uplink from theirs. Meetings and our own offers
+    /// always; an answer only when the offer had the extension (an
+    /// answer can't add one).
+    pub twcc: bool,
     /// When we answered a meeting processor's own offer: the payload types
     /// it then sends others' video and the presenter's screen with (slots,
     /// sharing). Otherwise it sends with our offer's types.
@@ -1367,10 +1397,31 @@ impl LocalAudio {
             dtmf_pt: Some(PT_DTMF_DEFAULT),
             meeting: false,
             twcc_id: super::twcc::EXTENSION_ID,
+            twcc: true,
             answered_pts: None,
             start_muted: false,
             start_held: false,
         })
+    }
+
+    /// Before answering a 1:1 offer: transport-wide congestion control
+    /// with the offer's extension id, or none when it has none, or when the
+    /// id needs RFC 8285's two-byte form (15 and up): we write only the
+    /// one-byte form (`send_bwe::add_extension`), so the answer declines it.
+    pub fn take_offered_twcc(&mut self, offer: &WebRtcOffer) {
+        let id = offer.twcc_id.filter(|id| (1..=14).contains(id));
+        self.twcc = id.is_some();
+        self.twcc_id = id.unwrap_or(super::twcc::EXTENSION_ID);
+    }
+
+    /// After our 1:1 offer is answered: transport-wide congestion control
+    /// only if the answer kept the extension (otherwise no feedback comes,
+    /// and the send-side estimate would stay at its start). Meetings keep
+    /// it as they had it.
+    pub fn take_answered_twcc(&mut self, answer: &WebRtcOffer) {
+        if !self.meeting {
+            self.twcc = answer.twcc_id.is_some();
+        }
     }
 
     /// An audio-only offer (PCMU, DTLS actpass) for placing a call.
@@ -1385,7 +1436,7 @@ impl LocalAudio {
         s.push_str(e2ee_line(None));
         s.push_str("a=group:BUNDLE 0\r\n");
         s.push_str("a=msid-semantic: WMS ost\r\n");
-        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None));
+        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None, self.twcc));
         s
     }
 
@@ -1403,7 +1454,7 @@ impl LocalAudio {
         s.push_str(e2ee_line(None));
         s.push_str("a=group:BUNDLE 0 1 2 3\r\n");
         s.push_str("a=msid-semantic: WMS ost\r\n");
-        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None));
+        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None, self.twcc));
         s.push_str(&self.video_section(
             port,
             &addr,
@@ -1419,6 +1470,7 @@ impl LocalAudio {
                 },
                 label: "main-video",
                 ssrc: self.video_ssrc,
+                twcc: self.twcc,
             },
         ));
         // Screen sharing, off until one side re-offers it (as Teams'
@@ -1434,6 +1486,7 @@ impl LocalAudio {
                 direction: "inactive",
                 label: "applicationsharing-video",
                 ssrc: self.share_ssrc,
+                twcc: self.twcc,
             },
         ));
         // The data line give / take control runs on (TASK-0524). Teams
@@ -1473,7 +1526,15 @@ impl LocalAudio {
         for (mid, kind, proto_fmts) in &offer.sections {
             let h264 = || video_line(canonical, mid, None);
             let section = if kind == "audio" && *mid == offer.audio_mid {
-                Some(self.audio_section(port, &addr, mid, "active", offer.dtmf_pt, Some(offer)))
+                Some(self.audio_section(
+                    port,
+                    &addr,
+                    mid,
+                    "active",
+                    offer.dtmf_pt,
+                    Some(offer),
+                    self.twcc,
+                ))
             } else if kind == "video"
                 && (mid == mm::CAMERA_MID || slots.contains(mid) || mid == mm::SHARE_MID)
             {
@@ -1507,6 +1568,7 @@ impl LocalAudio {
                             direction,
                             label,
                             ssrc,
+                            twcc: self.twcc,
                         },
                     );
                     // OST_VIDEO_NATIVE=1 (protocol research): a receive
@@ -1582,7 +1644,7 @@ impl LocalAudio {
         s.push_str("s=-\r\nt=0 0\r\n");
         s.push_str(&format!("a=group:BUNDLE 0 {}\r\n", mids.join(" ")));
         s.push_str("a=msid-semantic: WMS ost\r\n");
-        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None));
+        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None, self.twcc));
         let camera = self.video_section(
             port,
             &addr,
@@ -1597,6 +1659,7 @@ impl LocalAudio {
                 direction: "sendrecv",
                 label: "main-video",
                 ssrc: self.video_ssrc,
+                twcc: self.twcc,
             },
         );
         // OST_VIDEO_NATIVE_SEND=1 (protocol research, off by default): our
@@ -1623,6 +1686,7 @@ impl LocalAudio {
                     direction: "recvonly",
                     label: "main-video",
                     ssrc: 1,
+                    twcc: self.twcc,
                 },
             );
             if native {
@@ -1643,6 +1707,7 @@ impl LocalAudio {
                 direction: "sendrecv",
                 label: "applicationsharing-video",
                 ssrc: self.share_ssrc,
+                twcc: self.twcc,
             },
         ));
         s.push_str(&mm::data_section(
@@ -1694,6 +1759,7 @@ impl LocalAudio {
             direction,
             label,
             ssrc,
+            twcc,
         } = line;
         let mut s = String::new();
         s.push_str(&format!("m=video {port} RTP/SAVP {pt}\r\n"));
@@ -1713,7 +1779,7 @@ impl LocalAudio {
             "a=fmtp:{pt} level-asymmetry-allowed=1;packetization-mode=1;profile-level-id={profile}\r\n"
         ));
         s.push_str("a=x-signaling-fb:* x-message app send:src recv:src,vc\r\n");
-        if self.meeting {
+        if twcc {
             s.push_str(&format!(
                 "a=extmap:{} {}\r\n",
                 self.twcc_id,
@@ -1744,6 +1810,7 @@ impl LocalAudio {
         setup: &str,
         dtmf: Option<u8>,
         answering: Option<&WebRtcOffer>,
+        twcc: bool,
     ) -> String {
         let opus = cfg!(feature = "audio");
         // (payload type, rtpmap, fmtp)
@@ -1821,7 +1888,7 @@ impl LocalAudio {
         }
         // We take dominant speaker history (Teams' audio lines say so).
         s.push_str("a=x-signaling-fb:* x-message app recv:dsh\r\n");
-        if self.meeting {
+        if twcc {
             s.push_str(&format!(
                 "a=extmap:{} {}\r\n",
                 self.twcc_id,
@@ -1846,6 +1913,9 @@ impl LocalAudio {
     /// is set and it offered H.264 we decode (bundled with the audio, so
     /// one socket and one DTLS handshake carry both).
     pub fn answer_sdp_with(&self, offer: &WebRtcOffer, video: bool) -> String {
+        // The transport-wide extension only as offered, with its id: an
+        // answer can't add one (take_offered_twcc sets ours from the offer).
+        let twcc = self.twcc && offer.twcc_id == Some(self.twcc_id);
         // A call answered this way negotiates H.264 only.
         #[cfg(feature = "video")]
         super::webrtc_video::set_native_camera(false);
@@ -1878,6 +1948,7 @@ impl LocalAudio {
                     "active",
                     offer.dtmf_pt,
                     Some(offer),
+                    twcc,
                 ));
             } else if let Some(v) = video.filter(|v| v.mid == *mid) {
                 s.push_str(&self.video_section(
@@ -1899,6 +1970,7 @@ impl LocalAudio {
                         },
                         label: "main-video",
                         ssrc: self.video_ssrc,
+                        twcc,
                     },
                 ));
             } else if let Some(sh) = sharing.filter(|v| v.mid == *mid) {
@@ -1913,6 +1985,7 @@ impl LocalAudio {
                         direction: sh.answer_direction(),
                         label: "applicationsharing-video",
                         ssrc: self.share_ssrc,
+                        twcc,
                     },
                 ));
             } else {
@@ -2900,12 +2973,13 @@ impl WebRtcAudioSession {
         }
         // An answer that takes our camera says again what the peer's level
         // takes: a call whose first answer had no video (or a lower or
-        // higher level) is held to this one's.
+        // higher level) is held to this one's. Whatever the re-offer was
+        // for: an answer refusing our screen can still lower the camera's.
         #[cfg(feature = "video")]
         if let Some(ceiling) = self
             .video_mid
             .as_deref()
-            .filter(|mid| accepted && answer_receives(answer, mid))
+            .filter(|mid| answer_receives(answer, mid))
             .zip(self.video_out.as_ref())
             .and_then(|(mid, v)| camera_ceiling(answer, mid, v.pt.load(Ordering::Relaxed)))
         {
@@ -3071,6 +3145,7 @@ impl WebRtcAudioSession {
                     direction: "inactive",
                     label: "applicationsharing-video",
                     ssrc: local.share_ssrc,
+                    twcc: local.twcc,
                 },
             )
         });
@@ -3228,7 +3303,7 @@ impl WebRtcAudioSession {
         let keyframe_req: KeyframeSlot = Default::default();
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
-        let send_control: Arc<super::webrtc_video::SendControl> = Arc::default();
+        let send_control = super::webrtc_video::SendControl::for_call(local.meeting);
         // A peer whose level takes less than 720p30 gets less than that,
         // with no processor to ask (and again from each answer that takes
         // our camera, see `take_reoffer_answer`).
@@ -3240,7 +3315,7 @@ impl WebRtcAudioSession {
                 .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)),
         );
         #[cfg(feature = "video")]
-        let share_control: Arc<super::webrtc_video::SendControl> = Arc::default();
+        let share_control = super::webrtc_video::SendControl::for_call(local.meeting);
         #[cfg(feature = "video")]
         let share_keyframe_req: KeyframeSlot = Default::default();
         // The peer's video, when the answer accepted it.
@@ -3327,9 +3402,10 @@ impl WebRtcAudioSession {
             .map(|(slot, r)| (slot.mid.clone(), r))
             .collect();
 
-        // Meetings: transport-wide congestion control, as Teams does, so
-        // the processor knows our downlink and sends video layers to fit.
-        let twcc = local.meeting.then(|| {
+        // Transport-wide congestion control, as Teams does: in a meeting
+        // the processor knows our downlink and sends video layers to fit;
+        // in a 1:1 call the other client sizes its camera to it.
+        let twcc = local.twcc.then(|| {
             (
                 Arc::new(std::sync::Mutex::new(super::twcc::Recorder::new())),
                 Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -3339,9 +3415,7 @@ impl WebRtcAudioSession {
         // health's Teams send limit, and our video encoder's bitrate).
         // Both keep to the transport-wide id this call's SDP gave it,
         // whatever another call (one answered while this is held) uses.
-        let bwe = local
-            .meeting
-            .then(|| super::send_bwe::shared(local.twcc_id));
+        let bwe = local.twcc.then(|| super::send_bwe::shared(local.twcc_id));
 
         // Meetings: who speaks, from the mix's contributing sources (Teams'
         // voice-level outline), reported as they change.
@@ -5485,6 +5559,60 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         assert_eq!(remote.master_key, client_local.master_key);
     }
 
+    /// 1:1 calls use transport-wide congestion control too: without our
+    /// feedback a Teams client keeps sending its camera at its starting
+    /// estimate (360p, 8 fps, 200 kbit/s). An answer has it only when the
+    /// offer did, with the offer's id.
+    #[test]
+    fn one_to_one_calls_offer_and_answer_transport_wide_feedback() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let ext = |sdp: &str| super::super::twcc::offered_extension_id(sdp);
+        let ours = local.offer_sdp_with_video();
+        assert_eq!(ext(&ours), Some(super::super::twcc::EXTENSION_ID));
+        assert!(ours.contains("a=rtcp-fb:* transport-cc\r\n"));
+        let offer = "v=0\r\na=group:BUNDLE 0 1\r\n\
+            m=audio 9 RTP/SAVP 0\r\na=ice-ufrag:u\r\na=ice-pwd:pppppppppppppppppppppp\r\n\
+            a=fingerprint:sha-256 AA:BB\r\na=setup:actpass\r\na=mid:0\r\na=sendrecv\r\n\
+            a=rtpmap:0 PCMU/8000\r\na=label:main-audio\r\n\
+            m=video 9 RTP/SAVP 108\r\na=mid:1\r\na=sendrecv\r\na=rtpmap:108 H264/90000\r\n\
+            a=fmtp:108 packetization-mode=1;profile-level-id=42e01f\r\na=label:main-video\r\n";
+        // Offered without it: answered without it, and the call runs none.
+        let plain = WebRtcOffer::parse(offer).unwrap();
+        local.take_offered_twcc(&plain);
+        assert!(!local.twcc);
+        let a = local.answer_sdp_with(&plain, true);
+        assert_eq!(ext(&a), None);
+        assert!(!a.contains("transport-cc"));
+        // Offered with id 7: answered with 7.
+        let with = offer.replace(
+            "a=label:main-video\r\n",
+            &format!(
+                "a=label:main-video\r\na=extmap:7 {}\r\na=rtcp-fb:* transport-cc\r\n",
+                super::super::twcc::EXTENSION_URI
+            ),
+        );
+        let o = WebRtcOffer::parse(&with).unwrap();
+        assert_eq!(o.twcc_id, Some(7));
+        local.take_offered_twcc(&o);
+        assert!(local.twcc);
+        let a = local.answer_sdp_with(&o, true);
+        assert_eq!(ext(&a), Some(7));
+        assert!(a.contains("a=rtcp-fb:* transport-cc\r\n"));
+        // Without take_offered_twcc an offer lacking it still gets none.
+        local.twcc = true;
+        assert_eq!(ext(&local.answer_sdp_with(&plain, true)), None);
+        // Our offer answered without it: the call runs none; with it, it
+        // does; a meeting keeps it either way.
+        local.take_answered_twcc(&plain);
+        assert!(!local.twcc);
+        local.take_answered_twcc(&o);
+        assert!(local.twcc);
+        local.meeting = true;
+        local.take_answered_twcc(&plain);
+        assert!(local.twcc);
+    }
+
     #[test]
     fn teams_web_video_offers_are_answered_bundled() {
         // The shape of Teams web's video call offer (trimmed, made up keys).
@@ -6027,6 +6155,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 dtmf_pt: Some(PT_DTMF_DEFAULT),
                 meeting: false,
                 twcc_id: super::super::twcc::EXTENSION_ID,
+                twcc: true,
                 answered_pts: None,
                 start_muted: false,
                 start_held: false,
@@ -6068,6 +6197,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 dtmf_pt: Some(PT_DTMF_DEFAULT),
                 meeting: false,
                 twcc_id: super::super::twcc::EXTENSION_ID,
+                twcc: true,
                 answered_pts: None,
                 start_muted: false,
                 start_held: false,
