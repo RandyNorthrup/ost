@@ -2456,10 +2456,12 @@ Window {
     // needHelpLink), centred 16 from the bottom.
     Text {
         id: helpLink
-        anchors.horizontalCenter: parent.horizontalCenter
-        // (With the theme's info button beside it the pair sits 20 left,
-        // as Teams' footer row: "Need help?" centred at 572 of 1184.)
-        anchors.horizontalCenterOffset: brandInfo.visible ? -20 : 0
+        // Wide: Teams 26334's footer link is a 76.3-wide box (the text, then
+        // 16.3 to spare) centred in the footer, or 20 left of centre with the
+        // theme's info button after it; the text sits at the box's left (ink
+        // read 2026-12-18/19 with and without a theme: 534 and 554 of 1184,
+        // where OST's was centred, 8 further right).
+        x: win.narrow ? (parent.width - width) / 2 : parent.width / 2 + (brandInfo.visible ? -20 : 0) - 38.15
         // (Narrow: in the flow, 28 under the buttons, as Teams' reflow.)
         // (Wide: 26 above the bottom, Teams 26334's footer link at 686 of 712,
         // with or without a theme, read 2026-12-19.)
