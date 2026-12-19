@@ -17,6 +17,7 @@ QtObject {
         ["HarnessMode_activity_newest_test.qml", ["--activity-newest-test"]],
         ["HarnessMode_activity_post_test.qml", ["--activity-post-test"]],
         ["HarnessMode_activity_test.qml", ["--activity-test"]],
+        ["HarnessMode_activity_toasts.qml", ["--activity-toasts", "--banner-watch"]],
         ["HarnessMode_activity_watch.qml", ["--activity-watch"]],
         ["HarnessMode_add_members_test.qml", ["--add-members-test"]],
         ["HarnessMode_add_people_test.qml", ["--add-people-test"]],
