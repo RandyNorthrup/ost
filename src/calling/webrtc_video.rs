@@ -1464,7 +1464,19 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
     let fs = fs.max(param("max-fs").unwrap_or(0));
     let mbps = mbps.max(param("max-mbps").unwrap_or(0));
     let largest_sent = (SEND_W / 16) * (SEND_H / 16);
-    let fps = (mbps / fs.min(largest_sent)).clamp(1, SEND_FPS);
+    // An explicit `max-fps` (hundredths of a frame a second, as Teams
+    // writes it: 1500 is 15 fps) holds the rate too.
+    let max_fps = fmtp.split(';').find_map(|kv| {
+        let (key, v) = kv.split_once('=')?;
+        (key.trim().eq_ignore_ascii_case("max-fps"))
+            .then(|| v.trim().parse::<f64>().ok())
+            .flatten()
+            .filter(|f| *f >= 100.0)
+            .map(|f| (f / 100.0).floor() as u32)
+    });
+    let fps = (mbps / fs.min(largest_sent))
+        .min(max_fps.unwrap_or(u32::MAX))
+        .clamp(1, SEND_FPS);
     (fs < largest_sent || fps < SEND_FPS).then_some(SendLimits {
         max_fs: fs,
         max_kbps: u32::MAX,
@@ -3230,6 +3242,13 @@ mod overuse_tests {
         // 3.1 with 1080p frames allowed: still 720p30's macroblocks a
         // second, all a 720p camera needs (not 108000 / 8160 = 13 fps).
         assert_eq!(negotiated_limits("42e01f", "max-fs=8160"), None);
+        // An explicit max-fps (hundredths) holds the rate whatever the
+        // level takes, as Teams writes it in its fmtp.
+        let teams = negotiated_limits("42e01f", "max-fs=8160;max-mbps=135000;max-fps=1500")
+            .expect("15 fps");
+        assert_eq!((teams.max_fs, teams.max_fps), (8160, 15));
+        assert_eq!(negotiated_limits("42e01f", "max-fps=3000"), None);
+        assert_eq!(negotiated_limits("42e01f", "max-fps=junk"), None);
         // 3.0 raised to 1080p frames: 40500 a second is 11 fps at 720p.
         let wide = negotiated_limits("42e01e", "max-fs=8160").expect("limited");
         assert_eq!((wide.max_fs, wide.max_fps), (8160, 11));
