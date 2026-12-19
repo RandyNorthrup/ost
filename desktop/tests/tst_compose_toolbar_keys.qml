@@ -48,6 +48,7 @@ Item {
 
         function init() {
             root.box = createTemporaryObject(boxComponent, root)
+            backend.networkOffline = false
             emoji.clear()
             removed.clear()
             root.box.focusEditor()
@@ -131,6 +132,21 @@ Item {
             keyClick(Qt.Key_Space)
             compare(removed.count, 2)
             compare(removed.signalArguments[0][0], "/home/me/report.pdf")
+        }
+
+        function test_a_disabled_tool_is_passed_over() {
+            // Offline, Attach files is greyed (its own `disabled`): the arrows
+            // pass over it.
+            backend.networkOffline = true
+            const names = tools()
+            const attach = names.findIndex(n => n.startsWith("Attach files"))
+            verify(attach > 0, names.join(", "))
+            keyClick(Qt.Key_Tab)
+            for (let i = 1; i < attach; i++) keyClick(Qt.Key_Right)
+            compare(nameOf(focused()), names[attach - 1])
+            keyClick(Qt.Key_Right)
+            compare(nameOf(focused()), names[attach + 1], "Attach files, greyed, is passed over")
+            backend.networkOffline = false
         }
 
         function test_enter_and_space_press_a_tool() {

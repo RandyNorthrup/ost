@@ -31,11 +31,12 @@ const key = (k, modifiers = 0) => ({ key: Q[k], modifiers });
 const press = [];
 const pressAction = it => press.push(it.name);
 
-test("stops: a Repeater stands for its items; hidden and disabled ones are left out", () => {
+test("stops: a Repeater stands for its items; hidden and disabled ones (by `enabled` or their own `disabled`) are left out", () => {
     const g = group(["a"]);
     const rep = { itemAt: i => [item("r0", g), item("r1", g, { visible: false }), item("r2", g)][i], count: 3 };
     const off = item("off", g, { enabled: false });
-    assert.deepEqual(stops([g.items[0], rep, off, null]).map(it => it.name), ["a", "r0", "r2"]);
+    const greyed = item("greyed", g, { disabled: true });
+    assert.deepEqual(stops([g.items[0], rep, off, greyed, null]).map(it => it.name), ["a", "r0", "r2"]);
 });
 
 test("stopOf and holds look up to the group only", () => {
