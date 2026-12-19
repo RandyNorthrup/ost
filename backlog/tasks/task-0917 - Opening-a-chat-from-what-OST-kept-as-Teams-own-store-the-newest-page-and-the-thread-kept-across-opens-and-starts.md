@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T15:42:00Z'
+updated_date: '2026-12-19T15:47:00Z'
 labels:
   - performance
   - 0.6.1
@@ -19,7 +20,7 @@ priority: high
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-TASK-0849's re-run (2026-12-19 13:20 UTC): for ten opens Teams 26334 read 2 message pages and no thread, rcmetadata or conversation (its local store, brought up to date by pushes and its sync); OST read every chat's page, thread, rcmetadata and conversation on each open. Keep the open chat's newest page, its thread properties and its rcmetadata with the profile (owner-only, by account, with the kept chat list's rules), show them at once, and read only what changed (the chat list's version for the chat, a push, or a gap). With the kept older list slices (it builds on that task's store and its rules). Target: opening chats sends no more requests than Teams.
+TASK-0849's re-run (2026-12-19 13:20 UTC): for ten opens Teams 26334 read 1 message page and no thread, rcmetadata or conversation (its local store, brought up to date by pushes and its sync); OST read every chat's page, thread, rcmetadata and conversation on each open. Keep the open chat's newest page, its thread properties and its rcmetadata with the profile (owner-only, by account, with the kept chat list's rules), show them at once, and read only what changed (the chat list's version for the chat, a push, or a gap). With the kept older list slices (it builds on that task's store and its rules). Target: opening chats sends no more requests than Teams.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
