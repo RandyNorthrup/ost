@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-17T11:03:00Z'
-updated_date: '2026-12-18T20:10:00Z'
+updated_date: '2026-12-19T01:50:00Z'
 labels:
   - perf
   - calling
@@ -40,4 +40,8 @@ Where the CPU goes (2026-12-17/18):
 Built so far: the preview pacer (video_pace.rs): your camera's preview drawn with the call's other video when that video's next frame is due within a refresh (never held longer, nor for a slower, stalled or ended video). On linuxlt, two streams: 1112 frames drawn in 30 s against 1011, ost-desktop 34.6% against 33.9%. Its gain is under software GL. Next: the camera thread (about two thirds of OST's cost natively).
 
 Built so far (the I420 scaler, 2026-12-18): scale_i420 shrinks every camera frame bigger than the size a call asks for (640x360) on the camera thread, and frames the send loop shrinks for the processor's limit or the efficient mode. It now blends in 8.8 fixed point with each output column's sources worked out once, and averages 2x2 blocks at exactly half the size. On an i7-8550U, the luma plane of 1280x720 to 640x360 3.30 -> 0.18 ms (identical output), to 960x540 7.35 -> 1.42 ms (within one level); the whole 1280x720 frame to 640x360 took 5.06 ms before, 15% of a core at 30 fps. Measured in OST: next.
+
+Measured in OST (linuxlt, 2026-12-19 01:30-01:40 UTC, two-stream call, camera on, pacer on; OST's log: test camera YUY2 1280x720 at 30 fps, encoder 640x360 at 15 fps): before the scaler (B1, B2) ost-desktop 33.9 / 33.8 %, ost-camera-pw 23.0 / 22.6 %; with it (S1) 19.7 % and 7.9 %. QSG_NO_DEPTH_BUFFER=1 (C1, C2 against B1, B2): 33.5 / 33.6 % against 33.9 / 33.8 %, render thread 1.8 % against 1.9 %, no measurable difference. The camera thread's profile with the scaler: pixfmt::to_i420 (full-size YUY2 to I420) 68 %, scale_plane 16 %, memset 3 %.
+Real cameras: camera_mode picks the smallest mode covering the call's 640x360 that's fast enough, raw before Motion JPEG. A camera whose smallest such mode is 1280x720 takes the halving path (now one pass); a 4:3 camera at 640x480 is fitted to 480x360 and a 1080p-only one to a third, both through the general scaler (5x faster since the scaler change). Motion JPEG (capture cards, cameras whose raw modes are too slow) is mostly its decode: at 1280x720 4:2:2 on an i7-8550U, 6.9 ms a frame decoded, converted and halved, 4.6 ms with the one pass.
+Built so far (one-pass conversion, 2026-12-19): pixfmt::to_i420_for converts and halves in one pass when half the picture is what's wanted, the same bytes as converting then halving (I420, YV12, NV12, NV21, packed 4:2:2, Motion JPEG). 1280x720 to 640x360 on an i7-8550U: YUY2 1.95 -> 0.42 ms, NV12 0.78 -> 0.27 ms. Measured in OST: next.
 <!-- SECTION:NOTES:END -->
