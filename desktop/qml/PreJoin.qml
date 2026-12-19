@@ -413,12 +413,14 @@ Window {
     /// The block's height: Meet now's 564 (compact 542); a scheduled
     /// meeting's, with no title field, 550 (528) (Teams 26334, read at 650,
     /// 712 and 800 tall under the account card, 2026-12-12).
-    readonly property real blockH: (meetNow ? (compactLayout ? 542 : 564) : (compactLayout ? 528 : 550)) - (noLogo ? logoBlockH : 0)
+    readonly property real blockH: (meetNow ? (compactLayout ? 542 : 564) : (compactLayout ? 528 : 550)) - noLogoCut
     /// A meeting theme in High contrast: Teams draws no logo at all there
     /// (neither the theme's nor its own) and closes the block up, still
-    /// centred: its title and panels sat 29 higher (s36, Teams 26334,
-    /// 2026-12-18; TASK-0884).
+    /// centred: its title and panels sat 28.2-28.5 higher (s36 and s37,
+    /// Teams 26334.1703.5459.7547, 2026-12-18/19, 1184 and 1008 wide;
+    /// TASK-0884): the block is 57 shorter, the heading 2 under its top.
     readonly property bool noLogo: !!meetingTheme && theme.highContrast
+    readonly property real noLogoCut: noLogo ? logoBlockH - 2 : 0
     /// The logo and the gaps under it down to the heading: 40 + 6 + 7 + 6
     /// (Meet now's large layout 13 for the 7).
     readonly property real logoBlockH: 40 + 6 + (meetNow && !compactLayout ? 13 : 7) + 6
@@ -1080,7 +1082,7 @@ Window {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         // (Under the account card when it shows.)
-        y: win.headerTop - win.narrowScroll
+        y: win.headerTop - win.narrowScroll + (win.noLogo ? 2 : 0)
         spacing: 6
         // A meeting theme's logo is 44 x 44 in Teams' branded pre-join,
         // centred on the same 40 x 40 slot: it overhangs it by 2 all round
@@ -1312,7 +1314,7 @@ Window {
         // The panels 152 under the logo's top (compact: 140) under Meet
         // now's field; a scheduled meeting's 132 (126), 73 (67) under its
         // heading (26334, read 2026-12-12).
-        y: win.narrow ? win.narrowTop + 78 - win.narrowScroll : win.headerTop + (win.meetNow ? (win.compactLayout ? 140 : 152) : (win.compactLayout ? 126 : 132)) - (win.noLogo ? win.logoBlockH : 0) - win.narrowScroll
+        y: win.narrow ? win.narrowTop + 78 - win.narrowScroll : win.headerTop + (win.meetNow ? (win.compactLayout ? 140 : 152) : (win.compactLayout ? 126 : 132)) - win.noLogoCut - win.narrowScroll
         columnSpacing: win.compactLayout ? 8 : 16
         // Camera: off, or your live preview (Teams' prejoin-v2-video-
         // preview: mirrored, filling the panel above its bar, inside the
@@ -2459,7 +2461,9 @@ Window {
         // as Teams' footer row: "Need help?" centred at 572 of 1184.)
         anchors.horizontalCenterOffset: brandInfo.visible ? -20 : 0
         // (Narrow: in the flow, 28 under the buttons, as Teams' reflow.)
-        y: win.narrow ? buttonsRow.y + 32 + 28 : parent.height - 8 - height
+        // (Wide: 26 above the bottom, Teams 26334's footer link at 686 of 712,
+        // with or without a theme, read 2026-12-19.)
+        y: win.narrow ? buttonsRow.y + 32 + 28 : parent.height - 10 - height
         visible: !win.lobby
         text: qsTr("Need help?")
         font.family: theme.font; font.pixelSize: 12; font.underline: true
@@ -2517,29 +2521,33 @@ Window {
     QC.Popup {
         id: brandNote
         parent: brandInfo
-        // Fluent InfoButton's popover: above, from its start, with an arrow
-        // to the button (its surface's size and type not read yet).
-        x: 0; y: -height - 8
-        width: Math.min(264, noteText.implicitWidth + 24)
-        padding: 12
+        // Fluent InfoButton's popover as Teams 26334 draws it (s37,
+        // 2026-12-19): 264 wide (its max), 12 padding inside a 1 px clear
+        // border, radius 4, shadow 16, #FFFFFF / #292929; Caption 12/16
+        // text in NeutralForeground1, "Learn more" the accent foreground,
+        // underlined. It sits 6 above the button from 1.14 left of it, its
+        // 8.5 px arrow centred on the button.
+        x: -1.14; y: -height - 6
+        width: Math.min(264, noteText.implicitWidth + 26)
+        padding: 13
         // (Focus, so Escape reaches it and closes only the note.)
         focus: true
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
         background: Item {
             FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.pick("#FFFFFF", "#292929", "#000000") }
             Rectangle {
-                x: 12 - width / 2; y: parent.height - height / 2
-                width: 8; height: 8; rotation: 45
+                x: 13.14 - width / 2; y: parent.height - 1 - height / 2
+                width: 8.49; height: 8.49; rotation: 45
                 color: theme.pick("#FFFFFF", "#292929", "#000000")
             }
         }
         contentItem: Text {
             id: noteText
-            width: Math.min(implicitWidth, 240)
+            width: Math.min(implicitWidth, 238)
             wrapMode: Text.Wrap
             textFormat: Text.StyledText
             linkColor: win.brandForeground1
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             color: theme.text
             text: theme.esc(qsTr("Custom images aren't reviewed by Microsoft.")) + " <a href=\"learn-more\">" + theme.esc(qsTr("Learn more")) + "</a>"
             onLinkActivated: win.core.openExternal(win.brandingLearnMoreLink)

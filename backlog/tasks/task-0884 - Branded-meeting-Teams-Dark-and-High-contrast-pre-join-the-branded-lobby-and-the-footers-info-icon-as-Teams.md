@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-18T16:48:00Z'
-updated_date: '2026-12-18T21:05:00Z'
+updated_date: '2026-12-19T00:44:00Z'
 labels:
   - meetings
   - parity
@@ -48,4 +48,11 @@ TASK-0780 made OST's pre-join draw a meeting's Teams Premium theme, checked live
   - the High contrast Change link yellow (theme.hcLink);
   - the InfoButton and its note. "Learn more" opens through backend.openExternal (the system browser); the markup holds only an internal href.
 - The note's surface (size, type, arrow) follows Fluent's InfoButton defaults; it is to be checked live with the side by side.
+
+- s37, 2026-12-19 00:25-00:42 UTC, Teams 26334.1703.5459.7547 on testpc2 as ost-test2 against this branch's harness (f111b1ff7) as ost-test3. Same test-only meeting set-up, cancelled after (calendar-id fallback). Light, Dark and High contrast at 1184 and 1008.
+  - Shades and layers as s36.
+  - The note (Teams' InfoButton popover, Light and Dark): 264 x 58 at 609, 618 (button at 610.14, 682), 12 px padding, a 1 px clear border, radius 4, a shadow-16 glow and #FFFFFF / rgb(41, 41, 41). Its text is 12/16 px in #242424 / #FFFFFF. "Learn more" is underlined in #247A7A / #2C9494, href the ECS link, target _blank. The arrow is 8.5 px, centred on the button at the surface's bottom edge.
+  - OST before the fit: 264 x 64 (14/20 text), 8 above the button. Now 12/16 text, padding 13 (12 + the border), 6 above, x -1.14, the arrow at the button's centre.
+  - Footer: Teams' "Need help?" box sits at 686 (ink 690-701), with or without a theme; OST's was 2 px lower (ink 692-703). It moves up 2, and the info button with it to Teams' 682.
+  - High contrast: Teams' title and panels went up 28.2-28.5 (1184: Computer audio 275.86 to 247.36; 1008: title 197.78 to 169.56). OST's went up 29.5. OST now cuts 57 from the block and keeps the heading 2 under its top, so 28.5.
 <!-- SECTION:NOTES:END -->
