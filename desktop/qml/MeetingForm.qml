@@ -1133,7 +1133,10 @@ Item {
             id: titleText
             visible: !root.outlookPage
             x: 60; anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, root.width * 0.35)
+            // (Beside Activity Teams keeps the whole title while the
+            // picked tab, +N and Add a tab fit after it: cal34's 448 of a
+            // 1112 px page.)
+            width: Math.min(implicitWidth, root.teamsPage ? Math.max(0, headerButtons.x - 60 - 2 - 160) : root.width * 0.35)
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.mode === "new" ? (root.virtualAppointment ? qsTr("Virtual appointment") : qsTr("New meeting")) : (root.event.subject || qsTr("(No title)"))
@@ -1151,7 +1154,8 @@ Item {
         Row {
             id: tabRow
             visible: !root.outlookPage
-            x: titleText.x + titleText.width + 6; height: parent.height
+            // (2 after the title beside Activity, cal34; 6 on Teams' own form.)
+            x: titleText.x + titleText.width + (root.teamsPage ? 2 : 6); height: parent.height
             readonly property var fit: {
                 const names = root.tabNames
                 const sel = Math.max(0, names.map(n => n[0]).indexOf(root.tab))
@@ -3492,7 +3496,9 @@ Item {
         // (Teams for personal use's form has its Meeting options button
         // instead.)
         visible: (root.width >= 1000 ? !root.outlookPage || root.paneOpen : root.outlookPage && root.narrowPane) && !backend.personalAccount
-        x: root.outlookPage ? (root.paneShown ? root.width - 16 - 351 : root.width - 56) : root.paneShown ? root.width - 368 : root.width - 56
+        // (The page beside Activity's: 234 wide, Teams 26334 with a 1112
+        // px page, cal34.)
+        x: root.outlookPage ? (root.paneShown ? root.width - 16 - 351 : root.width - 56) : root.paneShown ? root.width - (root.teamsPage ? 234 : 368) : root.width - 56
         anchors { top: header.bottom; bottom: parent.bottom; topMargin: root.outlookPage ? 58 : 0; bottomMargin: root.outlookPage ? 16 : 0 }
         width: root.outlookPage && root.paneShown ? 351 : root.width - x
         // (Outlook's Tracking pane: a white card, radius 8; "Tracking"
@@ -3690,14 +3696,15 @@ Item {
                                 width: parent.width; height: 44
                                 readonly property bool room: oPerson.modelData.kind === "resource"
                                 Avatar { visible: !oPerson.room; x: 14; y: 1; size: 32; name: oPerson.modelData.name || oPerson.modelData.address; colorful: true; photoId: oPerson.modelData.address ? "mail:" + oPerson.modelData.address : "" }
-                                // (A room: its door on a brand circle, its name
-                                // alone beside it: cal30.)
+                                // (A room: its door on a circle, its name alone
+                                // beside it, level with the circle's top: cal34.)
                                 Rectangle {
                                     visible: oPerson.room
                                     x: 14; y: 1; width: 32; height: 32; radius: 16; color: oPerson.modelData.ring || "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: "door-20"; size: 16; color: oPerson.modelData.door || "transparent" }
+                                    FluentIcon { anchors.centerIn: parent; name: "door-20"; size: 20; color: oPerson.modelData.door || "transparent" }
                                 }
-                                Text { x: 54; y: oPerson.room ? 7 : 0; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: oPerson.modelData.name || oPerson.modelData.address; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                                Text { x: 54; y: oPerson.room ? 1 : 0; height: oPerson.room ? 19 : 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: oPerson.modelData.name || oPerson.modelData.address; font.family: theme.font; font.pixelSize: 14
+                                       color: oPerson.modelData.ink || theme.textStrong }
                                 Text { visible: !oPerson.room; x: 54; y: 18; height: 16; verticalAlignment: Text.AlignVCenter; text: oPerson.modelData.kind === "optional" ? qsTr("Optional") : qsTr("Required"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                                 Accessible.role: oPerson.room ? Accessible.StaticText : Accessible.Button
                                 Accessible.name: oPerson.room ? (oPerson.modelData.name || oPerson.modelData.address) + ", " + oPerson.modelData.status
@@ -3807,12 +3814,14 @@ Item {
     /// The rooms Outlook's Tracking lists with the people, under their
     /// answers (Teams 26304 on testpc2, cal30: "Accepted: 1", OST Test
     /// Room), searched alike.
-    /// (Each with its picture's colours and its answer's words, for the
-    /// row.)
+    /// (Each with its picture's colours, its name's and its answer's words,
+    /// for the row: Teams 26334, cal34, a 20 px door on #5B5FC7 / #7F85F5 /
+    /// #FFF200, white / #242424 / black; the name #616161 / #ADADAD / white.)
     readonly property var trackRoomList: {
         const q = trackQuery.trim().toLowerCase()
         return trackRooms.filter(p => !q || (p.name || "").toLowerCase().indexOf(q) >= 0 || (p.address || "").toLowerCase().indexOf(q) >= 0)
-            .map(p => Object.assign({}, p, { ring: th.pick("#5B5FC7", "#5B5FC7", "#FFFF00"), door: th.pick("#FFFFFF", "#FFFFFF", "#000000"), status: trackStatus(p) }))
+            .map(p => Object.assign({}, p, { ring: th.pick("#5B5FC7", "#7F85F5", "#FFF200"), door: th.pick("#FFFFFF", "#242424", "#000000"),
+                                            ink: th.pick("#616161", "#ADADAD", "#FFFFFF"), status: trackStatus(p) }))
     }
     /// When the invitation went out (Outlook's "Sent on …"; the event's
     /// createdDateTime).
@@ -5399,7 +5408,9 @@ Item {
             x: 3; anchors.verticalCenter: parent.verticalCenter
             width: 28; height: 28; radius: 14
             color: "#5B5FC7"
-            FluentIcon { anchors.centerIn: parent; name: "door-20"; size: 14; color: "#FFFFFF" }
+            // (Teams 26334's glyph: Fluent's filled conference room at 14,
+            // cal34.)
+            FluentIcon { anchors.centerIn: parent; name: "conference-room-20-filled"; size: 14; color: "#FFFFFF" }
         }
         Text { x: orc.chip.room ? 41 : 15; y: orc.chip.room ? 2.5 : 7; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: orc.chip.name || ""; font.family: orc.th.font; font.pixelSize: 12; color: orc.th.pick("#242424", "#FFFFFF", "#FFFFFF") }
         Text {
