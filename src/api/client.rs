@@ -735,9 +735,9 @@ impl TeamsClient {
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
         // (A thread changed: its next read is a new one; TASK-0881.)
-        super::thread_read::wrote(self, &reqwest::Method::POST, url);
+        self.wrote(&reqwest::Method::POST, url);
         let resp = self.chat_send(url, self.chat_product(resp)).await;
-        super::thread_read::wrote(self, &reqwest::Method::POST, url);
+        self.wrote(&reqwest::Method::POST, url);
         let resp = resp.with_context(|| format!("Chat POST {} failed", url))?;
 
         check_response(resp, url).await
@@ -1003,17 +1003,23 @@ impl TeamsClient {
             .iter()
             .fold(req, |r, (k, v)| r.header(*k, *v))
             .json(body);
-        // (A user property written: the kept properties are read again,
-        // TASK-0883.)
-        super::user_props::wrote(self, &method, url);
-        super::thread_read::wrote(self, &method, url);
-        super::quick_views::wrote(self, &method, url);
+        self.wrote(&method, url);
         let resp = self.chat_send(url, req).await;
-        super::user_props::wrote(self, &method, url);
-        super::thread_read::wrote(self, &method, url);
-        super::quick_views::wrote(self, &method, url);
+        self.wrote(&method, url);
         let resp = resp.with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
+    }
+
+    /// A write to the chat service (any method but GET) is on its way, or
+    /// its answer came: what each kept or shared read it changes is read
+    /// again (the user properties, TASK-0883; a thread, TASK-0881; the 48:
+    /// streams, TASK-0893; a drafts list or rcmetadata that answered 404,
+    /// TASK-0916).
+    fn wrote(&self, method: &reqwest::Method, url: &str) {
+        super::user_props::wrote(self, method, url);
+        super::thread_read::wrote(self, method, url);
+        super::quick_views::wrote(self, method, url);
+        super::missing::wrote(self, method, url);
     }
 
     /// Any method with `Authentication: skypetoken=...` (native chat API).
@@ -1031,15 +1037,9 @@ impl TeamsClient {
             .request(method.clone(), url)
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
-        // (A user property written: the kept properties are read again,
-        // TASK-0883.)
-        super::user_props::wrote(self, &method, url);
-        super::thread_read::wrote(self, &method, url);
-        super::quick_views::wrote(self, &method, url);
+        self.wrote(&method, url);
         let resp = self.chat_send(url, self.chat_product(resp)).await;
-        super::user_props::wrote(self, &method, url);
-        super::thread_read::wrote(self, &method, url);
-        super::quick_views::wrote(self, &method, url);
+        self.wrote(&method, url);
         let resp = resp.with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
     }

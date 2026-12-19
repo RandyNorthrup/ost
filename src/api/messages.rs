@@ -6308,17 +6308,28 @@ pub async fn mark_read(
 /// publishes horizons for members who have read receipts on, so a member
 /// without one means "not shared": `None`, as Teams has it.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
+    use super::missing::{What, asked, found_missing, known_missing};
+    // (Refused once, "You don't have access to this": no read receipts in
+    // this chat, and not asked again until a push names it; TASK-0916.)
+    if known_missing(client, What::ReadHorizons(chat_id)) {
+        return Ok(None);
+    }
+    let at = asked(What::ReadHorizons(chat_id));
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
         client.chat_service_url(),
         super::path_segment(chat_id)
     );
-    let text = client
-        .chat_get(&url)
-        .await?
-        .text()
-        .await
-        .context("Consumption horizons reply")?;
+    let resp = match client.chat_get(&url).await {
+        Ok(r) => r,
+        Err(e) if format!("{e:#}").contains("HTTP 403") => {
+            tracing::debug!(chat = chat_id, "read horizons refused: none in this chat");
+            found_missing(client, What::ReadHorizons(chat_id), at);
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    };
+    let text = resp.text().await.context("Consumption horizons reply")?;
     let me = client.self_mri().unwrap_or_default();
     let members = chat_member_ids(client, chat_id).await?;
     rosters()
@@ -6602,17 +6613,7 @@ pub async fn thread_modality(client: &TeamsClient, thread_id: &str) -> Result<Op
 }
 
 pub async fn conversation_facts(client: &TeamsClient, chat_id: &str) -> Result<ConversationFacts> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Conversation reply")?;
+    let v = super::thread_read::conversation_view(client, chat_id).await?;
     Ok(ConversationFacts::from_reply(&v))
 }
 
@@ -6621,22 +6622,13 @@ pub async fn my_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Opti
 }
 
 /// A conversation's facts and your read position, from one read of it
-/// (the same reply carries both: a chat's open asks once, TASK-0457).
+/// (the same reply carries both: a chat's open asks once, TASK-0457; and
+/// its suggested replies share it, TASK-0916).
 pub async fn conversation_state(
     client: &TeamsClient,
     chat_id: &str,
 ) -> Result<(ConversationFacts, Option<u64>)> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(chat_id)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Conversation reply")?;
+    let v = super::thread_read::conversation_view(client, chat_id).await?;
     let position = read_position(
         v.pointer("/properties/consumptionhorizon")
             .and_then(|h| h.as_str()),
