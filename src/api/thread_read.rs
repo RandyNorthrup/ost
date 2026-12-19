@@ -181,6 +181,26 @@ pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde
     }
 }
 
+/// `client` is sending a request other than a read of `url`, or its answer
+/// came: if it changes a thread (`…/v1/threads/{id}…`: its properties, its
+/// tabs, its members, its pins), the next read of that thread sends a
+/// request of its own, not one on its way since before the change (Codex
+/// on #741: a tab removed, then the tabs read again, took a pre-removal
+/// read). Both times, so a read begun while the write is on its way isn't
+/// shared after it either.
+pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
+    if method == reqwest::Method::GET {
+        return;
+    }
+    let Some(rest) = url.split("/v1/threads/").nth(1) else {
+        return;
+    };
+    let seg = rest.split(['/', '?']).next().unwrap_or_default();
+    if !seg.is_empty() {
+        read_afresh(client, &crate::text::percent_decode(seg));
+    }
+}
+
 /// The next read of `thread` sends a request of its own, even while one is
 /// on its way (a read before a write: a pin's list).
 pub fn read_afresh(client: &TeamsClient, thread: &str) {
@@ -295,6 +315,33 @@ mod tests {
                 .as_ref()
                 .is_none_or(|m| !m.keys().any(|k| k.contains("cancelled-net0881")))
         );
+    }
+
+    /// Codex on #741: a write to a thread (a tab's property removed, say)
+    /// makes the next read a new one, not one on its way since before it.
+    #[tokio::test]
+    async fn a_write_to_a_thread_makes_the_next_read_new() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:written-net0881@thread.v2";
+        slow_thread(&server, thread, 300);
+        let seg = crate::api::path_segment(thread);
+        let props = format!("{CHAT_SVC}/v1/threads/{seg}/properties?name=tab%3A%3Ax");
+        server.json("PUT", &props, 200, json!({}));
+        let first = thread_view(&client, thread);
+        let after_write = async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            client
+                .chat_request(reqwest::Method::PUT, &props, &json!({}))
+                .await
+                .unwrap();
+            thread_view(&client, thread).await
+        };
+        let (a, b) = tokio::join!(first, after_write);
+        assert!(a.is_ok() && b.is_ok());
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 2);
+        // (A read doesn't count as a write.)
+        wrote(&client, &reqwest::Method::GET, &url_of(thread));
     }
 
     #[tokio::test]
