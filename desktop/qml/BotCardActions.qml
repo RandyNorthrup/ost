@@ -45,13 +45,16 @@ QtObject {
     // edited the card replaces only what it was asked from: a replacement
     // stays tied to that card, and answers typed on the edited card stay.
     // (Changed in place.)
+    // An older request's card answering after a newer one's is dropped
+    // (installedSeqs: the request behind each key's replacement).
     property var pendingRequests: Object.create(null)
+    property var installedSeqs: Object.create(null)
     property int requestSeq: 0
     function requestOp(key, refresh, content) {
         root.requestSeq += 1
         const op = root.cardInvokeTag + root.requestSeq + "|" + (refresh ? "refresh:" : "") + key
         const shown = Body.freshOverride(root.cardOverrides[key], root.overrideSources[key], content) || content
-        root.pendingRequests[op] = { source: Body.sourceKey(content), shown: Body.sourceKey(shown) }
+        root.pendingRequests[op] = { seq: root.requestSeq, source: Body.sourceKey(content), shown: Body.sourceKey(shown) }
         return op
     }
     // What was filled in on each card (by its key), kept outside the posts'
@@ -112,6 +115,8 @@ QtObject {
             if (refresh) key = key.slice("refresh:".length)
             const v = result ? JSON.parse(result) : null
             if (v && v.kind === "card") {
+                if (req && (root.installedSeqs[key] || 0) > req.seq) return
+                root.installedSeqs[key] = req ? req.seq : root.requestSeq
                 // (A new card: what was filled in on the card it replaces
                 // goes, before the card is drawn again.)
                 const kept = root.cardInputs[key]

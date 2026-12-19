@@ -94,6 +94,25 @@ Item {
             compare(actions.inputsFor(key, edited), null)
         }
 
+        function test_an_older_requests_card_never_replaces_a_newer_ones() {
+            const id = "1700000000400", key = id + ":0"
+            const refreshing = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name" }], refresh: { action: { type: "Action.Execute", verb: "r" } } }
+            const edited = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name" }, { type: "TextBlock", text: "edited" }] }
+            actions.maybeRefreshCard(post(refreshing, id), 0, refreshing, id)
+            const refreshOp = chat.invokes[chat.invokes.length - 1]
+            actions.cardAction(post(edited, id), 0, { type: "Action.Execute", verb: "go" }, {}, id)
+            const invokeOp = chat.invokes[chat.invokes.length - 1]
+            // The invoke on the edited card answers first, and someone fills
+            // in its new card; then the older refresh answers.
+            chat.cardInvokeDone(invokeOp, card("newer"), "")
+            const newer = shown(post(edited, id))
+            compare(newer.body[0].text, "newer")
+            actions.keepInputs(key, { name: "Cy" }, newer)
+            chat.cardInvokeDone(refreshOp, card("older"), "")
+            compare(shown(post(edited, id)).body[0].text, "newer")
+            compare(actions.inputsFor(key, newer), { name: "Cy" })
+        }
+
         function test_a_stale_answer_keeps_what_was_filled_in_on_the_edited_card() {
             const id = "1700000000300", key = id + ":0"
             const edited = { type: "AdaptiveCard", body: [{ type: "Input.Text", id: "name" }, { type: "TextBlock", text: "edited" }] }
