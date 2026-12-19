@@ -37,6 +37,9 @@ import QtQuick.Controls.Basic
 // and discard it?" (No, go back / Yes, discard).
 Popup {
     id: dlg
+    // (No meeting's people: a new team; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     property string kind: "scratch"

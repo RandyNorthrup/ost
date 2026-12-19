@@ -489,8 +489,28 @@ Item {
         const id = root.teamsActionIds[key]
         if (id && !backend.personalAccount) chatBackend.recordMessageAction(id)
     }
+    // The Read by lists as the chat's meeting allows (TASK-0642): an open
+    // list closes when they change (masked again when a meeting's masking
+    // starts) rather than keep the names it copied (Codex).
+    readonly property string readersJson: chatBackend.messageReadersJson
+    onReadersJsonChanged: if (readersMenuObj && readersMenuObj.opened) readersMenuObj.close()
+    // A meeting's masking changed (TASK-0642): what the lists kept from
+    // earlier answers goes (who reacted's paged-in users), and an open
+    // who-reacted or Read by list closes rather than show names it copied
+    // (Codex). Opened again, they ask through the masking.
+    readonly property int maskingGeneration: chatBackend.maskingGeneration
+    onMaskingGenerationChanged: {
+        if (whoReactedObj) { whoReactedObj.close(); whoReactedObj.fetched = []; whoReactedObj.fetchedFor = "" }
+        // (A who-reacted list about to open from a hover holds the users it
+        // copied: it doesn't open; Codex.)
+        whoOpenTimer.stop(); whoPending = null
+        if (readersMenuObj && readersMenuObj.opened) readersMenuObj.close()
+        // (Immersive Reader copied the message: it closes, and a launch
+        // still waiting for its token opens nothing.)
+        if (immersiveReaderObj) immersiveReaderObj.invalidate()
+    }
     function readersFor(id) {
-        const r = chatBackend.messageReadersJson ? JSON.parse(chatBackend.messageReadersJson) : null
+        const r = root.readersJson ? JSON.parse(root.readersJson) : null
         return r && r.message_id === id ? r : null
     }
     // Whether the ··· menu is open for this message (keeps its hover bar up).

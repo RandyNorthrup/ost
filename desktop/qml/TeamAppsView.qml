@@ -242,6 +242,9 @@ Item {
     // Create an outgoing webhook.
     Popup {
         id: webhook
+        // (No meeting's people: a webhook; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         property string icon: ""
         function start() { nameField.text = ""; urlField.text = ""; descField.text = ""; icon = ""; open(); nameField.forceActiveFocus() }
         readonly property bool valid: nameField.text.trim().length > 0 && /^https:\/\//i.test(urlField.text.trim()) && descField.text.trim().length > 0

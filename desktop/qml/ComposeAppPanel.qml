@@ -19,6 +19,9 @@ import "request_ids.mjs" as RequestIds
 //   command, its title and description.
 Popup {
     id: root
+    // (No meeting's people: an app; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     onAboutToShow: inside.active = true

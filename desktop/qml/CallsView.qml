@@ -1718,6 +1718,8 @@ Item {
     // sent".
     Popup {
         id: reportDialog
+        // (Closed when a meeting's masking tightens: it names the call's people as copied. TASK-0642.)
+        property bool keepOnMasking: false
         property var call: null
         // One report at a time: while one is on its way (even with the
         // dialog closed) Report waits, so its answer is that report's.

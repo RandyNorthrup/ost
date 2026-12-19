@@ -697,6 +697,9 @@ Rectangle {
     }
     Popup {
         id: moreApps
+        // (No meeting's people: apps; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         parent: root.Window.contentItem
         x: root.width
         // Centred on View more apps, kept in the window.

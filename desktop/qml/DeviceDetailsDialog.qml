@@ -28,6 +28,9 @@ import QtQuick.Controls.Basic
 //   "UnifiedCommunications.com" (14/16).
 Popup {
     id: root
+    // (No meeting's people: a device; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     property var device: null   // the page's Device (id, name, …)

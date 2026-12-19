@@ -391,6 +391,8 @@ Window {
     // the name (14 px) at 50.
     component GiveControlMenu: Popup {
         id: gm
+        // (Closed when a meeting's masking tightens: it lists the meeting's people who can take control. TASK-0642.)
+        property bool keepOnMasking: false
         padding: 12.67
         width: 305.33
         background: FluentSurface { depth: 16; radius: 4 }

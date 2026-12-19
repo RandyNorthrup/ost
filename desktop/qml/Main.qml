@@ -595,6 +595,9 @@ Window {
     ConfirmDialog {
         id: btPairDialog
         property string deviceName: ""
+        // (No meeting's people, and closing it answers the pairing: it stays
+        // when a meeting's masking tightens; TASK-0642.)
+        property bool keepOnMasking: true
         title: qsTr("Connection request")
         body: qsTr("%1 would like to pair with your PC.\nClick on \"Connect\" to approve.").arg(deviceName)
         confirmText: qsTr("Connect")
@@ -649,7 +652,7 @@ Window {
     Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; needCalendar().newMeeting() } }
     // (a group chat's call asks first, as the header's: Conversation.groupCall)
     Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) conversation.groupCall(false) }
-    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) conversation.groupCall(true) }
+    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled && !conversation.videoPolicyOff) conversation.groupCall(true) }
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
     Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
@@ -2726,6 +2729,17 @@ Window {
     property string pendingQuickMessage: ""
     Connections {
         target: chatBackend
+        // A meeting's masking changed: the hover card lets go of the name
+        // and photo it showed (TASK-0642, Codex).
+        // (And a picture opened from a message names its sender as copied
+        // then: named again from the message as it shows now; TASK-0642.)
+        function onMaskingGenerationChanged() {
+            hoverCard.invalidate()
+            if (imageLightbox.visible) {
+                const m = JSON.parse(chatBackend.messagesJson || "[]").find(x => x.id === imageLightbox.messageId)
+                imageLightbox.sender = m ? (m.sender || "") : ""
+            }
+        }
         function onCurrentChatIdChanged() {
             if (!chatBackend.currentChatId) return
             if (window.pendingCall) { const v = window.pendingCall === "video"; window.pendingCall = ""; Qt.callLater(() => v ? callBackend.startVideoCall() : callBackend.startCall()) }
@@ -5236,7 +5250,9 @@ Window {
                     if (action.kind === "imBack") {
                         const esc = s => theme.esc(s || "")
                         const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                        chatBackend.sendThreadReply(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
+                        // (Its text as the bot gave it, not the masked view's: Codex.)
+                        const sent = JSON.parse(Backends.chat.itemAsSent(ctx(""), "", JSON.stringify(action0)) || "{}")
+                        chatBackend.sendThreadReply(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>', "[]", "", false)
                         return
                     }
                     if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
@@ -5690,7 +5706,10 @@ Window {
             if (action.kind === "imBack") {
                 const esc = s => theme.esc(s || "")
                 const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                const html = '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>'
+                // (Its text as the bot gave it, not the masked view's: Codex.)
+                const ctx = JSON.stringify({ thread_id: chatBackend.currentChatId, server_message_id: m.id, client_message_id: m.client_message_id || "", bot_mri: m.sender_mri, app_id: m.sender_app || "", message_type: "Text" })
+                const sent = JSON.parse(Backends.chat.itemAsSent(ctx, "", JSON.stringify(action0)) || "{}")
+                const html = '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>'
                 if (conversation.isChannel) chatBackend.sendThreadReply(chatBackend.currentChatId, m.root_id || m.id, html, "[]", "", false)
                 else chatBackend.sendRich(html)
                 return

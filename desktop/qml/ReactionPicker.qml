@@ -9,6 +9,9 @@ import QtQuick.Controls.Basic
 // Picking an emoticon emits picked(key, on) and closes.
 Popup {
     id: root
+    // (No meeting's people: reactions; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     property string messageId
     // Our reactions on the message (pills with mine set).
     property var mine: []

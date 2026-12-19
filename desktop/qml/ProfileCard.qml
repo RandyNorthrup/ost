@@ -26,6 +26,8 @@ import "profile_card.mjs" as ProfileCardJs
 //   14 semibold, the job title 12 #424242) and "Show organization".
 Popup {
     id: root
+    // (Closed when a meeting's masking tightens: it shows a person. TASK-0642.)
+    property bool keepOnMasking: false
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// "8:orgid:<oid>" or the object id.

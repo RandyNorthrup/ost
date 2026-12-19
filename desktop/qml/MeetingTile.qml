@@ -18,6 +18,12 @@ Item {
     readonly property bool hc: !!call && !!call.tilesHighContrast
     property var person: ({})
     readonly property bool self: !!person.self
+    /// In a meeting that hides attendees' names (TASK-0642), the backend
+    /// names this person as the meeting shows them and marks whether their
+    /// identity is hidden (backend_identity_mask.rs): then no photo.
+    readonly property bool masked: !self && !!person.identity_hidden
+    /// The name the tile shows (as the roster names them).
+    readonly property string shownName: person.name || ""
     /// A bot in the call (Teams' isBot: the id starts with "28:").
     readonly property bool bot: !self && String(person.id || "").indexOf("28:") === 0
     /// Call Monitor and side gallery: name tags without the name, 4 px in.
@@ -114,10 +120,10 @@ Item {
             // Teams' tile avatar: about half the tile's height, at most
             // 200 (a whole-stage tile, measured on winpc 2026-11-10).
             size: Math.min(200, Math.round(parent.height * 0.4975))
-            name: mt.person.name || ""
+            name: mt.shownName
             // A phone number (`4:`): Teams' phone picture (TASK-0347).
             phone: !mt.self && (mt.person.id || "").indexOf("4:") === 0
-            photoId: mt.self ? "me" : phone ? "" : (mt.person.id || "")
+            photoId: mt.self ? "me" : phone || mt.masked ? "" : (mt.person.id || "")
             visible: !video.visible && !mt.bot
         }
         Text {
@@ -318,7 +324,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     height: 16; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: mt.person.name || ""; color: theme.onFill(hcFill2, "white")
+                    text: mt.shownName; color: theme.onFill(hcFill2, "white")
                     font.family: theme.font; font.pixelSize: 12
                 }
                 // Sign language mode (Teams' tile icons, 119108 Fa, filled
@@ -391,5 +397,5 @@ Item {
         }
     }
     Accessible.role: Accessible.Grouping
-    Accessible.name: person.name || ""
+    Accessible.name: mt.shownName
 }

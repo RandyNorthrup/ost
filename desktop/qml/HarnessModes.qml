@@ -211,6 +211,7 @@ QtObject {
         ["HarnessMode_loop_test.qml", ["--loop-test"]],
         ["HarnessMode_manage_channel_test.qml", ["--manage-channel-test"]],
         ["HarnessMode_manage_team_test.qml", ["--manage-team-test"]],
+        ["HarnessMode_masked_meeting_test.qml", ["--masked-meeting-test"]],
         ["HarnessMode_media_order_test.qml", ["--media-order-test"]],
         ["HarnessMode_meet_now_test.qml", ["--meet-now-test"]],
         ["HarnessMode_meeting_chat_parity_test.qml", ["--meeting-chat-parity-test"]],
