@@ -1224,6 +1224,49 @@ use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
 
+/// Suggested-reply sets pushed so far, by chat (TASK-0879): a read's
+/// answer counts only if none came for its chat while it was on its way
+/// (Codex on #740; another chat's push doesn't outdate it).
+static SMART_REPLIES_PUSHED: std::sync::Mutex<Option<HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// How many suggested-reply sets have been pushed for `chat`.
+pub(super) fn smart_replies_pushed(chat: &str) -> u64 {
+    SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat).copied())
+        .unwrap_or(0)
+}
+
+/// A suggested-reply set was pushed for `chat`.
+pub(super) fn note_smart_replies_pushed(chat: &str) {
+    *SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(chat.to_string())
+        .or_insert(0) += 1;
+}
+
+/// Whether a read asked when `asked` sets had been pushed still stands now
+/// that `now` have.
+pub(super) fn read_answer_still_current(asked: u64, now: u64) -> bool {
+    asked == now
+}
+
+/// Whether a chat's pushed suggested replies are shown anywhere: the open
+/// chat, or a chat in a window of its own (its Conversation takes them by
+/// chat id; Codex on #740).
+pub(super) fn pushed_replies_shown(
+    current: &str,
+    windows: &HashMap<String, u32>,
+    chat: &str,
+) -> bool {
+    current == chat || windows.get(&format!("win:{chat}")).is_some_and(|n| *n > 0)
+}
+
 /// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
 /// them in its people-targeting cache).
 static TAG_CARDS: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>)>> =
@@ -3803,12 +3846,42 @@ impl qobject::ChatBackend {
         core_status(QString::from(msg.as_str()));
     }
 
+    /// Suggested replies a pushed conversation update carried (TASK-0879):
+    /// a shown chat's (the open one, or one in its own window) shown from
+    /// it, as Teams does, with no read.
+    pub(super) fn on_pushed_suggested_replies(self: Pin<&mut Self>, chat_id: String, set: String) {
+        if !pushed_replies_shown(
+            &self.rust().current_chat_id.to_string(),
+            &self.rust().chat_window_refs,
+            &chat_id,
+        ) {
+            return;
+        }
+        // (A read of them on its way began before this set: its answer is
+        // older, and doesn't replace it; Codex on #740.)
+        note_smart_replies_pushed(&chat_id);
+        let json = serde_json::to_string(&api::smart_replies::parse(&set))
+            .unwrap_or_else(|_| "null".into());
+        // (A pushed suggestion can name someone the chat's meeting hides,
+        // as a read one can: TASK-0642's sweep.)
+        let json = identity_mask::scrub_chat_json(&chat_id, &json);
+        let (chat, set) = (
+            QString::from(chat_id.as_str()),
+            QString::from(json.as_str()),
+        );
+        // identity_mask: masked above
+        self.smart_replies_ready(chat, set);
+    }
+
+    /// Read the open chat's suggested replies (on opening it, TASK-0879);
+    /// a set pushed while the read is on its way wins over its answer.
     pub fn load_smart_replies(self: Pin<&mut Self>, chat_id: &QString) {
         let chat = chat_id.to_string();
         if chat.is_empty() {
             return;
         }
         let qt = self.qt_thread();
+        let pushed = smart_replies_pushed(&chat);
         runtime().spawn(async move {
             let set = match TeamsClient::new().await {
                 Ok(client) => api::smart_replies::for_chat(&client, &chat)
@@ -3821,6 +3894,9 @@ impl qobject::ChatBackend {
             };
             let json = serde_json::to_string(&set).unwrap_or_else(|_| "null".into());
             let _ = qt.queue(move |mut this| {
+                if !read_answer_still_current(pushed, smart_replies_pushed(&chat)) {
+                    return;
+                }
                 // (A suggestion can name someone the chat's meeting hides:
                 // as it allows; the manual sweep, TASK-0642.)
                 let json = identity_mask::scrub_chat_json(&chat, &json);
