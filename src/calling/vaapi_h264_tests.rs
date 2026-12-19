@@ -41,6 +41,15 @@ fn emulation_prevention_breaks_up_start_codes() {
 }
 
 #[test]
+fn encoding_on_the_gpu_is_opt_in() {
+    // Unverified on real hardware: OpenH264 unless asked for.
+    assert!(!encode_opted_in(None));
+    assert!(!encode_opted_in(Some("0")));
+    assert!(!encode_opted_in(Some("yes")));
+    assert!(encode_opted_in(Some("1")));
+}
+
+#[test]
 fn the_low_power_encoder_is_taken_where_its_the_only_one() {
     // Both: the full encoder. Only the low-power one (iHD on CometLake):
     // that one, not OpenH264. Neither: OpenH264.

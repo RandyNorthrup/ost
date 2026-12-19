@@ -15,6 +15,12 @@
 //! low-power one (EncSliceLP, Intel's VDEnc: on recent Intel chips the
 //! only one).
 //!
+//! Off by default: opt-in with `OST_VAAPI_ENCODE=1` (see [`enabled`]) until
+//! it has been seen working on real hardware. The one Intel chip measured
+//! (CometLake, iHD 26.1.2, 2026-12-18) offers EncSliceLP with constant QP
+//! only, no CBR (its bitrate control needs the HuC firmware, which i915
+//! doesn't load there by default), so it never got a config.
+//!
 //! codec::H264Encoder uses this when the GPU has an encoder and falls back
 //! to OpenH264 when it hasn't, or when a frame fails to encode.
 //!
@@ -553,6 +559,18 @@ impl Drop for Encoder {
         }
         self.dev.destroy_config(self.config);
     }
+}
+
+/// Whether calls may encode on the GPU: opt-in with `OST_VAAPI_ENCODE=1`
+/// (and not `OST_VAAPI=0`, which `Device::open` honours), as received
+/// streams' GPU decoding is with `OST_VAAPI_DECODE=1`. OpenH264 encodes
+/// otherwise.
+pub fn enabled() -> bool {
+    encode_opted_in(std::env::var("OST_VAAPI_ENCODE").ok().as_deref())
+}
+
+fn encode_opted_in(v: Option<&str>) -> bool {
+    v == Some("1")
 }
 
 /// An encoder config: constrained baseline, CBR, 4:2:0, on the first
