@@ -2338,7 +2338,8 @@ Window {
                 text: qsTr("Test mic and speaker")
                 font.family: win.th.font; font.pixelSize: 14
                 color: win.brandForeground1
-                TapHandler { enabled: !win.lobby; onTapped: audioTest.start() }
+                // (In the lobby too, as Teams 26334's; s40.)
+                TapHandler { onTapped: audioTest.start() }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 Accessible.role: Accessible.Button
                 Accessible.name: text
