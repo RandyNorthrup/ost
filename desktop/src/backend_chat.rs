@@ -2835,8 +2835,11 @@ impl qobject::ChatBackend {
                 }
                 Err(e) => tracing::warn!("activity failed: {}", short_error(&e)),
             }
+            // (Notifications that came while it ran: read once their burst
+            // is in, as a push's read is; the cold start read the feed again
+            // at once for one, TASK-0893.)
             if again {
-                let _ = qt.queue(|this| this.load_activity());
+                let _ = qt.queue(|this| this.load_activity_soon());
             }
         });
     }
