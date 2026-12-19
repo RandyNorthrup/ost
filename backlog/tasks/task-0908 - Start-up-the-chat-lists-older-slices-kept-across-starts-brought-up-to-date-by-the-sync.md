@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T10:01:00Z'
+updated_date: '2026-12-19T10:09:00Z'
 labels:
   - performance
   - 0.6.1
@@ -19,7 +20,7 @@ priority: high
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-TASK-0849's AC run (2026-12-19 09:25 UTC, OST Test 2 on testpc2, main 827168e43 with #740 and #764): OST's start made 36 chat-service and CSA requests, Teams 26334's 8 (no conversations list at all: CSA discover and updates, three conversations, one read horizon). 13 of OST's were the chat list's older slices (/v1/users/{me}/conversations backward links), read at every start because they are kept only in the process for ten minutes. Target with the other start-up tasks (the 48: streams on demand, and the coverage agent's TASK-0902, unread state from the CSA sync): start-up requests no higher than Teams', idle 0.
+TASK-0849's AC run (2026-12-19 09:25 UTC, OST Test 2 on testpc2, main 827168e43 with #740 and #764): OST's start made 36 chat-service and CSA requests, Teams 26334's 8 (no conversations list at all: CSA discover and updates, three conversations, one read horizon). 12 of OST's were the chat list: CSA, the aggregator and the chat service's first slice, then 9 older slices (/v1/users/{me}/conversations backward links, pageSize 50) read at every start because they are kept only in the process for ten minutes. (The unread read-back's own list and its 4 slices, pageSize 100, are TASK-0902's.) Target with the other start-up tasks (TASK-0909, the 48: streams on demand, and the coverage agent's TASK-0902, unread state from the CSA sync): start-up requests no higher than Teams', idle 0.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
