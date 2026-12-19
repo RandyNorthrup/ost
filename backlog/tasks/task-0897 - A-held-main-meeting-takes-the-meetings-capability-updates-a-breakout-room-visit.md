@@ -29,5 +29,5 @@ Codex on #425 (TASK-0642), triaged as a follow-up: if a meeting capability such 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-The held main meeting's capability updates (Allow reactions, attendee restrictions, the lock...) are applied to the held call (apply_capability, as call_waiting::held_event does for its held calls), so the way back (leave_room's JoinedView::of(&main), then show_joined) shows the meeting's current capabilities. Tests: outgoing_net_tests a_held_meeting_takes_its_capability_updates_and_comes_back_with_them (an update while held, then the return) and the held-main source guard in a_held_main_meetings_role_change_is_kept_and_never_overwritten. Delivered with TASK-0904.
+The held main meeting's capability updates (Allow reactions, attendee restrictions, the lock...) are applied to the held call (apply_capability, as call_waiting::held_event does for its held calls), so the way back (leave_room's JoinedView::of(&main), then show_joined) shows the meeting's current capabilities. Tests: outgoing_net_tests a_held_meeting_takes_its_capability_updates_and_comes_back_with_them (an update while held, then the return) and the held-main source guard in a_held_main_meetings_role_change_is_kept_and_never_overwritten. Delivered in the same PR as #425's other Codex follow-ups.
 <!-- SECTION:FINAL_SUMMARY:END -->
