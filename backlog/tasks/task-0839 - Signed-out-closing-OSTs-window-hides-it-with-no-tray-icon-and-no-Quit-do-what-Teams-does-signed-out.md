@@ -3,9 +3,11 @@ id: TASK-0839
 title: >-
   Signed out, closing OST's window hides it with no tray icon and no Quit: do
   what Teams does signed out
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-15T18:00:00Z'
+updated_date: '2026-12-19T09:41:00Z'
 labels:
   - parity
   - tray
