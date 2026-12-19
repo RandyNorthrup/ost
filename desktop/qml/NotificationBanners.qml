@@ -566,6 +566,28 @@ Window {
                 key: reactionRing.visible ? pic.toast.reaction : ""
             }
         }
+        // An @mention's red @, an @team mention's red team glyph: 12 px in a
+        // 20 px white circle at the same place, ringed in the banner's own
+        // colour where it overlaps the picture (Teams 26334, TASK-0725).
+        Rectangle {
+            id: markRing
+            readonly property string kind: pic.toast && !pic.toast.reaction ? (pic.toast.badge || "") : ""
+            visible: kind === "mention" || kind === "team"
+            readonly property real inner: Math.round(pic.size * 20 / 48)
+            width: inner + 4; height: width; radius: width / 2
+            x: pic.size * 30 / 48 - 2; y: x
+            color: root.fill
+            Rectangle {
+                id: hcMark
+                anchors.centerIn: parent; width: markRing.inner; height: width; radius: width / 2
+                color: root.th.hc("white", "#000000")
+                FluentIcon {
+                    anchors.centerIn: parent; size: Math.round(pic.size * 12 / 48)
+                    name: markRing.kind === "team" ? "people-team-16-filled" : "mention-16"
+                    color: root.th.onFill(hcMark, root.th.hc("#D13438", "#FFFFFF"))
+                }
+            }
+        }
         Rectangle {
             id: hcFill3
             visible: !!toast && toast.kind === "test"
