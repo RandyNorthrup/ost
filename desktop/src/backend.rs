@@ -2088,13 +2088,17 @@ impl MediaCall<'_> {
         auth: &Option<anyhow::Result<CallAuth>>,
         change: Reoffer,
     ) -> MediaOp<()> {
-        match self {
+        let op = match self {
             MediaCall::Answered(c) => MediaOp::Answered(match loaded_auth(auth) {
                 Ok(auth) => c.offer_media_op(auth, change),
                 Err(e) => Op::fail(e),
             }),
             MediaCall::Placed(c) => MediaOp::Placed(c.offer_media_op(change)),
+        };
+        if !op.is_failed() {
+            watch_reoffer(self);
         }
+        op
     }
 
     fn acknowledge_answer_request(
@@ -2137,8 +2141,28 @@ impl MediaCall<'_> {
         either!(self, c => c.take_reoffer_answer(answer))
     }
 
-    fn cancel_reoffer(&self) {
+    fn cancel_reoffer(&self) -> Option<Reoffer> {
         either!(self, c => c.cancel_reoffer())
+    }
+
+    fn pending_reoffer(&self) -> Option<(u64, Reoffer)> {
+        either!(self, c => c.pending_reoffer())
+    }
+
+    fn expire_reoffer(&self, token: u64) -> Option<Reoffer> {
+        either!(self, c => c.expire_reoffer(token))
+    }
+
+    fn note_glare(&self, change: Reoffer) {
+        either!(self, c => c.note_glare(change))
+    }
+
+    fn glare_waiting(&self) -> bool {
+        either!(self, c => c.glare_waiting())
+    }
+
+    fn take_glare_resend(&self) -> Option<(Reoffer, bool)> {
+        either!(self, c => c.take_glare_resend())
     }
 
     fn set_camera(&mut self, on: bool) -> anyhow::Result<()> {
@@ -2801,7 +2825,11 @@ async fn sync_unmixed_audio() {
                 return None;
             }
             tracing::info!(?change, "spatial audio: renegotiating the meeting's audio");
-            Some(call.offer_media_op(change))
+            let op = call.offer_media_op(change);
+            if !op.is_failed() {
+                watch_reoffer(&MediaCall::Placed(call));
+            }
+            Some(op)
         },
     )
     .await;
@@ -4534,6 +4562,32 @@ fn media_call_id(call: &MediaCall<'_>) -> Option<String> {
         MediaCall::Answered(c) => c.call_id(),
         MediaCall::Placed(c) => Some(c.call_id().to_string()),
     }
+}
+
+/// The call backend's Qt thread, kept from its call events, for what
+/// happens later on a timer (a re-offer left unanswered).
+static CALL_QT: std::sync::Mutex<Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>>> =
+    std::sync::Mutex::new(None);
+
+fn call_qt() -> Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>> {
+    CALL_QT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The re-offer `call` just made waits for its answer
+/// ([`teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT`], as Teams
+/// waits for its own): unanswered by then, it's dropped as refused and the
+/// window says so ([`calling::reoffer_timed_out`]), so the camera and Share
+/// work again (TASK-0906).
+fn watch_reoffer(call: &MediaCall<'_>) {
+    let (Some((token, _)), id) = (call.pending_reoffer(), media_call_id(call)) else {
+        return;
+    };
+    runtime().spawn(async move {
+        tokio::time::sleep(teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT).await;
+        if let Some(qt) = call_qt() {
+            calling::reoffer_timed_out(&qt, id, token).await;
+        }
+    });
 }
 
 /// The call the window shows (as [`MediaCall::of`] picks it: answered,
@@ -11581,6 +11635,7 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
 }
 
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
+    *CALL_QT.lock().unwrap_or_else(|e| e.into_inner()) = Some(qt.clone());
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
@@ -13062,6 +13117,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             }
             Err(e) => tracing::warn!("re-offer not answered: {}", short_error(&e)),
         }
+        // Glare: a re-offer of ours that waited goes again now theirs is
+        // answered, as Teams does.
+        calling::resend_after_glare(qt).await;
         return;
     }
     // Our park's completion: its pickup code, and the call is over for us.
