@@ -4,7 +4,7 @@ title: Don't list chats with no last message, as Teams' chat list rule does
 status: In Progress
 assignee: []
 created_date: '2026-12-18T22:17:00Z'
-updated_date: '2026-12-19T02:45:00Z'
+updated_date: '2026-12-19T10:11:00Z'
 labels:
   - parity
   - desktop
@@ -42,4 +42,6 @@ OST lists 'chats nothing has been said in' (api::chat's unlisted leaves out only
 - Built: --chat-badge-check's counted ids; rule 1 as the row's own flag (noLastMessage), cleared as you open or make the chat or a message comes; chats you opened or made this sign-in listed; the declined rule corrected and fed from the sync; the chat-empty coverage flow. A follow-up task unhides a declined meeting's chat when you send, unmute or join, as Teams does.
 
 Built so far (PR to follow): AC #1 and #2 done; AC #3 and #5 built with their unit tests and the chat-empty flow, to be ticked once the PR's checks pass; AC #4 (the re-measure against fresh Teams and Teams desktop) after it.
+
+- Correction (2026-12-19): AC #5's premise, that the two meeting chats Teams leaves out of OST Test 2's list are declined, is wrong. In OST Test 2's CSA clean sync (the RSVP check of 07:35 UTC), "OST declined meeting check" (19:meeting_NzM5...) has rsvpStatus "None" and "Meeting with OST Test 3" (19:meeting_NTRi...) has no userMeetingInfo; only two other chats are Declined. With this task's rules OST still counted 29 against fresh Teams web's 27 at the same moment. The declined rule stays as Teams' code has it. Why Teams leaves those two out is filed as a task of its own, and AC #4 stays open.
 <!-- SECTION:NOTES:END -->
