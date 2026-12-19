@@ -1245,17 +1245,34 @@ async fn an_answer_the_service_may_have_taken_isnt_sent_again_through_outlook() 
         event_type: "singleInstance".into(),
         start_utc: "2026-12-01T18:00:00Z".into(),
     };
-    // The event has the answer already: done, and Outlook isn't asked.
+    // The event has this answer, given just now: done, and Outlook isn't
+    // asked.
+    let now = crate::clock::format(jiff::Timestamp::now(), "%Y-%m-%dT%H:%M:%SZ");
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/"),
+        200,
+        json!({"responseStatus": {"response": "accepted", "time": now}}),
+    );
+    respond(&client, &ev, "Accept", true, "").await.unwrap();
+    let g = one(&server, "GET", &format!("{GRAPH}/me/events/"));
+    assert_eq!(g.path(), "/v1.0/me/events/AAkA-b_c");
+    assert_eq!(g.query("$select").as_deref(), Some("responseStatus"));
+    // The same answer from before (an accepted invitation answered again
+    // with a note): it doesn't say this one went; the error stands.
     server.json(
         "GET",
         &format!("{GRAPH}/me/events/"),
         200,
         json!({"responseStatus": {"response": "accepted", "time": "2026-12-01T17:00:00Z"}}),
     );
-    respond(&client, &ev, "Accept", true, "").await.unwrap();
-    let g = one(&server, "GET", &format!("{GRAPH}/me/events/"));
-    assert_eq!(g.path(), "/v1.0/me/events/AAkA-b_c");
-    assert_eq!(g.query("$select").as_deref(), Some("responseStatus"));
+    let err = respond(&client, &ev, "Accept", true, "see you")
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("may not have been sent"),
+        "{err:#}"
+    );
     // It hasn't: the error stands, and Outlook still isn't asked (a second
     // answer would mail the organizer twice).
     server.json(
@@ -1283,7 +1300,7 @@ async fn an_answer_the_service_may_have_taken_isnt_sent_again_through_outlook() 
         server
             .requests_to(&format!("{MT}/v2.0/me/calendars/events/"))
             .len(),
-        3
+        4
     );
     assert!(
         server

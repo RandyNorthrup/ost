@@ -2679,6 +2679,7 @@ async fn respond_with_time(
         // would send the organizer a second response: the event's own
         // answer says whether it was, else the error stands.
         if proposed.is_none() && ical_uid_ok(&ev.ical_uid) {
+            let asked = crate::clock::now_ms();
             match respond_mt_outcome(client, ev, response, send_response, note).await {
                 Ok(MtAnswer::Taken) => {
                     tracing::info!(response, "answered through Teams' calendar service");
@@ -2688,7 +2689,7 @@ async fn respond_with_time(
                     "Teams' calendar service didn't take the answer ({why}); answering through Outlook"
                 ),
                 Err(err) => {
-                    if answered_as(client, ev, response).await {
+                    if answered_as(client, ev, response, asked).await {
                         tracing::info!(
                             response,
                             "Teams' calendar service didn't confirm the answer, but the event has it"
@@ -2853,10 +2854,12 @@ enum MtAnswer {
     NotSent(String),
 }
 
-/// Whether the event's own answer (Graph's responseStatus) is already
-/// `response`: after a request that got no answer. Follow can't be told
-/// from a tentative answer there: never.
-async fn answered_as(client: &TeamsClient, ev: &RsvpTarget, response: &str) -> bool {
+/// Whether the event's own answer (Graph's responseStatus) is `response`,
+/// given since `asked` (ms; 30 s allowed for the clocks): after a request
+/// that got no answer. An earlier answer, even the same one, doesn't say
+/// this one (its note, its mail to the organizer) went; and Follow can't be
+/// told from a tentative answer there: never.
+async fn answered_as(client: &TeamsClient, ev: &RsvpTarget, response: &str, asked: i64) -> bool {
     let want = match response {
         "Accept" => "accepted",
         "Tentative" => "tentativelyAccepted",
@@ -2873,9 +2876,15 @@ async fn answered_as(client: &TeamsClient, ev: &RsvpTarget, response: &str) -> b
         return false;
     };
     let v: serde_json::Value = r.json().await.unwrap_or_default();
+    let when = v
+        .pointer("/responseStatus/time")
+        .and_then(|t| t.as_str())
+        .and_then(crate::clock::parse_instant)
+        .map(crate::clock::millis);
     v.pointer("/responseStatus/response")
         .and_then(|r| r.as_str())
         == Some(want)
+        && when.is_some_and(|t| t >= asked - 30_000)
 }
 
 async fn respond_mt_outcome(
