@@ -14462,14 +14462,19 @@ enum PushWatchEnd {
 }
 
 /// A joined meeting's roster pushes, watched (TASK-0876): if none has come
-/// ROSTER_PUSH_WAIT after the join, it says so, and reads the participant
-/// list again at once and every ROSTER_REREAD while they stay missing and
-/// it's still this call. Everything else a roster push carries (mutes, a
+/// ROSTER_PUSH_WAIT after the join, it says so, registers the call's
+/// callbacks again once as Teams does (`resubscribe`: UpdateConversationLinks),
+/// and reads the participant list again at once and every ROSTER_REREAD
+/// while they stay missing and it's still this call. Everything else a roster push carries (mutes, a
 /// compliance recorder's state, streams) can't be had that way: what OST
 /// shows of them is only as good as the pushes reaching it.
-async fn roster_push_watch<F: std::future::Future<Output = ()>>(
+async fn roster_push_watch<
+    F: std::future::Future<Output = ()>,
+    R: std::future::Future<Output = ()>,
+>(
     pushed: impl Fn() -> bool,
     current: impl Fn() -> bool,
+    resubscribe: impl FnOnce() -> R,
     mut reread: impl FnMut() -> F,
 ) -> PushWatchEnd {
     let joined = tokio::time::Instant::now();
@@ -14486,6 +14491,7 @@ async fn roster_push_watch<F: std::future::Future<Output = ()>>(
         "roster: no rosterUpdate pushed for this call since its join; reading its participant list every {} s while none comes",
         ROSTER_REREAD.as_secs()
     );
+    resubscribe().await;
     let mut reads = 0;
     loop {
         reread().await;
@@ -14522,11 +14528,37 @@ async fn watch_call_roster_pushes(
     let end = roster_push_watch(
         || roster_pushes_of(&tag) > 0,
         current,
+        || register_call_links_again(call_id.clone()),
         || reread_call_roster(qt.clone(), call_id.clone()),
     )
     .await;
     if end != PushWatchEnd::Pushed {
         tracing::info!(call = %call_id, ?end, "roster: the push watch ended");
+    }
+}
+
+/// The placed call `call_id`'s callbacks registered again, as Teams'
+/// UpdateConversationLinks does: once, when its roster pushes are missing.
+async fn register_call_links_again(call_id: String) {
+    let request = {
+        let slot = call_slot().lock().await;
+        slot.outgoing
+            .as_ref()
+            .filter(|c| c.call_id() == call_id)
+            .map(|c| c.update_conversation_links_request())
+    };
+    match request {
+        Some(Ok(r)) => match r.await {
+            Ok(()) => tracing::info!(
+                "roster: the call's links registered again (UpdateConversationLinks)"
+            ),
+            Err(e) => tracing::warn!(
+                "roster: registering the call's links again: {}",
+                short_error(&e)
+            ),
+        },
+        Some(Err(e)) => tracing::info!("roster: {}", short_error(&e)),
+        None => {}
     }
 }
 

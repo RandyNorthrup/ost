@@ -89,6 +89,14 @@ fn call() -> OutgoingCall {
         properties_link: Some(l("updateParticipantProperties")),
         role_link: Some(l("updateParticipantRole")),
         settings_link: Some(l("updateMeetingSettings")),
+        notification_link: Some(l("notificationLinks")),
+        registered: json!({
+            "roster": { "type": "Delta", "rosterUpdate": cb("conversation/rosterUpdate/") },
+            "links": {
+                "conversationEnd": cb("conversation/conversationEnd/"),
+                "conversationUpdate": cb("conversation/conversationUpdate/"),
+            },
+        }),
         group_links: (Some(l("joinMeetingGroup")), Some(l("leaveMeetingGroup"))),
         interpretation: Default::default(),
         capability: Default::default(),
@@ -2927,4 +2935,37 @@ fn a_recorder_back_while_preheated_loses_its_departure() {
     d.note_compliance(&serde_json::json!({ "body": { "participants": {
         "28:rec": { "details": { "displayName": "" }, "state": "active" } } } }));
     assert!(d.joined_compliance()[0].active());
+}
+
+/// TASK-0876: Teams' UpdateConversationLinks, as its calling stack sends it
+/// (Teams 26304's sendToUpdateConversationLinks): our participant, and the
+/// roster's and the conversation's callbacks as the join registered them,
+/// POSTed to the conversation's notificationLinks link.
+#[tokio::test]
+async fn the_conversation_and_roster_links_are_registered_again_as_teams_does() {
+    let server = server();
+    server.on("POST", &l("notificationLinks"), |_| Reply::status(202));
+    let c = call();
+    c.update_conversation_links_request()
+        .unwrap()
+        .await
+        .unwrap();
+    let sent = server.requests_to(&l("notificationLinks"));
+    assert_eq!(sent.len(), 1);
+    assert_ic3(&sent[0]);
+    assert_eq!(
+        sent[0].json(),
+        json!({
+            "participants": { "from": me() },
+            "roster": { "type": "Delta", "rosterUpdate": cb("conversation/rosterUpdate/") },
+            "links": {
+                "conversationEnd": cb("conversation/conversationEnd/"),
+                "conversationUpdate": cb("conversation/conversationUpdate/"),
+            },
+        })
+    );
+    // A call with no such link sends nothing.
+    let mut none = call();
+    none.notification_link = None;
+    assert!(none.update_conversation_links_request().is_err());
 }
