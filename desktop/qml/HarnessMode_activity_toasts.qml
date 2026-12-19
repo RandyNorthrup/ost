@@ -33,6 +33,13 @@ QtObject {
         property var team: null
         property var w: null
         property var roster: null
+        /// The roster as read (team-roster's members), and the check made of it.
+        property var rosterRaw: null
+        function rosterCheck() {
+            const names = (rosterRaw || []).map(m => m.name || m.displayName || "")
+            const others = names.filter(n => !/^OST /.test(n) || /^OST Personal/.test(n))
+            return { ok: rosterRaw !== null && names.length > 0 && others.length === 0, count: names.length, others: others.length }
+        }
         property string phase: "start"
         property string target: ""
         property string sentId: ""
@@ -56,11 +63,9 @@ QtObject {
                 go("roster"); return
             }
             if (phase === "roster") {
-                if (roster === null && since() < 20) return
-                const names = (roster || []).map(m => m.name || m.displayName || "")
-                const others = names.filter(n => !/^OST /.test(n) || /^OST Personal/.test(n))
-                log("roster", names.length, "members;", others.length, "not OST test accounts")
-                roster = { ok: roster !== null && names.length > 0 && others.length === 0, count: names.length, others: others.length }
+                if (rosterRaw === null && since() < 20) return
+                roster = rosterCheck()
+                log("roster", roster.count, "members;", roster.others, "not OST test accounts")
                 chatBackend.selectChat(chat.id, chat.name); go("A-open"); return
             }
             // A: a like on OST Test 2's newest message in the 1:1 chat
@@ -106,9 +111,19 @@ QtObject {
                 log(phase[0] + " gone", !m || !!m.deleted)
                 go(phase[0] === "B" ? "C-open" : phase[0] === "C" ? "D-open" : "end"); return
             }
-            // C: a General post @mentioning the team, test accounts only
+            // C: a General post @mentioning the team, test accounts only (the
+            // roster read again right before it)
             if (phase === "C-open") {
-                if (!roster || !roster.ok) { log("C skipped: the team's members aren't all OST test accounts (" + (roster ? roster.others : "?") + " others, " + (roster ? roster.count : 0) + " read)"); go("D-open"); return }
+                // (The same roster again sets the same result, which signals
+                // nothing: clear it first, so the new read is seen.)
+                rosterRaw = null; try { chatBackend.channelActionResult = "" } catch (e) { log("result not clearable", String(e)) }
+                chatBackend.channelAction("team-roster", team.id, general.id, ""); go("C-roster"); return
+            }
+            if (phase === "C-roster") {
+                if (rosterRaw === null && since() < 20) return
+                roster = rosterCheck()
+                log("roster again before C", roster.count, "members;", roster.others, "not OST test accounts")
+                if (!roster.ok) { log("C skipped: the team's members aren't all OST test accounts (" + (roster ? roster.others : "?") + " others, " + (roster ? roster.count : 0) + " read)"); go("D-open"); return }
                 const html = "<p><a href=\"mention-team:" + general.id + "\">OST Test Team</a> " + mark + " C</p>"
                 chatBackend.sendChannelPost(general.id, html, "[]", "{}"); log("C posted"); go("C-sent"); return
             }
@@ -127,7 +142,7 @@ QtObject {
         enabled: Qt.application.arguments.indexOf("--activity-toasts") >= 0
         function onChannelActionResultChanged() {
             const r = JSON.parse(chatBackend.channelActionResult || "{}")
-            if (r.op === "team-roster") actToasts.roster = r.ok ? ((r.data || {}).members || []) : []
+            if (r.op === "team-roster") actToasts.rosterRaw = r.ok ? ((r.data || {}).members || []) : []
         }
     },
     // --act-root (run as OST Test 2, with --banner-watch): the General
