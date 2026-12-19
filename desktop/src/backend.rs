@@ -14011,6 +14011,19 @@ fn compliance_retry_delay(attempt: usize) -> Option<std::time::Duration> {
         .map(|s| std::time::Duration::from_secs(*s))
 }
 
+/// The bots asked about (`bots`) that an answer (`found`) doesn't resolve,
+/// but those that left meanwhile (`left`): asked about again.
+fn unresolved_compliance_bots(
+    bots: &[String],
+    found: &[teams_cli::calling::compliance::ComplianceRecording],
+    left: impl Fn(&String) -> bool,
+) -> Vec<String> {
+    bots.iter()
+        .filter(|b| !found.iter().any(|r| r.bot == **b) && !left(b))
+        .cloned()
+        .collect()
+}
+
 /// `bots` not asked about for call `call` after all (its lookup failed):
 /// a later roster update, or the retry, asks again.
 fn forget_compliance_asked(call: &str, bots: &[String]) {
@@ -14133,8 +14146,20 @@ async fn fetch_compliance_of(
                                 .is_none_or(|(b, n)| compliance_departures_of(&call, b) == *n)
                         })
                         .collect();
+                // A bot asked about that the list doesn't resolve (a 200
+                // without its compliance details), and that hasn't left
+                // meanwhile, is asked about again too (Codex).
+                let missing = unresolved_compliance_bots(&bots, &found, |b| {
+                    departed
+                        .iter()
+                        .find(|(d, _)| d == b)
+                        .is_some_and(|(d, n)| compliance_departures_of(&call, d) != *n)
+                });
                 if !found.is_empty() {
                     route_compliance_answer(&qt, found, generation, &call).await;
+                }
+                if !missing.is_empty() {
+                    retry_compliance_of(&qt, missing, call, attempt);
                 }
             }
             Err(e) => {
