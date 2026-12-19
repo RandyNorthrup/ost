@@ -1398,6 +1398,7 @@ impl EstimateCap {
 
     /// `kbps` as the estimate caps it for this sender (`follows`).
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(crate) fn apply(&mut self, kbps: u32, bps: u64) -> u32 {
         if self.follows(kbps, bps) {
             kbps.min(video_kbps_of(bps))
@@ -1449,22 +1450,24 @@ pub struct SendLimits {
     /// a smaller frame than `max_fs` may go at more frames a second
     /// (`fps_at`).
     pub max_mbps: u32,
+    /// An explicit frame-rate cap (the peer's max-fps; 0: none): it holds at
+    /// any frame size, where the level's rate is worked out again.
+    pub fps_cap: u32,
 }
 
 impl SendLimits {
     /// The frame rate these limits take at frames of `fs` macroblocks: the
-    /// level's macroblocks a second at that size, where the level (not an
-    /// explicit max-fps) is what holds `max_fps` down.
+    /// level's macroblocks a second at that size, held to an explicit cap.
     fn fps_at(&self, fs: u32) -> u32 {
         let largest = (SEND_W / 16) * (SEND_H / 16);
         if self.max_mbps == 0 {
             return self.max_fps;
         }
-        let at_most = (self.max_mbps / self.max_fs.clamp(1, largest)).clamp(1, SEND_FPS);
-        if self.max_fps < at_most {
-            return self.max_fps;
+        let level = (self.max_mbps / fs.clamp(1, largest)).clamp(1, SEND_FPS);
+        match self.fps_cap {
+            0 => level,
+            cap => level.min(cap),
         }
-        (self.max_mbps / fs.clamp(1, largest)).clamp(1, SEND_FPS)
     }
 }
 
@@ -1515,6 +1518,7 @@ impl SendControl {
                     max_kbps: a.max_kbps.min(c.max_kbps),
                     max_fps: a.max_fps.min(c.fps_at(max_fs)),
                     max_mbps: c.max_mbps,
+                    fps_cap: c.fps_cap,
                 })
             }
             (a, c) => a.or(c),
@@ -1543,7 +1547,12 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
         32 => (216000, 5120),
         40 | 41 => (245760, 8192),
         42 => (522240, 8704),
-        _ => return None,
+        50 => (589824, 22080),
+        51 => (983040, 36864),
+        52 => (2073600, 36864),
+        // A level we don't know takes at least what we send: only explicit
+        // limits (max-fps) hold.
+        _ => (u32::MAX, u32::MAX),
     };
     let param = |k: &str| {
         fmtp.split(';').find_map(|kv| {
@@ -1574,6 +1583,7 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
         max_kbps: u32::MAX,
         max_fps: fps,
         max_mbps: mbps,
+        fps_cap: max_fps.unwrap_or(0),
     })
 }
 
@@ -1595,6 +1605,7 @@ pub fn parse_layer(layer: &str) -> Option<(SendLimits, bool)> {
             max_kbps: field("max-br")? as u32,
             max_fps: ((field("max-fps")? / 100.0).round() as u32).max(1),
             max_mbps: 0,
+            fps_cap: 0,
         },
         field("KeyFrame").is_some_and(|k| k >= 1.0),
     ))
@@ -2988,6 +2999,7 @@ mod tests {
                 max_kbps: 291,
                 max_fps: 15,
                 max_mbps: 0,
+                fps_cap: 0,
             }
         );
         assert!(key);
@@ -3514,6 +3526,15 @@ mod overuse_tests {
         assert_eq!((low.max_fs, low.max_fps), (99, 15));
         // Unknown levels and junk limit nothing.
         assert_eq!(negotiated_limits("42e0ff", ""), None);
+        // Level 5.0 (or one we don't know) with an explicit max-fps: held
+        // to it all the same.
+        let l50 = negotiated_limits("42e032", "packetization-mode=1;max-fps=1500").expect("15 fps");
+        assert_eq!(l50.max_fps, 15);
+        assert_eq!(
+            negotiated_limits("42e0ff", "max-fps=1500").map(|l| l.max_fps),
+            Some(15)
+        );
+        assert_eq!(negotiated_limits("42e033", ""), None);
         assert_eq!(negotiated_limits("", ""), None);
     }
 
@@ -3530,6 +3551,7 @@ mod overuse_tests {
             max_kbps: 1000,
             max_fps: 30,
             max_mbps: 0,
+            fps_cap: 0,
         });
         let got = c.get().unwrap();
         assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (1620, 1000, 25));
@@ -3538,6 +3560,7 @@ mod overuse_tests {
             max_kbps: 291,
             max_fps: 15,
             max_mbps: 0,
+            fps_cap: 0,
         });
         let got = c.get().unwrap();
         assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (405, 291, 15));
@@ -3556,12 +3579,19 @@ mod overuse_tests {
             max_kbps: 586,
             max_fps: 30,
             max_mbps: 0,
+            fps_cap: 0,
         };
         c.set(layer);
         let got = c.get().unwrap();
         assert_eq!((got.max_fs, got.max_fps), (920, 30));
         // An explicit max-fps holds at any size.
         c.set_ceiling(negotiated_limits("42e01f", "max-fps=1500"));
+        assert_eq!(c.get().unwrap().max_fps, 15);
+        // Also where the level held the largest frame lower still (11 fps
+        // at 3600 macroblocks): at 920 the level takes 30, the peer's
+        // max-fps 15.
+        c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600;max-fps=1500"));
+        c.set(layer);
         assert_eq!(c.get().unwrap().max_fps, 15);
     }
 
@@ -3602,6 +3632,7 @@ mod bitrate_tests {
             max_kbps: 300,
             max_fps: 30,
             max_mbps: 0,
+            fps_cap: 0,
         };
         // A 1:1 call without an estimate: the old 600 kbit/s, which the
         // scaler goes by too.
@@ -3659,6 +3690,7 @@ mod bitrate_tests {
             max_kbps: 300,
             max_fps: 10,
             max_mbps: 0,
+            fps_cap: 0,
         };
         let screen = rates(&share, false, estimate, Some(layer), &[2500]);
         assert_eq!((screen.kbps, screen.want), (300, 300));
