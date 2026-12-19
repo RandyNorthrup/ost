@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-18T19:41:00Z'
-updated_date: '2026-12-19T10:11:00Z'
+updated_date: '2026-12-19T10:12:00Z'
 labels:
   - meetings
   - parity
@@ -75,6 +75,8 @@ In Teams 26334.1703.5459.7547 (testpc2, read 2026-12-18 in a branded meeting, s3
   - AC #4: "Need help?" at 688 in Light and Dark and 686 in High contrast, x 553.85 (Teams 553.84) at 1184 and 465.85 (465.84) at 1008.
   - "Test mic and speaker" in the lobby: a real pointer hover underlines it, and a click opens the test dialog ("Do you hear the test sound?") while the call stays in the lobby. It closed cleanly.
   - AC #3: outside the lobby, only the footer's place (AC #4) and the disabled Join now's border in Dark and High contrast (Teams' disabled button) change. Every other change is gated on the lobby, as the diff shows.
+
+- Codex (#769): in the High contrast lobby with another option chosen, Computer audio's card is now filled #3FF23F like the other unchosen options, because a black label on black was unreadable. The Light and Dark header shading applies only when Computer audio is chosen, as read: the unchosen cards keep their colour. Teams wasn't read with another option chosen in the lobby, so this follows the rule read for the other options.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
