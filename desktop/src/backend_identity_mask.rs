@@ -666,7 +666,14 @@ impl Text<'_> {
         if operational_value(s) && !s.contains(char::is_whitespace) {
             return None;
         }
+        let original = s;
         let html = s.contains('<') && s.contains('>');
+        // Text drawn in another order than it is stored (an explicit bidi
+        // override, embedding, isolate or mark, or its character
+        // reference) is shown as stored: the order names are looked for in
+        // (Codex security review).
+        let unbidi = without_bidi(s);
+        let s = unbidi.as_deref().unwrap_or(s);
         // A mention of a hidden person, whatever its name's length or the
         // text around it (no word edges in CJK): the mention's own text
         // (Codex).
@@ -711,7 +718,7 @@ impl Text<'_> {
         if html || drawn_differently {
             out = across_html(&out, self.names, self.permitted, self.attendee, html);
         }
-        (out != s).then_some(out)
+        (out != original).then_some(out)
     }
 
     /// `html` with each mention (`<span class="mention">` or
@@ -845,20 +852,32 @@ const BREAKS: [&str; 28] = [
     "caption",
 ];
 
-/// `s` as names are compared (TASK-0642): canonically decomposed (NFD),
-/// in each character's whole lower case (a final "ς" as "σ"), and
-/// decomposed again, so "José" written with "é" and written with "e" and
-/// a combining accent are one name, in any case (Codex security review).
+/// `s` as names are compared (TASK-0642): in its compatibility
+/// decomposition (NFKD: a fullwidth "Ａ", a ligature "ﬁ" and other
+/// compatibility forms as their plain letters, accents as combining marks),
+/// case-folded (each character's whole lower case, a final "ς" as "σ", "ß"
+/// as "ss"), and decomposed again, so "José" written with "é" or with "e"
+/// and a combining accent, "Ａｎｎ" and "ANN" are all "ann" (Codex
+/// security review; the coordinator's NFKC check).
 pub(crate) fn fold(s: &str) -> String {
-    let nfd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
+    let nfkd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd();
     // (What is drawn as nothing isn't part of it: invisible.)
-    let lower: String = nfd
+    let folded: String = nfkd
         .normalize(s)
         .chars()
         .filter(|c| !invisible(*c))
-        .flat_map(lower)
+        .flat_map(case_fold)
         .collect();
-    nfd.normalize(&lower).into_owned()
+    nfkd.normalize(&folded).into_owned()
+}
+
+/// `c` case-folded: its whole lower case, a final sigma as any other, and
+/// a sharp s as "ss" (its full case folding).
+fn case_fold(c: char) -> Vec<char> {
+    if matches!(c, 'ß' | 'ẞ') {
+        return vec!['s', 's'];
+    }
+    lower(c).collect()
 }
 
 /// `c`'s whole lower case, a final sigma as any other.
@@ -866,9 +885,12 @@ fn lower(c: char) -> impl Iterator<Item = char> {
     c.to_lowercase().map(|l| if l == 'ς' { 'σ' } else { l })
 }
 
-/// Whether `s` is already in the canonical form fold compares in (NFD).
+/// Whether `s` is already in the form fold compares in (NFKD, with no
+/// sharp s, whose folding is two letters): the plain pass can match it.
 fn decomposed(s: &str) -> bool {
-    s.is_ascii() || icu_normalizer::DecomposingNormalizerBorrowed::new_nfd().is_normalized(s)
+    s.is_ascii()
+        || (icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd().is_normalized(s)
+            && !s.contains(['ß', 'ẞ']))
 }
 
 /// Whether `c` is drawn on the character before it (a combining mark: its
@@ -933,6 +955,39 @@ fn tag_colors(tag: &str) -> (Option<String>, Option<String>) {
 /// (Codex security review).
 fn drawn_unseen(color: Option<&str>, background: Option<&str>) -> bool {
     color.is_some_and(|c| c.starts_with("#00")) || (color.is_some() && color == background)
+}
+
+/// Whether `c` is an explicit bidi control or mark (an embedding, override
+/// or isolate, LRM, RLM, ALM): what makes text drawn in another order than
+/// it is stored.
+fn bidi_control(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{61c}')
+}
+
+/// `s` without its explicit bidi controls and marks (the characters and
+/// their character references), or None when it has none.
+fn without_bidi(s: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut changed = false;
+    let mut i = 0;
+    while let Some(c) = s[i..].chars().next() {
+        if c == '&'
+            && let Some((d, len)) = teams_cli::html_safe::char_ref_at(&s[i..])
+            && !d.is_empty()
+            && d.chars().all(bidi_control)
+        {
+            changed = true;
+            i += len;
+            continue;
+        }
+        if bidi_control(c) {
+            changed = true;
+        } else {
+            out.push(c);
+        }
+        i += c.len_utf8();
+    }
+    changed.then_some(out)
 }
 
 /// A character the view draws as nothing (a soft hyphen, a zero-width
