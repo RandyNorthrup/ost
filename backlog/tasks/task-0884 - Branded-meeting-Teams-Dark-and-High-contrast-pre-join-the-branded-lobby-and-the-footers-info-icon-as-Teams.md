@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-18T16:48:00Z'
-updated_date: '2026-12-19T00:44:00Z'
+updated_date: '2026-12-19T02:08:00Z'
 labels:
   - meetings
   - parity
@@ -55,4 +55,8 @@ TASK-0780 made OST's pre-join draw a meeting's Teams Premium theme, checked live
   - OST before the fit: 264 x 64 (14/20 text), 8 above the button. Now 12/16 text, padding 13 (12 + the border), 6 above, x -1.14, the arrow at the button's centre.
   - Footer: Teams' "Need help?" box sits at 686 (ink 690-701), with or without a theme; OST's was 2 px lower (ink 692-703). It moves up 2, and the info button with it to Teams' 682.
   - High contrast: Teams' title and panels went up 28.2-28.5 (1184: Computer audio 275.86 to 247.36; 1008: title 197.78 to 169.56). OST's went up 29.5. OST now cuts 57 from the block and keeps the heading 2 under its top, so 28.5.
+
+- s38 confirm look, 2026-12-19 02:00-02:07 UTC, Light, Teams 26334.1703.5459.7547 on testpc2 against this branch's harness (4c8752d11).
+  - Exactly as Teams': the note (264 x 58 at 609, 618; 12/16 px text #242424; "Learn more" #247A7A) and the info button (610.14, 682 at 1184; 522.14, 682 at 1008). The footer text's rows are the same (ink 690-701 in both).
+  - One difference: "Need help?" sat 8 px right of Teams' (ink 542-601 against 534-593). Teams draws it at the left of a 76.3 px box (the text, then 16.3 to spare) that is centred, or 20 left of centre beside the info button. The same 8 px shows without a theme (s37 High contrast: Teams 554-613, OST 562-621, and at 1008 466-525 against 474-533). OST now places the text at that box's left in the wide layout.
 <!-- SECTION:NOTES:END -->
