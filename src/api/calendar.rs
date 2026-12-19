@@ -2353,20 +2353,59 @@ pub async fn event_people(client: &TeamsClient, id: &str) -> Result<serde_json::
     let v: serde_json::Value = if client.is_personal() {
         personal_event(client, id).await?
     } else {
-        client
-            .graph_get_with(
-                &format!(
-                    "/me/events/{}?$select=organizer,attendees",
-                    event_path_id(id)?
-                ),
-                &[("Prefer", "IdType=\"ImmutableId\"")],
-            )
-            .await?
-            .json()
-            .await
-            .context("The event's people")?
+        match work_event_people(client, id).await {
+            Ok(v) => v,
+            // An id Graph won't read as an immutable one: the REST id the
+            // middle tier's create answers with, which OST's own schedule
+            // result carries (TASK-0869: 400 ErrorInvalidIdMalformed, so a
+            // test run's cancel of a meeting it had just made was refused).
+            // Read under its immutable id instead.
+            Err(e) if bad_request(&e) => {
+                let immutable = immutable_of_rest(client, id).await.with_context(|| {
+                    format!("The event's people: its id wasn't read ({e:#}), nor translated")
+                })?;
+                work_event_people(client, &immutable).await?
+            }
+            Err(e) => return Err(e),
+        }
     };
     Ok(event_people_of(&v))
+}
+
+/// A work account's event's organizer and attendees from Graph, by its
+/// immutable id (as OST's calendar reads give it).
+async fn work_event_people(client: &TeamsClient, id: &str) -> Result<serde_json::Value> {
+    client
+        .graph_get_with(
+            &format!(
+                "/me/events/{}?$select=organizer,attendees",
+                event_path_id(id)?
+            ),
+            &[("Prefer", "IdType=\"ImmutableId\"")],
+        )
+        .await?
+        .json()
+        .await
+        .context("The event's people")
+}
+
+/// Whether Graph answered 400 (an id it can't read in that form).
+fn bad_request(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<crate::api::client::HttpError>()
+        .is_some_and(|h| h.status == 400)
+}
+
+/// An event's immutable id from its REST id (the middle tier's
+/// `objectId`), by Graph's translateExchangeIds.
+async fn immutable_of_rest(client: &TeamsClient, rest: &str) -> Result<String> {
+    let v = client
+        .graph_translate_exchange_ids(&[event_path_id(rest)?], "restId", "restImmutableEntryId")
+        .await?;
+    v.pointer("/value/0/targetId")
+        .and_then(|t| t.as_str())
+        .filter(|t| !t.is_empty())
+        .map(|t| t.replace('/', "-").replace('+', "_"))
+        .context("No id for the event")
 }
 
 /// Just an event's organizer and attendees (a personal event's organizer
@@ -5047,21 +5086,7 @@ pub async fn with_immutable_id(client: &TeamsClient, answer: &mut serde_json::Va
     else {
         return;
     };
-    let id: Result<String> = async {
-        let v: serde_json::Value = client
-            .graph_post(
-                "/me/translateExchangeIds",
-                &serde_json::json!({ "inputIds": [event_path_id(&object_id)?], "sourceIdType": "restId", "targetIdType": "restImmutableEntryId" }),
-            )
-            .await?
-            .json()
-            .await?;
-        v.pointer("/value/0/targetId")
-            .and_then(|t| t.as_str())
-            .map(|t| t.replace('/', "-").replace('+', "_"))
-            .context("No id for the event")
-    }
-    .await;
+    let id = immutable_of_rest(client, &object_id).await;
     match id {
         Ok(id) => answer["immutableId"] = serde_json::json!(id),
         Err(e) => tracing::warn!("new event's immutable id: {e:#}"),

@@ -337,6 +337,31 @@ impl TeamsClient {
         check_response(resp, &url).await
     }
 
+    /// Graph's translateExchangeIds (`POST /me/translateExchangeIds`): an
+    /// Exchange id from one form to another. It changes nothing, so it isn't
+    /// sent through the harness check, which itself uses it to read an
+    /// event's people (TASK-0869; checking it there would loop).
+    pub async fn graph_translate_exchange_ids(
+        &self,
+        ids: &[&str],
+        source: &str,
+        target: &str,
+    ) -> Result<serde_json::Value> {
+        let token = self.graph_token()?;
+        let url = format!("{}/me/translateExchangeIds", GRAPH_BASE);
+        token_hosts::ensure(&url, Audience::Graph)?;
+        tracing::debug!("Graph POST {}", url);
+        let resp = self
+            .http
+            .post(&url)
+            .bearer_auth(&token)
+            .json(&serde_json::json!({ "inputIds": ids, "sourceIdType": source, "targetIdType": target }))
+            .send_timed()
+            .await
+            .with_context(|| format!("Graph POST {} failed", url))?;
+        Ok(check_response(resp, &url).await?.json().await?)
+    }
+
     /// GET or POST on Graph's beta endpoint (features v1.0 lacks, such as
     /// a site's recycle bin). `body` None is a GET.
     pub async fn graph_beta(

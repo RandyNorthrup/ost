@@ -233,12 +233,10 @@ fn owa_reads(action: &str) -> bool {
     action.starts_with("Get") || action.starts_with("Find") || action.starts_with("Subscribe")
 }
 
-/// An EWS id in Graph's form (URL-safe base64 without padding).
+/// An EWS id in Graph's form: the same base64 URL-safe, its padding kept
+/// (Graph's ids keep their `=`; without it the id is malformed, TASK-0869).
 fn rest_id(ews: &str) -> String {
-    ews.replace('/', "-")
-        .replace('+', "_")
-        .trim_end_matches('=')
-        .to_string()
+    ews.replace('/', "-").replace('+', "_")
 }
 
 /// The fields of an Outlook action's body that name an event (not a
