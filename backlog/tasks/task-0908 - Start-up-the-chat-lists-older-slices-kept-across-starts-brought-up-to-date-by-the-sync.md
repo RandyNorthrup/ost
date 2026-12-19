@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-19T10:10:00Z'
+updated_date: '2026-12-19T10:39:00Z'
 labels:
   - performance
   - 0.6.1
@@ -30,6 +30,17 @@ TASK-0849's AC run (2026-12-19 09:25 UTC, OST Test 2 on testpc2, main 827168e43 
 - [ ] #3 An explicit sign-out removes the kept slices with the other kept files (TASK-0886's rules), and another account's are never used
 - [ ] #4 A test or coverage flow counts a warm start's chat-list requests, and covers a chat changed while OST was closed
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Builds on #764 (it changes list_chats_data's OLDER and the listed-chat state): start once #764 merges.
+2. Live first (a booked slot, test accounts): with OST closed, change an old chat (one only in an older slice) in each way: a new message, a rename, a member added, a member removed, a hide, and leaving it. Then read the chat service's first slice (view=mychats) and record which of them it holds. Also try the first page's _metadata.syncState (the chat service's own delta) and Teams' CSA delta (teams/users/me/updates with the kept x-ms-synctoken, chat_sync.rs) for the same changes.
+3. Keep the older slices on disk with the profile (chat-older.json: the account's MRI, when read, the slices' conversations), owner-only, written when they are read. Load them at start for the same MRI only, and use the same rules as the kept chat list (TASK-0886's kept_aside: an explicit sign-out deletes; another account deletes; 15 minutes after a refused token).
+4. At start: read the first slice (as now), then bring the kept slices up to date from it (refresh_older), plus the delta for anything step 2 shows the first slice leaves out. Read the older slices again only when none are kept, a delta can't be had, or the kept ones are older than a bound that step 2 sets.
+5. Tests: a warm start against the mock services reads no older slice. A chat changed while closed shows changed after the start, one test per change from step 2. A coverage flow counts a warm start's list requests.
+6. Measure a warm start before and after on testpc2 against Teams 26334.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
