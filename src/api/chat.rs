@@ -2667,10 +2667,22 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
     if bot.is_empty() || bot.len() > 64 {
         return None;
     }
-    for id in [
+    let ids = [
         format!("19:{me}_{bot}@unq.gbl.spaces"),
         format!("19:{bot}_{me}@unq.gbl.spaces"),
-    ] {
+    ];
+    // (Once the chat list was read, it says which of the two exists, and
+    // a bot with no chat listed has none: a fresh account read both ids of
+    // every bot in its app bar, each answered 404; TASK-0893. The block
+    // itself is read from that chat's thread alone.)
+    let ids: Vec<String> = if listed(client, &ids[0]).is_some() {
+        ids.into_iter()
+            .filter(|id| listed(client, id).flatten().is_some())
+            .collect()
+    } else {
+        ids.into()
+    };
+    for id in ids {
         let url = format!(
             "{}/v1/threads/{}?view=msnp24Equivalent",
             client.chat_service_url(),
@@ -3035,16 +3047,23 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // brought up to date from the first page as it's read.)
     // (Kept in place and brought up to date there; only the chats the
     // first page doesn't hold are copied into the list.)
-    static OLDER: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>, usize)>> =
-        std::sync::Mutex::new(None);
-    let fresh = OLDER
+    // (With whether they were all of them, the slices' cap not reached:
+    // Codex on #764.)
+    type Older = (std::time::Instant, Vec<serde_json::Value>, usize, bool);
+    static OLDER: std::sync::Mutex<Option<Older>> = std::sync::Mutex::new(None);
+    let kept_whole = OLDER
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .is_some_and(|(at, _, _)| at.elapsed() < std::time::Duration::from_secs(600));
+        .filter(|(at, ..)| at.elapsed() < std::time::Duration::from_secs(600))
+        .map(|(.., whole)| *whole);
+    let fresh = kept_whole.is_some();
     // A slice that failed isn't kept: this list shows what was read, and
     // the next load reads them all again.
     let mut failed = false;
+    // (Whether every slice was read: what the list leaves out is known not
+    // to exist only then; TASK-0893's bot chats, Codex on #764.)
+    let mut whole_list = kept_whole.unwrap_or(true);
     if !fresh {
         let mut back = raw
             .pointer("/_metadata/backwardLink")
@@ -3073,6 +3092,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .map(std::mem::take)
                 .unwrap_or_default();
             if page.is_empty() {
+                back.clear();
                 break;
             }
             older.extend(page);
@@ -3082,8 +3102,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .unwrap_or_default()
                 .to_string();
         }
+        whole_list = !failed && back.is_empty();
         *OLDER.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((std::time::Instant::now(), older, pages));
+            Some((std::time::Instant::now(), older, pages, whole_list));
     }
     let (extra, pages) = {
         let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
@@ -3093,7 +3114,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             .map(Vec::as_slice)
             .unwrap_or_default();
         match kept.as_mut() {
-            Some((_, older, pages)) => {
+            Some((_, older, pages, _)) => {
                 refresh_older(older, first);
                 let mut seen: std::collections::HashSet<&str> = first
                     .iter()
@@ -3628,7 +3649,58 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // Teams' Most recent order (checked on winpc 2026-11-15: an empty Meet
     // now chat joined after a one-on-one's last message lists above it).
     chats.sort_by(|a, b| b.activity_ms.cmp(&a.activity_ms));
+    note_listed(client, whole_list.then_some(&chats[..]));
     Ok(chats)
+}
+
+/// The chats the last list read named, each with whether messaging is
+/// turned off in it (a blocked bot's chat), for what would otherwise read
+/// a chat's thread to learn it ([`bot_chat`], TASK-0893). None until a
+/// list was read.
+type Listed = std::collections::HashMap<String, std::collections::HashMap<String, bool>>;
+static LISTED: std::sync::RwLock<Option<Listed>> = std::sync::RwLock::new(None);
+
+/// Whose list: the account (and, in tests, the test server).
+fn lister(client: &TeamsClient) -> String {
+    let k = client.self_mri().unwrap_or_default().to_ascii_lowercase();
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+        return format!("{k}@{addr}#{id}");
+    }
+    k
+}
+
+/// The last list read's chats, or None when it read only part of the
+/// list (an older slice failed, or the slices ran past their cap): what a
+/// partial list leaves out may still exist, so none counts as listed.
+fn note_listed(client: &TeamsClient, chats: Option<&[ChatInfo]>) {
+    let mut listed = LISTED.write().unwrap_or_else(|e| e.into_inner());
+    let listed = listed.get_or_insert_with(Default::default);
+    match chats {
+        Some(chats) => {
+            listed.insert(
+                lister(client),
+                chats
+                    .iter()
+                    .map(|c| (c.id.to_ascii_lowercase(), c.messaging_disabled))
+                    .collect(),
+            );
+        }
+        None => {
+            listed.remove(&lister(client));
+        }
+    }
+}
+
+/// Whether the last list read named `chat_id`, and if so whether messaging
+/// is off in it; None when no list was read yet.
+fn listed(client: &TeamsClient, chat_id: &str) -> Option<Option<bool>> {
+    LISTED
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(&lister(client)))
+        .map(|m| m.get(&chat_id.to_ascii_lowercase()).copied())
 }
 
 /// Read messages from a specific chat thread and return structured data.

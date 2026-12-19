@@ -31,6 +31,9 @@ import QtCore
 // sticker {id, url, preview, title}; editable stickers ask to be captioned.
 Popup {
     id: root
+    // (No meeting's people: GIFs and stickers; what is typed in it stays when a
+    // meeting's masking tightens. TASK-0642.)
+    property bool keepOnMasking: true
     /// The window's theme (Main.qml's), read once.
     readonly property Theme th: theme
     signal pickedEmoji(string id)

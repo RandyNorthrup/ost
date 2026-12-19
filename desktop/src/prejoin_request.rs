@@ -73,6 +73,7 @@ mod tests {
                 stop: Default::default(),
                 breakout: None,
                 joining: false,
+                early: Vec::new(),
             },
             cancelled,
         )

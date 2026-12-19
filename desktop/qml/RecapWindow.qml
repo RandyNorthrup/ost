@@ -89,8 +89,22 @@ Window {
     /// The Audio recap mini player, while one is open.
     property var audioPlayer: null
     Component.onCompleted: {
-        backend.eventsRequest("recapOpen", tag + "open", JSON.stringify({ recap: win.recap }))
+        win.openRecap()
         if (win.recap.item_id) backend.eventsRequest("recapExtras", tag + "extras", JSON.stringify({ recap: win.recap }))
+    }
+    function openRecap() { backend.eventsRequest("recapOpen", tag + "open", JSON.stringify({ recap: win.recap })) }
+    /// The meeting's masking changed (TASK-0642, Codex): what was loaded
+    /// (the transcript with its speakers, Mentions, the AI notes) goes and
+    /// the recap loads again, through the masking as it is now.
+    function reloadForMasking() {
+        win.data_ = null
+        win.mentions = null
+        win.aiNotes = null
+        win.loading = true
+        win.openRecap()
+        // A custom summary shown is asked for again, its answer masked as
+        // it is now (one on its way is masked as it arrives; Codex).
+        if (win.summaryState === "done") win.summarize(win.summaryKey, win.summaryOdb)
     }
     // Audio recap: Teams' mini player pops out at once ("Generating..."),
     // then plays the audio recap or says why there isn't one.
@@ -736,7 +750,7 @@ Window {
                     id: mentionItem
                     required property var modelData
                     width: mentionList.width; height: mCol.implicitHeight
-                    Avatar { x: 0; y: 0; size: 32; name: mentionItem.modelData.speaker || "?"; photoId: mentionItem.modelData.speakerId ? Mri.work(mentionItem.modelData.speakerId) : "" }
+                    Avatar { x: 0; y: 0; size: 32; name: mentionItem.modelData.speaker || "?"; photoId: mentionItem.modelData.speaker_mri || "" }
                     Column {
                         id: mCol
                         x: 44; width: parent.width - 44; spacing: 4

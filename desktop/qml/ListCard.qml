@@ -19,7 +19,9 @@ Rectangle {
     id: card
     property var content: ({})
     property real cardWidth: 452
-    signal imBack(string text)
+    /// An imBack button (as the view shows it: Conversation sends it as the
+    /// bot gave it, chatBackend.itemAsSent).
+    signal imBack(var button)
     readonly property var items: content && content.items ? content.items : []
     readonly property var buttons: content && content.buttons ? content.buttons.slice(0, 6) : []
     width: cardWidth
@@ -32,7 +34,7 @@ Rectangle {
         if (!b) return
         const t = String(b.type || "").toLowerCase()
         if (t === "openurl" || t === "signin") backend.openExternal(b.value)
-        else if (t === "imback") card.imBack(String(b.value || b.title || ""))
+        else if (t === "imback") card.imBack(b)
     }
 
     Text {

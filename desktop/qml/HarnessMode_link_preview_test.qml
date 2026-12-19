@@ -42,7 +42,7 @@ QtObject {
             if (st === 0) { const ch = harness.testGroupChat(); if (!ch) { harness.stopNoTestChat(); return } rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
             else if (removeOnly) {
                 // Remove the preview from your newest message that has one.
-                if (st === 2) { const m = mine(); console.warn("LINKPREVIEW removing", m ? m.id : "none"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-before-remove.png")); if (m) chatBackend.removeUrlPreview(JSON.stringify(m)) }
+                if (st === 2) { const m = mine(); console.warn("LINKPREVIEW removing", m ? m.id : "none"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-before-remove.png")); if (m) chatBackend.removeUrlPreview(m.id) }
                 else if (st === 5) { const m = mine(); console.warn("LINKPREVIEW after remove", m ? m.id : "gone"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-removed.png")) }
                 else if (st > 5) Qt.quit()
             }
@@ -50,7 +50,7 @@ QtObject {
             else if (st === 3) { console.warn("LINKPREVIEW compose", c.formattedText(), JSON.stringify(c.urlPreview), "shown", c.previewShown, "send", c.previewForSend()); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-compose.png")) }
             else if (st === 4 && Qt.application.arguments.indexOf("--link-preview-send") >= 0) conversation.sendCompose()
             else if (st === 7 && Qt.application.arguments.indexOf("--link-preview-send") >= 0) { const m = mine(); console.warn("LINKPREVIEW sent", m ? m.id + " " + JSON.stringify(m.url_preview) : "none"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-sent.png")) }
-            else if (st === 8 && Qt.application.arguments.indexOf("--link-preview-remove") >= 0) { const m = mine(); if (m) chatBackend.removeUrlPreview(JSON.stringify(m)) }
+            else if (st === 8 && Qt.application.arguments.indexOf("--link-preview-remove") >= 0) { const m = mine(); if (m) chatBackend.removeUrlPreview(m.id) }
             else if (st === 11 && Qt.application.arguments.indexOf("--link-preview-remove") >= 0) { const m = mine(); console.warn("LINKPREVIEW after remove", m ? m.id : "gone"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-removed.png")) }
             else if (st > 12 || (st > 4 && Qt.application.arguments.indexOf("--link-preview-send") < 0)) { c.clear(); Qt.quit() }
         }

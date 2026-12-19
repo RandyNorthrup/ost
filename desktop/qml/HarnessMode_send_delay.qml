@@ -33,7 +33,7 @@ QtObject {
             // --quote-newest: quote the newest message from someone else.
             if (Qt.application.arguments.indexOf("--quote-newest") >= 0) {
                 const q = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message" && !m.mine && !m.deleted).pop()
-                if (q) chatBackend.setReplyQuote(JSON.stringify({ message_id: q.id, sender_mri: q.sender_mri, sender_name: q.sender, preview: q.quote_text || q.text }))
+                if (q) chatBackend.setReplyQuote(q.id)
             }
             chatBackend.sendMessage(harness.sendTestText)
             sendTestQuit.start()

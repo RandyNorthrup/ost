@@ -172,6 +172,9 @@ Item {
                     Accessible.name: qsTr("Create a meeting link")
                     Popup {
                         id: createPopup
+                        // (No meeting's people: a new meeting; what is typed in it stays when a
+                        // meeting's masking tightens. TASK-0642.)
+                        property bool keepOnMasking: true
                         y: parent.height + 4; x: (parent.width - width) / 2
                         width: 316; padding: 16
                         background: Rectangle { radius: 4; color: root.th.menu; border.color: root.th.stroke }

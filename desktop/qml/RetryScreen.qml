@@ -71,7 +71,9 @@ Rectangle {
         // Answered on another device or by someone else on the line
         // (Teams' calling_call_answered_by_on_call_end /
         // calling_call_answered_elsewhere_on_call_end): its own sizes.
-        acceptedElsewhere: { icon: "call-missed-24-filled", title: rs.answeredBy !== "" ? qsTr("Call was answered by %1").arg(rs.answeredBy) : qsTr("Call was answered elsewhere"), description: "", retry: "", titleSize: 24, titleLine: 32, bold: true, gap: 12 }
+        acceptedElsewhere: { icon: "call-missed-24-filled", title: rs.answeredBy !== "" ? qsTr("Call was answered by %1").arg(rs.answeredBy) : qsTr("Call was answered elsewhere"), description: "", retry: "", titleSize: 24, titleLine: 32, bold: true, gap: 12 },
+        // A meeting over its capacity (413; TASK-0642): Dismiss only.
+        meetingFull: { icon: "", title: qsTr("This meeting is full", "calling:k3l1vogvk"), description: qsTr("Try contacting the organizer for help.", "calling:kckz1kmjl"), retry: "" }
     })[reason] || { icon: "", title: "", description: "", retry: "" }
 
     Column {

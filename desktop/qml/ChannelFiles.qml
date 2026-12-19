@@ -306,6 +306,9 @@ Item {
     }
     Popup {
         id: folderDialog
+        // (No meeting's people: a folder; what is typed in it stays when a
+        // meeting's masking tightens. TASK-0642.)
+        property bool keepOnMasking: true
         anchors.centerIn: parent
         width: 380; padding: 24; modal: true
         onOpened: { folderName.text = ""; folderName.forceActiveFocus() }
