@@ -134,6 +134,20 @@ Item {
     property var optional: []
     property bool showOptional: false
     property date startAt: new Date()
+    /// An update's old time ({start, end} in ms), from the Activity item
+    /// that opened the page beside the feed; null otherwise.
+    property var previousTime: null
+    /// Teams' time-change banner (cal34): the new time, then the old one
+    /// struck through, while they differ.
+    readonly property bool timeChanged: teamsPage && readOnly && !!previousTime && !isNaN(previousTime.start) && !isNaN(previousTime.end)
+        && (previousTime.start !== startAt.getTime() || previousTime.end !== endAt.getTime())
+    /// A time range as the banner words it: "Friday, December 18, 2026
+    /// 9:30 PM - 10:00 PM" (the end's day too when it's another).
+    function rangeText(s, e) {
+        const a = new Date(s), b = new Date(e)
+        const day = d => theme.fmtDate(d, "dddd, MMMM d, yyyy")
+        return day(a) + " " + fmtTime(a) + " - " + (a.toDateString() === b.toDateString() ? "" : day(b) + " ") + fmtTime(b)
+    }
     property date endAt: new Date()
     property bool allDay: false
     property var recurrence: null      // {unit, interval, days, start, end, patternType, …}
@@ -2150,9 +2164,42 @@ Item {
                 // (A narrow window wraps the row: the duration and All day go
                 // on a second line instead of past the form's edge, 800 px.)
                 FieldRow {
-                    icon: "clock-20"; height: root.readOnly ? 32 : timeFlow.height
+                    icon: root.timeChanged ? "" : "clock-20"; height: root.timeChanged ? timeBanner.height : root.readOnly ? 32 : timeFlow.height
+                    // Teams' time-change banner (26334, cal34): #FFFEF5 /
+                    // #4C4400 / black, a 1 px #FDE300 / #FDEA3D / white edge,
+                    // radius 3, from 32 in (the row's icon inside it, 16 px,
+                    // 11 in); the new time 14/500 35 in, the old one struck
+                    // through 10 after it, both #817400 / #FEEE66 / white,
+                    // wrapping; 6 above, 7 below.
+                    Rectangle {
+                        id: timeBanner
+                        visible: root.timeChanged
+                        x: -42; width: Math.min(647.5, parent.width + 42 - 16); height: timeTexts.height + 13
+                        radius: 3; color: root.th.pick("#FFFEF5", "#4C4400", "#000000")
+                        border.width: 1; border.color: root.th.pick("#FDE300", "#FDEA3D", "#FFFFFF")
+                        readonly property color ink: root.th.pick("#817400", "#FEEE66", "#FFFFFF")
+                        FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "calendar-ltr-16"; size: 16; color: timeBanner.ink }
+                        Flow {
+                            id: timeTexts
+                            x: 35; y: 6; width: timeBanner.width - 35 - 12
+                            spacing: 10
+                            Text {
+                                width: Math.min(implicitWidth, timeTexts.width); wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                                text: root.timeChanged ? root.rangeText(root.startAt.getTime(), root.endAt.getTime()) : ""
+                                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: timeBanner.ink
+                            }
+                            Text {
+                                width: Math.min(implicitWidth, timeTexts.width); wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                                text: root.timeChanged ? root.rangeText(root.previousTime.start, root.previousTime.end) : ""
+                                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; font.strikeout: true; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: timeBanner.ink
+                                Accessible.name: qsTr("Previously %1").arg(text)
+                            }
+                        }
+                    }
                     Text {
-                        visible: root.readOnly
+                        visible: root.readOnly && !root.timeChanged
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: root.allDay ? theme.fmtDate(root.startAt, "ddd M/d/yyyy") + "  " + qsTr("All day")
