@@ -241,6 +241,54 @@ pub(crate) fn settle_message_changes(
 mod tests {
     use super::*;
 
+    // TASK-0890: every RSVP word the app's QML and the harness's meeting
+    // check send is one api::calendar::respond takes (the check sent
+    // "decline" and was refused: the live run of 2026-12-19).
+    #[test]
+    fn the_qml_sends_only_rsvp_words_respond_takes() {
+        let taken = teams_cli::api::calendar::RSVP_RESPONSES;
+        let mut seen = Vec::new();
+        for (name, qml) in [
+            ("ChatKeysTest.qml", include_str!("../qml/ChatKeysTest.qml")),
+            ("CalendarView.qml", include_str!("../qml/CalendarView.qml")),
+        ] {
+            // (A respond request's literal word: only on its own lines; an
+            // event's `response` field elsewhere is another thing.)
+            for line in qml
+                .lines()
+                .filter(|l| l.contains("calendarAction(\"respond\""))
+            {
+                for part in line.split("response: \"").skip(1) {
+                    let w: String = part.chars().take_while(|c| *c != '"').collect();
+                    seen.push((name, "respond response: ".to_string(), w));
+                }
+            }
+            // (The RSVP menu's actions.)
+            for part in qml.split("act: \"rsvp:").skip(1) {
+                let w: String = part.chars().take_while(|c| *c != '"').collect();
+                seen.push((name, "act: rsvp:".to_string(), w));
+            }
+            if let Some(map) = qml
+                .split("rsvpWords: ({")
+                .nth(1)
+                .and_then(|m| m.split("})").next())
+            {
+                for pair in map.split(',') {
+                    if let Some(w) = pair.split('"').nth(1) {
+                        seen.push((name, "rsvpWords".to_string(), w.to_string()));
+                    }
+                }
+            }
+        }
+        assert!(seen.len() >= 8, "{seen:?}");
+        for (name, marker, w) in &seen {
+            assert!(
+                taken.contains(&w.as_str()),
+                "{name}: {marker}{w} isn't one of {taken:?}"
+            );
+        }
+    }
+
     // TASK-0890: a chat with no last message (left out, as Teams' list rule)
     // is listed once you open it, and once a message comes in it.
     #[test]

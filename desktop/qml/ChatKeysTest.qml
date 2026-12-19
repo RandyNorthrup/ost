@@ -1052,6 +1052,9 @@ Item {
     readonly property string meetingPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-meeting-check=")); return a ? a.split("=")[1] : "" }
     // (--chat-meeting-subject=<subject>: another test meeting; TASK-0890's
     // RSVP check uses its own.)
+    // The phases' answers in api::calendar::respond's words
+    // (RSVP_RESPONSES; a desktop test holds them to that list).
+    readonly property var rsvpWords: ({ decline: "Decline", accept: "Accept", tentative: "Tentative", follow: "Follow" })
     readonly property string meetingSubject: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-meeting-subject=")); return a ? a.slice("--chat-meeting-subject=".length) : "OST declined meeting check" }
     property var md: ({})
     property string ms: "start"
@@ -1140,9 +1143,7 @@ Item {
             const ev = root.testMeeting()
             if (!ev) return
             if (!root.md.sent) {
-                // (api::calendar::respond's words: "Accept", "Tentative", "Decline".)
-                const word = root.meetingPhase.slice(5)
-                const response = word.charAt(0).toUpperCase() + word.slice(1)
+                const response = root.rsvpWords[root.meetingPhase.slice(5)]
                 root.log("rsvp:", response, "event response before:", ev.response, "chat:", root.meetingChat(ev))
                 Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: response, send: true, note: "" }))
                 root.md = Object.assign({}, root.md, { sent: true })
