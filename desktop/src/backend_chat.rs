@@ -1329,6 +1329,7 @@ pub(crate) fn remask_chat_views() {
         // its handlers see every view, the windows' too, already masked
         // (Codex).
         o.as_mut().rust_mut().card_shown.clear();
+        o.as_mut().rust_mut().card_shown_seq.clear();
         let generation = o.masking_generation().wrapping_add(1);
         o.as_mut().set_masking_generation(generation);
     });
@@ -1586,6 +1587,11 @@ pub struct ChatRust {
     /// (card_from_store; Codex). Let go when the masking changes, as QML
     /// lets its replaced cards go then.
     pub(super) card_shown: HashMap<String, String>,
+    /// The request each kept version came from (its op's sequence number,
+    /// BotCardActions' requestSeq): an older request's answer arriving
+    /// after a newer one's doesn't replace it, as the view keeps the newer
+    /// card (Codex).
+    pub(super) card_shown_seq: HashMap<String, u64>,
     chat_read_to: QString,
     current_chat_id: QString,
     current_chat_name: QString,
@@ -3815,8 +3821,12 @@ impl qobject::ChatBackend {
             };
             let json = serde_json::to_string(&set).unwrap_or_else(|_| "null".into());
             let _ = qt.queue(move |mut this| {
-                this.as_mut()
-                    .smart_replies_ready(QString::from(chat.as_str()), QString::from(json.as_str()))
+                // (A suggestion can name someone the chat's meeting hides:
+                // as it allows; the manual sweep, TASK-0642.)
+                let json = identity_mask::scrub_chat_json(&chat, &json);
+                let (chat_id, set) = (QString::from(chat.as_str()), QString::from(json.as_str()));
+                // identity_mask: masked above
+                this.as_mut().smart_replies_ready(chat_id, set);
             });
         });
     }
@@ -3857,6 +3867,10 @@ impl qobject::ChatBackend {
         // As the bot sent it, not as the masked view shows it (Codex): from
         // the card version this view shows.
         let shown_key = card_shown_key(&op);
+        let request_seq = card_request_seq(&op);
+        // (An answer to a request made before the masking changes isn't
+        // kept: the view lets it go then; Codex.)
+        let generation = *self.masking_generation();
         let (action, inputs) = self.card_from_store(&target, Some(&shown_key), action, inputs);
         // A messageBack (a plain Action.Submit, msteams messageBack, or a
         // hero card's button): its displayText goes to the chat first, as
@@ -3953,9 +3967,21 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| {
                 // A card answer takes the card's place in the view that
                 // asked: the version its inputs come back from (Codex).
+                // (Only the answer the view keeps: not one to a request made
+                // before the masking changed, nor an older request's that
+                // comes after a newer one's, as BotCardActions drops them.)
+                let kept_seq = this.rust().card_shown_seq.get(&shown_key).copied();
                 if serde_json::from_str::<serde_json::Value>(&value)
                     .is_ok_and(|v| v["kind"] == "card")
+                    && *this.masking_generation() == generation
+                    && newer_card_request(request_seq, kept_seq)
                 {
+                    if let Some(seq) = request_seq {
+                        this.as_mut()
+                            .rust_mut()
+                            .card_shown_seq
+                            .insert(shown_key.clone(), seq);
+                    }
                     this.as_mut()
                         .rust_mut()
                         .card_shown
@@ -8892,7 +8918,16 @@ impl qobject::ChatBackend {
                 pairs.extend(reply_pairs(reply));
             }
         }
-        pairs.extend(card_pairs(&raw[at], &masked[at]));
+        // From a card's own view: that card alone (its key ends in the
+        // card's index), so two cards' inputs that show alike map back to
+        // their own (Codex); else the whole message (its suggested actions).
+        let card = shown
+            .and_then(shown_card_index)
+            .and_then(|i| Some((raw[at]["cards"].get(i)?, masked[at]["cards"].get(i)?)));
+        match card {
+            Some((r, m)) => pairs.extend(card_pairs(r, m)),
+            None => pairs.extend(card_pairs(&raw[at], &masked[at])),
+        }
         card_restored(&pairs, action, inputs)
     }
 
@@ -13209,6 +13244,37 @@ pub(super) fn card_shown_key(op: &str) -> String {
         }
         None => op,
     }
+}
+
+/// A request's sequence number in its op (BotCardActions'
+/// "<tag><seq>|...": the digits before "|"); None for a view that numbers
+/// none.
+pub(super) fn card_request_seq(op: &str) -> Option<u64> {
+    let (head, _) = op.split_once('|')?;
+    let digits: String = head
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    digits.parse().ok()
+}
+
+/// Whether an answer to request `seq` replaces the version kept from
+/// request `kept`: not when it is older (the view keeps the newer card).
+pub(super) fn newer_card_request(seq: Option<u64>, kept: Option<u64>) -> bool {
+    match (seq, kept) {
+        (Some(seq), Some(kept)) => seq >= kept,
+        _ => true,
+    }
+}
+
+/// The card a view's key names (its message's card index: "<tag><message
+/// id>:<index>").
+pub(super) fn shown_card_index(key: &str) -> Option<usize> {
+    key.rsplit(':').next()?.parse().ok()
 }
 
 pub(super) fn card_restored(

@@ -4567,6 +4567,15 @@ impl qobject::Backend {
                 } else {
                     answer
                 };
+                // An audio recap (its list and its narration's captions)
+                // names a meeting's people with no meeting to go by: the
+                // hidden names this session's masks know are taken out
+                // (the manual sweep, TASK-0642).
+                let answer = if matches!(kind.as_str(), "podcasts" | "podcastCaptions") {
+                    identity_mask::scrub_with_every_mask(&answer)
+                } else {
+                    answer
+                };
                 // A recap names some people only by name (its transcript's
                 // speakers, its tasks' owners): their pass too, with the
                 // masking as it is now (Codex).

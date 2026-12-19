@@ -1710,6 +1710,9 @@ Rectangle {
         // (Cards bots sent back and the answers under them: BotCardActions
         // lets them go.)
         function onMaskingGenerationChanged() {
+            // Suggested replies were shown as the masking was: they go (the
+            // next message asks again).
+            root.smartReplies = null
             // A quote waiting in the compose box: as the message shows now,
             // or gone (Codex).
             if (root.quoting) {
