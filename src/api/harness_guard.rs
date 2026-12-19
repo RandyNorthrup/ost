@@ -16,6 +16,14 @@
 //! The per-action code only builds requests; this decides. Off in a normal
 //! run: real users invite anyone.
 //!
+//! It fails closed: a body it can't read (not JSON, a stream) refuses the
+//! change; an address counts under any key, not just the ones it names; a
+//! person named by id (a user MRI, a directory object id under an
+//! attendee- or participant-like key) must be you, from your sign-in, or
+//! a test account by the directory's answer, else the change is refused;
+//! and a change from the calendar code that the classifier doesn't place
+//! is still held to the rule for the people its body names.
+//!
 //! Its scope is the calendar, and Graph's Teams meetings (onlineMeetings)
 //! whose body names participants: its classification passes every other
 //! request untouched, harness run or not (Graph's chat posts, reactions,
@@ -168,7 +176,11 @@ fn identity_only(m: &serde_json::Map<String, Value>) -> bool {
 }
 
 /// The people a JSON value names who aren't OST test accounts (addresses;
-/// a person known only by an MRI or a directory id counts as one).
+/// a person known only by an MRI or a directory id counts as one). A
+/// string under one of [`ADDRESS_KEYS`] counts when it holds an `@`; a
+/// string under any other key, or in a list, when it reads as a mail
+/// address ([`mail_like`]: thread ids, MRIs, links and text don't), so an
+/// address under a key this doesn't know is still counted (fail closed).
 pub fn non_test_addresses(v: &Value) -> Vec<String> {
     fn walk(v: &Value, out: &mut Vec<String>) {
         match v {
@@ -185,6 +197,9 @@ pub fn non_test_addresses(v: &Value) -> Vec<String> {
                             if s.contains('@') && !is_test_account(s) {
                                 out.push(s.trim().to_string());
                             }
+                        }
+                        Some(s) if mail_like(s) && !is_test_account(s) => {
+                            out.push(s.trim().to_string())
                         }
                         Some(_) => {}
                         None => walk(x, out),
@@ -208,6 +223,170 @@ pub fn non_test_addresses(v: &Value) -> Vec<String> {
     let mut out = Vec::new();
     walk(v, &mut out);
     out
+}
+
+/// Keys whose value lists or describes people: an attendee list, a
+/// participant, an organizer, a recipient… (a substring of the key, in
+/// lower case), or one of [`PEOPLE_KEYS_EXACT`].
+const PEOPLE_KEY_PARTS: &[&str] = &[
+    "attendee",
+    "participant",
+    "organizer",
+    "invitee",
+    "guest",
+    "recipient",
+    "member",
+    "people",
+    "presenter",
+];
+const PEOPLE_KEYS_EXACT: &[&str] = &[
+    "to",
+    "cc",
+    "bcc",
+    "required",
+    "optional",
+    "resources",
+    "identity",
+    "user",
+    "mailbox",
+];
+
+/// Keys whose string is a person's directory object id when it's a GUID
+/// (inside a people value).
+fn id_key(k: &str) -> bool {
+    [
+        "id",
+        "objectid",
+        "oid",
+        "userid",
+        "aadobjectid",
+        "tenantuserid",
+    ]
+    .contains(&k)
+        || k.ends_with("ids")
+}
+
+/// The people a request's body names by id rather than by address, under
+/// attendee- or participant-like keys: user MRIs (`8:…`) and directory
+/// object ids (GUIDs under an id key). Thread ids (`19:…`), meeting ids,
+/// bots (`28:…`) and links aren't people ids and aren't collected.
+pub(crate) fn person_ids(v: &Value) -> Vec<String> {
+    fn walk(v: &Value, in_people: bool, key: &str, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) if in_people => {
+                let s = s.trim();
+                if crate::identity::is_person_mri(s) || (id_key(key) && crate::identity::is_guid(s))
+                {
+                    out.push(s.to_string());
+                }
+            }
+            Value::Object(m) => {
+                for (k, x) in m {
+                    let k = k.to_ascii_lowercase();
+                    let people = in_people
+                        || PEOPLE_KEYS_EXACT.contains(&k.as_str())
+                        || PEOPLE_KEY_PARTS.iter().any(|p| k.contains(p));
+                    walk(x, people, &k, out);
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, in_people, key, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(v, false, "", &mut out);
+    out.sort_by_key(|s| s.to_ascii_lowercase());
+    out.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    out
+}
+
+/// How a person named by id is read: the signed-in account itself (its
+/// sign-in name, when that's known), a work account's directory object id
+/// to look up, or someone who can't be read (a personal account's MRI that
+/// isn't yours, a visitor…).
+#[derive(Debug, PartialEq)]
+pub(crate) enum IdPerson {
+    Me(String),
+    Directory(String),
+    Unknown,
+}
+
+pub(crate) fn id_person(id: &str, me: Option<&crate::identity::AccountIdentity>) -> IdPerson {
+    if let Some(me) = me
+        && me.is_me(id)
+        && let Some(upn) = me.upn.as_deref().filter(|u| u.contains('@'))
+    {
+        return IdPerson::Me(upn.to_string());
+    }
+    let oid = crate::identity::work_object_id(id).unwrap_or(id);
+    if crate::identity::is_guid(oid) {
+        IdPerson::Directory(oid.to_ascii_lowercase())
+    } else {
+        IdPerson::Unknown
+    }
+}
+
+/// The people named by id, as addresses for the decision: yours, the
+/// directory's answer for an object id (`found`: id → mail or sign-in name;
+/// none reads as unknown@invalid), and an MRI that can't be read (refused,
+/// as [`non_test_addresses`] counts a person known only by an MRI).
+pub(crate) fn id_people_from(
+    ids: &[String],
+    me: Option<&crate::identity::AccountIdentity>,
+    found: &std::collections::HashMap<String, String>,
+) -> Value {
+    let people: Vec<Value> = ids
+        .iter()
+        .map(|id| match id_person(id, me) {
+            IdPerson::Me(upn) => json!({ "address": upn }),
+            IdPerson::Directory(oid) => json!({
+                "address": found.get(&oid).map_or("unknown@invalid", String::as_str)
+            }),
+            IdPerson::Unknown if crate::identity::is_person_mri(id) => json!({ "mri": id }),
+            IdPerson::Unknown => json!({ "mri": format!("8:unknown:{id}") }),
+        })
+        .collect();
+    Value::Array(people)
+}
+
+/// Directory lookups already made in this run (object id → mail or
+/// sign-in name).
+static FOUND: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> =
+    std::sync::Mutex::new(None);
+
+/// The people a body names by id ([`person_ids`]), read now: your own ids
+/// from your sign-in, a work object id from the directory (its mail, else
+/// its sign-in name); a lookup that fails refuses the change.
+async fn id_people(ids: &[String]) -> Result<Value> {
+    let client = crate::api::client::TeamsClient::new().await?;
+    let me = client.identity();
+    let mut found = FOUND
+        .lock()
+        .map(|f| f.clone().unwrap_or_default())
+        .unwrap_or_default();
+    for id in ids {
+        if let IdPerson::Directory(oid) = id_person(id, me)
+            && !found.contains_key(&oid)
+        {
+            let v: Value = client
+                .graph_get(&format!("/users/{oid}?$select=mail,userPrincipalName"))
+                .await?
+                .json()
+                .await?;
+            let address = v["mail"]
+                .as_str()
+                .filter(|m| m.contains('@'))
+                .or_else(|| v["userPrincipalName"].as_str())
+                .unwrap_or("unknown@invalid")
+                .to_string();
+            found.insert(oid, address);
+        }
+    }
+    let people = id_people_from(ids, me, &found);
+    if let Ok(mut f) = FOUND.lock() {
+        *f = Some(found);
+    }
+    Ok(people)
 }
 
 /// What a calendar change reaches besides the people its body names.
@@ -294,16 +473,39 @@ fn graphql_reads(body: &Value) -> bool {
         })
 }
 
+/// What a request is to the check ([`kind`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Kind {
+    /// A calendar change, and what it reaches beyond its body.
+    Change(Target),
+    /// A read, some sent as POSTs (free/busy, time suggestions, a gateway
+    /// query, Outlook's Get/Find actions).
+    Read,
+    /// Not a calendar's (chats, files, presence…).
+    Other,
+}
+
 /// Whether a request is a calendar change, and what it reaches beyond its
-/// body; None for a read or for something that isn't a calendar's.
+/// body; None for a read or for something that isn't a calendar's (the
+/// tests' view of [`kind`]).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn classify(
     method: &Method,
     url: &reqwest::Url,
     headers: &HeaderMap,
     body: &Value,
 ) -> Option<Target> {
+    match kind(method, url, headers, body) {
+        Kind::Change(t) => Some(t),
+        Kind::Read | Kind::Other => None,
+    }
+}
+
+/// [`classify`], telling a read from a request that isn't a calendar's.
+pub(crate) fn kind(method: &Method, url: &reqwest::Url, headers: &HeaderMap, body: &Value) -> Kind {
     if *method == Method::GET || *method == Method::HEAD || *method == Method::OPTIONS {
-        return None;
+        return Kind::Read;
     }
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
     let segs: Vec<String> = url
@@ -318,11 +520,14 @@ pub(crate) fn classify(
             // A Teams meeting made or changed through Graph invites the
             // participants its body names: in scope when it names any.
             if lower.iter().any(|s| s == "onlinemeetings") {
-                return body.get("participants").map(|_| Target::Nothing);
+                return match body.get("participants") {
+                    Some(_) => Kind::Change(Target::Nothing),
+                    None => Kind::Other,
+                };
             }
             // (Free/busy and time suggestions are reads, sent as POSTs.)
             if ["getschedule", "findmeetingtimes"].contains(&last.as_str()) {
-                return None;
+                return Kind::Read;
             }
             let calendar = lower.iter().any(|s| {
                 s == "events"
@@ -332,29 +537,29 @@ pub(crate) fn classify(
                     || s == "calendargroups"
             });
             if !calendar {
-                return None;
+                return Kind::Other;
             }
             if lower.get(1).map(String::as_str) == Some("groups") {
                 let event = lower
                     .iter()
                     .position(|s| s == "events")
                     .and_then(|i| segs.get(i + 1).cloned());
-                return Some(Target::Group(
+                return Kind::Change(Target::Group(
                     segs.get(2).cloned().unwrap_or_default(),
                     event,
                 ));
             }
-            match lower.iter().position(|s| s == "events") {
-                Some(i) if i + 1 < segs.len() => Some(Target::Event(segs[i + 1].clone())),
-                _ => Some(Target::Nothing),
-            }
+            Kind::Change(match lower.iter().position(|s| s == "events") {
+                Some(i) if i + 1 < segs.len() => Target::Event(segs[i + 1].clone()),
+                _ => Target::Nothing,
+            })
         }
         "outlook.office.com" | "outlook.office365.com" => {
             if has("startupdata.ashx") || has("lang.owa") || last == "findmeetingtimes" {
-                return None;
+                return Kind::Read;
             }
             if has("graphql") && graphql_reads(body) {
-                return None;
+                return Kind::Read;
             }
             if has("service.svc") {
                 let action = url
@@ -369,10 +574,10 @@ pub(crate) fn classify(
                     })
                     .unwrap_or_default();
                 if owa_reads(&action) {
-                    return None;
+                    return Kind::Read;
                 }
             }
-            Some(owa_event(body).map_or(Target::Nothing, Target::Event))
+            Kind::Change(owa_event(body).map_or(Target::Nothing, Target::Event))
         }
         _ if (host.ends_with("teams.microsoft.com")
             || host.ends_with("teams.cloud.microsoft")
@@ -380,31 +585,31 @@ pub(crate) fn classify(
             && has("mt") =>
         {
             if !has("calendars") && !has("groups") {
-                return None;
+                return Kind::Other;
             }
             if last == "schedules" || last == "findmeetingtimes" {
-                return None;
+                return Kind::Read;
             }
             if let Some(g) = segs.iter().find_map(|s| s.strip_prefix("smtp:")) {
                 let event = lower
                     .iter()
                     .position(|s| s == "events")
                     .and_then(|i| segs.get(i + 1).cloned());
-                return Some(Target::GroupMail(g.to_string(), event));
+                return Kind::Change(Target::GroupMail(g.to_string(), event));
             }
-            match lower.iter().position(|s| s == "events") {
+            Kind::Change(match lower.iter().position(|s| s == "events") {
                 Some(i) if i + 1 < segs.len() => {
                     let x = &segs[i + 1];
                     if x.len() >= 32 && x.bytes().all(|b| b.is_ascii_hexdigit()) {
-                        Some(Target::ICalUid(x.clone()))
+                        Target::ICalUid(x.clone())
                     } else {
-                        Some(Target::Event(x.clone()))
+                        Target::Event(x.clone())
                     }
                 }
-                _ => Some(Target::Nothing),
-            }
+                _ => Target::Nothing,
+            })
         }
-        _ => None,
+        _ => Kind::Other,
     }
 }
 
@@ -442,18 +647,34 @@ async fn team_and_event(
     Ok(json!([members, event]))
 }
 
-/// The body a request sends as JSON: its body, or Outlook's
-/// x-owa-urlpostdata header (URL-encoded JSON); Null when neither is JSON.
-fn request_json(headers: &HeaderMap, body: Option<&[u8]>) -> Value {
-    if let Some(v) = body.and_then(|b| serde_json::from_slice::<Value>(b).ok()) {
-        return v;
+/// A request's body as the check is given it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Body<'a> {
+    /// Its bytes (none: no body).
+    Bytes(Option<&'a [u8]>),
+    /// A stream, which can't be read before it's sent.
+    Stream,
+}
+
+/// The JSON a request sends: Outlook's x-owa-urlpostdata header
+/// (URL-encoded JSON; the body is then a file, as an upload's), else its
+/// body; Null for no body. None when it can't be read: a header that isn't
+/// JSON, a body that isn't JSON, a stream. A calendar change whose people
+/// can't be read is refused (fail closed).
+fn request_json(headers: &HeaderMap, body: Body) -> Option<Value> {
+    if let Some(h) = headers.get("x-owa-urlpostdata") {
+        return h
+            .to_str()
+            .ok()
+            .and_then(crate::text::percent_decode_strict)
+            .and_then(|s| serde_json::from_str(&s).ok());
     }
-    headers
-        .get("x-owa-urlpostdata")
-        .and_then(|v| v.to_str().ok())
-        .and_then(crate::text::percent_decode_strict)
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(Value::Null)
+    match body {
+        Body::Stream => None,
+        Body::Bytes(None) => Some(Value::Null),
+        Body::Bytes(Some(b)) if b.iter().all(u8::is_ascii_whitespace) => Some(Value::Null),
+        Body::Bytes(Some(b)) => serde_json::from_slice(b).ok(),
+    }
 }
 
 /// The decision ([`check`]) with the target's people given: refused unless
@@ -483,24 +704,71 @@ pub async fn check(
     headers: &HeaderMap,
     body: Option<&[u8]>,
 ) -> Result<()> {
+    check_from(method, url, headers, Body::Bytes(body), false).await
+}
+
+/// What [`check`] does, for a request from `calendar_code` (sent with
+/// [`GuardedSend::send_guarded`]) too: there, a change this doesn't
+/// recognise is still held to the rule for the people its body names
+/// (fail closed), where Graph's other writes (chats, files) pass.
+pub(crate) async fn check_from(
+    method: &Method,
+    url: &reqwest::Url,
+    headers: &HeaderMap,
+    body: Body<'_>,
+    calendar_code: bool,
+) -> Result<()> {
     if !harness_run() {
         return Ok(());
     }
     let json = request_json(headers, body);
-    let Some(target) = classify(method, url, headers, &json) else {
-        return Ok(());
+    // (A body that can't be read is classified as one naming participants,
+    // so a Graph Teams meeting with such a body is in scope too.)
+    let seen = json
+        .clone()
+        .unwrap_or_else(|| json!({ "participants": [] }));
+    let target = match kind(method, url, headers, &seen) {
+        Kind::Change(t) => t,
+        Kind::Read => return Ok(()),
+        Kind::Other if calendar_code => Target::Nothing,
+        Kind::Other => return Ok(()),
     };
     let what = format!(
         "{method} {}{}",
         url.host_str().unwrap_or_default(),
         url.path()
     );
-    let read = people(&target).await.map_err(|e| e.to_string());
-    let r = decide(&what, &json, read.as_ref().map_err(String::clone));
+    let r = match &json {
+        None => Err(anyhow::anyhow!(
+            "Refused in a test run: {what}'s body couldn't be read, so who it reaches can't be checked"
+        )),
+        Some(json) => {
+            let ids = person_ids(json);
+            let read = async {
+                let mut p = people(&target).await?;
+                if !ids.is_empty() {
+                    p = json!([p, id_people(&ids).await?]);
+                }
+                Ok::<Value, anyhow::Error>(p)
+            }
+            .await
+            .map_err(|e| e.to_string());
+            decide(&what, json, read.as_ref().map_err(String::clone))
+        }
+    };
     if let Err(e) = &r {
         tracing::warn!("{e}");
     }
     r
+}
+
+/// A request's body for the check: its bytes, or a stream that can't be
+/// read.
+fn body_of(request: &reqwest::Request) -> Body<'_> {
+    match request.body() {
+        None => Body::Bytes(None),
+        Some(b) => b.as_bytes().map_or(Body::Stream, |b| Body::Bytes(Some(b))),
+    }
 }
 
 /// A request sent through the choke point ([`check`] first in a harness
@@ -526,11 +794,12 @@ impl GuardedSend for reqwest::RequestBuilder {
         }
         let (client, request) = self.build_split();
         let request = request?;
-        check(
+        check_from(
             request.method(),
             request.url(),
             request.headers(),
-            request.body().and_then(|b| b.as_bytes()),
+            body_of(&request),
+            true,
         )
         .await?;
         Ok(client.execute(request).await?)
@@ -551,11 +820,12 @@ impl GuardedSend for reqwest::RequestBuilder {
         }
         let (client, request) = self.build_split();
         let request = request?;
-        check(
+        check_from(
             request.method(),
             request.url(),
             request.headers(),
-            request.body().and_then(|b| b.as_bytes()),
+            body_of(&request),
+            false,
         )
         .await?;
         // (Timed as the client's other Graph requests: the perf tools
