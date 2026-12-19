@@ -916,7 +916,7 @@ Window {
     readonly property string trayShownKind: Lifecycle.trayKind(backend.signedIn, trayKind)
     function refreshTray() {
         if (trayShown)
-            backend.updateTray(trayShownKind, backend.signedIn ? trayStatusLabel() : "", backend.signedIn ? backend.userName + (backend.orgName ? " | " + backend.orgName : "") : "")
+            backend.updateTray(trayShownKind, trayShownKind === "signedout" ? "" : trayStatusLabel(), trayShownKind === "signedout" ? "" : backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
     }
     // Teams' taskbar badge (Windows' overlay on its taskbar button): the
     // app bar's badges added up (Activity, Chat), else your presence.
