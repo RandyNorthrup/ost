@@ -923,7 +923,8 @@ Window {
             TapHandler { enabled: !win.lobby; onTapped: accountsDialog.open() }
             Accessible.role: Accessible.Link
             Accessible.name: qsTr("Change account or org")
-            Accessible.onPressAction: accountsDialog.open()
+            // (Disabled in the lobby for assistive technology too.)
+            Accessible.onPressAction: if (!win.lobby) accountsDialog.open()
         }
     }
     // "Change account or org" (Teams 26304, 2026-11-29): a 440 x 540
