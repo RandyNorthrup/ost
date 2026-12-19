@@ -104,6 +104,9 @@ QtObject {
                 // (What the service sent with each: an update's old time,
                 // TASK-0863's banner.)
                 cal.slice(0, 4).forEach(i => log("calendar item data", i.activity_subtype || "", i.template_params || null, i.location || null))
+                // (The whole activityContext, and the link's query keys.)
+                cal.slice(0, 2).forEach(i => log("calendar item context", i.activity_subtype || "", i.activity_context || null,
+                    String(i.link || "").replace(/^[^?]*\??/, "").split("&").map(kv => kv.split("=")[0]).filter(k => k)))
                 if (cal.length) {
                     const l = /^https:\/\/([^/?#]+)(\/[^?#]*)/.exec(cal[0].link || "")
                     log("link", l ? l[1] + l[2] : "", "eventId", /[?&]eventId=/.test(cal[0].link || ""))

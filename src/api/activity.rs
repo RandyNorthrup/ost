@@ -84,6 +84,9 @@ pub struct ActivityItem {
     /// calendar's update and its old time, TASK-0863).
     pub template_params: serde_json::Value,
     pub location: serde_json::Value,
+    /// An app's activity: its whole `activityContext`, as the service sent
+    /// it (null for anything else), for what the fields above don't name.
+    pub activity_context: serde_json::Value,
     /// What the second pass (`resolve`) still needs.
     #[serde(skip)]
     pending: Option<Pending>,
@@ -1306,6 +1309,11 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         } else {
             serde_json::Value::Null
         },
+        activity_context: if graph {
+            ctx.clone()
+        } else {
+            serde_json::Value::Null
+        },
         pending: needs_more.then_some(pending),
     })
 }
@@ -2034,6 +2042,10 @@ mod tests {
         );
         // (Kept on the item too, whole.)
         assert_eq!(items[0].template_params["subject"], "OST TEST 73 agenda");
+        assert_eq!(
+            items[0].activity_context["teamsAppId"],
+            "981bbfd0-5eb8-4393-8158-bfff69d2d6b5"
+        );
         assert!(
             items[0].location["Custom"]
                 .as_str()
