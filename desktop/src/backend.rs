@@ -200,6 +200,12 @@ unsafe extern "C" {
     /// Teams' taskbar badge on the window icon (src/native.cpp): the
     /// unread count, or with none, the presence glyph of `kind`.
     fn ost_set_taskbar_badge(count: i32, kind: *const core::ffi::c_char);
+    /// A cached picture as a round avatar PNG (src/native.cpp).
+    fn ost_round_picture(
+        src: *const core::ffi::c_char,
+        dst: *const core::ffi::c_char,
+        size: i32,
+    ) -> bool;
     /// How the banner window can be placed (src/native.cpp).
     fn ost_banner_support() -> i32;
     /// A window's committed surface alpha bits (src/native.cpp).
@@ -852,6 +858,10 @@ pub mod qobject {
         #[qsignal]
         fn photo_ready(self: Pin<&mut Backend>, id: QString);
 
+        /// A name person_name looked up has come (`id` as it was asked).
+        #[qsignal]
+        fn person_name_ready(self: Pin<&mut Backend>, id: QString, name: QString);
+
         /// A file's preview picture asked for with file_thumbnail is ready.
         #[qsignal]
         fn thumbnail_ready(self: Pin<&mut Backend>, url: QString);
@@ -906,6 +916,23 @@ pub mod qobject {
         /// a download when needed and signals photo_ready when it lands.
         #[qinvokable]
         fn photo_for(self: Pin<&mut Backend>, id: &QString, name: &QString) -> QString;
+
+        /// A person's display name ("8:orgid:<oid>" or "<oid>") if the
+        /// session knows it; else "" and a lookup (their short profile),
+        /// signalled with person_name_ready. An avatar whose name isn't
+        /// known yet draws initials from it (TASK-0853).
+        #[qinvokable]
+        fn person_name(self: Pin<&mut Backend>, id: &QString) -> QString;
+
+        /// A person's display name if the session knows it, else "": no
+        /// lookup (an avatar's first frame; person_name looks up).
+        #[qinvokable]
+        fn known_person_name(self: &Backend, id: &QString) -> QString;
+
+        /// Remember a person's name where the app shows it (the picture a
+        /// profile card opens from), so the card names them at once.
+        #[qinvokable]
+        fn remember_person_name(self: &Backend, id: &QString, name: &QString);
 
         /// Whether `id` is known to have no picture (asked for already):
         /// SharePoint's dialogs then draw their grey figure, not initials.
@@ -1242,11 +1269,24 @@ pub mod qobject {
             custom: &QString,
         );
 
-        /// Ask for someone's profile card to open (a picture was clicked).
+        /// Ask for someone's profile card to open (a picture or name was
+        /// clicked), with what the opener knows of them (`name`, `presence`;
+        /// either may be empty): the card's first frame shows it while the
+        /// card loads (TASK-0853).
         #[qinvokable]
-        fn request_profile(self: Pin<&mut Backend>, mri: &QString);
+        fn request_profile(
+            self: Pin<&mut Backend>,
+            mri: &QString,
+            name: &QString,
+            presence: &QString,
+        );
         #[qsignal]
-        fn profile_requested(self: Pin<&mut Backend>, mri: QString);
+        fn profile_requested(
+            self: Pin<&mut Backend>,
+            mri: QString,
+            name: QString,
+            presence: QString,
+        );
         /// Load someone's profile card (an MRI "8:orgid:…" or object id)
         /// into profile_card_json.
         #[qinvokable]
@@ -1662,6 +1702,10 @@ pub struct BackendRust {
     photos: HashMap<String, Option<String>>,
     /// Picture downloads in flight.
     photo_fetching: HashSet<String>,
+    /// person_name lookups in flight (or done without a name), by MRI, with
+    /// every id the avatars asked by ("8:orgid:…", a bare object id, any
+    /// casing): each is told when the name comes (see name_lookup_asked).
+    name_lookups: HashMap<String, Vec<String>>,
     /// Files' preview pictures by link (file URL, or None for "has none"),
     /// and those downloading.
     thumbnails: HashMap<String, Option<String>>,
@@ -8079,13 +8123,200 @@ fn merge_pushed(
     pushed: &mut Vec<(std::time::Instant, api::messages::MessageView)>,
     asked: std::time::Instant,
     now: std::time::Instant,
+    keep_deleted: &dyn Fn(&str) -> bool,
 ) {
-    let have: HashSet<String> = timeline.iter().map(|m| m.id.clone()).collect();
-    pushed.retain(|(at, m)| {
-        now.duration_since(*at) < PUSHED_KEPT_FOR && *at > asked && !have.contains(&m.id)
-    });
+    pushed.retain(|(at, _)| now.duration_since(*at) < PUSHED_KEPT_FOR && *at > asked);
+    // (A change pushed after the page was asked for is newer than the
+    // page's copy: an edit, a delete, a reaction; TASK-0849. A new message
+    // the page has anyway is the same message. As the open chat applies
+    // them: what the page's other reads added kept, a deleted one taken
+    // away; a load merges again after its own filters; Codex on #726.)
     let late: Vec<api::messages::MessageView> = pushed.iter().map(|(_, m)| m.clone()).collect();
-    add_pushed(timeline, &late);
+    apply_pushed(timeline, &late, keep_deleted);
+}
+
+/// What a page's other reads add to a message (saved, pinned, followed,
+/// reminded, Seen, the "Last read" line, thread read states, its sending
+/// state) carried from the copy shown to a pushed copy of it; for a copy
+/// whose text didn't change (a reaction), its translation and preview too.
+fn carry_shown_state(shown: &api::messages::MessageView, new: &mut api::messages::MessageView) {
+    new.seen = shown.seen;
+    new.first_unread = shown.first_unread;
+    new.thread_read_to = shown.thread_read_to;
+    new.thread_bookmark = shown.thread_bookmark;
+    new.saved = shown.saved;
+    new.reminder_due = shown.reminder_due;
+    new.pinned = shown.pinned;
+    new.following = shown.following;
+    new.follow_explicit = shown.follow_explicit;
+    new.undoable = shown.undoable;
+    if new.send_state.is_empty() {
+        new.send_state = shown.send_state.clone();
+        new.send_note = shown.send_note.clone();
+        new.can_retry = shown.can_retry;
+    }
+    if new.html == shown.html && new.text == shown.text {
+        new.translated = shown.translated;
+        new.translated_from = shown.translated_from.clone();
+        new.translation_failed = shown.translation_failed;
+        new.suggest_translation = shown.suggest_translation.clone();
+        new.suggest_translation_name = shown.suggest_translation_name.clone();
+        new.foreign_language = shown.foreign_language.clone();
+        new.foreign_language_name = shown.foreign_language_name.clone();
+        // (Not one its sender removed: Codex on #726.)
+        if new.url_preview.is_none() && !new.preview_removed {
+            new.url_preview = shown.url_preview.clone();
+        }
+    }
+}
+
+/// The pushed messages (each with the version the push gave it) newer
+/// than any version of them taken already (pushes out of order: an older
+/// one changes nothing, TASK-0849); `versions` holds the chat's taken
+/// versions and gets theirs.
+fn newer_versions(
+    views: &[(api::messages::MessageView, Option<u64>)],
+    versions: &mut HashMap<String, u64>,
+) -> Vec<api::messages::MessageView> {
+    let mut out = Vec::with_capacity(views.len());
+    for (view, version) in views {
+        if let Some(v) = version {
+            if versions.get(&view.id).is_some_and(|taken| v <= taken) {
+                continue;
+            }
+            versions.insert(view.id.clone(), *v);
+        }
+        out.push(view.clone());
+    }
+    out
+}
+
+/// Apply pushed messages to a shown timeline in place, as Teams does
+/// (TASK-0849): a message not shown is added in arrival order (each came
+/// whole, as a page lists it); a shown one is replaced by its pushed copy
+/// (an edit, a reaction), keeping what a page's other reads added; a
+/// deleted one leaves, unless `keep_deleted` (deleted here: its Undo).
+/// Whether anything changed.
+fn apply_pushed(
+    timeline: &mut Vec<api::messages::MessageView>,
+    views: &[api::messages::MessageView],
+    keep_deleted: &dyn Fn(&str) -> bool,
+) -> bool {
+    let mut changed = false;
+    for view in views {
+        match timeline.iter().position(|m| m.id == view.id) {
+            Some(i) if view.deleted && !keep_deleted(&view.id) => {
+                timeline.remove(i);
+                changed = true;
+            }
+            // (An older copy than the one shown, from a page read after
+            // it was sent: Codex on #726.)
+            Some(i)
+                if view
+                    .version
+                    .zip(timeline[i].version)
+                    .is_some_and(|(new, shown)| new < shown) => {}
+            Some(i) => {
+                let mut new = view.clone();
+                carry_shown_state(&timeline[i], &mut new);
+                timeline[i] = new;
+                changed = true;
+            }
+            None if view.deleted => {}
+            None => changed |= add_pushed(timeline, std::slice::from_ref(view)),
+        }
+    }
+    changed
+}
+
+/// Each chat's cleared-history cutoff as its last read had it (Remove
+/// chat history: messages up to it aren't shown), for what a push applies
+/// in place (Codex on #726: an edit or a reaction to a removed message
+/// would show it again).
+fn cleared_history() -> &'static std::sync::Mutex<HashMap<String, u64>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, u64>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// Whether message `id` comes after the cleared-history cutoff (Teams'
+/// MessageIdLessThanClearHistoryTime): shown.
+fn after_cleared(id: &str, cleared: Option<u64>) -> bool {
+    cleared.is_none_or(|t| id.parse::<u64>().map_or(true, |id| id > t))
+}
+
+/// Each open chat's message versions applied from pushes (TASK-0849).
+fn pushed_versions() -> &'static std::sync::Mutex<HashMap<String, HashMap<String, u64>>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, HashMap<String, u64>>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// What a push says of the open chat's messages, shown in place: new
+/// and changed messages ([`apply_pushed`]) and the Seen rule a read receipt
+/// moved. Kept until a page asked for before the push is in ([`with_pushed`]).
+/// None when the chat's timeline isn't loaded this visit (its load adds
+/// them); else whether it changed and its newest ids.
+fn apply_pushed_to_open(
+    chat_id: &str,
+    views: &[(api::messages::MessageView, Option<u64>)],
+    seen: Option<Option<api::messages::SeenRule>>,
+    arrived: std::time::Instant,
+) -> Option<(bool, Option<(String, String)>)> {
+    // (Under the timelines' lock, as a load keeps its timeline: a load
+    // never keeps one without a message shown meanwhile.)
+    let mut timelines = server_timelines().lock().unwrap();
+    let kept = kept_pages().lock().unwrap().get(chat_id).copied();
+    // (A page asked for after the push has what it said, or what came
+    // after it: a later push read the chat while this one was prepared.)
+    if kept.is_some_and(|asked| asked > arrived) {
+        return timelines.get(chat_id).map(|t| (false, newest_ids(t)));
+    }
+    // (Not what history removed: a push of an edit or a reaction to it
+    // would show it again; Codex on #726.)
+    let cleared = cleared_history().lock().unwrap().get(chat_id).copied();
+    let views: Vec<(api::messages::MessageView, Option<u64>)> = views
+        .iter()
+        .filter(|(v, _)| after_cleared(&v.id, cleared))
+        .cloned()
+        .collect();
+    // (Only versions newer than any taken: an older one kept for a page
+    // would win over the newer when the page comes; Codex on #726.)
+    let views = newer_versions(
+        &views,
+        pushed_versions()
+            .lock()
+            .unwrap()
+            .entry(chat_id.to_string())
+            .or_default(),
+    );
+    if !views.is_empty() {
+        let now = std::time::Instant::now();
+        let mut map = pushed_messages().lock().unwrap();
+        let list = map.entry(chat_id.to_string()).or_default();
+        list.retain(|(at, _)| now.duration_since(*at) < PUSHED_KEPT_FOR);
+        list.extend(views.iter().map(|v| (arrived, v.clone())));
+    }
+    kept?;
+    let timeline = timelines.get_mut(chat_id)?;
+    let here = deleted_here().lock().unwrap();
+    let mut changed = apply_pushed(timeline, &views, &|id| here.contains_key(id));
+    drop(here);
+    // (Without a receipt in this push, the rule the last one left: a
+    // message inserted after a receipt-only push gets its Seen too; Codex
+    // on #726.)
+    let seen = seen.or_else(|| api::messages::kept_seen_rule(chat_id));
+    if let Some(rule) = seen {
+        let before: Vec<bool> = timeline.iter().map(|m| m.seen).collect();
+        api::messages::apply_seen(timeline, rule);
+        changed |= timeline.iter().map(|m| m.seen).ne(before);
+    }
+    let opened_at = read_at_open()
+        .lock()
+        .unwrap()
+        .get(chat_id)
+        .copied()
+        .flatten();
+    api::messages::mark_first_unread(timeline, opened_at);
+    Some((changed, newest_ids(timeline)))
 }
 
 /// `chat_id`'s timeline from a page asked for at `asked`, with the
@@ -8097,7 +8328,10 @@ fn with_pushed(
 ) {
     let mut map = pushed_messages().lock().unwrap();
     if let Some(list) = map.get_mut(chat_id) {
-        merge_pushed(timeline, list, asked, std::time::Instant::now());
+        let here = deleted_here().lock().unwrap();
+        merge_pushed(timeline, list, asked, std::time::Instant::now(), &|id| {
+            here.contains_key(id)
+        });
         if list.is_empty() {
             map.remove(chat_id);
         }
@@ -8153,7 +8387,7 @@ async fn pushed_views(
     let own_name = client.display_name().unwrap_or_default();
     let mut views = Vec::with_capacity(messages.len());
     for m in &messages {
-        views.push(api::messages::message_view(m, &me, &own_name)?);
+        views.push(pushed_view(m, &me, &own_name)?);
     }
     api::messages::name_events(&client, chat_id, &mut views).await;
     futures::stream::iter(views.iter_mut())
@@ -8162,50 +8396,36 @@ async fn pushed_views(
     Some(views)
 }
 
-/// Show pushed messages (`views`, whose push arrived at `arrived`) in
-/// `chat_id`'s timeline when it is in memory: added to it, and kept until a
-/// page has them ([`with_pushed`]). Only in a timeline this visit of the
-/// chat has loaded (`kept_pages`), and not when it came from a page asked
-/// for after the push: that page has them, or they were deleted or hidden
-/// since (a later push fetched it while these were prepared).
-/// The timeline's newest message ids (to mark it read) when it is shown;
-/// None when there is no timeline yet (its first load hasn't come back:
-/// that load adds them).
-fn show_pushed(
-    chat_id: &str,
-    views: &[api::messages::MessageView],
-    arrived: std::time::Instant,
-) -> Option<Option<(String, String)>> {
-    // (Under the timelines' lock, as a load keeps its timeline: a load
-    // never keeps one without a message shown meanwhile.)
-    let mut timelines = server_timelines().lock().unwrap();
-    let kept = kept_pages().lock().unwrap().get(chat_id).copied();
-    if kept.is_some_and(|asked| asked > arrived) {
-        return timelines.get(chat_id).map(|t| newest_ids(t));
+/// A pushed message as a page shows it ([`api::messages::message_view`]);
+/// someone else's message deleted (which a page leaves out) as a deleted
+/// stand-in that takes the shown copy away (TASK-0849).
+fn pushed_view(
+    m: &serde_json::Value,
+    me: &str,
+    own_name: &str,
+) -> Option<api::messages::MessageView> {
+    if let Some(v) = api::messages::message_view(m, me, own_name) {
+        return Some(v);
     }
-    {
-        let now = std::time::Instant::now();
-        let mut map = pushed_messages().lock().unwrap();
-        let list = map.entry(chat_id.to_string()).or_default();
-        list.retain(|(at, _)| now.duration_since(*at) < PUSHED_KEPT_FOR);
-        list.extend(views.iter().cloned().map(|v| (arrived, v)));
-    }
-    // A timeline this visit hasn't loaded yet (one kept from an earlier
-    // visit or on disk, maybe missing what came since) isn't added to:
-    // the chat's load adds them (and is asked for again if it failed).
-    kept?;
-    let timeline = timelines.get_mut(chat_id)?;
-    add_pushed(timeline, views);
-    // The "Last read" line, as a load puts it: after your read position
-    // when the chat was opened.
-    let opened_at = read_at_open()
-        .lock()
-        .unwrap()
-        .get(chat_id)
-        .copied()
-        .flatten();
-    api::messages::mark_first_unread(timeline, opened_at);
-    Some(newest_ids(timeline))
+    let deleted = m.get("deletetime").is_some() || m.pointer("/properties/deletetime").is_some();
+    let id = m
+        .get("id")
+        .and_then(|i| i.as_str())
+        .filter(|i| !i.is_empty())?;
+    deleted.then(|| api::messages::MessageView {
+        id: id.to_string(),
+        client_message_id: m["clientmessageid"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+        kind: "message".into(),
+        deleted: true,
+        version: m.get("version").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        }),
+        ..Default::default()
+    })
 }
 
 /// Keep `chat_id`'s timeline on disk as it is in memory now (messages
@@ -8270,13 +8490,13 @@ mod pushed_messages_tests {
         let now = pushed_at + Duration::from_millis(400);
         let mut pushed = vec![(pushed_at, m("40", "pushed"))];
         let mut page = vec![m("10", "a"), m("30", "c")];
-        merge_pushed(&mut page, &mut pushed, asked, now);
+        merge_pushed(&mut page, &mut pushed, asked, now, &|_| false);
         assert_eq!(texts(&page), ["a", "c", "pushed"]);
         assert_eq!(pushed.len(), 1, "kept until a page has it");
         // A page asked for later has it (edited meanwhile): its copy wins,
         // and the pushed one is forgotten.
         let mut page = vec![m("10", "a"), m("30", "c"), m("40", "edited")];
-        merge_pushed(&mut page, &mut pushed, now, now);
+        merge_pushed(&mut page, &mut pushed, now, now, &|_| false);
         assert_eq!(texts(&page), ["a", "c", "edited"]);
         assert!(pushed.is_empty());
     }
@@ -8289,7 +8509,7 @@ mod pushed_messages_tests {
         let asked = pushed_at + Duration::from_millis(500);
         let mut pushed = vec![(pushed_at, m("40", "deleted since"))];
         let mut page = vec![m("10", "a"), m("30", "c")];
-        merge_pushed(&mut page, &mut pushed, asked, asked);
+        merge_pushed(&mut page, &mut pushed, asked, asked, &|_| false);
         assert_eq!(texts(&page), ["a", "c"]);
         assert!(pushed.is_empty());
         // Old pushes are forgotten.
@@ -8301,9 +8521,168 @@ mod pushed_messages_tests {
             &mut pushed,
             asked,
             asked + PUSHED_KEPT_FOR + Duration::from_secs(1),
+            &|_| false,
         );
         assert_eq!(texts(&page), ["a"]);
         assert!(pushed.is_empty());
+    }
+
+    /// A chat message as the chat service lists it on a page and in a push
+    /// (TASK-0849).
+    fn listed(id: &str, html: &str, version: u64, props: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "id": id, "clientmessageid": format!("c{id}"), "version": version.to_string(),
+            "messagetype": if props.get("files").is_some() { "RichText/Media_GenericFile" } else { "RichText/Html" },
+            "from": "https://x/v1/users/ME/contacts/8:orgid:them", "imdisplayname": "Them",
+            "content": html, "originalarrivaltime": format!("2026-12-17T15:00:{:02}.000Z", id.len() % 60),
+            "conversationLink": "https://x/v1/users/ME/conversations/19:apply-test@thread.v2",
+            "properties": props,
+        })
+    }
+
+    /// What a chat shows of messages: a page read in full (a chat keeps no
+    /// tombstone of someone else's deleted message).
+    fn as_page_shows(messages: &[serde_json::Value]) -> Vec<MessageView> {
+        let mut t: Vec<MessageView> = messages
+            .iter()
+            .filter_map(|m| api::messages::message_view(m, "8:orgid:me", "Me"))
+            .collect();
+        t.retain(|m| !m.deleted);
+        t
+    }
+
+    /// What's shown of each message (the parts a push changes).
+    fn shows(t: &[MessageView]) -> Vec<String> {
+        t.iter()
+            .map(|m| {
+                format!(
+                    "{} {:?} edited={} reactions={} files={}",
+                    m.id,
+                    m.text,
+                    m.edited,
+                    serde_json::to_string(&m.reactions).unwrap(),
+                    m.files.len()
+                )
+            })
+            .collect()
+    }
+
+    /// TASK-0849: each kind of push applied in place shows what a full
+    /// read of the chat's page shows after it: an edit of an edited message,
+    /// deleting a reacted message, a reaction removed, a file arriving, and
+    /// pushes out of order (an older version after a newer one).
+    #[test]
+    fn a_push_applied_in_place_shows_what_a_page_read_would() {
+        use serde_json::json;
+        let like = |who: &str| json!({"emotions": [{"key": "like", "users": [{"mri": who, "time": 1797520000000u64, "value": "1797520000000"}]}]});
+        let files = json!({"files": json!([{"fileName": "cmp.txt", "fileType": "txt",
+            "objectUrl": "https://x.sharepoint.com/personal/a/Documents/Microsoft%20Teams%20Chat%20Files/cmp.txt",
+            "fileInfo": {"shareUrl": "https://x.sharepoint.com/:t:/p/a/abc"}}]).to_string()});
+        let before = [
+            listed(
+                "1797520000001",
+                "<p>edited once</p>",
+                2,
+                json!({"edittime": "1797520000100"}),
+            ),
+            listed("1797520000002", "<p>liked</p>", 2, like("8:orgid:them")),
+            listed("1797520000003", "<p>liked by me</p>", 2, like("8:orgid:me")),
+        ];
+        let after = [
+            listed(
+                "1797520000001",
+                "<p>edited twice</p>",
+                3,
+                json!({"edittime": "1797520000200"}),
+            ),
+            listed(
+                "1797520000002",
+                "",
+                3,
+                json!({"deletetime": "1797520000300"}),
+            ),
+            listed(
+                "1797520000003",
+                "<p>liked by me</p>",
+                3,
+                json!({"emotions": [{"key": "like", "users": []}]}),
+            ),
+            listed("1797520000004", "<p>cmp.txt</p>", 1, files.clone()),
+        ];
+        let mut timeline = as_page_shows(&before);
+        // (What a page's other reads added: kept across the pushes.)
+        timeline[2].saved = true;
+        timeline[2].seen = true;
+        let views: Vec<(MessageView, Option<u64>)> = after
+            .iter()
+            .map(|m| {
+                (
+                    pushed_view(m, "8:orgid:me", "Me").unwrap(),
+                    m["version"].as_str().and_then(|v| v.parse().ok()),
+                )
+            })
+            .collect();
+        let mut versions = HashMap::new();
+        let taken = newer_versions(&views, &mut versions);
+        assert!(apply_pushed(&mut timeline, &taken, &|_| false));
+        assert_eq!(shows(&timeline), shows(&as_page_shows(&after)));
+        assert!(
+            timeline
+                .iter()
+                .any(|m| m.id == "1797520000003" && m.saved && m.seen)
+        );
+        // Out of order: an older version of the edit after the newer one
+        // changes nothing.
+        let older = listed(
+            "1797520000001",
+            "<p>edited once</p>",
+            2,
+            json!({"edittime": "1797520000100"}),
+        );
+        let older = (pushed_view(&older, "8:orgid:me", "Me").unwrap(), Some(2));
+        assert!(newer_versions(std::slice::from_ref(&older), &mut versions).is_empty());
+        assert_eq!(shows(&timeline), shows(&as_page_shows(&after)));
+        // A page read after the push showed version 3; the delayed version
+        // 2 isn't applied over it (Codex on #726: pages don't seed the
+        // pushed versions).
+        let mut paged = as_page_shows(&after);
+        assert!(!apply_pushed(&mut paged, &[older.0], &|_| false));
+        assert_eq!(shows(&paged), shows(&as_page_shows(&after)));
+        // Your own message deleted here keeps its tombstone (its Undo).
+        let mut mine = as_page_shows(&before);
+        apply_pushed(&mut mine, &[views[1].0.clone()], &|id| {
+            id == "1797520000002"
+        });
+        assert!(mine.iter().any(|m| m.id == "1797520000002" && m.deleted));
+        // A load merging a pushed copy keeps what its other reads added
+        // (it merges again after adding them; Codex on #726).
+        let asked = Instant::now();
+        let mut page = as_page_shows(&before);
+        page[2].saved = true;
+        let mut pushed = vec![(asked + Duration::from_millis(5), views[2].0.clone())];
+        merge_pushed(
+            &mut page,
+            &mut pushed,
+            asked,
+            asked + Duration::from_millis(10),
+            &|_| false,
+        );
+        assert!(
+            page.iter()
+                .any(|m| m.id == "1797520000003" && m.saved && m.reactions.is_empty())
+        );
+        // A pushed delete merged after a load's own filters still takes the
+        // message away (Codex on #726).
+        let mut page = as_page_shows(&before);
+        let mut pushed = vec![(asked + Duration::from_millis(5), views[1].0.clone())];
+        merge_pushed(
+            &mut page,
+            &mut pushed,
+            asked,
+            asked + Duration::from_millis(10),
+            &|_| false,
+        );
+        assert!(!page.iter().any(|m| m.id == "1797520000002"));
     }
 
     #[test]
@@ -8319,7 +8698,7 @@ mod pushed_messages_tests {
             .lock()
             .unwrap()
             .insert(chat.into(), arrived - Duration::from_millis(100));
-        show_pushed(chat, &[m("30", "new")], arrived);
+        apply_pushed_to_open(chat, &[(m("30", "new"), None)], None, arrived);
         let t = server_timelines().lock().unwrap().remove(chat).unwrap();
         let marked: Vec<&str> = t
             .iter()
@@ -8329,6 +8708,100 @@ mod pushed_messages_tests {
         assert_eq!(marked, ["new"]);
         read_at_open().lock().unwrap().remove(chat);
         pushed_messages().lock().unwrap().remove(chat);
+        kept_pages().lock().unwrap().remove(chat);
+    }
+
+    /// Codex on #726: a pushed copy of a message whose preview its sender
+    /// removed doesn't take the preview shown before.
+    #[test]
+    fn a_removed_preview_stays_removed() {
+        let mut shown = m("70", "see https://x.example/");
+        shown.url_preview = Some(api::url_preview::UrlPreview::default());
+        let mut pushed = shown.clone();
+        pushed.url_preview = None;
+        pushed.preview_removed = true;
+        carry_shown_state(&shown, &mut pushed);
+        assert!(pushed.url_preview.is_none());
+        // (A copy that just lacks the preview keeps the one shown.)
+        let mut lacking = shown.clone();
+        lacking.url_preview = None;
+        carry_shown_state(&shown, &mut lacking);
+        assert!(lacking.url_preview.is_some());
+    }
+
+    /// Codex on #726: a message inserted by a push after a receipt-only
+    /// push gets the Seen rule that receipt left, though its own push has
+    /// no receipt.
+    #[test]
+    fn a_pushed_message_after_a_receipt_gets_its_seen() {
+        let chat = "19:pushed-seen-test@thread.v2";
+        let (me, other) = ("8:orgid:me", "8:orgid:other");
+        api::messages::keep_horizons_for_tests(
+            chat,
+            serde_json::json!({"consumptionhorizons": [
+                {"id": me, "consumptionhorizon": "300;3;c300", "messageVisibilityTime": 1},
+                {"id": other, "consumptionhorizon": "200;2;c200", "messageVisibilityTime": 1}
+            ]}),
+            me,
+            vec![me.to_string(), other.to_string()],
+        );
+        let arrived = Instant::now();
+        server_timelines()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), vec![m("100", "a")]);
+        kept_pages()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), arrived - Duration::from_millis(100));
+        let mut mine = m("180", "mine, from another device");
+        mine.mine = true;
+        apply_pushed_to_open(chat, &[(mine, None)], None, arrived);
+        let t = server_timelines().lock().unwrap().remove(chat).unwrap();
+        assert!(
+            t.iter().any(|m| m.id == "180" && m.seen),
+            "{:?}",
+            t.iter().map(|m| (&m.id, m.seen)).collect::<Vec<_>>()
+        );
+        pushed_messages().lock().unwrap().remove(chat);
+        pushed_versions().lock().unwrap().remove(chat);
+        kept_pages().lock().unwrap().remove(chat);
+    }
+
+    #[test]
+    fn a_push_doesnt_bring_back_removed_history() {
+        // History removed up to 20: an edit or a reaction pushed for an
+        // older message isn't shown (nor kept for the next page); a newer
+        // one is.
+        let chat = "19:pushed-test-cleared@thread.v2";
+        let arrived = Instant::now();
+        server_timelines()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), vec![m("30", "kept")]);
+        kept_pages()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), arrived - Duration::from_millis(100));
+        cleared_history().lock().unwrap().insert(chat.into(), 20);
+        assert_eq!(
+            apply_pushed_to_open(
+                chat,
+                &[(m("10", "removed, edited"), Some(2))],
+                None,
+                arrived
+            ),
+            Some((false, Some(("30".to_string(), "c30".to_string()))))
+        );
+        assert!(!has_pushed(chat));
+        apply_pushed_to_open(chat, &[(m("40", "new"), None)], None, arrived);
+        let t = server_timelines().lock().unwrap().remove(chat).unwrap();
+        assert_eq!(texts(&t), ["kept", "new"]);
+        assert!(!after_cleared("20", Some(20)) && after_cleared("21", Some(20)));
+        assert!(after_cleared("5", None));
+        cleared_history().lock().unwrap().remove(chat);
+        pushed_messages().lock().unwrap().remove(chat);
+        pushed_versions().lock().unwrap().remove(chat);
         kept_pages().lock().unwrap().remove(chat);
     }
 
@@ -8347,8 +8820,8 @@ mod pushed_messages_tests {
             .unwrap()
             .insert(chat.into(), arrived + Duration::from_millis(200));
         assert_eq!(
-            show_pushed(chat, &[m("40", "deleted since")], arrived),
-            Some(Some(("10".to_string(), "c10".to_string())))
+            apply_pushed_to_open(chat, &[(m("40", "deleted since"), None)], None, arrived),
+            Some((false, Some(("10".to_string(), "c10".to_string()))))
         );
         let t = server_timelines().lock().unwrap().remove(chat).unwrap();
         assert_eq!(texts(&t), ["a"]);
@@ -8363,7 +8836,10 @@ mod pushed_messages_tests {
         let arrived = asked + Duration::from_millis(100);
         // Not loaded yet: not shown, but its first page (asked for before
         // the push) adds it.
-        assert_eq!(show_pushed(chat, &[m("40", "pushed")], arrived), None);
+        assert_eq!(
+            apply_pushed_to_open(chat, &[(m("40", "pushed"), None)], None, arrived),
+            None
+        );
         assert!(has_pushed(chat));
         let mut page = vec![m("10", "a")];
         with_pushed(chat, &mut page, asked);
@@ -8374,23 +8850,38 @@ mod pushed_messages_tests {
             .lock()
             .unwrap()
             .insert(chat.into(), vec![m("10", "a")]);
-        assert_eq!(show_pushed(chat, &[m("45", "later")], arrived), None);
+        assert_eq!(
+            apply_pushed_to_open(chat, &[(m("45", "later"), None)], None, arrived),
+            None
+        );
         // Loaded in this visit: shown, with its newest ids for the read mark.
         kept_pages().lock().unwrap().insert(chat.into(), asked);
         assert_eq!(
-            show_pushed(chat, &[m("50", "next")], arrived),
-            Some(Some(("50".to_string(), "c50".to_string())))
+            apply_pushed_to_open(chat, &[(m("50", "next"), None)], None, arrived),
+            Some((true, Some(("50".to_string(), "c50".to_string()))))
         );
         let t = server_timelines().lock().unwrap().remove(chat).unwrap();
         assert_eq!(texts(&t), ["a", "next"]);
-        // A page with them all forgets them.
+        // A page asked for before them that has them too: kept (a change
+        // pushed after a page was asked for is newer than its copy,
+        // TASK-0849), their copies shown.
+        let mut page = vec![
+            m("10", "a"),
+            m("40", "pushed, page copy"),
+            m("45", "later"),
+            m("50", "next"),
+        ];
+        with_pushed(chat, &mut page, asked);
+        assert_eq!(texts(&page), ["a", "pushed", "later", "next"]);
+        assert!(has_pushed(chat));
+        // A page asked for after them forgets them.
         let mut page = vec![
             m("10", "a"),
             m("40", "pushed"),
             m("45", "later"),
             m("50", "next"),
         ];
-        with_pushed(chat, &mut page, asked);
+        with_pushed(chat, &mut page, arrived + Duration::from_millis(1));
         assert!(!has_pushed(chat));
         kept_pages().lock().unwrap().remove(chat);
     }
@@ -10399,6 +10890,30 @@ fn keep_timeline(key: &str) {
     }
 }
 
+/// What a chat's open read besides its page, kept for a page-only read
+/// (TASK-0849): its facts, Seen rule (moved by pushed read receipts),
+/// rcmetadata and pins.
+#[derive(Clone)]
+struct OpenExtras {
+    cleared: Option<u64>,
+    modality: Option<String>,
+    seen: Option<api::messages::SeenRule>,
+    rc: api::msgactions::RcMetadata,
+    pinned: Vec<String>,
+}
+
+fn open_extras() -> &'static std::sync::Mutex<HashMap<String, OpenExtras>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, OpenExtras>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// Forget what a chat's last full read kept besides its page (you saved,
+/// pinned, followed or set a reminder here): its next read is a full one
+/// (Codex on #726).
+pub(super) fn forget_open_extras(chat_id: &str) {
+    open_extras().lock().unwrap().remove(chat_id);
+}
+
 /// What a chat's open reads, each read's answer or error.
 pub(crate) type OpenReads = (
     anyhow::Result<api::messages::TimelinePage>,
@@ -10456,6 +10971,7 @@ pub(crate) async fn open_reads(client: &TeamsClient, chat_id: &str) -> OpenReads
 async fn load_messages(
     chat_id: String,
     tombstones: bool,
+    page_only: bool,
 ) -> anyhow::Result<(String, Option<(String, String)>, bool)> {
     use crate::open_timing::{Watch, mark, timed};
     use futures::StreamExt;
@@ -10464,7 +10980,56 @@ async fn load_messages(
     // (Messages pushed after this aren't on the page: kept, with_pushed.)
     let asked = std::time::Instant::now();
     let client = timed("load: client", TeamsClient::new()).await?;
-    let (page, state, horizon, rc, pinned) = open_reads(&client, &chat_id).await;
+    // A page-only read (a push the open chat couldn't apply in place,
+    // TASK-0849) takes the rest from the chat's last full read.
+    let extras = page_only
+        .then(|| open_extras().lock().unwrap().get(&chat_id).cloned())
+        .flatten();
+    let page_only = extras.is_some();
+    let (page, state, horizon, rc, pinned) = match extras {
+        Some(x) => (
+            timed(
+                "req: timeline page",
+                retry_throttled(|| {
+                    api::messages::read_timeline_page(
+                        &client,
+                        &chat_id,
+                        api::messages::PAGE_SIZE,
+                        None,
+                    )
+                }),
+            )
+            .await,
+            Ok((
+                api::messages::ConversationFacts {
+                    cleared_ms: x.cleared,
+                    modality: x.modality,
+                },
+                None,
+            )),
+            Ok(x.seen),
+            Ok(x.rc),
+            Ok(x.pinned),
+        ),
+        None => {
+            let reads = open_reads(&client, &chat_id).await;
+            if let (Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
+                (&reads.1, &reads.2, &reads.3, &reads.4)
+            {
+                open_extras().lock().unwrap().insert(
+                    chat_id.clone(),
+                    OpenExtras {
+                        cleared: facts.cleared_ms,
+                        modality: facts.modality.clone(),
+                        seen: *seen,
+                        rc: rc.clone(),
+                        pinned: pinned.clone(),
+                    },
+                );
+            }
+            reads
+        }
+    };
     let page = page?;
     let merge_watch = Watch::start();
     let (facts, position) = state.unwrap_or_else(|e| {
@@ -10501,10 +11066,21 @@ async fn load_messages(
     mark_undoable(&mut timeline);
     // Remove chat history: what came before isn't shown (Teams'
     // MessageIdLessThanClearHistoryTime).
-    if let Some(t) = cleared {
-        timeline.retain(|m| m.id.parse::<u64>().map_or(true, |id| id > t));
+    match cleared {
+        Some(t) => {
+            cleared_history().lock().unwrap().insert(chat_id.clone(), t);
+            timeline.retain(|m| after_cleared(&m.id, Some(t)));
+        }
+        None => {
+            cleared_history().lock().unwrap().remove(&chat_id);
+        }
     }
     let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
+    // (Read receipts pushed since the horizons were read moved them.)
+    let horizon = match api::messages::kept_seen_rule(&chat_id) {
+        Some(rule) => Ok(rule),
+        None => horizon,
+    };
     match horizon {
         Ok(h) => api::messages::apply_seen(&mut timeline, h),
         Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
@@ -10524,64 +11100,68 @@ async fn load_messages(
     // load, as the banner always was; the others are kept from the last
     // load only while the chat stays open (its reloads), and fetched again
     // when it's opened (an edit made meanwhile shows).
-    let reload = pinned_order().lock().unwrap().0 == chat_id;
-    let known: Vec<serde_json::Value> = if reload {
-        pinned_banner()
-            .lock()
-            .unwrap()
-            .get(&chat_id)
-            .and_then(|b| b["items"].as_array().cloned())
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    let pin_json = |m: &api::messages::MessageView| json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "mine": m.mine, "text": m.text, "time": m.time });
-    let items: Vec<serde_json::Value> =
-        futures::future::join_all(pinned.iter().take(PINNED_SHOWN).enumerate().map(|(i, id)| {
-            let shown = timeline
-                .iter()
-                .find(|m| &m.id == id)
-                .map(|m| (m.deleted, pin_json(m)));
-            // (The newest is fetched each time: the banner's.)
-            let kept = if i == 0 {
-                None
-            } else {
-                known
+    if !page_only {
+        // (A page-only read leaves the pins as the full read showed them.)
+        let reload = pinned_order().lock().unwrap().0 == chat_id;
+        let known: Vec<serde_json::Value> = if reload {
+            pinned_banner()
+                .lock()
+                .unwrap()
+                .get(&chat_id)
+                .and_then(|b| b["items"].as_array().cloned())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let pin_json = |m: &api::messages::MessageView| json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "mine": m.mine, "text": m.text, "time": m.time });
+        let items: Vec<serde_json::Value> = futures::future::join_all(
+            pinned.iter().take(PINNED_SHOWN).enumerate().map(|(i, id)| {
+                let shown = timeline
                     .iter()
-                    .find(|k| k["id"].as_str() == Some(id.as_str()))
-                    .cloned()
-            };
-            let (client, chat_id) = (&client, &chat_id);
-            async move {
-                match (shown, kept) {
-                    (Some((deleted, j)), _) => (!deleted).then_some(j),
-                    (None, Some(j)) => Some(j),
-                    (None, None) => timed(
-                        "req: pinned message",
-                        api::messages::read_message(client, chat_id, id),
-                    )
-                    .await
-                    .ok()
-                    .filter(|m| !m.deleted)
-                    .map(|m| pin_json(&m)),
+                    .find(|m| &m.id == id)
+                    .map(|m| (m.deleted, pin_json(m)));
+                // (The newest is fetched each time: the banner's.)
+                let kept = if i == 0 {
+                    None
+                } else {
+                    known
+                        .iter()
+                        .find(|k| k["id"].as_str() == Some(id.as_str()))
+                        .cloned()
+                };
+                let (client, chat_id) = (&client, &chat_id);
+                async move {
+                    match (shown, kept) {
+                        (Some((deleted, j)), _) => (!deleted).then_some(j),
+                        (None, Some(j)) => Some(j),
+                        (None, None) => timed(
+                            "req: pinned message",
+                            api::messages::read_message(client, chat_id, id),
+                        )
+                        .await
+                        .ok()
+                        .filter(|m| !m.deleted)
+                        .map(|m| pin_json(&m)),
+                    }
                 }
-            }
-        }))
+            }),
+        )
         .await
         .into_iter()
         .flatten()
         .collect();
-    let banner = match (pinned.first(), items.first()) {
-        (Some(first), Some(m)) if m["id"].as_str() == Some(first.as_str()) => {
-            let mut b = m.clone();
-            b["count"] = json!(pinned.len());
-            b["items"] = json!(items.clone());
-            b
-        }
-        _ => serde_json::Value::Null,
-    };
-    set_pinned_banner(&chat_id, banner);
-    *pinned_order().lock().unwrap() = (chat_id.clone(), pinned);
+        let banner = match (pinned.first(), items.first()) {
+            (Some(first), Some(m)) if m["id"].as_str() == Some(first.as_str()) => {
+                let mut b = m.clone();
+                b["count"] = json!(pinned.len());
+                b["items"] = json!(items.clone());
+                b
+            }
+            _ => serde_json::Value::Null,
+        };
+        set_pinned_banner(&chat_id, banner);
+        *pinned_order().lock().unwrap() = (chat_id.clone(), pinned);
+    }
     // Each message's pictures and the rest it shows from the cache (each
     // fetched once), several messages at a time.
     let localize_watch = Watch::start();
@@ -10597,7 +11177,7 @@ async fn load_messages(
     let serialize_watch = Watch::start();
     {
         // And those shown while its pictures loaded, as it is kept: under
-        // the lock show_pushed takes, so none is left out.
+        // the lock apply_pushed_to_open takes, so none is left out.
         let mut timelines = server_timelines().lock().unwrap();
         with_pushed(&chat_id, &mut timeline, asked);
         timelines.insert(chat_id.clone(), timeline.clone());
@@ -14592,6 +15172,38 @@ fn team_picture_changed(group: &str, etag: &str) -> bool {
     }
 }
 
+/// Note that an avatar asked for `mri`'s name by `asked`: true when no
+/// lookup for that person has started (start one), false when one has (in
+/// flight: `asked` is told with the others when it ends; or done without a
+/// name: not asked again this session).
+pub(crate) fn name_lookup_asked(
+    lookups: &mut HashMap<String, Vec<String>>,
+    mri: &str,
+    asked: &str,
+) -> bool {
+    match lookups.get_mut(mri) {
+        Some(waiting) => {
+            if !waiting.iter().any(|a| a == asked) {
+                waiting.push(asked.to_string());
+            }
+            false
+        }
+        None => {
+            lookups.insert(mri.to_string(), vec![asked.to_string()]);
+            true
+        }
+    }
+}
+
+/// A work person's MRI ("8:orgid:<oid>", lower case) from an avatar's id
+/// ("8:orgid:<oid>" or a bare object id); None for anything else (a team,
+/// a chat, a bot, Teams free, "me").
+pub(crate) fn person_mri(id: &str) -> Option<String> {
+    let oid = teams_cli::identity::work_object_id(id).unwrap_or(id);
+    (oid.len() == 36 && oid.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+        .then(|| format!("8:orgid:{}", oid.to_ascii_lowercase()))
+}
+
 /// The owner and object id behind a photo_for id.
 fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::PhotoOwner, String)> {
     use api::directory::PhotoOwner;
@@ -14654,22 +15266,182 @@ fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::Photo
     valid.then_some((owner, oid.to_ascii_lowercase()))
 }
 
+/// A picture's name in the cache (`<owner>-<id>-<name hash>`): the name is
+/// part of it, as Teams draws initials pictures from it; thread ids (and
+/// Teams free and mail ids) aren't file names and go by their hash.
+fn photo_key(owner: api::directory::PhotoOwner, oid: &str, name: &str) -> String {
+    use api::directory::PhotoOwner;
+    let fnv = |s: &str| {
+        s.bytes().fold(0x811c9dc5u32, |h, b| {
+            (h ^ b as u32).wrapping_mul(0x01000193)
+        })
+    };
+    let oid_key = if matches!(
+        owner,
+        PhotoOwner::Chat | PhotoOwner::Mail | PhotoOwner::Consumer | PhotoOwner::SharePoint
+    ) {
+        format!("{:08x}", fnv(oid))
+    } else {
+        oid.to_string()
+    };
+    let kind = match owner {
+        PhotoOwner::Team => "team",
+        PhotoOwner::Named => "named",
+        PhotoOwner::User => "user",
+        PhotoOwner::Chat => "chat",
+        PhotoOwner::Mail => "mail",
+        PhotoOwner::Consumer => "tfl",
+        PhotoOwner::SharePoint => "sp",
+    };
+    format!("{kind}-{oid_key}-{:08x}", fnv(name))
+}
+
+/// Pictures asked for ahead of their avatars (TASK-0853): the chat list's
+/// first chats as it first comes, an opened chat's senders as its messages
+/// come. Each one not cached, or not checked within PHOTO_TTL, is
+/// downloaded (four at a time) into the cache, where the avatars made for
+/// them find it at once. `people`: (avatar id, name) as the avatars ask.
+pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
+    // (The cache's daily sweep, when one is due: TASK-0887.)
+    if let Some(dir) = photo_dir() {
+        sweep_photo_cache_when_due(dir);
+    }
+    let my_oid = teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.object_id());
+    let mut seen = HashSet::new();
+    let wanted: Vec<_> = people
+        .into_iter()
+        .filter(|(id, name)| !name.trim().is_empty() && seen.insert(id.clone()))
+        .filter_map(|(id, name)| {
+            let (owner, oid) = photo_target(&id, my_oid.as_deref())?;
+            let key = photo_key(owner, &oid, &name);
+            let (_, fresh) = photo_from_disk(&key);
+            (!fresh).then_some((owner, oid, name, key))
+        })
+        .take(40)
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    runtime().spawn(async move {
+        use futures::StreamExt;
+        let n = wanted.len();
+        let done = futures::stream::iter(wanted)
+            .map(|(owner, oid, name, key)| async move {
+                // (A group chat's picture dropped meanwhile: this one goes,
+                // as an avatar's own fetch's would.)
+                let started = backend_qobject::chat_fetch_start(owner, &oid);
+                let ok = fetch_photo(owner, &oid, &name, &key).await.is_ok();
+                backend_qobject::chat_fetch_landed(started.as_ref(), &key, ok) && ok
+            })
+            .buffer_unordered(4)
+            .filter(|ok| std::future::ready(*ok))
+            .count()
+            .await;
+        tracing::debug!("pictures prefetched: {done} of {n}");
+    });
+}
+
+/// A cached picture's URL: its file, with the file's write time as the
+/// fragment, so a picture the background refresh replaced is a new URL to
+/// the image cache, and one it found unchanged keeps its URL (TASK-0853).
+fn photo_url(jpg: &std::path::Path) -> String {
+    let version = jpg
+        .metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("file://{}#{version}", jpg.display())
+}
+
+/// What an avatar shows for a cached picture: a person's or group chat's as
+/// the round PNG made from it (`<key>.round.png`, made again when the
+/// picture is newer; see ost_round_picture), a team's (rounded squares) as
+/// it is; versioned as [`photo_url`].
+fn avatar_url(jpg: &std::path::Path) -> String {
+    let url = photo_url(jpg);
+    match round_picture(jpg) {
+        Some(round) => {
+            let version = url.rsplit_once('#').map(|(_, v)| v).unwrap_or("0");
+            format!("file://{}#{version}", round.display())
+        }
+        None => url,
+    }
+}
+
+/// The round PNG of a cached picture, made when missing or older than it;
+/// None for a team's picture or when it can't be made.
+fn round_picture(jpg: &std::path::Path) -> Option<std::path::PathBuf> {
+    let name = jpg.file_name()?.to_str()?;
+    if name.starts_with("team-") {
+        return None;
+    }
+    let key = name.strip_suffix(".jpg")?;
+    let round = jpg.with_file_name(format!("{key}.round.png"));
+    // (Under the picture's store lock, Codex on #703: a store replacing the
+    // JPEG while it's rounded would leave a round copy of the old picture
+    // newer than the new one, kept for good. The store and the rounding
+    // now take turns.)
+    let _one_at_a_time = photo_store_lock(key);
+    let at = |p: &std::path::Path| p.metadata().and_then(|m| m.modified()).ok();
+    let source = at(jpg)?;
+    if let Some(r) = at(&round)
+        && r >= source
+    {
+        return Some(round);
+    }
+    // (A file of its own, as store_photo's: an avatar's fetch and a
+    // prefetch may round one picture at once.)
+    let tmp = unique_tmp(&round, "tmp.png");
+    let src = std::ffi::CString::new(jpg.to_str()?).ok()?;
+    let dst = std::ffi::CString::new(tmp.to_str()?).ok()?;
+    // SAFETY: two C strings; ost_round_picture only reads and writes files
+    // (QImage and QPainter on its own image, any thread).
+    if !unsafe { ost_round_picture(src.as_ptr(), dst.as_ptr(), 196) } {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    if std::fs::rename(&tmp, &round).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    Some(round)
+}
+
+/// When a cached picture (or its absence) was last confirmed: its own write
+/// time, or a later check that found it unchanged (`<key>.checked`).
+fn photo_checked_age(
+    dir: &std::path::Path,
+    key: &str,
+    file: &std::path::Path,
+) -> Option<std::time::Duration> {
+    let at = |p: &std::path::Path| p.metadata().and_then(|m| m.modified()).ok();
+    let last = match (at(file), at(&dir.join(format!("{key}.checked")))) {
+        (Some(a), Some(b)) => a.max(b),
+        (a, b) => a.or(b)?,
+    };
+    last.elapsed().ok()
+}
+
 /// A cached picture: Some(Some(url)) when there is one, Some(None) when
 /// the account has none; `fresh` says whether it is within PHOTO_TTL.
 fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
     let Some(dir) = photo_dir() else {
         return (None, false);
     };
-    let fresh = |p: &std::path::Path| {
-        p.metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.elapsed().ok())
-            .is_some_and(|age| age < PHOTO_TTL)
-    };
+    let fresh =
+        |p: &std::path::Path| photo_checked_age(&dir, key, p).is_some_and(|age| age < PHOTO_TTL);
     let jpg = dir.join(format!("{key}.jpg"));
     if jpg.exists() {
-        return (Some(Some(format!("file://{}", jpg.display()))), fresh(&jpg));
+        return (Some(Some(avatar_url(&jpg))), fresh(&jpg));
     }
     let none = dir.join(format!("{key}.none"));
     if none.exists() {
@@ -14678,40 +15450,379 @@ fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
     (None, false)
 }
 
-/// Download a picture into the cache; returns its file URL, or None when
-/// the account has no picture.
+/// The newest cached picture of a person whatever name it was asked with
+/// (`user-<oid>-*.jpg`): what an avatar shows at once while the name isn't
+/// known yet (TASK-0853).
+fn photo_by_id_from_disk(prefix: &str) -> Option<String> {
+    Some(avatar_url(&photo_by_id_in(&photo_dir()?, prefix)?))
+}
+
+fn photo_by_id_in(dir: &std::path::Path, prefix: &str) -> Option<std::path::PathBuf> {
+    let newest = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            n.starts_with(prefix) && n.ends_with(".jpg")
+        })
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .max_by_key(|(t, _)| *t)?;
+    Some(newest.1)
+}
+
+/// What a picture download did to the cache.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PhotoFetched {
+    /// The picture's URL, or None when the account has none.
+    pub url: Option<String>,
+    /// Whether it differs from what was cached before (a new or changed
+    /// picture, or one that went away): only then do avatars swap.
+    pub changed: bool,
+}
+
+/// Download a picture into the cache (asked with the kept copy's ETag, if
+/// any): a new or changed picture is written with its ETag, an unchanged
+/// one is only marked checked (`<key>.checked`), so its file and URL stay.
 async fn fetch_photo(
     owner: api::directory::PhotoOwner,
     oid: &str,
     name: &str,
     key: &str,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<PhotoFetched> {
     let client = TeamsClient::new().await?;
-    let bytes = api::directory::photo(&client, owner, oid, name).await?;
     let dir = photo_dir().ok_or_else(|| anyhow::anyhow!("No cache directory"))?;
-    std::fs::create_dir_all(&dir)?;
+    let jpg = dir.join(format!("{key}.jpg"));
+    let etag_file = dir.join(format!("{key}.etag"));
+    let kept_etag = jpg
+        .exists()
+        .then(|| std::fs::read_to_string(&etag_file).ok())
+        .flatten();
+    let picture =
+        api::directory::photo_versioned(&client, owner, oid, name, kept_etag.as_deref()).await?;
+    let mut fetched = match store_photo(&dir, key, picture) {
+        // (The picture the ETag described went while its 304 was on the way,
+        // the cache's sweep among others, TASK-0887: asked for again without
+        // the ETag, so the avatar waiting for it gets it.)
+        Err(e) if e.downcast_ref::<PictureNotKept>().is_some() => {
+            let again = api::directory::photo_versioned(&client, owner, oid, name, None).await?;
+            store_photo(&dir, key, again)?
+        }
+        other => other?,
+    };
+    if fetched.url.is_some() {
+        fetched.url = Some(avatar_url(&jpg));
+    }
+    Ok(fetched)
+}
+
+/// The lock a picture's cache update holds (Codex on #703): an avatar's
+/// fetch and a prefetch storing different versions of one picture at once
+/// could leave picture A beside ETag B, and B's 304 would then keep A for
+/// good. Locks striped by the key's hash: a store is a few file writes, and
+/// two pictures sharing a stripe only wait for each other.
+fn photo_store_lock(key: &str) -> std::sync::MutexGuard<'static, ()> {
+    static LOCKS: [std::sync::Mutex<()>; 16] = [const { std::sync::Mutex::new(()) }; 16];
+    let h = key.bytes().fold(0x811c9dc5u32, |h, b| {
+        (h ^ b as u32).wrapping_mul(0x01000193)
+    });
+    LOCKS[h as usize % LOCKS.len()]
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// How long a picture stays in the cache unchecked: one not shown for this
+/// long goes (a picture shown is checked once it's older than PHOTO_TTL).
+const PHOTO_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+/// The cache's size above which the least recently checked pictures go.
+const PHOTO_CAP: u64 = 150 * 1024 * 1024;
+/// The sweep runs at most this often (its time is the `.swept` file's).
+const PHOTO_SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// A picture's files: `<kind>-<oid key>-<8 hex>` then `.jpg`, `.round.png`,
+/// `.etag`, `.none` or `.checked` ([`photo_key`]'s keys). The key for such a
+/// file, None for any other: a team's ETag note (`team-<oid>.etag`), a
+/// chat's note (`chat-<h>.pic`), a temporary file, the sweep's own mark, or
+/// anything unknown, which the sweep leaves alone (TASK-0887).
+fn picture_file_key(name: &str) -> Option<&str> {
+    let (key, ext) = name.split_once('.')?;
+    if !PICTURE_FILES.contains(&ext) {
+        return None;
+    }
+    let (kind, rest) = key.split_once('-')?;
+    if !matches!(
+        kind,
+        "team" | "named" | "user" | "chat" | "mail" | "tfl" | "sp"
+    ) {
+        return None;
+    }
+    let (_, hash) = rest.rsplit_once('-')?;
+    (hash.len() == 8 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(key)
+}
+const PICTURE_FILES: [&str; 5] = ["jpg", "round.png", "etag", "none", "checked"];
+
+/// A picture's newest write or check and its size on disk, over its files.
+fn picture_state(dir: &std::path::Path, key: &str) -> Option<(std::time::SystemTime, u64)> {
+    let mut newest = None;
+    let mut bytes = 0;
+    for ext in PICTURE_FILES {
+        if let Ok(m) = std::fs::metadata(dir.join(format!("{key}.{ext}"))) {
+            bytes += m.len();
+            if let Ok(t) = m.modified() {
+                newest = newest.max(Some(t));
+            }
+        }
+    }
+    newest.map(|t| (t, bytes))
+}
+
+/// Remove a picture's files, under its store lock, if it hasn't been
+/// written or checked since `seen` (a store or a refresh under way, or one
+/// since the sweep looked, keeps it). The bytes freed, or None if it stays.
+fn remove_picture_unless_newer(
+    dir: &std::path::Path,
+    key: &str,
+    seen: std::time::SystemTime,
+) -> Option<u64> {
+    let _one_at_a_time = photo_store_lock(key);
+    let (newest, bytes) = picture_state(dir, key)?;
+    if newest > seen {
+        return None;
+    }
+    for ext in PICTURE_FILES {
+        let _ = std::fs::remove_file(dir.join(format!("{key}.{ext}")));
+    }
+    Some(bytes)
+}
+
+/// The picture cache's sweep (TASK-0887): every picture whose newest write
+/// or check is older than `max_age` goes; then, while the cache is above
+/// `cap` bytes, the least recently checked go. Each picture is removed
+/// whole and under its store lock; files that aren't a picture's stay, and
+/// count towards the size. The keys removed.
+fn sweep_photo_cache(dir: &std::path::Path, max_age: std::time::Duration, cap: u64) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut pictures: HashMap<String, (std::time::SystemTime, u64)> = HashMap::new();
+    let mut total = 0u64;
+    for e in entries.flatten() {
+        let Ok(m) = e.metadata() else { continue };
+        if !m.is_file() {
+            continue;
+        }
+        total += m.len();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if let Some(key) = picture_file_key(&name) {
+            let t = m.modified().unwrap_or(std::time::UNIX_EPOCH);
+            let p = pictures
+                .entry(key.to_string())
+                .or_insert((std::time::UNIX_EPOCH, 0));
+            p.0 = p.0.max(t);
+            p.1 += m.len();
+        }
+    }
+    let now = std::time::SystemTime::now();
+    let mut order: Vec<_> = pictures.into_iter().collect();
+    // (Least recently checked first: the age rule's, then the cap's order.)
+    order.sort_by(|a, b| a.1.0.cmp(&b.1.0).then_with(|| a.0.cmp(&b.0)));
+    let mut removed = Vec::new();
+    for (key, (newest, _)) in order {
+        let old = now.duration_since(newest).is_ok_and(|age| age > max_age);
+        if !old && total <= cap {
+            break;
+        }
+        if let Some(freed) = remove_picture_unless_newer(dir, &key, newest) {
+            total = total.saturating_sub(freed);
+            removed.push(key);
+        }
+    }
+    removed
+}
+
+/// The in-memory pictures (`photos`: "<id>\u{1f}<name>" to a file URL) that
+/// show one of the pictures the sweep removed (`keys`): forgotten, so the
+/// next ask fetches them again.
+fn swept_entries(photos: &HashMap<String, Option<String>>, keys: &[String]) -> Vec<String> {
+    // (Each URL's picture key read once and looked up: a sweep may remove
+    // thousands, and this runs on the Qt thread. Codex on #766.)
+    let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
+    photos
+        .iter()
+        .filter(|(_, url)| {
+            url.as_deref()
+                .and_then(url_picture_key)
+                .is_some_and(|k| keys.contains(k))
+        })
+        .map(|(id_key, _)| id_key.clone())
+        .collect()
+}
+
+/// The picture key of a cached picture's URL ("file:///…/<key>.round.png#1"
+/// or "…/<key>.jpg#g2"): its file name up to the first dot.
+fn url_picture_key(url: &str) -> Option<&str> {
+    let path = url.split('#').next()?;
+    let name = path.rsplit('/').next()?;
+    name.split('.').next().filter(|k| !k.is_empty())
+}
+
+/// Run the cache's sweep (and the old temporary files' one) if a day has
+/// gone since the last, off the calling thread; the pictures it removed are
+/// forgotten by the Backend, whose avatars keep showing them until they are
+/// fetched again (TASK-0887).
+fn sweep_photo_cache_when_due(dir: std::path::PathBuf) {
+    let mark = dir.join(".swept");
+    let due = std::fs::metadata(&mark)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_none_or(|age| age >= PHOTO_SWEEP_EVERY);
+    // (The mark first: another prefetch meanwhile doesn't sweep again.)
+    if !due || !dir.is_dir() || write_private(&mark, b"").is_err() {
+        return;
+    }
+    runtime().spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        sweep_photo_tmps(&dir, std::time::Duration::from_secs(3600));
+        let removed = sweep_photo_cache(&dir, PHOTO_MAX_AGE, PHOTO_CAP);
+        tracing::info!(
+            removed = removed.len(),
+            ms = started.elapsed().as_millis() as u64,
+            "picture cache swept"
+        );
+        if !removed.is_empty()
+            && let Some(qt) = QT_THREAD.get()
+        {
+            let _ = qt.queue(move |this| this.forget_swept_photos(&removed));
+        }
+    });
+}
+
+/// Remove the picture cache's temporary files older than `age` (a store
+/// or a rounding a crash cut short: each write's name is its own, so none
+/// is ever written over). A write takes milliseconds: an hour-old one is
+/// nobody's.
+fn sweep_photo_tmps(dir: &std::path::Path, age: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|a| a > age);
+        if (name.ends_with(".tmp") || name.ends_with(".tmp.png")) && old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// A picture's temporary file while it's written, unique to this write
+/// (Codex on #703: two stores of one key shared `<key>.tmp`, and the second
+/// rename failed with the first's file gone).
+fn photo_tmp(dir: &std::path::Path, key: &str) -> std::path::PathBuf {
+    unique_tmp(&dir.join(key), "tmp")
+}
+
+/// `path` with `.<pid>-<n>.<ext>` added, `n` counting every such file this
+/// process makes: a temporary file no other write shares (a picture's, a
+/// round picture's PNG; Codex on #703).
+fn unique_tmp(path: &std::path::Path, ext: &str) -> std::path::PathBuf {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let n = WRITES.fetch_add(1, Ordering::Relaxed);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}-{n}.{ext}", std::process::id()));
+    path.with_file_name(name)
+}
+
+/// A 304 for a picture whose file is gone (removed while the conditional
+/// request was on the way): [`fetch_photo`] asks again without the ETag.
+#[derive(Debug)]
+struct PictureNotKept;
+impl std::fmt::Display for PictureNotKept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Picture unchanged but not kept")
+    }
+}
+impl std::error::Error for PictureNotKept {}
+
+/// [`fetch_photo`]'s cache side, for a picture as the service answered.
+fn store_photo(
+    dir: &std::path::Path,
+    key: &str,
+    picture: api::directory::Picture,
+) -> anyhow::Result<PhotoFetched> {
+    use api::directory::Picture;
+    // (One store of a picture at a time: its JPEG and its ETag sidecar
+    // always describe the same answer.)
+    let _one_at_a_time = photo_store_lock(key);
+    std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         if let Some(ost) = dir.parent() {
             std::fs::set_permissions(ost, std::fs::Permissions::from_mode(0o700))?;
         }
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     }
     let jpg = dir.join(format!("{key}.jpg"));
     let none = dir.join(format!("{key}.none"));
-    match bytes {
-        Some(b) => {
-            let tmp = dir.join(format!("{key}.tmp"));
-            write_private(&tmp, &b)?;
-            std::fs::rename(&tmp, &jpg)?;
-            let _ = std::fs::remove_file(&none);
-            Ok(Some(format!("file://{}", jpg.display())))
+    let etag_file = dir.join(format!("{key}.etag"));
+    let checked = dir.join(format!("{key}.checked"));
+    match picture {
+        Picture::NotModified if jpg.exists() => {
+            write_private(&checked, b"")?;
+            Ok(PhotoFetched {
+                url: Some(photo_url(&jpg)),
+                changed: false,
+            })
         }
-        None => {
+        // (304 with nothing kept: the ETag went with its file)
+        Picture::NotModified => Err(PictureNotKept.into()),
+        Picture::Bytes { bytes, etag } => {
+            let same = std::fs::read(&jpg).is_ok_and(|old| old == bytes);
+            match &etag {
+                Some(e) => write_private(&etag_file, e.as_bytes())?,
+                None => {
+                    let _ = std::fs::remove_file(&etag_file);
+                }
+            }
+            let _ = std::fs::remove_file(&none);
+            if same {
+                write_private(&checked, b"")?;
+                return Ok(PhotoFetched {
+                    url: Some(photo_url(&jpg)),
+                    changed: false,
+                });
+            }
+            // (A file of its own: an avatar's fetch and a prefetch of the
+            // same picture may store it at once; each renames its own, and
+            // the last one in place is the same picture.)
+            let tmp = photo_tmp(dir, key);
+            write_private(&tmp, &bytes)?;
+            if let Err(e) = std::fs::rename(&tmp, &jpg) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e.into());
+            }
+            let _ = std::fs::remove_file(&checked);
+            Ok(PhotoFetched {
+                url: Some(photo_url(&jpg)),
+                changed: true,
+            })
+        }
+        Picture::Absent => {
+            let had = jpg.exists() || !none.exists();
             write_private(&none, b"")?;
             let _ = std::fs::remove_file(&jpg);
-            Ok(None)
+            let _ = std::fs::remove_file(&etag_file);
+            let _ = std::fs::remove_file(&checked);
+            Ok(PhotoFetched {
+                url: None,
+                changed: had,
+            })
         }
     }
 }
@@ -15398,10 +16509,15 @@ mod toast_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones, chat_muted,
-        is_post_thread, listed_chat_name, os_settings_command_in, photo_target, should_notify,
+        PhotoFetched, PictureNotKept, camera_blocked_text_for, camera_privacy_place,
+        channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name, name_lookup_asked,
+        os_settings_command_in, person_mri, photo_by_id_in, photo_checked_age, photo_store_lock,
+        photo_target, photo_tmp, photo_url, picture_file_key, round_picture, should_notify,
+        store_photo, sweep_photo_cache, sweep_photo_tmps, swept_entries, unique_tmp,
     };
     use serde_json::json;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use teams_cli::api::directory::PhotoOwner;
 
     /// A camera the desktop's privacy settings block: Teams' wording, with
@@ -15543,6 +16659,547 @@ mod tests {
             listed_chat_name(&chats, &json!(null), "19:general@thread.tacv2"),
             None
         );
+    }
+
+    #[test]
+    fn person_mris_are_work_users_only() {
+        let want = Some(format!("8:orgid:{}", OID.to_ascii_lowercase()));
+        assert_eq!(person_mri(&format!("8:orgid:{OID}")), want);
+        assert_eq!(person_mri(&OID.to_uppercase()), want);
+        for not in [
+            "me",
+            "",
+            "team:x",
+            "19:abc@thread.v2",
+            "28:bot",
+            "8:live:.cid.1",
+        ] {
+            assert_eq!(person_mri(not), None, "{not}");
+        }
+    }
+
+    // An avatar's fetch and a prefetch storing one picture at once (Codex on
+    // #703) write files of their own, and both stores land: no rename finds
+    // the other's temporary file gone.
+    #[test]
+    fn two_stores_of_one_picture_both_land() {
+        use teams_cli::api::directory::Picture;
+        // (store_photo makes its folder's parent private: a folder of the
+        // test's own, never the system's temp folder itself.)
+        let root = std::env::temp_dir().join(format!("ost-photo-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("photos");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_ne!(photo_tmp(&dir, "k"), photo_tmp(&dir, "k"));
+        // (a round picture's PNG too: its own file, still a .png for Qt)
+        let round = dir.join("k.round.png");
+        let (a, b) = (unique_tmp(&round, "tmp.png"), unique_tmp(&round, "tmp.png"));
+        assert_ne!(a, b);
+        assert!(a.to_string_lossy().ends_with(".tmp.png"), "{a:?}");
+        assert!(
+            a.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("k.round.png."),
+            "{a:?}"
+        );
+        let stores: Vec<_> = (0..8)
+            .map(|_| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    store_photo(
+                        &dir,
+                        "k",
+                        Picture::Bytes {
+                            bytes: vec![7; 4096],
+                            etag: None,
+                        },
+                    )
+                    .is_ok()
+                })
+            })
+            .collect();
+        for s in stores {
+            assert!(s.join().unwrap(), "every store lands");
+        }
+        assert_eq!(std::fs::read(dir.join("k.jpg")).unwrap(), vec![7; 4096]);
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "no temporary file left: {left:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Two stores of different versions of one picture at once (Codex on
+    // #703): the JPEG and its ETag sidecar always end up from the same one.
+    #[test]
+    fn a_pictures_etag_always_matches_it() {
+        use teams_cli::api::directory::Picture;
+        let root = std::env::temp_dir().join(format!("ost-photo-etag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("photos");
+        for round in 0..40 {
+            let key = format!("k{round}");
+            let stores: Vec<_> = [(b'A', "A"), (b'B', "B")]
+                .into_iter()
+                .map(|(byte, etag)| {
+                    let (dir, key) = (dir.clone(), key.clone());
+                    std::thread::spawn(move || {
+                        store_photo(
+                            &dir,
+                            &key,
+                            Picture::Bytes {
+                                bytes: vec![byte; 64 * 1024],
+                                etag: Some(etag.to_string()),
+                            },
+                        )
+                        .is_ok()
+                    })
+                })
+                .collect();
+            for s in stores {
+                assert!(s.join().unwrap());
+            }
+            let jpg = std::fs::read(dir.join(format!("{key}.jpg"))).unwrap();
+            let etag = std::fs::read_to_string(dir.join(format!("{key}.etag"))).unwrap();
+            assert_eq!(
+                jpg[0] as char,
+                etag.chars().next().unwrap(),
+                "round {round}: picture and ETag from one answer"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // TASK-0887: the picture cache's sweep.
+    const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+    /// A sweep test's cache folder: its own, empty.
+    fn sweep_dir(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("ost-sweep-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("photos");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+    /// A file of `len` bytes written `age` ago.
+    fn put(dir: &std::path::Path, name: &str, len: usize, age: std::time::Duration) {
+        let p = dir.join(name);
+        std::fs::write(&p, vec![1u8; len]).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - age)
+            .unwrap();
+    }
+    fn names(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    // Which files are a picture's (a key of photo_key's) and which aren't.
+    #[test]
+    fn photo_cache_tells_a_pictures_files_from_the_rest() {
+        let user = format!("user-{OID}-0a1b2c3d");
+        for ext in ["jpg", "round.png", "etag", "none", "checked"] {
+            assert_eq!(
+                picture_file_key(&format!("{user}.{ext}")),
+                Some(user.as_str())
+            );
+        }
+        assert_eq!(
+            picture_file_key("chat-1a2b3c4d-0a1b2c3d.jpg"),
+            Some("chat-1a2b3c4d-0a1b2c3d")
+        );
+        assert_eq!(
+            picture_file_key("named--0a1b2c3d.none"),
+            Some("named--0a1b2c3d")
+        );
+        for not in [
+            format!("team-{OID}.etag"),      // a team's ETag note
+            "chat-1a2b3c4d.pic".to_string(), // a chat's note
+            format!("{user}.123-4.tmp"),     // a temporary file
+            format!("{user}.round.png.1-2.tmp.png"),
+            ".swept".to_string(),  // the sweep's mark
+            format!("{user}.txt"), // unknown
+            "notes.jpg".to_string(),
+            format!("other-{OID}-0a1b2c3d.jpg"),
+            format!("user-{OID}-0a1b2c3.jpg"),
+        ] {
+            assert_eq!(picture_file_key(&not), None, "{not}");
+        }
+    }
+
+    // Pictures not checked for 30 days go whole; newer ones, and files that
+    // aren't a picture's (however old), stay.
+    #[test]
+    fn photo_cache_drops_pictures_unchecked_for_30_days_whole() {
+        let dir = sweep_dir("age");
+        let old = format!("user-{OID}-00000001");
+        let fresh = format!("user-{OID}-00000002");
+        // (an old picture whose check is recent stays: it was shown)
+        let checked = format!("user-{OID}-00000003");
+        for ext in ["jpg", "round.png", "etag", "checked"] {
+            put(&dir, &format!("{old}.{ext}"), 10, 40 * DAY);
+        }
+        put(&dir, &format!("{fresh}.jpg"), 10, DAY);
+        put(&dir, &format!("{checked}.jpg"), 10, 90 * DAY);
+        put(&dir, &format!("{checked}.checked"), 0, DAY);
+        for n in [
+            format!("team-{OID}.etag"),
+            "chat-1a2b3c4d.pic".into(),
+            "x.txt".into(),
+        ] {
+            put(&dir, &n, 10, 90 * DAY);
+        }
+        let removed = sweep_photo_cache(&dir, 30 * DAY, u64::MAX);
+        assert_eq!(removed, vec![old.clone()]);
+        let left = names(&dir);
+        assert!(left.iter().all(|n| !n.starts_with(&old)), "{left:?}");
+        assert!(left.contains(&format!("{fresh}.jpg")));
+        assert!(left.contains(&format!("{checked}.jpg")));
+        assert!(left.contains(&format!("team-{OID}.etag")));
+        assert!(left.contains(&"chat-1a2b3c4d.pic".to_string()));
+        assert!(left.contains(&"x.txt".to_string()));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // Above the cap, the least recently checked pictures go first, until
+    // the cache is under it; other files count but stay.
+    #[test]
+    fn photo_cache_above_its_cap_drops_the_least_recently_checked_first() {
+        let dir = sweep_dir("cap");
+        let key = |n: u32| format!("user-{OID}-{n:08x}");
+        // five pictures of 1000 bytes, checked 5, 4, 3, 2 and 1 days ago
+        for n in 1..=5u32 {
+            put(
+                &dir,
+                &format!("{}.jpg", key(n)),
+                1000,
+                (6 - n as u64) as u32 * DAY,
+            );
+        }
+        put(&dir, "x.txt", 500, 90 * DAY);
+        // 5500 bytes, a cap of 3000: the two least recent and a third go
+        let removed = sweep_photo_cache(&dir, 30 * DAY, 3000);
+        assert_eq!(removed, vec![key(1), key(2), key(3)]);
+        assert_eq!(
+            names(&dir),
+            vec![
+                format!("{}.jpg", key(4)),
+                format!("{}.jpg", key(5)),
+                "x.txt".into()
+            ]
+        );
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // The sweep takes each picture's store lock: a store under way finishes
+    // first, and a picture it refreshed meanwhile stays.
+    #[test]
+    fn photo_cache_sweep_waits_for_a_store_under_way() {
+        let dir = sweep_dir("lock");
+        let old = format!("user-{OID}-0000000a");
+        put(&dir, &format!("{old}.jpg"), 10, 40 * DAY);
+        let held = photo_store_lock(&old);
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (dir, done) = (dir.clone(), done.clone());
+            std::thread::spawn(move || {
+                let r = sweep_photo_cache(&dir, 30 * DAY, u64::MAX);
+                done.store(true, Ordering::SeqCst);
+                r
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !done.load(Ordering::SeqCst),
+            "the sweep waits for the store"
+        );
+        // (the store refreshes it before letting go)
+        std::fs::write(dir.join(format!("{old}.checked")), b"").unwrap();
+        drop(held);
+        assert!(
+            worker.join().unwrap().is_empty(),
+            "a picture refreshed meanwhile stays"
+        );
+        assert!(dir.join(format!("{old}.jpg")).exists());
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // The sweep's time on a cache of 5,000 pictures (each a JPEG, its round
+    // PNG and its check): half old, the rest over a cap; under a second.
+    #[test]
+    fn photo_cache_sweeps_5000_pictures_in_under_a_second() {
+        let dir = sweep_dir("timing");
+        for n in 0..5000u32 {
+            let k = format!("user-{OID}-{n:08x}");
+            let age = if n % 2 == 0 { 40 * DAY } else { DAY };
+            put(&dir, &format!("{k}.jpg"), 200, age);
+            put(&dir, &format!("{k}.round.png"), 400, age);
+            put(&dir, &format!("{k}.checked"), 0, age);
+        }
+        let started = std::time::Instant::now();
+        let removed = sweep_photo_cache(&dir, 30 * DAY, 600 * 1500);
+        let took = started.elapsed();
+        eprintln!(
+            "swept 5000 pictures ({} removed) in {took:?}",
+            removed.len()
+        );
+        assert_eq!(removed.len(), 3500, "2500 old, then 1000 over the cap");
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // The Backend forgets the pictures the sweep removed (their avatars ask
+    // again), and only those.
+    #[test]
+    fn photo_cache_sweep_is_forgotten_only_for_swept_pictures() {
+        let gone = format!("user-{OID}-0000000b");
+        let kept = format!("user-{OID}-0000000c");
+        let photos: HashMap<String, Option<String>> = [
+            (
+                "a\u{1f}Ann".to_string(),
+                Some(format!("file:///c/photos/{gone}.round.png#1")),
+            ),
+            (
+                "b\u{1f}Bo".to_string(),
+                Some(format!("file:///c/photos/{kept}.round.png#1")),
+            ),
+            ("c\u{1f}Cy".to_string(), None),
+        ]
+        .into();
+        assert_eq!(
+            swept_entries(&photos, &[gone]),
+            vec!["a\u{1f}Ann".to_string()]
+        );
+    }
+
+    // At the sweep test's scale (5,000 pictures in memory, 3,500 removed) the
+    // Backend's forgetting is a lookup each, not a scan (Codex on #766: the
+    // scan took about 6 s on the Qt thread).
+    #[test]
+    fn photo_cache_forgetting_5000_pictures_is_quick() {
+        let photos: HashMap<String, Option<String>> = (0..5000u32)
+            .map(|n| {
+                (
+                    format!("8:orgid:{n}\u{1f}Name {n}"),
+                    Some(format!("file:///c/photos/user-{OID}-{n:08x}.round.png#{n}")),
+                )
+            })
+            .collect();
+        let keys: Vec<String> = (0..3500u32)
+            .map(|n| format!("user-{OID}-{n:08x}"))
+            .collect();
+        let started = std::time::Instant::now();
+        let gone = swept_entries(&photos, &keys);
+        let took = started.elapsed();
+        assert_eq!(gone.len(), 3500);
+        assert!(took < std::time::Duration::from_millis(200), "{took:?}");
+    }
+
+    // A 304 for a picture whose file went (the sweep, while the conditional
+    // request was on the way) is told apart, so the fetch asks again without
+    // the ETag (Codex on #766).
+    #[test]
+    fn photo_cache_a_304_for_a_swept_picture_asks_again() {
+        use teams_cli::api::directory::Picture;
+        let dir = sweep_dir("notkept");
+        let e = store_photo(&dir, "user-x-00000001", Picture::NotModified).unwrap_err();
+        assert!(e.downcast_ref::<PictureNotKept>().is_some(), "{e}");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // A crash's leftover temporary files go once they're an hour old; a
+    // fresh one (a write under way) and the pictures stay.
+    #[test]
+    fn old_temporary_pictures_are_swept() {
+        let root = std::env::temp_dir().join(format!("ost-photo-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        for n in ["a.1-1.tmp", "a.round.png.1-2.tmp.png", "a.jpg", "b.2-3.tmp"] {
+            std::fs::write(root.join(n), b"x").unwrap();
+        }
+        for n in ["a.1-1.tmp", "a.round.png.1-2.tmp.png", "a.jpg"] {
+            std::fs::File::options()
+                .write(true)
+                .open(root.join(n))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        sweep_photo_tmps(&root, std::time::Duration::from_secs(3600));
+        let mut left: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a.jpg", "b.2-3.tmp"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Rounding a picture takes turns with storing it (Codex on #703): while
+    // a store holds the picture's lock, its rounding waits, so it never
+    // rounds a JPEG being replaced. (No picture there: nothing to round.)
+    #[test]
+    fn rounding_waits_for_the_pictures_store() {
+        let root = std::env::temp_dir().join(format!("ost-photo-round-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let jpg = root.join("photos").join("user-k-1.jpg");
+        let held = photo_store_lock("user-k-1");
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (jpg, done) = (jpg.clone(), done.clone());
+            std::thread::spawn(move || {
+                let r = round_picture(&jpg);
+                done.store(true, Ordering::SeqCst);
+                r
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !done.load(Ordering::SeqCst),
+            "the rounding waits for the store"
+        );
+        drop(held);
+        assert_eq!(worker.join().unwrap(), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Two avatars asking for one person's name by different ids (an MRI and
+    // a bare object id in another case; Codex on #703) start one lookup, and
+    // both are told when it ends; the same id twice is told once.
+    #[test]
+    fn a_name_lookup_tells_every_id_it_was_asked_by() {
+        let mut lookups = HashMap::new();
+        let mri = person_mri(OID).unwrap();
+        let by_mri = format!("8:orgid:{OID}");
+        let by_oid = OID.to_uppercase();
+        assert!(name_lookup_asked(&mut lookups, &mri, &by_mri));
+        assert!(!name_lookup_asked(&mut lookups, &mri, &by_oid));
+        assert!(!name_lookup_asked(&mut lookups, &mri, &by_mri));
+        assert_eq!(lookups.remove(&mri), Some(vec![by_mri, by_oid]));
+        // (ended: the next ask starts a new one)
+        assert!(name_lookup_asked(&mut lookups, &mri, OID));
+    }
+
+    // TASK-0853: a picture is written once; a refresh that finds it unchanged
+    // (the same bytes, or 304 for its ETag) keeps its file and URL, so avatars
+    // don't swap; a changed one is a new URL; one that went away is None.
+    #[test]
+    fn the_picture_cache_swaps_only_changed_pictures() {
+        use teams_cli::api::directory::Picture;
+        let root = std::env::temp_dir().join(format!("ost-photo-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let photos = root.join("photos");
+        let key = format!("user-{OID}-0000abcd");
+        let first = store_photo(
+            &photos,
+            &key,
+            Picture::Bytes {
+                bytes: vec![1, 2, 3],
+                etag: Some("\"a\"".into()),
+            },
+        )
+        .unwrap();
+        assert!(first.changed);
+        let url = first.url.clone().unwrap();
+        assert!(
+            url.starts_with("file://") && url.contains(&format!("{key}.jpg#")),
+            "{url}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(photos.join(format!("{key}.etag"))).unwrap(),
+            "\"a\""
+        );
+        // (the next write is a later time, as a day later)
+        let jpg = photos.join(format!("{key}.jpg"));
+        let back = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&jpg)
+            .unwrap()
+            .set_modified(back)
+            .unwrap();
+        let url = photo_url(&jpg);
+        let same = store_photo(
+            &photos,
+            &key,
+            Picture::Bytes {
+                bytes: vec![1, 2, 3],
+                etag: Some("\"a\"".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            same,
+            PhotoFetched {
+                url: Some(url.clone()),
+                changed: false
+            }
+        );
+        assert_eq!(
+            store_photo(&photos, &key, Picture::NotModified).unwrap(),
+            PhotoFetched {
+                url: Some(url.clone()),
+                changed: false
+            }
+        );
+        // checked just now: fresh, though the file itself is an hour old
+        assert!(
+            photo_checked_age(&photos, &key, &jpg).unwrap() < std::time::Duration::from_secs(60)
+        );
+        let changed = store_photo(
+            &photos,
+            &key,
+            Picture::Bytes {
+                bytes: vec![9],
+                etag: None,
+            },
+        )
+        .unwrap();
+        assert!(changed.changed);
+        assert_ne!(changed.url.as_deref(), Some(url.as_str()));
+        assert!(!photos.join(format!("{key}.etag")).exists());
+        // found by the person's id alone, whatever name it was asked with
+        assert_eq!(
+            photo_by_id_in(&photos, &format!("user-{OID}-")),
+            Some(jpg.clone())
+        );
+        assert_eq!(
+            photo_by_id_in(&photos, "user-00000000-0000-0000-0000-000000000000-"),
+            None
+        );
+        let gone = store_photo(&photos, &key, Picture::Absent).unwrap();
+        assert_eq!(
+            gone,
+            PhotoFetched {
+                url: None,
+                changed: true
+            }
+        );
+        assert!(!jpg.exists() && photos.join(format!("{key}.none")).exists());
+        assert_eq!(
+            store_photo(&photos, &key, Picture::Absent).unwrap(),
+            PhotoFetched {
+                url: None,
+                changed: false
+            }
+        );
+        // 304 for a picture no longer kept: an error, nothing cached
+        assert!(store_photo(&photos, &key, Picture::NotModified).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -191,12 +191,13 @@ export const RICH_TEXT_ALLOW = [
   { file: "PostThread.qml", id: "4738be4990", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { if (!rep.callRow) return "" const m = rep.modelData, s = m.call_seco
   // PreJoin.qml
   { file: "PreJoin.qml", id: "05e9ebcf44", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
+  { file: "PreJoin.qml", id: "b79c1cb78c", why: "only OST's own escaped translations and a fixed link name; the ECS link opens from code, never from the markup" },
   // PreMeetingConsentDialog.qml
   { file: "PreMeetingConsentDialog.qml", id: "69117de53f", why: "the meeting's consent Markdown goes through theme.safeMarkdown; otherwise OST's own translations as plain text" },
   // PremiumDialog.qml
   { file: "PremiumDialog.qml", id: "30d2e7b298", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("You’ve got %1 left to enjoy your free trial of Teams Premium").a
   // ProfileCard.qml
-  { file: "ProfileCard.qml", id: "8ae6128907", why: "every outside string in it is escaped in QML first" }, // qsTr("%1 is using Teams with an account managed by an organization.").
+  { file: "ProfileCard.qml", id: "11bd003b59", why: "every outside string in it is escaped in QML first" }, // qsTr("%1 is using Teams with an account managed by an organization.").
   { file: "ProfileCard.qml", id: "5845c4125e", why: "every outside string in it is escaped in QML first" }, // root.th.esc(rule.lead) + "<b>" + root.th.esc(rule.bold) + "</b>" + root.th.e
   { file: "ProfileCard.qml", id: "378fd82efc", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("If your contact is based in the European Economic Area or Switze
   // QuickListView.qml

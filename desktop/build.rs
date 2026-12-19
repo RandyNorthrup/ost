@@ -42,6 +42,7 @@ fn main() {
         "qml/discover_ids.js",
         "qml/MeetView.qml",
         "qml/MeetingForm.qml",
+        "qml/PopupCloseButton.qml",
         "qml/OutlookFormPane.qml",
         "qml/OutlookUploadTo.qml",
         "qml/OutlookAcceptableTimes.qml",
@@ -124,6 +125,7 @@ fn main() {
         "qml/MeetingTile.qml",
         "qml/ReactionSprite.qml",
         "qml/BotAvatar.qml",
+        "qml/BotCardActions.qml",
         "qml/CallQualitySurvey.qml",
         "qml/RetryScreen.qml",
         "qml/CompanionSelection.qml",
@@ -439,7 +441,14 @@ fn main() {
     // The harness's modes (TASK-0866): one file per launch flag,
     // qml/HarnessMode_<flag>.qml, and their list, qml/HarnessModes.qml,
     // which HarnessTimers.qml reads (tools/harness/harness_modes.py writes
-    // it). Like the rest of the harness, test-harness builds only.
+    // it). Like the rest of the harness, test-harness builds only. The list
+    // is a QML type (HarnessTimers.qml makes a HarnessModes); the ~430 mode
+    // files are plain resources at the same qrc: path, compiled when a run
+    // makes one (only for its flags), not ahead of time: through qmlcachegen
+    // each was a C++ file and an object in the build script's static
+    // archive, ~430 of its ~1,085, and cc-rs writes that archive (~600 MB)
+    // again for every few dozen objects it adds, so a QML change cost a
+    // harness build minutes (TASK-0891).
     let mut harness_modes: Vec<String> = std::fs::read_dir("qml")
         .expect("qml dir")
         .flatten()
@@ -472,9 +481,10 @@ fn main() {
             }
         }
     }
-    if std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some() {
+    let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
+    if harness {
         qml.extend(harness_qml);
-        qml.extend(harness_modes.iter().map(String::as_str));
+        qml.push("qml/HarnessModes.qml");
     }
     // Cargo reruns this script only for the paths it names. A directory
     // covers every file in it, so a file added to or removed from qml/ (or
@@ -525,6 +535,14 @@ fn main() {
         }
     }
     resources.push("assets/logo.png".into());
+    if harness {
+        resources.extend(
+            harness_modes
+                .iter()
+                .filter(|m| m.as_str() != "qml/HarnessModes.qml")
+                .cloned(),
+        );
+    }
     // QML's JavaScript modules (qml/*.mjs), served beside the QML files that
     // import them; Node's tests in tests/ import the same files. They go
     // into the QML module with the .qml files, so qmlcachegen compiles them
@@ -662,8 +680,8 @@ fn main() {
         .qrc_resources(resources)
         .qrc(&shader_qrc);
     // The C++ side's test-harness-only code (diagnostics and test hooks)
-    // is compiled only into harness builds, as the Rust side's is.
-    let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
+    // is compiled only into harness builds (`harness`, above), as the Rust
+    // side's is.
     // The C++ compiler, as this build runs it, for the broker plugin below.
     let mut cxx: Option<std::process::Command> = None;
     // SAFETY: only adds source files and include paths to the C++ build
@@ -881,8 +899,7 @@ fn main() {
     }
 }
 
-/// Rerun this build script when `path` (a file, or anything in a
-/// directory) changes.
+/// Rerun this build script when a file or directory under `path` changes.
 fn watch(path: impl AsRef<std::path::Path>) {
     println!("cargo::rerun-if-changed={}", path.as_ref().display());
 }

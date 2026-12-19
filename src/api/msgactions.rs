@@ -553,12 +553,7 @@ pub async fn mark_unread(
 /// A thread's pinned messages, newest first (`threadProperties.pinnedItems`,
 /// a JSON string of `{itemId, itemType}`).
 pub async fn pinned_ids(client: &TeamsClient, conv: &str) -> Result<Vec<String>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        path_segment(conv)
-    );
-    let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
+    let v = super::thread_read::thread_view(client, conv).await?;
     Ok(pinned_from(&v))
 }
 
@@ -586,6 +581,8 @@ pub async fn set_pinned(
     message_id: &str,
     pin: bool,
 ) -> Result<Vec<String>> {
+    // (The list as it is now, not a read on its way since before.)
+    super::thread_read::read_afresh(client, conv);
     let mut ids = pinned_ids(client, conv).await?;
     ids.retain(|i| i != message_id);
     if pin {

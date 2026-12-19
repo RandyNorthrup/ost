@@ -48,6 +48,7 @@ depends on the folder's mode, which is listed where it matters.
 | `hub.json`, `hub-pins.json` | Unread counts, recent chats, pinned accounts | 0600; `hub-pins.json` changed under a lock (`src/config/mod.rs`) | When they change | Kept |
 | `topn-people.json` | Microsoft's "top people" list: colleagues' names | 0600 (`src/api/search.rs`) | On refresh | Kept |
 | `calling-endpoint-id` | A random id for this device's calls | 0600 (`src/trouter/registrar.rs`) | Once | Kept |
+| `chat-list.json`, `chat-names.json` | The chat list as last shown (names, previews), and group chats' members and their short profiles, for the next start; each names its account and is used only for it | 0600, atomic, written only while the account is signed in | On list reads | An explicit sign-out deletes them. A sign-in that ends on its own (its refresh token refused) moves them aside (`*.aside`, tagged with the account's MRI and the time in `kept-aside.json`); they come back only if the same account signs back in within 15 minutes, and any other account's sign-in, the 15 minutes passing, or the next start after that deletes them (`src/auth/kept_aside.rs`, TASK-0886) |
 
 Every file here is written by `write_private` (a new 0600 file, synced,
 renamed over the old one; `src/private_fs.rs`, `src/config/mod.rs`), and the

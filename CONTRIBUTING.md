@@ -135,7 +135,14 @@ after fixing findings `just lint-qml-baseline` lowers it (with Ubuntu
 analysis qmllint cuts short fails too: Qt 6.10/6.11's qmllint silently stops
 at a `let` or `const` in a function nested in a QML function or binding (an
 arrow callback), so declare those with `var`, or move the function into a
-`.pragma library` .js/.mjs file. CI also starts the app (offscreen, with a
+`.pragma library` .js/.mjs file. An Item made into a button with a
+TapHandler or a MouseArea, rather than a Control, must work by keyboard too:
+Tab focus (`activeFocusOnTab`), Enter and Space, and an `Accessible.role` and
+`Accessible.name` ([tools/lint/qml_keyboard.py](tools/lint/qml_keyboard.py);
+its [per-file baseline](tools/lint/qml-keyboard-baseline.json) may only
+shrink: a file above it fails, one below it gets a notice, and `--update`
+lowers it). A decorative or pointer-only one says so
+with `// keyboard: <why>` on or above its handler. CI also starts the app (offscreen, with a
 fresh profile) and fails on any Qt or QML warning or error at start-up that
 main doesn't have ([tools/perf/startup-warnings.txt](tools/perf/startup-warnings.txt),
 which may only shrink), so a type that won't load or an import cycle that

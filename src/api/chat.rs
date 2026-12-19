@@ -315,34 +315,14 @@ pub fn thread_meeting(properties: &serde_json::Value) -> Option<ThreadMeeting> {
 
 /// A meeting chat's meeting (`GET /v1/threads/{id}`).
 pub async fn chat_meeting(client: &TeamsClient, thread: &str) -> Result<Option<ThreadMeeting>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(thread)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Thread reply")?;
+    let v = super::thread_read::thread_view(client, thread).await?;
     Ok(v.get("properties").and_then(thread_meeting))
 }
 
 /// The call going on in a chat, from its thread's liveness entry
 /// (`GET /v1/threads/{id}`): Teams joins it by its id.
 pub async fn thread_live_call(client: &TeamsClient, thread: &str) -> Result<Option<LiveCall>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(thread)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Thread reply")?;
+    let v = super::thread_read::thread_view(client, thread).await?;
     let properties: std::collections::HashMap<String, serde_json::Value> = v
         .get("properties")
         .and_then(|p| serde_json::from_value(p.clone()).ok())
@@ -869,7 +849,11 @@ fn kept_names_path() -> Option<std::path::PathBuf> {
     #[cfg(test)]
     let dir = net_tests::KEPT_NAMES_DIR.with(|d| d.borrow().clone());
     #[cfg(not(test))]
-    let dir = crate::config::Config::config_dir().ok();
+    let dir = {
+        // (A start first clears what was set aside too long ago: TASK-0886.)
+        crate::auth::kept_aside::at_start();
+        crate::config::Config::config_dir().ok()
+    };
     dir.map(|d| d.join("chat-names.json"))
 }
 
@@ -1703,12 +1687,9 @@ pub fn thread_picture(thread: &str) -> Option<String> {
 }
 
 pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(thread)
-    );
-    let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
+    // (One read shared with the thread's other readers asking meanwhile:
+    // a chat's open asked for it three times at once, TASK-0881.)
+    let v = super::thread_read::thread_view(client, thread).await?;
     let ids: Vec<String> = v
         .get("members")
         .and_then(|m| m.as_array())

@@ -43,6 +43,8 @@ QtObject {
         property string done: ""
         property Connections doneWatch: Connections {
             target: calendarBackend
+            // (As the handler's own test of the phase: only with --meeting-post-test=.)
+            enabled: Qt.application.arguments.some(a => a.startsWith("--meeting-post-test="))
             function onCalendarActionDone(op, result, error) {
                 if (!meetPostTest.phase || (op !== "schedule" && op !== "cancel")) return
                 meetPostTest.done = op + (error ? " ERROR " + error : " ok")

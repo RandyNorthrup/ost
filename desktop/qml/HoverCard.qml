@@ -122,7 +122,9 @@ Popup {
     function full(tab) {
         close()
         if (!fullCard) return
-        fullCard.show(who)
+        // (what the compact card shows goes with it: the full card's first
+        // frame names them; TASK-0853)
+        fullCard.show(who, { who: who, name: root.displayName, presence: root.p.availability || "" })
         fullCard.tab = tab
     }
     Timer { id: openTimer; interval: 640; onTriggered: if (root.pendingItem) root.showFor(root.pendingWho, root.pendingItem) }

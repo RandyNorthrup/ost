@@ -734,10 +734,11 @@ impl TeamsClient {
             .post(url)
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
-        let resp = self
-            .chat_send(url, self.chat_product(resp))
-            .await
-            .with_context(|| format!("Chat POST {} failed", url))?;
+        // (A thread changed: its next read is a new one; TASK-0881.)
+        super::thread_read::wrote(self, &reqwest::Method::POST, url);
+        let resp = self.chat_send(url, self.chat_product(resp)).await;
+        super::thread_read::wrote(self, &reqwest::Method::POST, url);
+        let resp = resp.with_context(|| format!("Chat POST {} failed", url))?;
 
         check_response(resp, url).await
     }
@@ -1005,8 +1006,10 @@ impl TeamsClient {
         // (A user property written: the kept properties are read again,
         // TASK-0883.)
         super::user_props::wrote(self, &method, url);
+        super::thread_read::wrote(self, &method, url);
         let resp = self.chat_send(url, req).await;
         super::user_props::wrote(self, &method, url);
+        super::thread_read::wrote(self, &method, url);
         let resp = resp.with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
     }
@@ -1029,8 +1032,10 @@ impl TeamsClient {
         // (A user property written: the kept properties are read again,
         // TASK-0883.)
         super::user_props::wrote(self, &method, url);
+        super::thread_read::wrote(self, &method, url);
         let resp = self.chat_send(url, self.chat_product(resp)).await;
         super::user_props::wrote(self, &method, url);
+        super::thread_read::wrote(self, &method, url);
         let resp = resp.with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
     }

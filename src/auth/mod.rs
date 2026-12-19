@@ -8,6 +8,7 @@
 
 pub mod aad;
 pub mod broker;
+pub mod kept_aside;
 pub mod oauth;
 pub mod skype;
 pub mod spa;

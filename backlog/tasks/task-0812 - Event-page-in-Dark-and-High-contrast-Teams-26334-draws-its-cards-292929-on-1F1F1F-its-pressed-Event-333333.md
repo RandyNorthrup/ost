@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T04:12:00Z'
-updated_date: '2026-12-17T00:24:00Z'
+updated_date: '2026-12-18T22:35:00Z'
 labels:
   - calendar
   - theme
@@ -26,8 +26,8 @@ An opened event's page (Outlook's event page in its window, OST's outlookPage fo
 <!-- AC:BEGIN -->
 - [x] #1 In Dark the event page draws its command bar strip, form sections, Tracking pane and body box as #292929 cards on #1F1F1F, as Teams 26334
 - [x] #2 In High contrast the command bar strip and form sections are #292929, the Tracking pane and the body box #000000, as Teams 26334
-- [ ] #3 The pressed Event/Series toggle, Join and Chat, Cancel's icon and links take Teams' colours in Dark and High contrast
-- [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
+- [x] #3 The pressed Event/Series toggle, Join and Chat, Cancel's icon and links take Teams' colours in Dark and High contrast
+- [x] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -38,4 +38,8 @@ Live (2026-12-15 12:13-12:17 UTC / 04:13-04:17 PT, cal28 = this branch, testpc2 
 Live (2026-12-15 23:16-23:19 UTC / 15:16-15:19 PT, cal36 = 56748fd85, testpc2 WSL, OST Test 2, the organizer's "OST audit meeting"; f26_p616d_page / f26_p616h_page): the pressed Event toggle's icon #FFFFFF in Dark and High contrast, its outline #ADADAD; the Series | Cancel separator drawn (#666666 in Dark; white in High contrast, made #666666 as Teams' in c19ca14f7); High contrast's labels #D6D6D6 and Join's outline #666666 as Dark's, as Teams 26334's hosted page. Left for AC #3: the body's links (#8D61BE; Teams #BA7CFF).
 
 Built so far: Dark and High contrast's event page as Teams 26334's hosted page draws it: the command bar strip, form sections, Tracking pane and body box as #292929 cards (High contrast: Tracking and the body box #000000, no white outlines) (AC #1, #2); the page bar's pressed Event/Series toggle #333333 with a white icon and an #ADADAD outline, Cancel's icon #DC5F63, outlined buttons #292929 with a #666666 outline, the Series | Cancel separator drawn (#666666 in Dark and High contrast), and High contrast's labels #D6D6D6 as Dark's; checked live 2026-12-15 23:16-23:19 UTC. Open: AC #3's body links (#8D61BE where Teams draws #BA7CFF) and AC #4's full side-by-side.
+
+Built so far (cal-room-chip, 2026-12-17; Teams 26304 on testpc2, cal30b's bar dumps in Light, Dark and High contrast): the Event / Series toggle's icons are NeutralForeground1 pressed or not (#242424, #FFFFFF in Dark and High contrast); Share's icon #0078D4 / #3595DE. Already matching from #616: the pressed toggle (#EBEBEB, 1 px #616161; #333333, #ADADAD), Join and Chat (#FFFFFF, #D1D1D1; #292929, #666666), Cancel's icon (#A4262C / #DC5F63), the labels (#424242 / #D6D6D6) and the details' links (#0000EE / #BA7CFF). Inside Outlook's hosted form High contrast draws as Dark (Teams' own shell is the black and yellow one).
+
+Side by side (cal33, 2026-12-18: OST's organizer page in Light, Dark and High contrast against Teams 26304's cal30 captures of the same page, Teams' theme set only through teams_theme.sh): the command bar matches in all three, the pressed Event toggle, Join and Chat, Cancel's red icon, Forward's blue arrow and the bar's grey icons in Teams' colours. Left over: from Series on, Teams' items sit 3 to 5 px further right (its Event toggle is a little wider), and its Duplicate glyph differs slightly.
 <!-- SECTION:NOTES:END -->
