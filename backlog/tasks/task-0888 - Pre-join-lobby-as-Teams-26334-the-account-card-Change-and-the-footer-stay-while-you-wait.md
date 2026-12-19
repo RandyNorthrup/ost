@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-18T19:41:00Z'
-updated_date: '2026-12-19T04:48:00Z'
+updated_date: '2026-12-19T08:48:00Z'
 labels:
   - meetings
   - parity
@@ -22,10 +22,10 @@ In Teams 26334.1703.5459.7547 (testpc2, read 2026-12-18 in a branded meeting, s3
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Teams 26334's lobby, without a theme, is recorded live at 1184 and 1008 wide in Light: the account card, the title and subtitle, the panels' states, Join now and Cancel, and the footer, with their geometry and the exact Teams version
+- [x] #1 Teams 26334's lobby, without a theme, is recorded live at 1184 and 1008 wide in Light: the account card, the title and subtitle, the panels' states, Join now and Cancel, and the footer, with their geometry and the exact Teams version
 - [ ] #2 OST's lobby matches it side by side, in Light, Dark and High contrast
 - [ ] #3 OST's pre-join outside the lobby is unchanged
-- [ ] #4 Without a theme, OST's footer link "Need help?" sits where Teams 26334 puts it: its text at the left of a 76.3 px link box centred in the footer at 686 of 712 (Teams' ink 554-613 of 1184 and 466-525 of 1008), checked on screen side by side
+- [ ] #4 Without a theme, OST's footer link "Need help?" sits where Teams 26334 puts it: its text at the left of a 76.3 px link box centred in the footer, at 688 of 712 in Light and Dark and 686 in High contrast (Teams' ink 554-613 of 1184 and 466-525 of 1008), checked on screen side by side
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -49,4 +49,20 @@ In Teams 26334.1703.5459.7547 (testpc2, read 2026-12-18 in a branded meeting, s3
   - "Test mic and speaker" keeps its link colour, with Teams' "waiting to join" tooltip and no test;
   - the footer stays in the lobby, with the footer link's rule.
 - Still to read: OST waiting in an unthemed lobby side by side (AC #2); Teams' unthemed Dark and High contrast lobby (the header's grey there); the footer's DOM; the test link's hover and click in the lobby.
+
+- s40, 2026-12-19 08:05-08:26 UTC, live: Teams 26334.1703.5459.7547 on testpc2 as ost-test2 and OST as ost-test3 (testpc2's WSL, #769's head harness) waited in the same lobby. The meeting was test-only, organised by ost-test5 through OST on winpc's WSL, with this meeting's lobby set to OrganizerOnly. Teams was read without a theme in Light, Dark and High contrast at 1184 and 1008, before and in the lobby. Teams went back to Light after, the meeting was cancelled (calendar-id fallback), and meetx5 was already signed in.
+  - Footer DOM: "Need help?" (12/16, 16 tall, padding-right 16) sits in a flex row 32 tall with 8 above and below, centred, and that row closes the screen's column. The link is at 688 of 712 in Light and Dark, before and in the lobby. High contrast draws a 1 px frame round the window (viewport 711, content inset 1), so the row ends at 710 and the link is at 686. The theme's 24 px info button makes the row taller (s37/s38: 686).
+  - "Test mic and speaker" in the lobby: no tooltip on hover, only the underline and #444791. A click opens Teams' test dialog (600 x 384). Escape closed it.
+  - Dark lobby: Computer audio's header is #1F1F1F (#292929 before the lobby), the other cards stay #292929 with #525252 borders, the unchosen labels and Change are #5C5C5C, and Join now is #141414 with #5C5C5C text and no border.
+  - High contrast lobby: Computer audio keeps its #1AEBFF band and border, its ring and dot #3FF23F, its label black. The other cards are filled #3FF23F, border and all, with black labels. Join now is black with #3FF23F text and no border. Change is #3FF23F.
+  - Light lobby: as s39. Join now has no border, only Teams' shadow.
+  - OST side by side (s40 grabs): Light matched, apart from the items below that are the same before the lobby. The footer x matched (553.85 vs 553.84 at 1184, 465.85 vs 465.84 at 1008).
+- Changed after s40 (PreJoin.qml):
+  - the test link works in the lobby;
+  - the footer rule no longer singles out Dark;
+  - Dark's lobby header #1F1F1F;
+  - High contrast's lobby options as Teams';
+  - no border on the disabled Join now in Dark and High contrast;
+  - the lobby title 37 (compact 31) from the heading's top: OST's 16 px heading is 22 tall, Teams' 21.
+- Not lobby-only, so filed as a separate pre-join task: Dark's cards #292929, High contrast's missing logo and the block closing up (title 158.36), High contrast's unusable Phone card and chosen-card border, the 1 px frame, the radio labels' x (55.17 vs 48), the test link's hover colour, and the buttons' shadow.
 <!-- SECTION:NOTES:END -->
