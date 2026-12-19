@@ -264,9 +264,13 @@ async fn a_missing_stream_is_asked_once_until_it_may_exist() {
     saved(&client).await.unwrap();
     followed(&client).await.unwrap();
     assert_eq!((reads("48:saved"), reads("48:threads")), (2, 1));
-    // Something saved, followed or reminded here: every stream again.
-    streams_may_exist();
+    // Something saved, followed or reminded here: every stream again, and
+    // a 404 just after isn't kept (the service writes the stream a moment
+    // later: Codex on #764, a first reminder's retry).
+    streams_may_exist(&client);
     saved(&client).await.unwrap();
     followed(&client).await.unwrap();
     assert_eq!((reads("48:saved"), reads("48:threads")), (3, 2));
+    saved(&client).await.unwrap();
+    assert_eq!(reads("48:saved"), 4);
 }

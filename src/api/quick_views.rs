@@ -528,10 +528,10 @@ pub fn mark_saved(
 static MISSING: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
     std::sync::Mutex::new(None);
 
-/// Whose stream: the account and the stream (and, in tests, the test
-/// server, so tests at once don't share what's missing).
-fn missing_key(client: &TeamsClient, conv: &str) -> String {
-    let k = format!("{} {conv}", client.self_mri().unwrap_or_default());
+/// Whose streams: the account (and, in tests, the test server, so tests at
+/// once don't share what's missing).
+fn account_key(client: &TeamsClient) -> String {
+    let k = client.self_mri().unwrap_or_default();
     #[cfg(any(test, feature = "test-support"))]
     if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
         return format!("{k}@{addr}#{id}");
@@ -539,18 +539,43 @@ fn missing_key(client: &TeamsClient, conv: &str) -> String {
     k
 }
 
-/// Saved, followed or reminded here (a reply chain's metadata written):
-/// the streams may exist now, so every one is read again.
-pub fn streams_may_exist() {
-    MISSING.lock().unwrap_or_else(|e| e.into_inner()).take();
+/// One account's stream.
+fn missing_key(client: &TeamsClient, conv: &str) -> String {
+    format!("{} {conv}", account_key(client))
 }
+
+/// Saved, followed or reminded here (a reply chain's metadata written):
+/// the account's streams may exist now, so every one is read again, and
+/// for [`STREAM_MADE_IN`] a 404 isn't kept: the service writes the new
+/// stream a second or so later, and the reads that look for it then would
+/// find the first one's 404 (Codex on #764: a first reminder's retry).
+pub fn streams_may_exist(client: &TeamsClient) {
+    let who = account_key(client);
+    let mine = format!("{who} ");
+    if let Some(set) = MISSING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        set.retain(|k| !k.starts_with(&mine));
+    }
+    MAY_EXIST_SINCE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(who, std::time::Instant::now());
+}
+
+/// When something here last may have made a stream, by account
+/// ([`streams_may_exist`]).
+type MadeAt = std::collections::HashMap<String, std::time::Instant>;
+static MAY_EXIST_SINCE: std::sync::Mutex<Option<MadeAt>> = std::sync::Mutex::new(None);
+
+/// How long after something here may have made a stream its 404 isn't kept.
+const STREAM_MADE_IN: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// A push named `conv` (a `48:` stream): it exists now, and the next read
 /// asks the service.
 pub fn stream_changed(conv: &str) {
     if let Some(set) = MISSING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         let tail = format!(" {conv}");
-        set.retain(|k| !(k.ends_with(&tail) || k.contains(&format!("{tail}@"))));
+        set.retain(|k| !k.ends_with(&tail));
     }
 }
 
@@ -575,11 +600,19 @@ async fn read(client: &TeamsClient, conv: &str) -> Result<serde_json::Value> {
         // stream yet: the chat service answers 404, and the list is empty
         // (and stays so, unread, until a push names it).
         Err(e) if is_missing(&e) => {
-            MISSING
+            let making = MAY_EXIST_SINCE
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .get_or_insert_with(Default::default)
-                .insert(key);
+                .as_ref()
+                .and_then(|m| m.get(&account_key(client)))
+                .is_some_and(|at| at.elapsed() < STREAM_MADE_IN);
+            if !making {
+                MISSING
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get_or_insert_with(Default::default)
+                    .insert(key);
+            }
             Ok(empty())
         }
         Err(e) => Err(e),

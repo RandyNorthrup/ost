@@ -3057,6 +3057,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // A slice that failed isn't kept: this list shows what was read, and
     // the next load reads them all again.
     let mut failed = false;
+    // (Whether every slice was read: what the list leaves out is known not
+    // to exist only then; TASK-0893's bot chats, Codex on #764.)
+    let mut whole_list = true;
     if !fresh {
         let mut back = raw
             .pointer("/_metadata/backwardLink")
@@ -3085,6 +3088,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .map(std::mem::take)
                 .unwrap_or_default();
             if page.is_empty() {
+                back.clear();
                 break;
             }
             older.extend(page);
@@ -3094,6 +3098,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .unwrap_or_default()
                 .to_string();
         }
+        whole_list = !failed && back.is_empty();
         *OLDER.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((std::time::Instant::now(), older, pages));
     }
@@ -3640,7 +3645,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // Teams' Most recent order (checked on winpc 2026-11-15: an empty Meet
     // now chat joined after a one-on-one's last message lists above it).
     chats.sort_by(|a, b| b.activity_ms.cmp(&a.activity_ms));
-    note_listed(client, &chats);
+    note_listed(client, whole_list.then_some(&chats[..]));
     Ok(chats)
 }
 
@@ -3661,18 +3666,26 @@ fn lister(client: &TeamsClient) -> String {
     k
 }
 
-fn note_listed(client: &TeamsClient, chats: &[ChatInfo]) {
-    LISTED
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(Default::default)
-        .insert(
-            lister(client),
-            chats
-                .iter()
-                .map(|c| (c.id.to_ascii_lowercase(), c.messaging_disabled))
-                .collect(),
-        );
+/// The last list read's chats, or None when it read only part of the
+/// list (an older slice failed, or the slices ran past their cap): what a
+/// partial list leaves out may still exist, so none counts as listed.
+fn note_listed(client: &TeamsClient, chats: Option<&[ChatInfo]>) {
+    let mut listed = LISTED.write().unwrap_or_else(|e| e.into_inner());
+    let listed = listed.get_or_insert_with(Default::default);
+    match chats {
+        Some(chats) => {
+            listed.insert(
+                lister(client),
+                chats
+                    .iter()
+                    .map(|c| (c.id.to_ascii_lowercase(), c.messaging_disabled))
+                    .collect(),
+            );
+        }
+        None => {
+            listed.remove(&lister(client));
+        }
+    }
 }
 
 /// Whether the last list read named `chat_id`, and if so whether messaging
