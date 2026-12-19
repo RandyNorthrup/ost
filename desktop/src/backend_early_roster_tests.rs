@@ -89,9 +89,16 @@ async fn a_roster_push_watch_reads_the_list_only_while_pushes_are_missing() {
     assert_eq!(registered.load(SeqCst), 0);
     // Missing for 25 s: read at 3, 13 and 23 s, then the pushes come.
     let start = tokio::time::Instant::now();
-    let end = roster_push_watch(|| start.elapsed() >= Duration::from_secs(25), || true, read).await;
+    let end = roster_push_watch(
+        || start.elapsed() >= Duration::from_secs(25),
+        || true,
+        register,
+        read,
+    )
+    .await;
     assert_eq!(end, PushWatchEnd::PushedLate(3));
     assert_eq!(reads.load(SeqCst), 3);
+    assert_eq!(registered.load(SeqCst), 1, "registered again once only");
     assert!(start.elapsed() < Duration::from_secs(34));
     // The call goes while they're missing: no more reads.
     let gone = AtomicBool::new(false);
