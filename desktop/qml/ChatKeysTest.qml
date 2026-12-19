@@ -1131,7 +1131,7 @@ Item {
             root.md = Object.assign({}, root.md, { ev: ev, chat: chat })
             root.check("the meeting chat is listed before declining", true)
             root.shot("meeting-before")
-            Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: "decline", send: true, note: "" }))
+            Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: "Decline", send: true, note: "" }))
             root.msGo("declined", 200)
             return
         }
@@ -1140,7 +1140,9 @@ Item {
             const ev = root.testMeeting()
             if (!ev) return
             if (!root.md.sent) {
-                const response = root.meetingPhase.slice(5)
+                // (api::calendar::respond's words: "Accept", "Tentative", "Decline".)
+                const word = root.meetingPhase.slice(5)
+                const response = word.charAt(0).toUpperCase() + word.slice(1)
                 root.log("rsvp:", response, "event response before:", ev.response, "chat:", root.meetingChat(ev))
                 Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: response, send: true, note: "" }))
                 root.md = Object.assign({}, root.md, { sent: true })
