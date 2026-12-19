@@ -4574,3 +4574,67 @@ fn compatibility_forms_and_case_folding_dont_hide_a_name() {
     assert_eq!(v[0]["text"], "Thanks Attendee");
     forget();
 }
+
+/// TASK-0903: a hidden name written with look-alike letters from another
+/// script (its Unicode TR39 skeleton: a Cyrillic "А" and "е" for the Latin
+/// letters) is found, in text and in HTML; a digit for a letter, ASCII
+/// look-alikes, is out of scope and stays.
+#[test]
+fn a_name_in_look_alike_letters_is_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let mut v = json!([{ "sender_mri": PRESENTER,
+        "text": "Hi \u{410}nn L\u{435}\u{435}, welcome",
+        "html": "<p>Hi <b>\u{410}nn</b> L\u{435}e</p>" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "Hi Attendee, welcome");
+    let html = v[0]["html"].as_str().unwrap();
+    assert!(
+        html.contains("Attendee") && !html.contains("nn") && !html.contains('L'),
+        "{html}"
+    );
+    // Text that only shares letters isn't touched; "4nn L33" is out of scope.
+    let mut v = json!([{ "sender_mri": PRESENTER, "text": "4nn L33 and \u{410}nna" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "4nn L33 and \u{410}nna");
+    assert_eq!(looks("\u{410}nn L\u{435}\u{435}"), looks("Ann Lee"));
+    assert_eq!(looks("Ann"), "ann");
+    forget();
+}
+
+/// TASK-0903: a hidden name with its letters spaced out by one repeated
+/// separator ("A.n.n L.e.e", "A n n L e e", "A-n-n") is found; mixed
+/// separators, and ordinary text with single letters, are left as they are.
+#[test]
+fn a_name_with_its_letters_spaced_out_is_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    for (text, masked) in [
+        ("Hi A.n.n L.e.e!", "Hi Attendee!"),
+        ("Hi A.n.n. L.e.e. there", "Hi Attendee. there"),
+        ("Hi A n n L e e!", "Hi Attendee!"),
+        ("Hi A-n-n L-e-e", "Hi Attendee"),
+        ("Hi A_n_n L_e_e", "Hi Attendee"),
+    ] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": text }]);
+        current().scrub(&mut v, false);
+        assert_eq!(v[0]["text"], masked, "{text}");
+    }
+    for kept in ["Hi A.n-n L.e.e", "a b c d", "U.S.A. and A n n", "Ann. Lee"] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": kept }]);
+        current().scrub(&mut v, false);
+        assert_eq!(v[0]["text"], kept, "{kept}");
+    }
+    // In HTML too, across tags.
+    let mut v = json!([{ "sender_mri": PRESENTER, "html": "<p>Hi <i>A.n.n</i> L.e.e</p>" }]);
+    current().scrub(&mut v, false);
+    let html = v[0]["html"].as_str().unwrap();
+    assert!(
+        html.contains("Attendee") && !html.contains("L.e.e"),
+        "{html}"
+    );
+    assert!(spaced_letters("A.n.n") && !spaced_letters("A.n") && !spaced_letters("An.n.n"));
+    forget();
+}
