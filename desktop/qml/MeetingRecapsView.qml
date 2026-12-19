@@ -111,6 +111,12 @@ Rectangle {
     property int listGeneration: 0
     function reloadForMasking() {
         root.closeHomePopups()
+        // (An audio recap's list and its captions: read again through the
+        // masking as it is now.)
+        if (root.podcasts) root.loadPodcasts()
+        root.transcriptCues = []
+        root.transcriptState = ""
+        if (root.detailTab === "transcript") root.loadTranscript()
         if (root.days.length === 0 && !root.loading) return
         root.listGeneration++
         root.loading = false

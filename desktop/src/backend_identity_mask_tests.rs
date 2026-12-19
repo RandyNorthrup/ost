@@ -964,7 +964,9 @@ const NO_PEOPLE: [&str; 154] = [
 ];
 
 /// Signals that can name a meeting's people: masked where they're emitted.
-const PEOPLE_SIGNALS: [&str; 8] = [
+const PEOPLE_SIGNALS: [&str; 9] = [
+    // Suggested replies (one can name someone the meeting hides).
+    "smart_replies_ready",
     // An avatar's name looked up by its id (person_name refuses a hidden
     // person's).
     "person_name_ready",
@@ -979,7 +981,7 @@ const PEOPLE_SIGNALS: [&str; 8] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 88] = [
+const NO_PEOPLE_SIGNALS: [&str; 87] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -1047,7 +1049,6 @@ const NO_PEOPLE_SIGNALS: [&str; 88] = [
     "setting_saved",
     "share_done",
     "shared_window_moved",
-    "smart_replies_ready",
     "stopped",
     "store_reply",
     "suggested_invoke_done",
@@ -3589,6 +3590,13 @@ fn copies_of_people_are_republished_or_let_go() {
         .unwrap();
     assert!(window[at..at + 400].contains("meetingReport.close()"));
     assert!(window[at..at + 400].contains("win.breakoutNames = n"));
+    // A private chat tab with someone now hidden closes; one being made
+    // doesn't open (Codex security review).
+    assert!(
+        window[at..at + 1200]
+            .contains("if (t.members.some(m => hidden(m.id))) win.closePrivateTab(t.threadId)")
+    );
+    assert!(window[at..at + 1200].contains("win.pendingPrivateChat = null"));
 }
 
 /// Every view that names people is published again, on a masking change,
@@ -4333,4 +4341,164 @@ fn a_failed_recorder_lookup_is_tried_again() {
     let retry = &src[at..at + 1400];
     assert!(retry.contains("forget_compliance_asked(&call, &bots);"));
     assert!(retry.contains("compliance_call_key(&slot).as_deref() == Some(call.as_str())"));
+}
+
+/// Two cards on one message whose inputs show alike ("Attendee" for two
+/// hidden defaults): an action on one maps back to its own card's values,
+/// not the first match in the message (Codex).
+#[test]
+fn a_cards_inputs_map_back_to_that_card_alone() {
+    use crate::backend::chat::{card_pairs, card_restored, shown_card_index};
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut r = roster("attendee");
+    r[2]["identity_masked"] = json!(true);
+    r[2]["unmasked_name"] = json!("");
+    set(mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)"));
+    let card = |who: &str| {
+        json!({ "content": { "type": "AdaptiveCard", "body": [
+        { "type": "Input.Text", "id": "assignee", "value": who } ],
+        "actions": [{ "type": "Action.Submit", "title": "Assign" }] } })
+    };
+    let raw =
+        json!([{ "id": "1", "sender_mri": "28:bot", "cards": [card("Ann Lee"), card("Bob Ray")] }]);
+    let masked: Value = serde_json::from_str(&scrub_chat_json(THREAD, &raw.to_string())).unwrap();
+    assert_eq!(
+        masked[0]["cards"][1]["content"]["body"][0]["value"],
+        "Attendee"
+    );
+    let key = "card-invoke-9:1:1";
+    let i = shown_card_index(key).unwrap();
+    assert_eq!(i, 1);
+    let pairs = card_pairs(&raw[0]["cards"][i], &masked[0]["cards"][i]);
+    let action = masked[0]["cards"][1]["content"]["actions"][0].clone();
+    let (_, inputs) = card_restored(&pairs, action, json!({ "assignee": "Attendee" }));
+    assert_eq!(inputs["assignee"], "Bob Ray");
+    let src = include_str!("backend_chat.rs");
+    assert!(src.contains(".and_then(shown_card_index)"));
+    forget();
+}
+
+/// The version of a card kept to map its actions back is the one the view
+/// keeps: an older request's answer arriving after a newer one's doesn't
+/// replace it, nor does an answer to a request made before the masking
+/// changed (BotCardActions drops both; Codex).
+#[test]
+fn the_card_kept_for_mapping_back_is_the_one_the_view_keeps() {
+    use crate::backend::chat::{card_request_seq, newer_card_request};
+    assert_eq!(card_request_seq("card-invoke-34:7|refresh:1:0"), Some(7));
+    assert_eq!(card_request_seq("card-invoke-34:12|1:0"), Some(12));
+    assert_eq!(card_request_seq("conv-invoke-12:1:0"), None);
+    assert!(newer_card_request(Some(8), Some(7)));
+    assert!(
+        !newer_card_request(Some(6), Some(7)),
+        "an older answer after a newer one"
+    );
+    assert!(newer_card_request(Some(1), None));
+    assert!(newer_card_request(None, Some(3)));
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("pub fn card_invoke(").unwrap();
+    let invoke = &src[at..at + 12000];
+    assert!(invoke.contains("let generation = *self.masking_generation();"));
+    assert!(invoke.contains("&& *this.masking_generation() == generation"));
+    assert!(invoke.contains("&& newer_card_request(request_seq, kept_seq)"));
+    let actions = include_str!("../qml/BotCardActions.qml");
+    assert!(actions.contains("if (req && (root.installedSeqs[key] || 0) > req.seq) return"));
+}
+
+/// Sweep (TASK-0642), red-drilled: a private chat still being made with
+/// someone the meeting now hides doesn't open, and an open one closes.
+#[test]
+fn sweep_a_private_chat_with_someone_now_hidden_closes_or_never_opens() {
+    let window = include_str!("../qml/CallWindow.qml");
+    let at = window
+        .find("function onMaskingGenerationChanged() {")
+        .unwrap();
+    let handler = &window[at..at + 1400];
+    assert!(
+        handler.contains(
+            "const hidden = id => win.people.some(p => p.id === id && p.identity_hidden)"
+        )
+    );
+    assert!(
+        handler.contains("if (t.members.some(m => hidden(m.id))) win.closePrivateTab(t.threadId)")
+    );
+    assert!(handler.contains(
+        "if (win.pendingPrivateChat && win.pendingPrivateChat.people.some(m => hidden(m.id))) win.pendingPrivateChat = null"
+    ));
+    // (The one that opens it reads it: dropped, it opens nothing.)
+    assert!(window.contains("const p = win.pendingPrivateChat"));
+    assert!(window.contains("if (!p || p.oids !== oids"));
+}
+
+/// Sweep (TASK-0642), red-drilled: a give/take control alert naming someone
+/// the meeting now hides goes.
+#[test]
+fn sweep_a_control_alert_naming_someone_now_hidden_goes() {
+    let window = include_str!("../qml/CallWindow.qml");
+    let at = window
+        .find("function onMaskingGenerationChanged() {")
+        .unwrap();
+    assert!(window[at..at + 1600].contains(
+        "if (win.controlAlert && win.controlAlert.mri && hidden(win.controlAlert.mri)) win.controlAlert = null"
+    ));
+}
+
+/// Sweep (TASK-0642), red-drilled: suggested replies are masked by their
+/// chat's meeting as they are published (a suggestion can name someone it
+/// hides), classed as a signal naming people, and dropped on a masking
+/// change.
+#[test]
+fn sweep_suggested_replies_are_masked_and_dropped_on_a_masking_change() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let set = json!({ "text": [{ "value": "Thanks, Ann Lee!" }] }).to_string();
+    let shown = scrub_chat_json(THREAD, &set);
+    assert!(
+        !shown.contains("Ann Lee") && shown.contains("Thanks, Attendee!"),
+        "{shown}"
+    );
+    forget();
+    let chat = include_str!("backend_chat.rs");
+    let at = chat.find("pub fn load_smart_replies(").unwrap();
+    assert!(
+        chat[at..at + 1800].contains("let json = identity_mask::scrub_chat_json(&chat, &json);")
+    );
+    assert!(PEOPLE_SIGNALS.contains(&"smart_replies_ready"));
+    let conversation = include_str!("../qml/Conversation.qml");
+    let at = conversation
+        .find("function onMaskingGenerationChanged() {")
+        .unwrap();
+    assert!(conversation[at..at + 300].contains("root.smartReplies = null"));
+}
+
+/// Sweep (TASK-0642), red-drilled: an audio recap's list and its captions
+/// (no meeting to go by) lose the hidden names this session's masks know,
+/// and are read again on a masking change.
+#[test]
+fn sweep_audio_recaps_are_scrubbed_and_read_again() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let captions = json!({ "text": "WEBVTT\n\n00:00.000 --> 00:02.000\nAnn Lee shared the plan." });
+    let out = scrub_with_every_mask(&captions.to_string());
+    assert!(
+        !out.contains("Ann Lee") && out.contains("Attendee"),
+        "{out}"
+    );
+    forget();
+    assert_eq!(
+        scrub_with_every_mask(&captions.to_string()),
+        captions.to_string()
+    );
+    let qobject = include_str!("backend_qobject.rs");
+    assert!(qobject.contains("matches!(kind.as_str(), \"podcasts\" | \"podcastCaptions\")"));
+    assert!(qobject.contains("identity_mask::scrub_with_every_mask(&answer)"));
+    let recaps = include_str!("../qml/MeetingRecapsView.qml");
+    let at = recaps.find("function reloadForMasking() {").unwrap();
+    let reload = &recaps[at..at + 600];
+    assert!(reload.contains("if (root.podcasts) root.loadPodcasts()"));
+    assert!(reload.contains("root.transcriptCues = []"));
+    assert!(reload.contains("if (root.detailTab === \"transcript\") root.loadTranscript()"));
 }

@@ -1634,6 +1634,31 @@ pub(crate) fn shared_items(chat_id: &str, mut items: Value) -> Value {
     items
 }
 
+/// `json` (an answer with no meeting to go by: an audio recap's list or
+/// captions) with the hidden names every meeting masked this session knows
+/// taken out (each mask's text pass; TASK-0642).
+pub(crate) fn scrub_with_every_mask(json: &str) -> String {
+    let masks: Vec<Mask> = {
+        let s = state();
+        s.call
+            .iter()
+            .chain(s.kept.values())
+            .filter(|m| m.active && m.viewer_attendee)
+            .cloned()
+            .collect()
+    };
+    if masks.is_empty() {
+        return json.to_string();
+    }
+    let Ok(mut v) = serde_json::from_str::<Value>(json) else {
+        return json.to_string();
+    };
+    for mask in masks {
+        mask.scrub(&mut v, false);
+    }
+    serde_json::to_string(&v).unwrap_or_else(|_| json.to_string())
+}
+
 /// A search hit with no chat (a file's: who last changed or shared it) as
 /// every meeting masked this session allows: the hidden names it knows
 /// taken out of its people fields (it has no identity to go by; the name

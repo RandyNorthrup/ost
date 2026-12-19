@@ -3944,6 +3944,14 @@ Window {
             const n = {}
             for (const p of win.people) if (!p.you && p.id) n[p.id] = p.name
             win.breakoutNames = n
+            // A private chat with someone the meeting now hides closes (its
+            // tab names them as they were), and one still being made with
+            // them doesn't open (Codex security review).
+            const hidden = id => win.people.some(p => p.id === id && p.identity_hidden)
+            for (const t of win.privateTabs.slice()) if (t.members.some(m => hidden(m.id))) win.closePrivateTab(t.threadId)
+            if (win.pendingPrivateChat && win.pendingPrivateChat.people.some(m => hidden(m.id))) win.pendingPrivateChat = null
+            // (And a give/take control alert naming someone now hidden.)
+            if (win.controlAlert && win.controlAlert.mri && hidden(win.controlAlert.mri)) win.controlAlert = null
         }
     }
     MeetingReportDialog {
