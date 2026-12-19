@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T06:24:00Z'
-updated_date: '2026-12-18T22:34:00Z'
+updated_date: '2026-12-19T04:02:00Z'
 labels:
   - parity
   - desktop
@@ -45,4 +45,9 @@ cal32 (testpc2, Teams 26304, 2026-12-18 18:30-18:45 UTC; test3 invites test2; Li
 cal33 (testpc2, OST only, 2026-12-18 21:10-21:24 UTC; #728's build of a8751942c; test accounts, all deleted after):
 - AC #3 checked live: the room chip's page opened in Light, Dark and High contrast (OST Test Room, Available, 162 wide; Teams' 164), side by side with cal30's Teams captures; OST's removal sent the update (Graph after: the room gone from the attendees and the place, Microsoft Teams Meeting left). Still different, for the next pull request: Teams' room glyph is a filled door (OST: door-20's outline), and Teams' Tracking lists the room under Accepted (OST lists the people only).
 - AC #1 checked live: Activity's RSVP popover for a 3:30 PM invitation starts at 3 PM, the invitation (unanswered, hatched) and the busy block side by side. From the side by side with cal32, built after it: the hour labels centred over the hours' column just under their line (Teams' glyphs 5 px below it), dashed half-hour lines (3 on, 2 off), a tile's lines cut at a word without an ellipsis, a 1 px white outline in High contrast.
+
+cal34 (testpc2, Teams 26334.1703.5459.7547, 2026-12-19 03:30-03:43 UTC; test accounts, deleted after; Light, Dark, High contrast):
+- AC #2, the invitation's page beside Activity: tabs Chat, Shared, Details, Recap, Meeting Whiteboard, +1 (Q&A), Add a tab, as on 26304; labels 14/20 #424242, the picked one 600 #242424 with a 3 px #5B5FC7 line 8 in; +1 #616161; the tabs 2 after the whole title (448 of a 1112 px page). Join 96x32 #5B5FC7, 14/600, no icon. Tracking 234 wide, its rows where OST's are; an unanswered attendee 'No response'. An updated invitation's time row is a banner: #FFFEF5 / #4C4400 / black, a 1 px #FDE300 / #FDEA3D / white edge, radius 3, a 16 px calendar, the new time 14/500 then the old one struck through, #817400 / #FEEE66 / white. Teams' event (mt v2.0) has no old time: it comes with the Activity item (read in cal35).
+- The organizer's page: the command bar as on 26304 (from Series on, Teams' items 3 to 5 px further right: text widths). Tracking lists the room under its answer: a 20 px door on #5B5FC7 / #7F85F5 / #FFF200 (white / #242424 / black), its name alone #616161 / #ADADAD / white; group headings 12/600 #707070 / #999999 / #999999. The room chip's glyph is Fluent's filled conference room at 14.
+- Built on cal-invite-page: the tabs (from the meeting's chat: SkypeTeamsProperties cid, else the join link), Shared, Add a tab on the meeting chat, 'No response', the room in Tracking, Join without its icon, the title and Tracking widths, the chip glyph, the banner (its old time to come).
 <!-- SECTION:NOTES:END -->

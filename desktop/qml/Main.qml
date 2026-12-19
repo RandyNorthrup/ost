@@ -5488,8 +5488,11 @@ Window {
     // configuration (Back returns to the picker).
     /// A channel meeting's Add a tab: `home` is its post
     /// ("<channel>;messageid=<post>"), where the tab goes.
+    // (A channel meeting's home is its post; another meeting's its chat,
+    // whose picker is a meeting chat's.)
     function openMeetingTabPicker(home, calendar) {
         tabConfig.meetingCalendar = calendar || needCalendar()
+        if (home.indexOf(";messageid=") < 0) { tabPicker.showTabs(home, "meeting", ""); return }
         const channel = home.split(";")[0]
         const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         const t = teams.find(t => (t.channels || []).some(c => c.id === channel))

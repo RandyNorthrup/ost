@@ -78,6 +78,12 @@ pub struct ActivityItem {
     /// `displayBannerV2`: "true", "false", or "GNS" for your settings).
     pub display_banner: String,
     pub display_banner_v2: String,
+    /// An app's activity: its `templateParameters` and `location`, as the
+    /// service sent them (null when it has none). Kept whole: what a page
+    /// opened from the item needs can be there and nowhere else (the
+    /// calendar's update and its old time, TASK-0863).
+    pub template_params: serde_json::Value,
+    pub location: serde_json::Value,
     /// What the second pass (`resolve`) still needs.
     #[serde(skip)]
     pending: Option<Pending>,
@@ -1290,6 +1296,16 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         thread_type: thread_type.clone(),
         display_banner: c("displayBanner"),
         display_banner_v2: c("displayBannerV2"),
+        template_params: if graph {
+            json_of(ctx.get("templateParameters"))
+        } else {
+            serde_json::Value::Null
+        },
+        location: if graph {
+            json_of(ctx.get("location"))
+        } else {
+            serde_json::Value::Null
+        },
         pending: needs_more.then_some(pending),
     })
 }
@@ -2015,6 +2031,14 @@ mod tests {
                 items[0].actor_name.as_str()
             ),
             ("app", "981bbfd0-5eb8-4393-8158-bfff69d2d6b5", "Ann")
+        );
+        // (Kept on the item too, whole.)
+        assert_eq!(items[0].template_params["subject"], "OST TEST 73 agenda");
+        assert!(
+            items[0].location["Custom"]
+                .as_str()
+                .unwrap()
+                .contains("<StartDateTime>2026-11-21T01:00:00Z</StartDateTime>")
         );
         let p = items[0].pending.as_ref().unwrap();
         assert_eq!(p.params["subject"], "OST TEST 73 agenda");

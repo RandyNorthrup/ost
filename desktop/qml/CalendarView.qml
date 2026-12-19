@@ -697,6 +697,8 @@ Item {
         needForm()
         formLayer.visible = true; layerOpen = true
         form.detail = ({})
+        // (Its old time only from the update that opened it: hostEvent.)
+        form.previousTime = null
         form.openEvent(ev, !!ev.is_organizer, scope || "")
         calendarAction("detail", JSON.stringify({ id: ev.id, calendar: ev.calendar_id || "" }))
         // Outlook's form reads the rest from Outlook (GetCalendarEvent) and
@@ -3420,7 +3422,7 @@ Item {
         if (!formFree()) return false
         hostedMissing = false; hostedFailed = null
         var e = hostedEventOf(m)
-        if (e) { hostEvent(host, e); return true }
+        if (e) { hostEvent(host, e, null, m); return true }
         var d = new Date(m.start || "")
         if (isNaN(d)) return false
         // (Not in the loaded events: its week read afresh, as the loaded
@@ -3441,7 +3443,9 @@ Item {
     /// lookup's answer comes.
     property string windowsJson: ""
     onWindowsJsonChanged: settlePendingHosted()
-    function hostEvent(host, e, list) {
+    /// (`m`, Activity's meeting: an update's old time, m.previous, for the
+    /// page's time-change banner.)
+    function hostEvent(host, e, list, m) {
         if (pendingHosted) { lookupDone(pendingHosted.key); pendingHosted = null }
         hostedMissing = false
         // (Activity hosts a work account's meetings only: Main asks for none on a personal one.)
@@ -3451,12 +3455,13 @@ Item {
         // changes discarded.)
         var kept = keepHostedEdits && form && form.event && form.event.id === e.id
         // (Another meeting in place of one left with changes: Discard event first.)
-        if (!kept && guardRetained(function () { hostEvent(host, e) })) return
+        if (!kept && guardRetained(function () { hostEvent(host, e, list, m) })) return
         keepHostedEdits = false
         if (!kept) openPage(e, "")
         if (form) {
             // (That day's events, for the RSVP popover's day view.)
             if (!kept) root.form.dayEvents = root.sameDayEvents(list || root.events, e)
+            if (!kept) root.form.previousTime = m && m.previous ? m.previous : null
             form.parent = host
             formLayer.visible = false; layerOpen = false
             formHost = host
@@ -3476,7 +3481,7 @@ Item {
             return
         }
         var he = hostedEventOf(ph.m, list)
-        if (he) hostEvent(ph.host, he, list)
+        if (he) hostEvent(ph.host, he, list, ph.m)
         else { lookupDone(ph.key); pendingHosted = null; hostedMissing = true }
     }
     /// The form back in the calendar (its pane closed or left).
