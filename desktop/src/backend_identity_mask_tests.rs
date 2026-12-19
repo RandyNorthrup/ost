@@ -3815,16 +3815,32 @@ fn qml_code(src: &str) -> String {
     out
 }
 
-/// `v` up to the end of its statement: a `;` or a line end outside
-/// brackets, or the bracket that closes around it.
+/// `v` up to the end of its statement: a `;` outside brackets, the bracket
+/// that closes around it, or a line end where the expression doesn't go on
+/// (before anything, after a line ending in an operator, or before a line
+/// starting with one, it does: `x =\n    p.name`; Codex).
 fn qml_statement(v: &str) -> &str {
+    const ENDS: [char; 17] = [
+        '=', '+', '-', '*', '/', '%', '?', ':', '|', '&', ',', '(', '[', '{', '!', '<', '>',
+    ];
+    const STARTS: [&str; 11] = [".", "?", ":", "||", "&&", "+", "-", "*", "/", "%", ","];
     let mut depth = 0i32;
     for (i, c) in v.char_indices() {
         match c {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' if depth == 0 => return &v[..i],
             ')' | ']' | '}' => depth -= 1,
-            ';' | '\n' if depth == 0 => return &v[..i],
+            ';' if depth == 0 => return &v[..i],
+            '\n' if depth == 0 => {
+                let so_far = v[..i].trim();
+                let next = v[i + 1..].trim_start_matches([' ', '\t']);
+                if !so_far.is_empty()
+                    && !so_far.ends_with(ENDS)
+                    && !STARTS.iter().any(|s| next.starts_with(s))
+                {
+                    return &v[..i];
+                }
+            }
             _ => {}
         }
     }
@@ -4317,6 +4333,10 @@ Item {
         other = p.name
         label = "x = p.name"
         tally.push({ id: p.mri })
+        root.held2 =
+            p.displayName
+        root.joined = others
+            .map(o => o.name)
     }
     readonly property string bound: someone.name
     onPicked: p => box.title = p.name
@@ -4338,6 +4358,8 @@ Item {
         [
             ("stash".to_string(), false),
             ("tally".to_string(), false),
+            ("held2".to_string(), false),
+            ("joined".to_string(), false),
             ("box.title".to_string(), false),
             ("held".to_string(), true),
             ("menu.who".to_string(), true),
@@ -4385,7 +4407,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 125] = [
+const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 129] = [
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],
@@ -4566,6 +4588,13 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 125] = [
     ),
     ("ChannelPageTab.qml", &["pageName"], NotMeeting("a page")),
     (
+        "ChannelPosts.qml",
+        &["rattach.context"],
+        Reloaded(
+            "the chat's last three messages as it shows them (masked), read again each time the attach menu opens",
+        ),
+    ),
+    (
         "ChannelWindow.qml",
         &["compose.quote"],
         NotMeeting("a channel post's quote (a channel's posts, not a meeting chat)"),
@@ -4624,6 +4653,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 125] = [
     ),
     (
         "ComposeBox.qml",
+        &["editFiles"],
+        NotMeeting("your own message's files, being edited"),
+    ),
+    (
+        "ComposeBox.qml",
         &["editLoop", "editLocalFiles"],
         NotMeeting("a Loop component or files"),
     ),
@@ -4646,6 +4680,13 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 125] = [
         "ContextlessDialog.qml",
         &["fresh"],
         NotMeeting("the directory's people and your chats"),
+    ),
+    (
+        "Conversation.qml",
+        &["cloudAttach.context"],
+        Reloaded(
+            "the chat's last three messages as it shows them (masked), read again each time the attach menu opens",
+        ),
     ),
     (
         "Conversation.qml",
@@ -4984,6 +5025,13 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 125] = [
         "PostBody.qml",
         &["postLoop.name", "fluidLoop.name"],
         NotMeeting("a Loop component"),
+    ),
+    (
+        "PostThread.qml",
+        &["cloudAttach.context"],
+        Reloaded(
+            "the chat's last three messages as it shows them (masked), read again each time the attach menu opens",
+        ),
     ),
     (
         "PostThread.qml",
