@@ -295,8 +295,8 @@ pub fn to_i420_for(
 /// Whether exactly half of `w`x`h` is what fits in `want` (as
 /// `camera::fit` works it out), with sides that halve twice (the chroma).
 fn halves(w: u32, h: u32, want: (u32, u32)) -> bool {
-    w % 4 == 0
-        && h % 4 == 0
+    w.is_multiple_of(4)
+        && h.is_multiple_of(4)
         && w > 0
         && h > 0
         && fit_within(w, h, want.0.max(2), want.1.max(2)) == (w / 2, h / 2)
