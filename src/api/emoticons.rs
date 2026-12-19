@@ -636,9 +636,8 @@ impl ReactionPrefs {
 
 /// The user's reaction settings, or Teams' defaults when unreadable.
 pub async fn reaction_prefs(client: &super::client::TeamsClient) -> ReactionPrefs {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v = match client.chat_get(&url).await {
-        Ok(r) => r.json::<serde_json::Value>().await.unwrap_or_default(),
+    let v = match super::user_props::user_properties(client).await {
+        Ok(v) => (*v).clone(),
         Err(_) => serde_json::Value::Null,
     };
     ReactionPrefs::from_properties(&v)

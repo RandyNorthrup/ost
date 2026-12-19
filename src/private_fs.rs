@@ -86,6 +86,34 @@ pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// A place in order for a snapshot of some kept state, taken while its
+/// lock is held: later snapshots get later places (see
+/// [`write_private_in_order`]).
+pub fn next_snapshot() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// [`write_private`] a snapshot taken at `order` ([`next_snapshot`]),
+/// unless a later snapshot of the same file was written already: two
+/// writers that took their snapshots in one order and write them in the
+/// other leave the newer one, not the older. Failures are logged as `what`.
+pub fn write_private_in_order(path: &Path, bytes: &[u8], order: u64, what: &str) {
+    static WRITTEN: std::sync::Mutex<Option<std::collections::HashMap<std::path::PathBuf, u64>>> =
+        std::sync::Mutex::new(None);
+    let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    let written = written.get_or_insert_with(Default::default);
+    if written.get(path).is_some_and(|&w| w >= order) {
+        return;
+    }
+    match write_private(path, bytes) {
+        Ok(()) => {
+            written.insert(path.to_path_buf(), order);
+        }
+        Err(e) => tracing::debug!("{what} not kept: {e}"),
+    }
+}
+
 /// Write `bytes` to `path`, readable only by its owner, atomically: a
 /// fresh temporary file of its own (`create_new`, 0600: never an existing
 /// file whose mode would stay, never another writer's), synced, renamed
@@ -266,6 +294,22 @@ mod tests {
     fn mode(p: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt;
         std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    // TASK-0707 (Codex on #486): snapshots written out of order leave the
+    // newer one.
+    #[test]
+    fn an_older_snapshot_never_overwrites_a_newer_one() {
+        let d = dir("order");
+        let f = d.join("kept.json");
+        let (older, newer) = (next_snapshot(), next_snapshot());
+        write_private_in_order(&f, b"newer", newer, "test");
+        write_private_in_order(&f, b"older", older, "test");
+        assert_eq!(std::fs::read(&f).unwrap(), b"newer");
+        let latest = next_snapshot();
+        write_private_in_order(&f, b"latest", latest, "test");
+        assert_eq!(std::fs::read(&f).unwrap(), b"latest");
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

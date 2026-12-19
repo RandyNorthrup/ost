@@ -1,0 +1,316 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! The signed-in user's properties (`GET /v1/users/ME/properties`), read
+//! once for everyone asking and kept for a minute (TASK-0883).
+//!
+//! OST read them 10 times at start, one request per reader (favorites,
+//! settings, call accessibility, reactions, teams order, read receipts,
+//! the channels layout), and again with every chat list read; that endpoint
+//! drew TASK-0849's only 429 (Retry-After 180 s). Teams 26304's start-up
+//! reads it 0 times. Readers asking while a read is on its way wait for it
+//! and share its answer, and a read within [`KEPT_FOR`] of it uses it too.
+//! A change written here (`chat_request` of `…/users/ME/properties?name=…`)
+//! makes the next read ask again ([`wrote`]). The service's refusal (a
+//! 4xx such as an account's "UserProperties not found") is kept like an
+//! answer, as an [`HttpError`]; a throttle, a server error or a failed
+//! connection isn't kept.
+
+use super::client::{HttpError, TeamsClient};
+use anyhow::{Context, Result};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How long a read's answer is used.
+pub const KEPT_FOR: Duration = Duration::from_secs(60);
+
+/// A read's answer: the properties, or the service's refusal (status, URL,
+/// body).
+#[derive(Clone)]
+enum Answer {
+    Props(Arc<serde_json::Value>),
+    Refused(u16, String, String),
+}
+
+impl Answer {
+    fn into_result(self) -> Result<Arc<serde_json::Value>> {
+        match self {
+            Answer::Props(v) => Ok(v),
+            Answer::Refused(status, url, body) => Err(anyhow::Error::new(HttpError {
+                status,
+                url,
+                body,
+                retry_after: None,
+            })),
+        }
+    }
+}
+
+/// The last answer: when it came, and the write count it was asked under.
+struct Kept {
+    at: Instant,
+    writes: u64,
+    answer: Answer,
+}
+
+/// One account's properties: its writes begun or ended so far ([`wrote`]),
+/// and the last answer (its lock held while a read is on its way, so the
+/// readers asking meanwhile wait for it).
+#[derive(Default)]
+struct Slot {
+    writes: AtomicU64,
+    kept: tokio::sync::Mutex<Option<Kept>>,
+}
+
+static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
+
+/// Whose properties: the account and the URL (and, in tests, the test
+/// server, so tests at once don't share an answer).
+fn key(client: &TeamsClient, url: &str) -> String {
+    let k = format!("{} {url}", client.self_mri().unwrap_or_default());
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+        return format!("{k}@{addr}#{id}");
+    }
+    k
+}
+
+fn properties_url(client: &TeamsClient) -> String {
+    format!("{}/v1/users/ME/properties", client.chat_service_url())
+}
+
+fn slot(client: &TeamsClient) -> Arc<Slot> {
+    SLOTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(key(client, &properties_url(client)))
+        .or_default()
+        .clone()
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// Whether a test keeps answers (`keep_in_this_test`): the tests that
+    /// change a mock's properties between reads read them each time.
+    static KEEP_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether an answer is used again: always, but in a test with its own mock
+/// server that didn't ask for it (readers asking at once still share one).
+fn keeping() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    if crate::auth::token_hosts::test_route::id().is_some() {
+        return KEEP_IN_TEST.with(|k| k.get());
+    }
+    true
+}
+
+/// This test's reads keep their answers, as the app's do.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn keep_in_this_test() {
+    KEEP_IN_TEST.with(|k| k.set(true));
+}
+
+/// Whether `url` names the user's properties (any of them).
+fn is_user_properties(url: &str) -> bool {
+    url.split('?')
+        .next()
+        .is_some_and(|p| p.ends_with("/v1/users/ME/properties"))
+}
+
+/// `client` is sending a request other than a read of `url`, or its answer
+/// came: if it writes a user property, the next read asks the service again
+/// (both times, so a read on its way meanwhile isn't kept either).
+pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
+    if method != reqwest::Method::GET && is_user_properties(url) {
+        slot(client).writes.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// The user's properties as the chat service has them, shared and kept for
+/// [`KEPT_FOR`].
+pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Value>> {
+    let url = properties_url(client);
+    let slot = slot(client);
+    let asked = Instant::now();
+    let mut kept = slot.kept.lock().await;
+    let writes = slot.writes.load(Ordering::SeqCst);
+    // (Kept within the minute; in a test that doesn't keep answers, only
+    // one that came while this reader waited.)
+    if let Some(k) = kept.as_ref()
+        && k.writes == writes
+        && k.at.elapsed() < KEPT_FOR
+        && (keeping() || k.at >= asked)
+    {
+        tracing::debug!("user properties shared");
+        return k.answer.clone().into_result();
+    }
+    tracing::debug!("user properties read");
+    let read: Result<Arc<serde_json::Value>> = async {
+        let v: serde_json::Value = client
+            .chat_get(&url)
+            .await?
+            .json()
+            .await
+            .context("User properties reply")?;
+        Ok(Arc::new(v))
+    }
+    .await;
+    let answer = match &read {
+        Ok(v) => Some(Answer::Props(v.clone())),
+        Err(e) => e
+            .chain()
+            .find_map(|c| c.downcast_ref::<HttpError>())
+            .filter(|h| (400..500).contains(&h.status) && h.status != 429)
+            .map(|h| Answer::Refused(h.status, h.url.clone(), h.body.clone())),
+    };
+    *kept = answer.map(|answer| Kept {
+        at: Instant::now(),
+        writes,
+        answer,
+    });
+    read
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod tests {
+    use super::*;
+    use crate::test_support::{MockServer, Reply};
+    use serde_json::json;
+
+    const PROPS: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties";
+
+    fn reads(server: &MockServer) -> usize {
+        server
+            .requests()
+            .iter()
+            .filter(|r| r.method == "GET" && r.url.split('?').next() == Some(PROPS))
+            .count()
+    }
+
+    /// TASK-0883: start-up's readers of the user properties, together, make
+    /// one request; a read within the minute uses it; a write here makes the
+    /// next read ask again, and so does the minute passing.
+    #[tokio::test]
+    async fn start_ups_readers_share_one_read_kept_for_a_minute() {
+        keep_in_this_test();
+        let server = MockServer::start();
+        let client = server.sign_in();
+        server.on("GET", PROPS, |_| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            Reply::json(
+                200,
+                json!({
+                    "favorites": "{\"19:fav@thread.v2\":1}",
+                    "readReceiptsEnabled": "false",
+                    "enableChannelsV2": "true"
+                }),
+            )
+        });
+        server.json(
+            "PUT",
+            &format!("{PROPS}?name=readReceiptsEnabled"),
+            200,
+            json!({}),
+        );
+        let (favorites, receipts, channels, all, settings) = tokio::join!(
+            crate::api::messages::favorites(&client),
+            crate::api::messages::read_receipts_enabled(&client),
+            crate::api::channels::new_posts_at_bottom(&client),
+            crate::api::preferences::all_properties(&client),
+            crate::api::preferences::call_accessibility_settings(&client),
+        );
+        assert_eq!(favorites.unwrap(), ["19:fav@thread.v2"]);
+        assert!(!receipts.unwrap());
+        assert!(channels.is_ok());
+        assert!(all.is_ok() && settings.is_ok());
+        assert_eq!(reads(&server), 1);
+        // Within the minute: no request.
+        crate::api::messages::favorites(&client).await.unwrap();
+        assert_eq!(reads(&server), 1);
+        // A property written here: the next read asks again.
+        crate::api::messages::set_read_receipts_enabled(&client, true)
+            .await
+            .unwrap();
+        crate::api::messages::favorites(&client).await.unwrap();
+        assert_eq!(reads(&server), 2);
+        // Older than the minute: asked again.
+        slot(&client)
+            .kept
+            .try_lock()
+            .unwrap()
+            .as_mut()
+            .expect("an answer")
+            .at = Instant::now()
+            .checked_sub(KEPT_FOR + Duration::from_secs(1))
+            .unwrap();
+        crate::api::messages::favorites(&client).await.unwrap();
+        assert_eq!(reads(&server), 3);
+    }
+
+    /// An account that never saved a property (404 "UserProperties not
+    /// found"): each reader reads it as before, from one request; a server
+    /// error isn't kept.
+    #[tokio::test]
+    async fn no_properties_reads_as_before_and_a_server_error_isnt_kept() {
+        keep_in_this_test();
+        let server = MockServer::start();
+        let client = server.sign_in();
+        server.sequence(
+            "GET",
+            PROPS,
+            vec![
+                Reply::json(404, json!({"message": "UserProperties not found"})),
+                Reply::json(500, json!({})),
+            ],
+        );
+        let all = crate::api::preferences::all_properties(&client)
+            .await
+            .unwrap();
+        assert_eq!(all, json!({}));
+        let settings = crate::api::preferences::call_accessibility_settings(&client).await;
+        assert!(settings.is_ok(), "{:?}", settings.err());
+        assert!(crate::api::messages::favorites(&client).await.is_err());
+        assert_eq!(reads(&server), 1);
+        // A write: asked again; a server error then isn't kept.
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{PROPS}?name=favorites"),
+        );
+        let failed = crate::api::preferences::all_properties(&client).await;
+        assert!(failed.is_err());
+        let failed = crate::api::preferences::all_properties(&client).await;
+        assert!(failed.is_err());
+        assert_eq!(reads(&server), 3);
+    }
+
+    #[tokio::test]
+    async fn only_a_write_of_a_user_property_counts() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let writes = || slot(&client).writes.load(Ordering::SeqCst);
+        wrote(
+            &client,
+            &reqwest::Method::GET,
+            &format!("{PROPS}?name=favorites"),
+        );
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            "https://x/v1/users/ME/conversations/19:a/properties?name=x",
+        );
+        assert_eq!(writes(), 0);
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{PROPS}?name=favorites"),
+        );
+        assert_eq!(writes(), 1);
+    }
+}

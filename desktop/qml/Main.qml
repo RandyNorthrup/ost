@@ -2709,7 +2709,7 @@ Window {
     }
     readonly property var profileCard: profileCardHolder.item
     function needProfileCard() { return profileCardHolder.get() }
-    Connections { target: backend; function onProfileRequested(mri) { needProfileCard().show(mri) } }
+    Connections { target: backend; function onProfileRequested(mri, name, presence) { needProfileCard().request(mri, name, presence) } }
     // The compact card hovering a picture or name opens.
     HoverCard {
         id: hoverCard
