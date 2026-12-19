@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Raised hands numbered as Teams numbers them (TASK-0597).
 // `node --test desktop/tests/`.
 import { test } from "node:test";

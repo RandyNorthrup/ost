@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """qmllint over desktop/qml, against a baseline (CONTRIBUTING.md "Code style").
 
 Runs Qt's qmllint on every .qml file (one process per file, in parallel, so
@@ -54,6 +56,7 @@ Usage: tools/lint/qmllint.py [--update] [--strict] [--jobs N] [files...]
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +64,9 @@ import tempfile
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import backend_qmltypes  # noqa: E402  (the com.ost.desktop types, from the Rust)
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 QML = os.path.join(ROOT, "desktop", "qml")
@@ -127,17 +133,51 @@ def place(source, dest):
         shutil.copy2(source, dest)
 
 
+SINGLETON = re.compile(r"^\s*pragma\s+Singleton\b", re.M)
+
+
+def qmldir_for(directory):
+    """The qmldir `directory`'s QML types have in the build (TASK-0816): each
+    type, and as a singleton each file that says `pragma Singleton` (the ones
+    desktop/build.rs registers as singletons: IconCache, Mri, Presence).
+    Without it qmllint takes a singleton for an ordinary type, and every file
+    that uses one gets an [import] finding and its members as missing. None
+    when the directory has no QML types."""
+    lines = []
+    for name in sorted(os.listdir(directory)):
+        path = os.path.join(directory, name)
+        if name.endswith(".qml") and name[:1].isupper() and os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                single = SINGLETON.search(f.read())
+            lines.append(f"{'singleton ' if single else ''}{name[:-4]} 1.0 {name}")
+    return "\n".join(lines) + "\n" if lines else None
+
+
 def mirror_of(directory, scratch):
     """This thread's scratch copy of `directory`'s files (hard links: qmllint
-    doesn't import a directory's types from symbolic links)."""
+    doesn't import a directory's types from symbolic links), with the qmldir
+    its types have in the build (qmldir_for) where it has none of its own."""
     mirrors = _mirrors.__dict__.setdefault("by_dir", {})
     if (scratch, directory) not in mirrors:
         mirror = tempfile.mkdtemp(dir=scratch)
         for name in os.listdir(directory):
             if os.path.isfile(os.path.join(directory, name)):
                 place(os.path.join(directory, name), os.path.join(mirror, name))
+        qmldir = None if os.path.exists(os.path.join(directory, "qmldir")) else qmldir_for(directory)
+        if qmldir:
+            with open(os.path.join(mirror, "qmldir"), "w", encoding="utf-8") as f:
+                f.write(qmldir)
         mirrors[scratch, directory] = mirror
     return mirrors[scratch, directory]
+
+
+def types_dir(scratch):
+    """The folder holding com.ost.desktop's type description, made from the
+    Rust bridges (backend_qmltypes; TASK-0664), for qmllint's -I."""
+    folder = os.path.join(scratch, "types")
+    if not os.path.isdir(os.path.join(folder, "com")):
+        backend_qmltypes.write(folder)
+    return folder
 
 
 def lint(path, scratch):
@@ -160,7 +200,11 @@ def lint(path, scratch):
             f.write(text)
         with tempfile.NamedTemporaryFile(suffix=".json", dir=scratch) as tmp:
             run = subprocess.run(
-                [QMLLINT, "--json", tmp.name, copy], capture_output=True, text=True, check=False, timeout=300
+                [QMLLINT, "-I", types_dir(scratch), "--json", tmp.name, copy],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=300,
             )
             if run.returncode < 0:
                 return rel, [], f"qmllint crashed (signal {-run.returncode})", False
@@ -208,6 +252,7 @@ def main():
         tempfile.TemporaryDirectory(prefix="qmllint-", dir=os.path.join(ROOT, "target")) as scratch,
         ThreadPoolExecutor(max_workers=args.jobs) as pool,
     ):
+        types_dir(scratch)  # (made once, before the threads read it)
         results = list(pool.map(lambda path: lint(path, scratch), files))
 
     try:

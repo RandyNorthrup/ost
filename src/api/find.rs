@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Find in chat, as Teams searches a conversation (captured on winpc
 //! 2026-11-10): Substrate's search service, `POST
 //! https://substrate.office.com/searchservice/api/v2/query`.
@@ -705,6 +708,7 @@ pub async fn search(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

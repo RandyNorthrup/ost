@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' video effects on your camera: the background (None, Standard or
 //! Portrait blur, one of Teams' catalog backgrounds, still or animated, or
 //! a picture of your own), Adjust brightness and Soft focus. The choices are settings (shared with
@@ -648,6 +651,44 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// One of a meeting theme's pictures (its logo or background, TASK-0780),
+/// fetched once from the media store with the Skype token and kept, as
+/// `file://` for QML; empty when it can't be had.
+pub async fn theme_image(uri: &str) -> String {
+    let Some(id) = teams_cli::api::meeting_branding::ams_object_id(uri) else {
+        return String::new();
+    };
+    let Some(path) = theme_file(&id) else {
+        return String::new();
+    };
+    if !path.exists() {
+        let fetched = async {
+            let client = teams_cli::api::client::TeamsClient::new().await?;
+            let bytes = client.ams_get_capped(uri, BACKGROUND_MAX_BYTES).await?;
+            std::fs::create_dir_all(theme_dir())?;
+            write_atomic(&path, &bytes)
+        };
+        if let Err(e) = fetched.await {
+            tracing::warn!("meeting theme picture: {e:#}");
+            return String::new();
+        }
+    }
+    format!("file://{}", path.display())
+}
+
+fn theme_dir() -> PathBuf {
+    crate::backend::cache_base().join("meeting-themes")
+}
+
+/// A safe file name for a theme picture's object id.
+fn theme_file(id: &str) -> Option<PathBuf> {
+    let ok = !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    ok.then(|| theme_dir().join(format!("{id}.img")))
+}
+
 /// Fetch one of your organization's backgrounds (once; kept after).
 async fn download_tenant(e: &TenantEntry) -> anyhow::Result<PathBuf> {
     let id = e.id.trim_start_matches(TENANT_PREFIX);
@@ -1099,6 +1140,7 @@ fn play(path: &Path, generation: u64) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // Teams' "Don't need the floating window?" (the floating UFD the call

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Calendar domain (docs/desktop-backend.md): the calendar's events
 //! (the main view's range and calendar windows of their own), its actions
 //! (respond, schedule, update, cancel, availability), live meetings and
@@ -121,9 +124,29 @@ pub(crate) fn live_meetings_json() -> String {
         .unwrap_or_default()
 }
 
+/// The clock in ms, for how long a made event has waited (TASK-0768).
+fn now_ms() -> u64 {
+    u64::try_from(teams_cli::clock::now_ms()).unwrap_or_default()
+}
+
 /// Load the shown calendars again (after a change made elsewhere).
 pub(crate) fn refresh() {
     CALENDAR.with(|c| c.refresh_calendar());
+}
+
+/// An event deleted outside the calendar's own actions (an appointment's
+/// Delete goes through the backend's deleteEvent): a made event still
+/// waiting for a read is forgotten too, so the next read can't bring it
+/// back (TASK-0768).
+pub(crate) fn forget_created(id: &str) {
+    let args = serde_json::json!({ "id": id });
+    CALENDAR.with(|mut c| {
+        let keep = calendar_logic::forget_pending(&c.rust().pending_created, &args);
+        if keep != c.rust().pending_created {
+            c.as_mut().rust_mut().pending_created = keep;
+            c.as_mut().show_pending();
+        }
+    });
 }
 
 #[derive(Default)]
@@ -136,6 +159,10 @@ pub struct CalendarRust {
     attendance_json: QString,
     /// The calendar range last shown (UTC start, end), for refreshing.
     calendar_range: Option<(String, String)>,
+    /// Events you just made, shown until a read has them (TASK-0768), and
+    /// the last read of the range on view, which only a read changes.
+    pending_created: Vec<calendar_logic::Pending>,
+    last_read: Option<serde_json::Value>,
     /// The calendar windows' ranges by window key, and their events.
     calendar_window_ranges: HashMap<String, (String, String)>,
     calendar_window_events: HashMap<String, serde_json::Value>,
@@ -369,6 +396,77 @@ impl qobject::CalendarBackend {
         });
     }
 
+    /// A new event shown at once, as Teams shows it (TASK-0768): what the
+    /// create call answered goes into the calendar until a read has it (a
+    /// minute at most). (With no range on view yet, the view's first read
+    /// takes it.) False when the answer has no event to show (a range read
+    /// is then the caller's).
+    pub(super) fn show_created(
+        mut self: Pin<&mut Self>,
+        answer: &str,
+        form: &serde_json::Value,
+    ) -> bool {
+        let answer: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
+        let form: api::calendar::MeetingForm =
+            serde_json::from_value(form.clone()).unwrap_or_default();
+        let Some(event) = api::calendar::created_event(&answer, &form) else {
+            return false;
+        };
+        let now = now_ms();
+        self.as_mut()
+            .rust_mut()
+            .pending_created
+            .push(calendar_logic::Pending {
+                event: serde_json::to_value(&event).unwrap_or_default(),
+                made_ms: now,
+            });
+        self.as_mut().show_pending();
+        // The calendar's live sync (TASK-0636) reads the range again when
+        // the server says the calendar changed; only if no read has the
+        // event 30 s on, one more read.
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let _ = qt.queue(|mut this| {
+                if !this.rust().pending_created.is_empty() {
+                    this.as_mut().refresh_calendar();
+                }
+            });
+        });
+        true
+    }
+
+    /// The last read with the events still waiting for one (not what the
+    /// calendar shows, which holds them already: a second create mustn't
+    /// take the first's copy for a read of it).
+    fn show_pending(mut self: Pin<&mut Self>) {
+        let read = self.rust().last_read.clone().unwrap_or_else(|| json!([]));
+        let (shown, _) =
+            calendar_logic::merge_pending(&read, &self.rust().pending_created, now_ms());
+        self.as_mut().keep_waiting();
+        self.as_mut()
+            .set_calendar_json(QString::from(shown.to_string().as_str()));
+        // (Detached calendar windows show it too.)
+        if !self.rust().calendar_window_events.is_empty() {
+            self.as_mut().publish_calendar_windows();
+        }
+    }
+
+    /// The events just made that some view's read (the main calendar's or a
+    /// Calendar window's) doesn't have yet: each view's reads are its own,
+    /// so one view's read ends no other's wait (a minute at most).
+    fn keep_waiting(mut self: Pin<&mut Self>) {
+        let keep = {
+            let r = self.rust();
+            let main = r.last_read.clone().unwrap_or_else(|| json!([]));
+            let reads: Vec<&serde_json::Value> = std::iter::once(&main)
+                .chain(r.calendar_window_events.values())
+                .collect();
+            calendar_logic::still_waiting(&r.pending_created, &reads, now_ms())
+        };
+        self.as_mut().rust_mut().pending_created = keep;
+    }
+
     /// Reload the calendar range last shown (after scheduling something),
     /// and each calendar window's.
     pub(super) fn refresh_calendar(mut self: Pin<&mut Self>) {
@@ -427,10 +525,33 @@ impl qobject::CalendarBackend {
                             .rust_mut()
                             .calendar_window_events
                             .insert(key, events);
+                        this.as_mut().keep_waiting();
                         this.as_mut().publish_calendar_windows();
                     });
                 }
-                Err(e) => tracing::warn!("calendar window failed: {}", short_error(&e)),
+                Err(e) => {
+                    tracing::warn!("calendar window failed: {}", short_error(&e));
+                    // (Its answer all the same, {error}, so what waits on
+                    // it (Activity's meeting lookup) can say so; a window
+                    // that has its events already keeps them through a
+                    // failed refresh: the next one brings them up to date.)
+                    let error = short_error(&e);
+                    let _ = qt.queue(move |mut this| {
+                        if this.rust().calendar_window_ranges.get(&key) != Some(&range) {
+                            return;
+                        }
+                        if calendar_logic::keeps_events_on_failure(
+                            this.rust().calendar_window_events.get(&key),
+                        ) {
+                            return;
+                        }
+                        this.as_mut()
+                            .rust_mut()
+                            .calendar_window_events
+                            .insert(key, json!({ "error": error }));
+                        this.as_mut().publish_calendar_windows();
+                    });
+                }
             }
         });
     }
@@ -450,7 +571,11 @@ impl qobject::CalendarBackend {
     }
 
     pub(super) fn publish_calendar_windows(mut self: Pin<&mut Self>) {
-        let text = calendar_logic::windows_json(&self.rust().calendar_window_events);
+        let text = calendar_logic::windows_json(
+            &self.rust().calendar_window_events,
+            &self.rust().pending_created,
+            now_ms(),
+        );
         self.as_mut()
             .set_calendar_windows_json(QString::from(text.as_str()));
     }
@@ -475,8 +600,19 @@ impl qobject::CalendarBackend {
                         if this.rust().calendar_range.as_ref() != Some(&range) {
                             return;
                         }
+                        // (With the events you just made that it doesn't
+                        // have yet, TASK-0768.)
+                        let read: serde_json::Value =
+                            serde_json::from_str(&text).unwrap_or_else(|_| json!([]));
+                        this.as_mut().rust_mut().last_read = Some(read.clone());
+                        let (shown, _) = calendar_logic::merge_pending(
+                            &read,
+                            &this.rust().pending_created,
+                            now_ms(),
+                        );
+                        this.as_mut().keep_waiting();
                         this.as_mut()
-                            .set_calendar_json(QString::from(text.as_str()))
+                            .set_calendar_json(QString::from(shown.to_string().as_str()))
                     });
                 }
                 Err(e) => tracing::warn!("calendar failed: {}", short_error(&e)),
@@ -503,6 +639,10 @@ impl qobject::CalendarBackend {
         }
         let qt = self.qt_thread();
         let op2 = op.clone();
+        // (For what the calendar shows after it: a new event's form, and
+        // the event a change names, TASK-0768.)
+        let made_form = args["form"].clone();
+        let change_args = args.clone();
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let result: anyhow::Result<serde_json::Value> = async {
@@ -516,6 +656,13 @@ impl qobject::CalendarBackend {
                     // beyond Graph, its time suggestions, and what it saves
                     // at once (email reminders, a new category,
                     // attachments).
+                    // The test harness's checks of Outlook's start-up
+                    // (TASK-0809): its language and time zone post on its
+                    // own, and the mailbox's settings. Test builds only.
+                    #[cfg(feature = "test-harness")]
+                    "outlookLanguage" => api::calendar::save_outlook_language_and_time_zone().await,
+                    #[cfg(feature = "test-harness")]
+                    "mailboxSettings" => api::calendar::mailbox_settings_for_test(&client).await,
                     "outlookEvent" => {
                         let mut v = api::event_form::outlook_event(&s("id")).await?;
                         v["id"] = s("id").into();
@@ -860,7 +1007,16 @@ impl qobject::CalendarBackend {
                     }
                     "schedule" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
-                        api::calendar::schedule(&client, &form, &me).await
+                        let mut made = api::calendar::schedule(&client, &form, &me).await?;
+                        // (A work account's reads name events by Graph's
+                        // immutable id: the copy shown at once takes it too,
+                        // so opening or cancelling it works before a read.
+                        // Teams 26334 also reads the new item after its
+                        // create.)
+                        if !client.is_personal() && form.channel.is_none() && form.calendar_id.is_empty() {
+                            api::calendar::with_immutable_id(&client, &mut made).await;
+                        }
+                        Ok(made)
                     }
                     "update" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
@@ -950,7 +1106,27 @@ impl qobject::CalendarBackend {
                 if calendar_logic::changes_events(&op2) {
                     set_status(&error);
                     if error.is_empty() {
-                        this.as_mut().refresh_calendar();
+                        // (Teams 26334 reads only the new item after its
+                        // create, not the range: shown from the answer, the
+                        // range comes with live sync or the fallback read.)
+                        let shown = op2 == "schedule" && this.as_mut().show_created(&text, &made_form);
+                        if op2 != "schedule" && !this.rust().pending_created.is_empty() {
+                            // (A cancel or a removal of an event just made
+                            // ends its wait: a read without it mustn't bring
+                            // it back. Other changes show on its copy.)
+                            let keep = if calendar_logic::removes_event(&op2) {
+                                calendar_logic::forget_pending(&this.rust().pending_created, &change_args)
+                            } else {
+                                calendar_logic::patch_pending(&this.rust().pending_created, &op2, &change_args)
+                            };
+                            if keep != this.rust().pending_created {
+                                this.as_mut().rust_mut().pending_created = keep;
+                                this.as_mut().show_pending();
+                            }
+                        }
+                        if !shown {
+                            this.as_mut().refresh_calendar();
+                        }
                     }
                 }
                 // Teams for personal use's toast after the event page's

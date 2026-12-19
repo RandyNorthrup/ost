@@ -1,15 +1,30 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # OST's linters for everything but Rust (CONTRIBUTING.md "Code style"); CI
 # runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
-# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|all]...
+# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|changelog|all]...
 #
-#   qml  qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
+#   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
+#        check), then qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
-#        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h
+#        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
+#        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
+#        (CI on a pull request: the ones it changes, see tidy_files below)
 #   js   ESLint (eslint.config.mjs) over the .js and .mjs files; needs
 #        `npm ci --prefix tools/lint` once
 #   sh   ShellCheck over every shell script
 #   py   Ruff (ruff.toml) over every Python tool
+#   cov  Rust test code is marked to stay out of the coverage figures
+#        (tools/lint/coverage_off.py; --fix there adds what's missing)
+#   spdx every source file starts with its copyright and licence lines
+#        (tools/ci/spdx_headers.py; --fix adds them)
+#   tasks  no added task-file line names a later task (AGENTS.md: "Never
+#        reference future tasks (only tasks with id < current task id)";
+#        tools/lint/task_refs.py, against the PR's base or origin/main)
+#   changelog  changelog.d's fragments are well formed, and the change adds
+#        no entry to CHANGELOG.md's Unreleased section (tools/ci/changelog.py,
+#        against the PR's base or origin/main)
 #
 # Every part fails on any finding. Tools are found on PATH, or set
 # QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
@@ -25,6 +40,12 @@ shell_scripts() {
 }
 
 lint_qml() {
+  echo "== Harness modes, one file each"
+  # A mode's blocks go in its own HarnessMode_<flag>.qml, not
+  # HarnessTimers.qml, and HarnessModes.qml lists them all (TASK-0866;
+  # tools/harness/harness_modes.py, its tests first).
+  python3 -m unittest tools/harness/test_harness_modes.py || return 1
+  python3 tools/harness/harness_modes.py check || return 1
   echo "== qmllint"
   # The wrapper's own tests first: its check for files qmllint cuts short
   # (tools/lint/test_qmllint.py), against this qmllint.
@@ -32,10 +53,41 @@ lint_qml() {
   # In CI (GitHub sets CI=true) a qmllint other than the baseline's fails
   # instead of warning; locally another Qt only warns.
   if [ "${CI:-}" = true ]; then
-    python3 tools/lint/qmllint.py --strict --jobs "$jobs"
+    python3 tools/lint/qmllint.py --strict --jobs "$jobs" || return 1
   else
-    python3 tools/lint/qmllint.py --jobs "$jobs"
+    python3 tools/lint/qmllint.py --jobs "$jobs" || return 1
   fi
+  # Pointer-only buttons (a TapHandler or MouseArea instead of a Control)
+  # must work by keyboard too; the count per file may only shrink (TASK-0857).
+  echo "== keyboard access of pointer-only buttons"
+  python3 -m unittest tools/lint/test_qml_keyboard.py || return 1
+  python3 tools/lint/qml_keyboard.py
+}
+
+# The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
+# TIDY_FILES names ("none": no file). ci.yml's Changed files job sets it on a
+# pull request to the .cpp files the pull request changes, or to "all" when
+# it changes what every file is checked against (a header, .clang-tidy, this
+# script, the workflow, the build dependencies); main, tags and every other
+# run check all of them. A name that isn't an existing desktop/src/*.cpp
+# file of plain characters means all of them.
+tidy_files() {
+  case ${TIDY_FILES:-all} in
+    all) printf '%s\n' desktop/src/*.cpp; return ;;
+    none) return ;;
+  esac
+  set -f  # (the names as given, never as patterns)
+  # shellcheck disable=SC2086  # one file name per word
+  names=$(printf '%s\n' $TIDY_FILES)
+  set +f
+  if printf '%s\n' "$names" | grep -qvxE 'desktop/src/[A-Za-z0-9_][A-Za-z0-9_.-]*\.cpp'; then
+    printf '%s\n' desktop/src/*.cpp
+    return
+  fi
+  for f in $names; do
+    [ -f "$f" ] || { printf '%s\n' desktop/src/*.cpp; return; }
+  done
+  printf '%s\n' "$names"
 }
 
 lint_cpp() {
@@ -45,6 +97,13 @@ lint_cpp() {
   # each failure returns explicitly.)
   "${CLANG_FORMAT:-clang-format}" --dry-run --Werror desktop/src/*.cpp desktop/src/*.h || return 1
   echo "== clang-tidy"
+  files=$(tidy_files)
+  all=$(printf '%s\n' desktop/src/*.cpp | wc -l)
+  if [ -z "$files" ]; then
+    echo "clang-tidy: no .cpp file to check (TIDY_FILES=none: this pull request changes none, and none of what they're checked against)"
+    return 0
+  fi
+  echo "clang-tidy: $(printf '%s\n' "$files" | wc -l) of $all .cpp files"
   "${CLANG_TIDY:-clang-tidy}" --version | sed -n 2p
   # The same headers the build compiles against (build.rs: Qt's modules
   # and FFmpeg), as system headers so their own findings don't count.
@@ -54,7 +113,7 @@ lint_cpp() {
   export TIDY_FLAGS
   rm -f target/clang-tidy.*.log
   # shellcheck disable=SC2016  # expanded by the inner shell, once per file
-  printf '%s\n' desktop/src/*.cpp | xargs -P "$jobs" -n 1 sh -c \
+  printf '%s\n' "$files" | xargs -P "$jobs" -n 1 sh -c \
     '${CLANG_TIDY:-clang-tidy} --quiet "$0" -- -std=c++20 -fPIC -Idesktop/src $TIDY_FLAGS \
        > "target/clang-tidy.$(basename "$0").log" 2>&1 \
        || echo "error: clang-tidy failed on $0" >> "target/clang-tidy.$(basename "$0").log"'
@@ -85,7 +144,44 @@ lint_sh() {
 lint_py() {
   echo "== Ruff"
   "${RUFF:-ruff}" --version
-  "${RUFF:-ruff}" check .
+  "${RUFF:-ruff}" check . || return 1
+  # OST Sans (tools/fonts/build_ost_sans.py): the shipped files are the
+  # built ones, and their widths match Segoe UI's (TASK-0727).
+  python3 -m unittest tools/fonts/test_ost_sans.py || return 1
+  # The virtual FIDO2 key's authenticator and CTAPHID framing (no device or root needed).
+  python3 -m unittest tools/testinfra/fidokey/test_fidokey.py || return 1
+  # The overlap scan's pixel checks (bleed.py, seethrough.py) over synthetic windows. They need
+  # Pillow (python3-pil), which the lint venv (Ruff only) hasn't: the system interpreter runs them.
+  /usr/bin/python3 -m unittest tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py
+}
+
+lint_cov() {
+  echo "== Test code left out of coverage"
+  # The checker's own tests first (tools/lint/test_coverage_off.py).
+  python3 -m unittest tools/lint/test_coverage_off.py || return 1
+  python3 tools/lint/coverage_off.py
+}
+
+lint_spdx() {
+  echo "== SPDX headers"
+  # The tool's own tests first: where the header goes and how --fix moves
+  # the living documents' line citations (tools/ci/test_spdx_headers.py).
+  python3 -m unittest tools/ci/test_spdx_headers.py || return 1
+  python3 tools/ci/spdx_headers.py
+}
+
+lint_changelog() {
+  echo "== Changelog entries are fragments in changelog.d"
+  # The assembler's own tests first (tools/ci/test_changelog.py).
+  python3 -m unittest tools/ci/test_changelog.py || return 1
+  python3 tools/ci/changelog.py check
+}
+
+lint_tasks() {
+  echo "== Task files name no later task"
+  # The checker's own tests first (tools/lint/test_task_refs.py).
+  python3 -m unittest tools/lint/test_task_refs.py || return 1
+  python3 tools/lint/task_refs.py
 }
 
 [ $# -gt 0 ] || set -- all
@@ -93,9 +189,9 @@ mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py cov spdx tasks changelog; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|cov|spdx|tasks|changelog) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, changelog or all)" >&2; exit 2 ;;
   esac
 done
 exit $status

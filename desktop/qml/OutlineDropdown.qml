@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -9,6 +13,9 @@ import QtQuick.Controls.Basic
 // check (16) 6 in and the text at 30; disabled options greyed and inert.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file). Not
+    /// `th`: views built on this one (or making one) keep their own `th`.
+    readonly property Theme fluentTheme: theme
     /// [{label, sublabel?, display? (the button's text), disabled?}]
     property var options: []
     property int current: 0
@@ -41,7 +48,7 @@ Item {
         z: 2
         anchors.fill: parent; radius: 4
         color: "transparent"
-        border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+        border.width: 2; border.color: root.fluentTheme.dark || root.fluentTheme.highContrast ? "#FFFFFF" : "#000000"
     }
     function openList() {
         // (The options are made the first time the list opens: TASK-0484.)
@@ -57,17 +64,17 @@ Item {
     Rectangle {
         id: hcFill1
         anchors.fill: parent; radius: 4
-        color: root.filled ? theme.pick("#F5F5F5", "#141414", "#000000") : theme.surface
-        border.color: root.filled ? "transparent" : !root.enabled ? theme.pick("#E0E0E0", "#424242", "#FFFFFF") : hover.hovered ? theme.strokeHover : theme.stroke; border.width: 0.67
-        Rectangle { visible: !root.filled || list.opened; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened ? 2 : 0.67; color: list.opened ? theme.brand : root.enabled ? theme.textSecondary : theme.pick("#E0E0E0", "#424242", "#000000") }
+        color: root.filled ? root.fluentTheme.pick("#F5F5F5", "#141414", "#000000") : root.fluentTheme.surface
+        border.color: root.filled ? "transparent" : !root.enabled ? root.fluentTheme.pick("#E0E0E0", "#424242", "#FFFFFF") : hover.hovered ? root.fluentTheme.strokeHover : root.fluentTheme.stroke; border.width: 0.67
+        Rectangle { visible: !root.filled || list.opened; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened ? 2 : 0.67; color: list.opened ? root.fluentTheme.brand : root.enabled ? root.fluentTheme.textSecondary : root.fluentTheme.pick("#E0E0E0", "#424242", "#000000") }
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 12 - root.labelRight; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.options.length && root.current >= 0 ? (root.options[root.current].display || root.options[root.current].label) : root.placeholder
-            font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, !root.enabled ? theme.disabled : root.current >= 0 ? theme.text : theme.textSecondary)
+            font.family: root.fluentTheme.font; font.pixelSize: 14; color: root.fluentTheme.onFill(hcFill1, !root.enabled ? root.fluentTheme.disabled : root.current >= 0 ? root.fluentTheme.text : root.fluentTheme.textSecondary)
         }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.onFill(hcFill1, root.enabled ? theme.textSecondary : theme.disabled) }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.fluentTheme.onFill(hcFill1, root.enabled ? root.fluentTheme.textSecondary : root.fluentTheme.disabled) }
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: list.opened ? list.close() : root.openList() }
         Accessible.role: Accessible.ComboBox
@@ -82,7 +89,7 @@ Item {
         y: root.height + 2; width: root.width
         padding: 4
         height: Math.min(view.contentHeight, root.maxListHeight) + 8
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.fluentTheme.surface }
         onOpened: { view.currentIndex = Math.max(0, root.current); view.positionViewAtIndex(Math.max(0, root.current), ListView.Center); view.forceActiveFocus() }
         onClosed: if (view.activeFocus) root.forceActiveFocus()
         contentItem: ListView {
@@ -115,13 +122,13 @@ Item {
                 // A sublabel (12/16 #616161) goes under the label (Teams'
                 // shortcut profiles: 48 tall).
                 width: view.width; height: Math.max(32, optCol.height + 12); radius: 4
-                color: (optHover.hovered || (view.activeFocus && view.currentIndex === opt.index)) && usable ? theme.menuHover : "transparent"
-                FluentIcon { visible: opt.index === root.current; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.onFill(opt, theme.text) }
+                color: (optHover.hovered || (view.activeFocus && view.currentIndex === opt.index)) && usable ? root.fluentTheme.menuHover : "transparent"
+                FluentIcon { visible: opt.index === root.current; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: root.fluentTheme.onFill(opt, root.fluentTheme.text) }
                 Column {
                     id: optCol
                     x: 30; width: opt.width - 38; anchors.verticalCenter: parent.verticalCenter
-                    Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: opt.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, opt.usable ? theme.text : theme.disabled) }
-                    Text { visible: !!opt.modelData.sublabel; width: parent.width; wrapMode: Text.Wrap; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: opt.modelData.sublabel || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(opt, theme.textSecondary) }
+                    Text { width: parent.width; wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: opt.modelData.label; font.family: root.fluentTheme.font; font.pixelSize: 14; color: root.fluentTheme.onFill(opt, opt.usable ? root.fluentTheme.text : root.fluentTheme.disabled) }
+                    Text { visible: !!opt.modelData.sublabel; width: parent.width; wrapMode: Text.Wrap; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: opt.modelData.sublabel || ""; font.family: root.fluentTheme.font; font.pixelSize: 12; color: root.fluentTheme.onFill(opt, root.fluentTheme.textSecondary) }
                 }
                 HoverHandler { id: optHover; cursorShape: opt.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: opt.usable; onTapped: { root.picked(opt.index); list.close() } }

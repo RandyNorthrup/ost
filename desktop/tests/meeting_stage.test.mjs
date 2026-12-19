@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams' meeting stage rules (desktop/qml/meeting_stage.mjs, TASK-0601),
 // as read from Teams' calling bundles (build 26304).
 // `node --test desktop/tests/`.

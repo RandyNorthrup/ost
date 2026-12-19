@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams for personal use's Copilot app without a Microsoft 365 plan: its
@@ -17,7 +21,9 @@ import QtQuick
 // subscription again (Teams' Copilot eligibility refresh).
 Rectangle {
     id: root
-    color: theme.surface
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
+    color: root.th.surface
     signal explorePlans()
     signal viewBenefits()
     signal refreshRequested()
@@ -43,10 +49,10 @@ Rectangle {
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
-                    Text { id: heading; text: qsTr("Chat with"); font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { id: heading; text: qsTr("Chat with"); font.family: root.th.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     Image { anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "fre/monetization/copilot.png") }
                         asynchronous: true }
-                    Text { text: qsTr("Copilot in Teams"); font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { text: qsTr("Copilot in Teams"); font.family: root.th.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 }
                 Accessible.role: Accessible.Heading
                 Accessible.name: qsTr("Chat with Copilot in Teams")
@@ -54,7 +60,7 @@ Rectangle {
             Item { width: 1; height: 30 }
             Rectangle {
                 width: 600; height: 343; radius: 12; clip: true
-                color: theme.pick("#F5F5F5", "#292929", "#000000")
+                color: root.th.pick("#F5F5F5", "#292929", "#000000")
                 Repeater {
                     model: root.pictures
                     Image {
@@ -82,14 +88,15 @@ Rectangle {
                 Repeater {
                     model: 3
                     Item {
+                        id: dotItem
                         required property int index
                         width: 24; height: 32
                         Rectangle {
                             anchors.centerIn: parent
-                            width: root.shown === index ? 16 : 8; height: 8; radius: 4
-                            color: root.shown === index ? theme.text : theme.textSecondary
+                            width: root.shown === dotItem.index ? 16 : 8; height: 8; radius: 4
+                            color: root.shown === dotItem.index ? root.th.text : root.th.textSecondary
                         }
-                        TapHandler { onTapped: root.shown = index }
+                        TapHandler { onTapped: root.shown = dotItem.index }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Go to image %1").arg(index + 1)
@@ -104,7 +111,7 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: qsTr("Collaborate with an AI companion to brainstorm, draft messages, and more with a Microsoft 365 subscription.")
-                font.family: theme.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
             Item { width: 1; height: 30 }
             Row {
@@ -119,8 +126,8 @@ Rectangle {
                     id: benefits
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("View all benefits") + " →"
-                    font.family: theme.font; font.pixelSize: 14
-                    color: bh.hovered ? theme.brandHover : theme.brandForeground1
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: bh.hovered ? root.th.brandHover : root.th.brandForeground1
                     font.underline: bh.hovered
                     HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.viewBenefits() }
@@ -133,8 +140,8 @@ Rectangle {
                 id: explore
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.max(179, exploreText.implicitWidth + 40); height: 40; radius: 4
-                color: eh.pressed ? theme.pick("#444791", "#444791", "#1AEBFF") : ehh.hovered ? theme.brandHover : theme.brandFill
-                Text { id: exploreText; anchors.centerIn: parent; text: qsTr("Explore plans now"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(explore, "#FFFFFF") }
+                color: eh.pressed ? root.th.brandPressed : ehh.hovered ? root.th.brandHover : root.th.brandFill
+                Text { id: exploreText; anchors.centerIn: parent; text: qsTr("Explore plans now"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.onFill(explore, "#FFFFFF") }
                 HoverHandler { id: ehh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: eh; onTapped: root.explorePlans() }
                 Accessible.role: Accessible.Button
@@ -144,11 +151,11 @@ Rectangle {
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 4
-                Text { text: qsTr("Already have a subscription?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { text: qsTr("Already have a subscription?"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Text {
                     text: qsTr("Start using Copilot")
-                    font.family: theme.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: sh.hovered ? theme.brandHover : theme.brandForeground1
+                    font.family: root.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: sh.hovered ? root.th.brandHover : root.th.brandForeground1
                     font.underline: sh.hovered
                     HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.refreshRequested() }
@@ -166,9 +173,9 @@ Rectangle {
         property bool boxed: false
         signal picked()
         width: 32; height: 32; radius: 4
-        color: boxed ? theme.pick("#EBEBEB", "#3D3D3D", "#000000") : cbh.hovered ? theme.rowHover : "transparent"
-        border.color: boxed ? theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF") : "transparent"; border.width: 1
-        FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: theme.onFill(cb, theme.text) }
+        color: boxed ? root.th.pick("#EBEBEB", "#3D3D3D", "#000000") : cbh.hovered ? root.th.rowHover : "transparent"
+        border.color: boxed ? root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF") : "transparent"; border.width: 1
+        FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: root.th.onFill(cb, root.th.text) }
         HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.picked() }
         Accessible.role: Accessible.Button

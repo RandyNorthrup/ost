@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Effects
 
@@ -14,6 +18,8 @@ import QtQuick.Effects
 //   alert card (CallAlert: 320 wide, 14/20, Dismiss at the end).
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// {kind: "request" | "has" | "note", text, mri}
     property var alert: null
     signal give()
@@ -24,15 +30,15 @@ Item {
     readonly property bool card: !!alert && (alert.kind === "request" || alert.kind === "has")
     width: card ? 280 : 320
     height: card ? 91.33 : note.height + 21.33
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: theme.shadowAmbient }
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: theme.shadowKey }
-    Rectangle { id: surface; anchors.fill: parent; radius: 8; color: root.card ? theme.pick("#FAFAFA", "#292929", "#000000") : theme.surface }
+    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: root.th.shadowAmbient }
+    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: root.th.shadowKey }
+    Rectangle { id: surface; anchors.fill: parent; radius: 8; color: root.card ? root.th.pick("#FAFAFA", "#292929", "#000000") : root.th.surface }
     // The sharer's card.
     Text {
         visible: root.card
         x: 12; y: 6; width: 256; height: 16; verticalAlignment: Text.AlignVCenter
         text: qsTr("Presenter mode")
-        font.family: theme.font; font.pixelSize: 12; color: theme.text
+        font.family: root.th.font; font.pixelSize: 12; color: root.th.text
     }
     Text {
         visible: root.card
@@ -40,7 +46,7 @@ Item {
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: root.alert ? root.alert.text : ""
-        font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
     }
     Row {
         visible: root.card
@@ -60,15 +66,15 @@ Item {
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         textFormat: Text.PlainText
         text: root.alert ? root.alert.text : ""
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 14
+        color: root.th.text
     }
     Rectangle {
         id: hcFill1
         visible: !root.card
         x: root.width - 36; y: 6.67; width: 28; height: 28; radius: 4
-        color: dismissHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textSecondary) }
+        color: dismissHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textSecondary) }
         HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.dismissed() }
         Accessible.role: Accessible.Button
@@ -83,16 +89,16 @@ Item {
         property bool primary: false
         signal clicked()
         width: 124; height: 23.33; radius: 4
-        color: primary ? (cbHover.hovered ? theme.pick("#4F52B2", "#4F52B2", "#1AEBFF") : theme.pick("#5B5FC7", "#5B5FC7", "#1AEBFF"))
-                       : (cbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.pick("#FFFFFF", "#292929", "#000000"))
+        color: primary ? (cbHover.hovered ? root.th.pick("#4F52B2", "#4F52B2", "#1AEBFF") : root.th.pick("#5B5FC7", "#5B5FC7", "#1AEBFF"))
+                       : (cbHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.pick("#FFFFFF", "#292929", "#000000"))
         border.width: primary ? 0 : 0.67
-        border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+        border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         Text {
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: cb.label
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-            color: cb.primary ? "#FFFFFF" : theme.text
+            font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+            color: cb.primary ? "#FFFFFF" : root.th.text
         }
         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.clicked() }

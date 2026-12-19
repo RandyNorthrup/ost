@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # OST's RPM packages (ost-desktop, teams-cli) for Fedora and openSUSE,
 # built against the distribution's Rust, Qt, FFmpeg, PipeWire, OpenSSL and
 # webrtc-audio-processing by desktop/packaging/build-rpm.sh.
@@ -138,6 +141,7 @@ cargo build --release --locked %{?_smp_mflags} --bin teams-cli --features audio
 T=${CARGO_TARGET_DIR:-target}/release
 P=desktop/packaging
 install -Dm755 $T/ost-desktop %{buildroot}%{_bindir}/ost-desktop
+install -Dm755 $T/libost-websso.so %{buildroot}%{_libdir}/ost-desktop/libost-websso.so
 install -Dm755 $T/teams-cli %{buildroot}%{_bindir}/teams-cli
 install -Dm644 $P/%{appid}.desktop %{buildroot}%{_datadir}/applications/%{appid}.desktop
 install -Dm644 $P/%{appid}.png %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/%{appid}.png
@@ -146,16 +150,23 @@ install -Dm644 $P/%{appid}.metainfo.xml %{buildroot}%{_datadir}/metainfo/%{appid
 install -Dm755 $P/install-hfp-calls.sh %{buildroot}%{_datadir}/ost-desktop/install-hfp-calls.sh
 install -Dm644 $P/ost-hfp-calls.dbus.conf %{buildroot}%{_datadir}/ost-desktop/ost-hfp-calls.dbus.conf
 install -Dm644 $P/ost-hfp-calls.wireplumber.conf %{buildroot}%{_datadir}/ost-desktop/ost-hfp-calls.wireplumber.conf
+# Headset call buttons: the logged-in user's access to Telephony HID devices
+# only (udev reloads its rules itself; replug the headset).
+install -Dm644 $P/udev/70-ost-hid-telephony.rules %{buildroot}%{_prefix}/lib/udev/rules.d/70-ost-hid-telephony.rules
+install -Dm755 $P/udev/ost-hid-telephony %{buildroot}%{_prefix}/lib/udev/ost-hid-telephony
 
 %files
 %license LICENSE desktop/THIRD-PARTY-NOTICES.md
 %doc README.md
 %{_bindir}/ost-desktop
+%{_libdir}/ost-desktop/
 %{_datadir}/applications/%{appid}.desktop
 %{_datadir}/icons/hicolor/256x256/apps/%{appid}.png
 %{_datadir}/icons/hicolor/scalable/apps/%{appid}.svg
 %{_datadir}/metainfo/%{appid}.metainfo.xml
 %{_datadir}/ost-desktop/
+%{_prefix}/lib/udev/rules.d/70-ost-hid-telephony.rules
+%{_prefix}/lib/udev/ost-hid-telephony
 
 %files -n teams-cli
 %license LICENSE THIRD-PARTY-NOTICES-teams-cli.md

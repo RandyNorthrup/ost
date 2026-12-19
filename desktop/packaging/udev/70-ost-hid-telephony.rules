@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+#
+# OST: headset call controls (answer, hang up, mute, and their lights) for
+# the person logged in at the computer, as browsers' WebHID and FIDO keys'
+# rules (systemd's 70-uaccess, libfido2's 70-u2f) do for theirs.
+#
+# hidraw nodes are root's alone by default, so OST can't read a headset's
+# call buttons. This gives the active local session's user access ("uaccess",
+# which 73-seat-late.rules turns into an ACL, and takes away again when that
+# user logs out or switches away) to the hidraw nodes of USB HID devices
+# whose report descriptor has the Telephony usage page (0x0B), and to no
+# other HID device: not keyboards, mice, FIDO keys or game controllers.
+# ost-hid-telephony reads the descriptor; nothing else is changed.
+ACTION=="remove", GOTO="ost_hid_telephony_end"
+SUBSYSTEM=="hidraw", SUBSYSTEMS=="usb", PROGRAM=="ost-hid-telephony %S%p/device/report_descriptor", TAG+="uaccess"
+LABEL="ost_hid_telephony_end"

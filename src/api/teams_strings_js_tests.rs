@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! JavaScript string literals as Teams' bundles write them.
 
 use super::*;

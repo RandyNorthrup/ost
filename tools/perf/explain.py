@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Explain a benchmark run's log: for each PERF measurement, the network
 requests (RUST_LOG=…,ost_net=debug lines) logged since the PERF line before
 it, slowest first, and their count and summed time.

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
@@ -20,6 +24,8 @@ import com.ost.desktop
 // Photos go to Teams' biometric service (Backend::face_capture_submit).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
@@ -27,7 +33,7 @@ Popup {
     height: Math.min(done.visible ? done.height : 757, (parent ? parent.height : 800) - 86)
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     /// Voice is set up too (for the completion step).
@@ -167,8 +173,8 @@ Popup {
             x: 42; y: 20.6; height: 21.43
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Create your face profile")
-            font.family: theme.font; font.pixelSize: 15; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 15; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -209,7 +215,7 @@ Popup {
                 width: 600; height: 500
                 scale: 522 / 600; transformOrigin: Item.TopLeft
                 ShapePath {
-                    fillColor: theme.pick("#F5F5F5", "#1F1F1F", "#FFFFFF")
+                    fillColor: root.th.pick("#F5F5F5", "#1F1F1F", "#FFFFFF")
                     strokeWidth: -1
                     fillRule: ShapePath.OddEvenFill
                     PathSvg { path: "M597,0 C598.656854,0 600,1.34314575 600,3 L600,384 L0,384 L0,3 C0,1.34314575 1.34314575,0 3,0 L597,0 Z M300,82 C239.248678,82 190,131.248678 190,192 C190,252.751322 239.248678,302 300,302 C360.751322,302 410,252.751322 410,192 C410,131.248678 360.751322,82 300,82 Z" }
@@ -226,7 +232,7 @@ Popup {
                 x: 151; y: 57; width: 320; height: 320
                 scale: 220 / 320; transformOrigin: Item.TopLeft
                 ShapePath {
-                    strokeColor: theme.pick("#9FD89F", "#359B35", "#FFFFFF")
+                    strokeColor: root.th.pick("#9FD89F", "#359B35", "#FFFFFF")
                     strokeWidth: 8
                     fillColor: "transparent"
                     capStyle: ShapePath.FlatCap
@@ -243,7 +249,7 @@ Popup {
                 x: 261 - width / 2; y: 172 - height / 2
                 textFormat: Text.PlainText
                 text: root.count
-                font.family: theme.font; font.pixelSize: 40
+                font.family: root.th.font; font.pixelSize: 40
                 color: "white"
                 Accessible.name: ["", qsTr("One"), qsTr("Two"), qsTr("Three")][root.count]
             }
@@ -277,7 +283,7 @@ Popup {
                 delegate: Rectangle {
                     required property string modelData
                     width: 8; height: 8; radius: 4
-                    color: root.pose === modelData ? theme.brandFill : theme.pick("#C7C7C7", "#5C5C5C", "#000000")
+                    color: root.pose === modelData ? root.th.brandFill : root.th.pick("#C7C7C7", "#5C5C5C", "#000000")
                 }
             }
         }
@@ -285,8 +291,8 @@ Popup {
             x: 32; y: 520.7; width: 522; height: 32
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             text: root.pose === "Center" ? qsTr("Look straight ahead") : root.pose === "Left" ? qsTr("Look to the left") : qsTr("Look to the right")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -299,8 +305,8 @@ Popup {
                 textFormat: Text.PlainText
                 text: root.pose === "Center" ? qsTr("Make sure your face is centered in the circle. Photos are automatically captured when the countdown reaches its end.<br>Click start when ready.").split("<br>")[0]
                                              : qsTr("The photo is automatically captured when the countdown reaches its end.")
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: root.th.text
             }
             Text {
                 visible: root.pose === "Center"
@@ -308,8 +314,8 @@ Popup {
                 horizontalAlignment: Text.AlignHCenter
                 textFormat: Text.PlainText
                 text: qsTr("Make sure your face is centered in the circle. Photos are automatically captured when the countdown reaches its end.<br>Click start when ready.").split("<br>")[1]
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: root.th.text
             }
         }
         // Teams' error row: why the photo was refused, or no camera.
@@ -319,14 +325,14 @@ Popup {
                 : root.error ? (root.errors[root.error] || qsTr("Something went wrong. Please try again.")) : ""
             visible: message !== ""
             x: 32; y: 662; width: 522; spacing: 8
-            FluentIcon { name: "error-circle-20-filled"; size: 16; color: theme.pick("#C50F1F", "#DC626D", "#FFFFFF") }
+            FluentIcon { name: "error-circle-20-filled"; size: 16; color: root.th.pick("#C50F1F", "#DC626D", "#FFFFFF") }
             Text {
                 width: 498
                 textFormat: Text.PlainText
                 text: parent.message
                 wrapMode: Text.Wrap
-                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: theme.pick("#C50F1F", "#DC626D", "#FFFFFF")
+                font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                color: root.th.pick("#C50F1F", "#DC626D", "#FFFFFF")
             }
         }
         Row {

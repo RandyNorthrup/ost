@@ -29,3 +29,6 @@ __pycache__/
 
 # The linters (npm ci --prefix tools/lint)
 node_modules/
+
+# Generated from Cargo.lock (just flatpak-sources), not committed.
+/desktop/packaging/flatpak/cargo-sources.json

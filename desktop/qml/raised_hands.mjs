@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Raised hands in Teams' order (TASK-0597). Each raised hand is a
 // "raiseHands" published state whose typeRank the meeting service gives
 // in the order hands went up (a hand lowered and raised again gets a new,

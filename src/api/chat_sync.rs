@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Meeting chats' kinds (a town hall's "Event group", a meeting's
 //! "Planning group") as Teams learns them: from its chat sync, not from
 //! each meeting's thread.
@@ -20,7 +23,14 @@
 //! `GET {csa}/api/v1/teams/users/me/nonrecentchats?skipNonRecentMeeting=…`
 //! added one chat, so OST doesn't read it.
 //!
-//! OST does the same: one clean sync per session, then a delta, only when
+//! Teams keeps what its syncs said, with the token, from one start to the
+//! next: a restarted Teams asks only `updates` (testpc2, Teams 26334,
+//! 2026-12-12, TASK-0707). Its delta is also how a group chat made for you
+//! while Teams was closed reaches it with its AddMember, which the clean
+//! sync leaves out. OST keeps the same on disk with the profile: the
+//! token, the chats' kinds, meeting rosters and communities.
+//!
+//! OST does the same: one clean sync per account, then a delta, only when
 //! the chat list shows a titled meeting chat no sync has been asked about
 //! yet (a new one), at most once a minute. A chat a sync left out stays
 //! unnamed (its plain title) rather than being asked about again. A
@@ -48,6 +58,120 @@ const COMMUNITIES_EVERY: Duration = Duration::from_secs(600);
 const BACKOFF_FIRST: Duration = Duration::from_secs(5);
 /// The longest wait after refused syncs.
 const BACKOFF_MAX: Duration = Duration::from_secs(300);
+
+/// What a sync left to keep from one start to the next (`chat-sync.json`
+/// with the profile), for this account.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct Kept {
+    me: String,
+    token: Option<String>,
+    kinds: HashMap<String, String>,
+    members: HashMap<String, Vec<String>>,
+    member_versions: HashMap<String, String>,
+    asked: HashSet<String>,
+    communities: Option<Vec<Community>>,
+    /// [`SyncState::pending_new`], so a chat made while away that a start
+    /// learned of but didn't get to read is read at the next one.
+    #[serde(default)]
+    pending_new: HashSet<String>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests keep the sync state in a folder of their own, never the
+    /// profile's (none unless a test names one).
+    pub(crate) static KEPT_DIR: std::cell::RefCell<Option<std::path::PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn kept_path() -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    let dir = KEPT_DIR.with(|d| d.borrow().clone());
+    #[cfg(not(test))]
+    let dir = crate::config::Config::config_dir().ok();
+    dir.map(|d| d.join("chat-sync.json"))
+}
+
+/// The kept syncs, once per account: a new start goes on from their token
+/// with a delta, as Teams does.
+fn load_kept(s: &mut SyncState, me: &str) {
+    let me = me.to_ascii_lowercase();
+    if me.is_empty() || s.loaded_for.as_deref() == Some(me.as_str()) {
+        return;
+    }
+    if s.loaded_for.is_some() {
+        // (Another account's: none of it is this one's. Codex on #486.)
+        *s = SyncState::default();
+    }
+    s.loaded_for = Some(me.clone());
+    if s.synced_at.is_some() {
+        // (This session synced already: what it has is newer.)
+        return;
+    }
+    let Some(kept) = kept_path()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
+        .filter(|k| k.me == me)
+    else {
+        return;
+    };
+    s.token = kept.token;
+    s.kinds = kept.kinds;
+    s.members = kept.members;
+    s.member_versions = kept.member_versions;
+    s.asked = kept.asked;
+    s.pending_new = kept.pending_new;
+    s.communities = kept
+        .communities
+        .map(|list| list.into_iter().map(|c| (c.id.clone(), c)).collect());
+}
+
+/// The kept syncs' file, bytes and place in order, taken under the state's
+/// lock; written by [`write_kept`] after it is let go.
+type KeptSnapshot = Option<(std::path::PathBuf, Vec<u8>, u64)>;
+
+fn kept_snapshot(s: &SyncState) -> KeptSnapshot {
+    let (p, me) = (kept_path()?, s.loaded_for.clone()?);
+    let kept = Kept {
+        me,
+        token: s.token.clone(),
+        kinds: s.kinds.clone(),
+        members: s.members.clone(),
+        member_versions: s.member_versions.clone(),
+        asked: s.asked.clone(),
+        communities: s
+            .communities
+            .as_ref()
+            .map(|m| m.values().cloned().collect()),
+        pending_new: s.pending_new.clone(),
+    };
+    let bytes = serde_json::to_vec(&kept).ok()?;
+    Some((p, bytes, crate::private_fs::next_snapshot()))
+}
+
+/// Write a [`kept_snapshot`], only while the sign-in `session` it was asked
+/// in still holds (a sign-out in between clears the file; nothing writes it
+/// back), and only if no newer snapshot of the file was written meanwhile.
+/// Never with the state's lock held: a sign-out holds the session while it
+/// clears the state, so the locks go session, then state.
+fn write_kept(snap: KeptSnapshot, session: u64) {
+    let Some((p, bytes, order)) = snap else {
+        return;
+    };
+    crate::auth::save_in_session(session, || {
+        crate::private_fs::write_private_in_order(&p, &bytes, order, "chat sync")
+    });
+}
+
+/// A delta its token no longer answers (a client error other than a
+/// throttle): the next sync is a clean one.
+fn token_refused(e: &anyhow::Error) -> bool {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+        .is_some_and(|h| {
+            (400..500).contains(&h.status) && h.status != 429 && h.status != 401 && h.status != 403
+        })
+}
 
 /// What the syncs said so far.
 #[derive(Default)]
@@ -82,13 +206,24 @@ struct SyncState {
     /// sync named them, and when that was.
     communities: Option<HashMap<String, Community>>,
     communities_at: Option<Instant>,
+    /// The account whose kept syncs were read in.
+    loaded_for: Option<String>,
+    /// Empty chats a delta named that no sync had named before (made for
+    /// you while OST was away) whose first page hasn't been read yet
+    /// ([`new_chats_after_loss`], [`chat_recovered`]). The start-up's delta
+    /// (for the communities, or meeting chats' kinds) can come before
+    /// Trouter's loss report: the chats it learns that way would otherwise
+    /// be known by the time the loss asks, and never read (a CI run,
+    /// 2026-12-17). Kept with the profile until read, so a read that fails
+    /// is tried again at the next loss report (Codex on #486).
+    pending_new: HashSet<String>,
 }
 
 /// A Viva Engage community you belong to, as Teams' chat list lists it
 /// under Communities: the sync's `engageCommunities` (Teams 26304 keeps
 /// them as EngageCommunity conversations; read for ost-test1 on
 /// 2026-11-29).
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Community {
     /// Its conversation id, `19:{communityId}@EngageCommunity`.
     pub id: String,
@@ -222,6 +357,9 @@ static STATE: std::sync::Mutex<Option<SyncState>> = std::sync::Mutex::new(None);
 /// members and the delta token are the account's).
 pub(crate) fn forget() {
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if let Some(p) = kept_path() {
+        let _ = std::fs::remove_file(p);
+    }
 }
 
 /// One sync at a time: list reads that overlap wait for the one in flight.
@@ -232,6 +370,17 @@ fn with_state<T>(f: impl FnOnce(&mut SyncState) -> T) -> T {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(Default::default))
+}
+
+/// [`with_state`] for a sync's answer: only while the sign-in `session`
+/// the sync began in still holds, holding it (a sign-out clears the state
+/// under it). An answer that comes after a sign-out changes nothing, so
+/// none of that account's syncs reach the next one's state or kept file
+/// (Codex on #486). None once it has ended.
+fn apply_in_session<T>(session: u64, apply: impl FnOnce(&mut SyncState) -> T) -> Option<T> {
+    let mut out = None;
+    crate::auth::save_in_session(session, || out = Some(with_state(apply)));
+    out
 }
 
 /// A sync's meeting chats' members (each chat's `members[].mri`,
@@ -258,11 +407,29 @@ pub(crate) fn members_from(v: &serde_json::Value) -> HashMap<String, Vec<String>
 
 /// The chat list's roster versions of meeting chats (id, version): a chat
 /// whose members a sync gave at another version makes the next sync due.
-pub(crate) fn note_meeting_rosters(versions: impl IntoIterator<Item = (String, String)>) {
-    with_state(|s| note_rosters(s, versions))
+/// (`me`'s kept syncs are read in first, so a roster that changed while
+/// OST was closed is noticed by the first list after a start.) Nothing once
+/// sign-in `session`, the list read's, has ended.
+pub(crate) fn note_meeting_rosters(
+    me: &str,
+    session: u64,
+    versions: impl IntoIterator<Item = (String, String)>,
+) {
+    let snap = apply_in_session(session, |s| {
+        load_kept(s, me);
+        // (Kept, so a start compares the next list's versions with these.)
+        if note_rosters(s, versions) {
+            kept_snapshot(s)
+        } else {
+            None
+        }
+    });
+    write_kept(snap.flatten(), session);
 }
 
-fn note_rosters(s: &mut SyncState, versions: impl IntoIterator<Item = (String, String)>) {
+/// Whether a roster version was noted for the first time.
+fn note_rosters(s: &mut SyncState, versions: impl IntoIterator<Item = (String, String)>) -> bool {
+    let mut noted = false;
     for (id, v) in versions {
         if !s.members.contains_key(&id) {
             continue;
@@ -270,6 +437,7 @@ fn note_rosters(s: &mut SyncState, versions: impl IntoIterator<Item = (String, S
         match s.member_versions.get(&id) {
             None => {
                 s.member_versions.insert(id, v);
+                noted = true;
             }
             Some(old) if *old != v => {
                 s.stale_rosters.insert(id, v);
@@ -277,6 +445,7 @@ fn note_rosters(s: &mut SyncState, versions: impl IntoIterator<Item = (String, S
             Some(_) => {}
         }
     }
+    noted
 }
 
 /// The members the syncs so far listed for these meeting chats (chats no
@@ -346,6 +515,7 @@ fn due(s: &SyncState, wanted: &[String], now: Instant) -> bool {
 }
 
 async fn sync(client: &TeamsClient, token: Option<&str>) -> Result<serde_json::Value> {
+    let session = client.session();
     let (base, aad) = super::teams::csa(client).await?;
     let url = match token {
         Some(_) => format!("{base}/v3/teams/users/me/updates?{QUERY}"),
@@ -368,7 +538,19 @@ async fn sync(client: &TeamsClient, token: Option<&str>) -> Result<serde_json::V
         }
         .into());
     }
-    Ok(resp.json().await?)
+    let v: serde_json::Value = resp.json().await?;
+    // A chat it says is empty yet names a last message for (a delta after
+    // the chat was made can): kept for the unread rule (TASK-0707).
+    let me = client.self_mri().unwrap_or_default();
+    for c in v
+        .get("chats")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+    {
+        super::quiet_chats::note_synced(c, &me, session);
+    }
+    Ok(v)
 }
 
 /// The backroom kind of each of `wanted` (titled meeting chats) that a
@@ -384,26 +566,41 @@ pub(crate) async fn meeting_kinds(
             .filter_map(|id| Some((id.clone(), s.kinds.get(id)?.clone())))
             .collect::<HashMap<_, _>>()
     };
-    if !with_state(|s| due(s, wanted, Instant::now())) {
-        return with_state(pick);
+    let me = client.self_mri().unwrap_or_default();
+    // (Everything below only while the client's sign-in holds.)
+    let session = client.session();
+    let Some(due_now) = apply_in_session(session, |s| {
+        load_kept(s, &me);
+        due(s, wanted, Instant::now())
+    }) else {
+        return HashMap::new();
+    };
+    if !due_now {
+        return apply_in_session(session, pick).unwrap_or_default();
     }
     let _one = IN_FLIGHT.lock().await;
     // (Another list read may have synced while this one waited.)
-    let Some(token) = with_state(|s| {
+    let Some(token) = apply_in_session(session, |s| {
         due(s, wanted, Instant::now()).then(|| {
             s.requests += 1;
             s.token.clone()
         })
-    }) else {
-        return with_state(pick);
+    })
+    .flatten() else {
+        return apply_in_session(session, pick).unwrap_or_default();
     };
     let delta = token.is_some();
     let answer = sync(client, token.as_deref()).await;
-    with_state(|s| {
+    let mut snap = None;
+    let Some(out) = apply_in_session(session, |s| {
         let now = Instant::now();
         match answer {
             Ok(v) => {
                 let (kinds, next) = kinds_from(&v);
+                if delta {
+                    let known: HashSet<String> = s.kinds.keys().cloned().collect();
+                    s.pending_new.extend(new_empty_chats(&v, &known));
+                }
                 absorb_communities(s, &v, delta, now);
                 s.members.extend(members_from(&v));
                 // (A changed roster the delta left out keeps its old
@@ -432,9 +629,16 @@ pub(crate) async fn meeting_kinds(
                 s.synced_at = Some(now);
                 s.retry_at = None;
                 s.failures = 0;
+                snap = kept_snapshot(s);
             }
             Err(e) => {
                 s.failures += 1;
+                // (A kept token the service no longer takes: a clean sync
+                // next.)
+                if delta && token_refused(&e) {
+                    s.token = None;
+                    snap = kept_snapshot(s);
+                }
                 let retry_after = e
                     .chain()
                     .find_map(|c| c.downcast_ref::<super::client::HttpError>())
@@ -449,7 +653,11 @@ pub(crate) async fn meeting_kinds(
             }
         }
         pick(s)
-    })
+    }) else {
+        return HashMap::new();
+    };
+    write_kept(snap, session);
+    out
 }
 
 /// Whether the communities are due again: never named, or named longer
@@ -467,25 +675,41 @@ fn communities_due(s: &SyncState, now: Instant) -> bool {
 /// first call reads Teams' clean sync, later ones a delta at most every
 /// ten minutes; in between, and after a refused sync, the ones known.
 pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> {
-    if !with_state(|s| communities_due(s, Instant::now())) {
-        return Ok(with_state(|s| communities_list(s)));
+    let me = client.self_mri().unwrap_or_default();
+    // (Everything below only while the client's sign-in holds.)
+    let session = client.session();
+    let known = |s: &mut SyncState| communities_list(s);
+    let Some(due_now) = apply_in_session(session, |s| {
+        load_kept(s, &me);
+        communities_due(s, Instant::now())
+    }) else {
+        return Ok(Vec::new());
+    };
+    if !due_now {
+        return Ok(apply_in_session(session, known).unwrap_or_default());
     }
     let _one = IN_FLIGHT.lock().await;
-    let Some(token) = with_state(|s| {
+    let Some(token) = apply_in_session(session, |s| {
         communities_due(s, Instant::now()).then(|| {
             s.requests += 1;
             s.token.clone()
         })
-    }) else {
-        return Ok(with_state(|s| communities_list(s)));
+    })
+    .flatten() else {
+        return Ok(apply_in_session(session, known).unwrap_or_default());
     };
     let delta = token.is_some();
     let answer = sync(client, token.as_deref()).await;
-    with_state(|s| {
+    let mut snap = None;
+    let Some(out) = apply_in_session(session, |s| {
         let now = Instant::now();
         match answer {
             Ok(v) => {
                 let (kinds, next) = kinds_from(&v);
+                if delta {
+                    let known: HashSet<String> = s.kinds.keys().cloned().collect();
+                    s.pending_new.extend(new_empty_chats(&v, &known));
+                }
                 absorb_communities(s, &v, delta, now);
                 s.members.extend(members_from(&v));
                 s.kinds.extend(kinds);
@@ -495,6 +719,7 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 s.synced_at = Some(now);
                 s.retry_at = None;
                 s.failures = 0;
+                snap = kept_snapshot(s);
                 tracing::info!(
                     delta,
                     communities = s.communities.as_ref().map_or(0, |c| c.len()),
@@ -505,6 +730,10 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
             }
             Err(e) => {
                 s.failures += 1;
+                if delta && token_refused(&e) {
+                    s.token = None;
+                    snap = kept_snapshot(s);
+                }
                 let retry_after = e
                     .chain()
                     .find_map(|c| c.downcast_ref::<super::client::HttpError>())
@@ -518,7 +747,11 @@ pub async fn engage_communities(client: &TeamsClient) -> Result<Vec<Community>> 
                 }
             }
         }
-    })
+    }) else {
+        return Ok(Vec::new());
+    };
+    write_kept(snap, session);
+    out
 }
 
 /// Mark a community read as Teams does when you pick it in the list
@@ -633,6 +866,7 @@ pub fn known_communities() -> Vec<Community> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -853,3 +1087,116 @@ mod tests {
 #[cfg(test)]
 #[path = "chat_sync_net_tests.rs"]
 pub(super) mod net_tests;
+
+/// After Trouter says chat pushes may have been lost while OST was away
+/// (`trouter.message_loss`, "messaging"; Teams' TrouterMessagingListener
+/// then "triggers delta sync"): reads the delta after the kept token now,
+/// whatever the timers say, and gives the chats it names that weren't known
+/// before and have no message yet in what the sync says (an empty chat
+/// someone added you to while OST was closed: its AddMember is what Teams
+/// was pushed, and what the caller reads from the chat's first page, as
+/// Teams reads `conversations/<id>` and its `/messages` then). Without a
+/// kept token there is no delta: the start-up's clean sync lists every chat.
+pub async fn new_chats_after_loss(client: &TeamsClient) -> Vec<String> {
+    let me = client.self_mri().unwrap_or_default();
+    // (Everything below only while the client's sign-in holds.)
+    let session = client.session();
+    if apply_in_session(session, |s| load_kept(s, &me)).is_none() {
+        return Vec::new();
+    }
+    let _one = IN_FLIGHT.lock().await;
+    let Some((token, known)) = apply_in_session(session, |s| {
+        if s.retry_at.is_some_and(|at| Instant::now() < at) {
+            return None;
+        }
+        let token = s.token.clone()?;
+        s.requests += 1;
+        Some((token, s.kinds.keys().cloned().collect::<HashSet<String>>()))
+    })
+    .flatten() else {
+        return apply_in_session(session, take_pending).unwrap_or_default();
+    };
+    let answer = sync(client, Some(&token)).await;
+    let mut snap = None;
+    let Some(new) = apply_in_session(session, |s| {
+        let now = Instant::now();
+        match answer {
+            Ok(v) => {
+                let (kinds, next) = kinds_from(&v);
+                absorb_communities(s, &v, true, now);
+                s.members.extend(members_from(&v));
+                s.kinds.extend(kinds);
+                if next.is_some() {
+                    s.token = next;
+                }
+                s.synced_at = Some(now);
+                s.retry_at = None;
+                s.failures = 0;
+                s.pending_new.extend(new_empty_chats(&v, &known));
+                snap = kept_snapshot(s);
+                let new = take_pending(s);
+                tracing::info!(
+                    new = new.len(),
+                    requests = s.requests,
+                    "chat sync read (after a message loss)"
+                );
+                new
+            }
+            Err(e) => {
+                s.failures += 1;
+                if token_refused(&e) {
+                    s.token = None;
+                    snap = kept_snapshot(s);
+                }
+                let retry_after = e
+                    .chain()
+                    .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+                    .and_then(|h| h.retry_after);
+                s.retry_at = Some(now + backoff(s.failures, retry_after));
+                tracing::warn!("chat sync after a message loss failed: {e:#}");
+                // (What an earlier delta found is still read.)
+                take_pending(s)
+            }
+        }
+    }) else {
+        return Vec::new();
+    };
+    write_kept(snap, session);
+    new
+}
+
+/// The new empty chats waiting to be read ([`SyncState::pending_new`]), in
+/// order. They stay pending until [`chat_recovered`].
+fn take_pending(s: &mut SyncState) -> Vec<String> {
+    let mut out: Vec<String> = s.pending_new.iter().cloned().collect();
+    out.sort();
+    out
+}
+
+/// A chat [`new_chats_after_loss`] gave has had its first page read, in
+/// sign-in `session`: it isn't given again. Nothing, once that sign-in has
+/// ended (its kept file is gone with it).
+pub fn chat_recovered(client: &TeamsClient, id: &str, session: u64) {
+    let me = client.self_mri().unwrap_or_default();
+    let snap = apply_in_session(session, |s| {
+        load_kept(s, &me);
+        s.pending_new.remove(id).then(|| kept_snapshot(s)).flatten()
+    });
+    write_kept(snap.flatten(), session);
+}
+
+/// The chats a delta names that weren't `known` before and whose last
+/// message it leaves empty (no id: the placeholder an empty chat comes with).
+fn new_empty_chats(v: &serde_json::Value, known: &HashSet<String>) -> Vec<String> {
+    v.get("chats")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|c| {
+            c.pointer("/lastMessage/id")
+                .is_none_or(|id| id.is_null() || id.as_str().is_some_and(str::is_empty))
+        })
+        .filter_map(|c| c.get("id")?.as_str().map(str::to_string))
+        .filter(|id| !known.contains(id) && id.starts_with("19:"))
+        .collect()
+}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Fetch a message's video clip as Teams' player plays it (debugging aid):
 //! `cargo run --example video_clip -- <clip url> <out.mp4> [rendition]`.
 use teams_cli::api::{client::TeamsClient, video_clips};

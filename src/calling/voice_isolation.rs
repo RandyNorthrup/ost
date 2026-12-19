@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Voice isolation (its "PNS", personalized noise suppression;
 //! TASK-0181): with your voice profile, only your voice goes out in calls.
 //!
@@ -410,6 +413,7 @@ fn zip_entries_within(zip: &[u8], max: usize) -> anyhow::Result<Vec<(String, Vec
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

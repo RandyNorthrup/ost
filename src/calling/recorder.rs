@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' in-meeting Record and transcribe (More ▸ Record and transcribe),
 //! as Teams desktop drives it (captured on winpc, 2026-11-09).
 //!
@@ -461,6 +464,7 @@ pub fn command_url(json: &Value) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

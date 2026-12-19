@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! PowerPoint Live's content, a viewer's join, and session links.
 
 use super::*;

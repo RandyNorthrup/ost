@@ -1,6 +1,11 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
+import com.ost.desktop
 
 // Teams' in-call audio options (audio-button-configure-popover, measured on
 // winpc), opened from the Mic chevron: "Speaker" with the output devices as
@@ -15,6 +20,8 @@ import QtQuick.Controls
 // the switch (NoiseSuppressionChoice).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property bool muted: false
     signal toggleMute()
     signal moreAudioSettings()
@@ -22,7 +29,7 @@ Popup {
     height: Math.min(col.implicitHeight + 33.3, maxHeight)
     property real maxHeight: 576
     padding: 0
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
 
     property var devices: ({ inputs: [], outputs: [] })
     property string mic: ""
@@ -57,31 +64,31 @@ Popup {
     readonly property bool showEffects: mode === ""
     property bool spatialOn: false
     onOpened: {
-        spatialCapable = callBackend.spatialAudioCapable()
-        spatialOn = settingsBackend.setting("spatialAudio") === "true"
-        musicMode = settingsBackend.setting("musicMode") === "on"
-        musicInFlyout = settingsBackend.setting("musicModeInFlyout") === "on"
-        noiseSuppression = settingsBackend.setting("noiseSuppression") !== "off"
-        devices = JSON.parse(callBackend.audioDevices())
+        spatialCapable = Backends.call.spatialAudioCapable()
+        spatialOn = Backends.settings.setting("spatialAudio") === "true"
+        musicMode = Backends.settings.setting("musicMode") === "on"
+        musicInFlyout = Backends.settings.setting("musicModeInFlyout") === "on"
+        noiseSuppression = Backends.settings.setting("noiseSuppression") !== "off"
+        devices = JSON.parse(Backends.call.audioDevices())
         // A saved device that isn't connected: the default is in use.
-        mic = (devices.inputs || []).indexOf(settingsBackend.setting("micDevice")) >= 0 ? settingsBackend.setting("micDevice") : ""
-        speaker = (devices.outputs || []).indexOf(settingsBackend.setting("speakerDevice")) >= 0 ? settingsBackend.setting("speakerDevice") : ""
-        volume = callBackend.speakerVolume()
+        mic = (devices.inputs || []).indexOf(Backends.settings.setting("micDevice")) >= 0 ? Backends.settings.setting("micDevice") : ""
+        speaker = (devices.outputs || []).indexOf(Backends.settings.setting("speakerDevice")) >= 0 ? Backends.settings.setting("speakerDevice") : ""
+        volume = Backends.call.speakerVolume()
         flick.contentY = 0
     }
     function spatialRowForTest() {
         const p = spatialItem.mapToItem(col, 0, 0)
         const d = micDivider.mapToItem(col, 0, 0)
-        return { usable: spatialItem.usable, on: spatialItem.shownOn, capable: root.spatialCapable, oneToOne: root.oneToOne, setting: settingsBackend.setting("spatialAudio"), y: p.y, h: spatialItem.height,
+        return { usable: spatialItem.usable, on: spatialItem.shownOn, capable: root.spatialCapable, oneToOne: root.oneToOne, setting: Backends.settings.setting("spatialAudio"), y: p.y, h: spatialItem.height,
                  dividerGap: p.y - d.y - micDivider.height }
     }
     function toggleSpatialForTest() {
         if (!spatialItem.usable) return
         root.spatialOn = !root.spatialOn
-        settingsBackend.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
+        Backends.settings.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
     }
     // The meter follows the microphone while the flyout is open.
-    Timer { running: root.opened; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : callBackend.micLevel() }
+    Timer { running: root.opened; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : Backends.call.micLevel() }
 
     Flickable {
         id: flick
@@ -102,7 +109,7 @@ Popup {
                     required property var modelData
                     name: modelData
                     chosen: (root.speaker || root.devices.defaultOutput || "") === modelData
-                    onPicked: { root.speaker = modelData; settingsBackend.setSetting("speakerDevice", modelData) }
+                    onPicked: { root.speaker = modelData; Backends.settings.setSetting("speakerDevice", modelData) }
                 }
             }
             // Volume: the speaker button, then a 233 px track with a 16 px thumb.
@@ -112,8 +119,8 @@ Popup {
                 Rectangle {
                     id: hcFill1
                     x: -6; width: 32; height: 31.3; radius: 4
-                    color: spkHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "flyout-speaker-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+                    color: spkHover.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "flyout-speaker-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
                     HoverHandler { id: spkHover; cursorShape: Qt.PointingHandCursor }
                     // Muting keeps the volume to come back to (Teams mutes
                     // the call's speaker; its slider stays where it was).
@@ -123,7 +130,7 @@ Popup {
                             if (root.callMutesSpeaker) { root.speakerMuteToggled(); return }
                             if (root.volume > 0) { root.volumeBeforeMute = root.volume; root.volume = 0 }
                             else root.volume = root.volumeBeforeMute > 0 ? root.volumeBeforeMute : 50
-                            callBackend.setSpeakerVolume(root.volume)
+                            Backends.call.setSpeakerVolume(root.volume)
                         }
                     }
                     Accessible.role: Accessible.Button
@@ -134,19 +141,19 @@ Popup {
                     x: 19; width: 249; height: 24; y: 3.6
                     readonly property real trackX: 8
                     readonly property real trackW: 233
-                    Rectangle { x: slider.trackX; y: 11; width: slider.trackW; height: 2; radius: 8; color: theme.textSecondary }
-                    Rectangle { x: slider.trackX; y: 11; width: slider.trackW * root.volume / 100; height: 2; radius: 8; color: theme.brand }
+                    Rectangle { x: slider.trackX; y: 11; width: slider.trackW; height: 2; radius: 8; color: root.th.textSecondary }
+                    Rectangle { x: slider.trackX; y: 11; width: slider.trackW * root.volume / 100; height: 2; radius: 8; color: root.th.brand }
                     Rectangle {
                         x: slider.trackX + slider.trackW * root.volume / 100 - 8; y: 4
                         width: 16; height: 16; radius: 8
-                        color: theme.brand
+                        color: root.th.brand
                     }
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         function setFrom(mx) {
                             root.volume = Math.round(Math.max(0, Math.min(1, (mx - slider.trackX) / slider.trackW)) * 100)
-                            callBackend.setSpeakerVolume(root.volume)
+                            Backends.call.setSpeakerVolume(root.volume)
                         }
                         onPressed: m => setFrom(m.x)
                         onPositionChanged: m => { if (pressed) setFrom(m.x) }
@@ -158,7 +165,7 @@ Popup {
                 }
             }
             Item { visible: root.showSpeaker; width: 268; height: 10 }
-            Rectangle { visible: root.showSpeaker; width: 268; height: 1 / Screen.devicePixelRatio; color: theme.divider }
+            Rectangle { visible: root.showSpeaker; width: 268; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
             Item { visible: root.mode === ""; width: 268; height: 14.7 }
 
             Label12 { visible: root.showMic; text: qsTr("Microphone") }
@@ -168,7 +175,7 @@ Popup {
                     required property var modelData
                     name: modelData
                     chosen: (root.mic || root.devices.defaultInput || "") === modelData
-                    onPicked: { root.mic = modelData; settingsBackend.setSetting("micDevice", modelData) }
+                    onPicked: { root.mic = modelData; Backends.settings.setSetting("micDevice", modelData) }
                 }
             }
             // The mic button (mute) and Teams' 17-bar level meter.
@@ -178,8 +185,8 @@ Popup {
                 Rectangle {
                     id: hcFill2
                     width: 32; height: 31.3; radius: 4
-                    color: micHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: root.muted ? "flyout-mic-off-16" : "flyout-mic-16"; size: 16; color: theme.onFill(hcFill2, theme.textStrong) }
+                    color: micHover.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: root.muted ? "flyout-mic-off-16" : "flyout-mic-16"; size: 16; color: root.th.onFill(hcFill2, root.th.textStrong) }
                     HoverHandler { id: micHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.toggleMute() }
                     Accessible.role: Accessible.Button
@@ -192,12 +199,12 @@ Popup {
                         x: 35 + index * 14.2; anchors.verticalCenter: parent.verticalCenter
                         width: 6; height: 16; radius: 3
                         // Lit up to the level, as Teams' scalable meter does.
-                        color: (index + 1) / 17 <= root.level / 100 ? theme.brand : theme.stroke
+                        color: (index + 1) / 17 <= root.level / 100 ? root.th.brand : root.th.stroke
                     }
                 }
             }
             Item { visible: root.showMic; width: 268; height: 10.7 }
-            Rectangle { id: micDivider; visible: root.showMic; width: 268; height: 1 / Screen.devicePixelRatio; color: theme.divider }
+            Rectangle { id: micDivider; visible: root.showMic; width: 268; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
             // 10 from the microphone divider to the effects section
             // (measured on winpc 2026-11-19): Teams' flyout is a column
             // with a 10 px row gap (audioFlyoutFlex); the microphone
@@ -226,19 +233,19 @@ Popup {
                     y: 8.67; height: 18.67
                     verticalAlignment: Text.AlignVCenter
                     text: qsTr("Spatial audio")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.text
                 }
                 Rectangle {
                     x: 228; y: 8
                     width: 40; height: 20; radius: 10
-                    color: spatialItem.shownOn ? (spHover.hovered ? theme.brandHover : theme.brandFill) : "transparent"
-                    border.color: spatialItem.shownOn ? "transparent" : spatialItem.usable ? theme.textStrong : theme.divider
+                    color: spatialItem.shownOn ? (spHover.hovered ? root.th.brandHover : root.th.brandFill) : "transparent"
+                    border.color: spatialItem.shownOn ? "transparent" : spatialItem.usable ? root.th.textStrong : root.th.divider
                     Rectangle {
                         width: 14; height: 14; radius: 7
                         anchors.verticalCenter: parent.verticalCenter
                         x: spatialItem.shownOn ? parent.width - width - 3 : 3
-                        color: spatialItem.shownOn ? theme.hc("white", "#000000") : spatialItem.usable ? theme.textStrong : theme.disabled
+                        color: spatialItem.shownOn ? root.th.hc("white", "#000000") : spatialItem.usable ? root.th.textStrong : root.th.disabled
                     }
                 }
                 HoverHandler { id: spHover; enabled: spatialItem.usable; cursorShape: Qt.PointingHandCursor }
@@ -246,7 +253,7 @@ Popup {
                     enabled: spatialItem.usable
                     onTapped: {
                         root.spatialOn = !root.spatialOn
-                        settingsBackend.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
+                        Backends.settings.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
                     }
                 }
                 Accessible.role: Accessible.CheckBox
@@ -260,27 +267,27 @@ Popup {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Noise suppression")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.text
                 }
                 Rectangle {
                     id: nsSwitch
                     x: 268 - 40.3; anchors.verticalCenter: parent.verticalCenter
                     width: 40; height: 20; radius: 10
-                    color: root.noiseSuppression ? (nsHover.hovered ? theme.brandHover : theme.brandFill) : "transparent"
-                    border.color: root.noiseSuppression ? "transparent" : theme.textStrong
+                    color: root.noiseSuppression ? (nsHover.hovered ? root.th.brandHover : root.th.brandFill) : "transparent"
+                    border.color: root.noiseSuppression ? "transparent" : root.th.textStrong
                     Rectangle {
                         width: 14; height: 14; radius: 7
                         anchors.verticalCenter: parent.verticalCenter
                         x: root.noiseSuppression ? parent.width - width - 3 : 3
-                        color: root.noiseSuppression ? theme.hc("white", "#000000") : theme.textStrong
+                        color: root.noiseSuppression ? root.th.hc("white", "#000000") : root.th.textStrong
                     }
                 }
                 HoverHandler { id: nsHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
                         root.noiseSuppression = !root.noiseSuppression
-                        callBackend.setNoiseSuppression(root.noiseSuppression)
+                        Backends.call.setNoiseSuppression(root.noiseSuppression)
                     }
                 }
                 Accessible.role: Accessible.CheckBox
@@ -305,18 +312,18 @@ Popup {
                     y: 8.67; height: 18.67
                     verticalAlignment: Text.AlignVCenter
                     text: qsTr("High fidelity music mode")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.text
                 }
                 Rectangle {
                     x: 268 - 40.3; y: 8; width: 40; height: 20; radius: 10
-                    color: root.musicMode ? (mmHover.hovered ? theme.brandHover : theme.brandFill) : "transparent"
-                    border.color: root.musicMode ? "transparent" : theme.textStrong
+                    color: root.musicMode ? (mmHover.hovered ? root.th.brandHover : root.th.brandFill) : "transparent"
+                    border.color: root.musicMode ? "transparent" : root.th.textStrong
                     Rectangle {
                         width: 14; height: 14; radius: 7
                         anchors.verticalCenter: parent.verticalCenter
                         x: root.musicMode ? parent.width - width - 3 : 3
-                        color: root.musicMode ? theme.hc("white", "#000000") : theme.textStrong
+                        color: root.musicMode ? root.th.hc("white", "#000000") : root.th.textStrong
                     }
                     HoverHandler { id: mmHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
@@ -324,10 +331,10 @@ Popup {
                             // As the pane: music mode on turns noise
                             // suppression off; off brings it back.
                             const on = !root.musicMode
-                            if (on) { settingsBackend.setSetting("noiseSuppressionBeforeMusic", root.noiseSuppression ? "on" : "off"); root.noiseSuppression = false; callBackend.setNoiseSuppression(false) }
+                            if (on) { Backends.settings.setSetting("noiseSuppressionBeforeMusic", root.noiseSuppression ? "on" : "off"); root.noiseSuppression = false; Backends.call.setNoiseSuppression(false) }
                             root.musicMode = on
-                            callBackend.setMusicMode(on, settingsBackend.setting("musicModeEcho") !== "off")
-                            if (!on) { root.noiseSuppression = settingsBackend.setting("noiseSuppressionBeforeMusic") !== "off"; callBackend.setNoiseSuppression(root.noiseSuppression) }
+                            Backends.call.setMusicMode(on, Backends.settings.setting("musicModeEcho") !== "off")
+                            if (!on) { root.noiseSuppression = Backends.settings.setting("noiseSuppressionBeforeMusic") !== "off"; Backends.call.setNoiseSuppression(root.noiseSuppression) }
                         }
                     }
                     Accessible.role: Accessible.CheckBox
@@ -337,14 +344,14 @@ Popup {
                 Text {
                     y: 30; width: 268; height: 16
                     text: qsTr("Recommended for studio environment.")
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.textStrong
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: root.th.textStrong
                 }
             }
             // 10 before the divider (under the radios, measured on winpc
             // 2026-11-19; under the music mode row too).
             Item { visible: root.showEffects; width: 268; height: 10 }
-            Rectangle { visible: root.showEffects; width: 268; height: 1 / Screen.devicePixelRatio; color: theme.divider }
+            Rectangle { visible: root.showEffects; width: 268; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
             Item { width: 268; height: 13.3 }
             // More audio settings (a subtle button at the content's edge).
             Item {
@@ -352,8 +359,8 @@ Popup {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("More audio settings")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: masHover.hovered ? theme.text : theme.textStrong
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: masHover.hovered ? root.th.text : root.th.textStrong
                 }
                 HoverHandler { id: masHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.close(); root.moreAudioSettings() } }
@@ -365,8 +372,8 @@ Popup {
 
     component Label12: Text {
         width: 268; height: 16; verticalAlignment: Text.AlignVCenter
-        font.family: theme.font; font.pixelSize: 12
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 12
+        color: root.th.text
     }
     // One device: Teams' radio (20 px, brand when chosen, #616161 not) and
     // its name wrapping at 234 px, 5 px down; rows are the text plus 10.
@@ -376,15 +383,15 @@ Popup {
         property bool chosen: false
         signal picked()
         width: 268; height: Math.max(24.3, label.contentHeight) + 10
-        FluentIcon { x: -2; y: 6; name: dr.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: dr.chosen ? theme.brand : theme.textSecondary }
+        FluentIcon { x: -2; y: 6; name: dr.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: dr.chosen ? root.th.brand : root.th.textSecondary }
         Text {
             id: label
             x: 26; y: 5; width: 234
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: dr.name
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: dr.chosen ? theme.text : theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: dr.chosen ? root.th.text : root.th.textSecondary
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dr.picked() }

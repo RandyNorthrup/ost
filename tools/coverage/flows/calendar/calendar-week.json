@@ -1,0 +1,12 @@
+{"value": [
+  {"id": "FLOW-E1", "subject": "Flow check: design review", "isOrganizer": false,
+   "start": {"dateTime": "2026-12-01T18:00:00.0000000"},
+   "end": {"dateTime": "2026-12-01T18:30:00.0000000"},
+   "organizer": {"emailAddress": {"name": "Example Team", "address": "team@example.test"}},
+   "onlineMeeting": {"joinUrl": "https://teams.microsoft.com/l/meetup-join/19%3aflow%40thread.v2/1700000000000?context=%7b%7d"},
+   "attendees": [{"type": "required", "emailAddress": {"name": "Test User", "address": "test.user@example.test"}, "status": {"response": "none"}}]},
+  {"id": "FLOW-E2", "subject": "Flow check: lunch", "isAllDay": true,
+   "start": {"dateTime": "2026-12-02T00:00:00.0000000"},
+   "end": {"dateTime": "2026-12-03T00:00:00.0000000"},
+   "responseStatus": {"response": "tentativelyAccepted"}}
+]}

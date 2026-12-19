@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An emulated Teams phone for Better Together (TASK-0162): it does what a
 //! Teams phone signed in as the same user does toward the user's desktops,
 //! over the same transport (`api::better_together`).
@@ -19,7 +22,8 @@
 //!   [--platform=<prefix, e.g. Linux>] [--broadcast-only] [--paired=<desktop id>]
 //!   [--minutes=<n>]
 //! Set OST_CALLING_ENDPOINT_ID to give the phone its own endpoint id when it
-//! shares a profile with OST on one machine.
+//! shares a profile with OST on one machine (its chat endpoint id is then
+//! made from it, or set OST_CHAT_ENDPOINT_ID; docs/desktop.md).
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};

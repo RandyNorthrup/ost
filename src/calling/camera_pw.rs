@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Cameras from PipeWire, as Chromium (and so Teams on the web) and other
 //! current Linux apps get them: PipeWire's Video/Source camera nodes cover
 //! UVC webcams (WirePlumber's V4L2 monitor) and cameras only libcamera can
@@ -229,8 +232,21 @@ pub fn use_portal() -> bool {
 
 /// The person allowed the camera (in this run).
 static ACCESS: AtomicBool = AtomicBool::new(false);
-/// The person refused it: don't ask again in this run.
+/// The portal refused it (the desktop's privacy settings, or the person
+/// said no): not asked again until someone wants a camera ([`ask_again`]).
 static DENIED: AtomicBool = AtomicBool::new(false);
+/// The next portal call asks again despite the refusal.
+static ASK_AGAIN: AtomicBool = AtomicBool::new(false);
+/// The portal is being asked for access (perhaps showing the person its
+/// dialog): not asked again meanwhile.
+static ASKING: AtomicBool = AtomicBool::new(false);
+/// When the portal last refused, or was last asked again.
+static LAST_ASKED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// How soon after a refusal (or asking again) the portal is asked again:
+/// the desktop's privacy settings may allow OST by then (with them
+/// unchanged the portal answers no again at once, without asking the
+/// person).
+const ASK_AGAIN_GAP: Duration = Duration::from_secs(5);
 
 /// Whether the person allowed the camera through the portal (in this run).
 pub fn access_granted() -> bool {
@@ -240,6 +256,51 @@ pub fn access_granted() -> bool {
 /// Whether the portal refused camera access.
 pub fn denied() -> bool {
     DENIED.load(Ordering::Relaxed)
+}
+
+/// Whether the desktop's privacy settings block the camera: the Camera
+/// portal refused OST (Teams' "Allow Teams to access your camera"), as
+/// against there being no camera.
+pub fn blocked() -> bool {
+    use_portal() && denied()
+}
+
+/// Whether a refusal (or asking again) at `last` is long enough ago to ask
+/// again at `now`.
+fn may_ask_again(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last.is_none_or(|t| now.saturating_duration_since(t) >= ASK_AGAIN_GAP)
+}
+
+/// Someone wants a camera (a camera list being shown, a camera turned
+/// on): after a refusal, ask the portal again, at most once every
+/// [`ASK_AGAIN_GAP`], so allowing OST in the desktop's settings brings the
+/// cameras back without restarting OST. The camera list then waits for
+/// the answer as it does at start. Whether it asks.
+pub fn ask_again() -> bool {
+    if !blocked() || ASK_AGAIN.load(Ordering::SeqCst) || ASKING.load(Ordering::SeqCst) {
+        return false;
+    }
+    {
+        let now = std::time::Instant::now();
+        let mut last = LAST_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        if !may_ask_again(*last, now) {
+            return false;
+        }
+        *last = Some(now);
+    }
+    ASK_AGAIN.store(true, Ordering::SeqCst);
+    let s = shared();
+    *s.started.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
+    s.set(Snapshot::Starting);
+    *s.asked.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    s.asked_changed.notify_all();
+    true
+}
+
+/// The portal refused: remember when, for [`ask_again`].
+fn note_refused() {
+    DENIED.store(true, Ordering::SeqCst);
+    *LAST_ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
 }
 
 /// The runtime portal calls run on. It lives as long as OST: the D-Bus
@@ -266,20 +327,26 @@ const PORTAL_TIMEOUT: Duration = Duration::from_secs(10);
 /// A PipeWire connection with the cameras on it, from the Camera portal
 /// (asking for access the first time). Call it off any async runtime.
 fn portal_remote() -> Result<std::os::fd::OwnedFd> {
-    if denied() {
+    if denied() && !ASK_AGAIN.swap(false, Ordering::SeqCst) {
         anyhow::bail!("Camera access was denied");
     }
     portal_runtime()?.block_on(async {
+        // OST named to the portal first, or KDE's camera portal cancels
+        // an unsandboxed OST's request (TASK-0819).
+        super::global_shortcuts::register_host_app().await;
         let camera = tokio::time::timeout(PORTAL_TIMEOUT, ashpd::desktop::camera::Camera::new())
             .await
             .context("The desktop's camera portal didn't answer")?
             .context("The desktop's camera portal isn't available")?;
         if !ACCESS.load(Ordering::Relaxed) {
-            let reply = camera.request_access(Default::default()).await?.response();
-            if let Err(e) = reply {
-                DENIED.store(true, Ordering::Relaxed);
+            ASKING.store(true, Ordering::SeqCst);
+            let reply = camera.request_access(Default::default()).await;
+            ASKING.store(false, Ordering::SeqCst);
+            if let Err(e) = reply?.response() {
+                note_refused();
                 return Err(anyhow!(e).context("Camera access was denied"));
             }
+            DENIED.store(false, Ordering::SeqCst);
             ACCESS.store(true, Ordering::Relaxed);
             tracing::info!("camera portal: access granted");
         }
@@ -311,9 +378,13 @@ struct Shared {
     /// The V4L2 nodes PipeWire describes (with the last list).
     v4l2: Mutex<Vec<PwV4l2Node>>,
     changed: Condvar,
-    /// When the monitor started: lists wait for its first answer only
-    /// that long after it (not again and again while the portal asks).
-    started: std::time::Instant,
+    /// When the monitor started (or was asked to ask the portal again):
+    /// lists wait for its first answer only that long after it (not again
+    /// and again while the portal asks).
+    started: Mutex<std::time::Instant>,
+    /// [`ask_again`] wakes a monitor a refusal stopped.
+    asked: Mutex<bool>,
+    asked_changed: Condvar,
 }
 
 impl Shared {
@@ -330,7 +401,9 @@ fn shared() -> &'static Shared {
             state: Mutex::new(Snapshot::Starting),
             v4l2: Mutex::new(Vec::new()),
             changed: Condvar::new(),
-            started: std::time::Instant::now(),
+            started: Mutex::new(std::time::Instant::now()),
+            asked: Mutex::new(false),
+            asked_changed: Condvar::new(),
         }));
         if let Err(e) = std::thread::Builder::new()
             .name("ost-cameras".into())
@@ -353,7 +426,8 @@ pub fn start() {
 /// refused, or is still asking.
 pub fn cameras(wait: Duration) -> Option<Vec<PwCamera>> {
     let s = shared();
-    let wait = wait.saturating_sub(s.started.elapsed());
+    let started = *s.started.lock().unwrap_or_else(|e| e.into_inner());
+    let wait = wait.saturating_sub(started.elapsed());
     let guard = s.state.lock().unwrap_or_else(|e| e.into_inner());
     let (guard, _) = s
         .changed
@@ -389,9 +463,26 @@ fn monitor(s: &'static Shared) {
             logged = true;
         }
         s.set(Snapshot::Unavailable);
+        let mut asked = s.asked.lock().unwrap_or_else(|e| e.into_inner());
         if denied() {
-            return;
+            // Refused: wait for someone to want a camera (ask_again).
+            while !*asked {
+                asked = s
+                    .asked_changed
+                    .wait(asked)
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+            *asked = false;
+            drop(asked);
+            // (Its lists wait for the answer, even when the refusal's
+            // Unavailable came after ask_again.)
+            s.set(Snapshot::Starting);
+            backoff = Duration::from_secs(2);
+            logged = false;
+            continue;
         }
+        *asked = false;
+        drop(asked);
         std::thread::sleep(backoff);
         backoff = (backoff * 2).min(Duration::from_secs(30));
     }
@@ -1254,8 +1345,41 @@ fn stream(
 }
 
 #[cfg(test)]
+#[path = "camera_pw_fixture_tests.rs"]
+mod fixture_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_portal_is_asked_again_only_after_a_gap() {
+        let now = std::time::Instant::now();
+        // Never refused or asked again: ask.
+        assert!(may_ask_again(None, now));
+        // Just refused: the settings page's look each second doesn't ask
+        // again and again.
+        assert!(!may_ask_again(Some(now), now));
+        assert!(!may_ask_again(
+            Some(now),
+            now + ASK_AGAIN_GAP - Duration::from_millis(1)
+        ));
+        assert!(may_ask_again(Some(now), now + ASK_AGAIN_GAP));
+        // (A clock reading before the refusal is no wait at all.)
+        assert!(!may_ask_again(Some(now + Duration::from_secs(1)), now));
+    }
+
+    #[test]
+    fn without_the_portal_nothing_is_blocked_or_asked_again() {
+        // (Outside the Flatpak and without OST_CAMERA_PORTAL=1 cameras
+        // don't come through the portal: a refusal can't block them.)
+        if use_portal() {
+            return;
+        }
+        assert!(!blocked());
+        assert!(!ask_again());
+    }
 
     fn props(pairs: &[(&str, &str)]) -> Props {
         pairs

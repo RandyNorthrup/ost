@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A QML map written in place must not start as an object literal
 // (TASK-0518), with Node's own test runner: `node --test desktop/tests/`.
 //

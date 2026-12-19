@@ -1,6 +1,10 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // The Calls app's left pane, as Teams 26304 draws it for ost-test1 (its
 // DialpadContainer, calls-main-app's forwarding and device menus; its DOM
@@ -69,8 +73,8 @@ Flickable {
     /// CallsView's).
     property var callFromLines: []
     // (The theme and the backend, looked up once.)
-    readonly property var skin: theme
-    readonly property var api: backend
+    readonly property Theme skin: theme
+    readonly property var api: Backends.core
     /// The people you take calls for ([{id, name}]).
     property var delegators: []
     /// The shown tab's number (a line's tab) or person (a delegator's).
@@ -115,9 +119,9 @@ Flickable {
     /// `asSelf` (Call as myself picked from the menu).
     function startCall(asSelf) {
         if (!canCall || (!callFromSelf && asSelf !== true)) return
-        if (chosen.length > 1) callBackend.callPeople(JSON.stringify(chosen.map(p => p.id)), chosen.map(p => p.name).join(", "))
+        if (chosen.length > 1) Backends.call.callPeople(JSON.stringify(chosen.map(p => p.id)), chosen.map(p => p.name).join(", "))
         else if (chosen.length === 1) root.callPerson(chosen[0].id, chosen[0].name)
-        else callBackend.callPhoneNumber(nameField.text)
+        else Backends.call.callPhoneNumber(nameField.text)
         chosen = []
         nameField.text = ""
     }
@@ -147,10 +151,10 @@ Flickable {
 
     // Your dial plan, once signed in (Teams normalizes dialed numbers by
     // it); a call retries it if it hasn't loaded.
-    Component.onCompleted: if (backend.signedIn) callBackend.prepareDialPad()
+    Component.onCompleted: if (Backends.core.signedIn) Backends.call.prepareDialPad()
     Connections {
-        target: backend
-        function onSignedInChanged() { if (backend.signedIn) callBackend.prepareDialPad() }
+        target: Backends.core
+        function onSignedInChanged() { if (Backends.core.signedIn) Backends.call.prepareDialPad() }
     }
 
     // Teams' dial box: the people picked as chips (24 px picture, the
@@ -159,9 +163,9 @@ Flickable {
     Rectangle {
         id: nameBox
         x: 16; y: 18; width: 347.3; height: Math.max(33.3, chipFlow.implicitHeight + 7.3); radius: 4
-        color: theme.hc(theme.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
-        border.color: theme.highContrast ? theme.stroke : "transparent"
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand; visible: nameField.activeFocus }
+        color: root.skin.hc(root.skin.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
+        border.color: root.skin.highContrast ? root.skin.stroke : "transparent"
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.skin.brand; visible: nameField.activeFocus }
         Flow {
             id: chipFlow
             x: 12; y: root.chosen.length ? 3.65 : 0
@@ -177,12 +181,12 @@ Flickable {
                     // the name 8 after it, the dismiss 4 after the name, 6
                     // to the edge)
                     width: 2 + 24 + 8 + chipName.implicitWidth + 4 + 12 + 6; height: 26; radius: 4
-                    color: theme.hc(theme.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
+                    color: root.skin.hc(root.skin.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
                     Avatar { x: 2; anchors.verticalCenter: parent.verticalCenter; size: 24; name: chip.modelData.name; photoId: chip.modelData.id }
-                    Text { id: chipName; x: 34; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: chip.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                    Text { id: chipName; x: 34; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: chip.modelData.name; font.family: root.skin.font; font.pixelSize: 14; color: root.skin.textStrong }
                     FluentIcon {
                         x: chipName.x + chipName.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter
-                        name: "dismiss-12"; size: 12; color: theme.textStrong
+                        name: "dismiss-12"; size: 12; color: root.skin.textStrong
                         TapHandler { onTapped: root.unpick(chip.index) }
                     }
                     Accessible.role: Accessible.Button
@@ -195,15 +199,15 @@ Flickable {
                 width: root.chosen.length ? Math.max(60, contentWidth + 8) : chipFlow.width
                 height: root.chosen.length ? 26 : 33.3
                 verticalAlignment: TextInput.AlignVCenter
-                font.family: theme.font; font.pixelSize: theme.base
-                color: theme.text
+                font.family: root.skin.font; font.pixelSize: root.skin.base
+                color: root.skin.text
                 clip: true
                 onTextEdited: if (text.trim().length > 1) searchDelay.restart()
                 Keys.onReturnPressed: root.startCall()
                 Keys.onEnterPressed: root.startCall()
                 // Backspace in an empty box takes the last person off.
                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && text.length === 0 && root.chosen.length) { root.unpick(root.chosen.length - 1); e.accepted = true } }
-                Text { visible: !nameField.text && !root.chosen.length; anchors.verticalCenter: parent.verticalCenter; text: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name"); color: theme.textStrong; font: nameField.font }
+                Text { visible: !nameField.text && !root.chosen.length; anchors.verticalCenter: parent.verticalCenter; text: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name"); color: root.skin.textStrong; font: nameField.font }
                 Accessible.name: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name")
             }
         }
@@ -216,8 +220,8 @@ Flickable {
         z: 10
         x: 16; y: nameBox.y + nameBox.height + 2; width: nameBox.width
         height: Math.min(240, pplCol.implicitHeight + 8); radius: 8
-        color: theme.menu
-        border.color: theme.dividerSoft
+        color: root.skin.menu
+        border.color: root.skin.dividerSoft
         Column {
             id: pplCol
             x: 4; y: 4; width: parent.width - 8
@@ -226,13 +230,13 @@ Flickable {
                 Rectangle {
                     id: hcPerson
                     required property var modelData
-                    width: pplCol.width; height: 44; radius: theme.radius
-                    color: ph.hovered ? theme.rowHover : "transparent"
+                    width: pplCol.width; height: 44; radius: root.skin.radius
+                    color: ph.hovered ? root.skin.rowHover : "transparent"
                     Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name; photoId: parent.modelData.id }
                     Column {
                         x: 46; anchors.verticalCenter: parent.verticalCenter
-                        Text { textFormat: Text.PlainText; text: parent.parent.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcPerson, theme.text) }
-                        Text { textFormat: Text.PlainText; text: parent.parent.modelData.mail || parent.parent.modelData.job_title || ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcPerson, theme.textSecondary) }
+                        Text { textFormat: Text.PlainText; text: hcPerson.modelData.name; font.family: root.skin.font; font.pixelSize: root.skin.base; color: root.skin.onFill(hcPerson, root.skin.text) }
+                        Text { textFormat: Text.PlainText; text: hcPerson.modelData.mail || hcPerson.modelData.job_title || ""; font.family: root.skin.font; font.pixelSize: root.skin.small; color: root.skin.onFill(hcPerson, root.skin.textSecondary) }
                     }
                     HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.pick(parent.modelData) }
@@ -258,7 +262,7 @@ Flickable {
                 readonly property bool longPressed: hold.fired
                 x: 63.7 + (index % 3) * 96; y: Math.floor(index / 3) * 70
                 width: 60; height: 60; radius: 4
-                color: keyTap.pressed ? theme.selected : kh.hovered ? theme.rowHover : "transparent"
+                color: keyTap.pressed ? root.skin.selected : kh.hovered ? root.skin.rowHover : "transparent"
                 activeFocusOnTab: true
                 Text {
                     id: digit
@@ -268,17 +272,17 @@ Flickable {
                     text: key.modelData[0]
                     // Teams' 22.5 px digits (pixel sizes are whole numbers
                     // here): 45 px drawn at half size.
-                    font.family: theme.font; font.pixelSize: 45; font.weight: Font.DemiBold
+                    font.family: root.skin.font; font.pixelSize: 45; font.weight: Font.DemiBold
                     scale: 0.5; transformOrigin: Item.Top
-                    color: theme.onFill(key, theme.pick("#4F52B2", "#7F85F5", "#FFFFFF"))
+                    color: root.skin.onFill(key, root.skin.pick("#4F52B2", "#7F85F5", "#FFFFFF"))
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 38.9
                     textFormat: Text.PlainText
                     text: key.modelData[1]
-                    font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
-                    color: theme.onFill(key, theme.pick("#4F52B2", "#7F85F5", "#FFFFFF"))
+                    font.family: root.skin.font; font.pixelSize: 10; font.weight: Font.DemiBold
+                    color: root.skin.onFill(key, root.skin.pick("#4F52B2", "#7F85F5", "#FFFFFF"))
                 }
                 HoverHandler { id: kh; cursorShape: Qt.PointingHandCursor }
                 // Holding 0 for a second types "+" (Teams' longKeyPressTimer).
@@ -360,16 +364,16 @@ Flickable {
     // Parked calls (Teams' UnparkCallButtonRenderer: an Enterprise Voice
     // user whose call park policy allows it), under a divider.
     readonly property bool parkShown: policy.park === true && policy.ev === true
-    Rectangle { visible: root.parkShown; x: 16; y: callButton.y + 50; width: 347.3; height: 1; color: theme.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
+    Rectangle { visible: root.parkShown; x: 16; y: callButton.y + 50; width: 347.3; height: 1; color: root.skin.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
     Rectangle {
         id: parkButton
         visible: root.parkShown
         y: callButton.y + 74.7
         anchors.horizontalCenter: callButton.horizontalCenter
         width: parkText.implicitWidth + 40; height: 31.3; radius: 4
-        color: pkh.hovered ? theme.rowHover : theme.input
-        border.color: theme.stroke
-        Text { id: parkText; anchors.centerIn: parent; text: qsTr("Parked calls"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(parkButton, theme.text) }
+        color: pkh.hovered ? root.skin.rowHover : root.skin.input
+        border.color: root.skin.stroke
+        Text { id: parkText; anchors.centerIn: parent; text: qsTr("Parked calls"); font.family: root.skin.font; font.pixelSize: root.skin.base; font.weight: Font.DemiBold; color: root.skin.onFill(parkButton, root.skin.text) }
         HoverHandler { id: pkh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.unpark() }
         Accessible.role: Accessible.Button
@@ -388,9 +392,9 @@ Flickable {
     readonly property bool forwardShown: !!redir && policy.forwarding === true && !root.attendantOn
     readonly property bool vmAllowed: policy.pstn === true && policy.allowVoicemail !== "AlwaysDisabled"
     readonly property string currentKey: cf.isEnabled === true ? ((cf.targetType === "SingleTarget" && cf.target) ? cf.target : (cf.targetType || "DoNothing")) : "DoNothing"
-    readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    readonly property var names: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
     function targetName(t) {
-        if ((t || "").startsWith("4:")) return JSON.parse(callBackend.phoneNumberCheck(t.slice(2))).display || t.slice(2)
+        if ((t || "").startsWith("4:")) return JSON.parse(Backends.call.phoneNumberCheck(t.slice(2))).display || t.slice(2)
         return names[t] || ""
     }
     readonly property var forwardOptions: {
@@ -403,7 +407,7 @@ Flickable {
             out.push({ key: "MyDelegates", label: qsTr("Forwarding to delegates") })
         // Favourite targets and the current one, without yourself, as your
         // policy allows (phone numbers, people).
-        const me = backend.userMri
+        const me = Backends.core.userMri
         const seen = {}
         ;(((redir || {}).favoriteTargets || {}).targets || []).concat(cf.target ? [cf.target] : []).forEach(t => {
             if (!t || seen[t] || t === me) return
@@ -417,30 +421,30 @@ Flickable {
     readonly property string forwardLabel: (forwardOptions.find(o => o.key === currentKey) || forwardOptions[0]).label
     onForwardOptionsChanged: {
         const want = forwardOptions.filter(o => o.target && !o.key.startsWith("4:") && !names[o.key]).map(o => o.key)
-        if (want.length) backend.resolveNames(JSON.stringify(want))
+        if (want.length) Backends.core.resolveNames(JSON.stringify(want))
     }
     function pickForward(o) {
-        if (o.key === "DoNothing") settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAllOff" }))
-        else if (o.target) settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: "SingleTarget", target: o.key }))
-        else settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: o.key }))
+        if (o.key === "DoNothing") Backends.settings.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAllOff" }))
+        else if (o.target) Backends.settings.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: "SingleTarget", target: o.key }))
+        else Backends.settings.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: o.key }))
     }
     Rectangle {
         id: forwardRow
         visible: root.forwardShown
         x: 16; y: Math.max(root.height - 85.2, root.stackBottom); height: 33.3; radius: 4
         width: Math.min(300, forwardText.implicitWidth + 60.7)
-        color: frh.hovered ? theme.rowHover : "transparent"
+        color: frh.hovered ? root.skin.rowHover : "transparent"
         function openMenu() { forwardMenu.open() }
-        FluentIcon { x: 6.7; anchors.verticalCenter: parent.verticalCenter; name: "call-forward-20"; size: 20; color: theme.onFill(forwardRow, theme.textStrong) }
+        FluentIcon { x: 6.7; anchors.verticalCenter: parent.verticalCenter; name: "call-forward-20"; size: 20; color: root.skin.onFill(forwardRow, root.skin.textStrong) }
         Text {
             id: forwardText
             x: 36.7; anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 230); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.forwardLabel
-            font.family: theme.font; font.pixelSize: 14; color: theme.onFill(forwardRow, theme.textStrong)
+            font.family: root.skin.font; font.pixelSize: 14; color: root.skin.onFill(forwardRow, root.skin.textStrong)
         }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(forwardRow, theme.textStrong) }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.skin.onFill(forwardRow, root.skin.textStrong) }
         HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: forwardRow.openMenu() }
         Accessible.role: Accessible.Button
@@ -470,9 +474,9 @@ Flickable {
     // Device settings (Settings ▸ Devices).
     property var audio: ({ inputs: [], outputs: [], groups: [] })
     property int deviceTick: 0
-    function refreshDevices() { audio = JSON.parse(callBackend.audioDevices()) }
-    readonly property string micNow: { deviceTick; audio; const m = settingsBackend.setting("micDevice"); return m && m !== "default" ? m : (audio.defaultInput || "") }
-    readonly property string speakerNow: { deviceTick; audio; const s = settingsBackend.setting("speakerDevice"); return s && s !== "default" ? s : (audio.defaultOutput || "") }
+    function refreshDevices() { audio = JSON.parse(Backends.call.audioDevices()) }
+    readonly property string micNow: { deviceTick; audio; const m = Backends.settings.setting("micDevice"); return m && m !== "default" ? m : (audio.defaultInput || "") }
+    readonly property string speakerNow: { deviceTick; audio; const s = Backends.settings.setting("speakerDevice"); return s && s !== "default" ? s : (audio.defaultOutput || "") }
     readonly property var groupNow: (audio.groups || []).find(g => g.mic === micNow && g.speaker === speakerNow) || null
     function groupLabel(g) { return g.internal ? qsTr("PC Mic and Speakers") : g.label }
     readonly property string deviceLabel: groupNow ? groupLabel(groupNow) : qsTr("Custom Setup")
@@ -481,18 +485,18 @@ Flickable {
         id: deviceRow
         x: 16; y: Math.max(root.height - 51.8, root.stackBottom + 33.4); height: 35.8; radius: 4
         width: Math.min(300, deviceText.implicitWidth + 60.7)
-        color: dvh.hovered ? theme.rowHover : "transparent"
+        color: dvh.hovered ? root.skin.rowHover : "transparent"
         function openMenu() { root.refreshDevices(); deviceMenu.open() }
-        FluentIcon { x: 6.7; anchors.verticalCenter: parent.verticalCenter; name: root.groupNow ? "headset-20" : "settings-20"; size: 20; color: theme.onFill(deviceRow, theme.textStrong) }
+        FluentIcon { x: 6.7; anchors.verticalCenter: parent.verticalCenter; name: root.groupNow ? "headset-20" : "settings-20"; size: 20; color: root.skin.onFill(deviceRow, root.skin.textStrong) }
         Text {
             id: deviceText
             x: 36.7; anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 230); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.deviceLabel
-            font.family: theme.font; font.pixelSize: 14; color: theme.onFill(deviceRow, theme.textStrong)
+            font.family: root.skin.font; font.pixelSize: 14; color: root.skin.onFill(deviceRow, root.skin.textStrong)
         }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(deviceRow, theme.textStrong) }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.skin.onFill(deviceRow, root.skin.textStrong) }
         HoverHandler { id: dvh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: deviceRow.openMenu() }
         Accessible.role: Accessible.Button
@@ -509,8 +513,8 @@ Flickable {
             onPicked: i => {
                 const g = groups[i - 1]
                 if (g) {
-                    settingsBackend.setSetting("micDevice", g.mic)
-                    settingsBackend.setSetting("speakerDevice", g.speaker)
+                    Backends.settings.setSetting("micDevice", g.mic)
+                    Backends.settings.setSetting("speakerDevice", g.speaker)
                     root.deviceTick++
                 } else if (i === items.length - 1) root.openSettings("devices")
             }

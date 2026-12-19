@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Update OST's AUR packages (ost, ost-bin) to a released version and push
 # them. Run as root in an archlinux container once the release has its
 # AppImage (the release workflow's aur job):

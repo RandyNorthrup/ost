@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Audits the dependencies, and builds and tests, every push to main and every
 # pull request; the builds run on Ubuntu 26.04
 # with its own Qt, Rust and libraries: the same container and build
@@ -59,6 +62,7 @@ jobs:
       checks: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      tidy: ${{ steps.tidy.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +101,45 @@ jobs:
             else echo "previous head ${BEFORE:0:8}: $ok/8 jobs passed, tested on base ${prev_base:0:8} vs now ${BASE:0:8}; running everything"; fi
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+      # The .cpp files Lint's clang-tidy checks (tools/lint/lint.sh,
+      # TIDY_FILES): on a pull request, those it adds or changes ("none" if
+      # none), or all of them when it changes what every file is checked
+      # against: a desktop/src header (clang-tidy reports in them too),
+      # .clang-tidy, lint.sh, this workflow or the build dependencies (the
+      # Qt and FFmpeg headers). Main, tags and every other run check all of
+      # them, so main still gets the full check after each merge.
+      - id: tidy
+        run: |
+          files=all
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(git rev-list --no-walk --parents HEAD | wc -w)" = 3 ]; then
+            # (CI checks out the pull request merged onto its base: its
+            # first parent is the base.)
+            changed=$(git diff --no-renames --diff-filter=d --name-only HEAD^1 HEAD)
+            if ! printf '%s\n' "$changed" | grep -qE '^(desktop/src/.*\.(h|hh|hpp|hxx|inc)|desktop/src/\.clang-tidy|tools/lint/lint\.sh|\.github/workflows/ci\.yml|desktop/packaging/debian/control)$'; then
+              files=$(printf '%s\n' "$changed" | grep -E '^desktop/src/[^/]*\.cpp$' | tr '\n' ' ' | sed 's/ $//')
+              [ -n "$files" ] || files=none
+            fi
+          fi
+          echo "files=$files" | tee -a "$GITHUB_OUTPUT"
+      # AGENTS.md: "Never reference future tasks (only tasks with id < current
+      # task id)": an added task-file line naming a higher-numbered task fails
+      # (tools/lint/task_refs.py, TASK-0810; Done tasks' older mentions are
+      # accepted). Here, as this job always runs with the full history (so a
+      # backlog- or docs-only push, which skips Lint, is checked too); not in
+      # Lint, whose container checkout has no .git (git comes later, with the
+      # build dependencies).
+      - name: Task files name no later task
+        run: sh tools/lint/lint.sh tasks
+      # Changelog entries are fragments (changelog.d/README.md): a pull
+      # request into main that adds an entry to CHANGELOG.md's Unreleased
+      # section, which every pull request used to edit at the same spot,
+      # fails with the way to add a fragment instead, and one that changes
+      # the version must have assembled them. (A backport into another
+      # branch isn't checked; the release's own assembly only empties
+      # Unreleased.)
+      - name: Changelog entries are fragments in changelog.d
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: sh tools/lint/lint.sh changelog
   audit:
     # The dependency policy (SECURITY.md, "Dependency policy";
     # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
@@ -121,6 +164,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # First, as it takes seconds: the fuzz targets' own Cargo.lock still
+      # resolves their manifests (a dependency bump that moves an exact pin,
+      # as Dependabot's do, must update it too; the fuzz replay found that
+      # only after its packages installed).
+      - name: The fuzz workspace's Cargo.lock is up to date
+        run: cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
       # --workspace: every member's graph (teams-cli, ost-desktop, ost-vfx),
       # not only the root package's. cargo-deny and cargo-audit are pinned
       # in the script.
@@ -177,7 +226,9 @@ jobs:
           persist-credentials: false
       - name: Install cargo and rustfmt
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           apt-get update -q
+          if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends cargo rustfmt; fi
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends cargo rustfmt
       - run: cargo fmt --all --check
 
@@ -230,6 +281,8 @@ jobs:
   # ESLint over the JavaScript, ShellCheck over the shell scripts and Ruff
   # over the Python tools. Ubuntu 26.04's Qt, Clang and ShellCheck (the
   # qmllint baseline is made with this Qt); ESLint and Ruff pinned by hash.
+  # The QML unit tests run here too, as this job already has the app's Qt
+  # and QML modules and finishes long before the builds: a step, not a job.
   lint:
     name: Lint (QML, C++, JavaScript, shell, Python)
     needs: changes
@@ -246,17 +299,35 @@ jobs:
       # linters.
       - name: Install the build dependencies and the linters
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            clang-format clang-tidy shellcheck nodejs npm python3-venv
+          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest"
+          # shellcheck disable=SC2086  # one package per word
+          if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends $linters; fi
+          # shellcheck disable=SC2086  # one package per word
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $linters
           npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
           python3 -m venv "$RUNNER_TEMP/lint-venv"
-          "$RUNNER_TEMP/lint-venv/bin/pip" install --quiet --require-hashes -r tools/lint/requirements.txt
+          # No pip cache: it would live in the container's HOME, which isn't
+          # root's (pip warned and skipped it), and a fresh container has
+          # nothing cached anyway (one wheel, about a second to fetch).
+          "$RUNNER_TEMP/lint-venv/bin/pip" install --quiet --no-cache-dir --require-hashes -r tools/lint/requirements.txt
           echo "$RUNNER_TEMP/lint-venv/bin" >> "$GITHUB_PATH"
       - name: QML (qmllint)
         run: sh tools/lint/lint.sh qml
+      # Every tst_*.qml under Qt's qmltestrunner (QtTest's TestCase; the
+      # module is installed above), offscreen with the software renderer
+      # (tools/ci/qml-tests.sh, docs/testing/qml-tests.md). It fails when a
+      # test fails or skips, and when there is no test to run.
+      - name: QML unit tests (qmltestrunner, offscreen)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/qml-tests.sh
       - name: C++ (clang-format, clang-tidy)
         if: ${{ !cancelled() }}
+        env:
+          # (Through the environment, never pasted into the script: the
+          # names come from the pull request. lint.sh checks every one.)
+          TIDY_FILES: ${{ needs.changes.outputs.tidy }}
         run: sh tools/lint/lint.sh cpp
       - name: JavaScript (ESLint)
         if: ${{ !cancelled() }}
@@ -267,6 +338,19 @@ jobs:
       - name: Python (Ruff)
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh py
+      # Rust test code carries coverage(off), or lives in a file the
+      # Coverage workflow leaves out by name (docs/testing/coverage.md).
+      - name: The release check finds test-support code (tools/ci/no-test-support.sh)
+        run: sh tools/ci/test_no_test_support.sh
+      - name: Rust test code is left out of coverage
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh cov
+      # Every source file of OST's own starts with its copyright and licence
+      # (SPDX; tools/ci/spdx_headers.py, its tests first; OpenSSF gold
+      # copyright_per_file and license_per_file).
+      - name: Copyright and licence headers (SPDX)
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh spdx
 
   clippy:
     name: Clippy
@@ -283,6 +367,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -338,10 +423,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The build's dependencies, and the app's own runtime ones (debian/
+      # control's ost-desktop Depends: its Qt image plugins and QML
+      # modules), so the start-up guard below starts it as users run it.
       - name: Install build dependencies
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
+          run=$(sed -n '/^Package: ost-desktop$/,/^Description:/p' desktop/packaging/debian/control \
+            | sed -n '/^Depends:/,/^[A-Z][A-Za-z-]*:/p' | sed '1s/^Depends://; $d' \
+            | tr ',' '\n' | sed 's/(.*)//; s/|.*//; s/[[:space:]]//g' | grep -v '^\${' | grep .)
+          # shellcheck disable=SC2086  # one package per word
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache $run
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -359,9 +452,17 @@ jobs:
         run: sh tools/ci/ccache.sh setup
       - name: Build ost-desktop and teams-cli
         run: cargo build --locked -p ost-desktop -p teams-cli --features "$TEST_FEATURES"
+      # The com.ost.desktop type description qmllint reads in Lint is made
+      # from the Rust bridges (tools/lint/backend_qmltypes.py, TASK-0664):
+      # it must name the same members as the one this build registered.
+      - name: qmllint's type description matches the build's
+        run: python3 tools/lint/backend_qmltypes.py --check target/cxxqt/qml_modules/com/ost/desktop/plugin.qmltypes
       # A startup several times slower than before fails here (generous
-      # limits, not noise; docs/perf/benchmarks.md).
-      - name: Startup performance guard
+      # limits, not noise; docs/perf/benchmarks.md), and so does a start
+      # whose QML doesn't load cleanly: a Qt or QML warning or error that
+      # main doesn't have (tools/perf/startup-warnings.txt), such as a type
+      # that won't load or an import cycle that stops Main.qml.
+      - name: Startup performance guard (and no new QML warnings)
         run: sh tools/perf/ci_guard.sh target/debug/ost-desktop
       # VideoFrame (desktop/src/video_item.rs) fed synthetic frames, its
       # drawing read back pixel by pixel (qml/VideoItemTest.qml): Qt Quick's
@@ -385,6 +486,50 @@ jobs:
       # dragging and clicking (src/webengine.cpp).
       - name: The C++ glue's QML items work (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --glue-test
+      # Every harness mode file loads (TASK-0866): HarnessTimers.qml makes
+      # each HarnessMode_*.qml HarnessModes.qml lists, as a run with its
+      # flag would, and exits 1 naming any that doesn't load.
+      - name: Every harness mode file loads (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          rc=0
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --harness-modes-check 2>&1) || rc=$?
+          echo "$out" | grep -E "HARNESS-MODES|HarnessMode_" || true
+          echo "$out" | grep -q "HARNESS-MODES ok " && [ "$rc" = 0 ] || { echo "::error::a harness mode file didn't load (exit $rc; above)"; exit 1; }
+      # The sign-in page waits for the identity broker's look (TASK-0773):
+      # with the real WebSso and the look pending, the page must still show
+      # (qml/HarnessMode_sso_wait_test.qml). Its own profile. The whole
+      # window loads, Qt WebEngine with it, so it runs as the startup guard
+      # (tools/perf/ci_guard.sh) runs the window on the runner: without
+      # Chromium's sandbox.
+      - name: The sign-in page shows while the broker is looked for (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --sso-wait-test 2>&1) || true
+          echo "$out" | grep -a SSOWAIT || true
+          echo "$out" | grep -aq "SSOWAIT PASS" || { echo "::error::the sign-in page didn't show while the broker was looked for; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
+      # The identity broker's credential header reaches
+      # https://login.microsoftonline.com and nothing else, redirects
+      # included (TASK-0773): the real sign-in plugin, local servers behind
+      # the real host names (qml/WebSsoRedirectTest.qml). As above, the
+      # window runs without Chromium's sandbox on the runner.
+      - name: The broker's credential stays on Microsoft's sign-in host, redirects included (offscreen)
+        run: |
+          home=$(mktemp -d)
+          mkdir -m 700 "$home/run"
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_CACHE_HOME="$home/k" XDG_DATA_HOME="$home/d" XDG_STATE_HOME="$home/s" XDG_RUNTIME_DIR="$home/run" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 180 target/debug/ost-desktop --websso-redirect-test 2>&1) || true
+          echo "$out" | grep -a WEBSSOREDIRECT || true
+          echo "$out" | grep -aq "WEBSSOREDIRECT PASS" || { echo "::error::the broker's credential test didn't pass; the end of its output:"; echo "$out" | tail -n 40; exit 1; }
+      # SIGTERM (a session logging out, kill <pid>) quits through OST's
+      # teardown, so Qt WebEngine ends its zygote and renderer first
+      # (TASK-0864; tools/ci/quit-signal-test.sh).
+      - name: SIGTERM quits through the teardown (offscreen)
+        run: timeout 180 sh tools/ci/quit-signal-test.sh target/debug/ost-desktop
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
@@ -420,6 +565,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -461,12 +607,17 @@ jobs:
           out=target/release/build
           grep -rqs --include='*.qrc' 'qml/Main.qml' $out/ost-desktop-*/out \
             || { echo "::error::found no QML module resource list to check"; exit 1; }
-          if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'HarnessTimers.qml' -e 'HarnessTests.qml' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
+          if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'HarnessTimers.qml' -e 'HarnessTests.qml' -e 'HarnessMode' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
                -e 'MenuKeysTest.qml' -e 'ThreadOpenTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' -e 'OpenPerfTest.qml' -e 'PerfTest.qml' -e 'DrivePerfTest.qml' -e 'VideoItemTest.qml' $out/ost-desktop-*/out; then
             echo "::error::a release build compiled the test harness's QML"; exit 1
           fi
           if grep -qa 'ost-harness-script' target/release/ost-desktop; then
             echo "::error::the release binary holds HarnessScript.qml"; exit 1
+          fi
+          # The security key PIN auto-answer (--webauthn-auto-pin-test) lives
+          # in HarnessTimers.qml only.
+          if grep -qa -e 'webauthn-auto-pin-test' -e 'WEBAUTHN-AUTO' target/release/ost-desktop; then
+            echo "::error::the release binary holds the harness's WebAuthn PIN auto-answer"; exit 1
           fi
           echo "no harness QML in the release build"
       - name: Compiler cache statistics
@@ -499,6 +650,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -522,6 +674,11 @@ jobs:
           sh desktop/packaging/build-deb.sh "$v-ci" out
       - name: Install them and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      # The integration flows' mock-services route (teams-cli's test-support
+      # feature) is never in a release: unpacked, no file in the packages
+      # has its names (tools/ci/no-test-support.sh).
+      - name: No test-support code in the packages
+        run: sh tools/ci/no-test-support.sh out/*.deb
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
         run: sh tools/ci/ccache.sh finish

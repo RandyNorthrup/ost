@@ -1,4 +1,8 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
+import "sign_in_sso.mjs" as SignInSso
 
 // Sign-in, as Teams: Microsoft's sign-in page (Teams on the web's sign-in,
 // in OST's web profile so embedded apps share the session). Its return
@@ -25,7 +29,17 @@ Rectangle {
         id: signInView
         anchors.fill: parent
         visible: root.page.length > 0
-        Component.onCompleted: setSource("SignInWeb.qml", { signIn: root, backend: backend, window_: window })
+        // The identity broker is looked for ahead of the page (TASK-0773),
+        // and the page waits for that look (3 s at most), so its first
+        // request carries the device's sign-in when there is one.
+        property bool shown: false
+        function show() {
+            if (shown) return
+            shown = true
+            setSource("SignInWeb.qml", { signIn: root, backend: backend, window_: window, theme: root.theme })
+        }
+        Component.onCompleted: SignInSso.whenLookedUp(root.webProfile ? root.webProfile.prepareSso() : null, show, ssoWait)
+        Timer { id: ssoWait; interval: 3000 }
     }
 
     // While the sign-in is redeemed, or after it failed: OST's card.

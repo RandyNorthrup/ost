@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Sign-in (device code, or Teams on the web's browser sign-in) and the
 //! Skype token exchange.
 
@@ -526,7 +529,7 @@ async fn renew_locked(config: &mut Config, started: u64, renew: Renew) -> Result
             Ok(saved)
         }
         Err(e) if super::spa::needs_renewal(&e) => {
-            if SESSION.renew_if(started, clear_stored_sign_in)? {
+            if SESSION.renew_if(started, end_stored_sign_in)? {
                 tracing::warn!("The sign-in ended (its refresh token was refused): signed out");
                 SIGN_IN_REFUSED.store(true, Ordering::Release);
             }
@@ -859,10 +862,19 @@ async fn mint_brokered(
     scope: &str,
     claims: Option<&str>,
 ) -> Result<TokenSet> {
-    anyhow::ensure!(
-        config.auth_flow.as_deref() == Some(super::TEAMS_WEB_FLOW),
-        "Embedded apps' tokens need the browser sign-in"
-    );
+    // The hub that brokers: Teams on the web's client for the browser
+    // sign-in; Teams desktop's own client (its native return address) for a
+    // work account's device-code sign-in, as Teams desktop's host brokers
+    // (issue #402: measured against Azure AD, 2026-12-13). A personal
+    // account's device-code sign-in brokers nothing.
+    let (hub_client, hub_redirect) = match config.auth_flow.as_deref() {
+        Some(super::TEAMS_WEB_FLOW) => (super::spa::CLIENT_ID, super::spa::REDIRECT_URI),
+        None => {
+            let work = super::AuthConfig::work();
+            (work.client_id, work.redirect_uri)
+        }
+        _ => anyhow::bail!("Embedded apps' tokens need a work account's sign-in"),
+    };
     let rt = config
         .get_refresh_token()
         .context("Not signed in (no refresh token)")?;
@@ -887,8 +899,8 @@ async fn mint_brokered(
             app_client_id,
             &rt,
             &full_scope,
-            super::spa::CLIENT_ID,
-            super::spa::REDIRECT_URI,
+            hub_client,
+            hub_redirect,
             &super::spa::app_redirect_uri(app_origin),
             claims,
         ),
@@ -928,6 +940,55 @@ pub fn personal_session() -> bool {
 /// Wait for the user to approve the sign-in, then store every token OST
 /// needs. Returns the names of the secondary tokens that could not be
 /// acquired (empty on full success); fails if sign-in itself failed.
+/// Why a device-code sign-in didn't finish, as OST desktop's sign-in card
+/// tells it (issue #402's "Use a passkey from your browser or password
+/// manager"), from the error [`begin_sign_in`] or [`finish_sign_in`] gave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceSignInFailure {
+    /// "This wasn't me" on Microsoft's page, or the sign-in declined there.
+    Declined,
+    /// The code ran out before the sign-in finished.
+    Expired,
+    /// The organization doesn't allow it: Conditional Access (its
+    /// authentication flows, a compliant device, an approved app).
+    Blocked,
+    /// Anything else.
+    Failed,
+}
+
+impl DeviceSignInFailure {
+    /// Its name for the sign-in card.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Declined => "declined",
+            Self::Expired => "expired",
+            Self::Blocked => "blocked",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// [`DeviceSignInFailure`] for a device-code sign-in's error text (its
+/// OAuth error and the AADSTS line Azure AD answered).
+pub fn device_sign_in_failure(error: &str) -> DeviceSignInFailure {
+    // AADSTS53000-53003: a Conditional Access policy refused it (not a
+    // compliant device, not an approved app, blocked, which includes the
+    // authentication flows condition that blocks device code).
+    let blocked = ["AADSTS53000", "AADSTS53001", "AADSTS53002", "AADSTS53003"];
+    if blocked.iter().any(|c| error.contains(c)) {
+        DeviceSignInFailure::Blocked
+    } else if error.contains("authorization_declined") || error.contains("access_denied") {
+        DeviceSignInFailure::Declined
+    } else if error.contains("expired_token")
+        || error.contains("AADSTS70020")
+        || error.contains("Device code expired")
+    {
+        DeviceSignInFailure::Expired
+    } else {
+        DeviceSignInFailure::Failed
+    }
+}
+
 pub async fn finish_sign_in(pending: PendingSignIn) -> Result<Vec<&'static str>> {
     let PendingSignIn {
         client,
@@ -1049,6 +1110,10 @@ fn drop_earlier_sign_in(config: &mut Config) {
 /// earlier session's token) uses the sign-in's new tokens instead of
 /// refreshing them again.
 fn commit_sign_in(config: &Config) -> Result<()> {
+    // (Before anything is loaded: the chat list and names set aside when an
+    // earlier sign-in ended come back for the same account within 15
+    // minutes, and go for anyone else; TASK-0886.)
+    super::kept_aside::signed_in(config.self_mri().as_deref());
     let saved = SESSION.renew(|| config.save());
     forget_session_tokens();
     if saved.is_ok() {
@@ -1242,7 +1307,33 @@ pub fn has_credentials() -> bool {
 /// desktop's kept chat list and chat names) takes it when it starts and
 /// saves through [`save_in_session`].
 pub fn session() -> u64 {
-    SESSION.current()
+    SESSION.current() + signed_out_on_this_thread()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Sign-outs on this test's thread alone ([`sign_out_on_this_thread`]),
+    /// so tests running alongside keep their sessions.
+    static THREAD_SIGN_OUTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn signed_out_on_this_thread() -> u64 {
+    THREAD_SIGN_OUTS.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn signed_out_on_this_thread() -> u64 {
+    0
+}
+
+/// A test's sign-out, for this thread's work only: the session moves on as
+/// [`sign_out`] moves it, and work begun before keeps nothing.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn sign_out_on_this_thread() {
+    THREAD_SIGN_OUTS.with(|n| n.set(n.get() + 1));
 }
 
 /// Run `save` only while the sign-in session is still `started`, holding
@@ -1251,7 +1342,7 @@ pub fn session() -> u64 {
 /// signed out or in again since.
 pub fn save_in_session(started: u64, save: impl FnOnce()) -> bool {
     let session = SESSION.lock();
-    if *session != started {
+    if *session + signed_out_on_this_thread() != started {
         return false;
     }
     save();
@@ -1264,21 +1355,42 @@ pub fn sign_out() -> Result<()> {
     SESSION.renew(clear_stored_sign_in)
 }
 
-/// Remove the stored sign-in's tokens (the keyring entry goes with them),
-/// then forget every token kept from it, also when the save failed.
-fn clear_stored_sign_in() -> Result<()> {
+/// The stored sign-in ended without the user signing out (its refresh token
+/// was refused): its tokens go as on a sign-out, but the chat list and
+/// names kept for the next start are set aside for the same account's
+/// sign-in within 15 minutes (TASK-0886, `kept_aside`).
+fn end_stored_sign_in() -> Result<()> {
+    let mri = Config::load().ok().and_then(|c| c.self_mri());
+    let cleared = clear_tokens();
+    super::kept_aside::set_aside(mri.as_deref());
+    cleared
+}
+
+/// The stored sign-in's tokens removed (the keyring entry goes with them),
+/// then every token kept from it forgotten, also when the save failed.
+fn clear_tokens() -> Result<()> {
     let cleared = Config::load().and_then(|mut config| {
         config.clear_tokens();
         config.save()
     });
     forget_session_tokens();
+    cleared
+}
+
+/// Remove the stored sign-in's tokens (the keyring entry goes with them),
+/// then forget every token kept from it, also when the save failed.
+fn clear_stored_sign_in() -> Result<()> {
+    let cleared = clear_tokens();
     // What the desktop keeps of the account for its next start (the chat
     // list and group chats' names) goes with the sign-in, from the CLI's
     // logout too.
     crate::api::forget_kept_names();
+    crate::api::quiet_chats::forget();
     if let Some(path) = crate::config::kept_chat_list_path() {
         let _ = std::fs::remove_file(path);
     }
+    // (And whatever an earlier involuntary end set aside: TASK-0886.)
+    super::kept_aside::sign_out();
     cleared
 }
 
@@ -1331,6 +1443,50 @@ fn remove_desktop_account_files(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod device_sign_in_failure_tests {
+    use super::{DeviceSignInFailure as F, device_sign_in_failure as kind};
+
+    /// What OST's sign-in card says when a device-code sign-in stops, from
+    /// Azure AD's answers (their OAuth error and first AADSTS line).
+    #[test]
+    fn the_card_says_why_the_code_sign_in_stopped() {
+        assert_eq!(
+            kind("authorization_declined: AADSTS70000: The user declined."),
+            F::Declined
+        );
+        assert_eq!(kind("access_denied: AADSTS70000"), F::Declined);
+        assert_eq!(
+            kind("expired_token: AADSTS70020: The provided value has expired."),
+            F::Expired
+        );
+        assert_eq!(
+            kind("Device code expired before sign-in was completed"),
+            F::Expired
+        );
+        assert_eq!(
+            kind(
+                "invalid_grant: AADSTS53003: Access has been blocked by Conditional Access policies."
+            ),
+            F::Blocked
+        );
+        assert_eq!(
+            kind("invalid_grant: AADSTS53000: Device is not in required device state"),
+            F::Blocked
+        );
+        assert_eq!(
+            kind("Failed to request device code: connection refused"),
+            F::Failed
+        );
+        assert_eq!(
+            [F::Declined, F::Expired, F::Blocked, F::Failed].map(F::name),
+            ["declined", "expired", "blocked", "failed"]
+        );
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod logout_tests {
     use super::*;
 
@@ -1482,6 +1638,7 @@ pub async fn status() -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod serialization_tests {
     use super::*;
     use std::sync::Arc;
@@ -1703,6 +1860,7 @@ mod serialization_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod login_tests {
     use super::*;
 

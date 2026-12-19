@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls
 import com.ost.desktop
@@ -15,6 +18,8 @@ import com.ost.desktop
 // 339.3 x 32, 10 apart. Without the app, Teams' "create your avatar".
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property bool inCall: false
     property bool cameraOn: false
     /// Teams turns your video on (Apply with an avatar) or off (Apply
@@ -29,7 +34,7 @@ Item {
 
     property bool previewing: false
     function pageForTest() { return page.item }
-    function refreshFrame() { if (page.item) page.item.refreshFrame() }
+    function refreshFrame() { const w = page.item as WebApp; if (w) w.refreshFrame() }
     function setPreview(on) {
         if (on === previewing) return
         previewing = on
@@ -94,7 +99,7 @@ Item {
             color: "transparent"
             Rectangle {
                 x: 4.65; width: 330; height: 185.6; radius: 4; clip: true
-                color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
                 VideoFrame {
                     id: preview
                     anchors.fill: parent
@@ -106,27 +111,27 @@ Item {
                     visible: !preview.visible && !videoEffects.avatarId
                     anchors.centerIn: parent
                     text: qsTr("Select an avatar")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
+                    color: root.th.textSecondary
                 }
                 BusyIndicator { anchors.centerIn: parent; running: !preview.visible && !!videoEffects.avatarId; visible: running }
             }
         }
         Item {
             width: root.width; height: 26
-            FluentIcon { x: 10; y: 0; name: "info-16"; size: 16; color: theme.text }
+            FluentIcon { x: 10; y: 0; name: "info-16"; size: 16; color: root.th.text }
             Text {
                 x: 41; y: 0; height: 16; verticalAlignment: Text.AlignVCenter
                 text: qsTr("Others won't see your avatar while you preview.")
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.pick("#252423", "#FFFFFF", "#FFFFFF")
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.pick("#252423", "#FFFFFF", "#FFFFFF")
             }
         }
         Rectangle {
             id: previewButton
             x: 10; width: root.width - 20; height: 32; radius: 4
-            color: pvHover.hovered ? theme.rowHover : theme.input; border.color: theme.stroke
-            Text { anchors.centerIn: parent; text: root.previewing ? qsTr("Stop preview") : qsTr("Preview"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(previewButton, theme.text) }
+            color: pvHover.hovered ? root.th.rowHover : root.th.input; border.color: root.th.stroke
+            Text { anchors.centerIn: parent; text: root.previewing ? qsTr("Stop preview") : qsTr("Preview"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(previewButton, root.th.text) }
             HoverHandler { id: pvHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
@@ -144,12 +149,12 @@ Item {
         Rectangle {
             id: applyButton
             x: 10; width: root.width - 20; height: 32; radius: 4
-            color: apHover.hovered ? theme.brandHover : theme.brandFill
+            color: apHover.hovered ? root.th.brandHover : root.th.brandFill
             Row {
                 anchors.centerIn: parent
                 spacing: 8
                 BusyIndicator { width: 16; height: 16; running: !!videoEffects.avatarId && videoEffects.avatarCamera && root.applying && !callBackend.avatarDrawing(); visible: running }
-                Text { text: qsTr("Apply avatars"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(applyButton, "white") }
+                Text { text: qsTr("Apply avatars"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(applyButton, "white") }
             }
             HoverHandler { id: apHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {

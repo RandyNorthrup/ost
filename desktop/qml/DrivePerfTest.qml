@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // --drive-perf-test (TASK-0470): times OneDrive and SharePoint the way you
@@ -56,7 +59,9 @@ Item {
     property var frames: []
     property bool scrolling: false
     Connections {
-        target: perf.win
+        // (null until HarnessTests sets the window: an undefined target falls
+        // back to the parent, which has no frameSwapped; see PerfTest.qml.)
+        target: perf.win || null
         function onFrameSwapped() {
             if (!perf.scrolling || !perf.flick) return
             const now = Date.now()

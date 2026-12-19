@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The unread count on OST's taskbar entry where the desktop draws app
 //! badges itself: the Unity launcher API (`com.canonical.Unity.LauncherEntry`),
 //! which KDE Plasma's task manager, Ubuntu's dock and GNOME's Dash to
@@ -547,6 +550,7 @@ pub fn register_desktop_entry() {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

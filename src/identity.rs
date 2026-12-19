@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Who is signed in, and the user MRIs built from IDs.
 //!
 //! Teams names people by MRI: `8:orgid:{object id}` for a work (Entra)
@@ -325,6 +328,7 @@ pub(crate) fn tenant_id_from_jwt(token: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use base64::Engine;

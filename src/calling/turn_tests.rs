@@ -1,8 +1,12 @@
-//! The TURN client against a fake TURN server on a local UDP socket, and
-//! FlightProxy's relay token answers through the local HTTPS server.
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! The TURN client against a fake TURN server on a local UDP socket (each
+//! answer as a test needs it), and against the loopback relay (super::
+//! loopback) over UDP and TCP: redirections, refreshes, releases and data
+//! both ways.
 
 use super::*;
-use crate::test_support::{MockServer, Reply};
 use std::net::UdpSocket as StdUdpSocket;
 use std::sync::{Arc, Mutex};
 
@@ -104,6 +108,9 @@ enum Mode {
     NoRealm,
     /// 401, then 438 Stale Nonce on the signed request.
     StaleNonce,
+    /// 401, then 438 with a new nonce once; the request signed with it
+    /// is allocated.
+    StaleOnce,
     /// Answers the allocation with a success that names no relayed address.
     NoRelay,
     /// Answers with a STUN Binding success (a type TURN doesn't expect).
@@ -192,6 +199,18 @@ impl FakeTurn {
                         &txn,
                         &[(ATTR_ERROR_CODE, error_code(438, "Stale Nonce"))],
                     )),
+                    (ALLOCATE_REQUEST, Mode::StaleOnce)
+                        if attr(&data, ATTR_NONCE).as_deref() == Some(NONCE.as_bytes()) =>
+                    {
+                        Some(message(
+                            ALLOCATE_ERROR_RESPONSE,
+                            &txn,
+                            &[
+                                (ATTR_ERROR_CODE, error_code(438, "Stale Nonce")),
+                                (ATTR_NONCE, b"nonce-2".to_vec()),
+                            ],
+                        ))
+                    }
                     (ALLOCATE_REQUEST, Mode::NoRelay) => Some(message(
                         ALLOCATE_RESPONSE,
                         &txn,
@@ -280,8 +299,16 @@ impl FakeTurn {
         }
     }
 
+    /// The requests received, a retransmission (an earlier one's
+    /// transaction) counted once.
     fn requests(&self) -> Vec<Vec<u8>> {
-        self.seen.lock().unwrap().requests.clone()
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        for r in &self.seen.lock().unwrap().requests {
+            if r.len() < 20 || !out.iter().any(|o| o[8..20] == r[8..20]) {
+                out.push(r.clone());
+            }
+        }
+        out
     }
 }
 
@@ -292,16 +319,22 @@ async fn client_for(turn: &FakeTurn) -> TurnClient {
 #[tokio::test]
 async fn allocates_after_the_401_then_relays_through_permissions_and_channels() {
     let turn = FakeTurn::start(Mode::Normal);
-    let mut client = client_for(&turn).await;
+    let client = client_for(&turn).await;
     assert_eq!(client.relay_addr(), None);
     assert!(client.local_addr().unwrap().is_ipv4());
 
     let relay = client.allocate().await.unwrap();
     assert_eq!(relay, relayed());
     assert_eq!(client.relay_addr(), Some(relayed()));
-    assert_eq!(client.lifetime, 1200);
-    assert_eq!(client.realm.as_deref(), Some(REALM));
-    assert_eq!(client.nonce.as_deref(), Some(NONCE));
+    // Our address as the relay saw it: the relay candidate's base.
+    assert_eq!(
+        client.mapped_addr().map(|a| a.port()),
+        Some(client.local_addr().unwrap().port())
+    );
+    assert_eq!(client.lifetime(), 1200);
+    assert_eq!(client.transport(), TurnTransport::Udp);
+    assert_eq!(lock(&client.auth).realm.as_deref(), Some(REALM));
+    assert_eq!(lock(&client.auth).nonce.as_deref(), Some(NONCE));
 
     client.create_permission(peer()).await.unwrap();
     client.channel_bind(peer(), 0x4001).await.unwrap();
@@ -338,19 +371,18 @@ async fn allocates_after_the_401_then_relays_through_permissions_and_channels() 
     assert_eq!(turn.seen.lock().unwrap().unsigned_signed_requests, 0);
 
     // A Send indication goes out unsigned with the data; the echo comes
-    // back as a Data indication, then as ChannelData.
+    // back as a Data indication, then as ChannelData on the channel bound
+    // to the peer.
     client.send_indication(peer(), b"rtp!").await.unwrap();
     let wait = Duration::from_secs(5);
     let got = client.recv_data(wait).await.unwrap();
     assert_eq!(got, Some((peer(), b"rtp!".to_vec())));
     let got = client.recv_data(wait).await.unwrap();
-    assert_eq!(got, Some((turn.addr, b"rtp!".to_vec())));
-    // Neither a Data indication without DATA nor a Binding request is data.
-    assert_eq!(client.recv_data(wait).await.unwrap(), None);
-    assert_eq!(client.recv_data(wait).await.unwrap(), None);
-    // Nothing more: the wait ends empty.
+    assert_eq!(got, Some((peer(), b"rtp!".to_vec())));
+    // Neither a Data indication without DATA nor a Binding request is
+    // data: nothing more comes.
     assert_eq!(
-        client.recv_data(Duration::from_millis(50)).await.unwrap(),
+        client.recv_data(Duration::from_millis(200)).await.unwrap(),
         None
     );
     let send = turn.requests().pop().unwrap();
@@ -362,7 +394,7 @@ async fn allocates_after_the_401_then_relays_through_permissions_and_channels() 
 #[tokio::test]
 async fn channel_numbers_outside_the_turn_range_are_refused_before_sending() {
     let turn = FakeTurn::start(Mode::Normal);
-    let mut client = client_for(&turn).await;
+    let client = client_for(&turn).await;
     for bad in [0x3FFF, 0x7FFF, 0] {
         let err = client.channel_bind(peer(), bad).await.unwrap_err();
         assert!(format!("{err}").contains("0x4000"), "{err}");
@@ -373,7 +405,7 @@ async fn channel_numbers_outside_the_turn_range_are_refused_before_sending() {
 #[tokio::test]
 async fn permissions_need_an_allocation_first() {
     let turn = FakeTurn::start(Mode::Normal);
-    let mut client = client_for(&turn).await;
+    let client = client_for(&turn).await;
     let err = client.create_permission(peer()).await.unwrap_err();
     assert!(format!("{err}").contains("No realm"), "{err}");
     let err = client.channel_bind(peer(), 0x4000).await.unwrap_err();
@@ -383,7 +415,7 @@ async fn permissions_need_an_allocation_first() {
 #[tokio::test]
 async fn refused_permissions_and_bindings_are_errors_with_the_servers_code() {
     let turn = FakeTurn::start(Mode::RefusePermissions);
-    let mut client = client_for(&turn).await;
+    let client = client_for(&turn).await;
     client.allocate().await.unwrap();
     let err = client.create_permission(peer()).await.unwrap_err();
     assert_eq!(
@@ -402,7 +434,7 @@ async fn refused_permissions_and_bindings_are_errors_with_the_servers_code() {
 #[tokio::test]
 async fn a_server_without_authentication_is_not_used() {
     let turn = FakeTurn::start(Mode::NoAuth);
-    let mut client = client_for(&turn).await;
+    let client = client_for(&turn).await;
     let err = format!("{:#}", client.allocate().await.unwrap_err());
     assert!(err.contains("without authentication"), "{err}");
     assert_eq!(client.relay_addr(), None);
@@ -427,7 +459,7 @@ async fn allocation_errors_say_what_the_server_said() {
     ];
     for (mode, want) in cases {
         let turn = FakeTurn::start(mode);
-        let mut client = client_for(&turn).await;
+        let client = client_for(&turn).await;
         let err = format!("{:#}", client.allocate().await.unwrap_err());
         assert!(err.contains(want), "{err} lacks {want}");
         assert_eq!(client.relay_addr(), None);
@@ -443,55 +475,12 @@ async fn a_silent_server_times_out() {
         port: silent.local_addr().unwrap().port(),
         transport: TurnTransport::Udp,
     };
-    let mut client = TurnClient::new(&server, USER, pass()).await.unwrap();
+    let client = TurnClient::new(&server, USER, pass()).await.unwrap();
     let err = format!("{:#}", client.allocate().await.unwrap_err());
     assert!(
         err.contains("no response") && err.contains("timeout"),
         "{err}"
     );
-}
-
-#[tokio::test]
-async fn relay_candidates_come_from_the_first_udp_server() {
-    let turn = FakeTurn::start(Mode::Normal);
-    let mut config = RelayConfig {
-        servers: vec![
-            TurnServer {
-                host: "relay.example.test".into(),
-                port: 443,
-                transport: TurnTransport::Tcp,
-            },
-            turn.server(),
-        ],
-        username: USER.into(),
-        credential: pass().into(),
-        ttl: 3600,
-    };
-    let (cand, client) = gather_relay_candidate(&config).await.unwrap();
-    assert_eq!(cand.candidate_type, CandidateType::Relay);
-    assert_eq!(cand.address, "203.0.113.5");
-    assert_eq!(cand.port, 50000);
-    assert_eq!(cand.priority, compute_relay_priority(1, 1));
-    assert_eq!(cand.priority, (1 << 8) | 255);
-    assert_eq!(cand.rport, Some(client.local_addr().unwrap().port()));
-    assert_eq!(cand.raddr.as_deref(), Some("0.0.0.0"));
-
-    // No UDP server: no candidate.
-    config.servers.remove(1);
-    assert!(gather_relay_candidate(&config).await.is_none());
-
-    // A server that refuses: no candidate.
-    let refusing = FakeTurn::start(Mode::Forbidden);
-    config.servers = vec![refusing.server()];
-    assert!(gather_relay_candidate(&config).await.is_none());
-
-    // A server that can't be resolved: no candidate.
-    config.servers = vec![TurnServer {
-        host: "no-such-host.invalid".into(),
-        port: 3478,
-        transport: TurnTransport::Udp,
-    }];
-    assert!(gather_relay_candidate(&config).await.is_none());
 }
 
 #[test]
@@ -526,10 +515,11 @@ fn responses_parse_by_type_and_attributes_stop_at_the_declared_length() {
             reason,
             realm,
             nonce,
+            alternate,
         } => {
             assert_eq!(code, 508);
             assert_eq!(reason, "");
-            assert_eq!((realm, nonce), (None, None));
+            assert_eq!((realm, nonce, alternate), (None, None, None));
         }
         _ => panic!("not an error"),
     }
@@ -586,12 +576,28 @@ fn responses_parse_by_type_and_attributes_stop_at_the_declared_length() {
     );
     let len = u16::from_be_bytes([cut[2], cut[3]]) - 4;
     cut[2..4].copy_from_slice(&len.to_be_bytes());
-    assert_eq!(parse_data_indication(&cut, &txn).unwrap(), None);
+    assert_eq!(data_indication(&cut), None);
     cut[2..4].copy_from_slice(&(len + 4).to_be_bytes());
-    assert_eq!(
-        parse_data_indication(&cut, &txn).unwrap(),
-        Some((peer(), b"abcdefgh".to_vec()))
-    );
+    let (from, range) = data_indication(&cut).unwrap();
+    assert_eq!((from, &cut[range]), (peer(), &b"abcdefgh"[..]));
+    // A Refresh's answer carries the lifetime granted (0 without one).
+    match parse_turn_response(
+        &message(
+            REFRESH_RESPONSE,
+            &txn,
+            &[(ATTR_LIFETIME, 300u32.to_be_bytes().to_vec())],
+        ),
+        REFRESH_RESPONSE,
+    )
+    .unwrap()
+    {
+        TurnResponse::Refreshed { lifetime } => assert_eq!(lifetime, 300),
+        _ => panic!("not a refresh"),
+    }
+    assert!(matches!(
+        parse_turn_response(&message(REFRESH_RESPONSE, &txn, &[]), REFRESH_RESPONSE).unwrap(),
+        TurnResponse::Refreshed { lifetime: 0 }
+    ));
     // Send indications are TURN data too; a wrong cookie isn't.
     let mut send = message(SEND_INDICATION, &txn, &[]);
     assert!(is_turn_data_message(&send));
@@ -607,131 +613,308 @@ fn the_crc_is_the_standard_crc32() {
     assert_eq!(crc32(b""), 0);
 }
 
-#[test]
-fn turn_urls_take_the_transport_query_and_bad_ports_fall_back() {
-    let s = parse_turn_url("turns:relay.example.test:5349?transport=tcp").unwrap();
-    assert_eq!(s.transport, TurnTransport::Tcp);
-    let s = parse_turn_url("turn:relay.example.test:x?transport=tls").unwrap();
-    assert_eq!((s.port, s.transport), (3478, TurnTransport::Tls));
-    let s = parse_turn_url("turns:relay.example.test").unwrap();
-    assert_eq!((s.host.as_str(), s.port), ("relay.example.test", 3478));
+#[tokio::test]
+async fn a_stale_nonce_is_replaced_once_with_the_one_the_relay_gives() {
+    let turn = FakeTurn::start(Mode::StaleOnce);
+    let client = client_for(&turn).await;
+    assert_eq!(client.allocate().await.unwrap(), relayed());
+    assert_eq!(lock(&client.auth).nonce.as_deref(), Some("nonce-2"));
+    let reqs = turn.requests();
+    assert_eq!(reqs.len(), 3);
+    assert_eq!(attr(&reqs[2], ATTR_NONCE).unwrap(), b"nonce-2");
+    assert_eq!(turn.seen.lock().unwrap().unsigned_signed_requests, 0);
 }
 
-const RELAY_URL: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/ep/relay/token";
+use super::loopback::{self, LoopbackTurn};
 
-#[tokio::test]
-async fn relay_credentials_in_the_standard_shape() {
-    let server = MockServer::start();
-    server.json(
-        "POST",
-        RELAY_URL,
-        200,
-        serde_json::json!({
-            "username": "u1",
-            "credential": "c1",
-            "ttl": 86400,
-            "urls": ["turn:a.relay.test:3478?transport=udp", "turns:b.relay.test:443", 7]
-        }),
-    );
-    let http = crate::auth::token_hosts::http_client();
-    let cfg = acquire_relay_credentials(&http, "skype-tok").await.unwrap();
-    assert_eq!(
-        (cfg.username.as_str(), cfg.credential.as_str()),
-        ("u1", "c1")
-    );
-    assert_eq!(cfg.ttl, 86400);
-    assert_eq!(cfg.servers.len(), 2);
-    assert_eq!(cfg.servers[0].host, "a.relay.test");
-    assert_eq!(cfg.servers[1].transport, TurnTransport::Tls);
-    let sent = server.requests_to(RELAY_URL);
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].header("x-skypetoken"), Some("skype-tok"));
-    assert_eq!(sent[0].header("content-type"), Some("application/json"));
-    assert_eq!(sent[0].text(), "{}");
+/// A peer on its own socket, reading what the relay passes on. (Async:
+/// a blocking read would stop the test's runtime, and with it the TCP
+/// client's writer task.)
+async fn peer_socket() -> UdpSocket {
+    UdpSocket::bind("127.0.0.1:0").await.unwrap()
 }
 
+async fn read_from(s: &UdpSocket, what: &str, relay: &LoopbackTurn) -> (Vec<u8>, SocketAddr) {
+    let mut buf = [0u8; 2048];
+    let got = tokio::time::timeout(Duration::from_secs(5), s.recv_from(&mut buf)).await;
+    let Ok(Ok((n, from))) = got else {
+        panic!("{what}: not passed on: {:?}", relay.counts());
+    };
+    (buf[..n].to_vec(), from)
+}
+
+/// Data goes both ways through the relay over UDP, TCP and TLS (Teams'
+/// three relay transports): in Send and Data indications, then on a
+/// channel; refused to and from a peer without a permission.
 #[tokio::test]
-async fn relay_credentials_retry_with_a_bearer_token_and_read_the_teams_shape() {
-    let server = MockServer::start();
-    server.on("POST", RELAY_URL, |req| {
-        if req.header("x-skypetoken").is_some() {
-            return Reply::status(401);
-        }
-        assert_eq!(req.header("authorization"), Some("Bearer skype-tok"));
-        Reply::json(
-            200,
-            serde_json::json!({"TurnServerCredentials": [{"username": "u3", "password": "p3"}]}),
-        )
+async fn data_is_relayed_both_ways_over_udp_tcp_and_tls() {
+    let relay = LoopbackTurn::start();
+    for server in [relay.udp(), relay.tcp(), relay.tls()] {
+        let client = allocate_at(&server, loopback::USER, loopback::pass())
+            .await
+            .unwrap();
+        assert_eq!(client.transport(), server.transport);
+        let relayed = client.relay_addr().unwrap();
+        let peer = peer_socket().await;
+        let peer_addr = peer.local_addr().unwrap();
+
+        // Without a permission the peer's datagram stays at the relay.
+        peer.send_to(b"early", relayed).await.unwrap();
+        assert_eq!(
+            client.recv_data(Duration::from_millis(200)).await.unwrap(),
+            None
+        );
+
+        client.create_permission(peer_addr).await.unwrap();
+        client.send_to(b"to-peer", peer_addr).await.unwrap();
+        let what = format!("{:?}", server.transport);
+        let (got, from) = read_from(&peer, &format!("{what} send indication"), &relay).await;
+        assert_eq!((got.as_slice(), from), (&b"to-peer"[..], relayed));
+        peer.send_to(b"to-client", relayed).await.unwrap();
+        let got = client.recv_data(Duration::from_secs(5)).await.unwrap();
+        assert_eq!(got, Some((peer_addr, b"to-client".to_vec())));
+
+        // On a channel (odd lengths: TCP pads ChannelData to four bytes).
+        let n = client.bind(peer_addr).await.unwrap();
+        assert_eq!(n, 0x4000);
+        assert_eq!(client.bind(peer_addr).await.unwrap(), n);
+        client.try_send_to(b"chan", peer_addr).unwrap();
+        client.send_to(b"chan-odd!", peer_addr).await.unwrap();
+        assert_eq!(
+            read_from(&peer, &format!("{what} chan"), &relay).await.0,
+            b"chan"
+        );
+        assert_eq!(
+            read_from(&peer, &format!("{what} chan-odd"), &relay)
+                .await
+                .0,
+            b"chan-odd!"
+        );
+        peer.send_to(b"back-odd!", relayed).await.unwrap();
+        let got = client.recv_data(Duration::from_secs(5)).await.unwrap();
+        assert_eq!(got, Some((peer_addr, b"back-odd!".to_vec())));
+    }
+    let counts = relay.counts();
+    assert_eq!(counts.allocations, 3);
+    assert_eq!(counts.bad_signatures, 0);
+    assert_eq!(counts.to_peers, 9);
+    assert_eq!(counts.to_client, 6);
+}
+
+/// Teams' default relay answers a UDP Allocate with 300 Try Alternate:
+/// the allocation is made at the relay it names, with the realm and
+/// nonce it gave.
+#[tokio::test]
+async fn an_allocation_follows_try_alternate() {
+    let target = LoopbackTurn::start();
+    let front = LoopbackTurn::with(loopback::Options {
+        redirect: Some(target.addr),
+        ..Default::default()
     });
-    let http = crate::auth::token_hosts::http_client();
-    let cfg = acquire_relay_credentials(&http, "skype-tok").await.unwrap();
+    let client = allocate_at(&front.udp(), loopback::USER, loopback::pass())
+        .await
+        .unwrap();
+    assert_eq!(client.server_addr(), target.addr);
+    assert!(client.relay_addr().is_some());
     assert_eq!(
-        (cfg.username.as_str(), cfg.credential.as_str()),
-        ("u3", "p3")
+        (front.counts().allocations, target.counts().allocations),
+        (0, 1)
     );
-    assert_eq!(cfg.ttl, 3600);
-    // No URLs: FlightProxy's own TURN server.
-    assert_eq!(cfg.servers.len(), 1);
-    assert_eq!(
-        format!("{}:{}", cfg.servers[0].host, cfg.servers[0].port),
-        FLIGHTPROXY_TURN_SERVER
-    );
-    assert_eq!(server.requests_to(RELAY_URL).len(), 2);
-}
+    // Signed at once with the realm and nonce the redirect gave.
+    assert_eq!(target.counts().bad_signatures, 0);
+    drop(client);
 
-#[tokio::test]
-async fn relay_credentials_defaults_and_failures() {
-    let server = MockServer::start();
-    let http = crate::auth::token_hosts::http_client();
-    // A password in place of a credential, no TTL, no URLs.
-    server.json(
-        "POST",
-        RELAY_URL,
-        200,
-        serde_json::json!({"username": "u2", "password": "p2"}),
-    );
-    let cfg = acquire_relay_credentials(&http, "t").await.unwrap();
-    assert_eq!(cfg.credential, "p2");
-    assert_eq!(cfg.ttl, 3600);
-    assert_eq!(cfg.servers[0].transport, TurnTransport::Udp);
-    // The Teams shape with its own URLs, a credential and a TTL.
-    server.json(
-        "POST",
-        RELAY_URL,
-        200,
-        serde_json::json!({"TurnServerCredentials": [
-            {"username": "u4", "credential": "c4", "ttl": 60, "urls": ["turn:c.relay.test:3479"]}
-        ]}),
-    );
-    let cfg = acquire_relay_credentials(&http, "t").await.unwrap();
-    assert_eq!((cfg.credential.as_str(), cfg.ttl), ("c4", 60));
-    assert_eq!(
-        (cfg.servers[0].host.as_str(), cfg.servers[0].port),
-        ("c.relay.test", 3479)
-    );
-    // An answer in no known shape.
-    server.json("POST", RELAY_URL, 200, serde_json::json!({"relay": {}}));
-    let err = acquire_relay_credentials(&http, "t").await.unwrap_err();
+    // Over TCP and TLS too: the alternate is reached on the same
+    // transport (TLS checked against the relay's name, as first asked).
+    for transport in [TurnTransport::Tcp, TurnTransport::Tls] {
+        let to = match transport {
+            TurnTransport::Tls => target.tls_addr,
+            _ => target.tcp_addr,
+        };
+        let front = LoopbackTurn::with(loopback::Options {
+            redirect: Some(to),
+            ..Default::default()
+        });
+        let s = match transport {
+            TurnTransport::Tls => front.tls(),
+            _ => front.tcp(),
+        };
+        let client = allocate_at(&s, loopback::USER, loopback::pass())
+            .await
+            .unwrap();
+        assert_eq!(client.server_addr(), to);
+        assert_eq!(client.transport(), s.transport);
+        assert!(client.relay_addr().is_some());
+        assert_eq!(front.counts().allocations, 0);
+    }
+    assert_eq!(target.counts().allocations, 3);
+
+    // Two redirections are followed; a third isn't.
+    let chain = |to: SocketAddr| {
+        LoopbackTurn::with(loopback::Options {
+            redirect: Some(to),
+            ..Default::default()
+        })
+    };
+    let (f3, f3b) = (chain(target.addr), chain(target.addr));
+    let f2 = chain(f3.addr);
+    let f1 = chain(f2.addr);
+    let two = chain(f3b.addr);
     assert!(
-        format!("{err}").contains("Unrecognized relay token response"),
-        "{err}"
+        allocate_at(&two.udp(), loopback::USER, loopback::pass())
+            .await
+            .is_ok()
     );
-    // Not JSON.
-    server.on("POST", RELAY_URL, |_| Reply::text(200, "nope"));
-    let err = acquire_relay_credentials(&http, "t").await.unwrap_err();
-    assert!(format!("{err}").contains("parse relay token JSON"), "{err}");
-    // Both tries refused: the error names both statuses and the body.
-    server.on("POST", RELAY_URL, |req| {
-        if req.header("x-skypetoken").is_some() {
-            Reply::status(403)
-        } else {
-            Reply::text(401, "token expired")
-        }
+    let err = allocate_at(&f1.udp(), loopback::USER, loopback::pass())
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        format!("{err:#}").contains("too many redirections"),
+        "{err:#}"
+    );
+}
+
+/// The allocation, its permissions and channels are refreshed while the
+/// client lives, and released when it goes.
+#[tokio::test]
+async fn allocations_are_kept_alive_then_released() {
+    let relay = LoopbackTurn::with(loopback::Options {
+        lifetime: Some(2),
+        ..Default::default()
     });
-    let err = format!(
-        "{}",
-        acquire_relay_credentials(&http, "t").await.unwrap_err()
+    let client = Arc::new(
+        allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+            .await
+            .unwrap(),
     );
-    assert!(err.contains("401") && err.contains("403"), "{err}");
-    assert!(err.contains("token expired"), "{err}");
+    let peer = peer_socket().await;
+    client
+        .create_permission(peer.local_addr().unwrap())
+        .await
+        .unwrap();
+    client.bind(peer.local_addr().unwrap()).await.unwrap();
+    let keep = AbortOnDrop::spawn(client.clone().keep_alive(Duration::from_millis(300)));
+    // Half way through two seconds: a refresh asking for two more.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while relay.counts().refreshes.is_empty() || relay.counts().permissions < 3 {
+        assert!(std::time::Instant::now() < deadline, "{:?}", relay.counts());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(relay.counts().refreshes[0], 2);
+    assert!(relay.counts().bindings >= 2);
+    keep.abort();
+    let _ = keep.await;
+    assert_eq!(relay.allocations(), 1);
+    drop(Arc::try_unwrap(client).ok().unwrap());
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while relay.allocations() > 0 {
+        assert!(std::time::Instant::now() < deadline, "not released");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(relay.counts().refreshes.last(), Some(&0));
+}
+
+/// A refresh the relay refuses renewed nothing: it is tried again within
+/// the allocation's remaining lifetime, not a whole lifetime later.
+#[tokio::test]
+async fn a_refused_refresh_is_tried_again_before_the_allocation_ends() {
+    let relay = LoopbackTurn::with(loopback::Options {
+        lifetime: Some(4),
+        refuse_refreshes: 1,
+        ..Default::default()
+    });
+    let client = Arc::new(
+        allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+            .await
+            .unwrap(),
+    );
+    let started = std::time::Instant::now();
+    let _keep = AbortOnDrop::spawn(client.clone().keep_alive(Duration::from_secs(60)));
+    // Refused at 2 s, asked again a second later (half the 2 s left).
+    while relay.counts().refreshes.len() < 2 {
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "{:?}",
+            relay.counts()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(relay.counts().refreshes, [4, 4]);
+    assert_eq!(client.lifetime(), 4);
+}
+
+/// The allocation is refreshed on time from when it was granted, though
+/// the call starts keeping it alive later (after ringing).
+#[tokio::test]
+async fn refreshes_count_from_the_grant_not_from_the_call() {
+    let relay = LoopbackTurn::with(loopback::Options {
+        lifetime: Some(4),
+        ..Default::default()
+    });
+    let client = Arc::new(
+        allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+            .await
+            .unwrap(),
+    );
+    let granted = std::time::Instant::now();
+    // The call rings for 1.5 s before its media starts.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let _keep = AbortOnDrop::spawn(client.clone().keep_alive(Duration::from_secs(60)));
+    // Refreshed half way through the four seconds granted (2 s after the
+    // grant), not 2 s after the keep-alive started.
+    while relay.counts().refreshes.is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let at = granted.elapsed();
+    assert!(at < Duration::from_millis(3200), "{at:?}");
+    assert!(at >= Duration::from_millis(1900), "{at:?}");
+}
+
+/// A peer naming many addresses gets permissions for the first
+/// MAX_PERMISSIONS distinct ones only, each asked once.
+#[tokio::test]
+async fn permissions_are_capped_and_asked_once_per_address() {
+    let relay = LoopbackTurn::start();
+    let client = allocate_at(&relay.udp(), loopback::USER, loopback::pass())
+        .await
+        .unwrap();
+    let many: Vec<SocketAddr> = (0..200u16)
+        .flat_map(|n| {
+            let ip = std::net::Ipv4Addr::new(127, 0, (n / 250) as u8, (n % 250 + 1) as u8);
+            // Each address twice, on two ports.
+            [SocketAddr::from((ip, 4000)), SocketAddr::from((ip, 4001))]
+        })
+        .collect();
+    assert_eq!(client.create_permissions(&many).await, MAX_PERMISSIONS);
+    assert_eq!(relay.counts().permissions, MAX_PERMISSIONS);
+    assert!(client.permits("127.0.0.1".parse().unwrap()));
+    assert!(!client.permits("127.0.0.200".parse().unwrap()));
+}
+
+#[tokio::test]
+async fn a_refusing_or_unreachable_relay_gives_no_allocation() {
+    let refusing = LoopbackTurn::with(loopback::Options {
+        refuse: true,
+        ..Default::default()
+    });
+    let err = allocate_at(&refusing.udp(), loopback::USER, loopback::pass())
+        .await
+        .err()
+        .unwrap();
+    assert!(format!("{err:#}").contains("486"), "{err:#}");
+    // TCP with nothing listening: the connection fails.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let server = TurnServer {
+        host: "127.0.0.1".into(),
+        port,
+        transport: TurnTransport::Tcp,
+    };
+    let err = allocate_at(&server, loopback::USER, loopback::pass())
+        .await
+        .err()
+        .unwrap();
+    assert!(format!("{err:#}").contains("TURN connection"), "{err:#}");
 }

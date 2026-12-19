@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' app caching for hosted apps (docs/spec/app-host.md "App
 //! caching"): which hidden app pages Teams keeps, and for how long.
 //!
@@ -150,6 +153,7 @@ pub fn limits(setting: impl Fn(&str) -> Option<Value>, copilot: bool) -> Limits 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

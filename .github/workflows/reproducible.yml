@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Reproducible builds (docs/security/reproducible-builds.md): builds the
 # Ubuntu 26.04 release files (the ost-desktop and teams-cli .debs, the
 # AppImage and the tarball) twice, as release.yml's ubuntu job builds them,
@@ -101,6 +104,7 @@ jobs:
         run: find . -exec touch -h -d '2001-02-03 04:05:06' {} +
       - name: Build dependencies (as release.yml's ubuntu job)
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
@@ -177,6 +181,7 @@ jobs:
       - name: What differs (diffoscope)
         if: steps.same.outcome == 'failure'
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends diffoscope-minimal \
             squashfs-tools binutils xz-utils zstd file

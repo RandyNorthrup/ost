@@ -1,8 +1,12 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Calendar events from Microsoft Graph (`/me/calendarView`).
 
 use anyhow::{Context, Result, bail};
 
 use super::client::TeamsClient;
+use super::harness_guard::GuardedSend;
 
 /// One calendar event, times in UTC (ISO 8601).
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -191,7 +195,7 @@ async fn personal_event(client: &TeamsClient, id: &str) -> Result<serde_json::Va
         .http()
         .get(url)
         .headers(mt_headers(client, &token))
-        .send()
+        .send_read()
         .await?
         .error_for_status()
         .context("Event")?
@@ -218,7 +222,7 @@ async fn personal_event_delete(client: &TeamsClient, id: &str) -> Result<()> {
         .http()
         .delete(url)
         .headers(mt_headers(client, &token))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -242,7 +246,7 @@ pub async fn personal_remove_from_calendar(client: &TeamsClient, id: &str) -> Re
         .http()
         .delete(url)
         .headers(mt_headers(client, &token))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -373,7 +377,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -405,7 +409,7 @@ async fn personal_event_patch(
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -691,7 +695,7 @@ async fn personal_calendar_view(
     let req = client.http().get(url);
     let v: serde_json::Value = client
         .middle_tier_auth(req, &token)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Calendar")?
@@ -733,6 +737,54 @@ fn all_day_date(t: &str) -> String {
         date.to_datetime(jiff::civil::Time::midnight()),
         "%Y-%m-%dT%H:%M:%S",
     )
+}
+
+/// The event a create call answered with, as the calendar shows it
+/// (TASK-0768): the middle tier's (its objectId) or Graph's (an id and a
+/// start), with what the form sent that the answer leaves out (the
+/// invitees; you organise it). None for another of your calendars (its own
+/// reads show it), for a channel meeting (the answer is the team's
+/// calendar's event, which your calendar's reads don't name: they bring
+/// your copy), for a series (the answer is its master; reads show its
+/// occurrences, under ids and iCalUIds of their own) or an answer without
+/// an event.
+pub fn created_event(v: &serde_json::Value, form: &MeetingForm) -> Option<CalendarEvent> {
+    if !form.calendar_id.is_empty() || form.channel.is_some() || form.recurrence.is_some() {
+        return None;
+    }
+    let list = serde_json::json!({ "value": [v] });
+    let mut e = if v.get("objectId").is_some_and(|x| x.is_string()) {
+        parse_mt_events(&list).into_iter().next()
+    } else if v.get("id").is_some_and(|x| x.is_string()) && v.get("start").is_some() {
+        parse_events(&list).into_iter().next()
+    } else {
+        None
+    }?;
+    // (A work account's copy under Graph's immutable id, as its reads and
+    // actions name it: [`with_immutable_id`].)
+    if let Some(id) = v
+        .get("immutableId")
+        .and_then(|x| x.as_str())
+        .filter(|x| !x.is_empty())
+    {
+        e.id = id.to_string();
+    }
+    e.is_organizer = true;
+    if e.attendees.is_empty() {
+        e.attendees = form
+            .attendees
+            .iter()
+            .map(|a| Attendee {
+                name: a.name.clone(),
+                address: a.address.clone(),
+                kind: a.kind.to_lowercase(),
+                response: "none".into(),
+                mri: a.mri.clone(),
+                ..Default::default()
+            })
+            .collect();
+    }
+    Some(e)
 }
 
 /// The middle tier's calendar events (Teams free's calendarView).
@@ -1458,6 +1510,7 @@ async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde
         path.starts_with("/api/v2.0/me/") && !path.contains(".."),
         "Not an Outlook path"
     );
+    outlook_ready().await;
     let (token, _) = crate::auth::oauth::brokered_token(
         HOSTED_CALENDAR_APP,
         "https://outlook.office.com",
@@ -1484,7 +1537,7 @@ async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde
             "exchange.behavior=\"ReorderCalendars\", IdType=\"ImmutableId\"",
         )
         .json(body)
-        .send()
+        .send_guarded()
         .await
         .context("Outlook didn't answer")?;
     let status = resp.status();
@@ -2293,6 +2346,200 @@ pub async fn respond(
     respond_with_time(client, ev, response, send_response, note, None).await
 }
 
+/// An event's people, its organizer and attendees ({organizer, attendees}
+/// as Graph or Teams' middle tier names them): what the test harness checks
+/// before it sends anything to them (TASK-0841).
+pub async fn event_people(client: &TeamsClient, id: &str) -> Result<serde_json::Value> {
+    let v: serde_json::Value = if client.is_personal() {
+        personal_event(client, id).await?
+    } else {
+        client
+            .graph_get_with(
+                &format!(
+                    "/me/events/{}?$select=organizer,attendees",
+                    event_path_id(id)?
+                ),
+                &[("Prefer", "IdType=\"ImmutableId\"")],
+            )
+            .await?
+            .json()
+            .await
+            .context("The event's people")?
+    };
+    Ok(event_people_of(&v))
+}
+
+/// Just an event's organizer and attendees (a personal event's organizer
+/// is its `organizerAddress`).
+fn event_people_of(v: &serde_json::Value) -> serde_json::Value {
+    let organizer = match v.get("organizerAddress").and_then(|a| a.as_str()) {
+        Some(a) if v["organizer"].is_null() => serde_json::json!({ "address": a }),
+        _ => v["organizer"].clone(),
+    };
+    serde_json::json!({ "organizer": organizer, "attendees": v["attendees"] })
+}
+
+/// A team's members' addresses ([{address}]: their mail, else their sign-in
+/// name), for the test harness's check before a channel meeting goes to the
+/// team (TASK-0841). A member with neither reads as unknown@invalid, which
+/// the check refuses.
+pub async fn team_member_addresses(
+    client: &TeamsClient,
+    team_id: &str,
+) -> Result<serde_json::Value> {
+    if team_id.is_empty() || !team_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        bail!("Not a team id");
+    }
+    // (Every page: a later one may hold the member who isn't a test
+    // account. A team too big to read whole is refused by the caller.)
+    let mut path = format!("/groups/{team_id}/members?$select=mail,userPrincipalName&$top=999");
+    let mut all = Vec::new();
+    for _ in 0..MEMBER_PAGES {
+        let v: serde_json::Value = client
+            .graph_get(&path)
+            .await?
+            .json()
+            .await
+            .context("The team's members")?;
+        if let Some(list) = team_members_of(&v).as_array() {
+            all.extend(list.iter().cloned());
+        }
+        match v["@odata.nextLink"].as_str() {
+            Some(next) => path = graph_relative(next)?,
+            None => return Ok(serde_json::Value::Array(all)),
+        }
+    }
+    bail!("The team has more than {} pages of members", MEMBER_PAGES)
+}
+
+/// How many pages of a team's members [`team_member_addresses`] reads.
+const MEMBER_PAGES: usize = 20;
+
+/// A Graph nextLink as a path for [`TeamsClient::graph_get`].
+fn graph_relative(link: &str) -> Result<String> {
+    [
+        "https://graph.microsoft.com/v1.0",
+        "https://graph.microsoft.com/beta",
+    ]
+    .iter()
+    .find_map(|b| link.strip_prefix(b))
+    .filter(|p| p.starts_with('/'))
+    .map(str::to_string)
+    .context("Not a Graph link")
+}
+
+/// A team calendar's event's people (organizer and attendees), by its id
+/// or its iCalUId (hex): the harness check's (TASK-0841). An iCalUId that
+/// finds no event is an error, never "no one".
+pub async fn group_event_people(
+    client: &TeamsClient,
+    group_id: &str,
+    event: &str,
+) -> Result<serde_json::Value> {
+    if group_id.is_empty() || !group_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        bail!("Not a team id");
+    }
+    if event.len() >= 32 && event.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let v: serde_json::Value = client
+            .graph_get(&format!(
+                "/groups/{group_id}/events?$filter=iCalUId eq '{event}'&$select=organizer,attendees&$top=50"
+            ))
+            .await?
+            .json()
+            .await
+            .context("The event's people")?;
+        return people_found(&v);
+    }
+    let v: serde_json::Value = client
+        .graph_get(&format!(
+            "/groups/{group_id}/events/{}?$select=organizer,attendees",
+            event_path_id(event)?
+        ))
+        .await?
+        .json()
+        .await
+        .context("The event's people")?;
+    Ok(event_people_of(&v))
+}
+
+/// The people of the events a Graph list found; an error when it found
+/// none.
+fn people_found(v: &serde_json::Value) -> Result<serde_json::Value> {
+    let found: Vec<serde_json::Value> = v["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(event_people_of)
+        .collect();
+    if found.is_empty() {
+        bail!("No event with that iCalUId");
+    }
+    Ok(serde_json::Value::Array(found))
+}
+
+/// An event's people by its iCalUId (what Teams' middle tier names an
+/// event by): every copy in your calendar with that iCalUId, their
+/// organizers and attendees, as [`event_people`] reads one.
+pub async fn event_people_by_ical(
+    client: &TeamsClient,
+    ical_uid: &str,
+) -> Result<serde_json::Value> {
+    if ical_uid.is_empty() || !ical_uid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("Not an iCalUId");
+    }
+    // (A personal account's calendar is the middle tier's, which takes
+    // the iCalUId as the event's id; its Graph token reaches only
+    // OneDrive.)
+    if client.is_personal() {
+        let v = personal_event(client, ical_uid).await?;
+        return Ok(serde_json::Value::Array(vec![event_people_of(&v)]));
+    }
+    let v: serde_json::Value = client
+        .graph_get(&format!(
+            "/me/events?$filter=iCalUId eq '{ical_uid}'&$select=organizer,attendees&$top=50"
+        ))
+        .await?
+        .json()
+        .await
+        .context("The event's people")?;
+    people_found(&v)
+}
+
+/// A team's group id from its group mailbox (the middle tier's
+/// groups/smtp:…).
+pub async fn group_id_of_mail(client: &TeamsClient, mail: &str) -> Result<String> {
+    if !mail.contains('@') || mail.contains('\'') || mail.chars().any(char::is_whitespace) {
+        bail!("Not a group mailbox");
+    }
+    let v: serde_json::Value = client
+        .graph_get(&format!("/groups?$filter=mail eq '{mail}'&$select=id"))
+        .await?
+        .json()
+        .await
+        .context("The team's group")?;
+    v.pointer("/value/0/id")
+        .and_then(|i| i.as_str())
+        .map(str::to_string)
+        .context("No team has that mailbox")
+}
+
+/// [`team_member_addresses`] from Graph's answer.
+fn team_members_of(v: &serde_json::Value) -> serde_json::Value {
+    let list: Vec<serde_json::Value> = v["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            let a = ["mail", "userPrincipalName"]
+                .iter()
+                .find_map(|k| m[*k].as_str().filter(|a| a.contains('@')))
+                .unwrap_or("unknown@invalid");
+            serde_json::json!({ "address": a })
+        })
+        .collect();
+    serde_json::Value::Array(list)
+}
+
 /// Propose a new time, as Teams' calendar does from an invitation
 /// ("Tentative and propose new time", "Decline and propose new time"):
 /// Outlook's `RespondToCalendarEvent` with `ProposedStartTime` and
@@ -2440,7 +2687,7 @@ async fn personal_respond(
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -2552,7 +2799,7 @@ async fn respond_mt(
         .put(url)
         .headers(mt_headers(client, &token))
         .json(&serde_json::json!({ "responseType": kind, "sendResponse": send_response, "comment": note.trim(), "attendance": attendance }))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -2628,6 +2875,629 @@ pub const HOSTED_CALENDAR_APP: &str = "ceb96695-e468-48ba-ba21-35e2a242d396";
 /// on the web fails every action without one).
 pub(crate) const OWA_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36 Edg/134.0.0.0";
 
+/// The errors Outlook's start-up answers for a mailbox with no language or
+/// time zone yet, one never opened in Outlook on the web (the hosted
+/// calendar's "langtz" errors, owa.hostedcalendar 2026-12-14).
+const LANG_TZ_ERRORS: [&str; 3] = [
+    "OwaInvalidTimezoneException",
+    "OwaInvalidOperationException",
+    "OwaInvalidUserLanguageException",
+];
+
+/// The start-up's answers asked again, as the hosted calendar's
+/// StartupData `shouldRetry` (0 is no answer at all).
+fn startup_retries(status: u16) -> bool {
+    matches!(status, 0 | 204 | 404 | 408 | 449 | 507) || status >= 500
+}
+
+/// What the start-up's answer says (status, X-OWA-Error, body) means: done,
+/// the language and time zone to save, asked again, or a failure.
+#[derive(Debug, PartialEq, Eq)]
+enum StartupAnswer {
+    Ready,
+    LanguageAndTimeZone,
+    Again,
+    Failed,
+}
+
+fn startup_answer(status: u16, owa_error: &str, body: &str) -> StartupAnswer {
+    if LANG_TZ_ERRORS
+        .iter()
+        .any(|e| owa_error.contains(e) || body.contains(e))
+    {
+        return StartupAnswer::LanguageAndTimeZone;
+    }
+    // (A 200 is the start-up only with JSON, as the page's check.)
+    if status == 200
+        && owa_error.is_empty()
+        && serde_json::from_str::<serde_json::Value>(body).is_ok()
+    {
+        return StartupAnswer::Ready;
+    }
+    if status == 200 || startup_retries(status) {
+        StartupAnswer::Again
+    } else {
+        StartupAnswer::Failed
+    }
+}
+
+/// The language and time zone `lang.owa` saves: the app's language as a
+/// browser names it ("en-US", "de-DE"), as the page posts
+/// navigator.language, and the system's zone (IANA), as the page posts
+/// Intl's.
+fn lang_post_body(locale: &str, zone: &str) -> String {
+    // (As the page writes it, "tzid=America/Los_Angeles" with its slash;
+    // but form-encoded otherwise, where the page's template isn't safe: a
+    // zone's "+" would arrive as a space, "Etc/GMT+5" as "Etc/GMT 5".)
+    let form = |v: &str| {
+        url::form_urlencoded::byte_serialize(v.as_bytes())
+            .collect::<String>()
+            .replace("%2F", "/")
+    };
+    format!(
+        "localeName={}&tzid={}&saveLanguageAndTimezone=1",
+        form(&browser_language(locale)),
+        form(zone)
+    )
+}
+
+/// The app's language as a browser names it ("en-US", "de-DE"): English
+/// when no catalogue is in use.
+fn browser_language(locale: &str) -> String {
+    if locale.is_empty() {
+        return "en-US".to_string();
+    }
+    let mut parts: Vec<String> = locale.split('-').map(str::to_string).collect();
+    if let Some(last) = parts.last_mut().filter(|p| p.len() == 2) {
+        *last = last.to_ascii_uppercase();
+    }
+    parts.join("-")
+}
+
+/// The Accept-Language a browser in that language sends ("en-US,en;q=0.9").
+fn browser_accept_language(locale: &str) -> String {
+    let lang = browser_language(locale);
+    match lang.split_once('-') {
+        Some((primary, _)) => format!("{lang},{primary};q=0.9"),
+        None => lang,
+    }
+}
+
+/// The cookies Outlook's start-up answers set (`name=value` of each
+/// Set-Cookie), kept for the start-up's next requests as the page's
+/// browser keeps them; a cookie set again replaces the earlier one.
+fn keep_cookies(jar: &mut Vec<(String, String)>, set_cookies: &[String]) {
+    for c in set_cookies {
+        let pair = c.split(';').next().unwrap_or_default().trim();
+        let Some((name, value)) = pair.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        jar.retain(|(n, _)| n != name);
+        jar.push((name.to_string(), value.trim().to_string()));
+    }
+}
+
+/// The Cookie header for the kept cookies.
+fn cookie_header(jar: &[(String, String)]) -> String {
+    jar.iter()
+        .map(|(n, v)| format!("{n}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The page's X-OWA-CANARY: Outlook's canary cookie (its -PRD and -BF ones
+/// after it, comma-joined), or the page's placeholder without one.
+fn owa_canary(jar: &[(String, String)]) -> String {
+    let find = |suffix: &str| {
+        jar.iter()
+            .find(|(n, v)| {
+                let up = n.to_ascii_uppercase();
+                !v.is_empty()
+                    && up.starts_with("X-OWA-CANARY")
+                    && match suffix {
+                        "" => !up.starts_with("X-OWA-CANARY-"),
+                        s => up.starts_with(&format!("X-OWA-CANARY-{s}")),
+                    }
+            })
+            .map(|(_, v)| v.clone())
+    };
+    match find("") {
+        Some(mut c) => {
+            for s in ["PRD", "BF"] {
+                if let Some(v) = find(s) {
+                    c.push(',');
+                    c.push_str(&v);
+                }
+            }
+            c
+        }
+        None => "X-OWA-CANARY_cookie_is_null_or_empty".to_string(),
+    }
+}
+
+/// An answer's Set-Cookie headers.
+fn set_cookies(headers: &reqwest::header::HeaderMap) -> Vec<String> {
+    headers
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok().map(str::to_string))
+        .collect()
+}
+
+/// Names only, for the log (never a cookie's value).
+fn cookie_names(jar: &[(String, String)]) -> String {
+    jar.iter()
+        .map(|(n, _)| n.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// One start-up's requests as Teams' page sends them: its token and
+/// anchor, the app's language, and the cookies Outlook's answers set (the
+/// page's credentials).
+struct OutlookBoot {
+    http: reqwest::Client,
+    token: String,
+    anchor: String,
+    locale: String,
+    jar: Vec<(String, String)>,
+}
+
+impl OutlookBoot {
+    async fn new() -> Result<Self> {
+        let (token, _) = crate::auth::oauth::brokered_token(
+            HOSTED_CALENDAR_APP,
+            "https://outlook.office.com",
+            "https://outlook.office.com/.default",
+            None,
+        )
+        .await?;
+        let cfg = crate::config::Config::load().ok();
+        let tenant = cfg.as_ref().and_then(|c| c.tenant_id()).unwrap_or_default();
+        let anchor = cfg
+            .as_ref()
+            .and_then(|c| c.object_id())
+            .map(|o| format!("OID:{o}@{tenant}"))
+            .unwrap_or_default();
+        Ok(Self {
+            http: crate::auth::token_hosts::http_client(),
+            token,
+            anchor,
+            locale: crate::i18n::locale(),
+            jar: Vec::new(),
+        })
+    }
+
+    /// StartupData (`bO` empty the first time): its status, X-OWA-Error
+    /// and body (status 0: no answer at all).
+    async fn startup(&mut self, bo: &str) -> (u16, String, String) {
+        let url = if bo.is_empty() {
+            "https://outlook.office.com/owa/startupdata.ashx?app=Calendar&n=0".to_string()
+        } else {
+            format!("https://outlook.office.com/owa/startupdata.ashx?bO={bo}&app=Calendar&n=0")
+        };
+        let req = self
+            .http
+            .post(url)
+            .bearer_auth(&self.token)
+            .header("x-anchormailbox", &self.anchor)
+            .header("user-agent", OWA_USER_AGENT)
+            .header("action", "StartupData")
+            .header("x-owa-actionsource", "StartupData")
+            .header("x-req-source", "Calendar")
+            .header("x-owa-hosted-ux", "true")
+            .header("x-owa-host-app", "teams_desktop")
+            .header("x-owa-correlationid", uuid::Uuid::new_v4().to_string())
+            .header("x-message-count", "0")
+            .header("x-calendar-folders", "1")
+            .header("x-calendar-view", "0")
+            .header("x-scenarioguid", "accountPolicy")
+            .header(
+                "prefer",
+                "exchange.behavior=\"IncludeThirdPartyOnlineMeetingProviders\"",
+            )
+            .header("origin", "https://outlook.office.com")
+            .header("accept", "*/*")
+            .header("accept-language", browser_accept_language(&self.locale));
+        let req = if self.jar.is_empty() {
+            req
+        } else {
+            req.header("cookie", cookie_header(&self.jar))
+        };
+        match req.send_guarded().await {
+            Ok(r) => {
+                keep_cookies(&mut self.jar, &set_cookies(r.headers()));
+                let status = r.status().as_u16();
+                let err = r
+                    .headers()
+                    .get("x-owa-error")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_string();
+                (status, err, r.text().await.unwrap_or_default())
+            }
+            Err(e) => {
+                tracing::debug!("Outlook start-up: {e:#}");
+                (0, String::new(), String::new())
+            }
+        }
+    }
+
+    /// The language and time zone post (`lang.owa`) as the page's fetch:
+    /// its headers, the cookies so far and the canary from them, the body
+    /// as the page writes it. Its status, X-OWA-Error and the first 300
+    /// characters of its answer.
+    async fn post_language(&mut self, zone: &str) -> Result<(u16, String, String)> {
+        let post = self
+            .http
+            .post("https://outlook.office.com/owa/lang.owa?app=Calendar")
+            .bearer_auth(&self.token)
+            .header("x-anchormailbox", &self.anchor)
+            .header("user-agent", OWA_USER_AGENT)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header("x-owa-canary", owa_canary(&self.jar))
+            .header("x-owa-hosted-ux", "true")
+            .header("x-owa-host-app", "teams_desktop")
+            .header("origin", "https://outlook.office.com")
+            .header("accept", "*/*")
+            .header("accept-language", browser_accept_language(&self.locale))
+            .body(lang_post_body(&self.locale, zone));
+        let post = if self.jar.is_empty() {
+            post
+        } else {
+            post.header("cookie", cookie_header(&self.jar))
+        };
+        let r = post
+            .send_guarded()
+            .await
+            .context("Outlook's language post")?;
+        let status = r.status().as_u16();
+        let err = r
+            .headers()
+            .get("x-owa-error")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        keep_cookies(&mut self.jar, &set_cookies(r.headers()));
+        let text: String = r
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(300)
+            .collect();
+        Ok((status, err, text))
+    }
+}
+
+/// The system's time zone as the page's Intl names it (IANA).
+fn system_zone() -> String {
+    iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into())
+}
+
+/// Outlook on the web's start-up for this mailbox, made once before the
+/// first Outlook request, as Teams' hosted calendar boots before its first
+/// action (owa.hostedcalendar, captured as OST Test 6 2026-12-14):
+/// `startupdata.ashx` (StartupData). When it answers that the mailbox has
+/// no language or time zone yet (one never opened in Outlook on the web,
+/// whose every action then answers an empty 204), they are saved as the
+/// page does (`lang.owa`, `saveLanguageAndTimezone=1`) and StartupData is
+/// asked again (`bO=1`); its retry answers are asked again, up to three
+/// times.
+async fn outlook_boot() -> Result<()> {
+    let mut boot = OutlookBoot::new().await?;
+    let mut bo = "";
+    let mut saved = false;
+    for n in 0..4 {
+        let (status, err, body) = boot.startup(bo).await;
+        let what = startup_answer(status, &err, &body);
+        tracing::info!(try_n = n, status, error = %err, ?what, cookies = %cookie_names(&boot.jar), "Outlook start-up");
+        match what {
+            StartupAnswer::Ready => return Ok(()),
+            StartupAnswer::LanguageAndTimeZone if !saved => {
+                let zone = system_zone();
+                // (As the page: saved unless Outlook names an error or
+                // answers 400 or more, a 204 is saved; either way the
+                // start-up is asked again, as the page asks it after its
+                // post however that went.)
+                match boot.post_language(&zone).await {
+                    Ok((status, lang_err, text)) if !lang_err.is_empty() || status >= 400 => {
+                        tracing::warn!(status, error = %lang_err, zone, cookies = %cookie_names(&boot.jar), answer = %text, "Outlook refused the language and time zone post; asking the start-up again");
+                    }
+                    Ok((status, _, _)) => {
+                        tracing::info!(
+                            status,
+                            zone,
+                            "Outlook: the mailbox's language and time zone saved"
+                        );
+                    }
+                    Err(e) => tracing::warn!(
+                        "Outlook: the language and time zone post: {e:#}; asking the start-up again"
+                    ),
+                }
+                saved = true;
+                bo = "1";
+            }
+            StartupAnswer::LanguageAndTimeZone | StartupAnswer::Again => {
+                // (A moment more each time; saving takes Outlook a moment.)
+                if n < 3 {
+                    let step = if saved { 1000 } else { 250 };
+                    tokio::time::sleep(std::time::Duration::from_millis(step * (n as u64 + 1)))
+                        .await;
+                }
+            }
+            StartupAnswer::Failed => bail!("Outlook's start-up: {status} {err}"),
+        }
+    }
+    bail!("Outlook's start-up didn't answer")
+}
+
+/// The language and time zone post on its own, after a StartupData for
+/// its cookies: the test harness's check of the post, and a test mailbox
+/// left without a language (OST Test 5 after TASK-0809's 417). Test
+/// builds only: the product only needs the start-up, as Teams' page.
+/// {status, zone, locale}.
+#[cfg(any(test, feature = "dev-hooks"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub async fn save_outlook_language_and_time_zone() -> Result<serde_json::Value> {
+    let mut boot = OutlookBoot::new().await?;
+    let (startup, startup_err, _) = boot.startup("").await;
+    let zone = system_zone();
+    let (status, err, text) = boot.post_language(&zone).await?;
+    tracing::info!(startup, startup_error = %startup_err, status, error = %err, zone, cookies = %cookie_names(&boot.jar), "Outlook: the language and time zone post, on its own");
+    if !err.is_empty() || status >= 400 {
+        bail!("Outlook refused the language and time zone post: {status} {err} {text}");
+    }
+    Ok(serde_json::json!({
+        "status": status,
+        "zone": zone,
+        "locale": browser_language(&boot.locale),
+    }))
+}
+
+/// How long Outlook requests wait for the start-up before they go ahead
+/// without it (it never holds OST up longer), and how long a failed one
+/// rests before a later request tries it again (never in a loop).
+const BOOT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
+const BOOT_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Where Outlook's start-up is: made, or when it last failed.
+struct BootState {
+    ready: bool,
+    failed_at: Option<std::time::Instant>,
+}
+
+const NOT_BOOTED: BootState = BootState {
+    ready: false,
+    failed_at: None,
+};
+
+/// Whether a request should make the start-up now: not once it's made, nor
+/// within [`BOOT_RETRY_AFTER`] of a failed one.
+fn boot_due(st: &BootState, now: std::time::Instant) -> bool {
+    !st.ready
+        && st
+            .failed_at
+            .is_none_or(|t| now.duration_since(t) >= BOOT_RETRY_AFTER)
+}
+
+/// [`outlook_boot`] within [`BOOT_DEADLINE`]; whether it was made.
+async fn boot_within_deadline() -> bool {
+    match tokio::time::timeout(BOOT_DEADLINE, outlook_boot()).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            tracing::warn!("Outlook start-up: {e:#}; going ahead without it");
+            false
+        }
+        Err(_) => {
+            tracing::warn!(
+                "Outlook start-up: no answer in {} s; going ahead without it",
+                BOOT_DEADLINE.as_secs()
+            );
+            false
+        }
+    }
+}
+
+/// Outlook's start-up ([`outlook_boot`]) before OST's first Outlook
+/// request, once it's made. Requests that come meanwhile wait for it, at
+/// most [`BOOT_DEADLINE`]; a failed one is logged, the requests go ahead
+/// (each then fails as Outlook answers it), and it's tried again only by a
+/// request [`BOOT_RETRY_AFTER`] later. Tests make it only when they ask
+/// for it ([`boot_outlook_in_tests`]), on their own thread, as the test
+/// server's route is.
+async fn outlook_ready() {
+    #[cfg(not(test))]
+    {
+        static BOOT: tokio::sync::Mutex<BootState> = tokio::sync::Mutex::const_new(NOT_BOOTED);
+        let mut st = BOOT.lock().await;
+        if !boot_due(&st, std::time::Instant::now()) {
+            return;
+        }
+        if boot_within_deadline().await {
+            st.ready = true;
+        } else {
+            st.failed_at = Some(std::time::Instant::now());
+        }
+    }
+    #[cfg(test)]
+    {
+        if !test_boot::WANTED.with(|w| w.get())
+            || !test_boot::STATE.with(|s| boot_due(&s.borrow(), std::time::Instant::now()))
+        {
+            return;
+        }
+        let made = boot_within_deadline().await;
+        test_boot::STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            if made {
+                s.ready = true;
+            } else {
+                s.failed_at = Some(std::time::Instant::now());
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod test_boot {
+    thread_local! {
+        pub static WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        pub static STATE: std::cell::RefCell<super::BootState> = const { std::cell::RefCell::new(super::NOT_BOOTED) };
+    }
+}
+
+/// Tests: make Outlook's start-up before this thread's first Outlook request.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn boot_outlook_in_tests() {
+    test_boot::WANTED.with(|w| w.set(true));
+    test_boot::STATE.with(|s| *s.borrow_mut() = NOT_BOOTED);
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod boot_tests {
+    use super::*;
+
+    #[test]
+    fn the_start_up_reads_its_answers_as_the_hosted_calendar() {
+        use StartupAnswer::*;
+        assert_eq!(startup_answer(200, "", "{\"owaUserConfig\":{}}"), Ready);
+        // A 200 without JSON is asked again, as the page's check.
+        assert_eq!(startup_answer(200, "", "<html>"), Again);
+        for e in LANG_TZ_ERRORS {
+            let named = format!("Microsoft.Exchange.Clients.Owa2.Server.Core.{e}");
+            assert_eq!(startup_answer(500, &named, ""), LanguageAndTimeZone, "{e}");
+            assert_eq!(
+                startup_answer(200, "", &format!("{{\"ErrorCode\":\"{e}\"}}")),
+                LanguageAndTimeZone,
+                "{e}"
+            );
+        }
+        for status in [204, 404, 408, 449, 507, 500, 503, 0] {
+            assert_eq!(startup_answer(status, "", ""), Again, "{status}");
+        }
+        for status in [400, 401, 403] {
+            assert_eq!(startup_answer(status, "", ""), Failed, "{status}");
+        }
+    }
+
+    #[test]
+    fn the_start_ups_settings_check_keeps_the_settings_it_saves() {
+        let v = mailbox_settings_summary(
+            r#"{"archiveFolder":"x","timeZone":"Pacific Standard Time","language":{"locale":"en-US","displayName":"English (United States)"},"dateFormat":"M/d/yyyy","timeFormat":"h:mm tt","workingHours":{}}"#,
+        );
+        assert_eq!(v["timeZone"], "Pacific Standard Time");
+        assert_eq!(v["language"]["locale"], "en-US");
+        assert_eq!(v["dateFormat"], "M/d/yyyy");
+        assert!(v.get("archiveFolder").is_none());
+        assert_eq!(mailbox_settings_summary("")["empty"], true);
+    }
+
+    #[test]
+    fn the_start_up_is_made_once_and_a_failed_one_rests_before_it_is_tried_again() {
+        let now = std::time::Instant::now();
+        assert!(boot_due(&NOT_BOOTED, now));
+        let made = BootState {
+            ready: true,
+            failed_at: None,
+        };
+        assert!(!boot_due(&made, now));
+        let failed = BootState {
+            ready: false,
+            failed_at: Some(now),
+        };
+        assert!(!boot_due(&failed, now));
+        assert!(!boot_due(&failed, now + BOOT_RETRY_AFTER / 2));
+        assert!(boot_due(&failed, now + BOOT_RETRY_AFTER));
+    }
+
+    #[test]
+    fn the_start_up_posts_the_language_and_time_zone_as_a_browser_names_them() {
+        // (As the page's template writes them: the zone with its slash.)
+        assert_eq!(
+            lang_post_body("", "America/Los_Angeles"),
+            "localeName=en-US&tzid=America/Los_Angeles&saveLanguageAndTimezone=1"
+        );
+        assert_eq!(
+            lang_post_body("de-de", "Europe/Berlin"),
+            "localeName=de-DE&tzid=Europe/Berlin&saveLanguageAndTimezone=1"
+        );
+        // A zone's "+" (and anything else a form would change) encoded.
+        assert_eq!(
+            lang_post_body("", "Etc/GMT+5"),
+            "localeName=en-US&tzid=Etc/GMT%2B5&saveLanguageAndTimezone=1"
+        );
+        assert_eq!(browser_language("sr-latn-rs"), "sr-latn-RS");
+        assert_eq!(browser_accept_language(""), "en-US,en;q=0.9");
+        assert_eq!(browser_accept_language("ja-jp"), "ja-JP,ja;q=0.9");
+    }
+
+    #[test]
+    fn the_start_up_keeps_outlooks_cookies_and_its_canary_as_the_page() {
+        let mut jar = Vec::new();
+        keep_cookies(
+            &mut jar,
+            &[
+                "OIDC=1; path=/; secure; HttpOnly".to_string(),
+                "X-OWA-CANARY=abc123; path=/; secure".to_string(),
+                "UC=u1; path=/".to_string(),
+            ],
+        );
+        assert_eq!(cookie_header(&jar), "OIDC=1; X-OWA-CANARY=abc123; UC=u1");
+        assert_eq!(owa_canary(&jar), "abc123");
+        // Set again: the newer one.
+        keep_cookies(&mut jar, &["UC=u2; path=/".to_string()]);
+        assert_eq!(cookie_header(&jar), "OIDC=1; X-OWA-CANARY=abc123; UC=u2");
+        keep_cookies(&mut jar, &["X-OWA-CANARY-PRD=p9; path=/".to_string()]);
+        assert_eq!(owa_canary(&jar), "abc123,p9");
+        assert_eq!(cookie_names(&jar), "OIDC,X-OWA-CANARY,UC,X-OWA-CANARY-PRD");
+        // No canary cookie: the page's placeholder.
+        assert_eq!(owa_canary(&[]), "X-OWA-CANARY_cookie_is_null_or_empty");
+        let mut odd = Vec::new();
+        keep_cookies(&mut odd, &["nonsense".to_string(), "=x".to_string()]);
+        assert!(odd.is_empty());
+    }
+}
+
+/// The mailbox's settings Outlook's start-up saves (Graph
+/// `mailboxSettings`: timeZone, language, date and time formats), for the
+/// test harness's checks of it (TASK-0809). Test builds only.
+#[cfg(any(test, feature = "dev-hooks"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub async fn mailbox_settings_for_test(client: &TeamsClient) -> Result<serde_json::Value> {
+    let text = client
+        .graph_get("/me/mailboxSettings")
+        .await?
+        .text()
+        .await?;
+    Ok(mailbox_settings_summary(&text))
+}
+
+/// The settings the start-up saves, out of Graph's `mailboxSettings`
+/// answer (it has much else, and the harness logs a line): timeZone,
+/// language, the date and time formats; a mailbox never opened in Outlook
+/// on the web answers empty.
+#[cfg(any(test, feature = "dev-hooks"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn mailbox_settings_summary(text: &str) -> serde_json::Value {
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(v) => serde_json::json!({
+            "timeZone": v["timeZone"],
+            "language": v["language"],
+            "dateFormat": v["dateFormat"],
+            "timeFormat": v["timeFormat"],
+        }),
+        Err(_) => serde_json::json!({ "empty": text.trim().is_empty() }),
+    }
+}
+
 /// One Outlook on the web service action as Teams' hosted calendar sends
 /// it: the request JSON URL-encoded in `x-owa-urlpostdata`, an empty body,
 /// and its headers (`action`, `x-owa-actionsource`, `x-req-source:
@@ -2637,6 +3507,7 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
     if !action.bytes().all(|b| b.is_ascii_alphanumeric()) {
         bail!("Not an action: {action}");
     }
+    outlook_ready().await;
     let (token, _) = crate::auth::oauth::brokered_token(
         HOSTED_CALENDAR_APP,
         "https://outlook.office.com",
@@ -2696,7 +3567,7 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
     };
     let resp = req
         .body(payload)
-        .send()
+        .send_guarded()
         .await
         .with_context(|| format!("{action} failed"))?;
     let status = resp.status();
@@ -2713,8 +3584,10 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
         .and_then(|c| c.as_str())
         .unwrap_or_default();
     tracing::debug!(action, %status, class, code = v.pointer("/Body/ResponseCode").and_then(|c| c.as_str()).unwrap_or_default(), "Outlook action answered");
-    // An empty 204 is no answer: Outlook didn't take the action (seen for
-    // OST Test 3's RespondToCalendarEvent), not a success.
+    // An empty 204 is no answer: Outlook didn't take the action, not a
+    // success (every action of a mailbox never opened in Outlook on the
+    // web, until its start-up saves its language and time zone: OST Test 3,
+    // 4 and 6, TASK-0809).
     if status == reqwest::StatusCode::NO_CONTENT && text.trim().is_empty() {
         bail!("{action}: Outlook gave no answer (204)");
     }
@@ -2746,6 +3619,7 @@ pub async fn ows(
     if !ows_path_ok(path) {
         bail!("Not an Outlook service path: {path}");
     }
+    outlook_ready().await;
     let (token, _) = crate::auth::oauth::brokered_token(
         HOSTED_CALENDAR_APP,
         "https://outlook.office.com",
@@ -2783,7 +3657,7 @@ pub async fn ows(
         req = req.json(b);
     }
     let resp = req
-        .send()
+        .send_guarded()
         .await
         .with_context(|| format!("{method} {path} failed"))?;
     let status = resp.status();
@@ -3266,7 +4140,7 @@ pub async fn availability(
         .put(format!("{base}/v2.0/me/calendars/schedules"))
         .headers(mt_headers(client, &token))
         .json(&body)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Availability")?
@@ -3715,7 +4589,8 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         ev["eventRecurrenceRange"] = r.get("range").cloned().unwrap_or_default();
     }
     if let Some(c) = &form.channel {
-        ev["categories"] = serde_json::json!([]);
+        // (Teams 26334's New meeting window for a channel has Category ▾.)
+        ev["categories"] = serde_json::json!(form.categories);
         ev["mailboxAddress"] = serde_json::json!(group_mail.unwrap_or_default());
         ev["skypeTeamsData"] = serde_json::json!(
             serde_json::json!({"cid": c.channel_id, "uid": me.mri, "type": 0}).to_string()
@@ -3796,7 +4671,7 @@ pub async fn schedule(
                 .post(&url)
                 .headers(mt_headers(client, &token))
                 .json(&body)
-                .send()
+                .send_guarded()
                 .await?;
             let status = r.status();
             let text = r.text().await.unwrap_or_default();
@@ -3862,7 +4737,7 @@ pub async fn personal_meeting_create(client: &TeamsClient) -> Result<serde_json:
         ))
         .headers(mt_headers(client, &token))
         .json(&serde_json::json!({"isStreamEnabled": false, "meetingType": "Scheduled"}))
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("New meeting")?
@@ -3916,7 +4791,7 @@ pub async fn meet_now(client: &TeamsClient, subject: &str) -> Result<String> {
     let v: serde_json::Value = client
         .middle_tier_auth(req, &token)
         .json(&serde_json::json!({"meetingType": "MeetNow", "isStreamEnabled": false, "subject": subject, "unhideChatThread": true}))
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Meet now")?
@@ -4158,6 +5033,41 @@ async fn rest_id(client: &TeamsClient, immutable: &str) -> Result<String> {
     Ok(id.replace('/', "-").replace('+', "_"))
 }
 
+/// A work account's new event under the id its calendar reads give it: the
+/// middle tier's create answers with its REST id (`objectId`), while Graph's
+/// reads, and so opening or cancelling the event, use the immutable id (the
+/// reverse of [`rest_id`]). Sets the answer's `immutableId`, or leaves the
+/// answer as it was when the translation fails (the next read brings the
+/// event under its own id).
+pub async fn with_immutable_id(client: &TeamsClient, answer: &mut serde_json::Value) {
+    let Some(object_id) = answer
+        .get("objectId")
+        .and_then(|x| x.as_str())
+        .map(str::to_string)
+    else {
+        return;
+    };
+    let id: Result<String> = async {
+        let v: serde_json::Value = client
+            .graph_post(
+                "/me/translateExchangeIds",
+                &serde_json::json!({ "inputIds": [event_path_id(&object_id)?], "sourceIdType": "restId", "targetIdType": "restImmutableEntryId" }),
+            )
+            .await?
+            .json()
+            .await?;
+        v.pointer("/value/0/targetId")
+            .and_then(|t| t.as_str())
+            .map(|t| t.replace('/', "-").replace('+', "_"))
+            .context("No id for the event")
+    }
+    .await;
+    match id {
+        Ok(id) => answer["immutableId"] = serde_json::json!(id),
+        Err(e) => tracing::warn!("new event's immutable id: {e:#}"),
+    }
+}
+
 /// Send an update for a meeting you organise, as Teams' form does (its
 /// Send update: `PUT {mt}/v2.0/me/calendars/events/{objectId}?isOnlineMeeting=…`
 /// with `{updatedCalendarEvent}`, from Teams' calendar service bundle);
@@ -4199,7 +5109,7 @@ pub async fn update_meeting(
         ))
         .headers(mt_headers(client, &token))
         .json(&serde_json::json!({ "updatedCalendarEvent": ev }))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -4493,6 +5403,66 @@ fn update_event_request(
         );
         b.insert("RemovedResources".into(), serde_json::json!([]));
     }
+    // A room whose chip Outlook's page removed (the form sends the rooms it
+    // keeps): off the meeting's resources, with RemovedResources naming it
+    // (TASK-0863 AC #3; Exchange's UpdateCalendarEvent fields, Teams' own
+    // request not yet captured).
+    if let Some(keep) = form.rooms.as_ref().filter(|_| !following) {
+        let rooms: Vec<(String, String)> = cur
+            .get("attendees")
+            .and_then(|a| a.as_array())
+            .into_iter()
+            .flatten()
+            .filter(|a| a["type"].as_str() == Some("resource"))
+            .map(|a| {
+                let s = |p: &str| a.pointer(p).and_then(|x| x.as_str()).unwrap_or_default();
+                (
+                    s("/emailAddress/address").to_string(),
+                    s("/emailAddress/name").to_string(),
+                )
+            })
+            .filter(|(m, _)| !m.is_empty())
+            .collect();
+        let kept = |m: &str| keep.iter().any(|k| k.eq_ignore_ascii_case(m));
+        let removed: Vec<_> = rooms
+            .iter()
+            .filter(|(m, _)| !kept(m))
+            .map(|(m, n)| mailbox(n, m))
+            .collect();
+        if !removed.is_empty() {
+            let remaining: Vec<_> = rooms
+                .iter()
+                .filter(|(m, _)| kept(m))
+                .map(|(m, n)| mailbox(n, m))
+                .collect();
+            updates.push(set(
+                "Resources",
+                serde_json::json!({ "Resources": remaining }),
+            ));
+            // The place as Teams' form sends it then (cal31, 2026-12-17): its
+            // places as Locations ([] for none), not the plain Location.
+            updates.retain(|u| u["Path"]["FieldURI"].as_str() != Some("Location"));
+            let places: Vec<serde_json::Value> = form
+                .location
+                .split(';')
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(|n| serde_json::json!({ "__type": "EnhancedLocation:#Exchange", "DisplayName": n }))
+                .collect();
+            updates.push(set("Locations", serde_json::json!({ "Locations": places })));
+            let b = body.as_object_mut().context("request")?;
+            for k in [
+                "AddedRequiredAttendees",
+                "AddedOptionalAttendees",
+                "AddedResources",
+                "RemovedRequiredAttendees",
+                "RemovedOptionalAttendees",
+            ] {
+                b.entry(k).or_insert_with(|| serde_json::json!([]));
+            }
+            b.insert("RemovedResources".into(), removed.into());
+        }
+    }
     updates.extend(super::event_form::form_updates(&form.outlook));
     if updates.is_empty() {
         // Nothing the form shows changed: send the title again, so the
@@ -4720,7 +5690,7 @@ pub async fn cancel_meeting(
             .put(url)
             .headers(mt_headers(client, &token))
             .json(&body)
-            .send()
+            .send_guarded()
             .await?
             .error_for_status()
             .context("Cancel the channel meeting")?;
@@ -4811,7 +5781,7 @@ pub async fn forward_meeting(
         .post(url)
         .bearer_auth(&token)
         .json(&serde_json::json!({ "forwardAttendees": attendees, "messageBodyPrefix": note }))
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -4883,7 +5853,7 @@ pub async fn update_team_meeting(
         .http()
         .get(get)
         .bearer_auth(&token)
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Read the channel meeting")?
@@ -4929,7 +5899,7 @@ pub async fn update_team_meeting(
         .put(url)
         .bearer_auth(&token)
         .json(&body)
-        .send()
+        .send_guarded()
         .await?;
     let status = r.status();
     if !status.is_success() {
@@ -5276,6 +6246,7 @@ fn cancel_event_request(ews: &str, scope: &str, note: &str, tz: &str) -> serde_j
 /// OWS/EWS JSON and Graph), reachable for the fuzzers in `fuzz/` only
 /// (the `fuzzing` feature; never in a normal build).
 #[cfg(feature = "fuzzing")]
+#[cfg_attr(ost_coverage, coverage(off))]
 #[doc(hidden)]
 pub mod fuzzing {
     use super::*;
@@ -5302,7 +6273,60 @@ pub mod fuzzing {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    #[test]
+    fn an_events_people_are_its_organizer_and_attendees() {
+        use serde_json::json;
+        let v = json!({ "subject": "s", "body": { "content": "x@y.example" },
+            "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } },
+            "attendees": [{ "emailAddress": { "address": "ost-test5@scnetsolutions.com" } }] });
+        assert_eq!(
+            super::event_people_of(&v),
+            json!({ "organizer": v["organizer"], "attendees": v["attendees"] })
+        );
+        assert_eq!(
+            super::event_people_of(&json!({})),
+            json!({ "organizer": null, "attendees": null })
+        );
+        // A personal event: its organizer is organizerAddress.
+        let personal = json!({ "organizerAddress": "someone@outlook.example", "attendees": [{ "address": "ost-test2@scnetsolutions.com" }] });
+        assert_eq!(
+            super::event_people_of(&personal)["organizer"],
+            json!({ "address": "someone@outlook.example" })
+        );
+    }
+
+    #[test]
+    fn an_ical_lookup_that_finds_no_event_is_an_error() {
+        use serde_json::json;
+        assert!(super::people_found(&json!({ "value": [] })).is_err());
+        assert!(super::people_found(&json!({})).is_err());
+        let one = json!({ "value": [{ "organizer": { "emailAddress": { "address": "ost-test6@scnetsolutions.com" } } }] });
+        assert_eq!(
+            super::people_found(&one).unwrap().as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(
+            super::graph_relative("https://graph.microsoft.com/v1.0/groups/g/members?$skiptoken=x")
+                .unwrap(),
+            "/groups/g/members?$skiptoken=x"
+        );
+        assert!(super::graph_relative("https://evil.example/v1.0/x").is_err());
+    }
+
+    #[test]
+    fn a_teams_members_are_their_mail_or_sign_in_name() {
+        use serde_json::json;
+        let v = json!({ "value": [{ "mail": "ost-test2@scnetsolutions.com" },
+            { "mail": null, "userPrincipalName": "guest_x#EXT#@scnet.example" }, { "mail": null }] });
+        assert_eq!(
+            super::team_members_of(&v),
+            json!([{ "address": "ost-test2@scnetsolutions.com" },
+            { "address": "guest_x#EXT#@scnet.example" }, { "address": "unknown@invalid" }])
+        );
+    }
+
     #[test]
     fn the_week_comes_from_outlooks_user_options() {
         // OST Test 2 with "Show the first day of the week as" Monday, work
@@ -5777,6 +6801,70 @@ mod tests {
     }
 
     #[test]
+    fn a_created_event_is_read_from_the_middle_tiers_answer_or_graphs() {
+        // The middle tier's create answers with the event (its value).
+        let mt = serde_json::json!({"objectId": "AAMkMT1", "iCalUID": "040000008200E0", "subject": "OST TEST 768",
+            "startTime": "2026-12-14T18:00:00+00:00", "endTime": "2026-12-14T18:30:00+00:00", "isOnlineMeeting": true,
+            "skypeTeamsMeetingUrl": "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0",
+            "isOrganizer": true, "myResponseType": "Organizer", "showAs": "Busy"});
+        // The form's invitees go with it (the answer has none).
+        let form: super::MeetingForm = serde_json::from_value(serde_json::json!({
+            "subject": "OST TEST 768", "online": true,
+            "attendees": [{"address": "ost-test3@example.com", "name": "OST Test 3", "type": "Required"}]}))
+        .unwrap();
+        let e = super::created_event(&mt, &form).unwrap();
+        assert_eq!(
+            (e.id.as_str(), e.subject.as_str(), e.start_utc.as_str()),
+            ("AAMkMT1", "OST TEST 768", "2026-12-14T18:00:00Z")
+        );
+        assert_eq!(e.ical_uid, "040000008200E0");
+        assert!(e.join_url.is_some() && e.is_organizer);
+        assert_eq!(e.attendees.len(), 1);
+        assert_eq!(
+            (
+                e.attendees[0].address.as_str(),
+                e.attendees[0].kind.as_str(),
+                e.attendees[0].response.as_str()
+            ),
+            ("ost-test3@example.com", "required", "none")
+        );
+        // Graph's answer reads the same way.
+        let graph = serde_json::json!({"id": "AAMkGraph1", "iCalUId": "040000008200E1", "subject": "OST TEST 768 b",
+            "start": {"dateTime": "2026-12-14T18:00:00.0000000", "timeZone": "UTC"},
+            "end": {"dateTime": "2026-12-14T18:30:00.0000000", "timeZone": "UTC"}, "isOrganizer": true});
+        let e = super::created_event(&graph, &form).unwrap();
+        assert_eq!(
+            (e.id.as_str(), e.ical_uid.as_str()),
+            ("AAMkGraph1", "040000008200E1")
+        );
+        assert_eq!(e.start_utc, "2026-12-14T18:00:00Z");
+        // A work account's answer with its immutable id: the copy takes it.
+        let mut work = mt.clone();
+        work["immutableId"] = serde_json::json!("AAkALgImm1");
+        assert_eq!(super::created_event(&work, &form).unwrap().id, "AAkALgImm1");
+        // A channel meeting: the team calendar's event, not shown before a
+        // read brings your copy.
+        let mut channel: super::MeetingForm = serde_json::from_value(serde_json::json!({
+            "subject": "OST TEST 768 c", "online": true,
+            "channel": {"teamId": "t1", "teamName": "T", "channelId": "19:c@thread.tacv2", "channelName": "General"}}))
+        .unwrap();
+        assert!(super::created_event(&mt, &channel).is_none());
+        channel.channel = None;
+        assert!(super::created_event(&mt, &channel).is_some());
+        // A series: the answer is its master, the reads its occurrences.
+        channel.recurrence =
+            Some(serde_json::json!({"pattern": {"patternType": 1, "interval": 1}}));
+        assert!(super::created_event(&mt, &channel).is_none());
+        // Made in another of your calendars: its own reads show it.
+        let mut other = form.clone();
+        other.calendar_id = "AAMkCal2".into();
+        assert!(super::created_event(&graph, &other).is_none());
+        // Anything else (an empty answer): nothing to show.
+        assert!(super::created_event(&serde_json::Value::Null, &form).is_none());
+        assert!(super::created_event(&serde_json::json!({"value": []}), &form).is_none());
+    }
+
+    #[test]
     fn personal_calendar_events_from_the_middle_tier() {
         // Teams free's calendarView answer (OST Personal 2, 2026-11-28).
         let v = serde_json::json!({"value": [
@@ -6092,6 +7180,66 @@ mod tests {
             super::cancel_event_request("x", "", "", "UTC")["Body"]["EventScope"],
             1
         );
+    }
+
+    #[test]
+    fn a_room_removed_on_outlooks_page_comes_off_the_meeting() {
+        // The organizer's meeting with OST Test Room (TASK-0863 AC #3).
+        let cur = serde_json::json!({
+            "subject": "Plan", "isAllDay": false, "showAs": "busy",
+            "start": { "dateTime": "2026-12-18T10:00:00.0000000", "timeZone": "UTC" },
+            "end": { "dateTime": "2026-12-18T10:30:00.0000000", "timeZone": "UTC" },
+            "location": { "displayName": "OST Test Room" },
+            "attendees": [
+                { "type": "required", "emailAddress": { "address": "b@x.com", "name": "B" } },
+                { "type": "resource", "emailAddress": { "address": "room@x.com", "name": "OST Test Room" } }
+            ]
+        });
+        let mut form = super::MeetingForm {
+            subject: "Plan".into(),
+            start: "2026-12-18T10:00:00Z".into(),
+            end: "2026-12-18T10:30:00Z".into(),
+            show_as: "Busy".into(),
+            location: "OST Test Room".into(),
+            attendees: vec![super::FormAttendee {
+                address: "b@x.com".into(),
+                name: "B".into(),
+                kind: "Required".into(),
+                ..Default::default()
+            }],
+            rooms: Some(vec!["ROOM@x.com".into()]),
+            ..Default::default()
+        };
+        // Kept: no resource change.
+        let r = super::update_event_request("ID/1=", &cur, &form, "UTC").unwrap();
+        assert!(r["Body"].get("RemovedResources").is_none());
+        // Its chip removed: the place emptied and the room named as removed.
+        form.rooms = Some(Vec::new());
+        form.location = String::new();
+        let r = super::update_event_request("ID/1=", &cur, &form, "UTC").unwrap();
+        assert_eq!(
+            r["Body"]["RemovedResources"],
+            serde_json::json!([{ "Mailbox": { "Name": "OST Test Room", "EmailAddress": "room@x.com", "RoutingType": "SMTP" } }])
+        );
+        assert_eq!(r["Body"]["AddedResources"], serde_json::json!([]));
+        let ups = r["Body"]["ItemChange"]["Updates"].as_array().unwrap();
+        let field = |f: &str| ups.iter().find(|u| u["Path"]["FieldURI"] == f).cloned();
+        assert_eq!(
+            field("Resources").unwrap()["Item"]["Resources"],
+            serde_json::json!([])
+        );
+        // (Teams' own request, cal31: Locations emptied, no plain Location.)
+        assert_eq!(
+            field("Locations").unwrap()["Item"]["Locations"],
+            serde_json::json!([])
+        );
+        assert!(field("Location").is_none());
+        // The people stay as they were.
+        assert!(field("RequiredAttendees").is_none());
+        // A page that sends no rooms (None) touches none.
+        form.rooms = None;
+        let r = super::update_event_request("ID/1=", &cur, &form, "UTC").unwrap();
+        assert!(r["Body"].get("RemovedResources").is_none());
     }
 
     #[test]
@@ -6533,8 +7681,10 @@ mod tests {
         ch.recurrence = Some(
             serde_json::json!({"pattern": {"patternType": 2, "weekly": {"interval": 1, "daysOfTheWeek": [2]}}, "range": {"startDate": "2026-11-17T00:00:00-08:00"}}),
         );
+        ch.categories = vec!["Red category".into()];
         let c = super::mt_event(&ch, &me, Some("Team@x.com")).unwrap();
         assert_eq!(c["eventType"], "RecurringMaster");
+        assert_eq!(c["categories"], serde_json::json!(["Red category"]));
         assert_eq!(c["mailboxAddress"], "Team@x.com");
         assert_eq!(
             c["attendees"].as_array().unwrap().last().unwrap()["address"],
@@ -6693,6 +7843,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod older_tests {
 
     /// ost-test1's copy of "Design review" in OST Test Team ▸ General as

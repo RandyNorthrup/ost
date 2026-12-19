@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The organization's policy (TASK-0501): a read-only JSON file an
 //! administrator puts on the machine, which locks settings and turns
 //! features off for every user of OST there.
@@ -552,6 +555,7 @@ pub fn print_text(l: &Loaded) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

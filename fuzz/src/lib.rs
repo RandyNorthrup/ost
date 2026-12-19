@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The bodies of OST's fuzz targets (docs/fuzzing.md). Each `fuzz_targets/`
 //! binary hands libFuzzer's input to one function here, and
 //! `tests/replay.rs` runs the committed seeds and regression inputs through
@@ -246,7 +249,7 @@ pub fn rtp(data: &[u8]) {
     let _ = rtp::full_header_len(data);
     let _ = rtp::extension_elements(data);
     let _ = rtp::h264_metadata(data);
-    let _ = twcc::sequence_number(data);
+    let _ = twcc::sequence_number(data, twcc::EXTENSION_ID);
     if let Ok(p) = rtp::decode(data) {
         let _ = much::parse(&p.payload);
     }
@@ -257,14 +260,14 @@ pub fn rtp(data: &[u8]) {
 /// feedback) and the send-side estimator reading it. The first byte is how
 /// many packets we sent before it arrived.
 pub fn rtcp(data: &[u8]) {
-    use calling::{rtcp, rtp, send_bwe};
+    use calling::{rtcp, rtp, send_bwe, twcc};
     let Some((&sent, rest)) = data.split_first() else {
         return;
     };
     let _ = rtcp::parse_rtcp(rest);
     let _ = send_bwe::feedback_packets(rest);
     let _ = send_bwe::feedback_counts(rest);
-    let mut side = send_bwe::SendSide::new();
+    let mut side = send_bwe::SendSide::new(twcc::EXTENSION_ID);
     let start = Instant::now();
     for seq in 0..u16::from(sent) {
         let mut p = rtp::encode(96, seq, u32::from(seq) * 3000, 1, &[0; 100]);
@@ -311,29 +314,49 @@ pub fn h264_fua(data: &[u8]) {
     }
 }
 
-/// H.264 RTP payloads (single NAL, STAP-A, FU-A) reassembled into access
-/// units by the desktop's video receiver. Each packet's first byte: bit 0
-/// the marker, bit 1 skip a sequence number (a loss), bit 2 a new
-/// timestamp.
+/// H.264 RTP payloads (single NAL, STAP-A, FU-A) put back in order and
+/// reassembled into access units by the desktop's video receiver. Each
+/// packet's first byte: bit 0 the marker, bit 1 skip a sequence number (a
+/// loss), bit 2 a new timestamp, bit 3 the sequence number goes back by
+/// three (out of order, or late), bit 4 another sender (SSRC), bit 5 a jump
+/// of 70 (past the reorder buffer's wait).
 #[cfg(feature = "video")]
 pub fn h264_depacketizer(data: &[u8]) {
-    use calling::webrtc_video::{Depacketizer, VideoPacket};
+    use calling::webrtc_video::{Depacketizer, Reorder, VideoPacket};
+    let mut reorder = Reorder::default();
     let mut d = Depacketizer::default();
-    let (mut seq, mut timestamp) = (0u16, 0u32);
+    let (mut seq, mut timestamp, mut ssrc) = (0u16, 0u32, 1u32);
+    let mut ordered = Vec::new();
     for p in packets(data) {
         let Some((&flags, payload)) = p.split_first() else {
             continue;
         };
         seq = seq.wrapping_add(if flags & 2 != 0 { 2 } else { 1 });
+        if flags & 8 != 0 {
+            seq = seq.wrapping_sub(3);
+        }
+        if flags & 32 != 0 {
+            seq = seq.wrapping_add(70);
+        }
         if flags & 4 != 0 {
             timestamp = timestamp.wrapping_add(3000);
         }
-        let _ = d.push(&VideoPacket {
-            payload: payload.to_vec(),
-            marker: flags & 1 != 0,
-            seq,
-            timestamp,
-        });
+        if flags & 16 != 0 {
+            ssrc ^= 3;
+        }
+        reorder.push(
+            VideoPacket {
+                payload: payload.to_vec(),
+                marker: flags & 1 != 0,
+                seq,
+                timestamp,
+                ssrc,
+            },
+            &mut ordered,
+        );
+        for p in ordered.drain(..) {
+            let _ = d.push(&p);
+        }
     }
 }
 

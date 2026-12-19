@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! [`TeamsClient`]'s requests against the local HTTPS test server: which
 //! token each service gets and how, what an error answer becomes, and the
 //! media store's two-step uploads.
@@ -663,4 +666,181 @@ async fn the_csa_base_is_the_profiles_when_it_names_one() {
         TeamsClient::for_tests(Config::default()).csa_base(),
         "https://teams.microsoft.com/api/csa/amer"
     );
+}
+
+// TASK-0728: one 429 from the chat service holds back every chat-service
+// caller for its Retry-After: refused at once, nothing sent (ost-test1's
+// activity feed had sent 20 thread reads into a throttle within a second).
+#[tokio::test]
+async fn a_chat_service_429_holds_back_every_caller() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let a = format!("{CHAT}/19%3Agatea%40thread.v2");
+    let b = format!("{CHAT}/19%3Agateb%40thread.v2");
+    server.on("GET", &a, |_| {
+        Reply::text(429, "slow down").header("retry-after", "30")
+    });
+    server.json("GET", &b, 200, json!({}));
+    server.json("POST", &b, 200, json!({}));
+
+    let e = client.chat_get(&a).await.unwrap_err();
+    assert_eq!(e.downcast_ref::<HttpError>().unwrap().status, 429);
+    // Another read and a write: refused at once with the time left.
+    let e = client.chat_get(&b).await.unwrap_err();
+    let h = e.downcast_ref::<HttpError>().unwrap();
+    assert_eq!(h.status, 429);
+    // (A throttle to callers that ask again after one, though chat_get's
+    // context hides the 429 from its outer text.)
+    assert!(is_throttled(&e), "{e:#}");
+    assert!(
+        h.retry_after.is_some_and(|w| w > Duration::from_secs(25)),
+        "{h:?}"
+    );
+    assert!(client.chat_post(&b, &json!({})).await.is_err());
+    assert!(server.requests_to(&b).is_empty());
+    assert!(chat_gate::remaining(&b) > Duration::from_secs(25));
+    // An answer to a call sent before the 429 doesn't end the wait, and
+    // a shorter 429 meanwhile doesn't shorten it.
+    chat_gate::note(&b, 200, None);
+    chat_gate::note(&b, 429, Some(Duration::from_secs(1)));
+    assert!(chat_gate::remaining(&b) > Duration::from_secs(25));
+}
+
+// Issue #671 (Randy's 0.6.0): a 429 asking for 180 s held every chat GET
+// that long, and opening a chat then failed at once as "Chat GET <url>
+// failed", its cause past the status bar's 200 characters. The gate now
+// holds at most Teams' 144 s, and the error shows its cause first, the
+// URL's ids redacted.
+#[tokio::test]
+async fn issue_671_a_long_throttle_is_capped_and_a_refused_open_shows_why() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let list = CHAT.to_string();
+    let open = format!(
+        "{CHAT}/19%3A6d498bd5-0ea3-48c9-8c67-071cff52b49f_b4f409f5-e27b-4061-9648-49d387757906%40unq.gbl.spaces/messages"
+    );
+    server.on("GET", &list, |_| {
+        Reply::text(429, "slow down").header("retry-after", "180")
+    });
+    server.json("GET", &open, 200, json!({ "messages": [] }));
+    assert!(client.chat_get(&list).await.is_err());
+    let left = chat_gate::remaining(&open);
+    assert!(
+        left <= Duration::from_secs(144) && left > Duration::from_secs(140),
+        "{left:?}"
+    );
+    // A chat opened meanwhile: refused, nothing sent, and its error says
+    // why before where.
+    let e = client.chat_get(&open).await.unwrap_err();
+    assert!(server.requests_to(&open).is_empty());
+    // The user is told why in words; the log keeps where.
+    let shown = display_error(&e, 200);
+    assert!(
+        shown.starts_with("The service is busy (too many requests) and asked to wait 2 min 2"),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("conversations") && !shown.contains("6d498bd5"),
+        "{shown}"
+    );
+    let logged = error_detail(&e, 200);
+    assert!(logged.contains("/conversations/19:…/messages"), "{logged}");
+    assert!(!logged.contains("6d498bd5"), "{logged}");
+}
+
+// A gate a test closed goes with its server: another test's server given
+// the same port later found a 144 s hold and was refused (#694's CI).
+#[tokio::test]
+async fn a_test_servers_gates_go_with_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(144)));
+    assert!(chat_gate::remaining(&base) > Duration::from_secs(140));
+    chat_gate::forget_test_server(server.address());
+    assert!(chat_gate::remaining(&base).is_zero());
+}
+
+// A gate is its test server's alone, also when the next server on the
+// thread gets the port the first one freed, and whether or not the first
+// one's gates were forgotten: api::files' channel upload test was refused
+// as throttled on #662's CI by a hold another test had left on the port its
+// server was then given.
+#[tokio::test]
+async fn a_gate_is_one_test_servers_alone() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(144)));
+    assert!(chat_gate::remaining(&base) > Duration::from_secs(140));
+    // Another server on this thread at the same address (as one given the
+    // freed port sets it): its gate is open.
+    let ca = reqwest::Certificate::from_pem(server.ca_pem()).unwrap();
+    crate::auth::token_hosts::test_route::set(Some((server.address(), ca)));
+    assert!(chat_gate::remaining(&base).is_zero());
+}
+
+// Issue #671: background loops (the chat list, unread states, Activity)
+// wait for a closed gate to open, and a moment more, instead of being
+// refused at once and asking again every second or two through the hold.
+#[tokio::test]
+async fn background_work_waits_for_a_closed_gate_then_goes_on() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(1)));
+    assert!(!chat_gate::remaining(&base).is_zero());
+    let started = std::time::Instant::now();
+    client.wait_for_chat_gate().await;
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(1_200), "{waited:?}");
+    assert!(waited < Duration::from_secs(4), "{waited:?}");
+    assert!(chat_gate::remaining(&base).is_zero());
+    // An open gate doesn't wait.
+    let started = std::time::Instant::now();
+    client.wait_for_chat_gate().await;
+    assert!(started.elapsed() < Duration::from_millis(100));
+}
+
+// A wait of two seconds or less is waited out, and an answer opens the
+// gate again; with no Retry-After, Teams' backoff.
+#[tokio::test]
+async fn a_short_chat_service_wait_is_waited_out_and_an_answer_opens_the_gate() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let a = format!("{CHAT}/19%3Agatec%40thread.v2");
+    server.sequence(
+        "GET",
+        &a,
+        vec![
+            Reply::text(429, "busy").header("retry-after", "1"),
+            Reply::json(200, json!({})),
+            Reply::text(429, "busy"),
+        ],
+    );
+    assert!(client.chat_get(&a).await.is_err());
+    let started = std::time::Instant::now();
+    client.chat_get(&a).await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(900));
+    assert_eq!(server.requests_to(&a).len(), 2);
+    assert!(chat_gate::remaining(&a).is_zero());
+    // No Retry-After: the first step of Teams' backoff (1 s).
+    assert!(client.chat_get(&a).await.is_err());
+    let left = chat_gate::remaining(&a);
+    assert!(
+        left > Duration::from_millis(500) && left <= Duration::from_secs(1),
+        "{left:?}"
+    );
+}
+
+#[test]
+fn the_backoff_steps_as_teams_does() {
+    let s = |n| chat_gate::backoff(n).as_secs_f64();
+    assert_eq!(s(1), 1.0);
+    assert_eq!(s(2), 3.0);
+    assert_eq!(s(3), 10.0);
+    assert_eq!(s(4), 36.0);
+    assert_eq!(s(5), 136.0);
+    assert_eq!(s(6), 144.0);
+    assert_eq!(s(40), 144.0);
 }

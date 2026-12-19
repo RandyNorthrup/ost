@@ -1,5 +1,10 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import com.ost.desktop
 
 // The call window's Notes (Teams' calling-right-side-panel "Meeting notes",
 // measured in Teams on the web on a Meet now, 2026-11-16): #F5F5F5, 360
@@ -15,7 +20,9 @@ import QtQuick.Controls
 // meeting blueprint in your OneDrive's Meetings folder, shares its link).
 Rectangle {
     id: root
-    color: theme.pane
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
+    color: root.th.pane
     signal closed()
     /// Teams desktop's "Open in new window" (the notes' menu, with
     /// enableMeetingNotesPopoutContent): the notes move to a window of
@@ -33,7 +40,7 @@ Rectangle {
     property string title: ""
     property bool create: false
     property var events: []
-    readonly property string sharedUrl: callBackend.callNotesUrl
+    readonly property string sharedUrl: Backends.call.callNotesUrl
     property int seq: 0
     /// This pane's own requests: the pop-out window's carry a "w" so the
     /// two panes never take each other's replies (one would otherwise make
@@ -47,12 +54,12 @@ Rectangle {
     function resolve(force) {
         state_ = "resolving"; error = ""
         note("resolve" + (force ? " (force)" : ""))
-        backend.callNotesRequest("resolve", nextId("notes"), JSON.stringify({ force: force ? "1" : "" }))
+        Backends.core.callNotesRequest("resolve", nextId("notes"), JSON.stringify({ force: force ? "1" : "" }))
     }
     function show(u, how) { url = u; create = false; state_ = "ready"; note("show " + how); page.active = false; page.active = true }
-    function stateForTest() { return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.url.split("?")[0], page: page.item ? JSON.parse(page.item.stateForTest()) : null }) }
+    function stateForTest() { const p = page.item as LoopPage; return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.url.split("?")[0], page: p ? JSON.parse(p.stateForTest()) : null }) }
     Connections {
-        target: backend
+        target: Backends.core
         function onCallNotesReply(id, json) {
             if (!root.ours(id, "notes")) return
             let v = {}
@@ -73,8 +80,8 @@ Rectangle {
     Rectangle {
         id: header
         y: 3; width: parent.width; height: 58
-        color: theme.surface
-        Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Notes"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.pick("#252423", "#FFFFFF") }
+        color: root.th.surface
+        Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Notes"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.pick("#252423", "#FFFFFF") }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
             Repeater {
@@ -83,8 +90,8 @@ Rectangle {
                     id: hb
                     required property var modelData
                     width: 32; height: 32; radius: 6
-                    color: hh.hovered ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: hb.modelData[0]; size: 20; color: theme.icon }
+                    color: hh.hovered ? root.th.hover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: hb.modelData[0]; size: 20; color: root.th.icon }
                     HoverHandler { id: hh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: hb.modelData[0] === "dismiss-20" ? root.closed() : moreMenu.open() }
                     Accessible.role: Accessible.Button; Accessible.name: hb.modelData[1]
@@ -122,15 +129,15 @@ Rectangle {
             if (k === "popout") { root.popOut(); return }
             const link = root.url || root.sharedUrl
             if (!link) return
-            if (k === "copy") backend.copyText(link)
-            else if (k === "loop") backend.openExternal(link)
+            if (k === "copy") Backends.core.copyText(link)
+            else if (k === "loop") Backends.core.openExternal(link)
             else if (k === "locations") locations.open()
-            else if (k === "access") backend.callNotesRequest("item", root.nextId("nmitem"), JSON.stringify({ url: link }))
-            else if (k === "workspace") backend.callNotesRequest("workspace", root.nextId("nmws"), JSON.stringify({ url: link }))
+            else if (k === "access") Backends.core.callNotesRequest("item", root.nextId("nmitem"), JSON.stringify({ url: link }))
+            else if (k === "workspace") Backends.core.callNotesRequest("workspace", root.nextId("nmws"), JSON.stringify({ url: link }))
         }
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onCallNotesReply(id, json) {
             let v = {}
             try { v = JSON.parse(json) } catch (e) {}
@@ -138,7 +145,7 @@ Rectangle {
                 if (v.error) { root.note("access error " + v.error); return }
                 notesShare.openManage({ site: v.site, list: v.list, item: v.item }, v.name, "loop")
                 root.note("access")
-            } else if (root.ours(id, "nmws") && v.url) { backend.openExternal(v.url); root.note("workspace") }
+            } else if (root.ours(id, "nmws") && v.url) { Backends.core.openExternal(v.url); root.note("workspace") }
             else if (root.ours(id, "nmtestws")) root.note("workspace url " + (v.url || v.error))
         }
     }
@@ -150,23 +157,23 @@ Rectangle {
         parent: header
         x: header.width - width - 16; y: 50
         padding: 12; width: 280
-        background: FluentSurface { depth: 16; radius: 8; color: theme.menu }
+        background: FluentSurface { depth: 16; radius: 8; color: root.th.menu }
         contentItem: Column {
             spacing: 8
-            Text { text: qsTr("Shared locations"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Text { width: 256; elide: Text.ElideRight; textFormat: Text.PlainText; text: (root.title || root.meetingTitle || qsTr("Meeting notes")) + ".loop"; font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
-                   TapHandler { onTapped: backend.openExternal(root.url || root.sharedUrl) } }
-            Text { text: qsTr("Open component in"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            Text { text: qsTr("Shared locations"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            Text { width: 256; elide: Text.ElideRight; textFormat: Text.PlainText; text: (root.title || root.meetingTitle || qsTr("Meeting notes")) + ".loop"; font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1
+                   TapHandler { onTapped: Backends.core.openExternal(root.url || root.sharedUrl) } }
+            Text { text: qsTr("Open component in"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
             Row { spacing: 8
-                FluentIcon { name: "chat-20"; size: 16; color: theme.textStrong }
-                Text { textFormat: Text.PlainText; text: qsTr("Teams / Chat") + " · " + (root.meetingTitle || root.title || qsTr("Meeting chat")); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+                FluentIcon { name: "chat-20"; size: 16; color: root.th.textStrong }
+                Text { textFormat: Text.PlainText; text: qsTr("Teams / Chat") + " · " + (root.meetingTitle || root.title || qsTr("Meeting chat")); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
         }
     }
     function menuForTest() { return moreMenu.items.filter(i => !i.separator).map(i => i.label) }
     // The harness: See who has access as the menu does; Add to Loop
     // workspace's address logged instead of opened.
-    function accessForTest() { backend.callNotesRequest("item", nextId("nmitem"), JSON.stringify({ url: root.url || root.sharedUrl })) }
-    function workspaceForTest() { backend.callNotesRequest("workspace", nextId("nmtestws"), JSON.stringify({ url: root.url || root.sharedUrl })) }
+    function accessForTest() { Backends.core.callNotesRequest("item", nextId("nmitem"), JSON.stringify({ url: root.url || root.sharedUrl })) }
+    function workspaceForTest() { Backends.core.callNotesRequest("workspace", nextId("nmtestws"), JSON.stringify({ url: root.url || root.sharedUrl })) }
     function locationsForTest(on) { if (on) locations.open(); else locations.close() }
     function closeAccessForTest() { notesShare.close() }
     Loader {
@@ -181,7 +188,7 @@ Rectangle {
             onCreated: u => {
                 root.url = u
                 root.note("created")
-                backend.callNotesRequest("made", root.nextId("notes"), JSON.stringify({ componentUrl: u, driveId: createdInfo.driveId || "", itemId: createdInfo.itemId || "" }))
+                Backends.core.callNotesRequest("made", root.nextId("notes"), JSON.stringify({ componentUrl: u, driveId: createdInfo.driveId || "", itemId: createdInfo.itemId || "" }))
             }
             onFailed: m => { root.error = m; root.note("page error") }
             Component.onCompleted: root.note("page")
@@ -197,12 +204,12 @@ Rectangle {
             width: 300; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: qsTr("We couldn't load meeting notes.") + " " + root.error
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
         }
         Text {
             visible: root.state_ === "error"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: qsTr("Try again"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brand
+            text: qsTr("Try again"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand
             TapHandler { onTapped: root.resolve(false) }
             Accessible.role: Accessible.Button; Accessible.name: text
         }

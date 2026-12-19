@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The formats in effect and the .NET patterns the existing tests don't
 //! reach.
 

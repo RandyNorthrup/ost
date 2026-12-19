@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -14,6 +18,8 @@ import QtQuick.Controls.Basic
 //   switches 10 in from the right.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The meeting's spoken language code ("en-us") and its name.
     property string language: "en-us"
     property string languageName: qsTr("English (US)")
@@ -36,8 +42,8 @@ Popup {
         6 + metrics.advanceWidth(qsTr("Always turn on captions")) + 10 + 40 + 10,
         30 + metrics.advanceWidth(qsTr("Caption styles")) + 6)) + 2 * padding
     background: FluentSurface { depth: 16; radius: 4 }
-    FontMetrics { id: metrics; font.family: theme.font; font.pixelSize: theme.base }
-    FontMetrics { id: small; font.family: theme.font; font.pixelSize: 12 }
+    FontMetrics { id: metrics; font.family: root.th.font; font.pixelSize: root.th.base }
+    FontMetrics { id: small; font.family: root.th.font; font.pixelSize: 12 }
     readonly property string positionName: position === "Top" ? qsTr("At top") : qsTr("At bottom")
     onClosed: { languageMenu.close(); positionMenu.close() }
 
@@ -50,15 +56,15 @@ Popup {
         signal activated()
         signal hovered()
         width: parent.width; height: 32; radius: 4
-        color: rh.hovered ? theme.menuHover : "transparent"
-        FluentIcon { visible: r.icon.length > 0; x: 6; y: 6; size: 20; name: r.icon; color: theme.onFill(r, rh.hovered ? theme.text : theme.textStrong) }
+        color: rh.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { visible: r.icon.length > 0; x: 6; y: 6; size: 20; name: r.icon; color: root.th.onFill(r, rh.hovered ? root.th.text : root.th.textStrong) }
         Text {
             x: r.icon.length > 0 ? 30 : 6; y: 6; height: 20
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: r.label
-            font.family: theme.font; font.pixelSize: theme.base
-            color: theme.onFill(r, rh.hovered ? theme.text : theme.textStrong)
+            font.family: root.th.font; font.pixelSize: root.th.base
+            color: root.th.onFill(r, rh.hovered ? root.th.text : root.th.textStrong)
         }
         Text {
             visible: r.value.length > 0
@@ -67,10 +73,10 @@ Popup {
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: r.value
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.onFill(r, theme.textSecondary)
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.onFill(r, root.th.textSecondary)
         }
-        FluentIcon { id: chev; visible: r.chevron; anchors.right: parent.right; anchors.rightMargin: 6; y: 6; size: 20; name: "chevron-right-20"; color: theme.onFill(r, rh.hovered ? theme.text : theme.textStrong) }
+        FluentIcon { id: chev; visible: r.chevron; anchors.right: parent.right; anchors.rightMargin: 6; y: 6; size: 20; name: "chevron-right-20"; color: root.th.onFill(r, rh.hovered ? root.th.text : root.th.textStrong) }
         HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) r.hovered() }
         TapHandler { onTapped: r.activated() }
         Accessible.role: Accessible.MenuItem
@@ -83,26 +89,26 @@ Popup {
         signal toggled()
         signal hovered()
         width: parent.width; height: 32; radius: 4
-        color: sh.hovered ? theme.menuHover : "transparent"
+        color: sh.hovered ? root.th.menuHover : "transparent"
         Text {
             x: 6; y: 6; height: 20
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: s.label
-            font.family: theme.font; font.pixelSize: theme.base
-            color: theme.onFill(s, sh.hovered ? theme.text : theme.textStrong)
+            font.family: root.th.font; font.pixelSize: root.th.base
+            color: root.th.onFill(s, sh.hovered ? root.th.text : root.th.textStrong)
         }
         Rectangle {
             anchors.right: parent.right; anchors.rightMargin: 10; y: 6
             width: 40; height: 20; radius: 10
-            color: s.checked ? (sh.hovered ? theme.brandHover : theme.checkedFill) : "transparent"
-            border.color: s.checked ? "transparent" : theme.textSecondary
+            color: s.checked ? (sh.hovered ? root.th.brandHover : root.th.checkedFill) : "transparent"
+            border.color: s.checked ? "transparent" : root.th.textSecondary
             border.width: 0.67
             Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (s.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: s.checked ? theme.hc("white", "#1AEBFF") : theme.textSecondary
+                color: s.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
             }
         }
         HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) s.hovered() }
@@ -113,7 +119,7 @@ Popup {
     }
     component Divider: Item {
         width: parent.width; height: 8.67
-        Rectangle { y: 4; x: -root.padding - 1; width: root.width + 2; height: 0.67; color: theme.divider }
+        Rectangle { y: 4; x: -root.padding - 1; width: root.width + 2; height: 0.67; color: root.th.divider }
     }
 
     contentItem: Column {

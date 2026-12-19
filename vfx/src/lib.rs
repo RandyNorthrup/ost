@@ -1,16 +1,22 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Video effects, as Teams applies them to your camera: Standard and
 //! Portrait blur, a background picture (still or animated), Adjust
 //! brightness (low light), Soft focus and Denoising, on I420 frames. A person segmentation model (PP-HumanSeg, Apache-2.0, run with
 //! tract) finds you in the picture on a worker thread; each frame uses the
 //! newest mask, smoothed over time, so the camera never waits for it.
 
+// Coverage runs (.github/workflows/coverage.yml) set `ost_coverage` and
+// leave test code out of the measurement with `coverage(off)`.
+#![cfg_attr(ost_coverage, feature(coverage_attribute))]
 // Memory safety (docs/security/unsafe-audit.md): every unsafe operation
 // sits in its own `unsafe {}` with a `// SAFETY:` comment saying why it is
 // sound, also inside an `unsafe fn`.
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex};
 
 use tract_onnx::prelude::*;
 
@@ -560,10 +566,72 @@ pub fn model_input(data: &[u8], w: u32, h: u32) -> Vec<u8> {
     rgb
 }
 
+/// How the background mask keeps up (for measuring; `Processor::stats`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stats {
+    /// How old the frame the mask in use was made from is, as it is used.
+    pub mask_age: Option<std::time::Duration>,
+    /// How long the model took for the newest mask.
+    pub segment: std::time::Duration,
+}
+
+/// A mask from the worker: when its frame was taken, how long the model
+/// took, the mask.
+type Segmented = (std::time::Instant, std::time::Duration, Vec<f32>);
+
+/// A frame for the model: when it was taken, and the model's input.
+type ModelInput = (std::time::Instant, Vec<u8>);
+
+/// The model's next picture: only the newest waits (each frame replaces
+/// the one before), so a mask is never made from a frame that waited
+/// while the model was busy.
+#[derive(Default)]
+pub(crate) struct Inbox {
+    /// The waiting frame; `closed` ends the worker.
+    slot: Mutex<(Option<ModelInput>, bool)>,
+    ready: Condvar,
+}
+
+impl Inbox {
+    fn put(&self, frame: ModelInput) {
+        self.slot.lock().unwrap().0 = Some(frame);
+        self.ready.notify_one();
+    }
+
+    /// The waiting picture, if any (without waiting).
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(crate) fn take(&self) -> Option<ModelInput> {
+        self.slot.lock().unwrap().0.take()
+    }
+
+    /// The next picture; `None` once closed.
+    fn wait(&self) -> Option<ModelInput> {
+        let mut g = self.slot.lock().unwrap();
+        loop {
+            if g.1 {
+                return None;
+            }
+            if let Some(f) = g.0.take() {
+                return Some(f);
+            }
+            g = self.ready.wait(g).unwrap();
+        }
+    }
+
+    fn close(&self) {
+        self.slot.lock().unwrap().1 = true;
+        self.ready.notify_all();
+    }
+}
+
 /// Applies the chosen effects to camera frames.
 pub struct Processor {
-    to_worker: Option<mpsc::SyncSender<Vec<u8>>>,
-    newest: Arc<Mutex<Option<Vec<f32>>>>,
+    to_worker: Option<Arc<Inbox>>,
+    newest: Arc<Mutex<Option<Segmented>>>,
+    /// When the frame behind the newest mask was taken.
+    mask_from: Option<std::time::Instant>,
+    stats: Stats,
     /// The mask used, eased towards each new one.
     mask: Vec<f32>,
     have_mask: bool,
@@ -574,6 +642,14 @@ pub struct Processor {
     /// Soft focus's running sums, kept from frame to frame.
     soften_sum: Vec<u32>,
     denoiser: Denoiser,
+}
+
+impl Drop for Processor {
+    fn drop(&mut self) {
+        if let Some(inbox) = &self.to_worker {
+            inbox.close();
+        }
+    }
 }
 
 impl Default for Processor {
@@ -587,6 +663,8 @@ impl Processor {
         Self {
             to_worker: None,
             newest: Arc::new(Mutex::new(None)),
+            mask_from: None,
+            stats: Stats::default(),
             mask: vec![0.0; MASK * MASK],
             have_mask: false,
             fitted: None,
@@ -596,9 +674,15 @@ impl Processor {
         }
     }
 
-    fn worker(&mut self) -> Option<&mpsc::SyncSender<Vec<u8>>> {
+    /// How the mask kept up with the last frame.
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    fn worker(&mut self) -> Option<&Arc<Inbox>> {
         if self.to_worker.is_none() {
-            let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1);
+            let inbox = Arc::new(Inbox::default());
+            let rx = inbox.clone();
             let newest = self.newest.clone();
             let spawned = std::thread::Builder::new()
                 .name("ost-vfx-segment".into())
@@ -610,14 +694,15 @@ impl Processor {
                             return;
                         }
                     };
-                    while let Ok(rgb) = rx.recv() {
+                    while let Some((taken, rgb)) = rx.wait() {
+                        let started = std::time::Instant::now();
                         if let Ok(mask) = seg.segment(&rgb) {
-                            *newest.lock().unwrap() = Some(mask);
+                            *newest.lock().unwrap() = Some((taken, started.elapsed(), mask));
                         }
                     }
                 });
             if spawned.is_ok() {
-                self.to_worker = Some(tx);
+                self.to_worker = Some(inbox);
             }
         }
         self.to_worker.as_ref()
@@ -678,11 +763,14 @@ impl Processor {
             return;
         }
         // A new picture for the model when it is free (the newest frame).
+        let taken = std::time::Instant::now();
         let input = model_input(data, width, height);
-        if let Some(tx) = self.worker() {
-            let _ = tx.try_send(input);
+        if let Some(inbox) = self.worker() {
+            inbox.put((taken, input));
         }
-        if let Some(m) = self.newest.lock().unwrap().take() {
+        if let Some((from, took, m)) = self.newest.lock().unwrap().take() {
+            self.mask_from = Some(from);
+            self.stats.segment = took;
             if self.have_mask {
                 for (a, b) in self.mask.iter_mut().zip(m.iter()) {
                     *a = *a * 0.4 + *b * 0.6;
@@ -695,6 +783,7 @@ impl Processor {
         if !self.have_mask {
             return;
         }
+        self.stats.mask_age = self.mask_from.map(|t| taken.saturating_duration_since(t));
         if s.soft_focus {
             soften(
                 &mut data[..w * h],
@@ -1128,7 +1217,9 @@ pub fn soften(
 /// blended into what was shown there; where it changes a lot (you moved),
 /// it is taken as it is, so motion never smears. What counts as "a
 /// little" follows the camera's own grain, measured on each frame (the
-/// median frame-to-frame change), so a clean camera is left alone and a
+/// lower quartile of the frame-to-frame changes: grain moves every point,
+/// you move only some, so moving doesn't raise it while less than three
+/// quarters of the picture moves), so a clean camera is left alone and a
 /// grainy one in low light is calmed (by about half, on a still picture).
 #[derive(Default)]
 pub struct Denoiser {
@@ -1141,8 +1232,12 @@ pub struct Denoiser {
 
 /// The threshold's bounds (luma steps), and its share for chroma.
 const DENOISE_MIN: f32 = 6.0;
-const DENOISE_MAX: f32 = 40.0;
+/// At most this: a higher one blends real edges (a face moving over a dark
+/// backdrop) into what was there, a ghost that trails for frames.
+const DENOISE_MAX: f32 = 28.0;
 const DENOISE_CHROMA: f32 = 0.7;
+/// The threshold per step of grain (the lower quartile of the changes).
+const DENOISE_GRAIN: f32 = 9.0;
 /// How much of a still point's new value is taken (of 256): the rest is
 /// the frames before it.
 const DENOISE_KEEP: u32 = 40;
@@ -1169,24 +1264,30 @@ impl Denoiser {
             self.threshold = 0.0;
             return;
         }
-        // The grain: the median change of a sample of points. Grain of
-        // standard deviation s changes a point by about 0.7 s (median);
-        // four times that covers nearly all of it.
+        // The grain: the lower quartile of the changes of a sample of
+        // points (you moving changes only some of them, which the median
+        // would follow). Read between whole steps: each step stands for
+        // the half step either side of it.
         let mut hist = [0u32; 256];
         let mut n = 0u32;
         for (c, p) in data[..w * h].iter().zip(&self.prev[..w * h]).step_by(7) {
             hist[(*c as i32 - *p as i32).unsigned_abs() as usize] += 1;
             n += 1;
         }
+        let quarter = n as f32 / 4.0;
         let mut seen = 0u32;
-        let median = hist
-            .iter()
-            .position(|&k| {
-                seen += k;
-                seen * 2 >= n
-            })
-            .unwrap_or(0) as f32;
-        let want = (median * 4.0 + 1.0).clamp(DENOISE_MIN, DENOISE_MAX);
+        let mut grain = 0.0;
+        for (step, &k) in hist.iter().enumerate() {
+            if k > 0 && (seen + k) as f32 >= quarter {
+                grain = (step as f32 - 0.5 + (quarter - seen as f32) / k as f32).max(0.0);
+                break;
+            }
+            seen += k;
+        }
+        // On grain alone the lower quartile is about half the median, so
+        // nine times it is about four times the median: as strong on a
+        // still picture as a median would be.
+        let want = (grain * DENOISE_GRAIN + 1.0).clamp(DENOISE_MIN, DENOISE_MAX);
         self.threshold = if self.threshold == 0.0 {
             want
         } else {
@@ -1249,6 +1350,7 @@ pub fn brighten(yplane: &mut [u8]) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The profile card (ProfileCard.qml, HoverCard.qml) shows
 // backend.profileCardJson only when it is the card of the person it was
 // opened for (review H7a). The backend tags every card with `for`, the

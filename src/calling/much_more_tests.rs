@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More of MUCHv2 mixing: lost packets concealed by each speaker's own
 //! decoder (capped as Teams caps them), and packets OST can't use.
 

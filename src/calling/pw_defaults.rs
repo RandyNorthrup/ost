@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The system's default audio endpoints from PipeWire's "default" metadata
 //! (`default.audio.source` / `default.audio.sink`), by their descriptions:
 //! the names cpal's PipeWire host lists, so the in-call device picker can
@@ -318,6 +321,7 @@ fn node_name_of(value: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// A loop nothing quits ends on its timer, reported as incomplete
     /// (checked where a PipeWire daemon runs; elsewhere connecting fails

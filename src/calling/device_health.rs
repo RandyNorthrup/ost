@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What the devices and the network did, for Teams' test call report
 //! (the quality events its calling stack raises: Microsoft documents the
 //! same events for Azure Communication Services as "User Facing
@@ -231,6 +234,7 @@ fn default_route_v6(table: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

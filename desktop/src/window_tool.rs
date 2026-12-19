@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `WindowTool`: a QML item that tells and sets what QML can't about the
 //! window it is in.
 //!
@@ -19,6 +22,8 @@ pub mod qobject {
     unsafe extern "C++" {
         include!(<QtQuick/QQuickItem>);
         type QQuickItem;
+        include!(<QtCore/QObject>);
+        type QObject;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
     }
@@ -66,6 +71,31 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "layerOverlay"]
         fn layer_overlay(self: Pin<&mut WindowTool>);
+
+        /// The window's frame with its alpha (src/native.cpp ost_item_window_alpha): saved to
+        /// `path` (a PNG; empty: not saved), and as JSON where its alpha is below 255 and the
+        /// window's surface format. Empty on failure. For the overlap scan (OverlapScan.qml).
+        #[qinvokable]
+        #[cxx_name = "alphaScan"]
+        fn alpha_scan(self: Pin<&mut WindowTool>, path: &QString) -> QString;
+
+        /// A pointer move with no button to (`x`, `y`) in the window, logical pixels
+        /// (src/native.cpp ost_item_window_hover): the mouse resting there, so hovered states
+        /// follow. For the overlap scan's hovered states (OverlapScan.qml). False without a window.
+        #[qinvokable]
+        #[cxx_name = "hoverAt"]
+        fn hover_at(self: Pin<&mut WindowTool>, x: f64, y: f64) -> bool;
+
+        /// A Rectangle's border without making it (src/native.cpp ost_rect_border): JSON
+        /// `{"width": w, "color": "#AARRGGBB"}`, empty when the rectangle has no border object (none
+        /// set or read, so none drawn). Reading `border` from QML makes one, and Qt then draws the
+        /// rectangle black once its colour goes fully transparent (QTBUG-137166). For the overlap scan.
+        ///
+        /// # Safety
+        /// `rect` is null or a live QObject (QML passes an item of the window).
+        #[qinvokable]
+        #[cxx_name = "rectBorder"]
+        unsafe fn rect_border(self: Pin<&mut WindowTool>, rect: *mut QObject) -> QString;
     }
 
     // QQuickItem takes a QQuickItem parent; QML parents it.
@@ -87,6 +117,16 @@ unsafe extern "C" {
     /// Its layer-shell window: exclusive zone -1, on its QWindow's screen
     /// (src/native.cpp).
     fn ost_item_layer_overlay(item: *mut core::ffi::c_void);
+    /// A pointer move with no button to scene point (x, y) of `item`'s window (src/native.cpp).
+    fn ost_item_window_hover(item: *mut core::ffi::c_void, x: f64, y: f64) -> bool;
+    /// A Rectangle's existing border's width and ARGB colour; false when it has none (src/native.cpp).
+    fn ost_rect_border(obj: *mut core::ffi::c_void, width: *mut f64, argb: *mut u32) -> bool;
+    fn ost_item_window_alpha(
+        item: *mut core::ffi::c_void,
+        path: *const core::ffi::c_char,
+        out: *mut core::ffi::c_char,
+        cap: usize,
+    ) -> usize;
     /// Anchor `item`'s layer-shell window (src/native.cpp).
     fn ost_item_layer_place(
         item: *mut core::ffi::c_void,
@@ -151,5 +191,45 @@ impl qobject::WindowTool {
     pub fn layer_overlay(self: Pin<&mut Self>) {
         // SAFETY: as in exposed.
         unsafe { ost_item_layer_overlay(self.item()) }
+    }
+
+    pub fn hover_at(self: Pin<&mut Self>, x: f64, y: f64) -> bool {
+        // SAFETY: as in exposed.
+        unsafe { ost_item_window_hover(self.item(), x, y) }
+    }
+
+    /// # Safety
+    /// `rect` is null or a live QObject.
+    pub unsafe fn rect_border(self: Pin<&mut Self>, rect: *mut qobject::QObject) -> QString {
+        let (mut width, mut argb) = (0.0f64, 0u32);
+        // SAFETY: `rect` per this function's contract (native.cpp only reads it and its children on
+        // the GUI thread, where QML calls this); `width` and `argb` are live locals.
+        if !unsafe { ost_rect_border(rect as *mut core::ffi::c_void, &mut width, &mut argb) } {
+            return QString::default();
+        }
+        QString::from(format!("{{\"width\":{width},\"color\":\"#{argb:08X}\"}}").as_str())
+    }
+
+    pub fn alpha_scan(mut self: Pin<&mut Self>, path: &QString) -> QString {
+        let Ok(path) = std::ffi::CString::new(path.to_string()) else {
+            return QString::default();
+        };
+        let mut buf: Vec<u8> = vec![0; 64 * 1024];
+        for _ in 0..2 {
+            let item = self.as_mut().item();
+            // SAFETY: as in exposed; `buf` is writable for its length, and the C++ side writes at
+            // most `cap` bytes (the JSON and its terminating zero) or nothing.
+            let n = unsafe {
+                ost_item_window_alpha(item, path.as_ptr(), buf.as_mut_ptr().cast(), buf.len())
+            };
+            if n == 0 {
+                return QString::default();
+            }
+            if n < buf.len() {
+                return QString::from(String::from_utf8_lossy(&buf[..n]).as_ref());
+            }
+            buf = vec![0; n + 1];
+        }
+        QString::default()
     }
 }

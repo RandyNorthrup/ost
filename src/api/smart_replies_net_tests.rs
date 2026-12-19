@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Suggested replies against the local test server: the conversation's
 //! `quickReplyAugmentation` property, and the feedback categories.
 

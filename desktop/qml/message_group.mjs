@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams' message grouping ("attached", 212529 `mn`/`Cn`/`Mn` and `En`;
 // TASK-0615): whether a chat message joins the one before it (same group:
 // no name line or picture, 2 px under it, the corners squared where they

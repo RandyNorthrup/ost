@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Store data: its collections (the store content doc on the CDN,
 //! over the burnt-in collection list), the ranked catalog, and the
 //! in-context Store that "Add agent to the chat/channel" opens.
@@ -2660,6 +2663,7 @@ pub fn entitlements_from(v: &serde_json::Value) -> Vec<(String, String)> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn mention_bots_are_the_teams_team_bots_in_entitlement_order_whatever_their_state() {

@@ -1,4 +1,9 @@
-"""Tests for tools/lint/qmllint.py's check for files qmllint cuts short.
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
+"""Tests for tools/lint/qmllint.py's check for files qmllint cuts short, and
+for the com.ost.desktop type description it hands qmllint
+(backend_qmltypes.py).
 
 Runs the real qmllint (QMLLINT, as the wrapper finds it) on small QML files
 in a scratch directory: tools/lint/lint.sh runs this before the lint itself,
@@ -6,13 +11,16 @@ in CI's container. Without qmllint the tests that need it are skipped,
 except in CI, where they fail.
 """
 
+import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import backend_qmltypes  # noqa: E402
 import qmllint  # noqa: E402
 
 HAVE_QMLLINT = shutil.which(qmllint.QMLLINT) is not None
@@ -77,6 +85,304 @@ class CutShortProblems(unittest.TestCase):
             self.assertTrue(rel.startswith("desktop/qml/") and why.strip(), rel)
 
 
+BRIDGE = """
+#[cxx_qt::bridge]
+pub mod qobject {
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        /// Signed in.
+        #[qproperty(bool, signed_in)]
+        #[qproperty(QString, call_e2ee)]
+        type Probe = super::ProbeRust;
+        #[base = QQuickItem]
+        #[qobject]
+        #[qml_element]
+        type Painted = super::PaintedRust;
+    }
+    extern "RustQt" {
+        /// Open a link.
+        #[qinvokable]
+        fn open_external(self: &Probe, url: &QString, raise: bool) -> bool;
+        #[qinvokable]
+        #[cxx_name = "loadOlderActivity"]
+        fn load_older(
+            self: Pin<&mut Probe>,
+        );
+        #[qsignal]
+        fn banner_requested(self: Pin<&mut Probe>, json: QString);
+        #[inherit]
+        #[qsignal]
+        #[cxx_name = "widthChanged"]
+        fn width_changed(self: Pin<&mut Painted>);
+        /// Not for QML.
+        fn helper(self: &Probe);
+    }
+}
+"""
+
+
+class BackendTypes(unittest.TestCase):
+    def test_bridge_objects_and_members(self):
+        objs = {o["name"]: o for o in backend_qmltypes.objects(BRIDGE)}
+        self.assertEqual(sorted(objs), ["Painted", "Probe"])
+        probe = objs["Probe"]
+        self.assertEqual(probe["properties"], [("signedIn", "bool"), ("callE2Ee", "QString")])
+        self.assertEqual(
+            probe["methods"],
+            [("openExternal", "bool", [("url", "QString"), ("raise", "bool")]), ("loadOlderActivity", "", [])],
+        )
+        self.assertEqual(probe["signals"], [("bannerRequested", [("json", "QString")])])
+        # An inherited signal is the base type's own.
+        self.assertEqual(objs["Painted"]["base"], "QQuickItem")
+        self.assertEqual(objs["Painted"]["signals"], [])
+
+    def test_description_lists_every_member_once(self):
+        text = backend_qmltypes.qmltypes(backend_qmltypes.objects(BRIDGE))
+        members = backend_qmltypes.members_of_qmltypes(text)
+        self.assertEqual(
+            members["Probe"],
+            {
+                "signedIn",
+                "signedInChanged",
+                "setSignedIn",
+                "callE2Ee",
+                "callE2EeChanged",
+                "setCallE2Ee",
+                "openExternal",
+                "loadOlderActivity",
+                "bannerRequested",
+            },
+        )
+        self.assertIn('exports: ["com.ost.desktop/Probe 1.0"]', text)
+
+    def test_check_names_what_the_build_has_and_we_dont(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "src")
+            os.makedirs(src)
+            with open(os.path.join(src, "probe.rs"), "w", encoding="utf-8") as f:
+                f.write(BRIDGE)
+            built = os.path.join(d, "plugin.qmltypes")
+            text = backend_qmltypes.qmltypes(backend_qmltypes.objects(BRIDGE))
+            with open(built, "w", encoding="utf-8") as f:
+                f.write(text)
+            self.assertEqual(backend_qmltypes.check(built, src), "")
+            with open(built, "w", encoding="utf-8") as f:
+                f.write(text.replace('name: "openExternal"', 'name: "openExternally"'))
+            diff = backend_qmltypes.check(built, src)
+            self.assertIn("Probe: the build has openExternally", diff)
+            self.assertIn("generated description has openExternal,", diff + ",")
+
+    def test_the_tree_bridges_all_have_their_objects(self):
+        names = {o["name"] for o in backend_qmltypes.all_objects()}
+        self.assertTrue(
+            {
+                "Backend",
+                "ChatBackend",
+                "CallBackend",
+                "SettingsBackend",
+                "CalendarBackend",
+                "FilesBackend",
+                "AppHostBackend",
+            }
+            <= names,
+            names,
+        )
+
+    def test_mocks_have_exactly_the_description_members(self):
+        # The QML unit tests' stand-ins (TASK-0818) against the description the
+        # lint reads (and CI's Build and test checks against the build's).
+        import re
+
+        objs = backend_qmltypes.all_objects()
+        described = backend_qmltypes.members_of_qmltypes(backend_qmltypes.qmltypes(objs))
+        own = {"mockCalls", "mockReturns", "mockCall"}
+        for o in objs:
+            text = backend_qmltypes.mock_qml(o)
+            props = re.findall(r"^    property \S+ (\w+)$", text, re.M)
+            found = set(props) | set(re.findall(r"^    (?:signal|function) (\w+)\(", text, re.M))
+            # (QML makes each property's xChanged signal itself.)
+            expected = described[o["name"]] - {p + "Changed" for p in props}
+            self.assertEqual(found - own, expected, o["name"])
+            for name, ret, params in o["methods"]:
+                sig = re.search(r"^    function " + name + r"\(([^)]*)\)(?:: (\w+))? \{", text, re.M)
+                self.assertIsNotNone(sig, name)
+                types = [a.split(": ")[1] for a in sig.group(1).split(", ") if a]
+                self.assertEqual(types, [backend_qmltypes.MOCK_TYPES.get(t, ("var",))[0] for _, t in params], name)
+                self.assertEqual(sig.group(2), backend_qmltypes.MOCK_TYPES.get(ret, ("var",))[0] if ret else None, name)
+
+    def test_mocks_module_lists_every_object(self):
+        with tempfile.TemporaryDirectory() as d:
+            backend_qmltypes.write_mocks(d)
+            folder = os.path.join(d, "com", "ost", "desktop")
+            with open(os.path.join(folder, "qmldir"), encoding="utf-8") as f:
+                listed = [line.split()[-3] for line in f.read().splitlines()[1:]]
+            names = [o["name"] for o in backend_qmltypes.all_objects()]
+            self.assertEqual(listed, names)
+            self.assertEqual(sorted(n[:-4] for n in os.listdir(folder) if n.endswith(".qml")), sorted(names))
+
+    @unittest.skipUnless(HAVE_QMLLINT, "no qmllint")
+    def test_qmllint_checks_backend_members(self):
+        with tempfile.TemporaryDirectory() as d:
+            backend_qmltypes.write(os.path.join(d, "types"))
+            path = os.path.join(d, "Probe.qml")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(
+                    "import QtQuick\nimport com.ost.desktop\n\nItem {\n    Backend { id: be }\n"
+                    "    property bool a: be.signedIn\n    property var b: be.noSuchMember\n}\n"
+                )
+            out = os.path.join(d, "out.json")
+            subprocess.run(
+                [qmllint.QMLLINT, "-I", os.path.join(d, "types"), "--json", out, path], capture_output=True, check=False
+            )
+            with open(out, encoding="utf-8") as f:
+                warnings = [w for fo in json.load(f)["files"] for w in fo["warnings"]]
+            self.assertEqual([(w["id"], w["line"]) for w in warnings], [("missing-property", 7)], warnings)
+
+    @unittest.skipUnless(HAVE_QMLLINT, "no qmllint")
+    def test_qmllint_checks_reads_through_the_backends_registry(self):
+        # TASK-0846: Backends.chat is a ChatBackend, so qmllint checks its members.
+        with tempfile.TemporaryDirectory() as d:
+            backend_qmltypes.write(os.path.join(d, "types"))
+            path = os.path.join(d, "Probe.qml")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(
+                    "import QtQuick\nimport com.ost.desktop\n\nItem {\n"
+                    "    property bool a: Backends.core.signedIn\n    property var b: Backends.chat.noSuchMember\n}\n"
+                )
+            out = os.path.join(d, "out.json")
+            subprocess.run(
+                [qmllint.QMLLINT, "-I", os.path.join(d, "types"), "--json", out, path], capture_output=True, check=False
+            )
+            with open(out, encoding="utf-8") as f:
+                warnings = [w for fo in json.load(f)["files"] for w in fo["warnings"]]
+            self.assertEqual([(w["id"], w["line"]) for w in warnings], [("missing-property", 6)], warnings)
+
+
+REGISTRY = """
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        type Probe;
+    }
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qml_singleton]
+        #[qproperty(*mut Probe, probe, READ = probe_ptr, CONSTANT)]
+        #[qproperty(*mut Probe, app_probe, cxx_name = "appProbe", READ = app_probe_ptr, CONSTANT)]
+        #[qproperty(i32, count, READ, NOTIFY)]
+        type Registry = super::RegistryRust;
+    }
+    unsafe extern "RustQt" {
+        #[qinvokable]
+        unsafe fn take(self: Pin<&mut Registry>, probe: *mut Probe) -> *mut Probe;
+    }
+}
+"""
+
+
+class BackendRegistryTypes(unittest.TestCase):
+    """A singleton whose members are other bridges' objects (TASK-0846)."""
+
+    def objs(self):
+        backend_qmltypes.objects(BRIDGE)  # (Probe is a bridge object, as in the tree)
+        return {o["name"]: o for o in backend_qmltypes.objects(REGISTRY)}
+
+    def test_pointer_members_flags_and_singleton(self):
+        reg = self.objs()["Registry"]
+        self.assertTrue(reg["singleton"])
+        self.assertEqual(reg["properties"], [("probe", "Probe*"), ("appProbe", "Probe*"), ("count", "int")])
+        self.assertEqual(reg["readonly"], {"probe", "appProbe", "count"})
+        self.assertEqual(reg["silent"], {"probe", "appProbe"})
+        self.assertEqual(reg["constant"], {"probe", "appProbe"})
+        self.assertEqual(reg["methods"], [("take", "Probe*", [("probe", "Probe*")])])
+        # Without flags a property still reads, writes and notifies.
+        probe = {o["name"]: o for o in backend_qmltypes.objects(BRIDGE)}["Probe"]
+        self.assertEqual(
+            (probe["readonly"], probe["silent"], probe["constant"], probe["singleton"]), (set(), set(), set(), False)
+        )
+
+    def test_description_of_the_registry(self):
+        text = backend_qmltypes.qmltypes(list(self.objs().values()))
+        self.assertIn("isSingleton: true", text)
+        self.assertIn(
+            'Property { name: "probe"; type: "Probe"; isPointer: true; isReadonly: true; isPropertyConstant: true;'
+            ' read: "probe"; index: 0 }',
+            text,
+        )
+        self.assertIn(
+            'Property { name: "count"; type: "int"; isReadonly: true; read: "count";'
+            ' notify: "countChanged"; index: 0 }',
+            text,
+        )
+        self.assertIn('Parameter { name: "probe"; type: "Probe"; isPointer: true }', text)
+        # No setter, and no xChanged for a CONSTANT member.
+        self.assertEqual(
+            backend_qmltypes.members_of_qmltypes(text)["Registry"],
+            {"probe", "appProbe", "count", "countChanged", "take"},
+        )
+
+    def test_registry_mock_is_a_singleton_without_setters(self):
+        text = backend_qmltypes.mock_qml(self.objs()["Registry"])
+        self.assertTrue(text.startswith("pragma Singleton\n"))
+        self.assertIn("    property var probe\n", text)
+        self.assertNotIn("function setProbe", text)
+        self.assertNotIn("function setCount", text)
+
+    def test_tree_registry_reads_the_seven_backends(self):
+        reg = {o["name"]: o for o in backend_qmltypes.all_objects()}["Backends"]
+        self.assertTrue(reg["singleton"])
+        self.assertEqual(
+            dict(reg["properties"]),
+            {
+                "core": "Backend*",
+                "calendar": "CalendarBackend*",
+                "settings": "SettingsBackend*",
+                "files": "FilesBackend*",
+                "appHost": "AppHostBackend*",
+                "chat": "ChatBackend*",
+                "call": "CallBackend*",
+            },
+        )
+        self.assertEqual(reg["constant"], set(dict(reg["properties"])))
+
+
+class Singletons(unittest.TestCase):
+    """The QML singletons (TASK-0816): the lint's qmldir declares them as the
+    build registers them."""
+
+    def test_qmldir_lists_each_type_and_marks_singletons(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in (
+                ("Single.qml", "pragma Singleton\nimport QtQml\nQtObject {}\n"),
+                ("Plain.qml", qml()),
+                ("lower.qml", qml()),
+            ):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            self.assertEqual(qmllint.qmldir_for(d), "Plain 1.0 Plain.qml\nsingleton Single 1.0 Single.qml\n")
+
+    # (qmllint_pr_check's tree has desktop/qml, desktop/src and tools/lint only.)
+    @unittest.skipUnless(
+        os.path.exists(os.path.join(qmllint.ROOT, "desktop", "build.rs")), "desktop/build.rs isn't in this tree"
+    )
+    def test_the_build_registers_exactly_the_files_that_say_pragma_singleton(self):
+        with open(os.path.join(qmllint.ROOT, "desktop", "build.rs"), encoding="utf-8") as f:
+            build = f.read()
+        start = build.index("let singletons = [")
+        listed = build[start + len("let singletons = [") : build.index("]", start)]
+        registered = sorted(n.split("/")[-1] for n in json.loads("[" + listed.strip().rstrip(",") + "]"))
+
+        def says_singleton(name):
+            with open(os.path.join(qmllint.QML, name), encoding="utf-8") as f:
+                return qmllint.SINGLETON.search(f.read())
+
+        marked = sorted(n for n in os.listdir(qmllint.QML) if n.endswith(".qml") and says_singleton(n))
+        self.assertEqual(registered, marked)
+        self.assertTrue(marked, "the tree has singletons")
+
+
 @unittest.skipUnless(HAVE_QMLLINT, f"no qmllint at {qmllint.QMLLINT}")
 class RealQmllint(unittest.TestCase):
     def setUp(self):
@@ -134,6 +440,17 @@ class RealQmllint(unittest.TestCase):
         with open(os.path.join(self.dir.name, "UsesBadge.qml"), encoding="utf-8") as f:
             self.assertEqual(f.read(), text)
         self.assertEqual(sorted(os.listdir(self.dir.name)), ["Badge.qml", "UsesBadge.qml"])
+
+    def test_a_singleton_reads_as_one(self):
+        with open(os.path.join(self.dir.name, "Single.qml"), "w", encoding="utf-8") as f:
+            f.write(
+                "pragma Singleton\nimport QtQml\n\nQtObject {\n"
+                "    readonly property int value: 1\n    function twice(n) { return 2 * n }\n}\n"
+            )
+        _, found, error, cut = self.lint("UsesSingle.qml", qml("    property int v: Single.value + Single.twice(2)\n"))
+        self.assertIsNone(error)
+        self.assertFalse(cut)
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":

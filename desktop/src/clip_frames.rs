@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `ClipFrames`: records a video clip from what the recorder's picture
 //! shows (src/clipframes.cpp), as Teams' recorder records its canvas. A
 //! QML item placed inside the picture item it records.
@@ -494,6 +497,7 @@ impl Drop for ClipFramesRust {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::cell::RefCell;

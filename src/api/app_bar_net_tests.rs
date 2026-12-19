@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The app bar against the local test server (src/test_support.rs): your
 //! entitlements from the middle tier, and Pin / Unpin / Move as Teams
 //! posts them.

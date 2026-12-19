@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! V4L2's pixel formats as OST reads them: every fourcc it takes, the
 //! order it prefers them in, the planes of one buffer and a row's size.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Room audio's Bluetooth side without Bluetooth: BlueZ's answers read,
 //! the rooms and phones heard kept, and the beacon's properties.
 

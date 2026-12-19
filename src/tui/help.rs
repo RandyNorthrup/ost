@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Help popup overlay: shows all keyboard shortcuts organized by category.
 
 use ratatui::{
@@ -273,6 +276,7 @@ fn inset(area: Rect, h: u16, v: u16) -> Rect {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

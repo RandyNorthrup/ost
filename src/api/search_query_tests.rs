@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Message queries' edge cases: half a date range, mentions with nobody
 //! signed in, In without a thread, a person with keywords.
 

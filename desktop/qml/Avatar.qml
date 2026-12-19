@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 
@@ -32,37 +37,59 @@ Rectangle {
     property bool phone: false
     /// Teams take initials from the first two words of a team's name.
     property string initialsText: ""
-    // Ask only once the name is known: Teams draws the initials picture
-    // from it for people without a photo.
-    readonly property bool canAsk: !phone && photoId.length > 0 && name.length > 0 && name !== "?"
-    property string photo: canAsk ? backend.photoFor(photoId, name) : ""
-    onCanAskChanged: photo = canAsk ? backend.photoFor(photoId, name) : ""
-    onPhotoIdChanged: photo = canAsk ? backend.photoFor(photoId, name) : ""
-    onNameChanged: photo = canAsk ? backend.photoFor(photoId, name) : ""
+    // The name the avatar draws from (TASK-0853): the one it's given, else
+    // (none yet, or a caller's "?") the person's name as the session knows
+    // it, looked up once. Never "?": Teams draws initials as soon as it has
+    // the name, and its no-name person glyph until then.
+    readonly property bool named: name.length > 0 && name !== "?"
+    property string lookedUpName: ""
+    readonly property string knownName: named ? name : lookedUpName
+    // (What the session knows at once, for the first frame; a lookup only
+    // once the bindings have settled and the avatar is still unnamed: a
+    // profile card's avatar gets its id a moment before its name.)
+    function lookUpName() {
+        lookedUpName = !named && photoId.length > 0 && !phone ? backend.knownPersonName(photoId) : ""
+        if (!named && photoId.length > 0 && !phone && !lookedUpName) Qt.callLater(root.lookUpLater)
+    }
+    function lookUpLater() { if (!named && photoId.length > 0 && !phone && !lookedUpName) lookedUpName = backend.personName(photoId) }
     Connections {
         target: backend
-        enabled: root.canAsk && root.photo.length === 0 && !root.isSelf
-        function onPhotoReady(id) { if (id === root.photoId) root.photo = backend.photoFor(root.photoId, root.name) }
+        enabled: !root.named && root.photoId.length > 0 && root.lookedUpName.length === 0
+        function onPersonNameReady(id, n) { if (id === root.photoId) root.lookedUpName = n }
     }
-    // Your own picture changes from OST (a personal account's Change
-    // profile picture): its file keeps its name, so each new one is asked
-    // for under a fresh URL (the image cache would show the old one).
+    // The picture is asked for at once, name or not: a person's cached
+    // picture shows by their id alone, and is asked for again by name once
+    // it's known (Teams draws the initials picture from it for people
+    // without a photo).
+    readonly property bool canAsk: !phone && photoId.length > 0
+    property string photo: ""
+    // (Whose the picture shown is: the same person asked for again by
+    // another name, as a profile card's loaded name refines the one it
+    // opened with, keeps their picture until the new one comes: no
+    // initials between.)
+    property string photoOwner: ""
+    function ask() {
+        // (A picture its caller gives without an id, as Group picture's
+        // preview does, is theirs: never asked for nor cleared here.)
+        if (!canAsk && photoOwner.length === 0) return
+        const u = canAsk ? backend.photoFor(photoId, knownName) : ""
+        if (!u && canAsk && photoOwner === photoId && photo.length > 0 && !backend.photoAbsent(photoId, knownName)) return
+        photo = u; photoOwner = photoId
+    }
+    Component.onCompleted: { lookUpName(); ask() }
+    onPhotoIdChanged: { lookUpName(); ask() }
+    onNameChanged: lookUpName()
+    onKnownNameChanged: ask()
+    onCanAskChanged: ask()
+    // A picture that has come, or changed (a background refresh found a new
+    // one; a group chat's members changed; your own picture was changed
+    // from OST): its URL carries the file's version, so the new one decodes
+    // fresh and replaces the old in the same frame, with no initials between.
     readonly property bool isSelf: photoId.length > 0 && (photoId === backend.userMri || photoId === "me")
     Connections {
         target: backend
-        enabled: root.canAsk && root.isSelf
-        function onPhotoReady(id) {
-            if (id !== root.photoId) return
-            const u = backend.photoFor(root.photoId, root.name)
-            root.photo = u ? u + "#" + Date.now() : ""
-        }
-    }
-    // A group chat's picture changes with its members: take the new one
-    // when OST forgets the old (members added or removed).
-    Connections {
-        target: backend
-        enabled: root.canAsk && root.photo.length > 0 && root.photoId.indexOf("chat:") === 0
-        function onPhotoReady(id) { if (id === root.photoId) root.photo = backend.photoFor(root.photoId, root.name) }
+        enabled: root.canAsk
+        function onPhotoReady(id) { if (id === root.photoId) root.ask() }
     }
     /// Presence availability (Available, Busy, DoNotDisturb, Away,
     /// BeRightBack, Offline…); empty hides the badge.
@@ -75,14 +102,16 @@ Rectangle {
     /// Clicking opens the person's profile card (Teams does this for
     /// people's pictures in messages, the people pane and 1:1 headers).
     property bool opensProfile: false
-    // Hovering opens the compact card (HoverCard), clicking the full one.
+    // Hovering opens the compact card (HoverCard), clicking the full one;
+    // the person's name goes with it, so the card names them (and finds
+    // their picture) at once.
     HoverHandler {
         enabled: root.opensProfile && root.photoId.indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor
-        onHoveredChanged: if (theme.hoverCard) { if (hovered) theme.hoverCard.hoverEnter(root.photoId, root, root.name, root.presence); else theme.hoverCard.hoverLeave() }
+        onHoveredChanged: if (theme.hoverCard) { if (hovered) { backend.rememberPersonName(root.photoId, root.knownName); theme.hoverCard.hoverEnter(root.photoId, root, root.knownName, root.presence) } else theme.hoverCard.hoverLeave() }
     }
     TapHandler {
         enabled: root.opensProfile && root.photoId.indexOf("8:orgid:") === 0
-        onTapped: { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(root.photoId) }
+        onTapped: { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(root.photoId, root.knownName, root.presence) }
     }
     width: size
     height: size
@@ -102,8 +131,8 @@ Rectangle {
         ["#D696C0", "#43002B"], ["#D7D4D4", "#444241"], ["#CECCCB", "#343231"], ["#CDD6D8", "#3B4447"], ["#BCC3C7", "#202427"]]
     readonly property var fluentColors: {
         let h = 0
-        for (let i = name.length - 1; i >= 0; i--) {
-            const ch = name.charCodeAt(i), shift = i % 8
+        for (let i = knownName.length - 1; i >= 0; i--) {
+            const ch = knownName.charCodeAt(i), shift = i % 8
             h ^= (ch << shift) + (ch >> (8 - shift))
         }
         const pair = fluentPalette[Math.abs(h) % fluentPalette.length]
@@ -113,7 +142,7 @@ Rectangle {
     readonly property var inks: ["#751D1F", "#0F548C", "#0E700E", "#8A3707", "#5C2E91", "#00666D"]
     readonly property int hue: {
         let h = 0
-        for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 997
+        for (let i = 0; i < knownName.length; i++) h = (h * 31 + knownName.charCodeAt(i)) % 997
         return h % swatches.length
     }
     // High contrast (Teams, measured on winpc 2026-11-15): a person's or
@@ -124,7 +153,15 @@ Rectangle {
     property bool ring: true
     readonly property bool hc: theme.highContrast && !square && ring
     readonly property real hcInset: hc && !meeting ? 2 : 0
-    color: hc ? "#000000" : meeting ? "#C5CBFA" : phone ? "#48D1CC" : picShown ? photoBackground : group ? "#949494" : colorful ? fluentColors[0] : swatches[hue]
+    // Nothing to draw yet: no name and no picture (Fluent's avatar without a
+    // name: its person icon on NeutralBackground6).
+    readonly property bool unknown: !initialsText && !group && !meeting && !phone && initials(knownName) === ""
+    /// What the avatar shows: "photo", "settling" (a cached picture being
+    /// drawn: nothing over it), "initials", "unknown" (no name yet: the
+    /// person glyph) or "glyph" (a group, meeting or phone number).
+    readonly property string shows: picShown ? "photo" : photoSettling ? "settling" : (group || meeting || phone) ? "glyph" : unknown ? "unknown" : "initials"
+    color: hc ? "#000000" : meeting ? "#C5CBFA" : phone ? "#48D1CC" : picShown || photoSettling ? photoBackground : group ? "#949494"
+        : unknown ? theme.pick("#E6E6E6", "#333333") : colorful ? fluentColors[0] : swatches[hue]
     border.color: hc ? "#FFFFFF" : "transparent"
     border.width: hc ? (meeting ? 0.67 : 2) : 0
 
@@ -133,32 +170,76 @@ Rectangle {
         // notes chat "{you} (You)" shows your own initials (Teams free:
         // "OST Personal 2 (You)" is O2), not "O(".
         const words = n.replace(/[([{<][^)\]}>]*[)\]}>]/g, " ").trim().split(/\s+/).filter(w => w.length > 0)
-        if (words.length === 0) return "?"
+        // (No word at all: no initials, the no-name glyph; never "?".)
+        if (words.length === 0) return ""
         if (words.length === 1) return words[0].substring(0, 2).toUpperCase()
         return (words[0][0] + words[words.length - 1][0]).toUpperCase()
     }
 
     // (Made only for an avatar with a picture: TASK-0484.)
-    readonly property bool picShown: !!photoLoader.item && photoLoader.item.shown
+    // The picture's phase: "shown", "settling" (a cached picture decoding
+    // or being painted, a frame at most: neither initials nor their colour
+    // show meanwhile) or "" (none, or it failed).
+    readonly property string photoPhase: photoLoader.item ? photoLoader.item.phase : ""
+    readonly property bool picShown: photoPhase === "shown"
+    readonly property bool photoSettling: photoPhase === "settling"
     Loader {
         id: photoLoader
         anchors.fill: parent
         active: root.photo.length > 0
-        sourceComponent: Item {
-            readonly property bool shown: pic.shown
+        // A person's or group chat's picture from OST's cache comes already
+        // round (TASK-0853: ost_round_picture): a plain Image, decoded at
+        // once, on the first frame on every renderer. Others (a team's
+        // rounded square, a picture from elsewhere) are clipped on a canvas.
+        sourceComponent: String(root.photo).indexOf(".round.png") >= 0 && !root.square ? roundPic : canvasPic
+    }
+    // What the canvas draws: a square avatar of a person (a group call's
+    // faces, a call banner's backplate) the cached picture as it is, the
+    // original beside its round copy (same key and version), not the round
+    // one with its corners cut away.
+    readonly property string canvasPhoto: square ? String(photo).replace(/\.round\.png(#|$)/, ".jpg$1") : photo
+    Component {
+        id: roundPic
+        Item {
+            readonly property string phase: img.status === Image.Ready && img.visible ? "shown" : ""
+            Image {
+                id: img
+                x: root.hcInset; y: root.hcInset
+                width: root.width - 2 * root.hcInset; height: root.height - 2 * root.hcInset
+                visible: !root.meeting
+                source: root.photo
+                asynchronous: false
+                smooth: true
+                mipmap: true
+                fillMode: Image.Stretch
+                // Decode at the avatar's resolution (sharp, and no full-size copies kept).
+                sourceSize.width: Math.ceil(width * Math.max(1, Screen.devicePixelRatio))
+                sourceSize.height: Math.ceil(height * Math.max(1, Screen.devicePixelRatio))
+            }
+        }
+    }
+    Component {
+        id: canvasPic
+        Item {
+            readonly property string phase: pic.shown ? "shown" : src.status !== Image.Error && src.status !== Image.Null && local ? "settling" : ""
             // The picture: loaded by a hidden Image, then drawn clipped to the
             // avatar's shape on a canvas (no shaders, so it looks the same on
             // every renderer).
+            // A picture from OST's cache (every person's, team's and chat's:
+            // file URLs) decodes at once, so it's on the first frame (a
+            // restart, a profile card opening; TASK-0853); others in the
+            // background.
+            readonly property bool local: String(root.photo).indexOf("file:") === 0
             Image {
                 id: src
                 visible: false
-                source: root.photo
-                asynchronous: true
+                source: root.canvasPhoto
+                asynchronous: !parent.local
                 // Decode at the canvas' resolution (sharp, and no full-size copies kept).
                 sourceSize.width: Math.ceil(pic.width * Math.max(1, Screen.devicePixelRatio))
                 sourceSize.height: Math.ceil(pic.height * Math.max(1, Screen.devicePixelRatio))
                 // The pixels reach the canvas a moment after Ready; paint again then.
-                onStatusChanged: { pic.requestPaint(); if (status === Image.Ready) repaint.restart() }
+                onStatusChanged: { pic.requestPaint(); if (status === Image.Ready && asynchronous) repaint.restart() }
             }
             // Until then the initials stay: a picture that has just loaded can't
             // be drawn yet, and Teams shows the initials until the picture is in
@@ -197,6 +278,8 @@ Rectangle {
                     ctx.closePath()
                     ctx.clip()
                     ctx.drawImage(src, 0, 0, width, height)
+                    // (A picture decoded at once is drawn now, in this frame.)
+                    if (!src.asynchronous) drawn = true
                 }
             }
         }
@@ -231,11 +314,21 @@ Rectangle {
             color: "#FFFFFF"
         }
     }
+    // No name yet: Fluent's avatar icon (Person) in NeutralForeground3.
+    Loader {
+        active: root.unknown && !root.picShown && !root.photoSettling
+        anchors.centerIn: parent
+        sourceComponent: FluentIcon {
+            name: "person-20"
+            size: Math.round(root.size * 20 / 32)
+            color: root.hc ? "#FFFFFF" : theme.pick("#616161", "#ADADAD")
+        }
+    }
     Text {
-        visible: !root.picShown && !root.group && !root.meeting && !root.phone
+        visible: !root.picShown && !root.photoSettling && !root.group && !root.meeting && !root.phone && !root.unknown
         anchors.centerIn: parent
         textFormat: Text.PlainText
-        text: root.initialsText || (root.colorful && root.size <= 16 ? root.initials(root.name).charAt(0) : root.initials(root.name))
+        text: root.initialsText || (root.colorful && root.size <= 16 ? root.initials(root.knownName).charAt(0) : root.initials(root.knownName))
         color: root.hc ? "#FFFFFF" : root.colorful ? root.fluentColors[1] : root.inks[root.hue]
         font.family: theme.font
         font.pixelSize: root.colorful ? (root.size <= 24 ? 10 : root.size <= 28 ? 12 : root.size <= 40 ? 14 : Math.round(root.size * 0.38)) : Math.round(root.size * 0.38)

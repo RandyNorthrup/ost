@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' Attach for a compose box: the Attach popover, the cloud file
@@ -14,6 +18,8 @@ import QtQuick
 //   of Teams' default one, and no invite is sent (OST TEST 172).
 Item {
     id: ca
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// Where the files go: the chat, or the channel (and its team).
     property string chatId: ""
     property bool channel: false
@@ -119,8 +125,8 @@ Item {
         id: attachMenuC
         AttachMenu {
             id: attachMenu
-            onAttachCloud: { if (backend.personalAccount) { personalPickerNow().open(); return } cloudPickerNow().entry = "home"; cloudPickerNow().open() }
-            onBrowseChannels: { cloudPickerNow().entry = { team: ca.teamName, team_id: ca.teamId, channel_id: ca.chatId }; cloudPickerNow().open() }
+            onAttachCloud: { if (backend.personalAccount) { ca.personalPickerNow().open(); return } ca.cloudPickerNow().entry = "home"; ca.cloudPickerNow().open() }
+            onBrowseChannels: { ca.cloudPickerNow().entry = { team: ca.teamName, team_id: ca.teamId, channel_id: ca.chatId }; ca.cloudPickerNow().open() }
             onUpload: ca.uploadRequested()
             onPicked: f => ca.attach([f])
         }

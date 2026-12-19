@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The video sender's loop fed synthetic frames (no camera), its RTP
 //! decoded back through the receiver's thread, and the receiver's
 //! keyframe and implicit-mask paths.
@@ -58,6 +61,7 @@ fn start_sender(cfg: SendConfig, ssrc: u32) -> Sender {
                     tx: otx,
                     pt: 107,
                     line: RtpLine::new(ssrc),
+                    bwe: None,
                 },
                 &stop,
                 &keyframe,
@@ -117,6 +121,7 @@ fn video_packet(rtp: &[u8]) -> VideoPacket {
         marker: rtp[1] & 0x80 != 0,
         seq: u16::from_be_bytes([rtp[2], rtp[3]]),
         timestamp: u32::from_be_bytes([rtp[4], rtp[5], rtp[6], rtp[7]]),
+        ssrc: 0,
     }
 }
 
@@ -283,12 +288,14 @@ fn the_receiver_decodes_what_the_sender_sends_and_publishes_it() {
     assert!(f.yuv().is_some_and(|y| !y.alpha));
     assert!(!rx.keyframe_wanted.load(Ordering::Relaxed));
 
-    // A packet lost from the next frame: it asks for a keyframe again.
-    let next = tx.frame(frame(4, W, H));
-    let mut next: Vec<_> = next.iter().map(|p| video_packet(p)).collect();
-    next.last_mut().unwrap().seq = next.last().unwrap().seq.wrapping_add(5);
-    for p in next {
-        rx.push(p);
+    // A packet lost from the next frame: once the frames after it are
+    // past the reorder wait, it asks for a keyframe again.
+    for t in 4..14 {
+        for p in tx.frame(frame(t, W, H)).iter().map(|p| video_packet(p)) {
+            let mut p = p;
+            p.seq = p.seq.wrapping_add(5);
+            rx.push(p);
+        }
     }
     let until = Instant::now() + Duration::from_secs(5);
     while !rx.keyframe_wanted.load(Ordering::Relaxed) && Instant::now() < until {
@@ -355,4 +362,51 @@ fn senders_say_when_they_ended_and_keyframes_are_requested_by_fir_too() {
     set_screen_motion(true);
     assert!(screen_motion());
     set_screen_motion(false);
+}
+
+#[test]
+fn one_to_one_camera_keeps_the_fixed_rate_while_the_estimate_is_at_its_start() {
+    let mut cap = EstimateCap::new(true);
+    // The estimate stuck at its 608 kbit/s start: (608 - 64) * 0.85 is
+    // about 462 kbit/s, below the fixed 600.
+    for _ in 0..3 {
+        assert_eq!(cap.apply(SEND_KBPS, 608_000), SEND_KBPS);
+    }
+    // No estimate at all: the fixed rate too.
+    assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
+}
+
+#[test]
+fn one_to_one_camera_follows_the_estimate_once_it_has_been_above_the_floor() {
+    let mut cap = EstimateCap::new(true);
+    assert_eq!(cap.apply(SEND_KBPS, 608_000), SEND_KBPS);
+    // 1 Mbit/s: (1000 - 64) * 0.85 = 795 kbit/s, above 600; the camera's
+    // own target still bounds it.
+    assert_eq!(cap.apply(SEND_KBPS, 1_000_000), SEND_KBPS);
+    // Back down: now it follows, below the fixed rate.
+    assert_eq!(cap.apply(SEND_KBPS, 608_000), 462);
+    assert_eq!(cap.apply(SEND_KBPS, 300_000), 200);
+    // The cap never goes under 50 kbit/s.
+    assert_eq!(cap.apply(SEND_KBPS, 70_000), 50);
+    // A higher target (a share) is bounded by the estimate once above.
+    assert_eq!(cap.apply(1500, 1_000_000), 795);
+}
+
+#[test]
+fn one_to_one_screen_share_keeps_its_rate_while_the_estimate_is_stuck() {
+    let mut cap = EstimateCap::new(true);
+    // A share (1500 kbit/s) is application-limited and never lifts the estimate off its start.
+    for _ in 0..3 {
+        assert_eq!(cap.apply(1500, 608_000), 1500);
+    }
+    // Above its own rate (about 1.8 Mbit/s): it follows the estimate.
+    assert_eq!(cap.apply(1500, 2_000_000), 1500);
+    assert_eq!(cap.apply(1500, 1_000_000), 795);
+}
+
+#[test]
+fn meeting_camera_follows_the_estimate_from_the_start() {
+    let mut cap = EstimateCap::new(false);
+    assert_eq!(cap.apply(SEND_KBPS, 608_000), 462);
+    assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
 }

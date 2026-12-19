@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Rounds the corners of whatever it covers by painting the area outside a
@@ -5,8 +9,11 @@ import QtQuick
 // (no shaders), so pictures look the same everywhere.
 Canvas {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file). Not
+    /// `th`: views built on this one (or making one) keep their own `th`.
+    readonly property Theme fluentTheme: theme
     property real radius: 4
-    property color background: theme.hc("white", "#000000")
+    property color background: root.fluentTheme.hc("white", "#000000")
     /// A squircle over the whole box instead (CSS corner-shape
     /// superellipse(2) with a 50% radius: |x|^4 + |y|^4 = 1), as Teams
     /// draws app tiles.

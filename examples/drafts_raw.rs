@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Talk to the chat service's drafts resource as Teams does (debugging aid):
 //! `cargo run --example drafts_raw -- GET`                      list `v1/users/ME/drafts`
 //! `cargo run --example drafts_raw -- POST body.json`           create a draft

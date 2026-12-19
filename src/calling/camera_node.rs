@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Which V4L2 device nodes are cameras a call can use.
 //!
 //! A computer has many video nodes that aren't: a UVC webcam's second node
@@ -385,6 +388,7 @@ pub fn unopenable_camera(node: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

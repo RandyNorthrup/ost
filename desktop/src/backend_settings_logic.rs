@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Settings domain's decisions, apart from its Qt glue
 //! (backend_settings.rs), so they're unit-tested.
 
@@ -126,6 +129,7 @@ pub(crate) fn settings_shown(before: &str, kind: &str, name: &str, value: &Value
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

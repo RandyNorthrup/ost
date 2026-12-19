@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Events app (docs/spec/events.md): Discover, Manage and Create
 //! event, from the virtual events service as Teams draws them itself.
 //!
@@ -2372,6 +2375,7 @@ pub async fn extend_session_recording(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

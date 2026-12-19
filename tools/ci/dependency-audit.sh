@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # The dependency policy check (SECURITY.md, "Dependency policy"): every crate
 # in Cargo.lock, for every workspace member, and the npm packages of the Loop
 # host's bundle, against

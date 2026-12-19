@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An app's details as Teams shows them in its About dialog
 //! (`app-details-northstar-dialog`), and sharing an app as Teams' Share
 //! form does.
@@ -63,6 +66,7 @@ impl<T: Clone + 'static> SessionCache<T> {
     }
 
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn with<R>(&'static self, f: impl FnOnce(&mut Option<T>) -> R) -> R {
         thread_local! {
             static KEPT: std::cell::RefCell<HashMap<usize, Box<dyn std::any::Any>>> =
@@ -1587,6 +1591,12 @@ pub(crate) async fn all_ratings(
 /// `POST {mt}/beta/users/apps/aggregatedEntitlements?appbarview=userpinned`
 /// with `[]`), by lowercase app id.
 pub async fn entitlements(client: &TeamsClient) -> Result<HashMap<String, String>> {
+    Ok(entitlement_list(client).await?.into_iter().collect())
+}
+
+/// The same entitlements as (lowercase app id, state) in the middle tier's
+/// order (the order Teams lists your apps in when nothing else ranks them).
+pub async fn entitlement_list(client: &TeamsClient) -> Result<Vec<(String, String)>> {
     let base = client
         .middle_tier_url()
         .context("No Teams middle-tier endpoint")?;
@@ -1603,7 +1613,12 @@ pub async fn entitlements(client: &TeamsClient) -> Result<HashMap<String, String
         .error_for_status()?
         .json()
         .await?;
-    Ok(v.pointer("/value/userEntitlements")
+    Ok(entitlements_of(&v))
+}
+
+/// The (lowercase app id, state) pairs of an aggregatedEntitlements reply.
+pub fn entitlements_of(v: &serde_json::Value) -> Vec<(String, String)> {
+    v.pointer("/value/userEntitlements")
         .and_then(|u| u.as_object())
         .into_iter()
         .flat_map(|o| o.values())
@@ -1618,7 +1633,7 @@ pub async fn entitlements(client: &TeamsClient) -> Result<HashMap<String, String
                     .to_string(),
             ))
         })
-        .collect())
+        .collect()
 }
 
 /// Several apps' definitions at once (Teams' batchedDefinitions).
@@ -1761,6 +1776,7 @@ pub fn evergreen_asset_url(url: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod evergreen_tests {
     #[test]
     fn client_assets_come_from_the_cdn() {
@@ -1839,10 +1855,13 @@ async fn bot_apps(client: &TeamsClient) -> Result<BotApps> {
     }
     let started = std::time::Instant::now();
     let (mut apps, mut seen) = (HashMap::new(), 0usize);
+    let mut quiet = std::collections::HashSet::new();
     catalog_pages::<BotDef>(client, |defs| {
         seen += defs.len();
         for d in defs {
-            let bots = bot_of(&serde_json::json!({ "bots": d.bots }));
+            let listed = serde_json::json!({ "bots": d.bots });
+            quiet.extend(notification_only_bots(&listed));
+            let bots = bot_of(&listed);
             if bots.is_empty() {
                 continue;
             }
@@ -1864,8 +1883,43 @@ async fn bot_apps(client: &TeamsClient) -> Result<BotApps> {
         "bots' apps read from the catalog"
     );
     let apps = std::sync::Arc::new(apps);
+    *NOTIFICATION_ONLY.lock().unwrap_or_else(|e| e.into_inner()) = Some(quiet);
     CACHE.set(apps.clone());
     Ok(apps)
+}
+
+/// The catalog's notification-only bots (`isNotificationOnly`), by bot id
+/// (lowercase, without `28:`): read with [`bot_apps`].
+static NOTIFICATION_ONLY: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
+    std::sync::Mutex::new(None);
+
+fn notification_only_bots(def: &serde_json::Value) -> Vec<String> {
+    def.get("bots")
+        .and_then(|b| b.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|b| b.get("isNotificationOnly").and_then(|v| v.as_bool()) == Some(true))
+        .filter_map(|b| {
+            b.get("id")
+                .or_else(|| b.get("botId"))
+                .and_then(|v| v.as_str())
+        })
+        .map(|v| v.strip_prefix("28:").unwrap_or(v).to_ascii_lowercase())
+        .collect()
+}
+
+/// Whether a bot only sends notifications, so its chat takes no messages
+/// (Teams' compose then reads "You cannot send messages to this bot"):
+/// from the app catalog, as [`app_for_bot`]. None when the catalog can't
+/// be read.
+pub async fn bot_is_notification_only(client: &TeamsClient, bot: &str) -> Option<bool> {
+    bot_apps(client).await.ok()?;
+    let id = bot.strip_prefix("28:").unwrap_or(bot).to_ascii_lowercase();
+    NOTIFICATION_ONLY
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|s| s.contains(&id))
 }
 
 /// The middle tier's catalog of apps (Teams' definitionsv2), page by page:
@@ -2092,6 +2146,7 @@ pub async fn report_review(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2576,6 +2631,7 @@ pub fn device_permissions_preapproved(app_id: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod device_permission_tests {
     use super::*;
 
@@ -2601,3 +2657,7 @@ mod device_permission_tests {
 #[cfg(test)]
 #[path = "app_details_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "app_details_lob_tests.rs"]
+mod lob_tests;
