@@ -3,9 +3,11 @@ id: TASK-0905
 title: >-
   Pre-join in Dark and High contrast as Teams 26334: Dark cards, no logo in High
   contrast, disabled options, the window frame
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-19T08:47:00Z'
+updated_date: '2026-12-19T15:42:00Z'
 labels:
   - meetings
   - parity
@@ -29,3 +31,11 @@ Teams 26334.1703.5459.7547 (testpc2, 2026-12-19, s40, read without a theme at 11
 - [ ] #6 "Test mic and speaker" has Teams' hover colour (#444791 in Light; Dark and High contrast read live), and the buttons' shadow is matched or recorded as not drawn
 - [ ] #7 Checked side by side live in Light, Dark and High contrast at 1184 and 1008, with the exact Teams version
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. From s40's readout (Teams 26334.1703.5459.7547, no theme, 1184 and 1008), set the pre-join's Dark page and card fills, Cancel's resting fill, the radios' place, and High contrast's logo, unusable options, chosen-card edge and window frame.
+2. Read live what s40 didn't capture: the test link's hover colour in Dark and High contrast, Cancel's hover, and the buttons' box-shadow values. Code them from the reading.
+3. Confirm side by side live in Light, Dark and High contrast at 1184 and 1008.
+<!-- SECTION:PLAN:END -->

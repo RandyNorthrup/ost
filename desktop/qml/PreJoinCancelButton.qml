@@ -13,6 +13,9 @@ QC.AbstractButton {
     id: root
     /// The app's Theme.
     required property var th
+    /// Its fill at rest: Teams 26334's pre-join Cancel takes the page's
+    /// colour (#F5F5F5, Dark #1F1F1F; s40, 2026-12-19).
+    property color restColor: th.input
     readonly property Item focusRing: ring
 
     implicitWidth: 96
@@ -29,7 +32,7 @@ QC.AbstractButton {
     background: Rectangle {
         id: hcFill1
         radius: root.th.radius
-        color: root.hovered ? root.th.rowHover : root.th.input
+        color: root.hovered ? root.th.rowHover : root.restColor
         border.color: root.th.stroke
         Rectangle {
             id: ring
