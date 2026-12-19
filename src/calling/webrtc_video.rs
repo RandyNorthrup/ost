@@ -2928,14 +2928,21 @@ mod tests {
         enc.force_keyframe();
         let nals = enc.encode(&frame).unwrap();
         assert!(nals.iter().any(|n| n[0] & 0x1f == 5));
-        let key = annexb(nals.into_iter().filter(|n| !matches!(n[0] & 0x1f, 7 | 8)).collect());
+        let key = annexb(
+            nals.into_iter()
+                .filter(|n| !matches!(n[0] & 0x1f, 7 | 8))
+                .collect(),
+        );
         // OpenH264 starting there alone shows nothing (the stream froze)...
         let mut bare = software_decoder(&ParamSets::default()).unwrap();
         assert!(!matches!(bare.decode(&key), Ok(Some(_))));
         // ...given the stream's parameter sets first, it decodes.
         let mut seeded = software_decoder(&params).unwrap();
         let pic = seeded.decode(&key).unwrap().expect("a picture");
-        assert_eq!(openh264::formats::YUVSource::dimensions(&pic), (w as usize, h as usize));
+        assert_eq!(
+            openh264::formats::YUVSource::dimensions(&pic),
+            (w as usize, h as usize)
+        );
         // The same sets again are kept once; other NAL units not at all.
         let again = params.annexb();
         params.note(&again);
@@ -2945,7 +2952,9 @@ mod tests {
 
     #[test]
     fn annexb_access_units_split_into_nal_units() {
-        let au = [0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 0, 1, 0x65, 4];
+        let au = [
+            0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 0, 1, 0x65, 4,
+        ];
         assert_eq!(
             annexb_nals(&au),
             vec![&[0x67, 1, 2][..], &[0x68, 3][..], &[0x65, 4][..]]
@@ -3618,7 +3627,11 @@ mod overuse_tests {
         let (mut p, start) = (Pacer::default(), Instant::now());
         (0..n)
             .filter(|&i| {
-                let late = if i % 2 == 0 { jitter * 2 } else { Duration::ZERO };
+                let late = if i % 2 == 0 {
+                    jitter * 2
+                } else {
+                    Duration::ZERO
+                };
                 p.admit(start + every * i + late, fps)
             })
             .count() as u32
