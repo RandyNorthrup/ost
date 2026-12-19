@@ -99,7 +99,10 @@ With #764 (2026-12-19 05:20 UTC, testpc1, OST Test 1):
 
 - **Machine and clients:** testpc2, Teams 26334.1703.5459.7547.
 - **OST build:** main 69272b56f plus three open PRs: #740 (TASK-0879, 8960e91fc), #764 (TASK-0893, 683049127) and #778 (TASK-0907, 3536daa55). It was built on linuxlt; build id 2bd993ea740a4616523f7fde1c04bd4588a7a7e3.
-- **The chats:** the first ten rows of Teams' chat list, without your own notes. Both clients opened all ten: Teams 6 s apart, OST 10 s apart.
+- **The chats:** the first ten rows of Teams' chat list, without your own notes, opened by name: Teams 6 s apart, OST 10 s apart.
+  - The last name, "OST TEST compose pane check", also begins the ninth, "OST TEST compose pane check 2", which came first in both lists. So both clients opened nine chats and then opened the ninth again.
+  - Teams' second open of it read nothing. OST's read the chat again, a whole round.
+  - The scripts now pick the row of that exact name first.
 - **Window:** counted from the first open to the end of the last one's requests.
 
 | Requests | OST | Teams 26334 |
@@ -122,10 +125,10 @@ No 429 on either side.
 - the page, the read horizons, rcmetadata and the thread;
 - the drafts list, which this account doesn't have.
 
-Three chats ran their open round two or three times. Each of those rounds had an error answer in it: a 404 on rcmetadata, or a 403 on the read horizons of "OST meet now check 3".
+Opening the open chat again read it all again. Three chats also ran their open round a second time, for a reason not yet found. Their rounds had error answers in them, a 404 on rcmetadata or a 403 on the read horizons of "OST meet now check 3", but so did rounds that weren't repeated.
 
 Follow-ups:
-- TASK-0916: nothing re-asked that answered 404, one conversation read, no second round after an error answer, and the 403 explained.
+- TASK-0916: nothing re-asked that answered 404, one conversation read, no second round, and the 403 explained.
 - TASK-0917: opens from a kept store, as Teams does.
 
 ## Idle for ten minutes
