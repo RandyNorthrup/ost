@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-17T12:06:00Z'
+updated_date: '2026-12-19T01:34:00Z'
 labels:
   - qml
   - lint
@@ -44,4 +44,6 @@ Walk 1 (testpc1, 2026-12-17 06:55-06:58 UTC, Teams 26334.1703.5459.7547, focus k
 Stray, per the stray-message rule: testpc1's Teams was signed in as OST Test 3, not test1, while walk 1 held acct-ost-test1. Two Down presses in its chat list selected and so opened two of test3's unread group chats ('OST meet now check 3', 'OST group test'), which are probably marked read now. Nothing was sent or changed otherwise. Walk 2 holds acct-ost-test3.
 
 Walk 2 (testpc1, 2026-12-17 12:05-12:06 UTC, Teams 26334.1703, acct-ost-test3 held) measured nothing: Teams wasn't the foreground window, so the keys never reached it. Stray, per the stray-message rule: about 40 Tab/arrow/Home/End presses, one Ctrl+3 and a few Esc went to whatever window had testpc1's console foreground then (no Enter, Space or typing). The walk now sends a key only while Teams is the foreground window (Alt-press unlock, GetForegroundWindow checked before every key) and stops otherwise.
+
+Built so far (#693): tools/lint/qml_keyboard.py, a check (with 55 unit tests) that finds every QML item made into a button with a TapHandler or a MouseArea, rather than a Control, and names what it lacks for the keyboard: Tab focus, Enter and Space, an accessible role and name. Items inside a keyboard group (a roving group, an object that takes focus and moves it with the arrows, or one marked `// keyboard-group:`) need only their role and name; `// keyboard: <why>` exempts a decorative or pointer-only one, and an exemption without a reason is a finding. It runs in tools/lint/lint.sh's qml part against a per-file baseline (tools/lint/qml-keyboard-baseline.json, 1873 in 291 files with main's counts) that fails above and gives a notice below, and in the merge loop's PR check on the merged tree; CONTRIBUTING.md documents it. Teams' keyboard model, walked on testpc1 (Teams 26334.1703, walks 1, 3 and 4 above), is written here for the batches. Still to do: the fix batches (AC #4, #6, #7: batch 1 RovingRow / RovingColumn with the message box's toolbars, batch 2 the app bar, then the chat list, the chat header's HeaderAction and the hover bar, whose model is still to be measured, AC #5).
 <!-- SECTION:NOTES:END -->
