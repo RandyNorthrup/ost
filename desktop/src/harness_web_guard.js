@@ -7,9 +7,13 @@
 // its own check (src/api/harness_guard.rs); a page's go out from Qt
 // WebEngine, which that check doesn't see, so this holds a page's calendar
 // changes to the same rule as far as a page can tell:
-//  - everyone the request's body names (any shape: addresses, a person
-//    known only by an MRI or a directory id) must be an OST test account
-//    (ost-…@scnetsolutions.com, or OST_HARNESS_ACCOUNTS's), else refused;
+//  - everyone the request's body names (any shape: addresses under any
+//    key, a person known only by an MRI or a directory id) must be an OST
+//    test account (ost-…@scnetsolutions.com, or OST_HARNESS_ACCOUNTS's),
+//    else refused; a person named by id (a user MRI, a directory id under
+//    an attendee- or participant-like key) is refused, since a page can't
+//    look them up;
+//  - a body that can't be read (not JSON, a Blob, FormData) is refused;
 //  - a change to an existing event (an Outlook ItemId, a Graph or middle
 //    tier event id) is refused: the people already on it can't be read
 //    from a page;
@@ -70,6 +74,32 @@
         return Object.keys(o).some(k => ADDRESS_KEYS.indexOf(k.toLowerCase()) >= 0 && typeof o[k] === "string" && o[k].indexOf("@") >= 0);
     }
 
+    // Keys whose value lists or describes people (as the Rust guard's
+    // PEOPLE_KEY_PARTS and PEOPLE_KEYS_EXACT).
+    const PEOPLE_KEY_PARTS = ["attendee", "participant", "organizer", "invitee", "guest", "recipient", "member", "people", "presenter"];
+    const PEOPLE_KEYS_EXACT = ["to", "cc", "bcc", "required", "optional", "resources", "identity", "user", "mailbox"];
+    const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    function idKey(k) { return ["id", "objectid", "oid", "userid", "aadobjectid", "tenantuserid"].indexOf(k) >= 0 || /ids$/.test(k); }
+
+    // How many people a value names by id (user MRIs 8:…, directory ids
+    // under an id key) inside an attendee- or participant-like value.
+    function personIds(v) {
+        let n = 0;
+        (function walk(x, inPeople, key) {
+            if (typeof x === "string") {
+                if (inPeople && (/^8:./.test(x.trim()) || (idKey(key) && GUID.test(x.trim())))) n++;
+            } else if (Array.isArray(x)) {
+                for (const y of x) walk(y, inPeople, key);
+            } else if (x && typeof x === "object") {
+                for (const k of Object.keys(x)) {
+                    const l = k.toLowerCase();
+                    walk(x[k], inPeople || PEOPLE_KEYS_EXACT.indexOf(l) >= 0 || PEOPLE_KEY_PARTS.some(p => l.indexOf(p) >= 0), l);
+                }
+            }
+        })(v, false, "");
+        return n;
+    }
+
     // How many people a JSON value names who aren't OST test accounts.
     function nonTest(v) {
         let n = 0;
@@ -85,7 +115,8 @@
                 for (const k of Object.keys(x)) {
                     const y = x[k];
                     if (typeof y === "string") {
-                        if (ADDRESS_KEYS.indexOf(k.toLowerCase()) >= 0 && y.indexOf("@") >= 0 && !isTestAccount(y)) n++;
+                        if (ADDRESS_KEYS.indexOf(k.toLowerCase()) >= 0) { if (y.indexOf("@") >= 0 && !isTestAccount(y)) n++; }
+                        else if (mailLike(y) && !isTestAccount(y)) n++;
                     } else walk(y);
                 }
             }
@@ -177,7 +208,10 @@
         if (!change) return false;
         if (body === UNREADABLE) return true;
         const json = bodyJson(body, postData);
-        if (json && nonTest(json) > 0) return true;
+        // A body that isn't JSON (form fields, text): its people can't be
+        // checked (fail closed).
+        if (json === null && typeof body === "string" && body.trim() !== "") return true;
+        if (json && (nonTest(json) > 0 || personIds(json) > 0)) return true;
         return change.event || (json !== null && namesEvent(json));
     }
 
