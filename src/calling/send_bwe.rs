@@ -173,8 +173,7 @@ pub struct SendSide {
     next_seq: u64,
     history: BTreeMap<u64, Sent>,
     estimator: Estimator,
-    /// This call's estimate (bit/s), and when its first feedback came.
-    bps: f64,
+    /// When this call's first feedback came.
     first_feedback: Option<Instant>,
     /// When the first packet went (feedback is expected after it).
     first_sent: Option<Instant>,
@@ -198,7 +197,6 @@ impl SendSide {
             next_seq: 1,
             history: BTreeMap::new(),
             estimator: Estimator::new(START_BPS),
-            bps: START_BPS,
             first_feedback: None,
             first_sent: None,
             video_wants: BTreeMap::new(),
@@ -237,8 +235,10 @@ impl SendSide {
     }
 
     /// This call's estimate (bit/s): the start rate until feedback comes.
+    /// Read from the estimator, so a cut from feedback reporting only
+    /// losses counts at once too.
     pub fn bps(&self) -> u64 {
-        self.bps as u64
+        self.estimate_bps() as u64
     }
 
     /// Whether the estimate has had SETTLE of feedback to move from its
@@ -450,6 +450,9 @@ impl SendSide {
         let (got, want) = feedback_counts(rtcp);
         if want > 0 {
             self.estimator.loss(got, want, now);
+            // Feedback, even of losses only.
+            self.first_feedback.get_or_insert(now);
+            CURRENT.store(self.estimate_bps() as u64, Ordering::Relaxed);
         }
         let mut updated = None;
         for fb in feedback_packets(rtcp) {
@@ -484,7 +487,6 @@ impl SendSide {
             }
         }
         if let Some(b) = updated {
-            self.bps = b;
             self.first_feedback.get_or_insert(now);
             self.note_drop(before, b, now);
             CURRENT.store(b as u64, Ordering::Relaxed);
