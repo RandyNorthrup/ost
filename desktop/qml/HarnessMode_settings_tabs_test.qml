@@ -19,11 +19,13 @@ QtObject {
     // --settings-tabs-test [--shots=<dir>]: Settings ▸ Notifications and
     // activity, the open page focused as Tab brings it, then real key
     // presses (QtTest's keyClick) through the pages list as Teams' moves
-    // (Down, Down, End, Down wraps to General, Home, Up wraps to About,
-    // Enter opens About, Up, Space opens the page before it, Tab leaves the
-    // list): "TABS ok|FAIL <what> <state>" each, a picture with the ring
+    // (Down, Down, End, Down wraps to General, Up wraps to About, Home,
+    // Enter opens General and takes the focus into it; back on the list,
+    // Down, Space opens Appearance the same way; back again, Tab leaves the
+    // list for the page): "TABS ok|FAIL <what> <state>" each, a picture with the ring
     // (settings-tabs-ring.png), "TABS-DONE <failures>" and quit. Only
-    // Settings' open page changes; it goes back to General at the end.
+    // Settings' open page and the focus change (nothing is chosen in a
+    // page: the keys stop once the focus is in one); General at the end.
     Timer {
         readonly property var args: Qt.application.arguments
         running: args.indexOf("--settings-tabs-test") >= 0 && backend.signedIn
@@ -32,18 +34,22 @@ QtObject {
         property var tc: null
         property int step: 0
         property int fails: 0
-        // [key, what it should leave: the focused page and the open one]
+        // [key (or "refocus": the open page focused again, as Tab brings
+        // it), what it should leave: the focused page ("" off the list) and
+        // the open one, and whether the focus is in the page]
         readonly property var plan: [
-            [Qt.Key_Down, "Accounts and orgs", "notifications"],
-            [Qt.Key_Down, "Privacy", "notifications"],
-            [Qt.Key_End, "About OST", "notifications"],
-            [Qt.Key_Down, "General", "notifications"],
-            [Qt.Key_Home, "General", "notifications"],
-            [Qt.Key_Up, "About OST", "notifications"],
-            [Qt.Key_Return, "About OST", "about"],
-            [Qt.Key_Up, "Recognition", "about"],
-            [Qt.Key_Space, "Recognition", "recognition"],
-            [Qt.Key_Tab, "", "recognition"]
+            [Qt.Key_Down, "Accounts and orgs", "notifications", false],
+            [Qt.Key_Down, "Privacy", "notifications", false],
+            [Qt.Key_End, "About OST", "notifications", false],
+            [Qt.Key_Down, "General", "notifications", false],
+            [Qt.Key_Up, "About OST", "notifications", false],
+            [Qt.Key_Home, "General", "notifications", false],
+            [Qt.Key_Return, "", "general", true],
+            ["refocus", "General", "general", false],
+            [Qt.Key_Down, "Appearance", "general", false],
+            [Qt.Key_Space, "", "appearance", true],
+            ["refocus", "Appearance", "appearance", false],
+            [Qt.Key_Tab, "", "appearance", true]
         ]
         function check(what, ok, state) { if (!ok) fails++; console.warn("TABS", ok ? "ok  " : "FAIL", what, JSON.stringify(state)) }
         onTriggered: {
@@ -59,11 +65,11 @@ QtObject {
             } else if (step - 3 < plan.length) {
                 const p = plan[step - 3]
                 // (each key's result is read the step after it)
-                if (step > 3) { const q = plan[step - 4], s = st.tabsStateForTest(); check(q[0] + " leaves " + (q[1] || "the list") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2], s) }
-                tc.keyClick(p[0])
+                if (step > 3) { const q = plan[step - 4], s = st.tabsStateForTest(); check(q[0] + " leaves " + (q[1] || "the page") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2] && s.inPage === q[3], s) }
+                if (p[0] === "refocus") st.focusOpenTabForTest(); else tc.keyClick(p[0])
             } else if (step - 3 === plan.length) {
                 const q = plan[plan.length - 1], s = st.tabsStateForTest()
-                check(q[0] + " leaves " + (q[1] || "the list") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2], s)
+                check(q[0] + " leaves " + (q[1] || "the page") + " focused, " + q[2] + " open", s.focused === q[1] && s.page === q[2] && s.inPage === q[3], s)
             } else { st.pageForTest("general"); console.warn("TABS-DONE", fails); stop(); Qt.quit() }
             step++
         }
