@@ -3506,39 +3506,6 @@ fn a_pending_who_reacted_list_goes_on_a_masking_change() {
     assert!(host[at..at + 600].contains("whoOpenTimer.stop(); whoPending = null"));
 }
 
-/// Text drawn unseen by its style (a colour with no alpha, as Qt reads
-/// "#AARRGGBB", or the same as its background) inside a hidden name
-/// doesn't keep it (Codex security review); a visible colour does count.
-#[test]
-fn text_styled_unseen_inside_a_name_doesnt_hide_it() {
-    let names = vec!["Ann Lee".to_string()];
-    for html in [
-        "<p>Hi Ann<span style=\"color:#00000000\">X</span> Lee</p>",
-        "<p>Hi Ann<span style=\"color:#fff;background-color:#ffffff\">X</span> Lee</p>",
-        "<p>Hi Ann<span style=\"color:rgb(1, 2, 3);background-color:#010203\">X<b>Y</b></span> Lee</p>",
-    ] {
-        let out = across_html(html, &names, &[], "Attendee", true);
-        assert!(
-            out.contains("Hi Attendee") && !out.contains("Ann") && !out.contains("Lee"),
-            "{html}: {out}"
-        );
-    }
-    // A colour set on one element and the background behind it on an
-    // ancestor are read together (Codex security review).
-    let html = "<p>Hi <span style=\"color:#fff;background-color:#000\">Ann<span style=\"color:#000\">X</span> Lee</span></p>";
-    let out = across_html(html, &names, &[], "Attendee", true);
-    assert!(
-        out.contains("Attendee") && !out.contains("Ann") && !out.contains("Lee"),
-        "{out}"
-    );
-    // ...and its own background over the ancestor's shows it.
-    let html = "<p>Hi <span style=\"background-color:#000\">Ann<span style=\"color:#000;background-color:#fff\">X</span> Lee</span></p>";
-    assert_eq!(across_html(html, &names, &[], "Attendee", true), html);
-    // A colour drawn as it is (Qt's "#AARRGGBB" opaque) is text like any other.
-    let html = "<p>Hi Ann<span style=\"color:#ff000000\">X</span> Lee</p>";
-    assert_eq!(across_html(html, &names, &[], "Attendee", true), html);
-}
-
 /// A one-character name that isn't ASCII (a CJK name) is looked for in the
 /// text, and a hidden person's mention is masked whatever its length and
 /// the text around it (no word edges in CJK); Codex.
@@ -4573,4 +4540,134 @@ fn compatibility_forms_and_case_folding_dont_hide_a_name() {
     current().scrub(&mut v, false);
     assert_eq!(v[0]["text"], "Thanks Attendee");
     forget();
+}
+
+/// Text drawn unseen by its style inside a hidden name (a colour with no
+/// alpha, as Qt reads "#AARRGGBB"; the same as its background, its own or
+/// an ancestor's; or the same as the surface the view draws it on, a
+/// bubble in some theme) can't make the text shown read as the name: in a
+/// masked meeting a message's text colours and backgrounds go, so it is
+/// drawn in the view's own colours and matched as drawn (Codex security
+/// review; TASK-0904).
+#[test]
+fn text_styled_unseen_inside_a_name_is_drawn() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    // Outside a masked meeting a message keeps its colours.
+    let coloured = "<p>Hi Ann<span style=\"color:#f5f5f5\">X</span> Lee</p>";
+    let mut v = json!([{ "sender_mri": PRESENTER, "html": coloured }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["html"], coloured);
+    set(mask(true, "attendee"));
+    // The X is drawn now: the text shows "AnnX Lee" as it is stored, not
+    // the name.
+    for (html, shown) in [
+        (coloured, "<p>Hi Ann<span>X</span> Lee</p>"),
+        (
+            "<p>Hi Ann<span style=\"color:#00000000\">X</span> Lee</p>",
+            "<p>Hi Ann<span>X</span> Lee</p>",
+        ),
+        (
+            "<p>Hi Ann<span style=\"color:#fff;background-color:#ffffff\">X</span> Lee</p>",
+            "<p>Hi Ann<span>X</span> Lee</p>",
+        ),
+        (
+            "<p>Hi Ann<span style=\"color:rgb(1, 2, 3);background-color:#010203\">X<b>Y</b></span> Lee</p>",
+            "<p>Hi Ann<span>X<b>Y</b></span> Lee</p>",
+        ),
+        (
+            "<p>Hi <span style=\"color:#fff;background-color:#000\">Ann<span style=\"color:#000\">X</span> Lee</span></p>",
+            "<p>Hi <span>Ann<span>X</span> Lee</span></p>",
+        ),
+    ] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "html": html }]);
+        current().scrub(&mut v, false);
+        assert_eq!(v[0]["html"], shown, "{html}");
+    }
+    // Other declarations stay; a name split by coloured spans is still
+    // found.
+    let mut v = json!([{ "sender_mri": PRESENTER,
+        "html": "<p>Hi <span style=\"color:#292929\">Ann</span> <span style=\"font-size:14px; Background-Color:#000; color:#fff\">Lee</span>!</p>" }]);
+    current().scrub(&mut v, false);
+    let html = v[0]["html"].as_str().unwrap();
+    assert!(!html.to_ascii_lowercase().contains("color"), "{html}");
+    assert!(html.contains("<span style=\"font-size:14px\">"), "{html}");
+    assert!(
+        html.contains("Attendee") && !html.contains("Ann") && !html.contains("Lee"),
+        "{html}"
+    );
+    // A coloured mention or link still looks like one: their look is the
+    // message stylesheet's (.mention, .mention-me, a: by role, not an
+    // inline colour), and a hidden person's mention stays a mention.
+    let mut v = json!([{ "sender_mri": PRESENTER,
+        "html": "<p><span style=\"color:#b6424c\"><span class=\"mention\">Pat Presenter</span></span> see <a href=\"https://contoso.com/x\"><span style=\"color:#b6424c\">this</span></a> <span class=\"mention\">Ann Lee</span></p>" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(
+        v[0]["html"],
+        "<p><span><span class=\"mention\">Pat Presenter</span></span> see <a href=\"https://contoso.com/x\"><span>this</span></a> <span class=\"mention\">Attendee</span></p>"
+    );
+    let text = include_str!("../qml/MessageText.qml");
+    assert!(text.contains("<style>a { color: \" + theme.link"));
+    assert!(text.contains(".mention { color: \" + theme.brandForeground1"));
+    assert!(text.contains(".mention-me { color: \" + theme.mentionMe"));
+    forget();
+    // Only tags' attributes change: text that reads like one stays.
+    let text = "<p><code>style=\"color:red\"</code></p>";
+    assert_eq!(without_colors(text), None);
+    assert_eq!(without_colors("<p>plain</p>"), None);
+    assert_eq!(
+        without_colors(
+            "<p style=\"line-height:20px\"><span style=\"background-color:#fdd472\">hi</span></p>"
+        )
+        .as_deref(),
+        Some("<p style=\"line-height:20px\"><span>hi</span></p>")
+    );
+}
+
+/// A demotion while the main meeting is held for a breakout room is kept
+/// with it, and the role a resumed meeting's list gives is never
+/// overwritten by the one kept from before the hold (TASK-0904, Codex).
+#[test]
+fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
+    use crate::backend::{held_main_roster_self, resumed_role};
+    let me = "8:orgid:00000000-0000-0000-0000-0000000000ee";
+    // People as a roster update gives them.
+    let people = |list: &[(&str, &str)]| {
+        let mut participants = serde_json::Map::new();
+        for (id, role) in list {
+            participants.insert(
+                id.to_string(),
+                json!({ "details": { "displayName": "Someone" }, "meetingRole": role }),
+            );
+        }
+        let event = json!({ "callAgentPath": "conversation/rosterUpdate/",
+            "body": { "participants": participants } });
+        teams_cli::calling::roster::roster_delta(&event.to_string()).unwrap_or_default()
+    };
+    let p = |id: &str, role: &str| people(&[(id, role)]).remove(0);
+    let delta = people(&[(me, "attendee"), (ANN, "presenter")]);
+    let mine = held_main_roster_self(delta, &me.to_uppercase());
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].role, "attendee");
+    assert_eq!(
+        resumed_role(&[p(me, "attendee")], me),
+        Some("attendee".to_string())
+    );
+    assert_eq!(resumed_role(&[p(me, "")], me), None);
+    assert_eq!(resumed_role(&[p(ANN, "presenter")], me), None);
+    let src = include_str!("backend.rs");
+    assert!(src.contains(
+        "let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());"
+    ));
+    assert!(
+        src.contains("if listed_role.is_none() {\n            this.as_mut().apply_roster(mine);")
+    );
+    // Its capability updates are kept with it too (TASK-0897): the way back
+    // builds its view from the held call's capability.
+    let held = &src[src.find("// The held main meeting's events").unwrap()..];
+    let held = &held[..held
+        .find("// A live meeting the Live meetings dialog watches.")
+        .unwrap()];
+    assert!(held.contains("if c.apply_capability(event) {"));
+    assert!(include_str!("backend_calling.rs").contains("let view = JoinedView::of(&main);"));
 }
