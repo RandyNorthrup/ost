@@ -15301,12 +15301,9 @@ fn photo_key(owner: api::directory::PhotoOwner, oid: &str, name: &str) -> String
 /// downloaded (four at a time) into the cache, where the avatars made for
 /// them find it at once. `people`: (avatar id, name) as the avatars ask.
 pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
-    // (Once a run: temporary files a crash left behind.)
-    static SWEPT: AtomicBool = AtomicBool::new(false);
-    if !SWEPT.swap(true, Ordering::Relaxed)
-        && let Some(dir) = photo_dir()
-    {
-        sweep_photo_tmps(&dir, std::time::Duration::from_secs(3600));
+    // (The cache's daily sweep, when one is due: TASK-0887.)
+    if let Some(dir) = photo_dir() {
+        sweep_photo_cache_when_due(dir);
     }
     let my_oid = teams_cli::config::Config::load()
         .ok()
@@ -15522,6 +15519,161 @@ fn photo_store_lock(key: &str) -> std::sync::MutexGuard<'static, ()> {
     LOCKS[h as usize % LOCKS.len()]
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+}
+
+/// How long a picture stays in the cache unchecked: one not shown for this
+/// long goes (a picture shown is checked once it's older than PHOTO_TTL).
+const PHOTO_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+/// The cache's size above which the least recently checked pictures go.
+const PHOTO_CAP: u64 = 150 * 1024 * 1024;
+/// The sweep runs at most this often (its time is the `.swept` file's).
+const PHOTO_SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// A picture's files: `<kind>-<oid key>-<8 hex>` then `.jpg`, `.round.png`,
+/// `.etag`, `.none` or `.checked` ([`photo_key`]'s keys). The key for such a
+/// file, None for any other: a team's ETag note (`team-<oid>.etag`), a
+/// chat's note (`chat-<h>.pic`), a temporary file, the sweep's own mark, or
+/// anything unknown, which the sweep leaves alone (TASK-0887).
+fn picture_file_key(name: &str) -> Option<&str> {
+    let (key, ext) = name.split_once('.')?;
+    if !PICTURE_FILES.contains(&ext) {
+        return None;
+    }
+    let (kind, rest) = key.split_once('-')?;
+    if !matches!(
+        kind,
+        "team" | "named" | "user" | "chat" | "mail" | "tfl" | "sp"
+    ) {
+        return None;
+    }
+    let (_, hash) = rest.rsplit_once('-')?;
+    (hash.len() == 8 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(key)
+}
+const PICTURE_FILES: [&str; 5] = ["jpg", "round.png", "etag", "none", "checked"];
+
+/// A picture's newest write or check and its size on disk, over its files.
+fn picture_state(dir: &std::path::Path, key: &str) -> Option<(std::time::SystemTime, u64)> {
+    let mut newest = None;
+    let mut bytes = 0;
+    for ext in PICTURE_FILES {
+        if let Ok(m) = std::fs::metadata(dir.join(format!("{key}.{ext}"))) {
+            bytes += m.len();
+            if let Ok(t) = m.modified() {
+                newest = newest.max(Some(t));
+            }
+        }
+    }
+    newest.map(|t| (t, bytes))
+}
+
+/// Remove a picture's files, under its store lock, if it hasn't been
+/// written or checked since `seen` (a store or a refresh under way, or one
+/// since the sweep looked, keeps it). The bytes freed, or None if it stays.
+fn remove_picture_unless_newer(
+    dir: &std::path::Path,
+    key: &str,
+    seen: std::time::SystemTime,
+) -> Option<u64> {
+    let _one_at_a_time = photo_store_lock(key);
+    let (newest, bytes) = picture_state(dir, key)?;
+    if newest > seen {
+        return None;
+    }
+    for ext in PICTURE_FILES {
+        let _ = std::fs::remove_file(dir.join(format!("{key}.{ext}")));
+    }
+    Some(bytes)
+}
+
+/// The picture cache's sweep (TASK-0887): every picture whose newest write
+/// or check is older than `max_age` goes; then, while the cache is above
+/// `cap` bytes, the least recently checked go. Each picture is removed
+/// whole and under its store lock; files that aren't a picture's stay, and
+/// count towards the size. The keys removed.
+fn sweep_photo_cache(dir: &std::path::Path, max_age: std::time::Duration, cap: u64) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut pictures: HashMap<String, (std::time::SystemTime, u64)> = HashMap::new();
+    let mut total = 0u64;
+    for e in entries.flatten() {
+        let Ok(m) = e.metadata() else { continue };
+        if !m.is_file() {
+            continue;
+        }
+        total += m.len();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if let Some(key) = picture_file_key(&name) {
+            let t = m.modified().unwrap_or(std::time::UNIX_EPOCH);
+            let p = pictures
+                .entry(key.to_string())
+                .or_insert((std::time::UNIX_EPOCH, 0));
+            p.0 = p.0.max(t);
+            p.1 += m.len();
+        }
+    }
+    let now = std::time::SystemTime::now();
+    let mut order: Vec<_> = pictures.into_iter().collect();
+    // (Least recently checked first: the age rule's, then the cap's order.)
+    order.sort_by(|a, b| a.1.0.cmp(&b.1.0).then_with(|| a.0.cmp(&b.0)));
+    let mut removed = Vec::new();
+    for (key, (newest, _)) in order {
+        let old = now.duration_since(newest).is_ok_and(|age| age > max_age);
+        if !old && total <= cap {
+            break;
+        }
+        if let Some(freed) = remove_picture_unless_newer(dir, &key, newest) {
+            total = total.saturating_sub(freed);
+            removed.push(key);
+        }
+    }
+    removed
+}
+
+/// The in-memory pictures (`photos`: "<id>\u{1f}<name>" to a file URL) that
+/// show one of the pictures the sweep removed (`keys`): forgotten, so the
+/// next ask fetches them again.
+fn swept_entries(photos: &HashMap<String, Option<String>>, keys: &[String]) -> Vec<String> {
+    photos
+        .iter()
+        .filter(|(_, url)| {
+            url.as_deref()
+                .is_some_and(|u| keys.iter().any(|k| u.contains(&format!("/{k}."))))
+        })
+        .map(|(id_key, _)| id_key.clone())
+        .collect()
+}
+
+/// Run the cache's sweep (and the old temporary files' one) if a day has
+/// gone since the last, off the calling thread; the pictures it removed are
+/// forgotten by the Backend, whose avatars keep showing them until they are
+/// fetched again (TASK-0887).
+fn sweep_photo_cache_when_due(dir: std::path::PathBuf) {
+    let mark = dir.join(".swept");
+    let due = std::fs::metadata(&mark)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_none_or(|age| age >= PHOTO_SWEEP_EVERY);
+    // (The mark first: another prefetch meanwhile doesn't sweep again.)
+    if !due || !dir.is_dir() || write_private(&mark, b"").is_err() {
+        return;
+    }
+    runtime().spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        sweep_photo_tmps(&dir, std::time::Duration::from_secs(3600));
+        let removed = sweep_photo_cache(&dir, PHOTO_MAX_AGE, PHOTO_CAP);
+        tracing::info!(
+            removed = removed.len(),
+            ms = started.elapsed().as_millis() as u64,
+            "picture cache swept"
+        );
+        if !removed.is_empty()
+            && let Some(qt) = QT_THREAD.get()
+        {
+            let _ = qt.queue(move |this| this.forget_swept_photos(&removed));
+        }
+    });
 }
 
 /// Remove the picture cache's temporary files older than `age` (a store
@@ -16327,7 +16479,8 @@ mod tests {
         PhotoFetched, camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones,
         chat_muted, is_post_thread, listed_chat_name, name_lookup_asked, os_settings_command_in,
         person_mri, photo_by_id_in, photo_checked_age, photo_store_lock, photo_target, photo_tmp,
-        photo_url, round_picture, should_notify, store_photo, sweep_photo_tmps, unique_tmp,
+        photo_url, picture_file_key, round_picture, should_notify, store_photo, sweep_photo_cache,
+        sweep_photo_tmps, swept_entries, unique_tmp,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -16586,6 +16739,216 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // TASK-0887: the picture cache's sweep.
+    const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+    /// A sweep test's cache folder: its own, empty.
+    fn sweep_dir(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("ost-sweep-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("photos");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+    /// A file of `len` bytes written `age` ago.
+    fn put(dir: &std::path::Path, name: &str, len: usize, age: std::time::Duration) {
+        let p = dir.join(name);
+        std::fs::write(&p, vec![1u8; len]).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - age)
+            .unwrap();
+    }
+    fn names(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    // Which files are a picture's (a key of photo_key's) and which aren't.
+    #[test]
+    fn photo_cache_tells_a_pictures_files_from_the_rest() {
+        let user = format!("user-{OID}-0a1b2c3d");
+        for ext in ["jpg", "round.png", "etag", "none", "checked"] {
+            assert_eq!(
+                picture_file_key(&format!("{user}.{ext}")),
+                Some(user.as_str())
+            );
+        }
+        assert_eq!(
+            picture_file_key("chat-1a2b3c4d-0a1b2c3d.jpg"),
+            Some("chat-1a2b3c4d-0a1b2c3d")
+        );
+        assert_eq!(
+            picture_file_key("named--0a1b2c3d.none"),
+            Some("named--0a1b2c3d")
+        );
+        for not in [
+            format!("team-{OID}.etag"),      // a team's ETag note
+            "chat-1a2b3c4d.pic".to_string(), // a chat's note
+            format!("{user}.123-4.tmp"),     // a temporary file
+            format!("{user}.round.png.1-2.tmp.png"),
+            ".swept".to_string(),  // the sweep's mark
+            format!("{user}.txt"), // unknown
+            "notes.jpg".to_string(),
+            format!("other-{OID}-0a1b2c3d.jpg"),
+            format!("user-{OID}-0a1b2c3.jpg"),
+        ] {
+            assert_eq!(picture_file_key(&not), None, "{not}");
+        }
+    }
+
+    // Pictures not checked for 30 days go whole; newer ones, and files that
+    // aren't a picture's (however old), stay.
+    #[test]
+    fn photo_cache_drops_pictures_unchecked_for_30_days_whole() {
+        let dir = sweep_dir("age");
+        let old = format!("user-{OID}-00000001");
+        let fresh = format!("user-{OID}-00000002");
+        // (an old picture whose check is recent stays: it was shown)
+        let checked = format!("user-{OID}-00000003");
+        for ext in ["jpg", "round.png", "etag", "checked"] {
+            put(&dir, &format!("{old}.{ext}"), 10, 40 * DAY);
+        }
+        put(&dir, &format!("{fresh}.jpg"), 10, DAY);
+        put(&dir, &format!("{checked}.jpg"), 10, 90 * DAY);
+        put(&dir, &format!("{checked}.checked"), 0, DAY);
+        for n in [
+            format!("team-{OID}.etag"),
+            "chat-1a2b3c4d.pic".into(),
+            "x.txt".into(),
+        ] {
+            put(&dir, &n, 10, 90 * DAY);
+        }
+        let removed = sweep_photo_cache(&dir, 30 * DAY, u64::MAX);
+        assert_eq!(removed, vec![old.clone()]);
+        let left = names(&dir);
+        assert!(left.iter().all(|n| !n.starts_with(&old)), "{left:?}");
+        assert!(left.contains(&format!("{fresh}.jpg")));
+        assert!(left.contains(&format!("{checked}.jpg")));
+        assert!(left.contains(&format!("team-{OID}.etag")));
+        assert!(left.contains(&"chat-1a2b3c4d.pic".to_string()));
+        assert!(left.contains(&"x.txt".to_string()));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // Above the cap, the least recently checked pictures go first, until
+    // the cache is under it; other files count but stay.
+    #[test]
+    fn photo_cache_above_its_cap_drops_the_least_recently_checked_first() {
+        let dir = sweep_dir("cap");
+        let key = |n: u32| format!("user-{OID}-{n:08x}");
+        // five pictures of 1000 bytes, checked 5, 4, 3, 2 and 1 days ago
+        for n in 1..=5u32 {
+            put(
+                &dir,
+                &format!("{}.jpg", key(n)),
+                1000,
+                (6 - n as u64) as u32 * DAY,
+            );
+        }
+        put(&dir, "x.txt", 500, 90 * DAY);
+        // 5500 bytes, a cap of 3000: the two least recent and a third go
+        let removed = sweep_photo_cache(&dir, 30 * DAY, 3000);
+        assert_eq!(removed, vec![key(1), key(2), key(3)]);
+        assert_eq!(
+            names(&dir),
+            vec![
+                format!("{}.jpg", key(4)),
+                format!("{}.jpg", key(5)),
+                "x.txt".into()
+            ]
+        );
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // The sweep takes each picture's store lock: a store under way finishes
+    // first, and a picture it refreshed meanwhile stays.
+    #[test]
+    fn photo_cache_sweep_waits_for_a_store_under_way() {
+        let dir = sweep_dir("lock");
+        let old = format!("user-{OID}-0000000a");
+        put(&dir, &format!("{old}.jpg"), 10, 40 * DAY);
+        let held = photo_store_lock(&old);
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (dir, done) = (dir.clone(), done.clone());
+            std::thread::spawn(move || {
+                let r = sweep_photo_cache(&dir, 30 * DAY, u64::MAX);
+                done.store(true, Ordering::SeqCst);
+                r
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !done.load(Ordering::SeqCst),
+            "the sweep waits for the store"
+        );
+        // (the store refreshes it before letting go)
+        std::fs::write(dir.join(format!("{old}.checked")), b"").unwrap();
+        drop(held);
+        assert!(
+            worker.join().unwrap().is_empty(),
+            "a picture refreshed meanwhile stays"
+        );
+        assert!(dir.join(format!("{old}.jpg")).exists());
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // The sweep's time on a cache of 5,000 pictures (each a JPEG, its round
+    // PNG and its check): half old, the rest over a cap; under a second.
+    #[test]
+    fn photo_cache_sweeps_5000_pictures_in_under_a_second() {
+        let dir = sweep_dir("timing");
+        for n in 0..5000u32 {
+            let k = format!("user-{OID}-{n:08x}");
+            let age = if n % 2 == 0 { 40 * DAY } else { DAY };
+            put(&dir, &format!("{k}.jpg"), 200, age);
+            put(&dir, &format!("{k}.round.png"), 400, age);
+            put(&dir, &format!("{k}.checked"), 0, age);
+        }
+        let started = std::time::Instant::now();
+        let removed = sweep_photo_cache(&dir, 30 * DAY, 600 * 1500);
+        let took = started.elapsed();
+        eprintln!(
+            "swept 5000 pictures ({} removed) in {took:?}",
+            removed.len()
+        );
+        assert_eq!(removed.len(), 3500, "2500 old, then 1000 over the cap");
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    // The Backend forgets the pictures the sweep removed (their avatars ask
+    // again), and only those.
+    #[test]
+    fn photo_cache_sweep_is_forgotten_only_for_swept_pictures() {
+        let gone = format!("user-{OID}-0000000b");
+        let kept = format!("user-{OID}-0000000c");
+        let photos: HashMap<String, Option<String>> = [
+            (
+                "a\u{1f}Ann".to_string(),
+                Some(format!("file:///c/photos/{gone}.round.png#1")),
+            ),
+            (
+                "b\u{1f}Bo".to_string(),
+                Some(format!("file:///c/photos/{kept}.round.png#1")),
+            ),
+            ("c\u{1f}Cy".to_string(), None),
+        ]
+        .into();
+        assert_eq!(
+            swept_entries(&photos, &[gone]),
+            vec!["a\u{1f}Ann".to_string()]
+        );
     }
 
     // A crash's leftover temporary files go once they're an hour old; a

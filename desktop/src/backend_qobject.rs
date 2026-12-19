@@ -2959,6 +2959,24 @@ impl qobject::Backend {
         self.as_mut().photo_ready(QString::from(id));
     }
 
+    /// The pictures the cache's sweep removed (TASK-0887): forgotten here,
+    /// and their avatars asked to ask again. An avatar keeps the picture it
+    /// shows until the new one comes (Avatar.qml's ask), so none shows ?
+    /// or a broken image meanwhile.
+    pub(super) fn forget_swept_photos(mut self: Pin<&mut Self>, keys: &[String]) {
+        let gone = swept_entries(&self.rust().photos, keys);
+        let mut ids = HashSet::new();
+        for id_key in gone {
+            self.as_mut().rust_mut().photos.remove(&id_key);
+            if let Some((id, _)) = id_key.split_once('\u{1f}') {
+                ids.insert(id.to_string());
+            }
+        }
+        for id in ids {
+            self.as_mut().photo_ready(QString::from(id.as_str()));
+        }
+    }
+
     pub fn photo_absent(&self, id: &QString, name: &QString) -> bool {
         let key = format!("{}\u{1f}{}", String::from(id), String::from(name));
         matches!(self.rust().photos.get(&key), Some(None))
