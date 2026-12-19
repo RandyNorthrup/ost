@@ -344,6 +344,7 @@ QtObject {
         ["HarnessMode_seti_test.qml", ["--seti-test"]],
         ["HarnessMode_setj_hub.qml", ["--setj-hub"]],
         ["HarnessMode_setj_pa.qml", ["--setj-pa"]],
+        ["HarnessMode_settings_divider_test.qml", ["--settings-divider-test"]],
         ["HarnessMode_settings_pages_test.qml", ["--settings-pages-test"]],
         ["HarnessMode_settings_search_test.qml", ["--settings-search-test"]],
         ["HarnessMode_settings_test.qml", ["--settings-test"]],
