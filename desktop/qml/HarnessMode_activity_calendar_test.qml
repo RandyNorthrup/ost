@@ -73,7 +73,8 @@ QtObject {
     // its meeting's page beside the feed, as Teams shows it (TASK-0635).
     // The newest Calendar item (ACTCAL open: the pane shown, the page in
     // it, its subject; actcal-pane png; an invitation's RSVP popover,
-    // ACTCAL rsvp, actcal-rsvp png), the next one, a chat's item (the
+    // ACTCAL rsvp, actcal-rsvp png; with --activity-calendar-answer=<answer>
+    // that answer pressed, ACTCAL rsvp answered), the next one, a chat's item (the
     // page leaves), the first again, then the page's Close (Escape's path:
     // the page leaves, the feed stays). Items it opened that were unread
     // are made unread again; nothing else changes.
@@ -124,7 +125,11 @@ QtObject {
             if (st === 5) { if (activityMeetingPane.hosting) shot("rsvp"); return }
             if (st === 6) {
                 const f = window.calendarView ? window.calendarView.form : null
-                if (f && activityMeetingPane.hosting) log("rsvp closed", f.rsvpForTest(false))
+                // (--activity-calendar-answer=Accept|Tentative|Decline: the
+                // popover's button pressed instead, TASK-0899's live check.)
+                const answer = (Qt.application.arguments.find(a => a.startsWith("--activity-calendar-answer=")) || "").slice(27)
+                if (f && activityMeetingPane.hosting && answer) log("rsvp answered", answer, f.rsvpAnswerForTest(answer))
+                else if (f && activityMeetingPane.hosting) log("rsvp closed", f.rsvpForTest(false))
                 if (cal.length > 1) open(cal[1])
                 return
             }
