@@ -3,9 +3,11 @@ id: TASK-0670
 title: >-
   Settings > Notifications and activity: dropdown rows as Teams (dropdown under
   its label, never inline)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-11T23:54:00Z'
+updated_date: '2026-12-19T06:26:00Z'
 labels:
   - parity
   - desktop
