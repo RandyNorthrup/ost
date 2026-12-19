@@ -405,6 +405,11 @@ pub fn list_preview(
 ) -> (String, bool) {
     use crate::i18n::tr_id;
     let own = |s: String| (s, true);
+    if properties.is_some_and(|p| !p["deletetime"].is_null()) {
+        // The list omits the final period from the catalogued wording.
+        let notice = crate::i18n::tr("This message was deleted.");
+        return own(notice.trim_end_matches('.').to_owned());
+    }
     let forwarded = content.is_empty()
         && properties
             .and_then(|p| p.get("forwardTemplateId"))
@@ -5093,6 +5098,13 @@ mod live_call_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod list_preview_tests {
     use super::{ChatInfo, list_preview, listed_chats};
+
+    #[test]
+    fn deleted_preview_is_italic_without_a_sender() {
+        let props = serde_json::json!({"deletetime": "123"});
+        let preview = list_preview("Removed", "Text", Some(&props));
+        assert_eq!(preview, ("This message was deleted".into(), true));
+    }
 
     #[test]
     fn system_events_and_media_preview_as_teams() {
