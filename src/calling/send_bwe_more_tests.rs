@@ -78,3 +78,50 @@ fn feedback_on_what_was_sent_updates_the_estimate() {
     s.stamp(&mut p, t0 + HISTORY + Duration::from_secs(1));
     assert_eq!(s.history.len(), 1);
 }
+
+/// A call's own estimate: the start rate until feedback comes, then what
+/// the feedback says; settled SETTLE after the first.
+#[test]
+fn a_calls_estimate_settles_after_its_first_feedback() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    assert_eq!(s.bps(), START_BPS as u64);
+    assert!(!s.settled(t0 + SETTLE * 2), "no feedback yet");
+    for i in 0..4u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(i * 10));
+    }
+    let at = t0 + Duration::from_millis(50);
+    let est = s
+        .on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    assert_eq!(s.bps(), est as u64);
+    assert!(!s.settled(at + SETTLE / 2));
+    assert!(s.settled(at + SETTLE));
+}
+
+/// A peer that agreed to transport-wide feedback but sends none: SETTLE
+/// after the first packet the call has no estimate; feedback brings it
+/// back.
+#[test]
+fn an_estimate_without_feedback_is_none() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    assert_eq!(
+        s.estimate(t0 + SETTLE * 2),
+        Some((START_BPS as u64, false)),
+        "nothing sent yet"
+    );
+    for i in 0..4u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(i * 10));
+    }
+    assert_eq!(s.estimate(t0 + SETTLE / 2), Some((START_BPS as u64, false)));
+    assert_eq!(s.estimate(t0 + SETTLE), None);
+    let at = t0 + SETTLE * 2;
+    let est = s
+        .on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    assert_eq!(s.estimate(at), Some((est as u64, false)));
+    assert_eq!(s.estimate(at + SETTLE), Some((est as u64, true)));
+}
