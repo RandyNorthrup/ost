@@ -14963,7 +14963,16 @@ async fn fetch_photo(
         .flatten();
     let picture =
         api::directory::photo_versioned(&client, owner, oid, name, kept_etag.as_deref()).await?;
-    let mut fetched = store_photo(&dir, key, picture)?;
+    let mut fetched = match store_photo(&dir, key, picture) {
+        // (The picture the ETag described went while its 304 was on the way,
+        // the cache's sweep among others, TASK-0887: asked for again without
+        // the ETag, so the avatar waiting for it gets it.)
+        Err(e) if e.downcast_ref::<PictureNotKept>().is_some() => {
+            let again = api::directory::photo_versioned(&client, owner, oid, name, None).await?;
+            store_photo(&dir, key, again)?
+        }
+        other => other?,
+    };
     if fetched.url.is_some() {
         fetched.url = Some(avatar_url(&jpg));
     }
@@ -15098,14 +15107,26 @@ fn sweep_photo_cache(dir: &std::path::Path, max_age: std::time::Duration, cap: u
 /// show one of the pictures the sweep removed (`keys`): forgotten, so the
 /// next ask fetches them again.
 fn swept_entries(photos: &HashMap<String, Option<String>>, keys: &[String]) -> Vec<String> {
+    // (Each URL's picture key read once and looked up: a sweep may remove
+    // thousands, and this runs on the Qt thread. Codex on #766.)
+    let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
     photos
         .iter()
         .filter(|(_, url)| {
             url.as_deref()
-                .is_some_and(|u| keys.iter().any(|k| u.contains(&format!("/{k}."))))
+                .and_then(url_picture_key)
+                .is_some_and(|k| keys.contains(k))
         })
         .map(|(id_key, _)| id_key.clone())
         .collect()
+}
+
+/// The picture key of a cached picture's URL ("file:///…/<key>.round.png#1"
+/// or "…/<key>.jpg#g2"): its file name up to the first dot.
+fn url_picture_key(url: &str) -> Option<&str> {
+    let path = url.split('#').next()?;
+    let name = path.rsplit('/').next()?;
+    name.split('.').next().filter(|k| !k.is_empty())
 }
 
 /// Run the cache's sweep (and the old temporary files' one) if a day has
@@ -15180,6 +15201,17 @@ fn unique_tmp(path: &std::path::Path, ext: &str) -> std::path::PathBuf {
     path.with_file_name(name)
 }
 
+/// A 304 for a picture whose file is gone (removed while the conditional
+/// request was on the way): [`fetch_photo`] asks again without the ETag.
+#[derive(Debug)]
+struct PictureNotKept;
+impl std::fmt::Display for PictureNotKept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Picture unchanged but not kept")
+    }
+}
+impl std::error::Error for PictureNotKept {}
+
 /// [`fetch_photo`]'s cache side, for a picture as the service answered.
 fn store_photo(
     dir: &std::path::Path,
@@ -15212,7 +15244,7 @@ fn store_photo(
             })
         }
         // (304 with nothing kept: the ETag went with its file)
-        Picture::NotModified => anyhow::bail!("Picture unchanged but not kept"),
+        Picture::NotModified => return Err(PictureNotKept.into()),
         Picture::Bytes { bytes, etag } => {
             let same = std::fs::read(&jpg).is_ok_and(|old| old == bytes);
             match &etag {
@@ -15940,11 +15972,11 @@ mod toast_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        PhotoFetched, camera_blocked_text_for, camera_privacy_place, channel_keeps_tombstones,
-        chat_muted, is_post_thread, listed_chat_name, name_lookup_asked, os_settings_command_in,
-        person_mri, photo_by_id_in, photo_checked_age, photo_store_lock, photo_target, photo_tmp,
-        photo_url, picture_file_key, round_picture, should_notify, store_photo, sweep_photo_cache,
-        sweep_photo_tmps, swept_entries, unique_tmp,
+        PhotoFetched, PictureNotKept, camera_blocked_text_for, camera_privacy_place,
+        channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name, name_lookup_asked,
+        os_settings_command_in, person_mri, photo_by_id_in, photo_checked_age, photo_store_lock,
+        photo_target, photo_tmp, photo_url, picture_file_key, round_picture, should_notify,
+        store_photo, sweep_photo_cache, sweep_photo_tmps, swept_entries, unique_tmp,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -16413,6 +16445,41 @@ mod tests {
             swept_entries(&photos, &[gone]),
             vec!["a\u{1f}Ann".to_string()]
         );
+    }
+
+    // At the sweep test's scale (5,000 pictures in memory, 3,500 removed) the
+    // Backend's forgetting is a lookup each, not a scan (Codex on #766: the
+    // scan took about 6 s on the Qt thread).
+    #[test]
+    fn photo_cache_forgetting_5000_pictures_is_quick() {
+        let photos: HashMap<String, Option<String>> = (0..5000u32)
+            .map(|n| {
+                (
+                    format!("8:orgid:{n}\u{1f}Name {n}"),
+                    Some(format!("file:///c/photos/user-{OID}-{n:08x}.round.png#{n}")),
+                )
+            })
+            .collect();
+        let keys: Vec<String> = (0..3500u32)
+            .map(|n| format!("user-{OID}-{n:08x}"))
+            .collect();
+        let started = std::time::Instant::now();
+        let gone = swept_entries(&photos, &keys);
+        let took = started.elapsed();
+        assert_eq!(gone.len(), 3500);
+        assert!(took < std::time::Duration::from_millis(200), "{took:?}");
+    }
+
+    // A 304 for a picture whose file went (the sweep, while the conditional
+    // request was on the way) is told apart, so the fetch asks again without
+    // the ETag (Codex on #766).
+    #[test]
+    fn photo_cache_a_304_for_a_swept_picture_asks_again() {
+        use teams_cli::api::directory::Picture;
+        let dir = sweep_dir("notkept");
+        let e = store_photo(&dir, "user-x-00000001", Picture::NotModified).unwrap_err();
+        assert!(e.downcast_ref::<PictureNotKept>().is_some(), "{e}");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
     // A crash's leftover temporary files go once they're an hour old; a
