@@ -1089,6 +1089,17 @@ pub enum Reoffer {
     Unmixed(bool),
 }
 
+/// How long a re-offer of ours waits for the other side's answer before it
+/// is dropped as refused (Teams' `mediaAnswerTimeoutSec`, 35 s by default:
+/// its renegotiation manager then fails it with
+/// `MEDIA_FINAL_ANSWER_TIMEOUT` as it would a rejection).
+pub const REOFFER_ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(35);
+
+/// How many times a re-offer of ours goes again after glare (the other
+/// side renegotiating at the same time) before it is given up: Teams'
+/// `renegotiationAttempts`, 3 by default, with `enableGlareReconciliation`.
+pub const GLARE_RETRIES: u32 = 3;
+
 impl Reoffer {
     /// (camera, screen) sending after this change.
     fn apply(self, (camera, share): (bool, bool)) -> (bool, bool) {
@@ -2042,6 +2053,11 @@ pub struct WebRtcAudioSession {
     /// Our re-offer awaiting the other side's answer, its version, and
     /// what it changes.
     pending_offer: std::sync::Mutex<Option<(String, u64, Reoffer)>>,
+    /// Our re-offer dropped by glare (the other side re-offered while it
+    /// waited, or refused it while renegotiating itself), to go again once
+    /// theirs is answered ([`Self::take_glare_resend`]), and how many times
+    /// one has gone again since an answer last came.
+    glare_resend: std::sync::Mutex<(Option<Reoffer>, u32)>,
     /// A 1:1 call answered without a screen-sharing line (TASK-0523): ours,
     /// not yet negotiated, which our first share's re-offer adds (as Teams
     /// adds its own when it shares).
@@ -2286,10 +2302,33 @@ impl WebRtcAudioSession {
     }
 
     /// Answer the peer's re-offer, noting whether it holds the call.
+    ///
+    /// Glare: when a re-offer of ours still waits for its answer, it is
+    /// dropped (theirs is answered from what's negotiated, so ours no longer
+    /// fits) and goes again after this answer ([`Self::take_glare_resend`]),
+    /// as Teams does: its media session fails its own offer as glare and
+    /// renegotiates again once the other side's negotiation completes.
     pub fn answer_reoffer(&self, offer: &str) -> Result<String> {
+        let ours = self
+            .pending_offer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
         if g.0.is_empty() {
             bail!("No earlier SDP to answer with");
+        }
+        if let Some((_, version, change)) = ours {
+            tracing::info!(
+                ?change,
+                "glare: the other side re-offered while ours waited; ours goes again after this answer"
+            );
+            // Our dropped offer may still reach them: this answer is newer.
+            g.1 = g.1.max(version);
+            self.glare_resend
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .0 = Some(change);
         }
         g.1 += 1;
         let sdp = reanswer(&g.0, offer, g.1, self.dtls_role);
@@ -2949,15 +2988,87 @@ impl WebRtcAudioSession {
             }
         }
         // Re-answers still mirror the first answer; the version moves on.
-        self.local_sdp.lock().unwrap_or_else(|e| e.into_inner()).1 = version;
+        {
+            let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
+            g.1 = g.1.max(version);
+        }
+        *self.glare_resend.lock().unwrap_or_else(|e| e.into_inner()) = (None, 0);
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) =
             sdp.replace("a=setup:actpass", &format!("a=setup:{}", self.dtls_role));
         Ok((change, accepted))
     }
 
-    /// Drop our re-offer (the other side refused it); nothing changes.
-    pub fn cancel_reoffer(&self) {
-        *self.pending_offer.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    /// Drop our re-offer (the other side refused it, or it wasn't sent);
+    /// nothing changes. Returns what it was for. What we offer or answer
+    /// next is newer than it, in case it still reaches the other side.
+    pub fn cancel_reoffer(&self) -> Option<Reoffer> {
+        let dropped = self
+            .pending_offer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let (_, version, change) = dropped?;
+        let mut g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
+        g.1 = g.1.max(version);
+        Some(change)
+    }
+
+    /// Our re-offer waiting for its answer: its version and what it
+    /// changes.
+    pub fn pending_reoffer(&self) -> Option<(u64, Reoffer)> {
+        self.pending_offer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(_, version, change)| (*version, *change))
+    }
+
+    /// No answer came to our re-offer `version` in
+    /// [`REOFFER_ANSWER_TIMEOUT`]: it's dropped as refused, as Teams drops
+    /// its own (what it was for), unless it was answered or replaced
+    /// meanwhile (`None`). An answer that comes after changes nothing.
+    pub fn expire_reoffer(&self, version: u64) -> Option<Reoffer> {
+        {
+            let pending = self.pending_offer.lock().unwrap_or_else(|e| e.into_inner());
+            if pending.as_ref().map(|p| p.1) != Some(version) {
+                return None;
+            }
+        }
+        let change = self.cancel_reoffer()?;
+        *self.glare_resend.lock().unwrap_or_else(|e| e.into_inner()) = (None, 0);
+        Some(change)
+    }
+
+    /// The other side refused our re-offer for glare (its own renegotiation
+    /// was in progress): `change` goes again once theirs is answered.
+    pub fn note_glare(&self, change: Reoffer) {
+        self.glare_resend
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .0 = Some(change);
+    }
+
+    /// Whether a re-offer of ours dropped by glare waits to go again.
+    pub fn glare_waiting(&self) -> bool {
+        self.glare_resend
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .0
+            .is_some()
+    }
+
+    /// Our re-offer dropped by glare, to send again now: `(change, true)`,
+    /// or `(change, false)` once it went again [`GLARE_RETRIES`] times
+    /// (given up, as refused). `None` when nothing waits.
+    pub fn take_glare_resend(&self) -> Option<(Reoffer, bool)> {
+        let mut g = self.glare_resend.lock().unwrap_or_else(|e| e.into_inner());
+        let change = g.0.take()?;
+        if g.1 >= GLARE_RETRIES {
+            g.1 = 0;
+            return Some((change, false));
+        }
+        g.1 += 1;
+        Some((change, true))
     }
 
     /// Whether the meeting sends each speaker's own audio (x-much2).
@@ -3829,6 +3940,7 @@ impl WebRtcAudioSession {
             #[cfg(feature = "video")]
             share: None,
             pending_offer: std::sync::Mutex::new(None),
+            glare_resend: std::sync::Mutex::new((None, 0)),
             added_share_line: std::sync::Mutex::new(None),
             negotiated: std::sync::Mutex::new((local.camera_on, false)),
             much_pt,

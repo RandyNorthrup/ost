@@ -3357,11 +3357,40 @@ impl OutgoingCall {
         })
     }
 
-    /// The other side refused our re-offer.
-    pub fn cancel_reoffer(&self) {
-        if let Some(m) = self.media.as_ref() {
-            m.cancel_reoffer();
+    /// The other side refused our re-offer (or it wasn't sent): what it
+    /// was for.
+    pub fn cancel_reoffer(&self) -> Option<super::webrtc_audio::Reoffer> {
+        self.media.as_ref().and_then(|w| w.cancel_reoffer())
+    }
+
+    /// Our re-offer waiting for its answer: its version and what it changes.
+    pub fn pending_reoffer(&self) -> Option<(u64, super::webrtc_audio::Reoffer)> {
+        self.media.as_ref().and_then(|w| w.pending_reoffer())
+    }
+
+    /// No answer came to our re-offer `version` in time: dropped as
+    /// refused (what it was for), unless answered or replaced meanwhile.
+    pub fn expire_reoffer(&self, version: u64) -> Option<super::webrtc_audio::Reoffer> {
+        self.media.as_ref().and_then(|w| w.expire_reoffer(version))
+    }
+
+    /// The other side refused our re-offer for glare: it goes again once
+    /// theirs is answered.
+    pub fn note_glare(&self, change: super::webrtc_audio::Reoffer) {
+        if let Some(w) = self.media.as_ref() {
+            w.note_glare(change);
         }
+    }
+
+    /// Whether a re-offer of ours dropped by glare waits to go again.
+    pub fn glare_waiting(&self) -> bool {
+        self.media.as_ref().is_some_and(|w| w.glare_waiting())
+    }
+
+    /// Our re-offer dropped by glare: `(change, true)` to send it again now,
+    /// `(change, false)` once given up.
+    pub fn take_glare_resend(&self) -> Option<(super::webrtc_audio::Reoffer, bool)> {
+        self.media.as_ref().and_then(|w| w.take_glare_resend())
     }
 
     /// Start sending a screen capture.
