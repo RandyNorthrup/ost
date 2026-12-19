@@ -2,14 +2,14 @@
 
 | File | Source | Licence |
 |---|---|---|
-| `human_segmentation_pphumanseg_2023mar.onnx` (SHA-256 `552d8a984054e59b5d773d24b9b12022b22046ceb2bbc4c9aaeaceb36a9ddf24`, 6,163,938 bytes) | PP-HumanSeg (PaddleSeg, PaddlePaddle authors), as packaged in [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg) | Apache License 2.0 |
+| `selfie_segmentation_landscape.onnx` (SHA-256 `7a0adcfdb1715d3b0ff0f61486d8a181c33f4a208343a5abfccbc6540e872d24`, 462,338 bytes) | MediaPipe Selfie Segmentation, landscape (Google, [MediaPipe](https://github.com/google-ai-edge/mediapipe)), as exported to ONNX for Transformers.js in [onnx-community/mediapipe_selfie_segmentation_landscape](https://huggingface.co/onnx-community/mediapipe_selfie_segmentation_landscape) (`onnx/model.onnx`) | Apache License 2.0 |
 
 The model is a data file that tract reads, not code: it holds the network's
 weights and its graph of standard ONNX operators. It is byte for byte the
-file OpenCV Zoo publishes; to check, download
-[`human_segmentation_pphumanseg_2023mar.onnx`](https://github.com/opencv/opencv_zoo/blob/main/models/human_segmentation_pphumanseg/human_segmentation_pphumanseg_2023mar.onnx)
-from there and compare its SHA-256 with the one above (checked on
-2026-12-08).
+file the repository above publishes; to check, download its
+`onnx/model.onnx` and compare its SHA-256 with the one above (checked on
+2026-12-14). It replaced PP-HumanSeg 2023mar (OpenCV Zoo), which took
+45 ms a mask on one core against this one's 6 to 7 ms.
 
 ## Downloaded at run time
 
