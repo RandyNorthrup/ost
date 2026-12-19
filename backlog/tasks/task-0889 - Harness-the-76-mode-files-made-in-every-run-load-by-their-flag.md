@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-18T22:07:00Z'
-updated_date: '2026-12-19T00:18:00Z'
+updated_date: '2026-12-19T00:50:00Z'
 labels:
   - harness
   - test
@@ -36,6 +36,8 @@ TASK-0866 split HarnessTimers.qml into one HarnessMode_<flag>.qml per mode; Harn
 - check refuses a file that says always while its blocks need a flag, and an always file with no reason; split refreshes every file's flags line. 38 tests (9 for this).
 - Before/after sample (winpc, offscreen, fresh homes; harness builds of main 505a3525d and this change on it, cf25aa107): plain picture run, --call-toast-test=plain and =queue,compact, --sso-wait-test, --websso-redirect-test, --banner-keys-test, --notif-banner-test, --webauthn-dialog-test, --device-signin-test, --harness-modes-check. The same logs but one line: 'CALTEST ready -1 false 0', which every harness run printed before (the calendar mode's file was made in every run) and none does now. HARNESS-MODES ok 430/430 both. 17 pictures: 13 identical, 2 differ by under 1/255 (backdrop blending) and 2 in Microsoft's sign-in page's Next button (its own anti-aliasing, also between two runs of one build).
 - A run with one flag makes that mode's files and the 3 always ones: HarnessTimers.qml's loader makes a file only for the flags on its line (HarnessModes.qml), and the stray CALTEST line is gone from every non-calendar run of the sample.
+
+- Codex on #753 (P2): the calendar mode's --cal-watch Connections, held by its --cal-test timer, has an enabled: of its own, so --cal-watch alone lost it once the file loaded only with --cal-test. The gating (object_gate) now also follows the objects a block holds: a Connections, Timer or Loader among them is gated the same way (by flags, or by the block's own <id>.running), a Component, a Loader's sourceComponent, a Timer nothing in it starts and an object with no handlers are inert, and anything else makes the file always. Two held Connections got their own flag test: cal_test's watchConn (--cal-watch: the file now loads for --cal-test or --cal-watch) and meeting_post_test's doneWatch (--meeting-post-test=, as its handler's own phase test). Test for those cases (39 tests; it fails on the previous gating).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
