@@ -36,18 +36,32 @@ pub(super) async fn scheduled_page() -> anyhow::Result<(TeamsClient, Value)> {
     Ok((client, page))
 }
 
-pub(super) fn displayed(conversation: &str, chat: Option<&str>, windows: &[String]) -> bool {
+/// Whether a scheduled message in `conversation` is shown: in the open
+/// `chat`, or in a channel a thread window shows (`is_channel`: a
+/// `@thread.tacv2` channel, or a legacy `@thread.skype` one the teams list
+/// names, `is_channel_conversation`).
+pub(super) fn displayed(
+    conversation: &str,
+    chat: Option<&str>,
+    windows: &[String],
+    is_channel: impl Fn(&str) -> bool,
+) -> bool {
     chat.is_some_and(|id| in_conversation(conversation, id))
         || windows.iter().any(|key| {
             let channel = window_channel(key);
-            channel.ends_with("@thread.tacv2") && in_conversation(conversation, channel)
+            is_channel(channel) && in_conversation(conversation, channel)
         })
 }
 
-pub(super) fn scheduled_json(list: &[Scheduled], chat: Option<&str>, windows: &[String]) -> String {
+pub(super) fn scheduled_json(
+    list: &[Scheduled],
+    chat: Option<&str>,
+    windows: &[String],
+    is_channel: impl Fn(&str) -> bool,
+) -> String {
     let shown: Vec<_> = list
         .iter()
-        .filter(|s| displayed(&s.conversation, chat, windows))
+        .filter(|s| displayed(&s.conversation, chat, windows, &is_channel))
         .collect();
     serde_json::to_string(&shown).unwrap_or_else(|_| "[]".into())
 }
@@ -299,14 +313,25 @@ mod tests {
             "win:19:channel@thread.tacv2;messageid=1".into(),
             "win:chat".into(),
         ];
-        assert!(displayed("chat", Some("chat"), &windows));
+        let tacv2 = |c: &str| c.ends_with("@thread.tacv2");
+        assert!(displayed("chat", Some("chat"), &windows, tacv2));
         assert!(displayed(
             "19:channel@thread.tacv2;messageid=1",
             None,
-            &windows
+            &windows,
+            tacv2
         ));
-        assert!(!displayed("chat", None, &windows));
-        assert!(!displayed("chat2", Some("chat"), &windows));
+        assert!(!displayed("chat", None, &windows, tacv2));
+        assert!(!displayed("chat2", Some("chat"), &windows, tacv2));
+        // A legacy channel's window counts when the teams list names it
+        // (is_channel_conversation, #404); a group chat's never does.
+        let legacy = [
+            "win:19:legacy@thread.skype".into(),
+            "win:19:group@thread.skype".into(),
+        ];
+        let listed = |c: &str| c == "19:legacy@thread.skype";
+        assert!(displayed("19:legacy@thread.skype", None, &legacy, listed));
+        assert!(!displayed("19:group@thread.skype", None, &legacy, listed));
     }
 
     #[test]
