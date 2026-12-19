@@ -277,6 +277,173 @@ class Incremental(unittest.TestCase):
         self.assertNotIn("HarnessMode_who.qml", self.read(hm.MODES))
         self.assertEqual(hm.check(self.qml), [])
 
+    def main_edits(self, name, old, new):
+        """An edit main made to a mode file after the split (and after BASE)."""
+        path = os.path.join(self.qml, name)
+        text = self.read(name)
+        self.assertEqual(text.count(old), 1)
+        with open(path, "w") as f:
+            f.write(text.replace(old, new))
+
+    def test_port_merges_a_block_main_edited_too(self):
+        # #425 (2026-12-18): it edited --link-preview-test's Timer, which main
+        # had edited elsewhere since; the two edits merge line by line, as git
+        # merged them before the split, and the block stays one block.
+        self.main_edits(
+            "HarnessMode_edit_test.qml", "// --edit-test: edits a message.", "// --edit-test: edits a message (main)."
+        )
+        mine = TIMERS.replace('console.warn("EDIT", OverlapCheck.x)', 'console.warn("EDITED", OverlapCheck.x)')
+        self.assertEqual(hm.port(self.qml, TIMERS, mine), [])
+        text = self.read("HarnessMode_edit_test.qml")
+        self.assertEqual(text.count("// --edit-test: edits a message (main)."), 1)
+        self.assertEqual(text.count('console.warn("EDITED", OverlapCheck.x)'), 1)
+        self.assertNotIn('console.warn("EDIT",', text)
+        self.assertEqual(text.count('indexOf("--edit-test") >= 0 && backend.signedIn'), 1)
+        self.assertNotIn("EDITED", self.read(hm.TIMERS))
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_port_marks_a_clash_in_a_block_main_edited_too(self):
+        self.main_edits("HarnessMode_edit_test.qml", "interval: 3000", "interval: 4000")
+        mine = TIMERS.replace("interval: 3000", "interval: 5000")
+        notes = hm.port(self.qml, TIMERS, mine)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("1 conflict(s) in a block this change and main both edited", notes[0])
+        self.assertIn("HarnessMode_edit_test.qml", notes[0])
+        text = self.read("HarnessMode_edit_test.qml")
+        self.assertEqual(text.count("<<<<<<< main (split)"), 1)
+        self.assertIn("interval: 4000\n=======\n        interval: 5000\n>>>>>>> this change", text)
+        self.assertEqual(text.count('console.warn("EDIT", OverlapCheck.x)'), 1)
+        self.assertNotIn("interval: 5000", self.read(hm.TIMERS))
+
+    def test_port_keeps_a_block_main_edited_that_this_change_removed(self):
+        self.main_edits("HarnessMode_edit_test.qml", "interval: 3000", "interval: 4000")
+        start = TIMERS.index("    // --edit-test: edits a message.")
+        end = TIMERS.index("    // --edit-test, the second step.")
+        notes = hm.port(self.qml, TIMERS, TIMERS[:start] + TIMERS[end:])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("a block this change removed was edited on main since", notes[0])
+        self.assertIn("interval: 4000", self.read("HarnessMode_edit_test.qml"))
+        self.assertEqual(hm.check(self.qml), [])
+
+    def test_port_pairs_an_edited_block_next_to_an_added_one(self):
+        # The change adds a block just before one it edits (and main edited
+        # that one too): the edit still goes with its own block.
+        self.main_edits(
+            "HarnessMode_edit_test.qml", "// --edit-test: edits a message.", "// --edit-test: edits a message (main)."
+        )
+        new_block = (
+            "    // --new-test: a mode of its own.\n    Timer {\n"
+            '        running: Qt.application.arguments.indexOf("--new-test") >= 0\n'
+            "        interval: 100\n    },\n\n"
+        )
+        at = TIMERS.index("    // --edit-test: edits a message.")
+        mine = TIMERS[:at] + new_block + TIMERS[at:]
+        mine = mine.replace('console.warn("EDIT", OverlapCheck.x)', 'console.warn("EDITED", OverlapCheck.x)')
+        self.assertEqual(hm.port(self.qml, TIMERS, mine), [])
+        text = self.read("HarnessMode_edit_test.qml")
+        self.assertEqual(text.count("// --edit-test: edits a message (main)."), 1)
+        self.assertEqual(text.count('console.warn("EDITED", OverlapCheck.x)'), 1)
+        self.assertNotIn("--new-test", text)
+        self.assertIn('indexOf("--new-test") >= 0', self.read("HarnessMode_new_test.qml"))
+        self.assertEqual(hm.check(self.qml), [])
+
+    def two_like_blocks(self, a, b):
+        """BASE: TIMERS plus two blocks that differ only in their flags/comment
+        and interval (a's 100, b's 200), split as main's tree."""
+
+        def block(flag, note, interval):
+            return (
+                f"    // {flag}: {note}.\n    Timer {{\n"
+                f'        running: Qt.application.arguments.indexOf("{flag}") >= 0 && backend.signedIn\n'
+                f"        interval: {interval}\n        repeat: true\n        property int step: 0\n"
+                f'        onTriggered: {{ step++; console.warn("STEP", step) }}\n    }}'
+            )
+
+        base = TIMERS.replace(
+            "    }\n    ]\n}",
+            "    },\n\n" + block(a[0], a[1], 100) + ",\n\n" + block(b[0], b[1], 200) + "\n    ]\n}",
+        )
+        with open(os.path.join(self.qml, hm.TIMERS), "w") as f:
+            f.write(base)
+        for n in os.listdir(self.qml):
+            if n.startswith(hm.PREFIX):
+                os.remove(os.path.join(self.qml, n))
+        hm.split(self.qml)
+        return base
+
+    def main_removes(self, name, text):
+        path = os.path.join(self.qml, name)
+        cur = self.read(name)
+        start = cur.index(text)
+        end = cur.index("    }", start) + len("    }")
+        rest = cur[:start].rstrip().rstrip(",") + "\n" + cur[end:].lstrip(",\n")
+        with open(path, "w") as f:
+            f.write(rest)
+
+    def test_port_wont_move_an_edit_to_a_similar_block_of_another_mode(self):
+        # Codex on #736: main removed --alpha-test's timer and edited
+        # --beta-test's (the same boilerplate); this change edited alpha's.
+        # Beta mustn't get alpha's edit: a note, and beta stays main's.
+        base = self.two_like_blocks(("--alpha-test", "alpha"), ("--beta-test", "beta"))
+        os.remove(os.path.join(self.qml, "HarnessMode_alpha_test.qml"))
+        hm.write_if_changed(os.path.join(self.qml, hm.MODES), hm.manifest(self.qml))
+        self.main_edits("HarnessMode_beta_test.qml", "// --beta-test: beta.", "// --beta-test: beta, edited on main.")
+        mine = base.replace("interval: 100", "interval: 150")
+        notes = hm.port(self.qml, base, mine)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("isn't in the tree any more", notes[0])
+        beta = self.read("HarnessMode_beta_test.qml")
+        self.assertIn("interval: 200", beta)
+        self.assertNotIn("interval: 150", beta)
+
+    def test_port_wont_move_an_edit_to_a_sibling_block_of_the_same_mode(self):
+        # The same with two timers of one mode: main removed the first and
+        # edited the second; this change's edit of the first stays out of it.
+        base = self.two_like_blocks(("--gamma-test", "one"), ("--gamma-test", "two"))
+        self.main_removes("HarnessMode_gamma_test.qml", "    // --gamma-test: one.")
+        self.main_edits("HarnessMode_gamma_test.qml", "// --gamma-test: two.", "// --gamma-test: two, edited on main.")
+        mine = base.replace("interval: 100", "interval: 150")
+        notes = hm.port(self.qml, base, mine)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("isn't in the tree any more", notes[0])
+        text = self.read("HarnessMode_gamma_test.qml")
+        self.assertEqual(text.count("interval: 200"), 1)
+        self.assertIn("// --gamma-test: two, edited on main.", text)
+
+    def test_port_pairs_old_and_new_blocks_of_the_same_mode_only(self):
+        # Codex on #736: this change edits --alpha-test's timer a lot (so it
+        # is more like beta's, which changes a little) and adds a third timer;
+        # main edited alpha's handler. Alpha's edits (main's and this change's) stay in alpha;
+        # beta gets only its own.
+        base = self.two_like_blocks(("--alpha-test", "alpha"), ("--beta-test", "beta"))
+        self.main_edits("HarnessMode_alpha_test.qml", 'console.warn("STEP", step)', 'console.warn("ALPHA", step)')
+        at = base.index("    // --beta-test: beta.")
+        alpha, rest = base[:at], base[at:]
+        alpha = alpha.replace("// --alpha-test: alpha.", "// --alpha-test: alpha, reworked.")
+        alpha = alpha.replace("interval: 100\n        repeat: true", "interval: 150\n        repeat: false")
+        alpha = alpha.replace(
+            'indexOf("--alpha-test") >= 0 && backend.signedIn',
+            'indexOf("--alpha-test") >= 0 && backend.signedIn && !busy',
+        )
+        rest = rest.replace("interval: 200", "interval: 250")
+        rest = rest.replace(
+            "    }\n    ]\n}",
+            "    },\n\n    // --delta-test: a new mode.\n    Timer {\n"
+            '        running: Qt.application.arguments.indexOf("--delta-test") >= 0\n'
+            "        interval: 100\n    }\n    ]\n}",
+        )
+        self.assertEqual(hm.port(self.qml, base, alpha + rest), [])
+        a, b = self.read("HarnessMode_alpha_test.qml"), self.read("HarnessMode_beta_test.qml")
+        self.assertIn('console.warn("ALPHA", step)', a)
+        self.assertIn("interval: 150\n        repeat: false", a)
+        self.assertIn("// --alpha-test: alpha, reworked.", a)
+        self.assertIn("&& !busy", a)
+        self.assertNotIn("!busy", b)
+        self.assertNotIn("ALPHA", b)
+        self.assertIn("interval: 250\n        repeat: true", b)
+        self.assertIn('indexOf("--delta-test") >= 0', self.read("HarnessMode_delta_test.qml"))
+        self.assertEqual(hm.check(self.qml), [])
+
     def test_port_keeps_an_import_the_split_dropped(self):
         imp = 'import "calendar_place.mjs" as CalPlace'
         base = TIMERS.replace('import "web_auth.mjs" as WebAuth', imp + '\nimport "web_auth.mjs" as WebAuth')
@@ -370,6 +537,18 @@ class Gating(unittest.TestCase):
         self.assertEqual(self.gate("harness.callTest && backend.signedIn"), [])
         self.assertEqual(self.gate("true"), [])
         self.assertEqual(self.gate(f'{a}.indexOf("--x") >= 0', "        onRunningChanged: go()"), [])
+
+    def test_a_flag_property_with_a_value_of_its_own(self):
+        # HarnessMode_accounts_cmd.qml: --accounts-cmd=<file>, or
+        # OST_ACCOUNTS_CMD without the flag, so it is made in every run.
+        a = "Qt.application.arguments"
+        find = f'({a}.find(a => a.startsWith("--x=")) || "")'
+        own = f"        readonly property string file: {find}.slice(4) || backend.accountsCmdFile()"
+        self.assertEqual(self.gate("file.length > 0 && backend.testHarness()", own), [])
+        plain = f"        readonly property string file: {find}.slice(4)"
+        self.assertEqual(self.gate("file.length > 0", plain), ["--x"])
+        tail = f'        readonly property string file: {find}.split("=")[1] || ""'
+        self.assertEqual(self.gate("file.length > 0", tail), ["--x"])
 
 
 if __name__ == "__main__":

@@ -669,6 +669,41 @@ async fn an_answer_taking_the_camera_sets_the_peers_level_again() {
     a.cancel_reoffer();
 }
 
+/// Teams desktop's 1:1 offer says max-fps=1500 (15 fps); about 2 s after
+/// our camera starts it re-offers max-fps=3000 (26334, 2026-12-19). The
+/// re-offer lifts the 15 fps the first offer set, or every such call
+/// would stay at 15.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_re_offer_raising_max_fps_lifts_the_frame_rate_ceiling() {
+    let (la, lb) = (local(13, true).await, local(14, true).await);
+    let plain = la.offer_sdp_with_video();
+    let at_15 = plain.replace(
+        "profile-level-id=42e01f\r\n",
+        "profile-level-id=42e01f;max-fps=1500\r\n",
+    );
+    assert_ne!(at_15, plain);
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&at_15).unwrap(), true);
+    let (a, b) = call(la, lb, &at_15, &answer_sdp).await;
+    // B, answering, is held to the offer's 15 fps.
+    let got = b.send_control.get().expect("held to 15 fps");
+    assert_eq!(got.max_fps, 15);
+
+    // A's re-offer at 30 fps: B answers it and the ceiling is lifted.
+    let reoffer = a
+        .reoffer(Reoffer::Camera(true))
+        .unwrap()
+        .replace(";max-fps=1500", "");
+    let at_30 = reoffer.replace(
+        "profile-level-id=42e01f\r\n",
+        "profile-level-id=42e01f;max-fps=3000\r\n",
+    );
+    assert!(at_30.contains("max-fps=3000"), "{at_30}");
+    b.answer_reoffer(&at_30).unwrap();
+    assert_eq!(b.send_control.get(), None);
+    a.cancel_reoffer();
+}
+
 fn material(seed: u8) -> srtp::SrtpKeyingMaterial {
     srtp::SrtpKeyingMaterial {
         master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),

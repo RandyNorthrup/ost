@@ -246,6 +246,9 @@ run() { # theme
   cmd "overlap-fixture opaque"; sleep 1; scan "fixture-opaque-$tag"
   cmd "overlap-fixture alpha"; sleep 1; scan "fixture-alpha-$tag"
   cmd "overlap-fixture none"; sleep 1
+  # the made-up hover card (no account), its email row hovered (TASK-0877), in every mode
+  cmd "overlap-hovercard fixture"; sleep 3; cmd "overlap-hover email"; sleep 2; scan "fixture-hovercard-email-$tag"
+  cmd "overlap-hover 5 $((${size#*x} - 20))"; cmd "overlap-hovercard close"; sleep 1
   # 2. the chat
   scan "chat-rest-$tag"
   each_list "chat-$tag" "$([ "$mode" = full ] && echo full || echo scroll)"
@@ -257,6 +260,10 @@ run() { # theme
     for p in hoverbar msgmenu rightmenu reactions chatmenu emoji hovercard railtip participants dialog notify; do
       cmd "overlap-open $p"; sleep 2; scan "chat-pop-$p-$tag"; cmd "overlap-open close"; sleep 1
     done
+    # the hover card with its email row hovered (the pointer moved there: TASK-0877, a hovered
+    # row wrote window alpha 0), then the pointer back off it
+    cmd "overlap-open hovercard"; sleep 3; cmd "overlap-hover email"; sleep 2; scan "chat-pop-hovercard-email-$tag"
+    cmd "overlap-hover 5 $((${size#*x} - 20))"; cmd "overlap-open close"; sleep 1
     # the moments they open and close (scans 40, 120 and 450 ms after each)
     for p in msgmenu rightmenu reactions chatmenu emoji hovercard participants dialog notify; do
       cmd "overlap-transition $p chat-tr-$p-$tag"; sleep 4

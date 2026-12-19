@@ -14,13 +14,7 @@ const PROPERTY: &str = "userPersonalSettings";
 
 /// Your settings, `{}` when none are saved.
 pub async fn personal_settings(client: &TeamsClient) -> Result<serde_json::Value> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("User properties reply")?;
+    let v = super::user_props::user_properties(client).await?;
     Ok(v.get(PROPERTY)
         .and_then(|s| s.as_str())
         .and_then(|s| serde_json::from_str(s).ok())
@@ -102,9 +96,8 @@ pub fn call_accessibility_defaults() -> serde_json::Value {
 
 /// Your calling accessibility settings (Teams' defaults where unsaved).
 pub async fn call_accessibility_settings(client: &TeamsClient) -> Result<serde_json::Value> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v: serde_json::Value = match client.chat_get(&url).await {
-        Ok(r) => r.json().await.context("User properties reply")?,
+    let v: serde_json::Value = match super::user_props::user_properties(client).await {
+        Ok(v) => (*v).clone(),
         // An account that never saved a property has none yet: Teams'
         // defaults (as all_properties).
         Err(e) if format!("{e:#}").contains("UserProperties not found") => serde_json::json!({}),
@@ -196,9 +189,8 @@ pub const PLAIN_PROPERTIES: [&str; 11] = [
 /// All your user properties, the JSON-string ones parsed (Settings reads
 /// these; unsaved settings are absent and take Teams' defaults).
 pub async fn all_properties(client: &TeamsClient) -> Result<serde_json::Value> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let resp = match client.chat_get(&url).await {
-        Ok(r) => r,
+    let v = match super::user_props::user_properties(client).await {
+        Ok(v) => v,
         // An account that never saved a property has none yet (404,
         // "UserProperties not found"): every setting is at its default.
         Err(e) if format!("{e:#}").contains("UserProperties not found") => {
@@ -206,7 +198,6 @@ pub async fn all_properties(client: &TeamsClient) -> Result<serde_json::Value> {
         }
         Err(e) => return Err(e),
     };
-    let v: serde_json::Value = resp.json().await.context("User properties reply")?;
     Ok(parsed_properties(&v))
 }
 

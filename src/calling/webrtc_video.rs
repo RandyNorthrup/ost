@@ -1464,7 +1464,19 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
     let fs = fs.max(param("max-fs").unwrap_or(0));
     let mbps = mbps.max(param("max-mbps").unwrap_or(0));
     let largest_sent = (SEND_W / 16) * (SEND_H / 16);
-    let fps = (mbps / fs.min(largest_sent)).clamp(1, SEND_FPS);
+    // An explicit `max-fps` (hundredths of a frame a second, as Teams
+    // writes it: 1500 is 15 fps) holds the rate too.
+    let max_fps = fmtp.split(';').find_map(|kv| {
+        let (key, v) = kv.split_once('=')?;
+        (key.trim().eq_ignore_ascii_case("max-fps"))
+            .then(|| v.trim().parse::<f64>().ok())
+            .flatten()
+            .filter(|f| *f >= 100.0)
+            .map(|f| (f / 100.0).floor() as u32)
+    });
+    let fps = (mbps / fs.min(largest_sent))
+        .min(max_fps.unwrap_or(u32::MAX))
+        .clamp(1, SEND_FPS);
     (fs < largest_sent || fps < SEND_FPS).then_some(SendLimits {
         max_fs: fs,
         max_kbps: u32::MAX,
@@ -1511,54 +1523,77 @@ pub fn fit_to_fs(w: u32, h: u32, max_fs: u32) -> (u32, u32) {
     (nw.max(2), nh.max(2))
 }
 
-/// One plane halved: each output pixel the mean of a 2x2 block.
+/// One plane halved into `dst` (`hw` wide): each output pixel the mean of
+/// a 2x2 block (an odd last column or row left out).
+fn halve_into(src: &[u8], w: usize, dst: &mut [u8], hw: usize) {
+    for (y, row) in dst.chunks_exact_mut(hw).enumerate() {
+        let a = &src[2 * y * w..2 * y * w + 2 * hw];
+        let b = &src[(2 * y + 1) * w..(2 * y + 1) * w + 2 * hw];
+        for ((o, pa), pb) in row.iter_mut().zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
+            let sum = pa[0] as u16 + pa[1] as u16 + pb[0] as u16 + pb[1] as u16;
+            *o = ((sum + 2) >> 2) as u8;
+        }
+    }
+}
+
+/// One plane halved, as a new plane.
 fn halve_plane(src: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
     let (hw, hh) = (w / 2, h / 2);
     let mut out = vec![0u8; hw * hh];
-    for (y, row) in out.chunks_exact_mut(hw).enumerate() {
-        let (a, b) = (
-            &src[2 * y * w..][..2 * hw],
-            &src[(2 * y + 1) * w..][..2 * hw],
-        );
-        for ((o, t), u) in row.iter_mut().zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
-            *o = ((t[0] as u16 + t[1] as u16 + u[0] as u16 + u[1] as u16 + 2) >> 2) as u8;
-        }
-    }
+    halve_into(src, w, &mut out, hw);
     (out, hw, hh)
 }
 
-/// One plane resized: halved (2x2 means) while it shrinks by half or more,
-/// so a large step down doesn't alias, then bilinear, in 8-bit fixed point
-/// with each column's taps worked out once.
+/// One plane resized, appended to `out`. While it shrinks by half or more
+/// it is halved (2x2 means), so a large step down doesn't alias; a halving
+/// that lands on the size is written straight out (a 1280x720 camera sent
+/// at 640x360: the values bilinear sampling gives there, 18x faster). The
+/// rest is bilinear: each output column's two source columns and weight
+/// are worked out once, and every row is blended from its two source rows
+/// in 8.8 fixed point, which the compiler vectorises (TASK-0867: 5x faster
+/// than per-pixel float sampling, the same picture within one level; the
+/// camera's frames and the encoder's, every frame, were up to a third of a
+/// core).
 fn scale_plane(src: &[u8], w: usize, h: usize, nw: usize, nh: usize, out: &mut Vec<u8>) {
+    let start = out.len();
+    out.resize(start + nw * nh, 0);
+    if nw == 0 || nh == 0 {
+        return;
+    }
+    let dst = &mut out[start..];
     let mut halved;
     let (mut src, mut w, mut h) = (src, w, h);
     while w >= 2 * nw && h >= 2 * nh && w >= 2 && h >= 2 {
+        if w == 2 * nw && h == 2 * nh {
+            halve_into(src, w, dst, nw);
+            return;
+        }
         let (p, hw, hh) = halve_plane(src, w, h);
         halved = p;
         (src, w, h) = (&halved, hw, hh);
     }
-    // Where a sample falls in the source (pixel centres aligned): its
-    // first pixel and the next one's weight out of 256.
-    let tap = |i: usize, n: usize, len: usize| -> (usize, u32) {
-        let s = ((i as f32 + 0.5) * len as f32 / n as f32 - 0.5).clamp(0.0, (len - 1) as f32);
-        (s as usize, (s.fract() * 256.0).round() as u32)
+    // Where output position `i` of `n` samples a side `len` long: its two
+    // neighbours and the second one's weight out of 256.
+    let at = |i: usize, n: usize, len: usize| {
+        let s = ((i as f32 + 0.5) * (len as f32 / n as f32) - 0.5).clamp(0.0, (len - 1) as f32);
+        let i0 = s as usize;
+        (
+            i0,
+            (i0 + 1).min(len - 1),
+            (s.fract() * 256.0).round() as u32,
+        )
     };
-    let cols: Vec<(usize, usize, u32)> = (0..nw)
-        .map(|x| {
-            let (x0, f) = tap(x, nw, w);
-            (x0, (x0 + 1).min(w - 1), f)
-        })
-        .collect();
-    let start = out.len();
-    out.resize(start + nw * nh, 0);
-    for (y, row) in out[start..].chunks_exact_mut(nw).enumerate() {
-        let (y0, fy) = tap(y, nh, h);
-        let (top, bottom) = (&src[y0 * w..][..w], &src[(y0 + 1).min(h - 1) * w..][..w]);
-        for (o, &(x0, x1, fx)) in row.iter_mut().zip(&cols) {
-            let t = top[x0] as u32 * (256 - fx) + top[x1] as u32 * fx;
-            let b = bottom[x0] as u32 * (256 - fx) + bottom[x1] as u32 * fx;
-            *o = ((t * (256 - fy) + b * fy + (1 << 15)) >> 16) as u8;
+    let cols: Vec<(usize, usize, u32)> = (0..nw).map(|x| at(x, nw, w)).collect();
+    let (mut top, mut bottom) = (vec![0u32; nw], vec![0u32; nw]);
+    for (y, row) in dst.chunks_exact_mut(nw).enumerate() {
+        let (y0, y1, wy) = at(y, nh, h);
+        let (ra, rb) = (&src[y0 * w..(y0 + 1) * w], &src[y1 * w..(y1 + 1) * w]);
+        for ((t, b), &(x0, x1, wx)) in top.iter_mut().zip(bottom.iter_mut()).zip(cols.iter()) {
+            *t = ra[x0] as u32 * (256 - wx) + ra[x1] as u32 * wx;
+            *b = rb[x0] as u32 * (256 - wx) + rb[x1] as u32 * wx;
+        }
+        for ((o, &t), &b) in row.iter_mut().zip(top.iter()).zip(bottom.iter()) {
+            *o = ((t * (256 - wy) + b * wy + 32768) >> 16) as u8;
         }
     }
 }
@@ -2111,21 +2146,41 @@ struct Cadence {
     last: Option<std::time::Instant>,
     /// The gap between frames, eased over the last few.
     gap: Option<std::time::Duration>,
+    /// The camera's own rate (frames a second, to the nearest 5) once it
+    /// has held for SETTLE, and the rate seen now with since when.
+    rate: Option<u32>,
+    seen: Option<(u32, std::time::Instant)>,
 }
 
 impl Cadence {
     /// The longest gap that counts: a camera stalled for longer isn't a
     /// slower one.
     const LONGEST: std::time::Duration = std::time::Duration::from_millis(200);
+    /// How long a camera's rate must hold before frames are sent at it: a
+    /// stall or a busy moment isn't a slower camera, and each change of
+    /// rate is a new encoder and a keyframe.
+    const SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
     /// `frames` arrived since the last call, at `now`.
     fn note(&mut self, now: std::time::Instant, frames: u32) {
         if let Some(last) = self.last.replace(now) {
             let one = (now.saturating_duration_since(last) / frames.max(1)).min(Self::LONGEST);
-            self.gap = Some(match self.gap {
+            let gap = match self.gap {
                 Some(g) => g.mul_f64(0.9) + one.mul_f64(0.1),
                 None => one,
-            });
+            };
+            self.gap = Some(gap);
+            // The rate to the nearest 5 frames a second (a 15 fps camera is
+            // 15, not 14.8 then 15.2).
+            let own = ((1.0 / gap.as_secs_f64().max(1e-3) / 5.0).round() as u32 * 5).max(5);
+            match self.seen {
+                Some((r, since)) if r == own => {
+                    if now.saturating_duration_since(since) >= Self::SETTLE {
+                        self.rate = Some(own);
+                    }
+                }
+                _ => self.seen = Some((own, now)),
+            }
         }
     }
 
@@ -2134,6 +2189,20 @@ impl Cadence {
     fn interval(&self, fps: u32) -> std::time::Duration {
         let sent = std::time::Duration::from_secs_f64(1.0 / fps.max(1) as f64);
         sent.max(self.gap.unwrap_or_default())
+    }
+
+    /// The frame rate that is sent at a send limit of `fps`: the limit
+    /// while the camera keeps up with it (within a tenth), else the
+    /// camera's own rate once that has held for SETTLE (to the nearest 5
+    /// frames a second, so its encoder isn't remade on every wobble). What
+    /// the encoder is set up for and what the bitrate scaler weighs a rate
+    /// against.
+    fn camera_fps(&self, fps: u32) -> u32 {
+        let fps = fps.max(1);
+        match self.rate {
+            Some(own) if (own as f64) < fps as f64 * 0.9 => own.clamp(1, fps),
+            _ => fps,
+        }
     }
 }
 
@@ -2390,26 +2459,31 @@ fn send_loop(
         } else {
             f
         };
+        // The rate frames go out at: the camera's own where it delivers
+        // fewer than the limit (a 15 fps camera at a 30 fps limit), so the
+        // encoder spreads the bitrate over the frames there are.
+        let send_fps = cadence.camera_fps(fps);
         // A new encoder for a new size or frame rate; a new bitrate is set
         // in place (no keyframe).
         if let Some(((w, h, k, r), enc)) = encoder.as_mut()
-            && (*w, *h, *r) == (f.width, f.height, fps)
+            && (*w, *h, *r) == (f.width, f.height, send_fps)
             && *k != kbps
         {
             enc.set_bitrate(kbps);
             tracing::info!(from = *k, kbps, "video bitrate");
             *k = kbps;
         }
-        let made_for = (f.width, f.height, kbps, fps);
+        let made_for = (f.width, f.height, kbps, send_fps);
         if encoder.as_ref().is_none_or(|(m, _)| *m != made_for) {
             match super::codec::H264Encoder::new_realtime(
                 f.width,
                 f.height,
-                fps as f32,
+                send_fps as f32,
                 kbps,
-                fps * 2,
+                send_fps * 2,
             ) {
                 Ok(e) => {
+                    let fps = send_fps;
                     tracing::info!(
                         w = f.width,
                         h = f.height,
@@ -2456,7 +2530,7 @@ fn send_loop(
         if cfg.effects {
             let interval = cadence.interval(fps);
             let spent = (effects_done - started) + (done - encoding);
-            if let Some(level) = scaler_kbps.and_then(|k| scaler.note(k, fps)) {
+            if let Some(level) = scaler_kbps.and_then(|k| scaler.note(k, send_fps)) {
                 tracing::info!(
                     level,
                     kbps,
@@ -2510,7 +2584,7 @@ fn send_loop(
                 width: f.width as u16,
                 height: f.height as u16,
                 bps: kbps * 1000,
-                fps,
+                fps: send_fps,
             });
             let nals = NativePacsi::with_prefixes(&nals);
             let mut packets = vec![(pacsi.build(&nals, layer, crop), false)];
@@ -2814,6 +2888,64 @@ mod tests {
         assert!(w.div_ceil(16) * h.div_ceil(16) <= 405 && w % 2 == 0 && h % 2 == 0);
         assert!((w as f32 / h as f32 - 16.0 / 9.0).abs() < 0.05);
         assert_eq!(fit_to_fs(640, 360, 3600), (640, 360), "never larger");
+    }
+
+    /// The scaler against per-pixel float bilinear sampling (what it was),
+    /// after the same halving steps for a shrink by half or more: identical
+    /// at exactly half the size, within one level otherwise.
+    #[test]
+    fn i420_scaling_matches_bilinear_sampling() {
+        fn reference(src: &[u8], w: usize, h: usize, nw: usize, nh: usize) -> Vec<u8> {
+            let (fx, fy) = (w as f32 / nw as f32, h as f32 / nh as f32);
+            let mut out = Vec::new();
+            for y in 0..nh {
+                let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, (h - 1) as f32);
+                let (y0, wy) = (sy as usize, sy.fract());
+                let y1 = (y0 + 1).min(h - 1);
+                for x in 0..nw {
+                    let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (w - 1) as f32);
+                    let (x0, wx) = (sx as usize, sx.fract());
+                    let x1 = (x0 + 1).min(w - 1);
+                    let p = |yy: usize, xx: usize| src[yy * w + xx] as f32;
+                    let top = p(y0, x0) * (1.0 - wx) + p(y0, x1) * wx;
+                    let bottom = p(y1, x0) * (1.0 - wx) + p(y1, x1) * wx;
+                    out.push((top * (1.0 - wy) + bottom * wy).round() as u8);
+                }
+            }
+            out
+        }
+        let (w, h) = (320usize, 180usize);
+        let src: Vec<u8> = (0..w * h)
+            .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+            .collect();
+        for (nw, nh, exact) in [
+            (160, 90, true),
+            (240, 136, false),
+            (80, 44, false),
+            (318, 178, false),
+        ] {
+            let mut got = Vec::new();
+            scale_plane(&src, w, h, nw, nh, &mut got);
+            // 80x44 is a quarter: halved twice first (to 80x45), as the
+            // scaler does so that a large step down doesn't alias.
+            let (mut r, mut rw, mut rh) = (src.clone(), w, h);
+            while rw >= 2 * nw && rh >= 2 * nh {
+                (r, rw, rh) = halve_plane(&r, rw, rh);
+            }
+            let want = reference(&r, rw, rh, nw, nh);
+            assert_eq!(got.len(), want.len());
+            let worst = got
+                .iter()
+                .zip(&want)
+                .map(|(a, b)| (*a as i32 - *b as i32).abs())
+                .max()
+                .unwrap();
+            if exact {
+                assert_eq!(got, want, "{nw}x{nh}");
+            } else {
+                assert!(worst <= 1, "{nw}x{nh}: {worst}");
+            }
+        }
     }
 
     #[test]
@@ -3187,7 +3319,11 @@ mod overuse_tests {
         let (mut p, start) = (Pacer::default(), Instant::now());
         (0..n)
             .filter(|&i| {
-                let late = if i % 2 == 0 { jitter * 2 } else { Duration::ZERO };
+                let late = if i % 2 == 0 {
+                    jitter * 2
+                } else {
+                    Duration::ZERO
+                };
                 p.admit(start + every * i + late, fps)
             })
             .count() as u32
@@ -3239,6 +3375,13 @@ mod overuse_tests {
         // 3.1 with 1080p frames allowed: still 720p30's macroblocks a
         // second, all a 720p camera needs (not 108000 / 8160 = 13 fps).
         assert_eq!(negotiated_limits("42e01f", "max-fs=8160"), None);
+        // An explicit max-fps (hundredths) holds the rate whatever the
+        // level takes, as Teams writes it in its fmtp.
+        let teams = negotiated_limits("42e01f", "max-fs=8160;max-mbps=135000;max-fps=1500")
+            .expect("15 fps");
+        assert_eq!((teams.max_fs, teams.max_fps), (8160, 15));
+        assert_eq!(negotiated_limits("42e01f", "max-fps=3000"), None);
+        assert_eq!(negotiated_limits("42e01f", "max-fps=junk"), None);
         // 3.0 raised to 1080p frames: 40500 a second is 11 fps at 720p.
         let wide = negotiated_limits("42e01e", "max-fs=8160").expect("limited");
         assert_eq!((wide.max_fs, wide.max_fps), (8160, 11));
@@ -3439,6 +3582,57 @@ mod bitrate_tests {
         assert_eq!(feed(&mut s, t0, 122, 29, 1700, 30), None);
         assert_eq!(feed(&mut s, t0, 151, 2, 1700, 30), Some(0));
         assert_eq!(s.max_fs(), 0);
+    }
+
+    #[test]
+    fn a_slower_camera_is_encoded_and_scaled_at_its_own_rate() {
+        let (mut c, mut t) = (Cadence::default(), Instant::now());
+        // Nothing seen yet: the limit.
+        assert_eq!(c.camera_fps(30), 30);
+        // A 720p camera that negotiated 15 fps under a 30 fps limit: once
+        // its rate has held for SETTLE (not before).
+        for _ in 0..20 {
+            t += Duration::from_millis(67);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 30);
+        for _ in 0..20 {
+            t += Duration::from_millis(67);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 15);
+        // A settled 1 Mbit/s estimate leaves 795 kbit/s: at the camera's
+        // 15 fps that keeps 720p, where weighed at 30 it went to 540p.
+        let t0 = Instant::now();
+        let mut at_own = BitrateScaler::new();
+        assert_eq!(feed(&mut at_own, t0, 0, 10, 795, c.camera_fps(30)), None);
+        let mut at_limit = BitrateScaler::new();
+        assert_eq!(feed(&mut at_limit, t0, 0, 10, 795, 30), Some(1));
+        // Back at (nearly) the limit: the limit. At 25: 25.
+        for _ in 0..90 {
+            t += Duration::from_millis(34);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 30);
+        for _ in 0..80 {
+            t += Duration::from_millis(40);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 25);
+        // Never over the limit.
+        assert_eq!(c.camera_fps(15), 15);
+        // A stall or a slow moment at 30 fps isn't a slower camera: the
+        // rate it sends at stays (no new encoder, no keyframe).
+        let (mut c, mut t) = (Cadence::default(), Instant::now());
+        for _ in 0..90 {
+            t += Duration::from_millis(33);
+            c.note(t, 1);
+        }
+        for gap in [200, 120, 33, 33, 90, 33] {
+            t += Duration::from_millis(gap);
+            c.note(t, 1);
+            assert_eq!(c.camera_fps(30), 30);
+        }
     }
 
     #[test]

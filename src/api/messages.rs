@@ -2491,8 +2491,9 @@ pub fn cached_name(mri: &str) -> Option<String> {
     names().lock().unwrap().get(mri).cloned()
 }
 
-/// Remember a person's display name (learnt from a lookup).
-pub(crate) fn remember_name(mri: &str, name: &str) {
+/// Remember a person's display name (learnt from a lookup, or from where
+/// the app shows it: TASK-0853).
+pub fn remember_name(mri: &str, name: &str) {
     names()
         .lock()
         .unwrap()
@@ -6631,11 +6632,14 @@ async fn latest_message(client: &TeamsClient, chat_id: &str) -> Result<(String, 
         .json()
         .await
         .context("Conversation reply")?;
-    let last = v.get("lastMessage").context("Chat has no messages")?;
-    let id = last
-        .get("id")
-        .and_then(|i| i.as_str())
-        .context("No message id")?;
+    let listed = v
+        .get("lastMessage")
+        .and_then(|l| Some((l, l.get("id")?.as_str().filter(|i| !i.is_empty())?)));
+    let Some((last, id)) = listed else {
+        // A chat listed without its last message (only the AddMember that
+        // made it, TASK-0707): the one OST keeps from a push or a sync.
+        return super::quiet_chats::newest_of(client, chat_id).context("Chat has no messages");
+    };
     let client_id = last
         .get("clientmessageid")
         .and_then(|i| i.as_str())
@@ -6660,13 +6664,7 @@ pub async fn mark_chat_unread_from_latest(client: &TeamsClient, chat_id: &str) -
 /// Whether read receipts are on (the `readReceiptsEnabled` user property;
 /// Teams treats a missing value as on).
 pub async fn read_receipts_enabled(client: &TeamsClient) -> Result<bool> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("User properties reply")?;
+    let v = super::user_props::user_properties(client).await?;
     Ok(v.get("readReceiptsEnabled")
         .and_then(|r| r.as_str())
         .is_none_or(|r| !r.eq_ignore_ascii_case("false")))
@@ -7365,14 +7363,8 @@ pub fn editor_has_formatting(qt: &str) -> bool {
 /// Your favourite chats, in Teams' order: the `favorites` user property
 /// (`{"48:notes":1, "19:…":2}`), sorted by its values.
 pub async fn favorites(client: &TeamsClient) -> Result<Vec<String>> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let text = client
-        .chat_get(&url)
-        .await?
-        .text()
-        .await
-        .context("User properties reply")?;
-    Ok(favorites_from_properties(&text))
+    let v = super::user_props::user_properties(client).await?;
+    Ok(favorites_from_value(&v))
 }
 
 /// The favourites list from a `/users/ME/properties` reply; its
@@ -7381,6 +7373,11 @@ pub fn favorites_from_properties(json: &str) -> Vec<String> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return Vec::new();
     };
+    favorites_from_value(&v)
+}
+
+/// [`favorites_from_properties`] of the properties already parsed.
+pub fn favorites_from_value(v: &serde_json::Value) -> Vec<String> {
     let Some(map) = v
         .get("favorites")
         .and_then(|f| f.as_str())
@@ -7401,7 +7398,7 @@ pub fn favorites_from_properties(json: &str) -> Vec<String> {
 /// past the service's latest hundred, OST TEST 348 invite or "Event
 /// group: Quarterly all-hands", was read in OST and unread in Teams).
 pub async fn unread_chat_ids(client: &TeamsClient) -> Result<Vec<String>> {
-    Ok(chat_unread_pages(client, ALL_CONVERSATION_PAGES)
+    Ok(chat_unread_pages(client, ALL_CONVERSATION_PAGES, None)
         .await?
         .into_iter()
         .filter_map(|(id, unread)| unread.then_some(id))
@@ -7416,20 +7413,39 @@ const ALL_CONVERSATION_PAGES: usize = 20;
 /// whether each is unread by Teams' rule (`is_unread`): what a change
 /// pushed for some chats needs (they're among the latest).
 pub async fn chat_unread_states(client: &TeamsClient) -> Result<Vec<(String, bool)>> {
-    chat_unread_pages(client, 1).await
+    chat_unread_pages(client, 1, None).await
+}
+
+/// [`chat_unread_states`] read on through older slices until every chat in
+/// `wanted` has come (at most [`ALL_CONVERSATION_PAGES`]): for chats that
+/// needn't be among the latest hundred, as one a message loss's resync read
+/// back after more than a hundred others changed while OST was closed
+/// (Codex on #486).
+pub async fn chat_unread_states_covering(
+    client: &TeamsClient,
+    wanted: &std::collections::HashSet<String>,
+) -> Result<Vec<(String, bool)>> {
+    chat_unread_pages(client, ALL_CONVERSATION_PAGES, Some(wanted)).await
 }
 
 /// [`chat_unread_states`] over up to `pages` slices: the service hands the
 /// conversations out latest-changed first, its `_metadata.backwardLink`
-/// the older ones. The first slice failing is an error; a later one ends
-/// the read with what came.
-async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(String, bool)>> {
+/// the older ones; with `wanted`, no further than the slice that brings
+/// the last of those chats. The first slice failing is an error; a later
+/// one ends the read with what came.
+async fn chat_unread_pages(
+    client: &TeamsClient,
+    pages: usize,
+    wanted: Option<&std::collections::HashSet<String>>,
+) -> Result<Vec<(String, bool)>> {
     let mut url = format!(
         "{}/v1/users/ME/conversations?view=msnp24Equivalent&pageSize=100",
         client.chat_service_url()
     );
     let me = client.self_mri().unwrap_or_default();
-    let mut out = Vec::new();
+    // (The sign-in this read is for: a sign-out meanwhile keeps nothing.)
+    let session = client.session();
+    let mut convs: Vec<serde_json::Value> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for page in 0..pages.max(1) {
         let v: serde_json::Value = match async {
@@ -7455,35 +7471,14 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
             .into_iter()
             .flatten()
         {
-            let Some(id) = c.get("id").and_then(|i| i.as_str()) else {
-                continue;
-            };
-            if !seen.insert(id.to_string()) {
-                continue;
+            if let Some(id) = c.get("id").and_then(|i| i.as_str())
+                && seen.insert(id.to_string())
+            {
+                convs.push(c.clone());
             }
-            let unread = is_unread(c, &me);
-            // OST_DEBUG_UNREAD=1: what decided each chat (TASK-0707).
-            if std::env::var_os("OST_DEBUG_UNREAD").is_some() {
-                let s = |p: &str| {
-                    c.pointer(p)
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string()
-                };
-                tracing::info!(
-                    "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
-                    s("/threadProperties/topic"),
-                    s("/lastMessage/id"),
-                    s("/lastMessage/messagetype"),
-                    s("/lastMessage/from")
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or_default(),
-                    s("/properties/consumptionhorizon"),
-                    s("/properties/consumptionHorizonBookmark"),
-                );
-            }
-            out.push((id.to_string(), unread));
+        }
+        if wanted.is_some_and(|w| w.iter().all(|id| seen.contains(id))) {
+            break;
         }
         let back = v
             .pointer("/_metadata/backwardLink")
@@ -7497,6 +7492,36 @@ async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(St
         } else {
             format!("{back}&pageSize=100")
         };
+    }
+    // A chat listed without its last message (a group chat made for you
+    // that only holds its AddMember): the one OST knows (TASK-0707).
+    super::quiet_chats::fill(&mut convs, &me, session);
+    let mut out = Vec::new();
+    for c in &convs {
+        let id = c.get("id").and_then(|i| i.as_str()).unwrap_or_default();
+        let unread = is_unread(c, &me);
+        // OST_DEBUG_UNREAD=1: what decided each chat (TASK-0707).
+        if std::env::var_os("OST_DEBUG_UNREAD").is_some() {
+            let s = |p: &str| {
+                c.pointer(p)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            tracing::info!(
+                "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
+                s("/threadProperties/topic"),
+                s("/lastMessage/id"),
+                s("/lastMessage/messagetype"),
+                s("/lastMessage/from")
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default(),
+                s("/properties/consumptionhorizon"),
+                s("/properties/consumptionHorizonBookmark"),
+            );
+        }
+        out.push((id.to_string(), unread));
     }
     Ok(out)
 }
@@ -10990,3 +11015,72 @@ mod compose_media_kinds_tests;
 #[cfg(test)]
 #[path = "messages_edit_form_tests.rs"]
 mod edit_form_tests;
+
+/// A chat's newest messages as the chat service gives them (its first
+/// page, newest first): what Teams reads for a chat it was told of while
+/// pushes were lost (TASK-0707), so they can be handled as the pushes
+/// would have been.
+pub async fn first_page(client: &TeamsClient, chat_id: &str) -> Result<Vec<serde_json::Value>> {
+    let url = messages_url(&client.chat_service_url(), chat_id, 20, None);
+    let page: serde_json::Value = client
+        .chat_get(&url)
+        .await?
+        .json()
+        .await
+        .context("Failed to parse messages response")?;
+    Ok(page["messages"].as_array().cloned().unwrap_or_default())
+}
+
+/// A message from a chat's page as the chat service's `NewMessage` push
+/// for it (the event Trouter would have brought), marked as read back
+/// rather than pushed, in sign-in `session` ([`recovered_push_session`]).
+pub fn as_new_message_push(chat_id: &str, message: &serde_json::Value, session: u64) -> String {
+    let id = message["id"].as_str().unwrap_or_default();
+    serde_json::json!({
+        "type": "EventMessage",
+        "resourceType": "NewMessage",
+        "resourceLink": format!("https://notifications.skype.net/v1/users/ME/conversations/{chat_id}/messages/{id}"),
+        "time": message["originalarrivaltime"].clone(),
+        "resource": message,
+        RECOVERED: session,
+    })
+    .to_string()
+}
+
+/// A chat's first page, read back after a message loss in sign-in
+/// `session`, as the pushes the push handling takes (oldest first,
+/// [`as_new_message_push`]). Their quiet messages (the AddMember the
+/// chat service's lists leave out) are kept at once
+/// ([`super::quiet_chats::note_pushed_in`]): the push handling keeps them
+/// too, but later, and OST may close before then, once the chat no longer
+/// counts as pending (Codex on #486).
+pub fn recovered_pushes(
+    chat_id: &str,
+    messages: &[serde_json::Value],
+    me: &str,
+    session: u64,
+) -> Vec<String> {
+    let pushes: Vec<String> = messages
+        .iter()
+        .rev()
+        .map(|m| as_new_message_push(chat_id, m, session))
+        .collect();
+    for push in &pushes {
+        for (chat, m) in crate::event_hub::ChatPush::parse(push).quiet_messages() {
+            super::quiet_chats::note_pushed_in(&chat, &m, me, session);
+        }
+    }
+    pushes
+}
+
+/// The field [`as_new_message_push`] marks its pushes with (no push from
+/// the service has it).
+const RECOVERED: &str = "ostRecovered";
+
+/// The sign-in session a push was read back in after a message loss
+/// ([`as_new_message_push`]); None for a push from the service.
+pub fn recovered_push_session(json: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get(RECOVERED).and_then(|r| r.as_u64()))
+}

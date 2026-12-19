@@ -1,0 +1,29 @@
+# A chat made for you while OST was closed (TASK-0707): at the next start,
+# Trouter reports lost pushes (trouter.message_loss, the mock Trouter's
+# connect frames, as Trouter answers a socket.io client) instead of
+# resending them; OST reads the CSA sync's delta with the token it kept
+# (chat-sync.json), then the new chat's first page as its pushes, and the
+# chat shows bold. Nothing is read for a chat it already knew (a quiet one
+# included), nor the new chat's conversation, and the Trouter endpoint id
+# stays the same across the restart.
+timeout 220
+log teams_cli::api::chat_sync=info,teams_cli::api::quiet_chats=debug,teams_cli::trouter=info
+expect 30 chatList.chats.map(c => [c.name, c.unread]) == [["Test User (You)",false],["Flow check group",false],["Flow check quiet",false]]
+# The clean sync's token, kept with the profile.
+expect 20 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/config/teams-cli/profiles/flow/chat-sync.json", false); x.send(); return (x.responseText.match(/flow-sync-token-[0-9]/) || [""])[0] })() == "flow-sync-token-1"
+# Meanwhile someone makes a chat with you; then OST starts again.
+phase away
+restart
+expect 40 chatList.chats.map(c => [c.name, c.unread]) == [["Test User (You)",false],["Flow check group",false],["Flow check made while away",true],["Flow check quiet",false]]
+wait 10 a chat made while away: read as its pushes messages=1
+# (Still unread once it is read back: expect waits for a match, and the chat is listed read
+# for its first seconds, so the check above alone would pass on a chat that turned read again.)
+expect 15 chatList.chats.filter(c => c.name == "Flow check made while away").map(c => c.unread) == [true]
+expect 10 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/config/teams-cli/profiles/flow/chat-sync.json", false); x.send(); return (x.responseText.match(/flow-sync-token-[0-9]/) || [""])[0] })() == "flow-sync-token-2"
+request GET https://teams.microsoft.com/api/csa/amer/api/v3/teams/users/me?isPrefetch=false
+request GET https://teams.microsoft.com/api/csa/amer/api/v3/teams/users/me/updates?isPrefetch=false
+request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflownew%40thread.v2/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize=20&startTime=1
+norequest GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowquiet%40thread.v2/messages?
+norequest GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflownew%40thread.v2?
+samequery GET https://go.trouter.teams.microsoft.com/v4/a epid
+request POST https://teams.microsoft.com/registrar/prod/V2/registrations TeamsCDLWebWorker_1.9

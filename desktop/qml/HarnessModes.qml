@@ -8,7 +8,7 @@ QtObject {
     readonly property var modes: [
         ["HarnessMode_a11y_press_test.qml", ["--a11y-press-test"]],
         ["HarnessMode_about_test.qml", ["--about-test"]],
-        ["HarnessMode_accounts_cmd.qml", ["--accounts-cmd"]],
+        ["HarnessMode_accounts_cmd.qml", []],
         ["HarnessMode_accounts_test.qml", ["--accounts-test"]],
         ["HarnessMode_actions_test.qml", ["--actions-test"]],
         ["HarnessMode_activity_calendar_test.qml", []],
@@ -41,6 +41,7 @@ QtObject {
         ["HarnessMode_attach_test.qml", ["--attach-test"]],
         ["HarnessMode_attendance_test.qml", ["--attendance-test"]],
         ["HarnessMode_avatar_test.qml", ["--avatar-test"]],
+        ["HarnessMode_avatar_timing.qml", []],
         ["HarnessMode_banner_focus_test.qml", ["--banner-focus-test"]],
         ["HarnessMode_banner_keys_test.qml", ["--banner-keys-test"]],
         ["HarnessMode_banner_screen_test.qml", []],

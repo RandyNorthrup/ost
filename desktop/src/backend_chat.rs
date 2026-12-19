@@ -3403,6 +3403,13 @@ impl qobject::ChatBackend {
                 c
             })
             .collect();
+        // The list's first chats' pictures, asked for ahead of their rows
+        // the first time it comes (TASK-0853).
+        static PICTURES_ASKED: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        if !list.is_empty() && !PICTURES_ASKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            super::prefetch_photos(list.iter().take(40).filter_map(chat_picture_id).collect());
+        }
         let text = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
         self.as_mut().set_chats_json(QString::from(text.as_str()));
         // (Kept for the next start: at most every 30 s.)
@@ -3677,8 +3684,10 @@ impl qobject::ChatBackend {
         automatic: bool,
     ) {
         let op = op.to_string();
-        let target: api::bot_invoke::Target =
+        let raw: serde_json::Value =
             serde_json::from_str(&target_json.to_string()).unwrap_or_default();
+        let target: api::bot_invoke::Target =
+            serde_json::from_value(raw.clone()).unwrap_or_default();
         let action: serde_json::Value =
             serde_json::from_str(&action_json.to_string()).unwrap_or_default();
         let inputs: serde_json::Value =
@@ -3692,7 +3701,12 @@ impl qobject::ChatBackend {
             && !teams_cli::policy::current().app_allowed(&target.app_id, false);
         let message_back = api::bot_invoke::message_back(&action, &inputs).filter(|_| !blocked);
         if let Some(text) = message_back.as_ref().and_then(|m| m.display_text.clone()) {
-            let chat = target.thread_id.clone();
+            // A post's card: a reply in the post's thread (reply_root, its
+            // post), as an imBack's.
+            let chat = chat_logic::display_message_conversation(
+                &target.thread_id,
+                raw["reply_root"].as_str().unwrap_or_default(),
+            );
             let mut o = self.outgoing(
                 &chat,
                 chat.clone(),
@@ -4166,7 +4180,12 @@ impl qobject::ChatBackend {
                     }
                     Err(e) => tracing::warn!("presence lookup failed: {}", short_error(&e)),
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                // (Sooner when Trouter says presence pushes may have been
+                // lost while away: Teams reads presence again then.)
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
+                    _ = presence_now().notified() => {}
+                }
                 // Priority access and Notify when available change on other
                 // devices too: read them again every quarter hour.
                 polls += 1;
@@ -5725,7 +5744,11 @@ impl qobject::ChatBackend {
         ids: Vec<String>,
         unread: Vec<String>,
         whole: Vec<teams_cli::event_hub::WholeMessages>,
-        changes: Vec<(String, teams_cli::event_hub::ListChange)>,
+        (rows, edits): (
+            Vec<teams_cli::event_hub::WholeMessages>,
+            Vec<teams_cli::event_hub::MessageChange>,
+        ),
+        mut changes: Vec<(String, teams_cli::event_hub::ListChange)>,
         horizons: Vec<(String, String)>,
         arrived: std::time::Instant,
     ) {
@@ -5776,10 +5799,10 @@ impl qobject::ChatBackend {
         }
         let current = self.rust().current_chat_id.to_string();
         // The chat list's rows brought up to date from the new messages the
-        // push carried whole (each chat's newest), as Teams does without
-        // reading the list (TASK-0492.01).
+        // push carried whole (each chat's newest; files too, TASK-0882), as
+        // Teams does without reading the list (TASK-0492.01).
         let mut applied: HashSet<String> = HashSet::new();
-        for w in whole.iter().filter(|w| w.complete) {
+        for w in rows.iter().filter(|w| w.complete) {
             if let Some(m) = w.messages.iter().max_by_key(|m| chat_logic::message_ms(m))
                 && chat_logic::apply_pushed_message(
                     &mut self.as_mut().rust_mut().chats,
@@ -5788,6 +5811,24 @@ impl qobject::ChatBackend {
                 )
             {
                 applied.insert(w.conversation_id.clone());
+            }
+        }
+        // Edits, deletes and reactions: a row settles them from the push
+        // (TASK-0882), else its chat reads the list as a thread change did.
+        // A chat they're all the push says of leaves its unread state as it
+        // was (an edit or a reaction doesn't make a chat unread).
+        let (settled_rows, unsettled) =
+            chat_logic::settle_message_changes(&mut self.as_mut().rust_mut().chats, &edits);
+        let mut edits_only: HashSet<String> = HashSet::new();
+        for e in &edits {
+            let id = &e.conversation_id;
+            if unsettled.contains(id) {
+                match changes.iter_mut().find(|(i, _)| i == id) {
+                    Some((_, c)) => *c = (*c).max(teams_cli::event_hub::ListChange::Thread),
+                    None => changes.push((id.clone(), teams_cli::event_hub::ListChange::Thread)),
+                }
+            } else if !changes.iter().any(|(i, _)| i == id) {
+                edits_only.insert(id.clone());
             }
         }
         // Whether the list needs a read, and how soon: only for what the
@@ -5836,14 +5877,22 @@ impl qobject::ChatBackend {
         }
         // A read receipt or your own read's echo leaves the unread state
         // as it is: no read-back for those (TASK-0849).
-        let quiet = quiet_pushes(&changes, &echoes);
+        let mut quiet = quiet_pushes(&changes, &echoes);
+        quiet.extend(edits_only.iter().cloned());
+        let settled = edits
+            .iter()
+            .filter(|e| !unsettled.contains(&e.conversation_id))
+            .count();
+        push_stats()
+            .settled
+            .fetch_add(settled as u64, Ordering::Relaxed);
         let mut shown_whole = false;
         if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
             shown_whole = w.complete;
             self.as_mut()
                 .show_from_push(current.clone(), w.messages, w.complete, arrived);
         }
-        let mut list_changed = !applied.is_empty();
+        let mut list_changed = !applied.is_empty() || settled_rows;
         // New notifications: refresh Activity (and its badge).
         if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
             CHAT.with(|b| b.load_activity());
@@ -5915,9 +5964,11 @@ impl qobject::ChatBackend {
         match list_read {
             ListRead::None => {
                 // A read of the list already under way began before these
-                // messages, and its rows replace these: it reads once more
-                // when done.
-                if !applied.is_empty() && CHAT_RELOAD_RUNNING.load(Ordering::SeqCst) {
+                // messages (or the edit a row settled: Codex on #733), and
+                // its rows replace these: it reads once more when done.
+                if (!applied.is_empty() || settled_rows)
+                    && CHAT_RELOAD_RUNNING.load(Ordering::SeqCst)
+                {
                     self.as_mut().reload_chats();
                 }
                 // (What a read of the list would also have checked: the
@@ -5993,6 +6044,9 @@ impl qobject::ChatBackend {
             }
             return;
         }
+        // (A chat read back after a message loss can be older than the
+        // latest hundred: read on until it comes.)
+        let beyond = take_beyond_latest(&ids);
         // Where each chat stood as the request went out.
         let marks = self.rust().unread.marks(ids);
         push_stats().unread_checks.fetch_add(1, Ordering::Relaxed);
@@ -6001,7 +6055,12 @@ impl qobject::ChatBackend {
                 let client = TeamsClient::new().await?;
                 // (Not while the service has asked OST to wait: after it.)
                 client.wait_for_chat_gate().await;
-                api::messages::chat_unread_states(&client).await
+                let states = if beyond.is_empty() {
+                    api::messages::chat_unread_states(&client).await
+                } else {
+                    api::messages::chat_unread_states_covering(&client, &beyond).await
+                };
+                states.map(|s| (client.session(), s))
             }
             .await;
             let again = |qt: &cxx_qt::CxxQtThread<qobject::ChatBackend>| {
@@ -6009,8 +6068,8 @@ impl qobject::ChatBackend {
                     let _ = qt.queue(|this| this.check_unread());
                 }
             };
-            let states: HashMap<String, bool> = match result {
-                Ok(s) => s.into_iter().collect(),
+            let (session, states): (u64, HashMap<String, bool>) = match result {
+                Ok((session, s)) => (session, s.into_iter().collect()),
                 Err(e) => {
                     tracing::warn!("unread state failed: {}", short_error(&e));
                     again(&qt);
@@ -6019,6 +6078,10 @@ impl qobject::ChatBackend {
             };
             again(&qt);
             let _ = qt.queue(move |mut this| {
+                // (Not for a sign-in that has ended meanwhile.)
+                if teams_cli::auth::session() != session {
+                    return;
+                }
                 let current = this.rust().current_chat_id.to_string();
                 if this
                     .as_mut()
@@ -8547,6 +8610,9 @@ impl qobject::ChatBackend {
                         let n = json.len() as i64;
                         this.as_mut()
                             .set_messages_json(QString::from(json.as_str()));
+                        // The chat's senders' pictures, ahead of the
+                        // avatars made as it scrolls (TASK-0853).
+                        super::prefetch_photos(message_senders(&json));
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
                         // (A message shown from a push after this load kept
                         // its timeline is in the kept one, not in `json`.)
@@ -8678,13 +8744,30 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // The chat sync first (at start, its delta from the kept
+                // token, as Teams asks before it counts unread chats): an
+                // empty chat made while OST was closed brings its AddMember
+                // in it (TASK-0707). The Communities section asks for the
+                // same sync, so this adds no request.
+                if !client.is_personal()
+                    && let Err(e) = api::engage_communities(&client).await
+                {
+                    tracing::debug!("chat sync before the unread read: {}", short_error(&e));
+                }
                 client.wait_for_chat_gate().await;
-                api::messages::unread_chat_ids(&client).await
+                anyhow::Ok((
+                    client.session(),
+                    api::messages::unread_chat_ids(&client).await?,
+                ))
             }
             .await;
             match result {
-                Ok(ids) => {
+                Ok((session, ids)) => {
                     let _ = qt.queue(move |mut this| {
+                        // (Not for a sign-in that has ended meanwhile.)
+                        if teams_cli::auth::session() != session {
+                            return;
+                        }
                         let current = this.rust().current_chat_id.to_string();
                         for id in ids.into_iter().filter(|i| *i != current) {
                             this.as_mut().rust_mut().unread.insert(id);
@@ -11980,6 +12063,8 @@ pub(super) struct PushStats {
     pub(super) conversation: AtomicU64,
     pub(super) thread: AtomicU64,
     pub(super) message: AtomicU64,
+    /// Edits, deletes and reactions rows settled from the push (TASK-0882).
+    pub(super) settled: AtomicU64,
     pub(super) list_reads: AtomicU64,
     pub(super) unread_checks: AtomicU64,
     logged_ms: AtomicU64,
@@ -12014,6 +12099,7 @@ pub(super) fn note_push_stats() {
         conversation = take(&s.conversation),
         thread = take(&s.thread),
         message = take(&s.message),
+        settled = take(&s.settled),
         list_reads = take(&s.list_reads),
         unread_checks = take(&s.unread_checks),
         "chat pushes in the last minute"
@@ -12308,6 +12394,61 @@ fn schedule_urgent_repeats(
     });
 }
 
+/// Wakes the presence poll at once ([`poll_presence_now`]).
+fn presence_now() -> &'static tokio::sync::Notify {
+    static NOW: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+    NOW.get_or_init(tokio::sync::Notify::new)
+}
+
+/// Reads the watched people's presence now instead of at the next minute:
+/// Trouter said presence pushes may have been lost while the socket was
+/// away (`trouter.message_loss`, tag "", Teams' TrouterPresenceListener).
+pub(crate) fn poll_presence_now() {
+    presence_now().notify_one();
+}
+
+/// The picture a chat list row asks for (ChatList.qml's avatar): the 1:1
+/// person's, or a group chat's merged one (not a meeting's), with its name.
+fn chat_picture_id(c: &serde_json::Value) -> Option<(String, String)> {
+    let name = c["name"].as_str().unwrap_or_default().to_string();
+    let id = c["id"].as_str().unwrap_or_default();
+    // (ChatList.qml's isMeeting: a truthy `meeting`, or a meeting's id)
+    let meeting = match &c["meeting"] {
+        serde_json::Value::Null => false,
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::String(s) => !s.is_empty(),
+        _ => true,
+    } || id.starts_with("19:meeting_");
+    match c["peerMri"].as_str().filter(|m| !m.is_empty()) {
+        Some(mri) => Some((mri.to_string(), name)),
+        None if c["isGroup"].as_bool() == Some(true) && !meeting && !id.is_empty() => {
+            Some((format!("chat:{id}"), name))
+        }
+        None => None,
+    }
+}
+
+/// A chat's senders (newest first, people only) with their names, as its
+/// message avatars ask for their pictures.
+fn message_senders(json: &str) -> Vec<(String, String)> {
+    let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    list.iter()
+        .rev()
+        .filter(|m| m["sender_app"].as_str().unwrap_or_default().is_empty())
+        .filter_map(|m| {
+            let mri = m["sender_mri"]
+                .as_str()
+                .filter(|s| s.starts_with("8:orgid:"))?;
+            Some((
+                mri.to_string(),
+                m["sender"].as_str().unwrap_or_default().to_string(),
+            ))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
 mod reach_tests;
@@ -12315,3 +12456,57 @@ mod reach_tests;
 #[cfg(test)]
 #[path = "backend_chat_upload_tests.rs"]
 mod upload_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod picture_prefetch_tests {
+    use super::*;
+
+    // TASK-0853: the pictures asked for ahead are the ones the rows and the
+    // message avatars ask for.
+    #[test]
+    fn prefetched_pictures_are_the_rows_and_senders() {
+        let p = "8:orgid:4287e791-1b98-4963-8b94-281c50472683";
+        assert_eq!(
+            chat_picture_id(
+                &json!({"id": "19:a_b@unq.gbl.spaces", "name": "Ann Lee", "peerMri": p})
+            ),
+            Some((p.to_string(), "Ann Lee".to_string()))
+        );
+        assert_eq!(
+            chat_picture_id(&json!({"id": "19:g@thread.v2", "name": "Crew", "isGroup": true})),
+            Some(("chat:19:g@thread.v2".to_string(), "Crew".to_string()))
+        );
+        // a meeting's chat keeps its glyph; a channel or a row without a
+        // person has no picture to ask for
+        assert_eq!(
+            chat_picture_id(&json!({"id": "19:meeting_x@thread.v2", "isGroup": true})),
+            None
+        );
+        assert_eq!(
+            chat_picture_id(
+                &json!({"id": "19:g@thread.v2", "isGroup": true, "meeting": {"id": "m"}})
+            ),
+            None
+        );
+        assert_eq!(chat_picture_id(&json!({"id": "19:c@thread.tacv2"})), None);
+        let msgs = json!([
+            {"sender_mri": p, "sender": "Ann Lee"},
+            {"sender_mri": "28:bot", "sender": "Bot"},
+            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000001", "sender": "Bo", "sender_app": "x"},
+            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000002", "sender": "Cy"}
+        ])
+        .to_string();
+        assert_eq!(
+            message_senders(&msgs),
+            vec![
+                (
+                    "8:orgid:00000000-0000-0000-0000-000000000002".to_string(),
+                    "Cy".to_string()
+                ),
+                (p.to_string(), "Ann Lee".to_string())
+            ]
+        );
+        assert!(message_senders("not json").is_empty());
+    }
+}

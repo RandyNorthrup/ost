@@ -89,6 +89,7 @@ pub mod profile;
 pub mod project_agent;
 pub mod quick_access;
 pub mod quick_views;
+pub mod quiet_chats;
 pub mod reader_text;
 pub mod recaps;
 pub mod recent_files;
@@ -113,6 +114,7 @@ pub mod tfl_people;
 pub mod translation;
 pub mod updates;
 pub mod url_preview;
+pub mod user_props;
 pub mod versions;
 pub mod video_clips;
 pub mod voicemail;
@@ -126,8 +128,8 @@ pub use chat::{
     known_one_on_one_thread, set_messaging_disabled,
 };
 pub use chat_sync::{
-    Community, community_link, community_link_text, community_unfollow_or_leave,
-    engage_communities, known_communities, mark_community_read,
+    Community, chat_recovered, community_link, community_link_text, community_unfollow_or_leave,
+    engage_communities, known_communities, mark_community_read, new_chats_after_loss,
 };
 pub use me::UserInfo;
 pub use presence::PresenceInfo;
