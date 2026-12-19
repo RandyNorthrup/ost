@@ -5408,14 +5408,14 @@ Item {
             text: orc.chip.status || ""; font.family: orc.th.font; font.pixelSize: 10
             color: orc.chip.free ? orc.th.pick("#0E700E", "#54B054", "#54B054") : (orc.chip.color || orc.th.textSecondary)
         }
-        Item {
+        // (By keyboard too: a Tab stop, Space or Enter.)
+        PopupCloseButton {
             visible: !!orc.chip.remove
             x: parent.width - 11 - 20; y: 7; width: 20; height: 20
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: orc.th.pick("#424242", "#D6D6D6", "#D6D6D6") }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: if (orc.chip.remove) orc.chip.remove() }
-            Accessible.role: Accessible.Button
-            Accessible.name: orc.chip.status ? qsTr("Remove %1, availability %2").arg(orc.chip.name || "").arg(orc.chip.status) : qsTr("Remove %1").arg(orc.chip.name || "")
+            th: orc.th; hoverFill: false
+            glyph: orc.th.pick("#424242", "#D6D6D6", "#D6D6D6")
+            label: orc.chip.status ? qsTr("Remove %1, availability %2").arg(orc.chip.name || "").arg(orc.chip.status) : qsTr("Remove %1").arg(orc.chip.name || "")
+            onClicked: if (orc.chip.remove) orc.chip.remove()
         }
         Accessible.role: Accessible.StaticText
         Accessible.name: orc.chip.status ? orc.chip.name + ", " + orc.chip.status : (orc.chip.name || "")
