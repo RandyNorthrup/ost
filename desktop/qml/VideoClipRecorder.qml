@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -80,14 +83,14 @@ Popup {
     property int clipH: 0
 
     function cacheFile(name) {
-        return backend.recorderFile(name)
+        return Backends.core.recorderFile(name)
     }
     function reset() {
         if (stage === "recording" || stage === "paused") { discardOnStop = true; engineStop() }
         screen.active = false
         player.stop()
         player.source = ""
-        for (const sg of segments) backend.removeRecorderFile(sg.path)
+        for (const sg of segments) Backends.core.removeRecorderFile(sg.path)
         segments = []
         selected = -1
         playhead = 0
@@ -109,8 +112,8 @@ Popup {
         const live = stage === "recording" || stage === "paused" ? recordingFile : ""
         const frameFiles = shots.concat(...segments.map(sg => sg.shots || []))
         reset()
-        if (live) backend.removeRecorderFile(live)
-        for (const f of frameFiles) backend.removeRecorderFile(f)
+        if (live) Backends.core.removeRecorderFile(live)
+        for (const f of frameFiles) Backends.core.removeRecorderFile(f)
         close()
     }
     function openFor(chat) {
@@ -171,7 +174,7 @@ Popup {
         screen.active = false
         if (discardOnStop) {
             discardOnStop = false
-            backend.removeRecorderFile(path)
+            Backends.core.removeRecorderFile(path)
             // Record again: straight into a new recording.
             if (stage === "recording" || stage === "paused") startRecording()
             return
@@ -263,7 +266,7 @@ Popup {
         const gone = segments[selected]
         const list = segments.filter((_, k) => k !== selected)
         // A recording no part uses any more goes.
-        if (!list.some(x => x.path === gone.path)) backend.removeRecorderFile(gone.path)
+        if (!list.some(x => x.path === gone.path)) Backends.core.removeRecorderFile(gone.path)
         if (list.length === 0) { segments = []; player.stop(); player.source = ""; selected = -1; stage = "setup"; return }
         segments = list
         selected = Math.min(selected, list.length - 1)
@@ -335,7 +338,7 @@ Popup {
     /// device's chosen one, and never another (ClipFrames).
     property var micList: []
     function loadMics() {
-        micList = JSON.parse(callBackend.audioDevices()).inputDevices || []
+        micList = JSON.parse(Backends.call.audioDevices()).inputDevices || []
     }
     // ---- Effects (Stream's Backdrop and Effects menu; TASK-0137) ----
     ClipEffectsState { id: fx }
@@ -367,7 +370,7 @@ Popup {
     /// The cameras (Settings > Devices' list): [{path, name}].
     property var cameraList: []
     function loadCameras() {
-        cameraList = JSON.parse(callBackend.videoDevices()).devices || []
+        cameraList = JSON.parse(Backends.call.videoDevices()).devices || []
     }
     onOpenedChanged: if (opened) { loadCameras(); loadMics() }
     /// The camera the menu checks: the one picked here, else the one open
@@ -462,8 +465,8 @@ Popup {
         visible: rec.stage === "review"
         x: 696; icon: "arrow-download-20"; label: qsTr("Download recording")
         onClicked: {
-            if (rec.untouched) backend.saveRecording(rec.segments[0].path)
-            else { rec.saveAfterRender = true; backend.renderClip(JSON.stringify(rec.editSpec())) }
+            if (rec.untouched) Backends.core.saveRecording(rec.segments[0].path)
+            else { rec.saveAfterRender = true; Backends.core.renderClip(JSON.stringify(rec.editSpec())) }
         }
     }
     Rectangle { visible: rec.stage === "review"; x: 741.7; y: 18; width: 0.67; height: 20; color: rec.th.divider }
@@ -551,7 +554,7 @@ Popup {
                 Image {
                     anchors.fill: parent
                     visible: rec.backdropOn && fx.backdrop.kind === "image"
-                    source: { backend.emoticonsVersion; return backend.picture(rec.backdropOn && fx.backdrop.kind === "image" ? fx.backdrop.url : "") }
+                    source: { Backends.core.emoticonsVersion; return Backends.core.picture(rec.backdropOn && fx.backdrop.kind === "image" ? fx.backdrop.url : "") }
                     fillMode: fx.backdrop.upload ? Image.PreserveAspectCrop : Image.Stretch
                     sourceSize.width: 1920
                     smooth: !fx.backdrop.upload
@@ -658,7 +661,7 @@ Popup {
         Image {
             anchors.fill: parent
             visible: fx.frame >= 0 && rec.effectsOn
-            source: { backend.emoticonsVersion; return backend.picture(fx.frame >= 0 ? catalog.url(catalog.frames[fx.frame].url) : "") }
+            source: { Backends.core.emoticonsVersion; return Backends.core.picture(fx.frame >= 0 ? catalog.url(catalog.frames[fx.frame].url) : "") }
             smooth: false
             asynchronous: true
         }
@@ -685,10 +688,10 @@ Popup {
         }
     }
     // The effects' pictures (Microsoft's, from Stream's CDN), as textures.
-    Image { id: lutImage; visible: false; smooth: true; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture(fxStage.filterDef && fxStage.filterDef.lut ? catalog.url(fxStage.filterDef.lut.url) : "") } }
-    Image { id: spriteImage; visible: false; smooth: true; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture(fxStage.filterDef && fxStage.filterDef.sprite ? catalog.url(fxStage.filterDef.sprite.url) : "") } }
-    Image { id: overlayImage; visible: false; smooth: true; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture(fxStage.filterDef && fxStage.filterDef.overlay ? catalog.url(fxStage.filterDef.overlay.url) : "") } }
-    Image { id: boardImage; visible: false; smooth: false; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture(pictureLayer.boardDef ? catalog.url(pictureLayer.boardDef.url) : "") } }
+    Image { id: lutImage; visible: false; smooth: true; asynchronous: true; source: { Backends.core.emoticonsVersion; return Backends.core.picture(fxStage.filterDef && fxStage.filterDef.lut ? catalog.url(fxStage.filterDef.lut.url) : "") } }
+    Image { id: spriteImage; visible: false; smooth: true; asynchronous: true; source: { Backends.core.emoticonsVersion; return Backends.core.picture(fxStage.filterDef && fxStage.filterDef.sprite ? catalog.url(fxStage.filterDef.sprite.url) : "") } }
+    Image { id: overlayImage; visible: false; smooth: true; asynchronous: true; source: { Backends.core.emoticonsVersion; return Backends.core.picture(fxStage.filterDef && fxStage.filterDef.overlay ? catalog.url(fxStage.filterDef.overlay.url) : "") } }
+    Image { id: boardImage; visible: false; smooth: false; asynchronous: true; source: { Backends.core.emoticonsVersion; return Backends.core.picture(pictureLayer.boardDef ? catalog.url(pictureLayer.boardDef.url) : "") } }
     // The animated filters' sprite: one cell further every 1/fps s.
     Timer {
         id: spriteTimer
@@ -1000,10 +1003,10 @@ Popup {
     // The font size and speed stay as set (Teams keeps them on the device).
     QtObject {
         id: promptSettings
-        property int fontSize: parseInt(settingsBackend.setting("teleprompterFontSize")) || 48
-        property int speed: parseInt(settingsBackend.setting("teleprompterScrollSpeed")) || 100
-        onFontSizeChanged: settingsBackend.setSetting("teleprompterFontSize", String(fontSize))
-        onSpeedChanged: settingsBackend.setSetting("teleprompterScrollSpeed", String(speed))
+        property int fontSize: parseInt(Backends.settings.setting("teleprompterFontSize")) || 48
+        property int speed: parseInt(Backends.settings.setting("teleprompterScrollSpeed")) || 100
+        onFontSizeChanged: Backends.settings.setSetting("teleprompterFontSize", String(fontSize))
+        onSpeedChanged: Backends.settings.setSetting("teleprompterScrollSpeed", String(speed))
     }
     property string script: ""
     onScriptChanged: teleprompter.word = 0
@@ -1188,7 +1191,7 @@ Popup {
                 text: qsTr("Only people in this chat can view your clip. By creating a clip, you’re consenting to be recorded. ") + "<a href=\"https://go.microsoft.com/fwlink/p/?linkid=857875\">" + qsTr("Privacy statement") + "</a>"
                 textFormat: Text.StyledText; linkColor: rec.th.brandForeground1
                 font.family: rec.th.font; font.pixelSize: 12; color: rec.th.text
-                onLinkActivated: l => backend.openExternal(l)
+                onLinkActivated: l => Backends.core.openExternal(l)
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
         }
@@ -1420,12 +1423,12 @@ Popup {
     function pickSong(cat, song) {
         const url = musicBase + "audio/" + song[2] + ".aac"
         music = { id: song[2], name: song[0], artist: song[1], url: url, cover: musicBase + cat.cover, path: "", level: music ? music.level : 15 }
-        callBackend.fetchMusic(url)
+        Backends.call.fetchMusic(url)
         songPreview.stop()
         musicPanel.visible = false
     }
     Connections {
-        target: callBackend
+        target: Backends.call
         function onMusicReady(url, path) {
             if (!rec.music || rec.music.url !== url) return
             if (!path) { rec.music = null; return }
@@ -1499,7 +1502,7 @@ Popup {
                                         id: songPlay
                                         x: 4; y: 4; width: 46; height: 46; radius: 4
                                         clip: true
-                                        Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture(rec.musicBase + catCol.modelData.cover) }
+                                        Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.picture(rec.musicBase + catCol.modelData.cover) }
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true }
                                         FluentIcon { anchors.centerIn: parent; name: songPreview.url === song.url && songPreview.playbackState === MediaPlayer.PlayingState ? "pause-20-filled" : "play-20-filled"; size: 20; color: "white" }
                                         function playOrStop() {
@@ -1582,7 +1585,7 @@ Popup {
                     color: closeRecHover.hovered ? rec.th.brandHover : rec.th.brand
                     Text { id: closeText; anchors.centerIn: parent; text: qsTr("Close recording"); font.family: rec.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rec.th.onFill(hcFill5, "white") }
                     HoverHandler { id: closeRecHover; cursorShape: Qt.PointingHandCursor }
-                    function closeRecording() { backend.removeRecorderFile(String(rec.clipPath)); rec.reset(); rec.close() }
+                    function closeRecording() { Backends.core.removeRecorderFile(String(rec.clipPath)); rec.reset(); rec.close() }
                     TapHandler { onTapped: hcFill5.closeRecording() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Close recording")
@@ -1606,12 +1609,12 @@ Popup {
 
     property bool saveAfterRender: false
     Connections {
-        target: backend
+        target: Backends.core
         function onClipRendered(json) {
             if (!rec.saveAfterRender) return
             rec.saveAfterRender = false
             const r = JSON.parse(json)
-            if (r.path) { backend.saveRecording(r.path); backend.removeRecorderFile(r.path) }
+            if (r.path) { Backends.core.saveRecording(r.path); Backends.core.removeRecorderFile(r.path) }
         }
     }
     // Test hooks (--recorder-test). `testSilent` records without the

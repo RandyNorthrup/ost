@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
@@ -22,12 +26,14 @@ import QtQuick.Shapes
 // Error (a command), Retry / Cancel.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// callBackend.roomRemoteJson: {view, error, roomName, caps, state}.
     property var remote: ({})
     signal closed()
     signal command(string name)
     signal retry()
-    color: theme.pane
+    color: root.th.pane
 
     readonly property string view: remote.view || "loading"
     readonly property var caps: remote.caps || ({})
@@ -45,10 +51,10 @@ Rectangle {
     readonly property bool videoOn: st.toggleCamera === true
     readonly property bool captionsOn: st.toggleCaptions === true
 
-    readonly property color ink: theme.pick("#242424", "#FFFFFF", "#FFFFFF")
-    readonly property color inkSoft: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
-    readonly property color offGlyph: theme.pick("#C7C7C7", "#5C5C5C", "#3FF23F")
-    readonly property color offText: theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")
+    readonly property color ink: root.th.pick("#242424", "#FFFFFF", "#FFFFFF")
+    readonly property color inkSoft: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+    readonly property color offGlyph: root.th.pick("#C7C7C7", "#5C5C5C", "#3FF23F")
+    readonly property color offText: root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")
 
     function layoutName(id) {
         switch (id) {
@@ -71,21 +77,21 @@ Rectangle {
             x: 20.67; y: 17.67; height: 22
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Room Remote")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Rectangle {
             x: parent.width - 52; y: 13.67; width: 32; height: 30; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(parent, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(parent, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
     }
 
     // Reaching the room: Fluent's spinner (32), centred in the panel.
@@ -96,13 +102,13 @@ Rectangle {
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
-            ShapePath { strokeWidth: 3; strokeColor: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); fillColor: "transparent"; capStyle: ShapePath.RoundCap
+            ShapePath { strokeWidth: 3; strokeColor: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); fillColor: "transparent"; capStyle: ShapePath.RoundCap
                 PathAngleArc { centerX: 16; centerY: 16; radiusX: 14.5; radiusY: 14.5; startAngle: 0; sweepAngle: 360 } }
         }
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
-            ShapePath { strokeWidth: 3; strokeColor: theme.brand; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+            ShapePath { strokeWidth: 3; strokeColor: root.th.brand; fillColor: "transparent"; capStyle: ShapePath.RoundCap
                 PathAngleArc { centerX: 16; centerY: 16; radiusX: 14.5; radiusY: 14.5; startAngle: -90; sweepAngle: 100 } }
             RotationAnimator on rotation { from: 0; to: 360; duration: 1500; loops: Animation.Infinite; running: root.visible && root.view === "loading" }
         }
@@ -124,7 +130,7 @@ Rectangle {
         Text {
             x: 15.96; y: pad.at(23.56, 1)
             text: qsTr("Controlling", "x.roomremote:app_header_connected_to")
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+            font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
             lineHeight: 16; lineHeightMode: Text.FixedHeight
             color: root.ink
         }
@@ -132,7 +138,7 @@ Rectangle {
             x: 15.96; y: pad.at(37.7, 1); width: pad.width - 32; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.remote.roomName || ""
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
             color: root.ink
         }
@@ -172,7 +178,7 @@ Rectangle {
                 id: layoutMenu
                 padding: 0
                 x: (layoutControl.width - width) / 2; y: -height - 7.33
-                background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
+                background: FluentSurface { depth: 8; radius: 4; color: root.th.surface }
                 contentItem: Column {
                     Repeater {
                         model: root.layouts
@@ -180,13 +186,13 @@ Rectangle {
                             id: li
                             required property string modelData
                             width: liText.implicitWidth + 12; height: 32; radius: 4
-                            color: liHover.hovered ? theme.menuHover : "transparent"
+                            color: liHover.hovered ? root.th.menuHover : "transparent"
                             Text {
                                 id: liText
                                 x: 6; anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: root.layoutName(li.modelData)
-                                font.family: theme.font; font.pixelSize: 14
+                                font.family: root.th.font; font.pixelSize: 14
                                 color: root.inkSoft
                             }
                             HoverHandler { id: liHover; cursorShape: Qt.PointingHandCursor }
@@ -224,12 +230,12 @@ Rectangle {
         Rectangle {
             x: (pad.width - width) / 2; y: pad.at(420.77, 5)
             width: 120; height: 40; radius: 4
-            color: leaveHover.hovered && root.canLeave ? theme.menuHover : theme.surface
-            border.width: 0.67; border.color: theme.stroke
+            color: leaveHover.hovered && root.canLeave ? root.th.menuHover : root.th.surface
+            border.width: 0.67; border.color: root.th.stroke
             Text {
                 anchors.centerIn: parent
                 text: qsTr("Disconnect room", "x.roomremote:app_remote_end_call")
-                font.family: theme.font; font.pixelSize: 12
+                font.family: root.th.font; font.pixelSize: 12
                 color: root.canLeave ? root.ink : root.offText
             }
             HoverHandler { id: leaveHover; cursorShape: root.canLeave ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -264,9 +270,9 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: rc.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: !rc.enabledControl ? root.offText : rc.hoverBrand && rc.hot ? theme.brand : rc.labelColor
+            color: !rc.enabledControl ? root.offText : rc.hoverBrand && rc.hot ? root.th.brand : rc.labelColor
             HoverHandler { id: rcLabelHover; cursorShape: rc.enabledControl ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: rc.enabledControl; onTapped: rc.clicked() }
         }

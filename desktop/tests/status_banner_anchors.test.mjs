@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+// TASK-0854: every view in Main.qml sits below the top banners and the
+// status line (statusBar, under appBanner), so no scroll viewport runs
+// under either; nothing anchors to the status line's top, as when it sat
+// at the window's bottom and Settings, Calendar and Calls scrolled under
+// it. `node --test desktop/tests/`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const main = readFileSync(new URL("../qml/Main.qml", import.meta.url), "utf8");
+
+test("views anchor below the status line, which sits under the app banner", () => {
+    const tops = [...main.matchAll(/anchors\s*\{[^}]*\btop:\s*([A-Za-z]+)\.bottom/g)].map(m => m[1]);
+    assert.ok(tops.filter(t => t === "statusBar").length >= 30, "views below statusBar: " + tops.filter(t => t === "statusBar").length);
+    // only the status line itself hangs from the app banner
+    assert.equal(tops.filter(t => t === "appBanner").length, 1);
+    assert.match(main, /StatusBanner\s*\{\s*id:\s*statusBar\s*anchors\s*\{\s*top:\s*appBanner\.bottom/);
+});
+
+test("nothing is anchored to the status line's top, or keeps it at the window's bottom", () => {
+    assert.doesNotMatch(main, /statusBar\.top/);
+    const block = main.slice(main.indexOf("id: statusBar"), main.indexOf("id: statusBar") + 300);
+    assert.doesNotMatch(block, /bottom:\s*parent\.bottom/);
+});
+
+// Issue #671's dismiss, carried onto the line at the top (#694 had its own
+// button on the bottom line): Main's StatusBanner is dismissible and its
+// button clears the line through the backend.
+test("the status line can be dismissed, through the backend", () => {
+    const block = main.slice(main.indexOf("id: statusBar"), main.indexOf("id: statusBar") + 600);
+    assert.match(block, /\bdismissible:\s*true\b/);
+    assert.match(block, /onDismissRequested:\s*backend\.dismissStatus\(\)/);
+});

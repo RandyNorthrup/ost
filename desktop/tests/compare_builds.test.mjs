@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // desktop/packaging/compare-builds.sh: a release's downloaded files against
 // a rebuild (docs/security/reproducible-builds.md). GitHub publishes "~" in
 // a file name as ".", so a downloaded .deb (1.ubuntu26.04) is the rebuild's

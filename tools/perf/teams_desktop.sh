@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # teams_desktop.sh: Teams desktop (new Teams on Windows 11 testpc1, signed in as ost-test1) side of
 # the perf benchmark (docs/perf/benchmarks.md). Runs on the laptop; drives testpc1 over ssh with
 # teams_desktop.ps1 and the Teams WebView2 over a CDP tunnel with teams_cdp.mjs.
@@ -77,7 +79,7 @@ case "$cmd" in
     n=${1:-5}; list=${2:-}; tunnel_up
     L=$(load_note)
     with_buildlock node "$HERE/teams_cdp.mjs" run --port "$LPORT" --client teams-desktop --host testpc1 --out "$OUT" --runs "$n" --load "$L" --load-cmd "$0" ${list:+--metrics "$list"} ;;
-  receive)   # receive_latency: watch targets.json group_chat for N s (default 150) while ping.sh
+  receive)   # receive_latency: watch targets.json receive_chat for N s (default 150) while ping.sh
              # sends from SENDER (default linuxlt, as OST Test 2); see tools/perf/README.md
     secs=${1:-150}; tunnel_up; L=$(load_note)
     CDP receive --port "$LPORT" --client teams-desktop --host testpc1 --out "$OUT" --load "$L" --secs "$secs" --sender-host "${SENDER:-linuxlt}" ;;

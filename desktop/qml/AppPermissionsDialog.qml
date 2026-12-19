@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -14,6 +17,8 @@ import QtQuick.Controls.Basic
 // tab's web view honours them.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     onAboutToShow: inside.active = true
     property string appId: ""
     readonly property var info: { const p = appHostBackend.appPermissionsJson ? JSON.parse(appHostBackend.appPermissionsJson) : null; return p && p.app === appId ? p : null }
@@ -23,8 +28,8 @@ Popup {
     width: 600; padding: 24
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
     // What it shows, made when it first opens (TASK-0492).
     contentItem: Loader {
         id: inside
@@ -37,12 +42,12 @@ Popup {
                     Rectangle { width: 28; height: 28; radius: 4; color: "transparent"
                         Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.info && root.info.icon ? root.info.icon : "") }
                             sourceSize: Qt.size(56, 56); fillMode: Image.PreserveAspectFit; asynchronous: true } }
-                    Text { x: 44; y: 3; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.info && root.info.name ? root.info.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                    Text { x: 44; y: 3; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.info && root.info.name ? root.info.name : ""; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                     Rectangle {
                         id: hcFill1
                         anchors.right: parent.right; width: 32; height: 31.3; radius: 4
-                        color: closeHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textSecondary) }
+                        color: closeHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textSecondary) }
                         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.close() }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -53,31 +58,31 @@ Popup {
                     visible: !!root.info && !!root.info.preapproved
                     width: parent.width; wrapMode: Text.Wrap
                     textFormat: Text.RichText
-                    text: "<style>a { color: " + theme.brandForeground1 + "; text-decoration: none; }</style>" + qsTr("This app has permissions enabled by default for your convenience. Adjust these permissions at any time. <0>%1</0>").arg(qsTr("Learn more")).replace("<0>", "<a href=\"https://go.microsoft.com/fwlink/?linkid=2166702&clcid=0x409\">").replace("</0>", "</a>")
-                    linkColor: theme.brandForeground1
+                    text: "<style>a { color: " + root.th.brandForeground1 + "; text-decoration: none; }</style>" + qsTr("This app has permissions enabled by default for your convenience. Adjust these permissions at any time. <0>%1</0>").arg(qsTr("Learn more")).replace("<0>", "<a href=\"https://go.microsoft.com/fwlink/?linkid=2166702&clcid=0x409\">").replace("</0>", "</a>")
+                    linkColor: root.th.brandForeground1
                     onLinkActivated: link => backend.openExternal(link)
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 12; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 Item { width: 1; height: 30 }
-                Text { visible: !!root.info && !!root.info.loading; text: qsTr("Loading…"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { visible: !!root.info && !!root.info.loading; text: qsTr("Loading…"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 Repeater {
                     model: root.info && root.info.items ? root.info.items : []
                     Item {
                         id: row
                         required property var modelData
                         width: root.availableWidth; height: 40
-                        FluentIcon { x: 0; y: 2; name: root.icons[row.modelData.kind] || "shield-keyhole-20"; size: 20; color: theme.text }
-                        Text { x: 35; y: 0; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: row.modelData.title; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                        Text { visible: !!row.modelData.subtitle; x: 35; y: 22.5; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: row.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; color: theme.text }
+                        FluentIcon { x: 0; y: 2; name: root.icons[row.modelData.kind] || "shield-keyhole-20"; size: 20; color: root.th.text }
+                        Text { x: 35; y: 0; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: row.modelData.title; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                        Text { visible: !!row.modelData.subtitle; x: 35; y: 22.5; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: row.modelData.subtitle; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Light; color: root.th.text }
                         // Fluent switch (40 x 20, brand when on).
                         Rectangle {
                             anchors.right: parent.right; anchors.rightMargin: 8; y: 1
                             width: 40; height: 20; radius: 10
-                            color: row.modelData.on ? (swHover.hovered ? theme.brandHover : theme.checkedFill) : "transparent"
-                            border.width: row.modelData.on ? 0 : 1; border.color: theme.textSecondary
-                            Rectangle { width: 14; height: 14; radius: 7; anchors.verticalCenter: parent.verticalCenter; x: row.modelData.on ? parent.width - width - 3 : 3; color: row.modelData.on ? theme.hc("white", "#000000") : theme.textSecondary }
+                            color: row.modelData.on ? (swHover.hovered ? root.th.brandHover : root.th.checkedFill) : "transparent"
+                            border.width: row.modelData.on ? 0 : 1; border.color: root.th.textSecondary
+                            Rectangle { width: 14; height: 14; radius: 7; anchors.verticalCenter: parent.verticalCenter; x: row.modelData.on ? parent.width - width - 3 : 3; color: row.modelData.on ? root.th.hc("white", "#000000") : root.th.textSecondary }
                             HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: appHostBackend.setAppPermission(root.appId, row.modelData.kind, !row.modelData.on) }
                             Accessible.role: Accessible.CheckBox; Accessible.name: row.modelData.title; Accessible.checked: !!row.modelData.on

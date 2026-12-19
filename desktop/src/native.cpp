@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Small native helpers cxx-qt-lib has no binding for.
 #include <QtCore/QLocale>
 #include <QtCore/QMimeData>
@@ -108,6 +111,35 @@ extern "C" bool ost_image_rgba(const char *path, int side, unsigned char *out, s
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
 #include <QtGui/QWindow>
+
+// A person's or group chat's cached picture as the round avatar Teams draws
+// (TASK-0853): the picture scaled to `size` square and filled into a circle
+// with antialiased edges, transparent outside, saved as PNG to `dst`. An
+// avatar then shows it with a plain Image, decoded at once: on the first
+// frame on every renderer (a Canvas drew it a moment later, with initials
+// meanwhile). Any thread (QImage and QPainter on an image are). False when
+// the picture doesn't decode or the PNG can't be written.
+extern "C" bool ost_round_picture(const char *src, const char *dst, int size) noexcept
+{
+    if (!src || !dst || size <= 0 || size > 1024)
+        return false;
+    QImageReader reader(QString::fromUtf8(src));
+    reader.setAutoTransform(true);
+    const QImage in = reader.read();
+    if (in.isNull())
+        return false;
+    QImage out(size, size, QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    {
+        QPainter p(&out);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QBrush(in.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
+        p.drawEllipse(QRectF(0, 0, size, size));
+    }
+    return out.save(QString::fromUtf8(dst), "PNG");
+}
 
 // Teams' taskbar badge (Windows' overlay on the taskbar button, measured
 // on winpc, 2026-11-08): a 16 px overlay on the 24 px icon, bottom-right.
@@ -288,9 +320,69 @@ extern "C" void ost_quit_application() noexcept
     QGuiApplication::exit(0);
 }
 
+#include <QtCore/QSocketNotifier>
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <unistd.h>
+
+// SIGTERM, SIGINT and SIGHUP (a session logging out, systemctl stopping
+// OST's scope, kill <pid>, Ctrl+C in a terminal) quit OST as its own Quit
+// does, so the teardown after the event loop runs (TASK-0864): web views
+// and profiles close while QML can take Chromium's replies, a signed-out
+// account's web storage is wiped, an added account's profile removed, the
+// instance socket released, and Qt WebEngine ends its zygote and renderers
+// and writes its cookies and storage. Killed outright, OST skipped all of
+// it. A second signal while quitting ends OST at once, as the signal's
+// default does.
+static int quitPipe[2] = {-1, -1};
+static volatile sig_atomic_t quitSignalled = 0;
+
+extern "C" void ostQuitSignalHandler(int sig)
+{
+    if (quitSignalled) {
+        // Async-signal-safe: back to the default action, which ends OST.
+        std::signal(sig, SIG_DFL);
+        std::raise(sig);
+        return;
+    }
+    quitSignalled = 1;
+    const int saved = errno;
+    const char byte = 1;
+    // Async-signal-safe: one byte to a non-blocking pipe the GUI thread
+    // watches (a full pipe already has a quit pending).
+    [[maybe_unused]] const auto written = ::write(quitPipe[1], &byte, 1);
+    errno = saved;
+}
+
+extern "C" bool ost_quit_on_signals() noexcept
+{
+    if (!onGuiThread())
+        return false;
+    if (quitPipe[0] >= 0)
+        return true;
+    if (::pipe2(quitPipe, O_CLOEXEC | O_NONBLOCK) != 0)
+        return false;
+    auto *notifier = new QSocketNotifier(quitPipe[0], QSocketNotifier::Read, QCoreApplication::instance());
+    QObject::connect(notifier, &QSocketNotifier::activated, notifier, [notifier] {
+        char buf[16];
+        while (::read(quitPipe[0], buf, sizeof buf) > 0) { }
+        notifier->setEnabled(false);
+        QGuiApplication::exit(0);
+    });
+    struct sigaction action {};
+    action.sa_handler = ostQuitSignalHandler;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART;
+    for (const int sig : {SIGTERM, SIGINT, SIGHUP})
+        sigaction(sig, &action, nullptr);
+    return true;
+}
+
 #include <QtCore/QMargins>
 #include <QtCore/QPointer>
 #include <QtGui/QScreen>
+#include <QtGui/QSurfaceFormat>
 #include <QtGui/qguiapplication_platform.h>
 #include <cstdint>
 #include <cstdlib>
@@ -503,40 +595,73 @@ QString kde_primary_output()
     return g->order.isEmpty() ? QString() : g->order.first();
 }
 
-// The desktop's primary screen, as Teams uses Windows' primary monitor for
-// its toasts: KDE Plasma's primary (its output order) on Wayland; on other
-// Wayland compositors (Hyprland, Sway, ...), which have no primary output,
-// the leftmost one (then the topmost), since Qt's primaryScreen() there is
-// only the first output the compositor announced; on X11 RandR's primary
-// (Qt's primaryScreen()). `rule` names the rule that picked it.
-QScreen *desktop_primary_screen(QString *rule = nullptr)
+// Whether the desktop names a primary output, as Windows has the primary
+// monitor Teams puts its toasts on: X11 (RandR's primary) and KDE Plasma on
+// Wayland (its output order). Hyprland, sway and the other wlroots
+// compositors have none.
+bool desktop_has_primary()
 {
-    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
-        const QString name = kde_primary_output();
-        if (!name.isEmpty())
-            for (QScreen *sc : QGuiApplication::screens())
-                if (sc && sc->name() == name) {
-                    if (rule)
-                        *rule = QStringLiteral("KDE's primary output");
-                    return sc;
-                }
-        QScreen *left = nullptr;
-        for (QScreen *sc : QGuiApplication::screens()) {
-            if (!sc)
-                continue;
-            const QPoint p = sc->geometry().topLeft(), q = left ? left->geometry().topLeft() : QPoint();
-            if (!left || p.x() < q.x() || (p.x() == q.x() && p.y() < q.y()))
-                left = sc;
-        }
-        if (left) {
-            if (rule)
-                *rule = QStringLiteral("leftmost output");
-            return left;
-        }
+    if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+        return true;
+    return !kde_primary_output().isEmpty();
+}
+
+// The screen for Teams' toasts, as Teams uses Windows' primary monitor:
+// RandR's primary on X11 (Qt's primaryScreen()), KDE Plasma's primary (its
+// output order) on Wayland. On a Wayland compositor with no primary output
+// the banner's output is left unset (`*compositor` true, null returned), so
+// the compositor places it as it places the desktop's own notifications
+// (mako, swaync and dunst leave theirs unset too: usually the focused
+// output; issue #401), unless Settings ▸ Notifications pins one there
+// (`pinned`, an output's name). Only where LayerShellQt can't leave the
+// output unset (`can_unset` false) does the leftmost output (then the
+// topmost) stand in. `rule` names the rule that picked it.
+QScreen *banner_screen(const QString &pinned, bool can_unset, bool *compositor, QString *rule)
+{
+    *compositor = false;
+    if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+        *rule = QStringLiteral("X11's primary output");
+        return QGuiApplication::primaryScreen();
     }
-    if (rule)
-        *rule = QStringLiteral("Qt's primary screen");
-    return QGuiApplication::primaryScreen();
+    const QString kde = kde_primary_output();
+    if (!kde.isEmpty())
+        for (QScreen *sc : QGuiApplication::screens())
+            if (sc && sc->name() == kde) {
+                *rule = QStringLiteral("KDE's primary output");
+                return sc;
+            }
+    QString unplugged;
+    if (!pinned.isEmpty()) {
+        for (QScreen *sc : QGuiApplication::screens())
+            if (sc && sc->name() == pinned) {
+                *rule = QStringLiteral("pinned in Settings");
+                return sc;
+            }
+        unplugged = QStringLiteral("; pinned %1 isn't connected").arg(pinned);
+    }
+    if (can_unset) {
+        *compositor = true;
+        *rule = QStringLiteral("no primary output") + unplugged;
+        return nullptr;
+    }
+    QScreen *left = nullptr;
+    for (QScreen *sc : QGuiApplication::screens()) {
+        if (!sc)
+            continue;
+        const QPoint p = sc->geometry().topLeft(), q = left ? left->geometry().topLeft() : QPoint();
+        if (!left || p.x() < q.x() || (p.x() == q.x() && p.y() < q.y()))
+            left = sc;
+    }
+    *rule = QStringLiteral("leftmost output: this LayerShellQt can't leave it to the compositor") + unplugged;
+    return left;
+}
+
+// The banner's last placement as ost_banner_place logged it ("banner
+// output: ..."), for the harness and the log.
+QByteArray &banner_output_line()
+{
+    static QByteArray line;
+    return line;
 }
 
 // LayerShellQt, where the compositor has a layer shell: never on GNOME
@@ -679,6 +804,54 @@ void x11_give_keyboard(QWindow *to, QWindow *from)
 // How OST can place its banner window: 2 on X11 (it moves it), 1 on
 // Wayland with a layer shell, 0 where it can't (then the desktop's own
 // notifications are used).
+// OST's windows are opaque (TASK-0860): their surfaces ask for no alpha
+// channel, so the compositor gets XRGB and nothing an item draws with
+// alpha below 255 shows the desktop through. Asked for nothing (-1), Mesa's
+// GL on KDE Wayland gave every window ARGB8888 (test-infra's window grab,
+// 2026-12-17), and a compositor that ignores opaque regions (Randy's
+// MacBook's) blends such a surface over the wallpaper. A window with a
+// translucent colour keeps its alpha: QQuickWindow::setColor asks for 8 bits
+// for a colour that isn't opaque (the banners, the share border, the
+// annotation overlay, the sharing control bar, the call monitor suggestion:
+// their color is "transparent"). Before the QGuiApplication exists, as Qt
+// wants for the default format.
+#include "wayland_decorations.h"
+
+extern "C" void ost_opaque_surfaces() noexcept
+{
+    QSurfaceFormat f = QSurfaceFormat::defaultFormat();
+    f.setAlphaBufferSize(0);
+    QSurfaceFormat::setDefaultFormat(f);
+    // Qt's Wayland EGL windows still ask for 8 bits of alpha wherever Qt
+    // could draw a window's decoration itself (qwaylandeglwindow.cpp: "if
+    // (mDisplay->supportsWindowDecoration()) fmt.setAlphaBufferSize(8)"), and
+    // it can on every compositor unless told not to: the scan read alpha 8
+    // on KDE Wayland and sway with the default format at 0 (2026-12-17). Where
+    // the compositor answers a window's request for server-side decorations
+    // with them (KWin, sway; asked as Qt asks, wayland_decorations.h), Qt's
+    // own are never drawn, so they're turned off there; OST's main window
+    // draws its own title bar, and its other windows keep the compositor's.
+    // Where it leaves them to the client (GNOME's Mutter, labwc set to
+    // client), or can't be asked, Qt keeps drawing them, with their alpha. A
+    // value already set stays.
+    if (qEnvironmentVariableIsEmpty("QT_WAYLAND_DISABLE_WINDOWDECORATION")
+        && ost_wayland_decorations::compositor_decorates_windows())
+        qputenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
+}
+
+// The window titled `title`'s surface alpha bits as committed (its actual
+// format once created; -2 when there's no such window): the harness checks
+// opaque windows commit none and the overlays 8 (TASK-0860).
+extern "C" int ost_window_alpha_bits(const char *title) noexcept
+{
+    if (!onGuiThread())
+        return -2;
+    QWindow *w = window_titled(title);
+    if (!w)
+        return -2;
+    return w->format().alphaBufferSize();
+}
+
 extern "C" int ost_banner_support() noexcept
 {
     if (!onGuiThread())
@@ -754,8 +927,10 @@ extern "C" void ost_banner_keys(const char *title, bool on) noexcept
 }
 
 // Put the window titled `title` in `corner` ("BR", "TR", "BL", "TL"),
-// `margin` px from the top or bottom of the work area.
-extern "C" void ost_banner_place(const char *title, const char *corner, int margin) noexcept
+// `margin` px from the top or bottom of the work area, on the output
+// banner_screen picks (`output`: the one Settings pins where the desktop has
+// no primary output, else empty).
+extern "C" void ost_banner_place(const char *title, const char *corner, int margin, const char *output) noexcept
 {
     if (!onGuiThread())
         return;
@@ -764,13 +939,37 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
         return;
     const QByteArray c(corner);
     const bool top = c.startsWith('T'), left = c.endsWith('L');
+    const QString pinned = QString::fromUtf8(output ? output : "");
+    const bool wayland = QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    const LayerShell *ls = wayland ? layer_shell() : nullptr;
+    // LayerShellQt 6.6 leaves the output to the compositor with
+    // setWantsToBeOnActiveScreen, before it with ScreenFromCompositor.
+    const bool can_unset = ls && (ls->setWantsToBeOnActiveScreen || ls->setScreenConfiguration);
     // Teams' toasts show in the primary monitor's corner wherever the main
     // window is, and stay there when the window moves to another monitor
     // (Teams 26304 on testpc2 with two monitors, 2026-12-12; issue #401).
+    bool compositor = false;
     QString rule;
-    QScreen *primary = desktop_primary_screen(&rule);
+    QScreen *screen = banner_screen(pinned, can_unset, &compositor, &rule);
+    // (Logged when the output it picks changes.)
+    QString where = QStringLiteral("none");
+    if (compositor)
+        where = QStringLiteral("the compositor's choice");
+    else if (screen)
+        where = screen->name();
+    QString calls;
+    if (ls) {
+        const bool both = ls->setScreen && ls->setWantsToBeOnActiveScreen;
+        calls = QStringLiteral("; LayerShellQt 6.6 calls: %1").arg(both ? QStringLiteral("yes") : QStringLiteral("no"));
+    }
+    const QString line = QStringLiteral("%1 (%2%3)").arg(where, rule, calls);
+    if (line.toUtf8() != banner_output_line()) {
+        banner_output_line() = line.toUtf8();
+        qInfo("banner output: %s", banner_output_line().constData());
+    }
     if (QGuiApplication::platformName() == QLatin1String("xcb")) {
-        QScreen *screen = primary ? primary : w->screen();
+        if (!screen)
+            screen = w->screen();
         // No screen at all (every output unplugged): nowhere to put it.
         if (!screen)
             return;
@@ -783,39 +982,52 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
         return;
     }
     // Only a Wayland window has a layer-shell surface to anchor.
-    const LayerShell *ls = layer_shell();
-    if (!ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+    if (!ls)
         return;
     void *s = ls->get(w);
     if (!s)
         return;
-    // Its output: the primary monitor, named to LayerShellQt (6.6: an
-    // explicit screen, not the active one, which follows the main window:
-    // live on KDE Plasma 2026-12-12); before 6.6, the QWindow's screen
-    // (ScreenFromQWindow, 0), set before the surface first maps.
-    // (Logged when the output it picks changes.)
-    static QString last;
-    const QString picked = QStringLiteral("%1 (%2; LayerShellQt 6.6 calls: %3)")
-                                   .arg(primary ? primary->name() : QStringLiteral("none"), rule,
-                                        ls->setScreen && ls->setWantsToBeOnActiveScreen ? QStringLiteral("yes")
-                                                                                        : QStringLiteral("no"));
-    if (picked != last) {
-        last = picked;
-        qInfo("banner output: %s", qPrintable(picked));
-    }
-    if (ls->setWantsToBeOnActiveScreen)
-        ls->setWantsToBeOnActiveScreen(s, false);
-    if (ls->setScreen && primary) {
-        ls->setScreen(s, primary);
+    // Its output, read as the surface maps (a banner already showing keeps
+    // its output when the main window moves): the compositor's choice where
+    // there's no primary output; else the primary (or pinned) one, named
+    // to LayerShellQt (6.6: an explicit screen, not the active one, which
+    // follows the main window: live on KDE Plasma 2026-12-12), before 6.6
+    // the QWindow's screen (ScreenFromQWindow, 0), set before it maps.
+    if (compositor) {
+        if (ls->setWantsToBeOnActiveScreen)
+            ls->setWantsToBeOnActiveScreen(s, true);
+        else
+            ls->setScreenConfiguration(s, 1); // ScreenFromCompositor
     } else {
-        if (primary && !w->isVisible() && w->screen() != primary)
-            w->setScreen(primary);
-        if (ls->setScreenConfiguration)
-            ls->setScreenConfiguration(s, 0);
+        if (ls->setWantsToBeOnActiveScreen)
+            ls->setWantsToBeOnActiveScreen(s, false);
+        if (ls->setScreen && screen) {
+            ls->setScreen(s, screen);
+        } else {
+            if (screen && !w->isVisible() && w->screen() != screen)
+                w->setScreen(screen);
+            if (ls->setScreenConfiguration)
+                ls->setScreenConfiguration(s, 0);
+        }
     }
     // Anchors: top 1, bottom 2, left 4, right 8.
     ls->setAnchors(s, (top ? 1 : 2) | (left ? 4 : 8));
     ls->setMargins(s, QMargins(0, top ? margin : 0, 0, top ? 0 : margin));
+}
+
+// The banner's last placement ("DP-2 (KDE's primary output; ...)", "the
+// compositor's choice (no primary output; ...)"), empty before the first.
+// Valid until the next placement, on the Qt thread.
+extern "C" const char *ost_banner_output() noexcept
+{
+    return banner_output_line().constData();
+}
+
+// Whether the desktop names a primary output (desktop_has_primary): where
+// it doesn't, Settings offers to pin the banner to one.
+extern "C" bool ost_banner_has_primary() noexcept
+{
+    return !onGuiThread() || desktop_has_primary();
 }
 
 // Teams' Sharing control bar: centred at the top of the screen (8 px down,
@@ -881,6 +1093,132 @@ extern "C" bool ost_item_window_exposed(void *item) noexcept
         return false;
     QWindow *w = item_window(item);
     return w && w->isVisible() && w->isExposed();
+}
+
+// The item's window as it last drew it, its alpha kept (QQuickWindow::grabWindow renders a frame
+// and reads it back): saved as a PNG at `path` (when given), and as compact JSON in `out` (`cap`
+// bytes) the window's surface format and where the frame's alpha is below 255. A compositor that
+// blends an ARGB surface over what's behind it (Randy's, 2026-12-16) shows the desktop through
+// every such pixel. Returns the JSON's length, more than `cap` when `out` is too small (nothing
+// written), 0 on failure. For the overlap scan's window check (OverlapScan.qml).
+#include <QtCore/QHash>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtGui/QSurfaceFormat>
+#include <QtQuick/QSGRendererInterface>
+#include <algorithm>
+#include <climits>
+#include <vector>
+
+extern "C" size_t ost_item_window_alpha(void *item, const char *path, char *out, size_t cap) noexcept
+{
+    if (!onGuiThread())
+        return 0;
+    auto *w = qobject_cast<QQuickWindow *>(item_window(item));
+    if (!w || !w->isExposed())
+        return 0;
+    const QImage img = w->grabWindow().convertToFormat(QImage::Format_ARGB32);
+    if (img.isNull())
+        return 0;
+    if (path && *path)
+        img.save(QString::fromUtf8(path));
+    // where: a count per 32 x 32 cell of device pixels
+    constexpr int cell = 32;
+    qint64 below = 0;
+    int minAlpha = 255;
+    int x0 = INT_MAX, y0 = INT_MAX, x1 = -1, y1 = -1;
+    QHash<qint64, int> cells;
+    for (int y = 0; y < img.height(); ++y) {
+        const auto *row = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+        for (int x = 0; x < img.width(); ++x) {
+            const int a = qAlpha(row[x]);
+            if (a == 255)
+                continue;
+            ++below;
+            minAlpha = std::min(minAlpha, a);
+            x0 = std::min(x0, x);
+            y0 = std::min(y0, y);
+            x1 = std::max(x1, x);
+            y1 = std::max(y1, y);
+            ++cells[(qint64(y / cell) << 32) | qint64(x / cell)];
+        }
+    }
+    QJsonObject o;
+    o[QStringLiteral("w")] = img.width();
+    o[QStringLiteral("h")] = img.height();
+    o[QStringLiteral("dpr")] = w->effectiveDevicePixelRatio();
+    o[QStringLiteral("below")] = below;
+    o[QStringLiteral("minAlpha")] = minAlpha;
+    if (below) {
+        o[QStringLiteral("box")] = QJsonArray {x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+        std::vector<std::pair<int, qint64>> top;
+        for (auto it = cells.cbegin(); it != cells.cend(); ++it)
+            top.emplace_back(it.value(), it.key());
+        std::sort(top.begin(), top.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+        QJsonArray list;
+        for (size_t i = 0; i < top.size() && i < 200; ++i)
+            list.append(
+                    QJsonArray {int(top[i].second & 0xffffffff) * cell, int(top[i].second >> 32) * cell, top[i].first});
+        o[QStringLiteral("cells")] = list;
+        o[QStringLiteral("cell")] = cell;
+    }
+    const QSurfaceFormat fmt = w->format();
+    QJsonObject f;
+    f[QStringLiteral("alphaBufferSize")] = fmt.alphaBufferSize();
+    f[QStringLiteral("requestedAlphaBufferSize")] = w->requestedFormat().alphaBufferSize();
+    f[QStringLiteral("hasAlpha")] = fmt.hasAlpha();
+    f[QStringLiteral("defaultAlphaBuffer")] = QQuickWindow::hasDefaultAlphaBuffer();
+    f[QStringLiteral("color")] = w->color().name(QColor::HexArgb);
+    f[QStringLiteral("platform")] = QGuiApplication::platformName();
+    f[QStringLiteral("graphicsApi")] = w->rendererInterface() ? int(w->rendererInterface()->graphicsApi()) : -1;
+    f[QStringLiteral("flags")] = int(w->flags());
+    o[QStringLiteral("format")] = f;
+    const QByteArray j = QJsonDocument(o).toJson(QJsonDocument::Compact);
+    const auto n = size_t(j.size());
+    if (!out || n + 1 > cap)
+        return n + 1;
+    std::memcpy(out, j.constData(), n);
+    out[n] = 0;
+    return n;
+}
+
+#include <QtGui/QMouseEvent>
+
+// A Rectangle's border as it stands, without making it: QML's `border` property creates the
+// rectangle's QQuickPen (parented to the rectangle) when first read, and Qt then draws the rectangle
+// as opaque (0,0,0,0) whenever its colour goes fully transparent (QTBUG-137166; TASK-0877, the
+// overlap scan's own reads). Looks for an existing pen among `obj`'s children and reads its width
+// and colour (ARGB). False when there's none: no border was set or read, so none is drawn.
+extern "C" bool ost_rect_border(void *obj, double *width, uint32_t *argb) noexcept
+{
+    if (!onGuiThread() || !obj)
+        return false;
+    for (QObject *c : static_cast<QObject *>(obj)->children()) {
+        if (qstrcmp(c->metaObject()->className(), "QQuickPen") != 0)
+            continue;
+        *width = c->property("width").toReal();
+        *argb = c->property("color").value<QColor>().rgba();
+        return true;
+    }
+    return false;
+}
+
+// A pointer move with no button to scene point (x, y) of `item`'s window, logical pixels: the
+// mouse resting there, so HoverHandlers and hovered states follow it as they do for a real
+// pointer. For the overlap scan's hovered states (OverlapScan.qml hoverAt, TASK-0877). False
+// when there's no window.
+extern "C" bool ost_item_window_hover(void *item, double x, double y) noexcept
+{
+    if (!onGuiThread())
+        return false;
+    auto *w = qobject_cast<QQuickWindow *>(item_window(item));
+    if (!w)
+        return false;
+    const QPointF scene(x, y);
+    QMouseEvent e(QEvent::MouseMove, scene, scene, w->mapToGlobal(scene), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(w, &e);
+    return true;
 }
 
 // Before the item's window first shows: a layer-shell surface on `layer`

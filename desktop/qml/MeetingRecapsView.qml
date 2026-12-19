@@ -1,9 +1,13 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtCore
 import QtMultimedia
 import QtQuick.Window
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' Meeting Recaps app, where Events' View audio recaps goes
 // (measured in Teams desktop 26304 on winpc 2026-11-18, 1280 x 680; the
@@ -77,10 +81,10 @@ Rectangle {
         const id = "recaps" + (++seq)
         const p = Object.assign({}, pending); p[id] = cb; pending = p
         if (onProgress) { const h = Object.assign({}, progressHandlers); h[id + ":progress"] = onProgress; progressHandlers = h }
-        backend.eventsRequest(kind, id, JSON.stringify(payload || {}))
+        Backends.core.eventsRequest(kind, id, JSON.stringify(payload || {}))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             // An update of a request still going (Generate's recap as it's made).
             const progress = root.progressHandlers[id]
@@ -116,7 +120,7 @@ Rectangle {
     function greeting() {
         // (Teams' recap home tr: 5-12 morning, 12-17 afternoon, 17-22
         // evening, otherwise "Hello"; without a first name no name.)
-        const h = new Date().getHours(), first = String(backend.userName || "").split(" ")[0]
+        const h = new Date().getHours(), first = String(Backends.core.userName || "").split(" ")[0]
         if (!first) return h >= 5 && h < 12 ? qsTr("Good morning", "meetingRecap:k5x0b4t6k") : h >= 12 && h < 17 ? qsTr("Good afternoon", "meetingRecap:k8jzrdqy8")
                          : h >= 17 && h < 22 ? qsTr("Good evening", "meetingRecap:kcig42dx8") : qsTr("Hello", "meetingRecap:k9t2zyg6d")
         return (h >= 5 && h < 12 ? qsTr("Good morning, %1", "meetingRecap:k3ifa8ubh") : h >= 12 && h < 17 ? qsTr("Good afternoon, %1", "meetingRecap:k8pmm56kx")
@@ -846,10 +850,10 @@ Rectangle {
     // FileActions' copy link sheet, once the file's SharePoint item is known.
     readonly property string fileTag: "recaps-file-" + Math.floor(Math.random() * 1e9) + ":"
     function copyFileLink(f) {
-        if (f.location) filesBackend.driveAction(root.fileTag + "card_item", "{}", JSON.stringify({ url: f.location }))
+        if (f.location) Backends.files.driveAction(root.fileTag + "card_item", "{}", JSON.stringify({ url: f.location }))
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (op !== root.fileTag + "card_item") return
             const v = result ? JSON.parse(result) : null
@@ -889,7 +893,7 @@ Rectangle {
             // Teams' empty state (audio recap 26304): its no-podcast picture
             // (128), the title 18 bold 12 under it, the text 16 above and
             // below, Generate audio recap.
-            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/podcast/no-podcast.png") }
+            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/podcast/no-podcast.png") }
                 asynchronous: true }
             Item { width: 1; height: 12 }
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Get started on your first audio recap"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text }
@@ -1119,7 +1123,7 @@ Rectangle {
                 Column {
                     visible: recapsPanes.chosenState === "failed"
                     anchors.centerIn: parent; spacing: 16
-                    Image { anchors.horizontalCenter: parent.horizontalCenter; width: 160; height: 160; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/illustrations/webp/192/warning-l-standard-192x192.webp") } }
+                    Image { anchors.horizontalCenter: parent.horizontalCenter; width: 160; height: 160; asynchronous: true; source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/illustrations/webp/192/warning-l-standard-192x192.webp") } }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("We couldn't generate the audio recap"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; width: 420; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                            text: recapDetail.p && root.noInsightPodcast(recapDetail.p) ? qsTr("None of the selected meetings have enough information. Select different meetings and try again.") : qsTr("Something went wrong. Try again later.")
@@ -1455,7 +1459,7 @@ Rectangle {
     // shown is kept (Teams' listenOnPhoneNewBadgeStartDateTime) and the
     // badge stays while ceil(days since) <= the limit.
     Settings { id: podcastLocal; location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/podcast.ini"; category: "podcast"; property string listenOnPhoneNewBadgeStartDateTime: "" }
-    function ecsValue(key, dflt) { const v = backend.ecsSetting("calling", key); if (!v) return dflt; try { return JSON.parse(v) } catch (e) { return dflt } }
+    function ecsValue(key, dflt) { const v = Backends.core.ecsSetting("calling", key); if (!v) return dflt; try { return JSON.parse(v) } catch (e) { return dflt } }
     readonly property bool listenBadgeShown: {
         if (ecsValue("showListenOnPhoneNewBadge", true) !== true) return false
         const start = podcastLocal.listenOnPhoneNewBadgeStartDateTime
@@ -1661,7 +1665,7 @@ Rectangle {
                     visible: genDialog.meetings.length === 0
                     anchors.centerIn: parent; spacing: 24
                     Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; asynchronous: true
-                            source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/illustrations/png/128/calendar-three-people-l-standard-128x128.png") } }
+                            source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/illustrations/png/128/calendar-three-people-l-standard-128x128.png") } }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No meetings were transcribed"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text }
                 }
                 // The meetings grouped (Teams' podcast meeting list: an

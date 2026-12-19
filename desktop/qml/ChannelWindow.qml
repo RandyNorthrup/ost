@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
@@ -16,6 +20,8 @@ import QtQuick.Controls.Basic
 // it loaded and live).
 Window {
     id: win
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string channelId: ""
     property string teamId: ""
     property string teamName: ""
@@ -50,7 +56,7 @@ Window {
     property bool meetingsOpen: false
     title: teamName + " | " + channelName
     width: 588; height: 493
-    color: theme.channelPage
+    color: win.th.channelPage
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     Component.onCompleted: chatBackend.openChannelWindow(channelId)
@@ -114,11 +120,11 @@ Window {
         property string icon
         property int iconSize: 20
         property string tip
-        property color ink: theme.textStrong
+        property color ink: win.th.textStrong
         signal clicked()
         width: 32; height: 32; radius: 4
-        color: actHover.hovered ? theme.hover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: act.icon; size: act.iconSize; color: theme.onFill(act, act.ink) }
+        color: actHover.hovered ? win.th.hover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: act.icon; size: act.iconSize; color: win.th.onFill(act, act.ink) }
         HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: act.clicked() }
         ToolTip.visible: actHover.hovered && act.tip.length > 0; ToolTip.delay: 500; ToolTip.text: act.tip
@@ -129,7 +135,7 @@ Window {
         id: header
         anchors.top: titleRow.bottom
         width: parent.width; height: 61
-        color: theme.channelPage
+        color: win.th.channelPage
         Avatar {
             x: 20; y: 14.2
             size: 32; square: true; squareRadius: 2
@@ -142,9 +148,9 @@ Window {
             width: (peopleButton.visible ? peopleButton.x : meetButton.x) - x - 8; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: win.channelName
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: win.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: win.th.text
         }
         // The channel header's people and meeting buttons as in the main
         // window (Teams' pop-out shows the same ChannelHeaderLayout, with
@@ -156,7 +162,7 @@ Window {
             visible: !win.channelInfo.general
             x: meetButton.x - width; y: 14.2; width: 34
             icon: audiencePop.opened ? "people-add-20-filled" : "people-add-20"
-            ink: audiencePop.opened ? theme.brand : theme.textStrong
+            ink: audiencePop.opened ? win.th.brand : win.th.textStrong
             tip: audiencePop.opened ? "" : qsTr("View people, agents and bots")
             onClicked: audiencePop.opened ? audiencePop.close() : audiencePop.open()
             ChannelAudiencePopover {
@@ -174,7 +180,7 @@ Window {
             id: meetButton
             x: parent.width - 75 - 16 - width; y: 14.2
             icon: meetMenu.opened ? "calendar-video-20-filled" : "calendar-video-20"
-            ink: meetMenu.opened ? theme.brand : theme.textStrong
+            ink: meetMenu.opened ? win.th.brand : win.th.textStrong
             tip: meetMenu.opened ? "" : qsTr("View meetings related options")
             onClicked: meetMenu.open()
             MenuPopup {
@@ -194,21 +200,21 @@ Window {
                 }
             }
         }
-        Rectangle { x: parent.width - 75 - 8; anchors.verticalCenter: meetButton.verticalCenter; width: 1; height: 20; color: theme.divider }
+        Rectangle { x: parent.width - 75 - 8; anchors.verticalCenter: meetButton.verticalCenter; width: 1; height: 20; color: win.th.divider }
         Action {
             x: parent.width - 75; y: 14.2
             icon: "search-20"; tip: qsTr("Find in channel")
-            ink: win.finding ? theme.brand : theme.textStrong
+            ink: win.finding ? win.th.brand : win.th.textStrong
             onClicked: win.toggleFind()
         }
         Action {
             id: moreButton
             x: parent.width - 43; y: 14.5; height: 31.3
             icon: "more-horizontal-20"; tip: qsTr("More channel options")
-            ink: channelMenu.menu.opened ? theme.brand : theme.textStrong
+            ink: channelMenu.menu.opened ? win.th.brand : win.th.textStrong
             onClicked: channelMenu.show(moreButton, moreButton.width + 6.3 - channelMenu.menu.implicitWidth, moreButton.height + 4.9)
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: win.th.divider }
     }
     ChannelMenu {
         id: channelMenu
@@ -230,7 +236,7 @@ Window {
         z: 4
         visible: win.meetingsOpen
         anchors { top: titleRow.bottom; right: parent.right; bottom: parent.bottom }
-        width: visible ? theme.endSlotWidth(win.contentItem.width, 0) : 0
+        width: visible ? win.th.endSlotWidth(win.contentItem.width, 0) : 0
         teamId: win.teamId
         channelId: win.channelId
         onClosed: win.meetingsOpen = false
@@ -272,7 +278,7 @@ Window {
         busy: win.messages.length === 0
         host: host
         canOpenFiles: true
-        onReply: (rootId, text) => chatBackend.sendThreadReply(win.channelId, rootId, theme.esc(text).replace(/\n/g, "<br>"), "[]", "", false)
+        onReply: (rootId, text) => chatBackend.sendThreadReply(win.channelId, rootId, win.th.esc(text).replace(/\n/g, "<br>"), "[]", "", false)
         onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
         posting: win.posting
         onStartPost: { win.posting = true; compose.focusSubject() }

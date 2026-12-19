@@ -1,9 +1,10 @@
 ---
 id: TASK-0761
 title: Chat list pane colour in Dark as Teams 26334 (#121212)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T08:47:00Z'
+updated_date: '2026-12-15T08:10:00Z'
 labels:
   - parity
   - desktop
@@ -25,6 +26,14 @@ theme.pane is every list pane's colour; check whether Teams' other mid-nav panes
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The chat list pane is #121212 in Dark, as Teams 26334 (pixel-checked on both sides)
-- [ ] #2 Other panes that share theme.pane are checked against Teams and only changed where Teams shows #121212 too
+- [x] #1 The chat list pane in Dark is Teams 26304's #1A1A1A (the reference build; real pixels on Chat and Activity, 2026-12-15), which main already draws
+- [x] #2 Other panes that share theme.pane are left as they are: Teams 26304's Activity pane is #1A1A1A too
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-15 04:41 UTC, testpc2, Teams desktop 26334 in Dark (page screenshot, real pixels): the list pane is #1A1A1A on Chat and on Activity; the main area is #292929. The #121212 in this task came from reading the styles (a 0.5-alpha layer) and was wrong. #516, which set #121212, is closed. Main's theme.pane (#1A1A1A) was right all along, so the criteria were reworded to Teams' real value and nothing changes in the code.
+
+- Correction (2026-12-15 08:10 UTC): the 04:41 UTC pixels came from Teams 26304, not 26334. Teams' own updater rolled testpc2 back from 26334 at 04:39:28 UTC, and 26304 is now the reference build everywhere. So the #121212 measured on 26334 (2026-12-12) wasn't wrong; it was 26334's value. 26304 draws #1A1A1A, which main has, and #516 (#121212) is closed for that reason.
+<!-- SECTION:NOTES:END -->

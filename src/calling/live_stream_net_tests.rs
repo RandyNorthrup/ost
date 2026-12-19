@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The stream proxy's upstream requests against the local HTTPS test
 //! server, and its loopback server.
 

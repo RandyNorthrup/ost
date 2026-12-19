@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Taking secrets and personal data out of log text.
 //!
 //! Two passes over every line. The structured pass finds the JSON in the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' "Manage your apps" (the Store header's gear), as Teams desktop
 //! builds it (GraphQL installedAppsForUser, worker `j$t` / `b$t`; measured
 //! on winpc 2026-11-20, docs/spec/store.md "Manage your apps"):

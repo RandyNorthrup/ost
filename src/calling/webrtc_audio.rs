@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Audio with WebRTC peers: ICE (controlled) + DTLS-SRTP + PCMU on one
 //! bundled UDP socket.
 //!
@@ -9,6 +12,11 @@
 //! One task owns the socket's receive side and demultiplexes by first byte
 //! (RFC 7983): STUN (0-3) is answered or matched, DTLS (20-63) feeds the
 //! handshake, RTP/RTCP (128-191) is decrypted and played.
+//!
+//! Our candidates are a host one, a server-reflexive one and a relay one
+//! on Teams' relays (super::relays). Everything goes through the call's
+//! [`MediaSocket`]: when ICE's path runs from our relay candidate, through
+//! the TURN allocation (kept alive for the call and released after it).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -27,6 +35,7 @@ use openssl::x509::{X509, X509NameBuilder};
 use tokio::net::UdpSocket;
 use tokio::sync::{Mutex, mpsc};
 
+use super::media_socket::{MediaSocket, Route};
 use super::{ice, rtp, srtp};
 
 #[cfg(feature = "audio")]
@@ -120,6 +129,24 @@ const DTLS_QUEUE: usize = 256;
 const RECV_BUF: usize = 65536;
 /// STUN consent / keep-alive period (RFC 7675 asks for <= 5 s on average).
 const CONSENT_INTERVAL: Duration = Duration::from_secs(4);
+/// Our host candidate's priority (Teams desktop's: type preference 126,
+/// local preference 65535).
+const HOST_PRIORITY: u32 = 2_130_706_431;
+/// The PRIORITY our checks carry from the host candidate.
+const CHECK_PRIORITY: u32 = 1_694_498_815;
+
+/// A candidate pair's priority (RFC 8445 6.1.2.3, without the tie bit):
+/// the lower of the two candidates' priorities ranks it first.
+fn pair_priority(ours: u32, theirs: u32) -> u64 {
+    (u64::from(ours.min(theirs)) << 32).saturating_add(2 * u64::from(ours.max(theirs)))
+}
+
+/// The PRIORITY of our checks from the relay candidate: as the host
+/// one's, with the relay candidate's local preference and component
+/// (below every check from the host candidate).
+fn relayed_check_priority(transport: super::turn::TurnTransport) -> u32 {
+    (CHECK_PRIORITY & 0xFF00_0000) | (super::relays::relay_priority(transport) & 0x00FF_FFFF)
+}
 
 /// The SRTP keys a DTLS handshake exported (local, remote), by profile.
 #[derive(Debug, Clone)]
@@ -229,6 +256,8 @@ pub struct WebRtcOffer {
     /// The peer asks for an end-to-end encrypted call (Teams' session-level
     /// `a=x-e2ee`, sent while its End-to-end encrypted calls setting is on).
     pub e2ee: bool,
+    /// The transport-wide sequence extension's id, when offered.
+    pub twcc_id: Option<u8>,
 }
 
 /// The payload type of `telephone-event/8000` in an audio section.
@@ -432,6 +461,25 @@ pub fn offer_holds(offer: &str) -> bool {
         .iter()
         .find(|(_, b)| b.starts_with("m=audio"))
         .is_some_and(|(_, b)| matches!(section_direction(b), "sendonly" | "inactive"))
+}
+
+/// The SDP to keep for answering re-offers, after our offer was answered:
+/// as sent, but without transport-wide congestion control (its extmap and
+/// `transport-cc` feedback) when the answer didn't keep it (`twcc` false),
+/// so re-answers don't advertise an extension the call doesn't use.
+pub(crate) fn offer_to_keep(offer: &str, twcc: bool) -> String {
+    if twcc {
+        return offer.to_string();
+    }
+    offer
+        .split_inclusive('\n')
+        .filter(|l| {
+            let l = l.trim_end();
+            let extmap = l.starts_with("a=extmap:") && l.ends_with(super::twcc::EXTENSION_URI);
+            let feedback = l.starts_with("a=rtcp-fb:") && l.ends_with(" transport-cc");
+            !(extmap || feedback)
+        })
+        .collect()
 }
 
 /// Answer a re-offer (hold, resume, a camera turned on, a media processor
@@ -1106,6 +1154,8 @@ struct VideoLine<'a> {
     /// main-video or applicationsharing-video.
     label: &'a str,
     ssrc: u32,
+    /// Carries the transport-wide extension (and `transport-cc`).
+    twcc: bool,
 }
 
 impl WebRtcOffer {
@@ -1163,6 +1213,7 @@ impl WebRtcOffer {
             audio_mid,
             setup: in_audio("a=setup:").unwrap_or_else(|| "actpass".into()),
             e2ee: sdp.lines().any(|l| l.trim_end() == E2EE_ATTRIBUTE),
+            twcc_id: super::twcc::offered_extension_id(sdp),
         })
     }
 
@@ -1207,6 +1258,14 @@ fn audio_section(sdp: &str) -> Option<String> {
 /// Our side of the answer.
 pub struct LocalAudio {
     pub socket: Arc<UdpSocket>,
+    /// The TURN allocation our relay candidate stands for, if gathering
+    /// got one (released when the call ends, or when this is dropped
+    /// unused).
+    pub relay: Option<super::turn::TurnClient>,
+    /// Teams' `relay` ICE transport policy (a test-harness switch,
+    /// super::relays::ice_policy): only the relay candidate is offered,
+    /// and checks and media go only through the relay.
+    pub relay_only: bool,
     pub ufrag: String,
     pub pwd: String,
     pub ssrc: u32,
@@ -1230,6 +1289,12 @@ pub struct LocalAudio {
     /// The transport-wide sequence extension's id (ours when offering;
     /// the processor's offer's when answering it).
     pub twcc_id: u8,
+    /// Transport-wide congestion control in this call: the other side
+    /// learns our downlink from our feedback (and sizes what it sends us
+    /// to it), we our uplink from theirs. Meetings and our own offers
+    /// always; an answer only when the offer had the extension (an
+    /// answer can't add one).
+    pub twcc: bool,
     /// When we answered a meeting processor's own offer: the payload types
     /// it then sends others' video and the presenter's screen with (slots,
     /// sharing). Otherwise it sends with our offer's types.
@@ -1242,34 +1307,54 @@ pub struct LocalAudio {
 }
 
 impl LocalAudio {
-    /// Bind the media socket and gather host and server-reflexive candidates.
+    /// Bind the media socket and gather its candidates, as Teams does:
+    /// host, server-reflexive (Teams' relay as the STUN server) and relay
+    /// (a TURN allocation on Teams' relays), in that order. Without relays
+    /// (no token, no answer) the call goes with host and server-reflexive,
+    /// or host alone.
     pub async fn prepare() -> Result<Self> {
         let socket = UdpSocket::bind("0.0.0.0:0")
             .await
             .context("Bind media socket")?;
         let port = socket.local_addr()?.port();
         let local_ip = super::sdp::get_local_ip();
-        let mut candidates = vec![ice::IceCandidate {
+        let host = ice::IceCandidate {
             foundation: "1".into(),
             component: 1,
             transport: ice::Transport::Udp,
-            priority: 2130706431,
+            priority: HOST_PRIORITY,
             address: local_ip.clone(),
             port,
             candidate_type: ice::CandidateType::Host,
             raddr: None,
             rport: None,
-        }];
-        if let Some(mut srflx) =
-            ice::gather_srflx_candidate(&socket, ice::DEFAULT_STUN_SERVER).await
-        {
-            // Its base is our host candidate (the socket is bound to any
-            // address, which says 0.0.0.0).
-            srflx.raddr = Some(local_ip.clone());
-            candidates.push(srflx);
+        };
+        let policy = super::relays::ice_policy();
+        let gathered = super::relays::gather(&socket, &host, policy).await;
+        let (relay_candidate, relay) = match gathered.relay {
+            Some((c, client)) => (Some(c), Some(client)),
+            None => (None, None),
+        };
+        // (The server-reflexive one's base is the host candidate: raddr
+        // and rport name it.)
+        let candidates = super::relays::offered(host, gathered.srflx, relay_candidate, policy);
+        let relay_only = policy == super::relays::IcePolicy::Relay;
+        if relay_only {
+            tracing::info!(
+                relay = relay.is_some(),
+                "ICE transport policy relay (test harness): relay candidates only"
+            );
+            if relay.is_none() {
+                bail!("ICE transport policy relay: no relay candidate was gathered");
+            }
+        }
+        for c in &candidates {
+            tracing::debug!(candidate = %c.to_sdp_line(), "ICE candidate gathered");
         }
         Ok(Self {
             socket: Arc::new(socket),
+            relay,
+            relay_only,
             ufrag: super::sdp::generate_ice_ufrag(),
             pwd: super::sdp::generate_ice_pwd(),
             ssrc: super::video::generate_ssrc(),
@@ -1282,10 +1367,31 @@ impl LocalAudio {
             dtmf_pt: Some(PT_DTMF_DEFAULT),
             meeting: false,
             twcc_id: super::twcc::EXTENSION_ID,
+            twcc: true,
             answered_pts: None,
             start_muted: false,
             start_held: false,
         })
+    }
+
+    /// Before answering a 1:1 offer: transport-wide congestion control
+    /// with the offer's extension id, or none when it has none, or when the
+    /// id needs RFC 8285's two-byte form (15 and up): we write only the
+    /// one-byte form (`send_bwe::add_extension`), so the answer declines it.
+    pub fn take_offered_twcc(&mut self, offer: &WebRtcOffer) {
+        let id = offer.twcc_id.filter(|id| (1..=14).contains(id));
+        self.twcc = id.is_some();
+        self.twcc_id = id.unwrap_or(super::twcc::EXTENSION_ID);
+    }
+
+    /// After our 1:1 offer is answered: transport-wide congestion control
+    /// only if the answer kept the extension (otherwise no feedback comes,
+    /// and the send-side estimate would stay at its start). Meetings keep
+    /// it as they had it.
+    pub fn take_answered_twcc(&mut self, answer: &WebRtcOffer) {
+        if !self.meeting {
+            self.twcc = answer.twcc_id.is_some();
+        }
     }
 
     /// An audio-only offer (PCMU, DTLS actpass) for placing a call.
@@ -1300,7 +1406,7 @@ impl LocalAudio {
         s.push_str(e2ee_line(None));
         s.push_str("a=group:BUNDLE 0\r\n");
         s.push_str("a=msid-semantic: WMS ost\r\n");
-        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None));
+        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None, self.twcc));
         s
     }
 
@@ -1318,7 +1424,7 @@ impl LocalAudio {
         s.push_str(e2ee_line(None));
         s.push_str("a=group:BUNDLE 0 1 2 3\r\n");
         s.push_str("a=msid-semantic: WMS ost\r\n");
-        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None));
+        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None, self.twcc));
         s.push_str(&self.video_section(
             port,
             &addr,
@@ -1334,6 +1440,7 @@ impl LocalAudio {
                 },
                 label: "main-video",
                 ssrc: self.video_ssrc,
+                twcc: self.twcc,
             },
         ));
         // Screen sharing, off until one side re-offers it (as Teams'
@@ -1349,6 +1456,7 @@ impl LocalAudio {
                 direction: "inactive",
                 label: "applicationsharing-video",
                 ssrc: self.share_ssrc,
+                twcc: self.twcc,
             },
         ));
         // The data line give / take control runs on (TASK-0524). Teams
@@ -1388,7 +1496,15 @@ impl LocalAudio {
         for (mid, kind, proto_fmts) in &offer.sections {
             let h264 = || video_line(canonical, mid, None);
             let section = if kind == "audio" && *mid == offer.audio_mid {
-                Some(self.audio_section(port, &addr, mid, "active", offer.dtmf_pt, Some(offer)))
+                Some(self.audio_section(
+                    port,
+                    &addr,
+                    mid,
+                    "active",
+                    offer.dtmf_pt,
+                    Some(offer),
+                    self.twcc,
+                ))
             } else if kind == "video"
                 && (mid == mm::CAMERA_MID || slots.contains(mid) || mid == mm::SHARE_MID)
             {
@@ -1422,6 +1538,7 @@ impl LocalAudio {
                             direction,
                             label,
                             ssrc,
+                            twcc: self.twcc,
                         },
                     );
                     // OST_VIDEO_NATIVE=1 (protocol research): a receive
@@ -1497,7 +1614,7 @@ impl LocalAudio {
         s.push_str("s=-\r\nt=0 0\r\n");
         s.push_str(&format!("a=group:BUNDLE 0 {}\r\n", mids.join(" ")));
         s.push_str("a=msid-semantic: WMS ost\r\n");
-        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None));
+        s.push_str(&self.audio_section(port, &addr, "0", "actpass", self.dtmf_pt, None, self.twcc));
         let camera = self.video_section(
             port,
             &addr,
@@ -1512,6 +1629,7 @@ impl LocalAudio {
                 direction: "sendrecv",
                 label: "main-video",
                 ssrc: self.video_ssrc,
+                twcc: self.twcc,
             },
         );
         // OST_VIDEO_NATIVE_SEND=1 (protocol research, off by default): our
@@ -1538,6 +1656,7 @@ impl LocalAudio {
                     direction: "recvonly",
                     label: "main-video",
                     ssrc: 1,
+                    twcc: self.twcc,
                 },
             );
             if native {
@@ -1558,6 +1677,7 @@ impl LocalAudio {
                 direction: "sendrecv",
                 label: "applicationsharing-video",
                 ssrc: self.share_ssrc,
+                twcc: self.twcc,
             },
         ));
         s.push_str(&mm::data_section(
@@ -1588,11 +1708,13 @@ impl LocalAudio {
             .unwrap_or(9)
     }
 
-    /// The candidate `c=`/`m=` name: the server-reflexive one, else the first.
+    /// The candidate `c=`/`m=` name: the server-reflexive one, else the
+    /// relay one (a host address behind a NAT is nobody's to reach), else
+    /// the first.
     fn default_candidate(&self) -> Option<&ice::IceCandidate> {
-        self.candidates
-            .iter()
-            .find(|c| c.candidate_type == ice::CandidateType::ServerReflexive)
+        let of = |t: ice::CandidateType| self.candidates.iter().find(|c| c.candidate_type == t);
+        of(ice::CandidateType::ServerReflexive)
+            .or_else(|| of(ice::CandidateType::Relay))
             .or(self.candidates.first())
     }
 
@@ -1607,6 +1729,7 @@ impl LocalAudio {
             direction,
             label,
             ssrc,
+            twcc,
         } = line;
         let mut s = String::new();
         s.push_str(&format!("m=video {port} RTP/SAVP {pt}\r\n"));
@@ -1626,7 +1749,7 @@ impl LocalAudio {
             "a=fmtp:{pt} level-asymmetry-allowed=1;packetization-mode=1;profile-level-id={profile}\r\n"
         ));
         s.push_str("a=x-signaling-fb:* x-message app send:src recv:src,vc\r\n");
-        if self.meeting {
+        if twcc {
             s.push_str(&format!(
                 "a=extmap:{} {}\r\n",
                 self.twcc_id,
@@ -1657,6 +1780,7 @@ impl LocalAudio {
         setup: &str,
         dtmf: Option<u8>,
         answering: Option<&WebRtcOffer>,
+        twcc: bool,
     ) -> String {
         let opus = cfg!(feature = "audio");
         // (payload type, rtpmap, fmtp)
@@ -1734,7 +1858,7 @@ impl LocalAudio {
         }
         // We take dominant speaker history (Teams' audio lines say so).
         s.push_str("a=x-signaling-fb:* x-message app recv:dsh\r\n");
-        if self.meeting {
+        if twcc {
             s.push_str(&format!(
                 "a=extmap:{} {}\r\n",
                 self.twcc_id,
@@ -1759,6 +1883,9 @@ impl LocalAudio {
     /// is set and it offered H.264 we decode (bundled with the audio, so
     /// one socket and one DTLS handshake carry both).
     pub fn answer_sdp_with(&self, offer: &WebRtcOffer, video: bool) -> String {
+        // The transport-wide extension only as offered, with its id: an
+        // answer can't add one (take_offered_twcc sets ours from the offer).
+        let twcc = self.twcc && offer.twcc_id == Some(self.twcc_id);
         // A call answered this way negotiates H.264 only.
         #[cfg(feature = "video")]
         super::webrtc_video::set_native_camera(false);
@@ -1791,6 +1918,7 @@ impl LocalAudio {
                     "active",
                     offer.dtmf_pt,
                     Some(offer),
+                    twcc,
                 ));
             } else if let Some(v) = video.filter(|v| v.mid == *mid) {
                 s.push_str(&self.video_section(
@@ -1812,6 +1940,7 @@ impl LocalAudio {
                         },
                         label: "main-video",
                         ssrc: self.video_ssrc,
+                        twcc,
                     },
                 ));
             } else if let Some(sh) = sharing.filter(|v| v.mid == *mid) {
@@ -1826,6 +1955,7 @@ impl LocalAudio {
                         direction: sh.answer_direction(),
                         label: "applicationsharing-video",
                         ssrc: self.share_ssrc,
+                        twcc,
                     },
                 ));
             } else {
@@ -1864,6 +1994,8 @@ pub struct WebRtcStats {
 /// A running WebRTC audio session; dropping it stops the media.
 pub struct WebRtcAudioSession {
     tasks: super::task_guard::TaskSet,
+    /// The peer ICE chose, and whether through our relay.
+    route: Arc<Mutex<Option<Route>>>,
     /// Teams' network strength for this call (0 Good, 1 Poor, 2 Bad),
     /// rated every second.
     strength: Arc<std::sync::atomic::AtomicU8>,
@@ -1993,8 +2125,8 @@ pub struct WebRtcAudioSession {
 
 #[cfg(feature = "video")]
 struct VideoOut {
-    socket: Arc<UdpSocket>,
-    peer: SocketAddr,
+    socket: Arc<MediaSocket>,
+    peer: Route,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
     /// The payload type (moves when we take a sharing line the other side
     /// added, TASK-0523).
@@ -2012,7 +2144,6 @@ impl Drop for WebRtcAudioSession {
         let last = !self.superseded.load(Ordering::Relaxed);
         if last {
             super::send_bwe::reset();
-            super::twcc::set_extension_id(super::twcc::EXTENSION_ID);
             // X-H264UC was this call's; the next one starts in H.264.
             #[cfg(feature = "video")]
             super::webrtc_video::set_native_camera(false);
@@ -2036,6 +2167,11 @@ impl Drop for WebRtcAudioSession {
 }
 
 impl WebRtcAudioSession {
+    /// The peer ICE chose, and whether through our relay.
+    pub async fn route(&self) -> Option<Route> {
+        *self.route.lock().await
+    }
+
     /// Its call health counts (see the field).
     pub fn health(&self) -> Arc<super::call_health::Media> {
         self.health.clone()
@@ -2608,6 +2744,7 @@ impl WebRtcAudioSession {
                 v.rtp.clone(),
                 device,
                 Some(self.send_control.clone()),
+                v.bwe.clone(),
             )?;
             *v.keyframe_req.lock().unwrap_or_else(|e| e.into_inner()) =
                 Some(sender.keyframe.clone());
@@ -2619,6 +2756,7 @@ impl WebRtcAudioSession {
                 super::call_health::Kind::VideoSend,
                 v.ssrc,
                 v.bwe.clone(),
+                Some(v.rtp.clone()),
             ));
             self.camera = Some((sender, fwd));
             Ok(())
@@ -2865,6 +3003,7 @@ impl WebRtcAudioSession {
             capture,
             frames,
             Some(self.share_control.clone()),
+            v.bwe.clone(),
         )?;
         *v.keyframe_req.lock().unwrap_or_else(|e| e.into_inner()) = Some(sender.keyframe.clone());
         let fwd = tokio::spawn(forward_video(
@@ -2875,6 +3014,7 @@ impl WebRtcAudioSession {
             super::call_health::Kind::ShareSend,
             v.ssrc,
             v.bwe.clone(),
+            Some(v.rtp.clone()),
         ));
         self.share = Some((sender, fwd));
         Ok(())
@@ -2948,6 +3088,7 @@ impl WebRtcAudioSession {
                     direction: "inactive",
                     label: "applicationsharing-video",
                     ssrc: local.share_ssrc,
+                    twcc: local.twcc,
                 },
             )
         });
@@ -3007,19 +3148,19 @@ impl WebRtcAudioSession {
         controlling: bool,
         dtls_client: bool,
     ) -> Result<Self> {
-        let socket = local.socket.clone();
+        // The call's socket, and its relay when gathering got one.
+        let relay_only = local.relay_only && local.relay.is_some();
+        let socket = Arc::new(
+            MediaSocket::new(local.socket.clone(), local.relay.map(Arc::new))
+                .relay_only(relay_only),
+        );
         // Bounded: a flood of DTLS-looking datagrams is dropped, not queued.
         let (dtls_tx, dtls_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(DTLS_QUEUE);
-        let (peer_tx, mut peer_rx) = mpsc::channel::<SocketAddr>(8);
+        let (peer_tx, mut peer_rx) = mpsc::channel::<Route>(8);
         let srtp_ctx: Arc<Mutex<Option<srtp::SrtpStreams>>> = Arc::new(Mutex::new(None));
         let stats = Arc::new(Mutex::new(WebRtcStats::default()));
-        let remote: Arc<Mutex<Option<SocketAddr>>> = Arc::new(Mutex::new(None));
+        let remote: Arc<Mutex<Option<Route>>> = Arc::new(Mutex::new(None));
 
-        // Meetings: the transport-wide sequence goes in the extension id
-        // our SDP gave it.
-        if local.meeting {
-            super::twcc::set_extension_id(local.twcc_id);
-        }
         // Echo cancellation, noise suppression and gain for this call.
         #[cfg(feature = "audio")]
         if super::apm::start().is_none() && !super::apm::call_tty_mode() {
@@ -3058,6 +3199,13 @@ impl WebRtcAudioSession {
         let spk_tx: Option<std::sync::mpsc::SyncSender<Vec<[i16; 2]>>> = None;
 
         let mut tasks = super::task_guard::TaskSet::new();
+        // The relay's allocation, permissions and channels stay alive for
+        // the call (it is released when the call's tasks and socket go).
+        if let Some(relay) = socket.relay() {
+            tasks.push(tokio::spawn(
+                relay.clone().keep_alive(super::turn::PERMISSION_REFRESH),
+            ));
+        }
         let held = Arc::new(AtomicBool::new(local.start_held));
         // Each speaker's own audio (x-much2), when the meeting took it.
         let much_pt = Arc::new(std::sync::atomic::AtomicU8::new(
@@ -3096,9 +3244,9 @@ impl WebRtcAudioSession {
         let keyframe_req: KeyframeSlot = Default::default();
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
-        let send_control: Arc<super::webrtc_video::SendControl> = Arc::default();
+        let send_control = super::webrtc_video::SendControl::for_call(local.meeting);
         #[cfg(feature = "video")]
-        let share_control: Arc<super::webrtc_video::SendControl> = Arc::default();
+        let share_control = super::webrtc_video::SendControl::for_call(local.meeting);
         #[cfg(feature = "video")]
         let share_keyframe_req: KeyframeSlot = Default::default();
         // The peer's video, when the answer accepted it.
@@ -3185,9 +3333,10 @@ impl WebRtcAudioSession {
             .map(|(slot, r)| (slot.mid.clone(), r))
             .collect();
 
-        // Meetings: transport-wide congestion control, as Teams does, so
-        // the processor knows our downlink and sends video layers to fit.
-        let twcc = local.meeting.then(|| {
+        // Transport-wide congestion control, as Teams does: in a meeting
+        // the processor knows our downlink and sends video layers to fit;
+        // in a 1:1 call the other client sizes its camera to it.
+        let twcc = local.twcc.then(|| {
             (
                 Arc::new(std::sync::Mutex::new(super::twcc::Recorder::new())),
                 Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -3195,7 +3344,9 @@ impl WebRtcAudioSession {
         });
         // ... and for what we send: Teams' send-side estimate (Call
         // health's Teams send limit, and our video encoder's bitrate).
-        let bwe = local.meeting.then(super::send_bwe::shared);
+        // Both keep to the transport-wide id this call's SDP gave it,
+        // whatever another call (one answered while this is held) uses.
+        let bwe = local.twcc.then(|| super::send_bwe::shared(local.twcc_id));
 
         // Meetings: who speaks, from the mix's contributing sources (Teams'
         // voice-level outline), reported as they change.
@@ -3255,6 +3406,7 @@ impl WebRtcAudioSession {
             much_pt: much_pt.clone(),
             held: held.clone(),
             twcc: twcc.clone(),
+            twcc_id: local.twcc_id,
             bwe: bwe.clone(),
             speakers,
             #[cfg(feature = "video")]
@@ -3266,77 +3418,130 @@ impl WebRtcAudioSession {
             ],
         })));
 
-        // ICE: check every remote candidate until one answers; the peer's
-        // own checks reaching us (handled in recv_loop) also identify it.
+        // ICE: check every remote candidate until one answers, from our
+        // host candidate and, through the relay, from our relay one; the
+        // peer's own checks reaching us (handled in recv_loop) also
+        // identify it.
         let username = format!("{}:{}", offer.ice_ufrag, local.ufrag);
         let tie_breaker = random_u64();
-        let checks = {
-            let (socket, username, pwd, pending) = (
-                socket.clone(),
-                username.clone(),
-                offer.ice_pwd.clone(),
-                pending.clone(),
-            );
-            let targets: Vec<SocketAddr> = offer
-                .candidates
-                .iter()
-                .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
-                .filter_map(ice::IceCandidate::socket_addr)
-                .collect();
-            let checks = tokio::spawn(async move {
+        let targets: Vec<SocketAddr> = offer
+            .candidates
+            .iter()
+            .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
+            .filter_map(ice::IceCandidate::socket_addr)
+            .collect();
+        let check_round = {
+            let (username, pwd, pending) =
+                (username.clone(), offer.ice_pwd.clone(), pending.clone());
+            move |socket: Arc<MediaSocket>, routes: Vec<Route>, priority: u32| async move {
                 for _ in 0..30 {
-                    for t in &targets {
+                    for to in &routes {
                         let txn = ice::generate_transaction_id();
                         let req = ice::build_ice_binding_request(
                             &txn,
                             &username,
                             pwd.as_bytes(),
-                            1694498815,
+                            priority,
                             controlling,
                             tie_breaker,
                         );
                         pending.sent(txn);
-                        let _ = socket.send_to(&req, t).await;
+                        let _ = socket.send_to(&req, *to).await;
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
-            });
-            // Stopped when ICE ends, and when this start fails first.
-            super::task_guard::AbortOnDrop::from(checks)
+            }
         };
+        // Stopped when ICE ends, and when this start fails first. (None
+        // straight from the socket under the relay policy.)
+        let checks = (!relay_only).then(|| {
+            super::task_guard::AbortOnDrop::spawn(check_round.clone()(
+                socket.clone(),
+                targets.iter().copied().map(Route::direct).collect(),
+                CHECK_PRIORITY,
+            ))
+        });
+        // Through the relay: the peer's best addresses (of the relay's
+        // family, at most MAX_ICE_PATHS) need permissions first, and then
+        // its checks reach us there too; ours go to those permitted.
+        let relay_checks = socket.relay().map(|relay| {
+            let (relay, socket) = (relay.clone(), socket.clone());
+            let mut ranked: Vec<&ice::IceCandidate> = offer
+                .candidates
+                .iter()
+                .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
+                .collect();
+            ranked.sort_by_key(|c| std::cmp::Reverse(c.priority));
+            let mut routes: Vec<Route> = ranked
+                .into_iter()
+                .filter_map(ice::IceCandidate::socket_addr)
+                .filter(|t| {
+                    relay
+                        .relay_addr()
+                        .is_some_and(|r| r.is_ipv4() == t.is_ipv4())
+                })
+                .map(Route::relayed)
+                .take(MAX_ICE_PATHS)
+                .collect();
+            let priority = relayed_check_priority(relay.transport());
+            super::task_guard::AbortOnDrop::spawn(async move {
+                let peers: Vec<SocketAddr> = routes.iter().map(|r| r.addr).collect();
+                let granted = relay.create_permissions(&peers).await;
+                tracing::info!(
+                    granted,
+                    of = peers.len(),
+                    "ICE: relay permissions for the peer"
+                );
+                routes.retain(|r| relay.permits(r.addr.ip()));
+                if !routes.is_empty() {
+                    check_round(socket, routes, priority).await;
+                }
+            })
+        });
         let first = tokio::time::timeout(ICE_TIMEOUT, peer_rx.recv())
             .await
             .ok()
             .flatten()
             .context("ICE found no path to the caller")?;
-        // A direct path answering a moment later is better than the
-        // peer's relay (DTLS through a media processor's relay candidate
-        // can fail to arrive): wait briefly for the others and take the
-        // highest-priority remote candidate that answered.
-        let rank = |a: &SocketAddr| {
+        // A direct path answering a moment later is better than a relayed
+        // one, ours or the peer's (DTLS through a media processor's relay
+        // candidate can fail to arrive): wait briefly for the others and
+        // take the best pair that answered (RFC 8445 6.1.2.3: the lower of
+        // the two candidates' priorities first).
+        let our_relay = socket
+            .relay()
+            .map(|r| super::relays::relay_priority(r.transport()));
+        let remote_priority = |a: SocketAddr| {
             offer
                 .candidates
                 .iter()
                 .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
-                .find(|c| c.socket_addr() == Some(*a))
-                .map(|c| u64::from(c.priority))
+                .find(|c| c.socket_addr() == Some(a))
+                .map(|c| c.priority)
                 // An address the peer checked us from (peer reflexive).
-                .unwrap_or(u64::from(u32::MAX) / 2)
+                .unwrap_or(u32::MAX / 2)
+        };
+        let rank = |r: &Route| {
+            let ours = match (r.relayed, our_relay) {
+                (true, Some(p)) => p,
+                _ => HOST_PRIORITY,
+            };
+            pair_priority(ours, remote_priority(r.addr))
         };
         let mut peer = first;
-        if offer
+        if (offer
             .candidates
             .iter()
             .any(|c| c.candidate_type == ice::CandidateType::Relay)
+            || first.relayed)
+            && !relay_only
         {
             // The best a path can rank: once one that good answered, no
             // other can beat it, and the wait ends there (TASK-0497: the
             // media processor's host path usually answers first).
-            let best = offer
-                .candidates
+            let best = targets
                 .iter()
-                .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
-                .map(|c| u64::from(c.priority))
+                .map(|t| rank(&Route::direct(*t)))
                 .max()
                 .unwrap_or(0);
             let until = tokio::time::Instant::now() + Duration::from_millis(600);
@@ -3351,9 +3556,30 @@ impl WebRtcAudioSession {
                 tracing::info!(%first, %peer, "ICE: a better path answered");
             }
         }
-        checks.abort();
+        drop(checks);
+        drop(relay_checks);
         *remote.lock().await = Some(peer);
-        tracing::info!(%peer, "ICE connected");
+        match socket.relay().filter(|_| peer.relayed) {
+            Some(relay) => tracing::info!(
+                %peer,
+                transport = ?relay.transport(),
+                server = %relay.server_addr(),
+                relay_only,
+                "ICE connected through our relay"
+            ),
+            None => tracing::info!(%peer, "ICE connected"),
+        }
+        // Through our relay: a channel for the peer, so media goes with a
+        // 4-byte header (WebRTC binds one once it sends data).
+        if peer.relayed
+            && let Some(relay) = socket.relay().cloned()
+        {
+            tasks.push(tokio::spawn(async move {
+                if let Err(e) = relay.bind(peer.addr).await {
+                    tracing::info!("TURN channel not bound (Send indications go on): {:#}", e);
+                }
+            }));
+        }
 
         // DTLS (client, since we answered setup:active).
         let (keys, dtls) = {
@@ -3534,7 +3760,7 @@ impl WebRtcAudioSession {
                         &txn,
                         &username,
                         pwd.as_bytes(),
-                        1694498815,
+                        CHECK_PRIORITY,
                         controlling,
                         tie_breaker,
                     );
@@ -3575,6 +3801,7 @@ impl WebRtcAudioSession {
         });
         Ok(Self {
             tasks,
+            route: remote,
             strength,
             health,
             #[cfg(feature = "video")]
@@ -3698,7 +3925,7 @@ const MAX_ICE_PATHS: usize = 32;
 struct RecvCtx {
     /// This call's health counts (its media path's liveness).
     health: Arc<super::call_health::Media>,
-    socket: Arc<UdpSocket>,
+    socket: Arc<MediaSocket>,
     local_pwd: String,
     /// The peer's ICE password: responses to our checks are signed with it.
     remote_pwd: String,
@@ -3706,12 +3933,12 @@ struct RecvCtx {
     pending: ice::PendingChecks,
     /// The peer ICE chose (None until then): only its media counts for
     /// congestion control.
-    remote: Arc<Mutex<Option<SocketAddr>>>,
+    remote: Arc<Mutex<Option<Route>>>,
     /// The peer's ICE ufrag: only its checks name the peer (a call that
     /// rang several devices hears from each that answered early).
     remote_ufrag: String,
     dtls_tx: std::sync::mpsc::SyncSender<Vec<u8>>,
-    peer_tx: mpsc::Sender<SocketAddr>,
+    peer_tx: mpsc::Sender<Route>,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
     stats: Arc<Mutex<WebRtcStats>>,
     spk_tx: Option<std::sync::mpsc::SyncSender<Vec<[i16; 2]>>>,
@@ -3732,6 +3959,8 @@ struct RecvCtx {
         Arc<std::sync::Mutex<super::twcc::Recorder>>,
         Arc<std::sync::atomic::AtomicU32>,
     )>,
+    /// The transport-wide sequence extension's id in this call.
+    twcc_id: u8,
     /// In a meeting: the send-side estimator the feedback goes to.
     bwe: Option<super::send_bwe::Shared>,
     /// In a meeting: who the mixed audio says is speaking.
@@ -3758,11 +3987,11 @@ async fn recv_loop(ctx: RecvCtx) {
     let mut decoder = super::audio_codec::Decoder::new(ctx.opus_pt);
     let mut rr_logged = std::time::Instant::now() - Duration::from_secs(10);
     let mut bwe_logged = std::time::Instant::now() - Duration::from_secs(10);
-    let mut announced = std::collections::HashSet::<SocketAddr>::new();
+    let mut announced = std::collections::HashSet::<Route>::new();
     // Addresses ICE checked (a check signed with our password from the
     // peer's ufrag, or the answer to ours signed with theirs): only they
     // may speak DTLS. Whichever of them the peer nominates works.
-    let mut ice_paths = std::collections::HashSet::<SocketAddr>::new();
+    let mut ice_paths = std::collections::HashSet::<Route>::new();
     let mut off_path_dtls = 0u8;
     let mut dtls_seen = false;
     let mut unsigned_logged = 0u8;
@@ -3816,7 +4045,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 // the peer's forks may check us); an unsigned or forged one
                 // gets nothing and names no path.
                 let signed = ice::is_stun_request(data)
-                    && ice::answer_check(&ctx.socket, data, from, &ctx.local_pwd).await;
+                    && ctx.socket.answer_check(data, from, &ctx.local_pwd).await;
                 // Either their check reached us or ours was answered: this
                 // address works.
                 // Every working address is reported once (ICE picks the best).
@@ -3966,7 +4195,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 // packets (the header and its extensions are in the clear,
                 // so anyone could otherwise fake arrivals).
                 if let Some((rec, ssrc)) = &ctx.twcc
-                    && let Some(seq) = super::twcc::sequence_number(&plain)
+                    && let Some(seq) = super::twcc::sequence_number(&plain, ctx.twcc_id)
                     && *ctx.remote.lock().await == Some(from)
                 {
                     rec.lock()
@@ -4072,6 +4301,7 @@ async fn recv_loop(ctx: RecvCtx) {
                             marker: pkt.marker,
                             seq: pkt.sequence_number,
                             timestamp: pkt.timestamp,
+                            ssrc: pkt.ssrc,
                         });
                     }
                     continue;
@@ -4207,8 +4437,8 @@ async fn recv_loop(ctx: RecvCtx) {
 const LATE_WINDOW: i16 = 100;
 
 struct SendCtx {
-    socket: Arc<UdpSocket>,
-    remote: Arc<Mutex<Option<SocketAddr>>>,
+    socket: Arc<MediaSocket>,
+    remote: Arc<Mutex<Option<Route>>>,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
     ssrc: u32,
     stats: Arc<Mutex<WebRtcStats>>,
@@ -4309,40 +4539,89 @@ fn tone_packet(tone: &Tone, step: u32) -> Option<(bool, [u8; 4])> {
 /// Seal and send what a camera or screen sender produced, counting it for
 /// Call health, with an RTCP sender report each second (as WebRTC sends
 /// for video: the processor's receiver reports on it then carry the
-/// round-trip time).
+/// round-trip time). On a line given as `probe_line` (the camera's and the
+/// shared screen's), bandwidth probes go out between frames whenever the
+/// call's send side asks for one and nothing is waiting to be sent
+/// (TASK-0845); with both lines sending, whichever asks first sends it.
 #[cfg(feature = "video")]
+#[allow(clippy::too_many_arguments)]
 async fn forward_video(
     mut rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
-    socket: Arc<UdpSocket>,
-    peer: SocketAddr,
+    socket: Arc<MediaSocket>,
+    peer: Route,
     srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
     kind: super::call_health::Kind,
     ssrc: u32,
     bwe: Option<super::send_bwe::Shared>,
+    probe_line: Option<Arc<super::webrtc_video::RtpLine>>,
 ) {
     let health = super::call_health::current().stream(kind, ssrc);
     let (mut packets, mut octets, mut last_ts) = (0u32, 0u32, 0u32);
+    let mut last_pt: Option<u8> = None;
+    let mut last_seq = 0u16;
+    // Whether the last packet sent ended a frame (the marker bit): probes
+    // go between frames, never inside one.
+    let mut frame_done = false;
     let mut last_report = std::time::Instant::now();
-    while let Some(mut p) = rx.recv().await {
-        let plain_len = p.len();
-        if let Some(b) = &bwe {
-            b.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .stamp(&mut p, std::time::Instant::now());
-        }
-        let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
-        if let Some(sealed) = sealed
-            && socket.send_to(&sealed, peer).await.is_ok()
-        {
-            let payload = plain_len.saturating_sub(12);
-            health.sent(payload);
-            packets = packets.wrapping_add(1);
-            octets = octets.wrapping_add(payload as u32);
-            if let Some(b) = p.get(4..8) {
-                last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+    let mut idle = tokio::time::interval(Duration::from_millis(100));
+    idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        let got = tokio::select! {
+            p = rx.recv() => match p {
+                Some(p) => Some(p),
+                None => break,
+            },
+            _ = idle.tick() => None,
+        };
+        if let Some(mut p) = got {
+            let plain_len = p.len();
+            if let Some(b) = &bwe {
+                b.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .stamp(&mut p, std::time::Instant::now());
+            }
+            let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
+            if let Some(sealed) = sealed
+                && socket.send_to(&sealed, peer).await.is_ok()
+            {
+                let payload = plain_len.saturating_sub(12);
+                health.sent(payload);
+                packets = packets.wrapping_add(1);
+                octets = octets.wrapping_add(payload as u32);
+                if let Some(b) = p.get(4..8) {
+                    last_ts = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+                }
+                last_pt = p.get(1).map(|b| b & 0x7f);
+                frame_done = p.get(1).is_some_and(|b| b & 0x80 != 0);
+                if let Some(b) = p.get(2..4) {
+                    last_seq = u16::from_be_bytes([b[0], b[1]]);
+                }
             }
         }
-        if last_report.elapsed() >= Duration::from_secs(1) {
+        // A probe, between frames: nothing waits behind it.
+        if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, last_pt)
+            && frame_done
+            && rx.is_empty()
+        {
+            let due = b
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .probe_due(std::time::Instant::now());
+            if let Some(cluster) = due {
+                last_seq = send_probe(
+                    cluster,
+                    line,
+                    pt,
+                    (last_seq, last_ts),
+                    &socket,
+                    peer,
+                    &srtp,
+                    b,
+                )
+                .await;
+            }
+        }
+        if last_report.elapsed() >= Duration::from_secs(1) && packets > 0 {
             last_report = std::time::Instant::now();
             let sr = super::rtcp::build_sender_report(
                 &super::rtcp::RtpSendStats {
@@ -4365,6 +4644,68 @@ async fn forward_video(
             }
         }
     }
+}
+
+/// Send probe `cluster` as padding on `line` (a camera's or a shared
+/// screen's), spaced to its rate, each packet stamped for transport-wide
+/// feedback and numbered on from `after` (the last packet sent: sequence
+/// number, RTP timestamp). It stops early once the line's sender numbers
+/// another packet, so media never waits behind padding numbered after it. Returns the last sequence
+/// number sent.
+#[cfg(feature = "video")]
+#[allow(clippy::too_many_arguments)]
+async fn send_probe(
+    cluster: super::send_bwe::ProbeCluster,
+    line: &super::webrtc_video::RtpLine,
+    pt: u8,
+    after: (u16, u32),
+    socket: &MediaSocket,
+    peer: Route,
+    srtp: &Mutex<Option<srtp::SrtpStreams>>,
+    bwe: &super::send_bwe::Shared,
+) -> u16 {
+    let (mut last, timestamp) = after;
+    let size = super::send_bwe::PROBE_PADDING + 12 + 8 + 16;
+    let gap = cluster.spacing(size);
+    let start = tokio::time::Instant::now();
+    let mut sent = 0;
+    for i in 0..cluster.packets {
+        let Some(seq) = line.take_seq_after(last) else {
+            break;
+        };
+        last = seq;
+        let mut p = super::webrtc_video::padding_packet(
+            pt,
+            seq,
+            timestamp,
+            line.ssrc(),
+            super::send_bwe::PROBE_PADDING,
+        );
+        bwe.lock().unwrap_or_else(|e| e.into_inner()).stamp_probe(
+            &mut p,
+            std::time::Instant::now(),
+            cluster.id,
+        );
+        let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
+        if let Some(sealed) = sealed {
+            let _ = socket.send_to(&sealed, peer).await;
+        }
+        sent += 1;
+        // Paced to the cluster's rate (from its start, so timer slack
+        // doesn't add up).
+        tokio::time::sleep_until(start + gap * (i as u32 + 1)).await;
+    }
+    bwe.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .probe_finished(&cluster, sent);
+    tracing::debug!(
+        id = cluster.id,
+        kbps = (cluster.bps / 1000.0) as u64,
+        packets = sent,
+        of = cluster.packets,
+        "bandwidth probe sent"
+    );
+    last
 }
 
 async fn send_loop(mut ctx: SendCtx) {
@@ -4507,11 +4848,11 @@ async fn send_loop(mut ctx: SendCtx) {
     }
 }
 
-/// Blocking DTLS transport over the shared socket: writes go straight out,
-/// reads come from the receive loop's DTLS channel.
+/// Blocking DTLS transport over the shared socket (or the relay): writes
+/// go straight out, reads come from the receive loop's DTLS channel.
 struct DtlsIo {
-    socket: Arc<UdpSocket>,
-    peer: SocketAddr,
+    socket: Arc<MediaSocket>,
+    peer: Route,
     rx: std::sync::mpsc::Receiver<Vec<u8>>,
     /// How long a read waits for a datagram.
     wait: Duration,
@@ -4563,8 +4904,8 @@ impl std::io::Write for DtlsIo {
 /// Run the DTLS handshake and export SRTP keys: (our keying material, the
 /// peer's), and the session (a meeting's data channel runs in it).
 fn dtls_handshake(
-    socket: Arc<UdpSocket>,
-    peer: SocketAddr,
+    socket: Arc<MediaSocket>,
+    peer: Route,
     rx: std::sync::mpsc::Receiver<Vec<u8>>,
     identity: &DtlsIdentity,
     expected_fingerprint: &str,
@@ -4827,10 +5168,10 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     async fn dtls_reads_end_when_the_receive_loop_does() {
         use std::io::Read;
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
-        let peer = socket.local_addr().unwrap();
+        let peer = socket.local_addr().unwrap().into();
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(DTLS_QUEUE);
         let mut io = DtlsIo {
-            socket,
+            socket: Arc::new(MediaSocket::from(socket)),
             peer,
             rx,
             wait: Duration::from_millis(5),
@@ -4994,7 +5335,14 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         };
         let client_id = DtlsIdentity::generate().unwrap();
         let (keys, _session) = tokio::task::spawn_blocking(move || {
-            dtls_handshake(a, b_addr, rx, &client_id, &server_fp, true)
+            dtls_handshake(
+                Arc::new(MediaSocket::from(a)),
+                b_addr.into(),
+                rx,
+                &client_id,
+                &server_fp,
+                true,
+            )
         })
         .await
         .unwrap()
@@ -5075,7 +5423,14 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         };
         let server_id = DtlsIdentity::generate().unwrap();
         let (keys, _session) = tokio::task::spawn_blocking(move || {
-            dtls_handshake(a, b_addr, rx, &server_id, &client_fp, false)
+            dtls_handshake(
+                Arc::new(MediaSocket::from(a)),
+                b_addr.into(),
+                rx,
+                &server_id,
+                &client_fp,
+                false,
+            )
         })
         .await
         .unwrap()
@@ -5089,6 +5444,60 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         let (client_local, client_remote) = split_srtp_keys(&client_km, true);
         assert_eq!(local.master_key, client_remote.master_key);
         assert_eq!(remote.master_key, client_local.master_key);
+    }
+
+    /// 1:1 calls use transport-wide congestion control too: without our
+    /// feedback a Teams client keeps sending its camera at its starting
+    /// estimate (360p, 8 fps, 200 kbit/s). An answer has it only when the
+    /// offer did, with the offer's id.
+    #[test]
+    fn one_to_one_calls_offer_and_answer_transport_wide_feedback() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let ext = |sdp: &str| super::super::twcc::offered_extension_id(sdp);
+        let ours = local.offer_sdp_with_video();
+        assert_eq!(ext(&ours), Some(super::super::twcc::EXTENSION_ID));
+        assert!(ours.contains("a=rtcp-fb:* transport-cc\r\n"));
+        let offer = "v=0\r\na=group:BUNDLE 0 1\r\n\
+            m=audio 9 RTP/SAVP 0\r\na=ice-ufrag:u\r\na=ice-pwd:pppppppppppppppppppppp\r\n\
+            a=fingerprint:sha-256 AA:BB\r\na=setup:actpass\r\na=mid:0\r\na=sendrecv\r\n\
+            a=rtpmap:0 PCMU/8000\r\na=label:main-audio\r\n\
+            m=video 9 RTP/SAVP 108\r\na=mid:1\r\na=sendrecv\r\na=rtpmap:108 H264/90000\r\n\
+            a=fmtp:108 packetization-mode=1;profile-level-id=42e01f\r\na=label:main-video\r\n";
+        // Offered without it: answered without it, and the call runs none.
+        let plain = WebRtcOffer::parse(offer).unwrap();
+        local.take_offered_twcc(&plain);
+        assert!(!local.twcc);
+        let a = local.answer_sdp_with(&plain, true);
+        assert_eq!(ext(&a), None);
+        assert!(!a.contains("transport-cc"));
+        // Offered with id 7: answered with 7.
+        let with = offer.replace(
+            "a=label:main-video\r\n",
+            &format!(
+                "a=label:main-video\r\na=extmap:7 {}\r\na=rtcp-fb:* transport-cc\r\n",
+                super::super::twcc::EXTENSION_URI
+            ),
+        );
+        let o = WebRtcOffer::parse(&with).unwrap();
+        assert_eq!(o.twcc_id, Some(7));
+        local.take_offered_twcc(&o);
+        assert!(local.twcc);
+        let a = local.answer_sdp_with(&o, true);
+        assert_eq!(ext(&a), Some(7));
+        assert!(a.contains("a=rtcp-fb:* transport-cc\r\n"));
+        // Without take_offered_twcc an offer lacking it still gets none.
+        local.twcc = true;
+        assert_eq!(ext(&local.answer_sdp_with(&plain, true)), None);
+        // Our offer answered without it: the call runs none; with it, it
+        // does; a meeting keeps it either way.
+        local.take_answered_twcc(&plain);
+        assert!(!local.twcc);
+        local.take_answered_twcc(&o);
+        assert!(local.twcc);
+        local.meeting = true;
+        local.take_answered_twcc(&plain);
+        assert!(local.twcc);
     }
 
     #[test]
@@ -5619,6 +6028,8 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 };
             LocalAudio {
                 socket: Arc::new(socket),
+                relay: None,
+                relay_only: false,
                 ufrag: "abcd".into(),
                 pwd: "p".repeat(24),
                 ssrc: 42,
@@ -5629,6 +6040,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 dtmf_pt: Some(PT_DTMF_DEFAULT),
                 meeting: false,
                 twcc_id: super::super::twcc::EXTENSION_ID,
+                twcc: true,
                 answered_pts: None,
                 start_muted: false,
                 start_held: false,
@@ -5658,6 +6070,8 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
             let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
             LocalAudio {
                 socket: Arc::new(socket),
+                relay: None,
+                relay_only: false,
                 ufrag: "abcd".into(),
                 pwd: "p".repeat(24),
                 ssrc: 42,
@@ -5668,6 +6082,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 dtmf_pt: Some(PT_DTMF_DEFAULT),
                 meeting: false,
                 twcc_id: super::super::twcc::EXTENSION_ID,
+                twcc: true,
                 answered_pts: None,
                 start_muted: false,
                 start_held: false,

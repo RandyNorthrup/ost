@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -464,6 +467,7 @@ Rectangle {
                 }
                 FluentIcon {
                     visible: !railItem.modelData.iconUrl && !railItem.modelData.image
+                    id: railIcon
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: root.showNames ? 8 : (parent.height - height) / 2
                     size: 24
@@ -523,9 +527,13 @@ Rectangle {
                         : railItem.modelData.key === "activity" ? root.unreadActivity
                         : railItem.modelData.key === "teams" && root.split ? root.unreadTeams : 0
                     visible: count > 0
-                    x: parent.width / 2 + 4; y: 6
+                    // Teams' count (a fui-CounterBadge 16 high) sits 14 px
+                    // right of its 24 px icon's left edge and 4 px above
+                    // its top, names or not (Chat, measured on winpc
+                    // 2026-12-15: icon 22,101, badge 36,97).
+                    x: railIcon.x + 14; y: railIcon.y - 4
                     width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
-                    color: root.th.badge
+                    color: root.th.railBadge
                     border.color: root.th.chrome; border.width: 1
                     Text {
                         id: badgeText

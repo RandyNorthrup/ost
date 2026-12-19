@@ -1,0 +1,24 @@
+{
+ "path": "messaging",
+ "body": {
+  "time": "2026-12-15T10:00:00.000Z",
+  "type": "EventMessage",
+  "resourceType": "NewMessage",
+  "resourceLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowgroup@thread.v2/messages/1797400000000",
+  "resource": {
+   "id": "1797400000000",
+   "clientmessageid": "c1797400000000",
+   "messagetype": "RichText/Html",
+   "contenttype": "Text",
+   "content": "<p>Flow check: pushed hello</p>",
+   "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+   "imdisplayname": "Flow Colleague",
+   "conversationid": "19:flowgroup@thread.v2",
+   "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowgroup@thread.v2",
+   "version": "1797400000000",
+   "originalarrivaltime": "2026-12-15T10:00:00.000Z",
+   "composetime": "2026-12-15T10:00:00.000Z",
+   "type": "Message"
+  }
+ }
+}

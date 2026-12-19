@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Give control and Take control of a shared screen, as Teams does it
 //! (calling-pluginless `ScreenSharingControl`, read 2026-11-16; see
 //! docs/spec/call-and-meeting-window.md §9b and §10).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The chat list's keyboard rows (desktop/qml/chat_nav.js, TASK-0599), with
 // Node's own test runner: `node --test desktop/tests/`. Teams' tree, as
 // measured on Teams web 2026-12-09: section headers at level 1, their rows

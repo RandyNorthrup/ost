@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -13,6 +16,8 @@ import QtQuick.Controls.Basic
 //   Close; the post's thread under it with "Send to: thread only".
 Rectangle {
     id: searchPreview
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var hit: null
     property var terms: []
     /// Where it was said (SearchView.channelOf), and the chat's name.
@@ -21,7 +26,7 @@ Rectangle {
     signal closed()
     signal goTo()
     signal popOut()
-    color: theme.surface
+    color: searchPreview.th.surface
     readonly property bool channel: !!place
     readonly property string thread: hit ? hit.thread : ""
     readonly property string rootId: channel && hit ? (hit.parent_id || hit.id) : ""
@@ -54,7 +59,7 @@ Rectangle {
     Component.onDestruction: release()
     onMessagesChanged: if (!marked && messages.length && hit) { marked = true; Qt.callLater(() => { if (conv) conv.showFound(hit.id, terms, "") }) }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: 0.67; height: parent.height; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // (Made the first time a result is previewed: a Conversation is
     // thousands of objects; TASK-0484.)
@@ -94,9 +99,9 @@ Rectangle {
     // The header (over the conversation's own).
     Rectangle {
         z: 2
-        x: 0.67; width: parent.width - 0.67; height: theme.headerHeight
-        color: theme.surface
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        x: 0.67; width: parent.width - 0.67; height: searchPreview.th.headerHeight
+        color: searchPreview.th.surface
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
         Avatar {
             x: 20.7 - 0.67; anchors.verticalCenter: parent.verticalCenter; size: 32
             name: searchPreview.channel ? (searchPreview.place ? searchPreview.place.team.name : "") : searchPreview.chatName
@@ -111,7 +116,7 @@ Rectangle {
                 width: parent.width; elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: searchPreview.channel ? (searchPreview.place ? searchPreview.place.channel.name : "") : searchPreview.chatName
-                font.family: theme.font; font.pixelSize: searchPreview.channel ? 14 : 18; font.weight: searchPreview.channel ? Font.DemiBold : Font.Bold; color: theme.text
+                font.family: searchPreview.th.font; font.pixelSize: searchPreview.channel ? 14 : 18; font.weight: searchPreview.channel ? Font.DemiBold : Font.Bold; color: searchPreview.th.text
                 Accessible.role: Accessible.Heading
             }
             Text {
@@ -119,7 +124,7 @@ Rectangle {
                 width: parent.width; elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: searchPreview.hit ? (searchPreview.hit.subject || searchPreview.hit.text || "") : ""
-                font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                font.family: searchPreview.th.font; font.pixelSize: 12; color: searchPreview.th.textSecondary
             }
         }
         Row {
@@ -130,8 +135,8 @@ Rectangle {
                 id: hcFill1
                 visible: searchPreview.channel
                 width: gtText.implicitWidth + 24; height: 32; radius: 4
-                color: gth.hovered ? theme.hover : "transparent"
-                Text { id: gtText; anchors.centerIn: parent; text: qsTr("Go to channel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+                color: gth.hovered ? searchPreview.th.hover : "transparent"
+                Text { id: gtText; anchors.centerIn: parent; text: qsTr("Go to channel"); font.family: searchPreview.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: searchPreview.th.onFill(hcFill1, searchPreview.th.text) }
                 HoverHandler { id: gth; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: searchPreview.goTo() }
                 Accessible.role: Accessible.Button
@@ -143,8 +148,8 @@ Rectangle {
                 property string label
                 signal clicked()
                 width: 32; height: 31.3; radius: 4
-                color: hbh.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: theme.onFill(hb, theme.textStrong) }
+                color: hbh.hovered ? searchPreview.th.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: searchPreview.th.onFill(hb, searchPreview.th.textStrong) }
                 HoverHandler { id: hbh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: hb.clicked() }
                 ToolTip.visible: hbh.hovered; ToolTip.delay: 500; ToolTip.text: hb.label

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtWebEngine
 import "ka_tools_url.mjs" as KaTools
@@ -94,4 +97,13 @@ WebEngineView {
         req.reject()
     }
     onNewWindowRequested: req => web.backend.openExternal(String(req.requestedUrl))
+    // A passkey or security key asked for on Microsoft's sign-in in this
+    // page (issue #402): OST's dialog, as on OST's own sign-in (Qt shows
+    // none, so the page would wait with nothing on screen). Its Cancel
+    // gives the page Microsoft's other ways to sign in.
+    onWebAuthUxRequested: request => pageWebAuth.show(request)
+    WebAuthDialog {
+        id: pageWebAuth
+        th: web.webProfile.theme
+    }
 }

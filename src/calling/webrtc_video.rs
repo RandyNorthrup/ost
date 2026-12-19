@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Receiving H.264 video from WebRTC peers (Teams web and the conference
 //! server): RTP payloads (RFC 6184: single NAL units, STAP-A, FU-A) are
 //! reassembled into access units on a dedicated thread, decoded with
@@ -18,6 +21,183 @@ pub struct VideoPacket {
     pub marker: bool,
     pub seq: u16,
     pub timestamp: u32,
+    /// The sender's stream (a meeting slot carries one after another).
+    pub ssrc: u32,
+}
+
+/// Packets held back for a missing one before it counts as lost: UDP and
+/// relays deliver out of order at times, and a 720p keyframe is a burst
+/// of a hundred packets or more.
+const REORDER_PACKETS: usize = 64;
+/// ...or for at most this much of the stream (90 kHz: 120 ms).
+const REORDER_TICKS: u32 = 10_800;
+/// ...or, when the stream goes quiet after a hole (a camera turned off, a
+/// shared screen that hasn't changed), this long in real time.
+pub const REORDER_WAIT: std::time::Duration = std::time::Duration::from_millis(120);
+/// Further apart than this, sequence numbers aren't out of order: the
+/// sender jumped or started over (or the packet is stale).
+const REORDER_FAR: i16 = 1000;
+
+/// Puts a stream's packets back in sequence order. A packet that comes
+/// early waits for those before it; one older than what was handed on
+/// (late, or twice) is dropped. When the missing one doesn't come, the
+/// wait ends and the gap reaches the depacketizer as a loss.
+#[derive(Default)]
+pub struct Reorder {
+    next: Option<u16>,
+    ssrc: Option<u32>,
+    held: Vec<VideoPacket>,
+    /// A packet far behind, dropped: if the next one carries on from it,
+    /// the sender started over.
+    far_behind: Option<u16>,
+    pub counts: ReorderCounts,
+}
+
+/// What the reorder buffer saw (for the log).
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReorderCounts {
+    /// Packets that came before one sent earlier.
+    pub early: u64,
+    /// Packets older than what was already handed on (dropped).
+    pub late: u64,
+    /// Gaps given up on (packets lost).
+    pub gaps: u64,
+    /// The stream's sender changed (a meeting slot shows someone else).
+    pub ssrc_changes: u64,
+}
+
+impl Reorder {
+    /// Takes `p`; hands on, in order, whatever can go on now.
+    pub fn push(&mut self, p: VideoPacket, out: &mut Vec<VideoPacket>) {
+        if self.ssrc.is_some_and(|s| s != p.ssrc) {
+            // Another sender's sequence numbers: start over with them
+            // (what was held belongs to the old one and goes on first).
+            self.counts.ssrc_changes += 1;
+            self.release_all(out);
+            self.next = None;
+        }
+        self.ssrc = Some(p.ssrc);
+        let Some(next) = self.next else {
+            self.next = Some(p.seq.wrapping_add(1));
+            out.push(p);
+            return self.drain(out);
+        };
+        let ahead = p.seq.wrapping_sub(next) as i16;
+        let restarted = ahead < -REORDER_FAR
+            && self
+                .far_behind
+                .replace(p.seq)
+                .is_some_and(|f| f.wrapping_add(1) == p.seq);
+        if ahead >= -REORDER_FAR {
+            // In the window: a lone stale packet before it is forgotten.
+            self.far_behind = None;
+        }
+        if ahead > REORDER_FAR || restarted {
+            // Not reordering: the sender jumped ahead, or started over (a
+            // second packet far behind carries on from the first).
+            self.counts.gaps += 1;
+            self.far_behind = None;
+            self.release_all(out);
+            self.next = Some(p.seq.wrapping_add(1));
+            out.push(p);
+            return;
+        }
+        if ahead < 0 {
+            // Late, twice, or stale (far behind, on its own).
+            self.counts.late += 1;
+            return;
+        }
+        if ahead == 0 {
+            self.next = Some(next.wrapping_add(1));
+            out.push(p);
+            return self.drain(out);
+        }
+        if self.held.iter().any(|h| h.seq == p.seq) {
+            return;
+        }
+        self.counts.early += 1;
+        self.held.push(p);
+        // The missing packet isn't coming: go on past hole after hole
+        // until what's still held is back inside the window (not one hole
+        // per packet that comes, which would hold a picture behind several
+        // losses for as many packets).
+        while self.over_limits() && self.give_up(out) {}
+    }
+
+    /// What's held is more than the window allows: too many packets, or
+    /// spanning more than `REORDER_TICKS` of the stream.
+    fn over_limits(&self) -> bool {
+        let Some(first) = self.held.first() else {
+            return false;
+        };
+        let base = first.timestamp;
+        let (lo, hi) = self.held.iter().fold((0i32, 0i32), |(lo, hi), h| {
+            let d = h.timestamp.wrapping_sub(base) as i32;
+            (lo.min(d), hi.max(d))
+        });
+        self.held.len() > REORDER_PACKETS || hi.abs_diff(lo) > REORDER_TICKS
+    }
+
+    /// Goes on after the gap: the held packets from the oldest on (the
+    /// missing ones count as lost). False when nothing was held. Called
+    /// when a limit is reached (more packets keep coming to check it).
+    pub fn give_up(&mut self, out: &mut Vec<VideoPacket>) -> bool {
+        let Some(next) = self.next else {
+            return false;
+        };
+        if self.held.is_empty() {
+            return false;
+        }
+        self.counts.gaps += 1;
+        self.next = self
+            .held
+            .iter()
+            .map(|h| h.seq)
+            .min_by_key(|&s| s.wrapping_sub(next));
+        self.drain(out);
+        true
+    }
+
+    /// The stream was quiet for `REORDER_WAIT`: what's held has waited
+    /// that long, so all of it goes on now, in order, each hole counted
+    /// as a gap. False when nothing was held.
+    pub fn give_up_all(&mut self, out: &mut Vec<VideoPacket>) -> bool {
+        let Some(next) = self.next else {
+            return false;
+        };
+        if self.held.is_empty() {
+            return false;
+        }
+        self.held.sort_by_key(|h| h.seq.wrapping_sub(next));
+        let mut expect = next;
+        for h in &self.held {
+            if h.seq != expect {
+                self.counts.gaps += 1;
+            }
+            expect = h.seq.wrapping_add(1);
+        }
+        self.next = Some(expect);
+        out.append(&mut self.held);
+        true
+    }
+
+    /// Hands on the held packets that are next in line.
+    fn drain(&mut self, out: &mut Vec<VideoPacket>) {
+        while let Some(next) = self.next
+            && let Some(i) = self.held.iter().position(|h| h.seq == next)
+        {
+            out.push(self.held.swap_remove(i));
+            self.next = Some(next.wrapping_add(1));
+        }
+    }
+
+    /// Hands on everything held, in order (gaps and all).
+    fn release_all(&mut self, out: &mut Vec<VideoPacket>) {
+        if let Some(next) = self.next {
+            self.held.sort_by_key(|h| h.seq.wrapping_sub(next));
+        }
+        out.append(&mut self.held);
+    }
 }
 
 /// Largest access unit we assemble (a 1080p keyframe is well under this).
@@ -35,6 +215,8 @@ pub struct Depacketizer {
     /// A packet went missing: wait for the next IDR.
     broken: bool,
     has_idr: bool,
+    /// The picture has a slice that isn't I (it needs what came before).
+    has_inter: bool,
 }
 
 /// What a packet completed.
@@ -42,13 +224,64 @@ pub struct Depacketizer {
 pub enum Output {
     /// More packets needed.
     Pending,
-    /// A whole access unit (Annex B), and whether it holds an IDR slice.
+    /// A whole access unit (Annex B), and whether it is a keyframe: an
+    /// IDR picture, or an I picture (a keyframe request may be answered
+    /// with a non-IDR picture of I slices).
     AccessUnit(Vec<u8>, bool),
     /// Packets were lost; ask the sender for a keyframe.
     Lost,
 }
 
 const START: [u8; 4] = [0, 0, 0, 1];
+
+/// Whether `nal` is the first slice (first_mb_in_slice 0) of a non-IDR
+/// picture coded as I (slice_type 2 or 7). Only slice_type 7 says every
+/// slice of the picture is I; with 2 the others are checked too
+/// ([`is_inter_slice`]).
+pub fn starts_i_picture(nal: &[u8]) -> bool {
+    matches!(slice_start(nal), Some((0, kind)) if kind % 5 == 2)
+}
+
+/// Whether `nal` is a non-IDR slice that isn't I (P, B, SP, SI, or one
+/// that can't be read): it refers to pictures before it.
+pub fn is_inter_slice(nal: &[u8]) -> bool {
+    nal.first().is_some_and(|b| b & 0x1f == 1)
+        && !matches!(slice_start(nal), Some((_, kind)) if kind % 5 == 2)
+}
+
+/// A non-IDR slice's first_mb_in_slice and slice_type.
+fn slice_start(nal: &[u8]) -> Option<(u32, u32)> {
+    if nal.len() < 2 || nal[0] & 0x1f != 1 {
+        return None;
+    }
+    // The slice header starts with two Exp-Golomb numbers.
+    let bit_at = |i: usize| nal.get(1 + i / 8).map(|b| (b >> (7 - i % 8)) & 1);
+    let mut i = 0usize;
+    let mut ue = || -> Option<u32> {
+        let mut zeros = 0;
+        while bit_at(i)? == 0 {
+            i += 1;
+            zeros += 1;
+            if zeros > 16 {
+                return None;
+            }
+        }
+        i += 1;
+        let mut v = 0u32;
+        for _ in 0..zeros {
+            v = v << 1 | bit_at(i)? as u32;
+            i += 1;
+        }
+        Some((1 << zeros) - 1 + v)
+    };
+    Some((ue()?, ue()?))
+}
+
+/// Whether an Annex B access unit holds an IDR slice (NAL type 5).
+pub fn has_idr_nal(au: &[u8]) -> bool {
+    au.windows(4)
+        .any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5)
+}
 
 impl Depacketizer {
     fn push_nal(&mut self, nal: &[u8]) {
@@ -61,8 +294,11 @@ impl Depacketizer {
         if matches!(nal[0] & 0x1f, 14 | 20) {
             return;
         }
-        if nal[0] & 0x1f == 5 {
+        if nal[0] & 0x1f == 5 || starts_i_picture(nal) {
             self.has_idr = true;
+        }
+        if is_inter_slice(nal) {
+            self.has_inter = true;
         }
         self.au.extend_from_slice(&START);
         self.au.extend_from_slice(nal);
@@ -85,6 +321,7 @@ impl Depacketizer {
             self.au.clear();
             self.fu = None;
             self.has_idr = false;
+            self.has_inter = false;
             self.broken = true;
         }
         self.timestamp = Some(p.timestamp);
@@ -133,7 +370,9 @@ impl Depacketizer {
             return if lost { Output::Lost } else { Output::Pending };
         }
         let au = std::mem::take(&mut self.au);
-        let idr = std::mem::take(&mut self.has_idr);
+        // A keyframe: an IDR picture, or an I picture with no slice that
+        // isn't I (slice_type 2 promises that for its own slice only).
+        let idr = std::mem::take(&mut self.has_idr) & !std::mem::take(&mut self.has_inter);
         self.fu = None;
         self.timestamp = None;
         if self.broken && !idr {
@@ -215,82 +454,165 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                 return;
             }
         };
+    let mut reorder = Reorder::default();
     let mut depack = Depacketizer::default();
     let mut decoded = 0u64;
-    while let Ok(p) = rx.recv() {
-        match depack.push(&p) {
-            Output::Pending => {}
-            Output::Lost => want.store(true, Ordering::Relaxed),
-            Output::AccessUnit(au, idr) => {
-                if idr {
-                    want.store(false, Ordering::Relaxed);
+    let mut received = ReceiveStats::default();
+    let mut ordered = Vec::new();
+    loop {
+        match rx.recv_timeout(REORDER_WAIT) {
+            Ok(p) => {
+                received.packets += 1;
+                reorder.push(p, &mut ordered);
+            }
+            // Quiet after a hole: what's held goes on, not waiting for
+            // packets that may be seconds away.
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if !reorder.give_up_all(&mut ordered) {
+                    continue;
                 }
-                match decoder.decode(&au) {
-                    Ok(Some(yuv)) => {
-                        let (w, h) = yuv.dimensions();
-                        // Kept as YUV planes: the video tiles convert the
-                        // colours on the GPU (and RGBA readers on demand).
-                        let masked = super::frames::implicit_mask(key);
-                        let mut planes = super::frames::YuvBuilder::new(w as u32, h as u32, masked);
-                        if !planes.copy_planes(yuv.y(), yuv.u(), yuv.v(), yuv.strides()) {
-                            continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        for p in ordered.drain(..) {
+            match depack.push(&p) {
+                Output::Pending => {}
+                Output::Lost => {
+                    received.lost += 1;
+                    want.store(true, Ordering::Relaxed);
+                }
+                Output::AccessUnit(au, idr) => {
+                    received.units += 1;
+                    if idr {
+                        if has_idr_nal(&au) {
+                            received.idr += 1;
+                        } else {
+                            received.i_pictures += 1;
                         }
-                        if masked {
-                            // A presenter in Standout or Reporter: their
-                            // background, cut out into the luma, clears.
-                            let (luma, alpha, stride) = planes.luma_alpha_mut();
-                            ost_vfx::implicit_mask_planes(
-                                yuv.y(),
-                                yuv.strides().0,
-                                w,
-                                h,
-                                luma,
-                                stride,
-                                alpha,
-                                stride,
-                            );
-                            if decoded.is_multiple_of(150) {
-                                let clear = (0..h)
-                                    .map(|r| {
-                                        alpha[r * stride..r * stride + w]
-                                            .iter()
-                                            .filter(|&&a| a == 0)
-                                            .count()
-                                    })
-                                    .sum::<usize>();
-                                tracing::info!(
-                                    key,
+                        want.store(false, Ordering::Relaxed);
+                    }
+                    match decoder.decode(&au) {
+                        Ok(Some(yuv)) => {
+                            let (w, h) = yuv.dimensions();
+                            // Kept as YUV planes: the video tiles convert the
+                            // colours on the GPU (and RGBA readers on demand).
+                            let masked = super::frames::implicit_mask(key);
+                            let mut planes =
+                                super::frames::YuvBuilder::new(w as u32, h as u32, masked);
+                            if !planes.copy_planes(yuv.y(), yuv.u(), yuv.v(), yuv.strides()) {
+                                continue;
+                            }
+                            if masked {
+                                // A presenter in Standout or Reporter: their
+                                // background, cut out into the luma, clears.
+                                let (luma, alpha, stride) = planes.luma_alpha_mut();
+                                ost_vfx::implicit_mask_planes(
+                                    yuv.y(),
+                                    yuv.strides().0,
                                     w,
                                     h,
-                                    clear_percent = clear * 100 / (w * h).max(1),
-                                    "presenter camera with implicit mask"
+                                    luma,
+                                    stride,
+                                    alpha,
+                                    stride,
                                 );
+                                if decoded.is_multiple_of(150) {
+                                    let clear = (0..h)
+                                        .map(|r| {
+                                            alpha[r * stride..r * stride + w]
+                                                .iter()
+                                                .filter(|&&a| a == 0)
+                                                .count()
+                                        })
+                                        .sum::<usize>();
+                                    tracing::info!(
+                                        key,
+                                        w,
+                                        h,
+                                        clear_percent = clear * 100 / (w * h).max(1),
+                                        "presenter camera with implicit mask"
+                                    );
+                                }
+                            }
+                            // OST_VIDEO_STATS=1: statistics of a received camera
+                            // picture, never the picture (protocol research).
+                            if key != "share"
+                                && decoded.is_multiple_of(150)
+                                && std::env::var_os("OST_VIDEO_STATS").is_some()
+                            {
+                                let stats =
+                                    frame_stats(yuv.y(), yuv.u(), yuv.v(), yuv.strides(), w, h);
+                                tracing::info!(key, %stats, "camera frame stats");
+                            }
+                            super::frames::publish_yuv(key, w as u32, h as u32, planes.finish());
+                            health.frame(w as u32, h as u32);
+                            decoded += 1;
+                            received.pictures += 1;
+                            if decoded == 1 || decoded.is_multiple_of(300) {
+                                tracing::info!(decoded, w, h, "video frames decoded");
                             }
                         }
-                        // OST_VIDEO_STATS=1: statistics of a received camera
-                        // picture, never the picture (protocol research).
-                        if key != "share"
-                            && decoded.is_multiple_of(150)
-                            && std::env::var_os("OST_VIDEO_STATS").is_some()
-                        {
-                            let stats = frame_stats(yuv.y(), yuv.u(), yuv.v(), yuv.strides(), w, h);
-                            tracing::info!(key, %stats, "camera frame stats");
+                        Ok(None) => {}
+                        Err(e) => {
+                            received.errors += 1;
+                            tracing::debug!("H.264 decode error: {e:?}");
+                            want.store(true, Ordering::Relaxed);
                         }
-                        super::frames::publish_yuv(key, w as u32, h as u32, planes.finish());
-                        health.frame(w as u32, h as u32);
-                        decoded += 1;
-                        if decoded == 1 || decoded.is_multiple_of(300) {
-                            tracing::info!(decoded, w, h, "video frames decoded");
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(e) => {
-                        tracing::debug!("H.264 decode error: {e:?}");
-                        want.store(true, Ordering::Relaxed);
                     }
                 }
             }
         }
+        received.maybe_log(key, &reorder.counts);
+    }
+}
+
+/// What a received stream went through, logged every few seconds
+/// (packets, keyframes, units lost, pictures shown, decoder errors, and
+/// the reorder buffer's counts).
+#[derive(Default)]
+struct ReceiveStats {
+    packets: u64,
+    units: u64,
+    /// Keyframes: IDR pictures, and I pictures without IDR (which Teams
+    /// may send for a keyframe request).
+    idr: u64,
+    i_pictures: u64,
+    lost: u64,
+    pictures: u64,
+    errors: u64,
+    last: Option<std::time::Instant>,
+    pictures_logged: u64,
+}
+
+impl ReceiveStats {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+    fn maybe_log(&mut self, key: &str, r: &ReorderCounts) {
+        let now = std::time::Instant::now();
+        let last = *self.last.get_or_insert(now);
+        let secs = now.duration_since(last).as_secs_f64();
+        if secs < Self::EVERY.as_secs_f64() {
+            return;
+        }
+        self.last = Some(now);
+        let fps = (self.pictures - self.pictures_logged) as f64 / secs;
+        self.pictures_logged = self.pictures;
+        tracing::info!(
+            key,
+            packets = self.packets,
+            units = self.units,
+            idr = self.idr,
+            i_pictures = self.i_pictures,
+            lost_units = self.lost,
+            pictures = self.pictures,
+            fps = format!("{fps:.1}"),
+            errors = self.errors,
+            early = r.early,
+            late = r.late,
+            gaps = r.gaps,
+            ssrc_changes = r.ssrc_changes,
+            "video receive stats"
+        );
     }
 }
 
@@ -1016,6 +1338,52 @@ fn capture_format(device: Option<&str>) -> (u32, u32, u32) {
     }
 }
 
+/// What a send-side estimate (bit/s; 0 when none) leaves for video, in
+/// kbit/s, after audio and packet overhead.
+fn video_kbps_of(bps: u64) -> u32 {
+    (((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32
+}
+
+/// The estimate's cap on a sender's bitrate. A meeting follows it from the
+/// start. A 1:1 call starts from the estimate's own start value, which a
+/// sender sending below its target never lifts (so the cap would be about
+/// 463 kbit/s): there a sender keeps its own rate, as on main, until the
+/// estimate has been above that rate, and from then on the cap follows
+/// the estimate, down as well.
+pub(crate) struct EstimateCap {
+    /// Waiting for the estimate to rise above the sender's own rate (1:1
+    /// calls).
+    floored: bool,
+}
+
+impl EstimateCap {
+    /// The cap for a sender with `control`: floored in a 1:1 call, as the
+    /// call's own controls say (every sender in a call has one).
+    pub(crate) fn for_sender(control: Option<&SendControl>) -> Self {
+        Self::new(control.is_some_and(|c| c.one_to_one))
+    }
+
+    fn new(one_to_one: bool) -> Self {
+        Self {
+            floored: one_to_one,
+        }
+    }
+
+    pub(crate) fn apply(&mut self, kbps: u32, bps: u64) -> u32 {
+        if bps == 0 {
+            return kbps;
+        }
+        let cap = video_kbps_of(bps);
+        if self.floored {
+            if cap <= kbps {
+                return kbps;
+            }
+            self.floored = false;
+        }
+        kbps.min(cap)
+    }
+}
+
 const CAMERA: SendConfig = SendConfig {
     fps: SEND_FPS,
     kbps: SEND_KBPS,
@@ -1059,9 +1427,20 @@ pub struct SendLimits {
 #[derive(Default)]
 pub struct SendControl {
     limits: std::sync::Mutex<Option<SendLimits>>,
+    /// A 1:1 call (no media processor): the sender keeps its own rate
+    /// until the send-side estimate has been above it (`EstimateCap`).
+    one_to_one: bool,
 }
 
 impl SendControl {
+    /// A call's control for one of its senders; `meeting` as the call is.
+    pub fn for_call(meeting: bool) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            one_to_one: !meeting,
+            ..Self::default()
+        })
+    }
+
     pub fn set(&self, l: SendLimits) {
         *self.limits.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
     }
@@ -1110,22 +1489,54 @@ pub fn fit_to_fs(w: u32, h: u32, max_fs: u32) -> (u32, u32) {
     (nw.max(2), nh.max(2))
 }
 
-/// One plane resized (bilinear).
+/// One plane resized (bilinear), appended to `out`. Each output column's two
+/// source columns and weight are worked out once, and every row is blended
+/// from its two source rows in 8.8 fixed point, which the compiler
+/// vectorises: 5x faster than per-pixel float sampling, the same picture
+/// within one level (TASK-0867: the camera's frames and the encoder's, every
+/// frame, were up to a third of a core). Exactly half the size, the common
+/// case (a 1280x720 camera sent at 640x360), it's each 2x2 block's average,
+/// the same values bilinear sampling gives there, 18x faster.
 fn scale_plane(src: &[u8], w: usize, h: usize, nw: usize, nh: usize, out: &mut Vec<u8>) {
-    let fx = w as f32 / nw as f32;
-    let fy = h as f32 / nh as f32;
-    for y in 0..nh {
-        let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, (h - 1) as f32);
-        let (y0, wy) = (sy as usize, sy.fract());
-        let y1 = (y0 + 1).min(h - 1);
-        for x in 0..nw {
-            let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (w - 1) as f32);
-            let (x0, wx) = (sx as usize, sx.fract());
-            let x1 = (x0 + 1).min(w - 1);
-            let p = |yy: usize, xx: usize| src[yy * w + xx] as f32;
-            let top = p(y0, x0) * (1.0 - wx) + p(y0, x1) * wx;
-            let bottom = p(y1, x0) * (1.0 - wx) + p(y1, x1) * wx;
-            out.push((top * (1.0 - wy) + bottom * wy).round() as u8);
+    let start = out.len();
+    out.resize(start + nw * nh, 0);
+    if nw == 0 || nh == 0 {
+        return;
+    }
+    let dst = &mut out[start..];
+    if w == nw * 2 && h == nh * 2 {
+        for (y, row) in dst.chunks_exact_mut(nw).enumerate() {
+            let a = &src[2 * y * w..(2 * y + 1) * w];
+            let b = &src[(2 * y + 1) * w..(2 * y + 2) * w];
+            for ((o, pa), pb) in row.iter_mut().zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
+                let sum = pa[0] as u16 + pa[1] as u16 + pb[0] as u16 + pb[1] as u16;
+                *o = ((sum + 2) >> 2) as u8;
+            }
+        }
+        return;
+    }
+    // Where output position `i` of `n` samples a side `len` long: its two
+    // neighbours and the second one's weight out of 256.
+    let at = |i: usize, n: usize, len: usize| {
+        let s = ((i as f32 + 0.5) * (len as f32 / n as f32) - 0.5).clamp(0.0, (len - 1) as f32);
+        let i0 = s as usize;
+        (
+            i0,
+            (i0 + 1).min(len - 1),
+            (s.fract() * 256.0).round() as u32,
+        )
+    };
+    let cols: Vec<(usize, usize, u32)> = (0..nw).map(|x| at(x, nw, w)).collect();
+    let (mut top, mut bottom) = (vec![0u32; nw], vec![0u32; nw]);
+    for (y, row) in dst.chunks_exact_mut(nw).enumerate() {
+        let (y0, y1, wy) = at(y, nh, h);
+        let (ra, rb) = (&src[y0 * w..(y0 + 1) * w], &src[y1 * w..(y1 + 1) * w]);
+        for ((t, b), &(x0, x1, wx)) in top.iter_mut().zip(bottom.iter_mut()).zip(cols.iter()) {
+            *t = ra[x0] as u32 * (256 - wx) + ra[x1] as u32 * wx;
+            *b = rb[x0] as u32 * (256 - wx) + rb[x1] as u32 * wx;
+        }
+        for ((o, &t), &b) in row.iter_mut().zip(top.iter()).zip(bottom.iter()) {
+            *o = ((t * (256 - wy) + b * wy + 32768) >> 16) as u8;
         }
     }
 }
@@ -1185,8 +1596,23 @@ impl RtpLine {
 
     /// The next packet's sequence number (unique even while an old sender
     /// is still finishing beside a new one).
-    fn take_seq(&self) -> u16 {
+    pub(crate) fn take_seq(&self) -> u16 {
         self.next_seq.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// The sequence number after `last`, if nothing has taken it yet: a
+    /// probe numbers on from the last packet sent only while no other
+    /// packet has been numbered, so it never overtakes media waiting to go.
+    pub(crate) fn take_seq_after(&self, last: u16) -> Option<u16> {
+        let next = last.wrapping_add(1);
+        self.next_seq
+            .compare_exchange(
+                next,
+                next.wrapping_add(1),
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            )
+            .ok()
     }
 
     /// The RTP timestamp now (90 kHz from when the line was set up).
@@ -1195,16 +1621,34 @@ impl RtpLine {
     }
 }
 
+/// A padding-only RTP packet (RFC 3550 5.1: the P bit, `pad` bytes of
+/// which the last says how many), for bandwidth probes: receivers skip it
+/// as media but report its arrival in transport-wide feedback.
+pub fn padding_packet(pt: u8, seq: u16, timestamp: u32, ssrc: u32, pad: usize) -> Vec<u8> {
+    let pad = pad.clamp(1, 255);
+    let mut p = Vec::with_capacity(12 + pad);
+    p.push(0xA0);
+    p.push(pt & 0x7f);
+    p.extend_from_slice(&seq.to_be_bytes());
+    p.extend_from_slice(&timestamp.to_be_bytes());
+    p.extend_from_slice(&ssrc.to_be_bytes());
+    p.resize(12 + pad, 0);
+    p[11 + pad] = pad as u8;
+    p
+}
+
 impl VideoSender {
     /// Open the camera (`device`, else /dev/video0) and start sending RTP
     /// packets (payload type `pt`) on `line` to `out`; in a meeting,
-    /// `control` carries what the media processor asks for.
+    /// `control` carries what the media processor asks for, and `bwe` is
+    /// the call's send-side estimate when it has one.
     pub fn start(
         out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
         pt: u8,
         line: Arc<RtpLine>,
         device: Option<String>,
         control: Option<Arc<SendControl>>,
+        bwe: Option<super::send_bwe::Shared>,
     ) -> anyhow::Result<Self> {
         let (w, h, fps) = capture_format(device.as_deref());
         let cfg = if device.as_deref() == Some(super::camera::AVATAR_DEVICE) {
@@ -1222,7 +1666,12 @@ impl VideoSender {
                 let _camera = camera;
                 send_loop(
                     frames,
-                    RtpOut { tx: out, pt, line },
+                    RtpOut {
+                        tx: out,
+                        pt,
+                        line,
+                        bwe,
+                    },
                     &stop2,
                     &key2,
                     cfg,
@@ -1246,6 +1695,7 @@ impl VideoSender {
         capture: super::screencast::ScreenCapture,
         frames: mpsc::Receiver<super::camera::YuvFrame>,
         control: Option<Arc<SendControl>>,
+        bwe: Option<super::send_bwe::Shared>,
     ) -> anyhow::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let keyframe = Arc::new(AtomicBool::new(true));
@@ -1257,7 +1707,12 @@ impl VideoSender {
                 let _capture = capture;
                 send_loop(
                     frames,
-                    RtpOut { tx: out, pt, line },
+                    RtpOut {
+                        tx: out,
+                        pt,
+                        line,
+                        bwe,
+                    },
                     &stop2,
                     &key2,
                     SCREEN,
@@ -1293,11 +1748,20 @@ impl Drop for VideoSender {
     }
 }
 
-/// Where a sender's RTP goes: the channel, its payload type and line.
+/// Where a sender's RTP goes: the channel, its payload type and line, and
+/// the call's send-side estimate when it has one (its own: another call,
+/// a held one say, has its own).
 struct RtpOut {
     tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     pt: u8,
     line: Arc<RtpLine>,
+    bwe: Option<super::send_bwe::Shared>,
+}
+
+/// The estimate a sender goes by (bit/s; 0: its call has none): its own
+/// call's, never the process-wide one another call last wrote.
+pub(crate) fn sender_estimate(bwe: Option<&super::send_bwe::Shared>) -> u64 {
+    bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
 }
 
 fn send_loop(
@@ -1312,7 +1776,12 @@ fn send_loop(
     let mut encoder: Option<((u32, u32, u32, u32), super::codec::H264Encoder)> = None;
     let mut last: Option<super::camera::YuvFrame> = None;
     let mut last_sent = std::time::Instant::now();
-    let RtpOut { tx: out, pt, line } = out;
+    let RtpOut {
+        tx: out,
+        pt,
+        line,
+        bwe,
+    } = out;
     let ssrc = line.ssrc();
     // Call health: OpenH264 encodes in software.
     let media = super::call_health::current();
@@ -1324,6 +1793,7 @@ fn send_loop(
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
+    let mut estimate_cap = EstimateCap::for_sender(control.as_deref());
     while !stop.load(Ordering::Relaxed) {
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());
@@ -1335,13 +1805,11 @@ fn send_loop(
         };
         let fps = limits.map_or(base_fps, |l| l.max_fps.clamp(1, 30));
         let kbps = limits.map_or(base_kbps, |l| l.max_kbps.clamp(50, 4000));
-        // In a meeting, also what the send-side estimate leaves for video
-        // after audio and packet overhead (Teams' encoder follows its send
-        // limit the same way).
-        let kbps = match super::send_bwe::current_bps() {
-            0 => kbps,
-            bps => kbps.min((((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32),
-        };
+        // Also what the send-side estimate leaves for video after audio and
+        // packet overhead (Teams' encoder follows its send limit the same
+        // way). In a 1:1 call, not below the fixed rate until the estimate
+        // has been above it.
+        let kbps = estimate_cap.apply(kbps, sender_estimate(bwe.as_ref()));
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
         let kbps = if efficient {
@@ -1729,6 +2197,7 @@ mod tests {
             marker,
             seq,
             timestamp: ts,
+            ssrc: 1,
         }
     }
 
@@ -1769,6 +2238,57 @@ mod tests {
         assert!(w.div_ceil(16) * h.div_ceil(16) <= 405 && w % 2 == 0 && h % 2 == 0);
         assert!((w as f32 / h as f32 - 16.0 / 9.0).abs() < 0.05);
         assert_eq!(fit_to_fs(640, 360, 3600), (640, 360), "never larger");
+    }
+
+    /// The scaler against per-pixel float bilinear sampling (what it was):
+    /// identical at exactly half the size, within one level otherwise.
+    #[test]
+    fn i420_scaling_matches_bilinear_sampling() {
+        fn reference(src: &[u8], w: usize, h: usize, nw: usize, nh: usize) -> Vec<u8> {
+            let (fx, fy) = (w as f32 / nw as f32, h as f32 / nh as f32);
+            let mut out = Vec::new();
+            for y in 0..nh {
+                let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, (h - 1) as f32);
+                let (y0, wy) = (sy as usize, sy.fract());
+                let y1 = (y0 + 1).min(h - 1);
+                for x in 0..nw {
+                    let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (w - 1) as f32);
+                    let (x0, wx) = (sx as usize, sx.fract());
+                    let x1 = (x0 + 1).min(w - 1);
+                    let p = |yy: usize, xx: usize| src[yy * w + xx] as f32;
+                    let top = p(y0, x0) * (1.0 - wx) + p(y0, x1) * wx;
+                    let bottom = p(y1, x0) * (1.0 - wx) + p(y1, x1) * wx;
+                    out.push((top * (1.0 - wy) + bottom * wy).round() as u8);
+                }
+            }
+            out
+        }
+        let (w, h) = (320usize, 180usize);
+        let src: Vec<u8> = (0..w * h)
+            .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+            .collect();
+        for (nw, nh, exact) in [
+            (160, 90, true),
+            (240, 136, false),
+            (80, 44, false),
+            (318, 178, false),
+        ] {
+            let mut got = Vec::new();
+            scale_plane(&src, w, h, nw, nh, &mut got);
+            let want = reference(&src, w, h, nw, nh);
+            assert_eq!(got.len(), want.len());
+            let worst = got
+                .iter()
+                .zip(&want)
+                .map(|(a, b)| (*a as i32 - *b as i32).abs())
+                .max()
+                .unwrap();
+            if exact {
+                assert_eq!(got, want, "{nw}x{nh}");
+            } else {
+                assert!(worst <= 1, "{nw}x{nh}: {worst}");
+            }
+        }
     }
 
     #[test]

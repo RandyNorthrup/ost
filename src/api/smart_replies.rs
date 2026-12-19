@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' suggested replies (Cortana's "smart replies"): the service writes
 //! them to the conversation's `quickReplyAugmentation` property as
 //! `{suggestedActivities: [{id, timestamp, replyToId, suggestedActions:

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! JSON in log lines that is only partly what it seems: text that looks
 //! like JSON but isn't, credentials already taken out or not strings,
 //! lists inside credential and personal fields, and the chat addresses

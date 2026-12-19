@@ -43,7 +43,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `sites_https` | MUST | Yes | Everything is on github.com (repository, releases, wiki, discussions), HTTPS only |
 | `discussion`: searchable, URL-addressable discussion | MUST | Yes | [Issues](https://github.com/RandyNorthrup/ost/issues), [Discussions](https://github.com/RandyNorthrup/ost/discussions) |
 | `english` | SHOULD | Yes | Documentation and issues in English |
-| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.5.0 in November–December 2026) |
+| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.6.0 in November–December 2026) |
 
 ### Change control
 
@@ -222,8 +222,8 @@ rather than stretched.
 | `achieve_silver` | MUST | No | See [Silver](#silver) |
 | `bus_factor` ≥ 2 | MUST | **No** | One maintainer |
 | `contributors_unassociated`: two unassociated significant contributors in the past year | MUST | Yes, **maintainer confirms**, until February 2027 | Randy Northrup and Mark Ruvald Pedersen (the original eisbaw/ost, about 29,000 lines in February 2026) have no affiliation of any kind (the maintainer confirmed this on 2026-12-03). Mark's contributions fall out of the one-year window in February 2027; unless another unassociated contributor has made significant contributions by then, this becomes **No** |
-| `copyright_per_file` | MUST | **No** | Source files have no copyright line |
-| `license_per_file` | MUST | **No** | Source files have no `SPDX-License-Identifier: MIT` line |
+| `copyright_per_file` | MUST | Yes | Every source file of OST's own starts with `SPDX-FileCopyrightText: Copyright the OST contributors`; CI's Lint job fails on one without it ([tools/ci/spdx_headers.py](../../tools/ci/spdx_headers.py)). Third-party code in `vendor/` and `desktop/vendor/` keeps its own notices |
+| `license_per_file` | MUST | Yes | The same files carry `SPDX-License-Identifier: MIT`, checked by the same job |
 | `repo_distributed` | MUST | Yes | Git |
 | `small_tasks`: small tasks labelled for newcomers | MUST | Yes | Issues labelled [good first issue](https://github.com/RandyNorthrup/ost/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), each saying what to change, where and how to check it (#321, #322, #323); [CONTRIBUTING.md, "Small tasks for newcomers"](../../CONTRIBUTING.md#small-tasks-for-newcomers) points to them |
 | `require_2FA` | MUST | Yes, **maintainer confirms** | [GOVERNANCE.md](../../GOVERNANCE.md#two-factor-authentication) requires it for write access; the maintainer is the only one with write access |
@@ -345,7 +345,7 @@ blocked. Only the repository owner can bypass them.
 | A non-author human approval of every change (OSPS-QA-07.01) | Baseline 3 | The same |
 | A VEX document (OSPS-VM-04.02) | Baseline 3 | Done 2026-12-09 (TASK-0653): [docs/security/vex](vex/README.md), attached to each release |
 | A human security review (`security_review`) | Gold | A person reviews the security requirements and boundaries (the December 2026 review was done by an AI tool) |
-| Copyright and SPDX lines in every source file | Gold | A repository change (mechanical, best done when no other work is in flight) |
+| Copyright and SPDX lines in every source file | Gold | Done (TASK-0648) |
 | "Good first issue" labels (`small_tasks`) | Gold | Done 2026-12-08: #321, #322, #323 |
 | 90% statement and 80% branch coverage | Gold | Contributors (TASK-0657), on app code only (test code left out): 87.27% of lines with the files in docs/testing/coverage.md left out and 69.88% of all app code; 76.56% and 61.41% of branches (2026-12-11, Coverage run 48889669143) |
 | Fuzzing as a release gate (`dynamic_analysis`) | Gold | Done 2026-12-09: release.yml needs a fuzzing run on the tagged commit |

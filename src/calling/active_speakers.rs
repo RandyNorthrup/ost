@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Who is speaking in a meeting, as Teams shows it with the voice-level
 //! outline: a participant speaks while their audio source is one of the
 //! contributing sources (RTP CSRCs) of the mix the media processor sends.

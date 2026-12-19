@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
@@ -41,8 +44,23 @@ Popup {
     property bool over: true
     /// Every call made on the request, for the harness.
     signal called(string method)
+    /// Offer the sign-in in the user's own browser (the main sign-in only,
+    /// issue #402): a passkey kept in the browser or a password manager,
+    /// which Qt's web view can't reach.
+    property bool offerBrowser: false
+    /// "Use a passkey from your browser or password manager" was chosen:
+    /// the request is cancelled and the host starts that sign-in.
+    signal browserChosen()
+    function useBrowser() {
+        root.called("browser")
+        root.browserChosen()
+        root.close()
+    }
     property alias pinField: pinBox.input
     property alias confirmField: confirmBox.input
+
+    // Each state shown, for a test harness build to follow (web_auth.mjs).
+    onViewChanged: if (root.view) WebAuth.shown(root)
 
     // Qt's enums by name (WebEngineWebAuthUxRequest's scoped enums).
     function stateOf(s) {
@@ -243,6 +261,32 @@ Popup {
             text: root.body
             font.family: root.th.font; font.pixelSize: 14
             color: root.th.text
+        }
+        // The sign-in in the user's own browser (issue #402), while the
+        // page waits for a key or after a failure.
+        Text {
+            id: browserLink
+            visible: root.offerBrowser && !!root.view && (root.view.kind === "key" || root.view.kind === "failed")
+            width: Math.min(implicitWidth, parent.width)
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: qsTr("Use a passkey from your browser or password manager")
+            font.family: root.th.font; font.pixelSize: 14; font.underline: linkHover.hovered || browserLink.activeFocus
+            color: root.th.brand
+            activeFocusOnTab: true
+            Keys.onReturnPressed: root.useBrowser()
+            Keys.onSpacePressed: root.useBrowser()
+            HoverHandler { id: linkHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.useBrowser() }
+            Accessible.role: Accessible.Link
+            Accessible.name: text
+            Accessible.onPressAction: root.useBrowser()
+            Rectangle {
+                visible: browserLink.activeFocus
+                anchors.fill: parent; anchors.margins: -2
+                radius: 2; color: "transparent"
+                border.width: 2; border.color: root.th.text
+            }
         }
         // The accounts on the key (SelectAccount): a radio group. Tab
         // reaches each account, Space or Return chooses it, Up and Down

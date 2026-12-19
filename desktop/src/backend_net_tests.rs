@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! backend.rs' network helpers (outside the Backend QObject) against the
 //! engine's local HTTPS test server (teams_cli::test_support, the
 //! `test-support` feature; docs/testing/coverage.md): what each asks of
@@ -1030,4 +1033,138 @@ async fn teams_free_people_are_contacts_and_blocked_names() {
         json!({}),
     );
     assert!(personal_people_json(&client, String::new()).await.is_err());
+}
+
+/// Issue #671 (Codex on #694): every read a chat's open makes waits out a
+/// throttle and asks again, so a chat opened while the chat service asks
+/// OST to wait also gets its pins, saved messages and read receipts, not
+/// none. (A wait of 50 ms: the chat-service gate holds no other test.)
+#[tokio::test]
+async fn every_read_of_a_chat_open_asks_again_after_a_throttle() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    // (A 1:1 chat: its members come from its id.)
+    let chat = "19:aaaaaaaa-0000-4000-8000-000000000694_bbbbbbbb-0000-4000-8000-000000000694@unq.gbl.spaces";
+    let seg = "19%3Aaaaaaaaa-0000-4000-8000-000000000694_bbbbbbbb-0000-4000-8000-000000000694%40unq.gbl.spaces";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    // Each read is throttled once, then answered.
+    let throttled_once = |prefix: &str, body: serde_json::Value| {
+        let asked = AtomicUsize::new(0);
+        server.on("GET", prefix, move |_| {
+            if asked.fetch_add(1, Ordering::SeqCst) == 0 {
+                Reply::json(429, json!({ "errorCode": 429 })).header("Retry-After", "0.05")
+            } else {
+                Reply::json(200, body.clone())
+            }
+        });
+    };
+    let page = format!("{conv}/messages");
+    let state = format!("{conv}?");
+    let horizons = format!("{thread}/consumptionhorizons");
+    let rc = format!("{conv}/rcmetadata");
+    let pins = format!("{thread}?");
+    throttled_once(&page, json!({ "messages": [], "_metadata": {} }));
+    throttled_once(&state, json!({ "id": chat, "properties": {} }));
+    throttled_once(
+        &horizons,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    throttled_once(
+        &rc,
+        json!({ "rcMetadataList": [{ "rootMessageId": "500", "rcMetadata": { "s": 1 } }] }),
+    );
+    throttled_once(
+        &pins,
+        json!({ "properties": { "pinnedItems": "[{\"itemId\":\"501\",\"itemType\":\"Message\"}]" } }),
+    );
+
+    let (page_read, state_read, horizon_read, rc_read, pins_read) = open_reads(&client, chat).await;
+    assert!(page_read.is_ok(), "{:?}", page_read.err());
+    assert!(state_read.is_ok(), "{:?}", state_read.err());
+    assert!(horizon_read.is_ok(), "{:?}", horizon_read.err());
+    let (saved, _, _, _) = rc_read.unwrap();
+    assert!(saved.contains("500"), "{saved:?}");
+    assert_eq!(pins_read.unwrap(), vec!["501".to_string()]);
+    for prefix in [&page, &state, &horizons, &rc, &pins] {
+        assert_eq!(server.requests_to(prefix).len(), 2, "{prefix}");
+    }
+}
+
+/// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
+/// open round (its pins, and a group chat's members for its read
+/// receipts), the members pane, the layout, the meeting and the chat's tabs
+/// read it together, and share one request. The open round's other reads are one
+/// request each.
+#[tokio::test]
+async fn a_chat_open_reads_its_thread_once() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:open-once-net0881@thread.v2";
+    let seg = "19%3Aopen-once-net0881%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    // (Answered after a moment: every reader asks while it's on its way.)
+    server.on("GET", &format!("{thread}?"), |_| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Reply::json(
+            200,
+            json!({
+                "members": [{ "id": format!("8:orgid:{ME_OID}") }, { "id": "8:orgid:bbbb" }],
+                "properties": {
+                    "pinnedItems": "[{\"itemId\":\"501\",\"itemType\":\"Message\"}]",
+                    "chatModalityType": "threads"
+                }
+            }),
+        )
+    });
+    let (open, members, layout, meeting, tabs) = tokio::join!(
+        open_reads(&client, chat),
+        teams_cli::api::thread_member_ids(&client, chat),
+        teams_cli::api::messages::thread_modality(&client, chat),
+        teams_cli::api::chat_meeting(&client, chat),
+        // (The chat's tabs: its thread's properties, TASK-0881's re-measure.)
+        teams_cli::api::tab_add::thread_properties(&client, chat),
+    );
+    let (page, state, horizons, rc, pins) = open;
+    assert!(page.is_ok() && state.is_ok() && horizons.is_ok() && rc.is_ok());
+    assert_eq!(pins.unwrap(), ["501"]);
+    assert_eq!(members.unwrap().len(), 2);
+    assert_eq!(layout.unwrap().as_deref(), Some("threads"));
+    assert!(meeting.unwrap().is_none());
+    assert_eq!(tabs.unwrap()["chatModalityType"], "threads");
+    assert_eq!(server.requests_to(&format!("{thread}?")).len(), 1);
+    for prefix in [
+        format!("{conv}/messages"),
+        format!("{conv}?"),
+        format!("{thread}/consumptionhorizons"),
+        format!("{conv}/rcmetadata"),
+    ] {
+        assert_eq!(server.requests_to(&prefix).len(), 1, "{prefix}");
+    }
 }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The handshake OST's loopback WebSocket servers share (the filters app's
 //! frames, video_effects.rs; Avatars' frames, avatars.rs; PowerPoint
 //! Live's Cameo pictures, cameo_feed.rs). Each listens on 127.0.0.1 at a

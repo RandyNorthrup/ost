@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A channel's meetings, as Teams' View meetings lists them (the channel
 //! header's meeting menu and its ··· menu; Teams 26304's contextual search
 //! with the ContextualMeetings tab, worker getGroupCalendarEvents): the
@@ -10,6 +13,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use super::client::TeamsClient;
+use super::harness_guard::GuardedSend;
 
 /// The extended property Teams' meetings carry their channel in.
 pub const TEAMS_PROPERTY: &str =
@@ -242,7 +246,7 @@ pub async fn add_to_my_calendar(
         ))
         .bearer_auth(&token)
         .header("Content-Length", "0")
-        .send()
+        .send_guarded()
         .await?
         .error_for_status()
         .context("Add to calendar")?;

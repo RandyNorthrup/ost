@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More tests of the camera effects (TASK-0536), and what the other modules'
 //! tests share: a lock for the process-wide state and tiny ONNX models.
 
@@ -166,13 +169,18 @@ impl Drop for Reset {
     }
 }
 
+/// A mask as the worker gives it: from a frame taken now, in no time.
+fn fresh(mask: Vec<f32>) -> (std::time::Instant, std::time::Duration, Vec<f32>) {
+    (std::time::Instant::now(), std::time::Duration::ZERO, mask)
+}
+
 /// A processor whose segmentation "worker" is a channel the test holds
 /// (no model thread), with `mask` as the newest mask.
-fn with_mask(mask: Vec<f32>) -> (Processor, mpsc::Receiver<Vec<u8>>) {
+fn with_mask(mask: Vec<f32>) -> (Processor, Arc<Inbox>) {
     let mut p = Processor::new();
-    let (tx, rx) = mpsc::sync_channel(1);
-    p.to_worker = Some(tx);
-    *p.newest.lock().unwrap() = Some(mask);
+    let rx = Arc::new(Inbox::default());
+    p.to_worker = Some(rx.clone());
+    *p.newest.lock().unwrap() = Some(fresh(mask));
     (p, rx)
 }
 
@@ -483,8 +491,9 @@ fn the_denoiser_starts_over_on_a_new_size_or_a_reset() {
         b.iter().all(|&v| v == 100),
         "grain: the frame before is kept {b:?}"
     );
-    // The median change (3) times four, plus one: the first threshold.
-    assert_eq!(d.threshold, 13.0);
+    // The lower quartile of the changes (all 3: read as 2.75, a quarter
+    // into the step) times nine, plus one: the first threshold.
+    assert_eq!(d.threshold, 2.75 * DENOISE_GRAIN + 1.0);
     // Another size: taken as it is.
     let mut c = vec![103u8; 4 * 2 * 3 / 2];
     d.apply(4, 2, &mut c);
@@ -492,6 +501,59 @@ fn the_denoiser_starts_over_on_a_new_size_or_a_reset() {
     assert_eq!((d.size, d.threshold), ((4, 2), 0.0));
     d.reset();
     assert!(d.prev.is_empty() && d.size == (0, 0));
+}
+
+#[test]
+fn grain_on_a_still_picture_is_calmed_as_strongly_as_by_the_median() {
+    // A still grey picture with camera grain of about 3 steps (a sum of
+    // uniforms, near normal): the median of the changes is about 3, so the
+    // threshold is about 13, as four times the median gave.
+    let (w, h) = (64usize, 48usize);
+    let len = w * h + 2 * (32 * 24);
+    let mut seed = 0x1234_5678u32;
+    let mut grainy = || -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                let mut sum = 0.0f32;
+                for _ in 0..12 {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    sum += (seed >> 8) as f32 / (1u32 << 24) as f32;
+                }
+                (100.0 + (sum - 6.0) * 3.0).round() as u8
+            })
+            .collect()
+    };
+    let mut d = Denoiser::default();
+    d.apply(w, h, &mut grainy());
+    d.apply(w, h, &mut grainy());
+    assert!(
+        (11.0..=15.0).contains(&d.threshold),
+        "threshold {}",
+        d.threshold
+    );
+}
+
+#[test]
+fn moving_leaves_no_ghost() {
+    // You move across most of the picture (a change of 30, low contrast
+    // over a dark backdrop); the rest has a little grain (2).
+    let (w, h) = (20usize, 10usize);
+    let len = w * h + 2 * (10 * 5);
+    let mut d = Denoiser::default();
+    let mut first = vec![100u8; len];
+    d.apply(w, h, &mut first);
+    let mut next: Vec<u8> = (0..len)
+        .map(|i| if i < w * h && i % w < 12 { 130 } else { 102 })
+        .collect();
+    d.apply(w, h, &mut next);
+    assert!(d.threshold <= DENOISE_MAX);
+    for y in 0..h {
+        for x in 0..12 {
+            assert_eq!(next[y * w + x], 130, "the moved part as it is ({x},{y})");
+        }
+    }
+    // The grain is still calmed.
+    assert_eq!(next[w - 1], 100);
 }
 
 #[test]
@@ -609,7 +671,7 @@ fn blur_backgrounds_go_behind_you() {
         assert_eq!(f, want, "{kind:?}");
         // The model was handed the frame.
         assert_eq!(
-            rx.try_recv().unwrap(),
+            rx.take().unwrap().1,
             model_input(&frame, w as u32, h as u32)
         );
         // Everyone: the camera as it is.
@@ -637,13 +699,13 @@ fn masks_are_eased_and_kept_until_a_new_one() {
     assert_eq!(f, ramp(16, 16));
     assert!(!p.have_mask);
     // The first mask is taken as it is, the next blended 60 %.
-    *p.newest.lock().unwrap() = Some(all(1.0));
+    *p.newest.lock().unwrap() = Some(fresh(all(1.0)));
     p.process(w, h, &mut f);
     assert!(p.have_mask && p.mask[0] == 1.0);
-    *p.newest.lock().unwrap() = Some(all(0.0));
+    *p.newest.lock().unwrap() = Some(fresh(all(0.0)));
     p.process(w, h, &mut f);
     assert!((p.mask[0] - 0.4).abs() < 1e-6);
-    // The model is busy (its queue full): frames go on without waiting.
+    // The model is busy: frames go on without waiting.
     p.process(w, h, &mut f);
     assert!((p.mask[0] - 0.4).abs() < 1e-6);
     drop(rx);
@@ -879,4 +941,18 @@ fn a_video_apps_result_is_used_only_while_fresh_and_the_same_size() {
     let started = Instant::now();
     assert!(filter::next_frame(u64::MAX, Duration::from_secs(5)).is_none());
     assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn the_model_gets_the_newest_frame() {
+    let inbox = Inbox::default();
+    let t = Instant::now();
+    inbox.put((t, vec![1]));
+    inbox.put((t, vec![2]));
+    // Only the newest waits.
+    assert_eq!(inbox.wait().map(|f| f.1), Some(vec![2]));
+    assert!(inbox.take().is_none());
+    inbox.close();
+    inbox.put((t, vec![3]));
+    assert!(inbox.wait().is_none(), "closed: the worker ends");
 }

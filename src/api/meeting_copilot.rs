@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Copilot in a meeting, as Teams desktop opens it for a licensed user
 //! (measured on winpc 2026-11-16, ost-test1 with a Microsoft 365 Copilot
 //! licence; docs/spec/call-and-meeting-window.md §1.8j).

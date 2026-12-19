@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' automatic work location for a network (`process`) against the
 //! engine's local HTTPS test server (teams_cli::test_support): the office
 //! networks' list, kept a day; a listed Wi-Fi reported (checked in), or

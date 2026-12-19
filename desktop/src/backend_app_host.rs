@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The App host domain (docs/desktop-backend.md): apps hosted in OST's
 //! pages (the TeamsJS host, Loop's host and their scripts, the media gate),
 //! the Store and Add agent, apps' details, reviews and permissions, tabs,
@@ -159,6 +162,11 @@ pub mod qobject {
         /// (src/media_gate.js).
         #[qinvokable]
         fn media_gate_script(self: &AppHostBackend) -> QString;
+        /// In a harness run, the script every embedded page also gets: it
+        /// can't change a calendar (src/harness_web_guard.js, TASK-0841);
+        /// "" otherwise.
+        #[qinvokable]
+        fn harness_guard_script(self: &AppHostBackend) -> QString;
         /// The script a view whose app has its Media permission on adds
         /// for its own frames: it opens the media gate for video, with
         /// this run's key, which the page never sees (review L-03), in
@@ -927,6 +935,16 @@ impl qobject::AppHostBackend {
 
     pub fn media_gate_script(&self) -> QString {
         QString::from(media_gate_source(media_gate_key()).as_str())
+    }
+
+    pub fn harness_guard_script(&self) -> QString {
+        QString::from(
+            harness_guard_source(
+                teams_cli::api::harness_guard::harness_run(),
+                teams_cli::api::harness_guard::extra_test_accounts(),
+            )
+            .as_str(),
+        )
     }
 
     pub fn media_allow_script(self: Pin<&mut Self>, app_id: &QString) -> QString {
@@ -2210,6 +2228,19 @@ impl qobject::AppHostBackend {
                                 let t = api::loop_page::compose_target(&client, &channel).await?;
                                 cfg["create"] = json!({ "siteUrl": t.site_url, "driveId": t.drive_id, "filePath": t.file_path,
                                                         "fileName": "Loop paragraph.loop", "blueprintId": "paragraph", "noShareLink": true });
+                                // Make this collaborative: a code block's code
+                                // goes into the new component (TASK-0617).
+                                if let Some(code) = p.get("code").filter(|c| c.is_object()) {
+                                    cfg["create"]["code"] = json!({
+                                        "text": code.get("text").and_then(|t| t.as_str()).unwrap_or_default(),
+                                        "lang": code.get("lang").and_then(|t| t.as_str()).unwrap_or("plaintext"),
+                                    });
+                                    cfg["create"]["fileName"] = json!("Loop code block.loop");
+                                    // Teams' blueprint for the action
+                                    // (collaborativeCode: no title, no
+                                    // prompt; Teams web 26110100726).
+                                    cfg["create"]["blueprintId"] = json!("collaborativeCode");
+                                }
                             }
                         } else if s("mode") == "create" {
                             let t = api::loop_page::channel_page_target(&client, &s("channel")).await?;
@@ -2391,6 +2422,8 @@ impl qobject::AppHostBackend {
                     "messageApps" => Ok(json!({ "apps": api::compose_apps::message_actions(&client, &s("conversation")).await? })),
                     // Teams' "Add a new app" (Store apps with compose commands).
                     "suggested" => Ok(json!({ "apps": api::compose_apps::suggested(&client, &s("conversation")).await? })),
+                    // The search box's / list: yours, then the featured ones.
+                    "slash" => Ok(json!({ "apps": api::compose_apps::slash_apps(&client).await? })),
                     // An app picked: its use goes where Teams keeps it.
                     "usage" => api::compose_apps::record_usage(&client, &s("appId")).await.map(|_| json!({ "ok": true })),
                     // Add: the app installed for you (Teams' personal install).

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -22,6 +26,8 @@ import QtQuick.Controls
 // empty field, removes the person.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     width: 498.7
     height: box.height
     property string placeholder: qsTr("Search for participants")
@@ -59,10 +65,10 @@ Item {
         width: parent.width
         height: Math.max(33.3, tags.height + 13.3)
         radius: 4
-        color: root.disabled ? "transparent" : theme.surface
+        color: root.disabled ? "transparent" : root.th.surface
         border.width: 0.67
-        border.color: root.disabled ? theme.divider : root.hasError ? theme.redForeground3
-            : field.activeFocus ? theme.strokePressed : boxH.hovered ? theme.strokeHover : theme.stroke
+        border.color: root.disabled ? root.th.divider : root.hasError ? root.th.redForeground3
+            : field.activeFocus ? root.th.strokePressed : boxH.hovered ? root.th.strokeHover : root.th.stroke
         clip: true
         // The accessible stroke along the bottom, and the brand line while
         // focused.
@@ -70,8 +76,8 @@ Item {
             visible: !root.disabled && !root.hasError
             anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
             height: field.activeFocus ? 2 : 0.67
-            color: field.activeFocus ? theme.brand
-                : boxH.hovered ? theme.strokeAccessibleHover : theme.textSecondary
+            color: field.activeFocus ? root.th.brand
+                : boxH.hovered ? root.th.strokeAccessibleHover : root.th.textSecondary
         }
         HoverHandler { id: boxH; enabled: !root.disabled; cursorShape: Qt.IBeamCursor }
         TapHandler { enabled: !root.disabled; onTapped: { field.forceActiveFocus(); root.open = true } }
@@ -88,7 +94,7 @@ Item {
                     required property int index
                     width: 23.7 + tagName.implicitWidth + 4 + 19.7
                     height: 20; radius: 12
-                    color: tagH.hovered && !root.disabled ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : theme.pick("#F5F5F5", "#2E2E2E", "#000000")
+                    color: tagH.hovered && !root.disabled ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : root.th.pick("#F5F5F5", "#2E2E2E", "#000000")
                     Avatar {
                         x: 1.7; anchors.verticalCenter: parent.verticalCenter
                         size: 16; colorful: true; name: root.nameOf(tag.modelData)
@@ -99,13 +105,13 @@ Item {
                         height: 20; verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
                         text: root.nameOf(tag.modelData)
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.onFill(tag, root.disabled ? theme.disabled : theme.textStrong)
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.onFill(tag, root.disabled ? root.th.disabled : root.th.textStrong)
                     }
                     FluentIcon {
                         x: tagName.x + tagName.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter
                         name: "dismiss-12"; size: 12
-                        color: theme.onFill(tag, root.disabled ? theme.disabled : theme.textStrong)
+                        color: root.th.onFill(tag, root.disabled ? root.th.disabled : root.th.textStrong)
                     }
                     HoverHandler { id: tagH; enabled: !root.disabled; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: !root.disabled; onTapped: root.unpick(tag.index) }
@@ -119,7 +125,7 @@ Item {
                 height: 20
                 enabled: !root.disabled
                 verticalAlignment: TextInput.AlignVCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(box, theme.text)
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(box, root.th.text)
                 selectByMouse: true
                 Text {
                     visible: !field.text && root.picked.length === 0
@@ -127,7 +133,7 @@ Item {
                     textFormat: Text.PlainText
                     text: root.placeholder
                     font: field.font
-                    color: theme.onFill(box, root.disabled ? theme.disabled : theme.pick("#707070", "#ADADAD", "#FFFFFF"))
+                    color: root.th.onFill(box, root.disabled ? root.th.disabled : root.th.pick("#707070", "#ADADAD", "#FFFFFF"))
                 }
                 onActiveFocusChanged: if (!activeFocus) root.open = false
                 // The dialog's Escape: close the list first.
@@ -156,7 +162,7 @@ Item {
         padding: 0
         focus: false
         closePolicy: Popup.NoAutoClose
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         ListView {
             id: list
             x: 6; y: 6; width: parent.width - 12; height: parent.height - 12
@@ -168,15 +174,15 @@ Item {
                 required property var modelData
                 required property int index
                 width: ListView.view.width; height: 44; radius: 4
-                color: index === root.current || rowH.hovered ? theme.menuHover : "transparent"
+                color: index === root.current || rowH.hovered ? root.th.menuHover : "transparent"
                 Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 32; colorful: true; name: root.nameOf(row.modelData) }
                 Text {
                     x: 44; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 52; elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: root.nameOf(row.modelData)
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.onFill(row, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.onFill(row, root.th.text)
                 }
                 HoverHandler { id: rowH; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.pick(row.modelData) }

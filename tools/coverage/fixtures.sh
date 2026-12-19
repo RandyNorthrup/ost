@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # fixtures.sh: the device fixtures OST's device tests run against (docs/testing/coverage.md,
 # "Device fixtures"), private to one directory so they never touch a desktop session's own:
 #
@@ -9,7 +11,12 @@
 # - a PipeWire server and WirePlumber (the session manager, which links a stream to the
 #   node it targets), their sockets in <dir>/run;
 # - a camera: a PipeWire videotestsrc node with media.role=Camera, node.name
-#   ost-fixture-camera ($OST_FIXTURE_CAMERA_NODE).
+#   ost-fixture-camera ($OST_FIXTURE_CAMERA_NODE);
+# - the desktop portal's Camera interface on that bus (mock_portal.py): access
+#   granted, and a PipeWire remote to the server above; and its host app registry
+#   (org.freedesktop.host.portal.Registry), which takes OST's app ID once per
+#   connection. With OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 set for `start`, the
+#   Camera calls are refused until the connection has registered.
 #
 # The tests that need them are #[ignore]d with the reason "needs the device fixtures"
 # unless built with --cfg ost_coverage (the Coverage workflow, which starts the fixtures
@@ -19,10 +26,12 @@
 #   cargo test --features video --lib fixture_tests -- --include-ignored
 #   tools/coverage/fixtures.sh stop /tmp/ost-fixtures
 #
-# Needs: dbus-daemon, pipewire, wireplumber, pw-cli and SPA's videotestsrc plugin
-# (Ubuntu: dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules).
+# Needs: dbus-daemon, pipewire, wireplumber, pw-cli, SPA's videotestsrc plugin and
+# Python's D-Bus and GLib bindings (Ubuntu: dbus-daemon pipewire pipewire-bin
+# wireplumber libspa-0.2-modules python3-dbus python3-gi).
 set -euo pipefail
 
+here=$(cd "$(dirname "$0")" && pwd)
 usage() { echo "usage: $0 start|stop <dir>" >&2; exit 2; }
 [ $# -eq 2 ] || usage
 cmd=$1 dir=$2
@@ -60,6 +69,13 @@ start() {
   wireplumber >"$dir/wireplumber.log" 2>&1 &
   echo $! >"$dir/wireplumber.pid"
 
+  # The desktop portal's Camera interface (mock_portal.py), for code that
+  # reaches the cameras through it (OST_CAMERA_PORTAL=1, as in the Flatpak).
+  python3 -I "$here/mock_portal.py" >"$dir/portal.log" 2>&1 &
+  echo $! >"$dir/portal.pid"
+  wait_for 10 "the mock portal" python3 -I -c \
+    "import dbus,sys; sys.exit(0 if dbus.SessionBus().name_has_owner('org.freedesktop.portal.Desktop') else 1)"
+
   # The camera: SPA's test pattern as a Video/Source node a camera list takes for a camera.
   pw-cli create-node adapter "{ factory.name=videotestsrc library.name=videotestsrc/libspa-videotestsrc node.name=$CAMERA_NODE node.description=\"OST fixture camera\" media.class=Video/Source media.role=Camera object.linger=true }" \
     >"$dir/camera.log" 2>&1
@@ -73,7 +89,7 @@ EOF
 }
 
 stop() {
-  for p in wireplumber pipewire dbus; do
+  for p in portal wireplumber pipewire dbus; do
     if [ -f "$dir/$p.pid" ]; then kill "$(cat "$dir/$p.pid")" 2>/dev/null || true; fi
   done
   sleep 0.5

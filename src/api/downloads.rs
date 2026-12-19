@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's download history: what Settings and more ▸ Downloads lists (Teams
 //! shows WebView2's downloads hub there: each file with Open file, Open
 //! containing folder and Delete file, a removed one struck through). Every

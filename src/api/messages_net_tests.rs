@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The message requests against the local test server
 //! (src/test_support.rs): reading pages and single messages, editing,
 //! deleting, reactions, read state and the user properties behind them.
@@ -865,6 +868,46 @@ async fn mark_all_read_and_unread_use_the_newest_message() {
     assert!(b.starts_with("1759;") && b.ends_with(";9"), "{b}");
 }
 
+// TASK-0707 (Codex on #486): Mark as read on a chat listed without its
+// last message (only its AddMember) writes the horizon up to the message
+// OST keeps for it, so it stays read after a restart.
+#[tokio::test]
+async fn a_chat_listed_empty_is_marked_read_up_to_its_kept_message() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let me = client.self_mri().unwrap_or_default();
+    let conv = format!("{CHAT}/v1/users/ME/conversations/19%3Aq%40thread.v2");
+    server.json(
+        "GET",
+        &conv,
+        200,
+        json!({ "id": "19:q@thread.v2", "lastMessage": {},
+        "properties": { "isemptyconversation": "True" } }),
+    );
+    server.json("PUT", &conv, 200, json!({}));
+    crate::api::quiet_chats::note_pushed(
+        "19:q@thread.v2",
+        &json!({ "id": "1797060958665", "messagetype": "ThreadActivity/AddMember",
+                 "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>" }),
+        &me,
+    );
+    mark_chat_read_to_latest(&client, "19:q@thread.v2")
+        .await
+        .unwrap();
+    let puts: Vec<_> = server
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "PUT")
+        .collect();
+    assert_eq!(puts.len(), 1);
+    let h = puts[0].json()["consumptionhorizon"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(h.starts_with("1797060958665;"), "{h}");
+    assert!(server.requests_to(&format!("{conv}/messages")).is_empty());
+}
+
 #[tokio::test]
 async fn the_newest_message_must_be_there() {
     let server = MockServer::start();
@@ -875,11 +918,13 @@ async fn the_newest_message_must_be_there() {
         .await
         .unwrap_err();
     assert_eq!(e.to_string(), "Chat has no messages");
+    // (An id that isn't text is no id: the chat's messages list, empty
+    // here, is asked instead.)
     server.json("GET", &conv, 200, json!({ "lastMessage": { "id": 5 } }));
     let e = mark_chat_read_to_latest(&client, "19:e@thread.v2")
         .await
         .unwrap_err();
-    assert_eq!(e.to_string(), "No message id");
+    assert_eq!(e.to_string(), "Chat has no messages");
     // Without a client message id the message's own id stands in; an id
     // that isn't a time can't be marked unread.
     server.json("GET", &conv, 200, json!({ "lastMessage": { "id": "x" } }));
@@ -998,6 +1043,118 @@ async fn unread_chats_follow_teams_rule() {
 // only the latest hundred (OST Test 2's "OST TEST 348 invite" and "Event
 // group: Quarterly all-hands" were past them, read in OST and unread in
 // Teams); a pushed change still reads just the first slice.
+// TASK-0707: a group chat made for you is listed without its AddMember
+// (isemptyconversation, no lastMessage), as OST Test 2's are. It reads as
+// read until OST is told of its AddMember, live or by the CSA sync's
+// delta, as Teams desktop is; then it's unread, as Teams shows it. OST
+// never reads a chat's messages for it (Teams hides those it never learned).
+#[tokio::test]
+async fn a_chat_listed_empty_reads_by_the_message_it_was_told_of() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let me = client.self_mri().unwrap_or_default();
+    let url = format!("{CHAT}/v1/users/ME/conversations");
+    server.json(
+        "GET",
+        &url,
+        200,
+        json!({ "conversations": [
+        { "id": "19:quiet@thread.v2", "lastMessage": {},
+          "properties": { "isemptyconversation": "True" } },
+    ], "_metadata": {} }),
+    );
+    assert!(unread_chat_ids(&client).await.unwrap().is_empty());
+    crate::api::quiet_chats::note_pushed(
+        "19:quiet@thread.v2",
+        &json!({ "id": "1797060958665", "messagetype": "ThreadActivity/AddMember",
+                 "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+                 "from": "x/contacts/19:quiet@thread.v2",
+                 "originalarrivaltime": "2026-12-12T07:35:58.665Z" }),
+        &me,
+    );
+    assert_eq!(
+        unread_chat_ids(&client).await.unwrap(),
+        ["19:quiet@thread.v2"]
+    );
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| !r.url.contains("/messages"))
+    );
+}
+
+// Codex on #486: a chat a message loss's resync read back (made while OST
+// was closed) can be older than the latest hundred, when more than a
+// hundred other chats changed meanwhile. Its unread check reads on through
+// the slices until it comes, and no further; a pushed change's check still
+// reads the first slice only.
+#[tokio::test]
+async fn a_recovered_chat_past_the_latest_hundred_is_read_back() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let me = client.self_mri().unwrap_or_default();
+    let url = format!("{CHAT}/v1/users/ME/conversations");
+    let made = "19:made-while-away@thread.v2";
+    // 120 chats changed after it, the latest first: a hundred in the first
+    // slice, twenty and then the recovered chat in the second, and an
+    // older slice past it.
+    let changed = |n: usize| {
+        json!({ "id": format!("19:changed-{n}@thread.v2"),
+                "lastMessage": { "id": format!("{}", 1900 - n), "from": "x/contacts/8:orgid:a" },
+                "properties": { "consumptionhorizon": format!("{};1;c", 1900 - n) } })
+    };
+    let first = json!({
+        "conversations": (0..100).map(changed).collect::<Vec<_>>(),
+        "_metadata": { "backwardLink": format!("{url}?view=msnp24Equivalent&syncState=second") }
+    });
+    let mut older: Vec<serde_json::Value> = (100..120).map(changed).collect();
+    older.push(json!({ "id": made, "lastMessage": {},
+                       "properties": { "isemptyconversation": "True" } }));
+    let second = json!({
+        "conversations": older,
+        "_metadata": { "backwardLink": format!("{url}?view=msnp24Equivalent&syncState=third") }
+    });
+    let third = json!({ "conversations": [changed(200)], "_metadata": {} });
+    server.on("GET", &url, move |req| {
+        Reply::json(
+            200,
+            match req.query("syncState").as_deref() {
+                Some("second") => second.clone(),
+                Some("third") => third.clone(),
+                _ => first.clone(),
+            },
+        )
+    });
+    // Its AddMember, as the resync's push kept it.
+    crate::api::quiet_chats::note_pushed(
+        made,
+        &json!({ "id": "1797300000001", "messagetype": "ThreadActivity/AddMember",
+                 "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+                 "from": format!("x/contacts/{made}"),
+                 "originalarrivaltime": "2026-12-17T10:00:00.001Z" }),
+        &me,
+    );
+    // A pushed change's check: the latest hundred, without it.
+    let latest = chat_unread_states(&client).await.unwrap();
+    assert_eq!(latest.len(), 100);
+    assert!(latest.iter().all(|(id, _)| id != made));
+    assert_eq!(server.requests_to(&url).len(), 1);
+    // The recovered chat's: on to the slice that has it, unread.
+    let wanted = std::collections::HashSet::from([made.to_string()]);
+    let states = chat_unread_states_covering(&client, &wanted).await.unwrap();
+    assert_eq!(states.len(), 121);
+    assert!(states.contains(&(made.to_string(), true)));
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[2].query("syncState").as_deref(), Some("second"));
+    // A chat no slice has: on to the last slice, and no further.
+    let gone = std::collections::HashSet::from(["19:gone@thread.v2".to_string()]);
+    let states = chat_unread_states_covering(&client, &gone).await.unwrap();
+    assert_eq!(states.len(), 122);
+    assert_eq!(server.requests_to(&url).len(), 6);
+}
+
 #[tokio::test]
 async fn unread_chats_come_from_every_slice() {
     let server = MockServer::start();
@@ -1137,4 +1294,82 @@ async fn a_calls_recap_is_gathered_across_older_pages() {
             .is_none()
     );
     assert_eq!(server.requests_to(&url).len(), 6);
+}
+
+/// TASK-0707: a message read from a chat made while OST was away, handed
+/// to the push handling as the `NewMessage` push Trouter would have brought:
+/// the chat is named, and it's unread when someone else added you.
+#[test]
+fn a_chat_read_after_a_message_loss_is_handled_as_its_push() {
+    let chat = "19:00000000000000000000000000000002@thread.v2";
+    let added = json!({
+        "id": "1797309257720",
+        "conversationid": chat,
+        "conversationLink": format!("https://teams.microsoft.com/api/chatsvc/amer/v1/users/ME/conversations/{chat}"),
+        "type": "Message",
+        "messagetype": "ThreadActivity/AddMember",
+        "content": "<addmember><eventtime>1797309257719</eventtime><initiator>8:orgid:someone</initiator></addmember>",
+        "from": "https://teams.microsoft.com/api/chatsvc/amer/v1/users/ME/contacts/19:00000000000000000000000000000002@thread.v2",
+        "originalarrivaltime": "2026-12-15T04:34:17.720Z"
+    });
+    let push = as_new_message_push(chat, &added, 7);
+    let p = crate::event_hub::ChatPush::parse(&push);
+    assert_eq!(p.conversation_ids(), [chat]);
+    assert_eq!(p.unread_conversation_ids("8:orgid:me"), [chat]);
+    // Marked as read back: the push handling lets the chat's read horizon
+    // say whether it's unread (it may have been read elsewhere meanwhile),
+    // and notifies nothing for it (Codex on #486).
+    assert_eq!(recovered_push_session(&push), Some(7));
+    // The service's own pushes aren't.
+    let pushed = json!({"type": "EventMessage", "resourceType": "NewMessage", "resource": added});
+    assert_eq!(recovered_push_session(&pushed.to_string()), None);
+    assert_eq!(recovered_push_session("not json"), None);
+}
+
+// Codex on #486: a chat's page read back after a message loss keeps its
+// AddMember before the chat stops being pending, not only when the push
+// handling takes its pushes (OST may close in between), and only for the
+// sign-in it was read in.
+#[tokio::test]
+async fn a_read_back_chats_addmember_is_kept_before_its_pushes_are_taken() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let me = client.self_mri().unwrap_or_default();
+    let chat = "19:readback-kept@thread.v2";
+    let late = "19:readback-late@thread.v2";
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/conversations"),
+        200,
+        json!({ "conversations": [
+            { "id": chat, "lastMessage": {}, "properties": { "isemptyconversation": "True" } },
+            { "id": late, "lastMessage": {}, "properties": { "isemptyconversation": "True" } },
+        ], "_metadata": {} }),
+    );
+    let added = |chat: &str| {
+        json!({ "id": "1797309257720", "conversationid": chat, "type": "Message",
+                "messagetype": "ThreadActivity/AddMember",
+                "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
+                "from": format!("x/contacts/{chat}"),
+                "originalarrivaltime": "2026-12-15T04:34:17.720Z" })
+    };
+    let topic = json!({ "id": "1797309257730", "type": "Message", "messagetype": "RichText/Html",
+                        "content": "<p>hello</p>", "from": "x/contacts/8:orgid:someone",
+                        "originalarrivaltime": "2026-12-15T04:34:17.730Z" });
+    assert!(unread_chat_ids(&client).await.unwrap().is_empty());
+    // The page (newest first): the pushes come oldest first, each marked.
+    let session = crate::auth::session();
+    let pushes = recovered_pushes(chat, &[topic.clone(), added(chat)], &me, session);
+    assert_eq!(pushes.len(), 2);
+    assert!(pushes[0].contains("ThreadActivity/AddMember"));
+    assert!(
+        pushes
+            .iter()
+            .all(|p| recovered_push_session(p) == Some(session))
+    );
+    // None taken yet, and the chat already reads unread.
+    assert_eq!(unread_chat_ids(&client).await.unwrap(), [chat]);
+    // Read for a sign-in that has ended: nothing kept.
+    recovered_pushes(late, &[added(late)], &me, session.wrapping_sub(1));
+    assert_eq!(unread_chat_ids(&client).await.unwrap(), [chat]);
 }

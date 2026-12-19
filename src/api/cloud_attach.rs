@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A file already in OneDrive or SharePoint attached to a message, as
 //! Teams' Attach > Attach cloud files does it (captured on winpc
 //! 2026-11-13, "OST TEST 117" in a group chat and "OST TEST 118" in a
@@ -334,10 +337,21 @@ pub fn record(f: &CloudFile, share: (&str, &str), channel: bool) -> Value {
 /// On send: in a chat, share the file with the other members as Teams
 /// does and return the record; in a channel, the record alone.
 pub async fn send_record(client: &TeamsClient, chat_id: &str, f: &CloudFile) -> Result<Value> {
+    send_record_in(client, chat_id, f, chat_id.contains("@thread.tacv2")).await
+}
+
+/// [`send_record`] where the caller knows whether the conversation is a
+/// channel (a legacy `@thread.skype` one only the teams list tells from a
+/// group chat).
+pub async fn send_record_in(
+    client: &TeamsClient,
+    chat_id: &str,
+    f: &CloudFile,
+    channel: bool,
+) -> Result<Value> {
     if client.is_personal() {
         return super::personal_files::cloud_record(client, &f.drive_id, &f.item_id).await;
     }
-    let channel = chat_id.contains("@thread.tacv2");
     // A link chosen in Link settings goes as it is: no invite (Teams,
     // OST TEST 172).
     if !f.share_url.is_empty() {

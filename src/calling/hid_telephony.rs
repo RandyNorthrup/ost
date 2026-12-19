@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Headset call controls over HID telephony, as Teams' HID service drives
 //! them (Settings ▸ Devices ▸ "Sync device buttons").
 //!
@@ -1150,6 +1153,50 @@ pub struct Status {
     /// This OST has the buttons (Teams' hasHidControl).
     pub has_control: bool,
     pub sync_enabled: bool,
+    /// The headset whose buttons OST can't read, by name, and why (for
+    /// Settings ▸ Devices' hint).
+    pub unreadable: Option<String>,
+    pub unreadable_why: Option<Unreadable>,
+}
+
+/// Why a headset's hidraw node couldn't be opened, where OST can say how
+/// to fix it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Unreadable {
+    /// No access to the node (EACCES): OST's udev rule isn't installed, or
+    /// the headset was plugged in before it was.
+    Permission,
+    /// In the Flatpak, without the device permission: the node isn't there.
+    Flatpak,
+}
+
+impl Unreadable {
+    /// Why opening a headset's node failed with `kind`, if it's one OST can
+    /// say how to fix (`in_flatpak`: running in the Flatpak).
+    pub fn of(kind: std::io::ErrorKind, in_flatpak: bool) -> Option<Unreadable> {
+        match kind {
+            std::io::ErrorKind::PermissionDenied => Some(Unreadable::Permission),
+            std::io::ErrorKind::NotFound if in_flatpak => Some(Unreadable::Flatpak),
+            _ => None,
+        }
+    }
+
+    /// The log's words for it.
+    pub fn fix(self) -> &'static str {
+        match self {
+            Unreadable::Permission => {
+                "OST's udev rule (70-ost-hid-telephony.rules) gives the logged-in user access: \
+                 the .deb, .rpm and AUR packages install it, for the AppImage or the tarball \
+                 run packaging/install-hid-uaccess.sh; then replug the headset"
+            }
+            Unreadable::Flatpak => {
+                "the Flatpak sees HID devices only with `flatpak override --user --device=all \
+                 io.github.RandyNorthrup.ost`, and the host needs OST's udev rule \
+                 (packaging/install-hid-uaccess.sh in the release tarball); then replug the headset"
+            }
+        }
+    }
 }
 
 enum Cmd {
@@ -1232,6 +1279,17 @@ pub fn status() -> Status {
             sync_enabled: true,
             ..Status::default()
         })
+}
+
+/// Settings no longer names an unreadable headset, and the log will say it
+/// again if it comes back.
+#[cfg(target_os = "linux")]
+fn clear_unreadable(said: &mut Option<String>) {
+    *said = None;
+    set_status(|st| {
+        st.unreadable = None;
+        st.unreadable_why = None;
+    });
 }
 
 fn set_status(f: impl FnOnce(&mut Status)) {
@@ -1361,6 +1419,8 @@ fn run_linux(rx: mpsc::Receiver<Cmd>, on_action: Box<dyn Fn(Action) + Send>) {
     let mut last_pw: Option<Instant> = None;
     let mut prompted = false;
     let mut mine = false;
+    // The node OST last said it couldn't open (said once, not every scan).
+    let mut said_unreadable: Option<String> = None;
     // A command that ended the idle wait, handled first.
     let mut woke: Option<Cmd> = None;
     loop {
@@ -1454,6 +1514,13 @@ fn run_linux(rx: mpsc::Receiver<Cmd>, on_action: Box<dyn Fn(Action) + Send>) {
                 last_pw = Some(Instant::now());
                 want = mic_ids(mic.as_deref());
             }
+            // A headset said to be unreadable that this scan doesn't try
+            // (unplugged, another microphone chosen, the buttons given to
+            // another app) is no longer named in Settings (Codex on #730).
+            let tries = mine && devices.iter().any(|d| Some((d.vendor, d.product)) == want);
+            if !tries {
+                clear_unreadable(&mut said_unreadable);
+            }
             if !mine {
                 if !devices.is_empty() && !prompted {
                     prompted = true;
@@ -1506,11 +1573,33 @@ fn run_linux(rx: mpsc::Receiver<Cmd>, on_action: Box<dyn Fn(Action) + Send>) {
                             st.device = Some(name);
                             st.driver = Some(format!("{driver:?}"));
                             st.asp = asp;
+                            st.unreadable = None;
+                            st.unreadable_why = None;
                         });
+                        said_unreadable = None;
                         open = Some(o);
                     }
                     Err(e) => {
-                        tracing::info!(node = %dev.node, "headset: can't open it: {e} (needs read and write access to its hidraw node)");
+                        let why = Unreadable::of(
+                            e.kind(),
+                            std::path::Path::new("/.flatpak-info").exists(),
+                        );
+                        if said_unreadable.as_deref() != Some(dev.node.as_str()) {
+                            said_unreadable = Some(dev.node.clone());
+                            match why {
+                                Some(w) => {
+                                    tracing::warn!(device = %dev.name, node = %dev.node, "headset: can't read its buttons: {e}; {}", w.fix())
+                                }
+                                None => {
+                                    tracing::info!(node = %dev.node, "headset: can't open it: {e} (needs read and write access to its hidraw node)")
+                                }
+                            }
+                        }
+                        let name = dev.name.clone();
+                        set_status(|st| {
+                            st.unreadable = why.map(|_| name);
+                            st.unreadable_why = why;
+                        });
                     }
                 }
             }
@@ -1605,6 +1694,39 @@ fn run_linux(rx: mpsc::Receiver<Cmd>, on_action: Box<dyn Fn(Action) + Send>) {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A headset whose node can't be opened: no access (EACCES) is OST's
+    /// udev rule missing; a node missing in the Flatpak is its device
+    /// permission; anything else has no fix to name.
+    #[test]
+    fn an_unreadable_headset_says_how_to_fix_it() {
+        use std::io::ErrorKind::*;
+        assert_eq!(
+            Unreadable::of(PermissionDenied, false),
+            Some(Unreadable::Permission)
+        );
+        assert_eq!(
+            Unreadable::of(PermissionDenied, true),
+            Some(Unreadable::Permission)
+        );
+        assert_eq!(Unreadable::of(NotFound, true), Some(Unreadable::Flatpak));
+        assert_eq!(Unreadable::of(NotFound, false), None);
+        assert_eq!(Unreadable::of(Other, false), None);
+        assert!(
+            Unreadable::Permission
+                .fix()
+                .contains("install-hid-uaccess.sh")
+        );
+        assert!(Unreadable::Flatpak.fix().contains("--device=all"));
+        let st = Status {
+            unreadable: Some("Jabra EVOLVE 20".into()),
+            unreadable_why: Some(Unreadable::Permission),
+            ..Status::default()
+        };
+        let v = serde_json::to_value(&st).unwrap();
+        assert_eq!(v["unreadable"], "Jabra EVOLVE 20");
+        assert_eq!(v["unreadable_why"], "permission");
+    }
 
     /// Feature reports the request number can't size (empty, or past
     /// _IOC_SIZE's 14 bits) never reach the ioctl, where the kernel would

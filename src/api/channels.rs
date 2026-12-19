@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A channel's own settings and actions, as Teams' channel menu has them
 //! (More channel options / a channel's row ··· in the chat list; captured
 //! on winpc, 2026-11-09):
@@ -1690,13 +1693,7 @@ pub async fn remove_email(client: &TeamsClient, channel: &str) -> Result<()> {
 /// Whether new posts show at the bottom (Teams' `enableChannelsV2` user
 /// property; the new layout when it isn't set).
 pub async fn new_posts_at_bottom(client: &TeamsClient) -> Result<bool> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("User properties")?;
+    let v = super::user_props::user_properties(client).await?;
     Ok(v.get("enableChannelsV2").and_then(|x| x.as_str()) != Some("false"))
 }
 

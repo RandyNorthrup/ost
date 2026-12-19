@@ -1,6 +1,10 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // JoinTeamPage.qml's "Join a team with a code" card (TASK-0792): a code
@@ -15,14 +19,10 @@ Item {
     width: 1200
     height: 800
 
-    // What JoinTeamPage reads from Main.qml's context.
+    // What JoinTeamPage reads from Main.qml's context: the theme, and the
+    // chat backend's stand-in (TASK-0818), which records each call.
     Ost.Theme { id: theme }
-    QtObject {
-        id: chatBackend
-        property string channelActionResult: ""
-        property var calls: []
-        function channelAction(op, a, b, json) { calls = calls.concat([[op, json]]) }
-    }
+    ChatBackend { id: chatBackend }
 
     Ost.JoinTeamPage { id: page; anchors.fill: parent }
     SignalSpy { id: joined; target: page; signalName: "joined" }
@@ -58,9 +58,10 @@ Item {
             const button = addTeam()
             verify(button && button.enabled, "Add team, enabled once there's a code")
             mouseClick(button)
-            compare(chatBackend.calls.length, 1)
-            compare(chatBackend.calls[0][0], "team-join-code")
-            compare(JSON.parse(chatBackend.calls[0][1]).code, code)
+            const calls = chatBackend.mockCalls.filter(c => c[0] === "channelAction")
+            compare(calls.length, 1)
+            compare(calls[0][1], "team-join-code")
+            compare(JSON.parse(calls[0][4]).code, code)
             verify(page.codeBusy, "busy while Teams answers")
             return field
         }
@@ -75,7 +76,7 @@ Item {
         }
 
         function init() {
-            chatBackend.calls = []
+            chatBackend.mockCalls = []
             chatBackend.channelActionResult = ""
             joined.clear()
             const field = codeField()

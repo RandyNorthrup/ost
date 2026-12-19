@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The meeting's notes as a call shares them (docs/spec/call-and-meeting-
 //! window.md "Notes"; measured in Teams on the web on a Meet now,
 //! 2026-11-16): the conversation's meeting states

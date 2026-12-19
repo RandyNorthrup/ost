@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Room audio's Bluetooth decisions (room_ble_logic.rs): the scans
 //! wanted, BlueZ's adapters, a device's signal, what's heard, the beacon's
 //! data.

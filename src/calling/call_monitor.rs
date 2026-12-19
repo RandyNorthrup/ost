@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' "Don't need the floating window?" suggestion (Teams 26304:
 //! accessibility-settings utils 540896, the call monitor's title bar in
 //! calling-app, the floating UFD 211532).

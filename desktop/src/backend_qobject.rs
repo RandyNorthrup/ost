@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The QML-facing invokables of the desktop backend's QObject (the cxx-qt
 //! `impl qobject::Backend` block), moved here unchanged from backend.rs.
 //! They run on the Qt thread against the signed-in account, so unit tests
@@ -174,6 +177,133 @@ impl qobject::Backend {
         self.as_mut().rust_mut().browser_sign_in = Some(pending);
         self.as_mut().set_status_text(QString::default());
         self.as_mut().set_sign_in_page(QString::from(url.as_str()));
+    }
+
+    /// Finish the sign-in in the user's own browser (issue #402): Teams
+    /// desktop's device-code sign-in, so a passkey in the browser or a
+    /// password manager (which OST's web view can't reach) can be used.
+    /// Its code and Microsoft's page show in `deviceSignInJson`; Microsoft's
+    /// page in OST stays underneath for "Sign in here instead".
+    pub fn begin_device_sign_in(mut self: Pin<&mut Self>) {
+        if *self.has_credentials() {
+            return;
+        }
+        self.as_mut().stop_device_sign_in();
+        let generation = DEVICE_SIGN_IN.fetch_add(1, AtomicOrdering::SeqCst) + 1;
+        // (Only the latest one changes the screen.)
+        let current = move || DEVICE_SIGN_IN.load(AtomicOrdering::SeqCst) == generation;
+        // A personal account's sign-in (Microsoft's work page handed the
+        // address over to the personal one) goes on as a personal account's
+        // device-code sign-in: Teams' native client for personal accounts,
+        // its code at microsoft.com/link (Codex review).
+        let personal = self
+            .rust()
+            .browser_sign_in
+            .as_ref()
+            .is_some_and(|b| b.is_personal());
+        tracing::info!(personal, "device sign-in: starting");
+        self.as_mut().set_device_sign_in_json(QString::from(
+            serde_json::json!({ "state": "starting" })
+                .to_string()
+                .as_str(),
+        ));
+        let qt = self.qt_thread();
+        let task = runtime().spawn(async move {
+            // What the card shows when it stops (never a token: the
+            // error's first line only).
+            let failed = |e: &anyhow::Error| {
+                serde_json::json!({
+                    "state": "failed",
+                    "failure": teams_cli::auth::device_sign_in_failure(&format!("{e:#}")).name(),
+                    "detail": short_error(e),
+                })
+                .to_string()
+            };
+            let begun = if personal {
+                teams_cli::auth::begin_personal_sign_in().await
+            } else {
+                teams_cli::auth::begin_sign_in().await
+            };
+            let pending = match begun {
+                Ok(p) => p,
+                Err(e) => {
+                    tracing::warn!("device sign-in: {}", short_error(&e));
+                    let v = failed(&e);
+                    let _ = qt.queue(move |mut this| {
+                        if current() {
+                            this.as_mut().rust_mut().device_sign_in = None;
+                            this.as_mut()
+                                .set_device_sign_in_json(QString::from(v.as_str()));
+                        }
+                    });
+                    return;
+                }
+            };
+            let v = serde_json::json!({
+                "state": "waiting",
+                "code": pending.user_code(),
+                "url": pending.verification_uri(),
+            })
+            .to_string();
+            let _ = qt.queue(move |mut this| {
+                if current() {
+                    this.as_mut()
+                        .set_device_sign_in_json(QString::from(v.as_str()));
+                }
+            });
+            let result = teams_cli::auth::finish_sign_in(pending).await.map_err(|e| {
+                tracing::warn!("device sign-in failed: {}", short_error(&e));
+                failed(&e)
+            });
+            let _ = qt.queue(move |mut this| {
+                if !current() {
+                    return;
+                }
+                this.as_mut().rust_mut().device_sign_in = None;
+                match result {
+                    Ok(missing) => {
+                        if !missing.is_empty() {
+                            tracing::warn!("signed in without: {}", missing.join(", "));
+                        }
+                        tracing::info!("device sign-in complete");
+                        this.as_mut().set_device_sign_in_json(QString::default());
+                        // Microsoft's page in OST isn't needed any more.
+                        this.as_mut().rust_mut().browser_sign_in = None;
+                        this.as_mut().set_sign_in_page(QString::default());
+                        // The same checks as the sign-in in OST: one
+                        // personal account at a time (Teams' rule), then
+                        // the organization's policy (Codex review).
+                        if this.as_mut().refuse_second_personal() {
+                            return;
+                        }
+                        if this.as_mut().refuse_by_policy() {
+                            return;
+                        }
+                        this.as_mut().set_has_credentials(true);
+                        this.as_mut().refresh();
+                    }
+                    Err(v) => this
+                        .as_mut()
+                        .set_device_sign_in_json(QString::from(v.as_str())),
+                }
+            });
+        });
+        self.as_mut().rust_mut().device_sign_in = Some(task.abort_handle());
+    }
+
+    /// Back to Microsoft's page in OST: the browser sign-in stops (its
+    /// code goes unused, and expires).
+    pub fn cancel_device_sign_in(mut self: Pin<&mut Self>) {
+        tracing::info!("device sign-in: cancelled");
+        self.as_mut().stop_device_sign_in();
+        self.as_mut().set_device_sign_in_json(QString::default());
+    }
+
+    fn stop_device_sign_in(mut self: Pin<&mut Self>) {
+        DEVICE_SIGN_IN.fetch_add(1, AtomicOrdering::SeqCst);
+        if let Some(task) = self.as_mut().rust_mut().device_sign_in.take() {
+            task.abort();
+        }
     }
 
     /// A work sign-in is showing Microsoft's page (one a personal
@@ -772,6 +902,10 @@ impl qobject::Backend {
         crate::mem_trim::trim_working_set(&why.to_string());
     }
 
+    pub fn trim_working_set_if_grown(&self, why: &QString, grown_mb: f64) -> bool {
+        crate::mem_trim::trim_working_set_if_grown(&why.to_string(), grown_mb)
+    }
+
     pub fn ms_since_input(&self) -> f64 {
         crate::mem_trim::ms_since_input() as f64
     }
@@ -781,6 +915,18 @@ impl qobject::Backend {
             return -1.0;
         }
         crate::mem_trim::heap_in_use_mb()
+    }
+
+    pub fn clock_us(&self) -> f64 {
+        if !cfg!(feature = "test-harness") {
+            return -1.0;
+        }
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+            * 1e6
     }
 
     pub fn perf_mark(&self, stage: &QString, took_ms: f64, count: i32) {
@@ -823,6 +969,12 @@ impl qobject::Backend {
                 "couldn't change where the sign-in is kept: {}",
                 short_error(&e)
             );
+        }
+    }
+
+    pub fn dismiss_status(mut self: Pin<&mut Self>) {
+        if !self.rust().status_text.is_empty() {
+            self.as_mut().set_status_text(QString::default());
         }
     }
 
@@ -976,7 +1128,7 @@ impl qobject::Backend {
                         tracing::warn!("missed {n} push events; reloading");
                         let _ = qt.queue(|mut this| {
                             this.as_mut().reload_messages();
-                            this.as_mut().reload_chats_soon();
+                            this.as_mut().reload_chats_soon(true);
                         });
                         continue;
                     }
@@ -985,6 +1137,35 @@ impl qobject::Backend {
                 if ev.kind == EventKind::Connected {
                     // Teams replays its offline queue when Trouter connects.
                     outbox().replay();
+                    continue;
+                }
+                // Pushes lost while away (TASK-0707): each flow read again
+                // as Teams' Trouter listeners do on `trouter.message_loss`.
+                if ev.kind == EventKind::MessageLoss {
+                    let tags: Vec<String> = serde_json::from_str::<serde_json::Value>(&ev.json)
+                        .ok()
+                        .and_then(|v| v["tags"].as_array().cloned())
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(|t| t.as_str().map(str::to_string))
+                        .collect();
+                    // "messaging": the delta sync, and the chats it names
+                    // as new read as their pushes would have been.
+                    if tags.iter().any(|t| t == "messaging") {
+                        runtime().spawn(resync_lost_chats());
+                    }
+                    // "": presence (TrouterPresenceListener).
+                    if tags.iter().any(String::is_empty) {
+                        super::chat::poll_presence_now();
+                    }
+                    // "tps": the tpsUpdate pushes, of which OST takes the
+                    // calendar's: the calendar reloads as on its push.
+                    if tags.iter().any(|t| t == "tps") {
+                        teams_cli::event_hub::publish(EventKind::Calendar, "{}".to_string());
+                    }
+                    // "messagingsync" and "pinnedchannel": no Teams listener
+                    // reads anything again for them (Teams' worker bundles,
+                    // 2026-12-15); they're only acknowledged.
                     continue;
                 }
                 if ev.kind == EventKind::Call {
@@ -1005,6 +1186,17 @@ impl qobject::Backend {
                 if matches!(ev.kind, EventKind::BetterTogether | EventKind::RoomRemote) {
                     continue;
                 }
+                // A message read back after a message loss (TASK-0707) is
+                // history, not news: it notifies nothing, and whether its
+                // chat is unread is read back from the chat's read horizon
+                // (it may have been read on another device meanwhile). One
+                // read back for a sign-in that has ended since is dropped:
+                // nothing of it is kept after the sign-out (Codex on #486).
+                let recovered_in = api::messages::recovered_push_session(&ev.json);
+                if recovered_in.is_some_and(|s| s != teams_cli::auth::session()) {
+                    continue;
+                }
+                let recovered = recovered_in.is_some();
                 // (parsed once for everything read from it below)
                 let push = teams_cli::event_hub::ChatPush::parse(&ev.json);
                 // A call started or ended in one of our chats: maybe on
@@ -1012,7 +1204,7 @@ impl qobject::Backend {
                 if push.call_activity() {
                     CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                 }
-                for m in push.message_events() {
+                for m in push.message_events().into_iter().filter(|_| !recovered) {
                     let qt2 = qt.clone();
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().typer_posted(&m);
@@ -1032,18 +1224,51 @@ impl qobject::Backend {
                 if ids.is_empty() {
                     continue;
                 }
-                let unread = push.unread_conversation_ids(&me);
+                // A group chat made for you holds only its AddMember, which
+                // the chat service's lists leave out: kept, so it still
+                // reads unread after a restart, as in Teams (TASK-0707).
+                // (For the sign-in it came in, or the read-back's: not one
+                // that has ended since it was published.)
+                for (id, m) in push.quiet_messages() {
+                    let session = recovered_in.unwrap_or(ev.session);
+                    api::quiet_chats::note_pushed_in(&id, &m, &me, session);
+                }
+                let unread = if recovered {
+                    // (Its check reads past the latest hundred chats.)
+                    if let Ok(mut s) = unread_check_beyond_latest().lock() {
+                        s.extend(ids.iter().cloned());
+                    }
+                    Vec::new()
+                } else {
+                    push.unread_conversation_ids(&me)
+                };
                 tracing::info!(chats = ids.len(), new = unread.len(), "chat push");
-                // (The new messages it carries whole: the open chat's are
-                // shown from it, TASK-0546.)
-                let whole: Vec<_> = push
-                    .whole_messages()
+                // (Its new messages for the list's rows, files too, and the
+                // edits, deletes and reactions rows settle from: TASK-0882.)
+                let rows: Vec<_> = push
+                    .row_messages()
                     .into_iter()
                     .filter(|w| !w.messages.is_empty())
                     .collect();
+                let edits = push.message_changes();
                 let arrived = std::time::Instant::now();
-                let _ = qt
-                    .queue(move |mut this| this.as_mut().on_chat_push(ids, unread, whole, arrived));
+                // (What it changed of each conversation: whether the chat
+                // list needs a read, TASK-0849.)
+                let changes = push.list_changes();
+                let horizons = push.conversation_horizons();
+                // (What it says of each chat's messages: the open chat's are
+                // applied in place, TASK-0849.)
+                let events = push.chat_events();
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut().on_chat_push(
+                        ids,
+                        unread,
+                        (events, rows, edits),
+                        changes,
+                        horizons,
+                        arrived,
+                    )
+                });
             }
         });
     }
@@ -1481,6 +1706,11 @@ impl qobject::Backend {
                         }
                         this.as_mut().set_signed_in(true);
                         chat::set_chats_failed(false);
+                        // (Untitled chats a throttle left unnamed: named by
+                        // a later list read, TASK-0868.)
+                        if api::chat_names_left() {
+                            CHAT.with(|c| c.reload_chats_soon(false));
+                        }
                         let personal = teams_cli::config::Config::load()
                             .ok()
                             .and_then(|c| c.identity().map(|i| i.is_personal()))
@@ -2577,6 +2807,45 @@ impl qobject::Backend {
         });
     }
 
+    pub fn emoji_shortcodes(&self, query: &QString, exact: bool, recent: &QString) -> QString {
+        let recent: Vec<String> = serde_json::from_str(&recent.to_string()).unwrap_or_default();
+        let tone = self.rust().skin_tone.clamp(0, 5) as u8;
+        let catalog = emoticon_catalog().read().unwrap();
+        let hits = match catalog.as_ref() {
+            Some(c) => c.shortcode_search(&query.to_string(), exact, &recent),
+            None => Vec::new(),
+        };
+        // Each with its key in your skin tone (what the row shows and
+        // inserts).
+        let rows: Vec<serde_json::Value> = hits
+            .iter()
+            .map(|h| {
+                let mut v = serde_json::to_value(h).unwrap_or_default();
+                v["key"] = serde_json::Value::String(api::emoticons::with_tone(
+                    catalog.as_deref(),
+                    &h.id,
+                    tone,
+                ));
+                v
+            })
+            .collect();
+        QString::from(
+            serde_json::to_string(&rows)
+                .unwrap_or_else(|_| "[]".into())
+                .as_str(),
+        )
+    }
+
+    pub fn text_emoticon(&self, typed: &QString) -> QString {
+        let id = emoticon_catalog()
+            .read()
+            .unwrap()
+            .as_ref()
+            .and_then(|c| c.text_emoticon(&typed.to_string()).map(|e| e.id.clone()))
+            .unwrap_or_default();
+        QString::from(id.as_str())
+    }
+
     pub fn emoticon_toned(&self, key: &QString) -> QString {
         let tone = self.rust().skin_tone.clamp(0, 5) as u8;
         let out = api::emoticons::with_tone(
@@ -2606,7 +2875,36 @@ impl qobject::Backend {
 
     /// Forget a picture (memory and disk) so the next photo_for fetches it
     /// again, and tell the views (a team picture changed from OST).
+    /// A group chat's thread was read: its cached picture is dropped when
+    /// it shows another picture than the thread names now (or is not known
+    /// to show it), so a change made elsewhere, even while OST was closed,
+    /// shows.
+    pub(super) fn check_chat_picture(self: Pin<&mut Self>, chat: &str) {
+        // (A fetch on its way read the thread first: it brings the picture
+        // the thread names now, and notes it.)
+        let fetching = format!("chat:{chat}\u{1f}");
+        if self
+            .rust()
+            .photo_fetching
+            .iter()
+            .any(|k| k.starts_with(&fetching))
+        {
+            return;
+        }
+        let Some(note) = chat_picture_note(chat) else {
+            return;
+        };
+        let now = api::thread_picture(chat).unwrap_or_default();
+        match std::fs::read_to_string(&note) {
+            Ok(was) if was == now => {}
+            _ => self.forget_photos(&format!("chat:{chat}")),
+        }
+    }
+
     pub(super) fn forget_photos(mut self: Pin<&mut Self>, id: &str) {
+        if let Some(chat) = id.strip_prefix("chat:") {
+            bump_chat_picture_gen(chat);
+        }
         let prefix = format!("{id}\u{1f}");
         self.as_mut()
             .rust_mut()
@@ -2616,6 +2914,13 @@ impl qobject::Backend {
             && let Some(dir) = photo_dir()
             && let Ok(entries) = std::fs::read_dir(&dir)
         {
+            let hash = |src: &str| {
+                format!(
+                    "{:08x}",
+                    src.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32)
+                        .wrapping_mul(0x01000193))
+                )
+            };
             let oid_key = if matches!(
                 owner,
                 api::directory::PhotoOwner::Chat
@@ -2623,11 +2928,7 @@ impl qobject::Backend {
                     | api::directory::PhotoOwner::Consumer
                     | api::directory::PhotoOwner::SharePoint
             ) {
-                format!(
-                    "{:08x}",
-                    oid.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32)
-                        .wrapping_mul(0x01000193))
-                )
+                hash(&oid)
             } else {
                 oid.clone()
             };
@@ -2644,7 +2945,13 @@ impl qobject::Backend {
                 }
             );
             for e in entries.flatten() {
-                if e.file_name().to_string_lossy().starts_with(&lead) {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with(&lead) {
+                    // (Each picture's files go under its store lock, so a
+                    // store or a rounding under way finishes first; the
+                    // key is the name up to its first dot.)
+                    let key = name.split('.').next().unwrap_or_default();
+                    let _one_at_a_time = photo_store_lock(key);
                     let _ = std::fs::remove_file(e.path());
                 }
             }
@@ -2662,7 +2969,7 @@ impl qobject::Backend {
         let name = name.to_string();
         let id_key = format!("{id}\u{1f}{name}");
         if let Some(known) = self.rust().photos.get(&id_key) {
-            return QString::from(known.as_deref().unwrap_or(""));
+            return QString::from(with_picture_mark(&id, known.as_deref().unwrap_or("")).as_str());
         }
         // A bot (28:…): Teams shows its app's icon.
         if id.starts_with("28:") {
@@ -2738,39 +3045,24 @@ impl qobject::Backend {
             self.as_mut().rust_mut().photos.insert(id_key, None);
             return QString::default();
         };
-        // The name is part of the key: Teams draws initials pictures from it.
-        let name_hash = name.bytes().fold(0x811c9dc5u32, |h, b| {
-            (h ^ b as u32).wrapping_mul(0x01000193)
-        });
-        // Thread ids (and Teams free ids) aren't file names: they're keyed
-        // by their hash.
-        let oid_key = if matches!(
-            owner,
-            api::directory::PhotoOwner::Chat
-                | api::directory::PhotoOwner::Mail
-                | api::directory::PhotoOwner::Consumer
-                | api::directory::PhotoOwner::SharePoint
-        ) {
-            format!(
-                "{:08x}",
-                oid.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32)
-                    .wrapping_mul(0x01000193))
-            )
-        } else {
-            oid.clone()
-        };
-        let key = format!(
-            "{}-{oid_key}-{name_hash:08x}",
-            match owner {
-                api::directory::PhotoOwner::Team => "team",
-                api::directory::PhotoOwner::Named => "named",
-                api::directory::PhotoOwner::User => "user",
-                api::directory::PhotoOwner::Chat => "chat",
-                api::directory::PhotoOwner::Mail => "mail",
-                api::directory::PhotoOwner::Consumer => "tfl",
-                api::directory::PhotoOwner::SharePoint => "sp",
+        // No name yet (an avatar whose person isn't named yet: a profile
+        // card opening, a list before its names load): the person's newest
+        // cached picture at once, whatever name it was asked with; it's
+        // asked for again once the name is known (TASK-0853).
+        if name.trim().is_empty() {
+            if owner != api::directory::PhotoOwner::User {
+                return QString::default();
             }
-        );
+            let found = photo_by_id_from_disk(&format!("user-{oid}-"));
+            if found.is_some() {
+                self.as_mut()
+                    .rust_mut()
+                    .photos
+                    .insert(id_key, found.clone());
+            }
+            return QString::from(found.as_deref().unwrap_or(""));
+        }
+        let key = photo_key(owner, &oid, &name);
         let (cached, fresh) = photo_from_disk(&key);
         if let Some(c) = &cached {
             self.as_mut()
@@ -2787,21 +3079,94 @@ impl qobject::Backend {
         {
             let qt = self.qt_thread();
             let id2 = id.clone();
+            // (A group chat's picture dropped while this one is on its way
+            // makes it stale: see the generation when it lands.)
+            let started = chat_fetch_start(owner, &oid);
             runtime().spawn(async move {
                 let result = fetch_photo(owner, &oid, &name, &key).await;
                 let _ = qt.queue(move |mut this| {
                     this.as_mut().rust_mut().photo_fetching.remove(&id_key);
+                    if !chat_fetch_landed(started.as_ref(), &key, result.is_ok()) {
+                        // (The views ask again: a fresh fetch, the
+                        // generation as is.)
+                        this.as_mut().photo_ready(QString::from(id2.as_str()));
+                        return;
+                    }
                     match result {
-                        Ok(url) => {
-                            this.as_mut().rust_mut().photos.insert(id_key, url);
-                            this.as_mut().photo_ready(QString::from(id2.as_str()));
+                        Ok(fetched) => {
+                            // (A background refresh that found the cached
+                            // picture unchanged leaves the avatars alone.)
+                            let before = this
+                                .as_mut()
+                                .rust_mut()
+                                .photos
+                                .insert(id_key, fetched.url.clone());
+                            if fetched.changed || before != Some(fetched.url) {
+                                this.as_mut().photo_ready(QString::from(id2.as_str()));
+                            }
                         }
                         Err(e) => tracing::debug!("photo unavailable: {}", short_error(&e)),
                     }
                 });
             });
         }
-        QString::from(cached.flatten().as_deref().unwrap_or(""))
+        QString::from(with_picture_mark(&id, cached.flatten().as_deref().unwrap_or("")).as_str())
+    }
+
+    pub fn person_name(mut self: Pin<&mut Self>, id: &QString) -> QString {
+        let asked = id.to_string();
+        let Some(mri) = person_mri(&asked) else {
+            return QString::default();
+        };
+        if let Some(n) = api::messages::cached_name(&mri) {
+            return QString::from(n.as_str());
+        }
+        if name_lookup_asked(&mut self.as_mut().rust_mut().name_lookups, &mri, &asked) {
+            let qt = self.qt_thread();
+            runtime().spawn(async move {
+                let name = async {
+                    api::messages::person_name(&TeamsClient::new().await.ok()?, &mri).await
+                }
+                .await;
+                let _ = qt.queue(move |mut this| {
+                    // (Found: asked again later reads the session's cache.
+                    // Not found: not asked again this session.)
+                    // (Every id it was asked by: avatars match their own.)
+                    if let Some(n) = name {
+                        let waiting = this
+                            .as_mut()
+                            .rust_mut()
+                            .name_lookups
+                            .remove(&mri)
+                            .unwrap_or_default();
+                        for id in waiting {
+                            this.as_mut().person_name_ready(
+                                QString::from(id.as_str()),
+                                QString::from(n.as_str()),
+                            );
+                        }
+                    }
+                });
+            });
+        }
+        QString::default()
+    }
+
+    pub fn known_person_name(&self, id: &QString) -> QString {
+        person_mri(&id.to_string())
+            .and_then(|mri| api::messages::cached_name(&mri))
+            .map(|n| QString::from(n.as_str()))
+            .unwrap_or_default()
+    }
+
+    pub fn remember_person_name(&self, id: &QString, name: &QString) {
+        let name = name.to_string();
+        if let Some(mri) = person_mri(&id.to_string())
+            && !name.trim().is_empty()
+            && name.trim() != "?"
+        {
+            api::messages::remember_name(&mri, name.trim());
+        }
     }
 
     pub fn file_thumbnail(mut self: Pin<&mut Self>, url: &QString) -> QString {
@@ -4453,6 +4818,9 @@ impl qobject::Backend {
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => {
                     this.as_mut().set_status_text(QString::default());
+                    // (An event just made and deleted before a read had it
+                    // mustn't come back with the next read, TASK-0768.)
+                    calendar::forget_created(&id);
                     calendar::refresh();
                 }
                 Err(e) => this
@@ -4685,8 +5053,16 @@ impl qobject::Backend {
         });
     }
 
-    pub fn request_profile(self: Pin<&mut Self>, mri: &QString) {
-        self.profile_requested(mri.clone());
+    pub fn request_profile(
+        self: Pin<&mut Self>,
+        mri: &QString,
+        name: &QString,
+        presence: &QString,
+    ) {
+        // (The session knows their name from here on, as it would once the
+        // card loaded.)
+        self.as_ref().remember_person_name(mri, name);
+        self.profile_requested(mri.clone(), name.clone(), presence.clone());
     }
 
     pub fn load_profile_card(mut self: Pin<&mut Self>, who: &QString) {
@@ -4766,6 +5142,12 @@ impl qobject::Backend {
                 this.as_mut().set_profile_card_json(QString::from(v.to_string().as_str()));
             });
         });
+    }
+
+    pub fn window_alpha_bits(&self, title: &QString) -> i32 {
+        let t = std::ffi::CString::new(title.to_string()).unwrap_or_default();
+        // SAFETY: on the Qt thread; the title is a C string.
+        unsafe { ost_window_alpha_bits(t.as_ptr()) }
     }
 
     pub fn banner_support(&self) -> i32 {
@@ -4904,14 +5286,41 @@ impl qobject::Backend {
             c @ ("BR" | "TR" | "BL" | "TL") => std::ffi::CString::new(c).unwrap_or_default(),
             _ => c"BR".to_owned(),
         };
-        // SAFETY: on the Qt thread; both are C strings.
+        // The output Settings ▸ Notifications pins the banner to where the
+        // desktop has no primary output (desktop.json `bannerOutput`, an
+        // output's name; empty: the compositor's choice).
+        let output = with_settings(|m| {
+            m.get("bannerOutput")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
+        });
+        let output = std::ffi::CString::new(output).unwrap_or_default();
+        // SAFETY: on the Qt thread; all three are C strings.
         unsafe {
             ost_banner_place(
                 BANNER_WINDOW_TITLE.as_ptr(),
                 corner.as_ptr(),
                 BANNER_EDGE_MARGIN,
+                output.as_ptr(),
             )
         }
+    }
+
+    pub fn banner_output(&self) -> QString {
+        // SAFETY: on the Qt thread; native.cpp's line stays valid until the
+        // next placement, and is copied here at once.
+        let line = unsafe { ost_banner_output() };
+        if line.is_null() {
+            return QString::default();
+        }
+        // SAFETY: a NUL-terminated string from native.cpp (see above).
+        QString::from(&*unsafe { std::ffi::CStr::from_ptr(line) }.to_string_lossy())
+    }
+
+    pub fn banner_has_primary(&self) -> bool {
+        // SAFETY: on the Qt thread.
+        unsafe { ost_banner_has_primary() }
     }
 
     pub fn open_from_notification(
@@ -5414,9 +5823,217 @@ impl qobject::Backend {
     }
 }
 
+/// The sign-in in the user's own browser (a device code) shown: one that
+/// was cancelled, or replaced by another, no longer changes the screen.
+static DEVICE_SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+use std::sync::atomic::Ordering as AtomicOrdering;
+
 /// A sign-in page's address without its query or fragment (for the log).
 fn sign_in_page_address(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or_default()
+}
+
+/// How many times each group chat's picture was dropped (forget_photos):
+/// its URL carries this, so a new picture loads anew although its file
+/// keeps the chat's name (Qt's image cache keys by URL).
+static CHAT_PICTURE_GEN: std::sync::Mutex<Option<std::collections::HashMap<String, u32>>> =
+    std::sync::Mutex::new(None);
+
+/// A group chat's picture dropped: its generation moves on.
+fn bump_chat_picture_gen(chat: &str) {
+    *CHAT_PICTURE_GEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(chat.to_string())
+        .or_default() += 1;
+}
+
+fn chat_picture_gen(chat: &str) -> u32 {
+    CHAT_PICTURE_GEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat).copied())
+        .unwrap_or(0)
+}
+
+/// A group chat's picture fetch as it starts (TASK-0853): the chat and its
+/// picture's generation, for [`chat_fetch_landed`] to check when it lands;
+/// None for any other picture (nothing to check).
+pub(super) fn chat_fetch_start(
+    owner: api::directory::PhotoOwner,
+    oid: &str,
+) -> Option<(String, u32)> {
+    (owner == api::directory::PhotoOwner::Chat && !oid.ends_with(api::directory::MERGED_ONLY))
+        .then(|| (oid.to_string(), chat_picture_gen(oid)))
+}
+
+/// Whether a fetched picture stands, for every fetch of one (an avatar's,
+/// or a prefetch's): false when its group chat's picture was dropped while
+/// it was on its way (forget_photos), when its files go, as they may show
+/// the old picture, so no avatar takes them for fresh; else, after a fetch
+/// that worked, the chat's note says which picture its file now shows.
+pub(super) fn chat_fetch_landed(started: Option<&(String, u32)>, key: &str, ok: bool) -> bool {
+    chat_fetch_landed_in(photo_dir().as_deref(), started, key, ok)
+}
+
+/// [`chat_fetch_landed`] with the picture cache in `dir`.
+fn chat_fetch_landed_in(
+    dir: Option<&std::path::Path>,
+    started: Option<&(String, u32)>,
+    key: &str,
+    ok: bool,
+) -> bool {
+    let Some((chat, gen0)) = started else {
+        return true;
+    };
+    // (Under the picture's store lock: a stale file goes, or the note is
+    // written, between stores, never in the middle of one.)
+    let _one_at_a_time = photo_store_lock(key);
+    if chat_picture_gen(chat) != *gen0 {
+        if let Some(dir) = dir {
+            let _ = std::fs::remove_file(dir.join(format!("{key}.jpg")));
+            let _ = std::fs::remove_file(dir.join(format!("{key}.none")));
+        }
+        return false;
+    }
+    if ok && let Some(note) = chat_picture_note(chat) {
+        let _ = std::fs::write(note, api::thread_picture(chat).unwrap_or_default());
+    }
+    true
+}
+
+/// A group chat's picture URL with its generation mark ("#g{n}") once its
+/// picture has been dropped; other pictures as they are.
+fn with_picture_mark(id: &str, url: &str) -> String {
+    let n = id.strip_prefix("chat:").map(chat_picture_gen).unwrap_or(0);
+    if url.is_empty() || n == 0 {
+        return url.to_string();
+    }
+    format!("{url}#g{n}")
+}
+
+/// The file noting which picture of its own a group chat's cached picture
+/// shows (its thread's picture address, or empty for the merged one).
+fn chat_picture_note(chat: &str) -> Option<std::path::PathBuf> {
+    let h = chat.bytes().fold(0x811c9dc5u32, |h, b| {
+        (h ^ b as u32).wrapping_mul(0x01000193)
+    });
+    Some(photo_dir()?.join(format!("chat-{h:08x}.pic")))
+}
+
+/// Trouter said chat pushes may have been lost while OST was away: reads
+/// the delta after the kept sync token, and for each chat it names as new
+/// (one someone added you to meanwhile), the chat's first page, handed to
+/// the push handling as the `NewMessage` pushes Trouter would have brought
+/// (Teams reads `conversations/<id>` and its `/messages` for a chat it learns
+/// of so, captured 2026-12-15). TASK-0707's cold case.
+async fn resync_lost_chats() {
+    let Ok(client) = TeamsClient::new().await else {
+        return;
+    };
+    if client.is_personal() {
+        return;
+    }
+    // (The sign-in this is for: what it reads is kept only while it holds.)
+    let session = client.session();
+    for id in api::new_chats_after_loss(&client).await {
+        let page = api::messages::first_page(&client, &id).await;
+        if teams_cli::auth::session() != session {
+            return;
+        }
+        match page {
+            Ok(messages) => {
+                tracing::info!(
+                    messages = messages.len(),
+                    "a chat made while away: read as its pushes"
+                );
+                // (Oldest first, as they were pushed. Marked as recovered:
+                // whether they're unread is the chat's read horizon's to
+                // say, not theirs, as the chat may have been read elsewhere.
+                // Its AddMember is kept before it stops being pending.)
+                let me = client.self_mri().unwrap_or_default();
+                for push in api::messages::recovered_pushes(&id, &messages, &me, session) {
+                    teams_cli::event_hub::publish(teams_cli::event_hub::EventKind::Chat, push);
+                }
+                api::chat_recovered(&client, &id, session);
+            }
+            Err(e) => {
+                tracing::warn!("reading a chat made while away failed: {}", short_error(&e));
+                // Still pending, read at the next loss report; unless the
+                // chat is gone or no longer yours, which no retry mends.
+                if e.chain()
+                    .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+                    .is_some_and(|h| matches!(h.status, 403 | 404))
+                {
+                    api::chat_recovered(&client, &id, session);
+                }
+            }
+        }
+    }
+}
+
+// A group chat's picture fetched while the chat's picture was dropped (an
+// avatar's fetch or a prefetch, TASK-0853 / Codex on #703) doesn't stand:
+// its file goes, so no avatar takes the old picture for a fresh one.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod chat_fetch_tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_dropped_while_on_its_way_goes() {
+        let dir = std::env::temp_dir().join(format!("ost-chat-fetch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chat = "19:chat-fetch-test@thread.v2";
+        let started = chat_fetch_start(api::directory::PhotoOwner::Chat, chat);
+        assert!(started.is_some());
+        std::fs::write(dir.join("k.jpg"), b"old").unwrap();
+        // the generation as it was: it stands, the file stays
+        assert!(chat_fetch_landed_in(
+            Some(&dir),
+            started.as_ref(),
+            "k",
+            false
+        ));
+        assert!(dir.join("k.jpg").exists());
+        // dropped meanwhile: it goes, with its file
+        bump_chat_picture_gen(chat);
+        assert!(!chat_fetch_landed_in(
+            Some(&dir),
+            started.as_ref(),
+            "k",
+            true
+        ));
+        assert!(!dir.join("k.jpg").exists());
+        // a person's picture: nothing to check
+        assert!(chat_fetch_start(api::directory::PhotoOwner::User, "abc").is_none());
+        // and a landing waits for a store of its picture under way
+        let held = photo_store_lock("k2");
+        let started2 = started.clone();
+        let (dir2, done) = (
+            dir.clone(),
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        let worker = {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                let r = chat_fetch_landed_in(Some(&dir2), started2.as_ref(), "k2", false);
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+                r
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(
+            !done.load(std::sync::atomic::Ordering::SeqCst),
+            "the landing waits for the store"
+        );
+        drop(held);
+        assert!(!worker.join().unwrap());
+        assert!(chat_fetch_landed_in(Some(&dir), None, "k", true));
+        let _ = std::fs::remove_dir(&dir);
+    }
 }
 
 #[cfg(test)]

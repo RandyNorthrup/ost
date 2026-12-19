@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What QML gets for each kind of Teams link, and the links that are
 //! named but can't be opened.
 

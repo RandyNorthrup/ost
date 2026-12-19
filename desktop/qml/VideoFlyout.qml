@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
@@ -49,6 +52,9 @@ Popup {
 
     property var cameras: []
     property string current: ""
+    /// Why there's no camera when the desktop's privacy settings block it
+    /// (and where to allow it), else "".
+    property string blocked: ""
     property bool previewing: false
     onOpened: {
         const d = JSON.parse(callBackend.videoDevices())
@@ -57,6 +63,7 @@ Popup {
         tab = avatarsOffered && ((videoEffects.avatarCamera && cameraOn) || (d.devices || []).length === 0) ? "avatars" : "effects"
         cameras = d.devices || []
         current = d.current || ""
+        root.blocked = root.cameras.length ? "" : d.blocked || ""
         videoEffects.load()
         // Teams previews the camera in the flyout while video is off.
         previewing = !cameraOn && (cameras.length > 0 || videoEffects.avatarCamera) && callBackend.setCameraPreview(true)
@@ -141,7 +148,12 @@ Popup {
             Text {
                 visible: !preview.visible
                 anchors.centerIn: parent
-                text: root.tab === "avatars" ? (videoEffects.avatarId ? "" : qsTr("Select an avatar")) : root.cameras.length === 0 ? qsTr("No camera is connected") : qsTr("Starting camera...")
+                // (Blocked by the desktop's privacy settings: said as such,
+                // not as no camera.)
+                width: Math.min(implicitWidth, parent.width - 32)
+                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                text: root.tab === "avatars" ? (videoEffects.avatarId ? "" : qsTr("Select an avatar")) : root.cameras.length === 0 ? (root.blocked || qsTr("No camera is connected")) : qsTr("Starting camera...")
+                textFormat: Text.PlainText
                 font.family: root.th.font; font.pixelSize: 14
                 color: root.th.textSecondary
             }

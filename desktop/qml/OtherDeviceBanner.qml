@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -21,6 +25,8 @@ import QtQuick.Controls.Basic
 // it), and like Close, dismisses the banner for the session.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The call (api::active_calls::UserCall), or null.
     readonly property var call: { try { return callBackend.otherDeviceCallJson ? JSON.parse(callBackend.otherDeviceCallJson) : null } catch (e) { return null } }
     /// (Gone the moment this device is in that call.)
@@ -68,13 +74,13 @@ Rectangle {
 
     visible: shown
     height: shown ? 36 : 0
-    color: theme.pick("#E8EBFA", "#2F2F4A", "#000000")
-    Rectangle { width: parent.width; height: 0.67; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
+    color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
+    Rectangle { width: parent.width; height: 0.67; color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
     FluentIcon {
         x: 12; anchors.verticalCenter: parent.verticalCenter
         name: "phone-desktop-add-20"; size: 20
-        color: theme.pick("#4F52B2", "#AAB1FA", "#FFFFFF")
+        color: root.th.pick("#4F52B2", "#AAB1FA", "#FFFFFF")
     }
     Text {
         id: label
@@ -83,8 +89,8 @@ Rectangle {
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: root.text
-        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-        color: theme.pick("#4F52B2", "#AAB1FA", "#FFFFFF")
+        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+        color: root.th.pick("#4F52B2", "#AAB1FA", "#FFFFFF")
         Accessible.role: Accessible.StaticText
         Accessible.name: text
     }
@@ -92,15 +98,15 @@ Rectangle {
         id: joinButton
         anchors.right: closeButton.left; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
         width: Math.max(64, joinText.implicitWidth + 16.67); height: 23.33; radius: 4
-        color: joinHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#000000") : theme.pick("#FFFFFF", "#292929", "#000000")
+        color: joinHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#000000") : root.th.pick("#FFFFFF", "#292929", "#000000")
         border.width: 0.67
-        border.color: joinHover.hovered ? theme.strokeHover : theme.stroke
+        border.color: joinHover.hovered ? root.th.strokeHover : root.th.stroke
         Text {
             id: joinText
             anchors.centerIn: parent
             text: qsTr("Join call")
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.onFill(joinButton, theme.text)
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.onFill(joinButton, root.th.text)
         }
         HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.join() }
@@ -116,7 +122,7 @@ Rectangle {
         FluentIcon {
             anchors.centerIn: parent
             name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20
-            color: theme.onFill(closeButton, closeHover.hovered ? theme.text : theme.textStrong)
+            color: root.th.onFill(closeButton, closeHover.hovered ? root.th.text : root.th.textStrong)
         }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.dismiss() }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More of the organization policy: a policy file read from disk with its
 //! warnings (a file others can change, one root doesn't own, one that
 //! can't be read), Settings' view of what's managed, and the log ceiling.

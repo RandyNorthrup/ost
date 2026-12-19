@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-10T07:23:00Z'
-updated_date: '2026-12-13T19:19:00Z'
+updated_date: '2026-12-15T07:52:00Z'
 labels:
   - calling
 dependencies: []
@@ -59,6 +59,8 @@ Built so far: #382 (which carries the #347, #353, #373 and #380 stack) ships ACs
   - src/calling/incoming.rs an_answered_calls_tag_is_its_call_ids (call_tag_of for both kinds);
   - desktop/src/call_waiting_logic_tests.rs a_held_answered_calls_untagged_events_are_told_by_its_other_side (untagged events, still produced elsewhere, keep working).
 - Teams source: calling-pluginless qV is Teams' only acceptance; its links are lt(session, path) = ${baseMessagingChannelUrl}/callAgent/${sessionId}/${uuid}${path}.
+
+- Live v1 attempts (2026-12-14/15): a personal account (Teams for personal use) can't call a work user here ("Calling isn't available in this chat"); a call queue (OST-TEST queue, serial, test1 first) delivered forked invitations (an attach link) both with ConferenceMode on (answered as a meeting invitation) and off (answered as a 1:1 call), 2026-12-15 07:46 and 07:49 UTC. So this tenant offers no non-forked invitation; the v1 path stays covered by its tests.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

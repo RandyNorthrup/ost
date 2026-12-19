@@ -1,6 +1,10 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "card_markdown.mjs" as CardMd
 
 // A native Adaptive Cards renderer with Teams' host config (824631) and the
 // frame Teams draws for cards in messages (944311), measured against cards
@@ -108,19 +112,21 @@ Item {
     /// leaves them).
     function href(url) { return url ? backend.linkHref(String(url)) : "" }
     // Markdown as Teams' cards support it: **bold**, _italic_ / *italic*,
-    // [links](url), "- " and "1. " lists, line breaks.
+    // [links](url) (their text may hold brackets: "[sample[bot]](url)"),
+    // backslash escapes, "- " and "1. " lists, line breaks.
     function markdown(t) {
         if (t === undefined || t === null) return ""
+        // Escaped characters wait as stand-ins no rule reads (TASK-0813).
         // Links become markers first, so the other rules never reach into
         // an href; refused links keep only their text.
         const links = []
-        let s = String(t).replace(/[\u0001-\u0003]/g, "")
-            .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, url) => { var h = card.href(url); if (!h) return label; links.push(h); return "\u0001" + (links.length - 1) + "\u0002" + label + "\u0003" })
+        let s = CardMd.replaceLinks(CardMd.protectEscapes(String(t).replace(/[\u0001-\u0003]/g, "")),
+            (label, url) => { var h = card.href(url); if (!h) return label; links.push(h); return "\u0001" + (links.length - 1) + "\u0002" + label + "\u0003" })
         s = card.th.esc(s)
         s = s.replace(/\*\*([^*]+)\*\*/g, '<b style="font-weight:700">$1</b>')
         s = s.replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1<i>$2</i>')
         s = s.replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, '$1<i>$2</i>')
-        s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => '<a href="' + links[Number(i)] + '" style="color:' + card.th.brandForeground1 + '">').replace(/\u0003/g, "</a>")
+        s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => '<a href="' + links[Number(i)] + '" style="color:' + card.th.brandForeground1 + ';font-weight:400">').replace(/\u0003/g, "</a>")
         const lines = s.split(/\r?\n/)
         let out = "", list = ""
         for (const line of lines) {
@@ -135,7 +141,7 @@ Item {
             }
         }
         if (list) out += "</" + list + ">"
-        return out
+        return CardMd.restoreEscapes(out, card.th.esc)
     }
 
     FluentSurface {
@@ -235,7 +241,7 @@ Item {
                 // Metrics at 14 px, scaled to the block's size.
                 const fm = lc(i.weight, "default") === "bolder" ? fmBold : lc(i.weight, "default") === "lighter" ? fmLight : fmNormal
                 const k = (sizePx[lc(i.size, "default")] || 14) / 14
-                for (const line of String(i.text || "").replace(/\*\*|_|\[|\]\([^)]*\)/g, "").split("\n")) w = Math.max(w, fm.advanceWidth(line) * k)
+                for (const line of CardMd.plainText(i.text).split("\n")) w = Math.max(w, fm.advanceWidth(line) * k)
             } else if (t === "image") {
                 w = Math.max(w, i.width && /px$/.test(String(i.width)) ? parseFloat(i.width) : (imagePx[lc(i.size, "")] || 54))
             } else if (t === "icon") {
@@ -275,10 +281,45 @@ Item {
             property string parentStyle
             readonly property string sz: card.lc(e.size, "default")
             width: parent ? parent.width : 0
-            text: card.th.linkCss(linkColor) + card.markdown(e.text)
-            textFormat: Text.RichText
+            // One that may be cut ends in an ellipsis as Teams' (TASK-0813).
+            // Qt elides no rich text: one without wrap stays rich text (its
+            // links at 400 in bold text, as Teams') cut to what fits with
+            // the ellipsis (fit); one with maxLines is styled text, elided.
+            readonly property bool clamp: e.wrap === true && e.maxLines > 0
+            readonly property bool oneLine: e.wrap !== true
+            // One line only: its first line of text, the ellipsis after it
+            // when more lines follow (rich text has no maximumLineCount;
+            // Codex on #647).
+            readonly property var lines: String(e.text === undefined || e.text === null ? "" : e.text).split(/\r?\n/).filter(l => l.trim() !== "")
+            readonly property bool more: oneLine && lines.length > 1
+            readonly property string html: card.markdown(oneLine ? (lines[0] || "") : e.text)
+            /// The characters that fit with the ellipsis (-1: all fit).
+            property int fitCount: -1
+            /// Cut short to fit (one line).
+            readonly property bool cutShort: oneLine && fitCount >= 0
+            text: (clamp ? "" : card.th.linkCss(linkColor)) + (cutShort ? CardMd.truncateHtml(html, fitCount) : html)
+            textFormat: clamp ? Text.StyledText : Text.RichText
             wrapMode: e.wrap === true ? Text.Wrap : Text.NoWrap
-            elide: e.wrap === true ? Text.ElideNone : Text.ElideRight
+            elide: clamp ? Text.ElideRight : Text.ElideNone
+            function fit() {
+                if (!oneLine) return
+                const css = card.th.linkCss(linkColor)
+                const fits = h => { fitMeasure.text = css + h; return fitMeasure.implicitWidth <= width + 0.5 }
+                if (!more && (width <= 0 || fits(html))) { fitCount = -1; return }
+                let lo = 0, hi = CardMd.visibleLength(html)
+                while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fits(CardMd.truncateHtml(html, mid))) lo = mid; else hi = mid - 1 }
+                fitCount = lo
+            }
+            onWidthChanged: fit()
+            onHtmlChanged: fit()
+            onMoreChanged: fit()
+            Component.onCompleted: fit()
+            Text {
+                id: fitMeasure
+                visible: false
+                textFormat: Text.RichText; wrapMode: Text.NoWrap
+                font: parent.font
+            }
             maximumLineCount: e.maxLines > 0 ? e.maxLines : (e.wrap === true ? 100000 : 1)
             lineHeight: card.lineH[sz] || 20; lineHeightMode: Text.FixedHeight
             font.family: card.lc(e.fontType, "") === "monospace" ? "monospace" : card.th.font
@@ -566,21 +607,16 @@ Item {
             readonly property bool styled: !!e.style && myStyle !== parentStyle
             readonly property real pad: styled ? 16 : 0
             readonly property var cols: (e.columns || []).filter(c => card.shown(c))
-            // Widths: px, auto (its content), weighted / stretch share the rest.
+            // Widths: px, auto (its content), weighted / stretch share the
+            // rest; columns that don't fit shrink as Teams' flex layout does,
+            // never past the set (card_markdown.mjs columnWidths, TASK-0813).
             readonly property real inner: width - 2 * pad
             readonly property real gaps: { let g = 0; for (let i = 1; i < cols.length; i++) g += card.spacingOf(cols[i]); return g }
             property var autoWidths: ({})
-            readonly property var widths: {
-                let fixed = 0, weights = 0
-                const out = cols.map((c, i) => {
-                    var w = c.width === undefined ? "stretch" : String(c.width).toLowerCase()
-                    if (/px$/.test(w)) { var v = parseFloat(w); fixed += v; return { px: v } }
-                    if (w === "auto") { var v = autoWidths[i] || 0; fixed += v; return { px: v } }
-                    var wt = w === "stretch" ? 1 : (parseFloat(w) || 1); weights += wt; return { wt: wt }
-                })
-                const rest = Math.max(0, inner - gaps - fixed)
-                return out.map(o => o.px !== undefined ? o.px : rest * o.wt / Math.max(weights, 1))
-            }
+            readonly property var widths: CardMd.columnWidths(cols.map(c => c.width), cols.map((c, i) => autoWidths[i] || 0), inner, gaps)
+            // The gap after each column (none after the last): a column's
+            // content draws only up to the next column (columnClip).
+            readonly property var gapsAfter: cols.map((c, i) => i + 1 < cols.length ? card.spacingOf(cols[i + 1]) : 0)
             width: parent ? parent.width : 0
             height: row.height + 2 * pad
             color: styled ? card.styleBg(myStyle) : "transparent"
@@ -606,12 +642,23 @@ Item {
                             width: cs.widths[colSlot.index] || 0
                             height: colItems.height + 2 * cpad
                             color: colStyled ? card.styleBg(colStyle) : "transparent"
-                            ElementList {
-                                id: colItems
-                                x: colBox.cpad; width: Math.max(0, colBox.width - 2 * colBox.cpad)
-                                y: card.lc(colSlot.modelData.verticalContentAlignment, "top") === "center" ? (colBox.height - height) / 2 : card.lc(colSlot.modelData.verticalContentAlignment, "top") === "bottom" ? colBox.height - height - colBox.cpad : colBox.cpad
-                                items: colSlot.modelData.items || []
-                                parentStyle: colBox.colStyle
+                            // A fixed-size image keeps its size in a column
+                            // shrunk under it and hangs into the gap after it, as
+                            // Teams' (26304: a 36 px avatar in a 23.27 px
+                            // column), but never over the next column, whatever
+                            // the column's kind (Codex on #647: stretch columns
+                            // shrink too).
+                            Item {
+                                width: CardMd.columnClip(cs.widths, cs.gapsAfter, colSlot.index)
+                                height: colBox.height
+                                clip: true
+                                ElementList {
+                                    id: colItems
+                                    x: colBox.cpad; width: Math.max(0, colBox.width - 2 * colBox.cpad)
+                                    y: card.lc(colSlot.modelData.verticalContentAlignment, "top") === "center" ? (colBox.height - height) / 2 : card.lc(colSlot.modelData.verticalContentAlignment, "top") === "bottom" ? colBox.height - height - colBox.cpad : colBox.cpad
+                                    items: colSlot.modelData.items || []
+                                    parentStyle: colBox.colStyle
+                                }
                             }
                             // Auto columns take their content's natural width.
                             readonly property real natural: card.naturalWidth(colSlot.modelData.items || [])

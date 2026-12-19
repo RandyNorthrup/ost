@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! WebRTC's audio processing on the call's audio (as Teams' media stack
 //! does its own): acoustic echo cancellation, noise suppression and
 //! automatic gain control on the microphone, with what is played as the

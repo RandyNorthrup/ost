@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The app host's requests against the local test server: app
 //! definitions, Share to Outlook, the tenant's SharePoint host, app
 //! contexts and meeting boards.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The webpack module id before a module's start, for the shapes the
 //! bundle tests don't have: digits that are part of a name, an id at the
 //! very start of what's read, a tail cut inside a character, and none.

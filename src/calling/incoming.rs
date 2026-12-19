@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Incoming calls: inspect an invitation, then answer, decline or hang up.
 //!
 //! This is the call flow the CLI used to run inline when auto-answering,
@@ -268,9 +271,19 @@ fn str_at(v: &serde_json::Value, pointer: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Developer aid: with `OST_TROUTER_DUMP_DIR` set, keep call SDP for
-/// protocol work (owner-only files; off by default).
+/// Call SDP (`kind` "sdp-…") goes to the log at debug level, without its
+/// secrets (ICE passwords, SDES keys), so what a call offered and answered
+/// shows when it fails. Developer aid: with `OST_TROUTER_DUMP_DIR` set,
+/// every `kind` is kept for protocol work (owner-only files; off by
+/// default).
 pub(crate) fn debug_dump(kind: &str, text: &str) {
+    if kind.starts_with("sdp") {
+        tracing::debug!(
+            kind,
+            sdp = %crate::redact::scrub_secrets(text).replace("\r\n", "\n"),
+            "call SDP"
+        );
+    }
     let Some(dir) = crate::dev_env("OST_TROUTER_DUMP_DIR") else {
         return;
     };
@@ -565,6 +578,7 @@ async fn send_reanswer(
                 let video = cfg!(feature = "video") && parsed.video.is_some();
                 local.receive_video = video;
                 local.camera_on = video && camera;
+                local.take_offered_twcc(&parsed);
                 let sdp = local.answer_sdp_with(&parsed, video);
                 moved = Some((local, parsed, None));
                 sdp
@@ -2783,6 +2797,7 @@ async fn answer_webrtc(
     local.receive_video = video;
     // Our video line sends from the start only when the camera starts on.
     local.camera_on = video && with_video;
+    local.take_offered_twcc(&offer);
     let sdp = local.answer_sdp_with(&offer, video);
     debug_dump("sdp-answer", &sdp);
     match &me {
@@ -3132,7 +3147,14 @@ fn local_participant_for(
     let participant_id = participant_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let call_tag = call_id.and_then(call_tag_of);
     let trouter_surl = match &call_tag {
-        Some(tag) => tagged_surl(&trouter_surl, tag),
+        Some(tag) => {
+            // Going into the callbacks of a request we send (the attach,
+            // the video probe, the answer): this run's call from now on.
+            // (call_tag_of itself only computes: comparing an invitation's
+            // tag must not make it ours.)
+            super::outgoing::note_call_tag(tag);
+            tagged_surl(&trouter_surl, tag)
+        }
         None => trouter_surl,
     };
     Ok(LocalParticipant {

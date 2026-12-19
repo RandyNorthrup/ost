@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your connection's quality as Teams rates it for its network strength
 //! indicator (the bars in your name tag), following Teams' calling stack
 //! (`processInboundSample` / `processOutboundSample`, sampled every second,

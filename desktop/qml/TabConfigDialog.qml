@@ -1,3 +1,7 @@
+pragma ComponentBehavior: Bound
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -34,6 +38,8 @@ import QtQuick.Controls.Basic
 // Teams keeps it), and the tab's page is framed again at the new address.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The app being configured: {id, name, icon}.
     property var app: null
     property bool channel: false
@@ -80,8 +86,8 @@ Popup {
     width: 600; height: root.calendarApp ? 279 : update ? 602.3 : 593.3
     padding: 0
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#80000000") }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
 
     readonly property string nameError: {
         const v = nameField.text
@@ -198,20 +204,20 @@ Popup {
         property alias input: ti
         property string a11yName: ""
         property string iconName: ""
-        property color iconColor: theme.brandFill
+        property color iconColor: root.th.brandFill
         width: 550.7; height: 32; radius: 4
-        color: theme.inputFilled; border.width: 0.67; border.color: theme.transparentStroke
+        color: root.th.inputFilled; border.width: 0.67; border.color: root.th.transparentStroke
         TextInput {
             id: ti
             x: 12; width: parent.width - 12 - (fld.iconName ? 40 : 12); anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
             selectByMouse: true
             Keys.onReturnPressed: root.save()
             Keys.onEnterPressed: root.save()
             Accessible.role: Accessible.EditableText
             Accessible.name: fld.a11yName
         }
-        Rectangle { visible: ti.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+        Rectangle { visible: ti.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brand }
         FluentIcon {
             visible: !!fld.iconName
             anchors.right: parent.right; anchors.rightMargin: 10.7; anchors.verticalCenter: parent.verticalCenter
@@ -224,9 +230,9 @@ Popup {
         property bool primary: false
         signal clicked()
         width: 96; height: 32; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (bh.hovered ? theme.brandHover : theme.brandFill) : (bh.hovered ? theme.menuHover : theme.surface)
-        border.width: 0.67; border.color: primary || !enabled ? "transparent" : theme.stroke
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
+        color: !enabled ? root.th.bgDisabled : primary ? (bh.hovered ? root.th.brandHover : root.th.brandFill) : (bh.hovered ? root.th.menuHover : root.th.surface)
+        border.width: 0.67; border.color: primary || !enabled ? "transparent" : root.th.stroke
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: b.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(b, !b.enabled ? root.th.disabled : b.primary ? root.th.textOnBrand : root.th.text) }
         HoverHandler { id: bh; cursorShape: b.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: b.enabled; onTapped: b.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: label
@@ -239,17 +245,17 @@ Popup {
         Accessible.name: root.update ? qsTr("%1 settings dialog").arg(root.app ? root.app.name : "") : ""
         Rectangle {
             id: iconBox
-            y: 3.6; width: 36; height: 36; radius: 18; color: theme.quoteFill; clip: true
+            y: 3.6; width: 36; height: 36; radius: 18; color: root.th.quoteFill; clip: true
             Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.app && root.app.icon ? root.app.icon : "") }
                 sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
-            RoundedCorners { anchors.fill: parent; radius: 18; background: theme.surface }
+            RoundedCorners { anchors.fill: parent; radius: 18; background: root.th.surface }
         }
-        Text { x: 48; y: 11.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.app ? root.app.name : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+        Text { x: 48; y: 11.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.app ? root.app.name : ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
         Rectangle {
             id: aboutBtn
             x: 422.6; y: 5.9; width: 96; height: 31.3; radius: 4
-            color: aboutHover.hovered ? theme.menuHover : "transparent"
-            Text { anchors.centerIn: parent; text: qsTr("About"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(aboutBtn, theme.brandLink) }
+            color: aboutHover.hovered ? root.th.menuHover : "transparent"
+            Text { anchors.centerIn: parent; text: qsTr("About"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(aboutBtn, root.th.brandLink) }
             HoverHandler { id: aboutHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.about(root.app) }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("About")
@@ -257,8 +263,8 @@ Popup {
         Rectangle {
             id: closeBtn
             x: 518.6; y: 5.9; width: 32; height: 31.3; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeBtn, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeBtn, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -318,14 +324,14 @@ Popup {
             id: bar
             visible: root.barShown && root.website
             width: parent.width; height: 32.7; radius: 4
-            color: theme.inputFilledDark; border.width: 0.67; border.color: theme.stroke
-            FluentIcon { x: 5.6; anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 14; color: theme.onFill(bar, theme.text) }
-            Text { x: 27.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("This site will be added as a tab and open in a browser window."); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(bar, theme.text) }
+            color: root.th.inputFilledDark; border.width: 0.67; border.color: root.th.stroke
+            FluentIcon { x: 5.6; anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 14; color: root.th.onFill(bar, root.th.text) }
+            Text { x: 27.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("This site will be added as a tab and open in a browser window."); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(bar, root.th.text) }
             Rectangle {
                 id: barClose
                 x: parent.width - 37.7; y: 0.7; width: 32; height: 31.3; radius: 4
-                color: barCloseHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(barClose, theme.textStrong) }
+                color: barCloseHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(barClose, root.th.textStrong) }
                 HoverHandler { id: barCloseHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.barShown = false }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -336,27 +342,27 @@ Popup {
         Item { width: 1; height: root.barShown && root.website ? 16 : 0 }
         Item {
             width: parent.width; height: 20
-            Text { id: tabNameLabel; text: qsTr("Tab name"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: root.nameError; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+            Text { id: tabNameLabel; text: qsTr("Tab name"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: root.nameError; font.family: root.th.font; font.pixelSize: 14; color: root.th.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
         }
         Field {
             id: nameBox
             a11yName: qsTr("Tab name")
             iconName: root.calendarApp ? "" : root.nameError ? "error-circle-20-filled" : "checkmark-circle-20-filled"
-            iconColor: root.nameError ? theme.redForeground1 : theme.brandFill
+            iconColor: root.nameError ? root.th.redForeground1 : root.th.brandFill
         }
         Item { visible: root.website; width: 1; height: 30 }
         Item {
             visible: root.website
             width: parent.width; height: 20
-            Text { text: qsTr("URL*"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: root.urlError; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+            Text { text: qsTr("URL*"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: root.urlError; font.family: root.th.font; font.pixelSize: 14; color: root.th.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
         }
         Field {
             id: urlBox
             visible: root.website
             iconName: urlField.text.length === 0 ? "" : root.urlError ? "error-circle-20-filled" : "checkmark-circle-20-filled"
-            iconColor: root.urlError ? theme.redForeground1 : theme.brandFill
+            iconColor: root.urlError ? root.th.redForeground1 : root.th.brandFill
             a11yName: qsTr("URL")
         }
         Item { visible: root.website; width: 1; height: 10 }
@@ -364,7 +370,7 @@ Popup {
             visible: root.website
             width: parent.width; wrapMode: Text.Wrap
             text: qsTr("*Make sure you're only linking to sites that start with 'https://' and contain trustworthy web content. That way, you and your team can stay secure.")
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text
+            font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Light; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text
         }
         Item { width: 1; height: 12 }
         Text {
@@ -372,7 +378,7 @@ Popup {
             width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: root.failure
-            font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.redForeground3
             Accessible.role: Accessible.AlertMessage; Accessible.name: text
         }
     }
@@ -381,7 +387,7 @@ Popup {
         x: 24.7; y: root.update ? 500.9 : 506.7; width: 550.7
         textFormat: Text.PlainText
         text: root.failure; elide: Text.ElideRight
-        font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3
+        font.family: root.th.font; font.pixelSize: 14; color: root.th.redForeground3
         Accessible.role: Accessible.AlertMessage; Accessible.name: text
     }
     readonly property TextInput nameField: nameBox.input
@@ -398,11 +404,11 @@ Popup {
             Rectangle {
                 id: box
                 x: 8; y: 10; width: 16; height: 16; radius: 2
-                color: post.checked ? theme.checkedFill : "transparent"
-                border.width: post.checked ? 0 : 1; border.color: theme.textStrong
-                FluentIcon { visible: post.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(box, theme.textOnBrand) }
+                color: post.checked ? root.th.checkedFill : "transparent"
+                border.width: post.checked ? 0 : 1; border.color: root.th.textStrong
+                FluentIcon { visible: post.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(box, root.th.textOnBrand) }
             }
-            Text { id: postLabel; x: 36; anchors.verticalCenter: parent.verticalCenter; text: root.channel ? qsTr("Post to the channel about this tab") : qsTr("Post to the chat about this tab"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { id: postLabel; x: 36; anchors.verticalCenter: parent.verticalCenter; text: root.channel ? qsTr("Post to the channel about this tab") : qsTr("Post to the chat about this tab"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: post.checked = !post.checked }
             Accessible.role: Accessible.CheckBox; Accessible.name: postLabel.text; Accessible.checked: checked

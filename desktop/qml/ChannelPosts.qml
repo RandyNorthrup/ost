@@ -1,17 +1,23 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 
-// A channel's Posts, as Teams desktop draws them (measured at 1x): each
-// post is a white card on a #FAFAFA page with the author and time, the
-// post, an add-reaction button, then its replies under a divider and a
-// "Reply in thread" row that opens an inline reply box. Posts are ordered
-// by their latest activity, newest at the bottom, above the brand
-// "Post in channel" button.
+// Teams desktop (1x): white post cards on #FAFAFA, with author, time, body,
+// reactions, replies below a divider and an inline "Reply in thread" box.
+// Latest activity sits at the bottom above the brand "Post in channel" button.
 Item {
     id: root
+    /// The window's theme (Main.qml's), read once here.
+    readonly property Theme th: theme
+    readonly property var chatApi: chatBackend
+    readonly property var appApi: backend
+    BotCardActions { id: botCards; threadId: root.channelId; chatApi: root.chatApi; appApi: root.appApi }
     /// The channel's messages, oldest first (each with root_id).
     property var messages: []
     property string myName: ""
@@ -70,7 +76,7 @@ Item {
     /// harness use it).
     property string replying: ""
     /// The channel the replies go to.
-    readonly property string channelId: host ? host.chatId : chatBackend.currentChatId
+    readonly property string channelId: host ? host.chatId : root.chatApi.currentChatId
     /// Add agent to the channel (the @ picker's last row).
     signal agentStoreRequested(string channelId)
     /// A reply box's Actions and apps: an app's compose command (its card
@@ -207,7 +213,8 @@ Item {
             scheduleAllowed: true
             urgentOffered: false
             replyPopups: true
-            meetNowInReply: root.meetNowAllowed
+            // (Not yet in a legacy @thread.skype channel, as the header's.)
+            meetNowInReply: root.meetNowAllowed && root.channelId.endsWith("@thread.tacv2")
             onMeetNowRequested: root.meetNowInThread(channel, channelTitle, postId)
             canRecordClip: root.host ? root.host.canRecordClip : false
             onRecordClipRequested: if (root.host) root.host.recordClipFor(rbox)
@@ -604,20 +611,18 @@ Item {
         root.joinMeeting(p.post.meeting_join_url, p.post.meeting_title || qsTr("Meeting in \"%1\"").arg(root.channelName))
         return true
     }
-    readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    readonly property var peopleNames: root.appApi.peopleNamesJson ? JSON.parse(root.appApi.peopleNamesJson) : ({})
     function senderOf(m) {
         if (!m) return ""
         if (m.sender) return m.sender
         const p = root.members.find(x => (x.mri || "").toLowerCase() === String(m.sender_mri || "").toLowerCase())
         return p ? p.name : (root.peopleNames[m.sender_mri] || "")
     }
-    // Teams' posts and replies carry their author's presence on the
-    // picture, and Reply in thread yours (seen on winpc 2026-11-29/30): the
-    // people's presence, asked for once and kept current by the backend's
-    // minute poll.
+    // Posts and replies show author presence, Reply in thread shows yours (winpc 2026-11-29/30).
+    // Request once; the backend polls every minute.
     readonly property var presences: {
         const out = {}
-        try { const m = JSON.parse(chatBackend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        try { const m = JSON.parse(root.chatApi.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
         return out
     }
     function presenceOf(mri) {
@@ -627,13 +632,13 @@ Item {
     // Meeting posts name their author only by MRI: resolve those names.
     onPostsChanged: {
         const want = root.posts.filter(g => g.post && g.post.kind === "call" && !g.post.sender && g.post.sender_mri && !root.peopleNames[g.post.sender_mri]).map(g => g.post.sender_mri)
-        if (want.length) backend.resolveNames(JSON.stringify(Array.from(new Set(want))))
+        if (want.length) root.appApi.resolveNames(JSON.stringify(Array.from(new Set(want))))
         const people = {}
         for (const g of root.posts)
             for (const m of [g.post].concat(g.replies))
                 if (m && !m.sender_app && String(m.sender_mri || "").toLowerCase().indexOf("8:orgid:") === 0 && !(String(m.sender_mri).toLowerCase() in root.presences)) people[m.sender_mri] = true
         const ask = Object.keys(people)
-        if (ask.length) chatBackend.loadPresences(JSON.stringify(ask))
+        if (ask.length) root.chatApi.loadPresences(JSON.stringify(ask))
     }
     /// Join a channel meeting (Teams opens its pre-join screen).
     signal joinMeeting(string url, string title)
@@ -814,7 +819,7 @@ Item {
                         lineHeight: root.compact ? 20 : 1; lineHeightMode: root.compact ? Text.FixedHeight : Text.ProportionalHeight
                         color: card.post ? theme.text : theme.textSecondary
                         HoverHandler { enabled: !!card.post && (card.post.sender_mri || "").indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: !!card.post && (card.post.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: backend.requestProfile(card.post.sender_mri) }
+                        TapHandler { enabled: !!card.post && (card.post.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: backend.requestProfile(card.post.sender_mri, card.post.sender || "", "") }
                         Row {
                             visible: !!card.post
                             x: root.compact ? 0 : parent.implicitWidth + 10
@@ -950,6 +955,7 @@ Item {
                             clip: postBody.cut && !postBody.open
                             PostBody {
                                 id: postText
+                                actions: botCards; postId: card.modelData.id
                                 visible: !!card.post && !postEdit.active && !card.meeting
                                 width: parent.width
                                 message: card.post
@@ -1316,7 +1322,7 @@ Item {
                                     textFormat: Text.PlainText
                                     text: rep.modelData.sender; font.family: theme.font; font.pixelSize: theme.small; color: theme.text
                                     HoverHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: backend.requestProfile(rep.modelData.sender_mri) }
+                                    TapHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: backend.requestProfile(rep.modelData.sender_mri, rep.modelData.sender || "", "") }
                                     Row {
                                         x: root.compact ? 0 : parent.implicitWidth + 8; y: root.compact ? 17.1 : 0
                                         spacing: 8
@@ -1345,6 +1351,7 @@ Item {
                                         clip: repBody.cut && !repBody.open
                                         PostBody {
                                             id: repText
+                                            actions: botCards; postId: card.modelData.id
                                             width: parent.width
                                             message: rep.modelData
                                             mark: root.markFor(rep.modelData ? rep.modelData.id : "")
@@ -1565,18 +1572,54 @@ Item {
                 Avatar { x: 16; y: 12; size: 32; name: root.myName; photoId: backend.userMri || ""; presence: root.myPresence }
                 Rectangle {
                     id: hcFill2
-                    x: 46; y: 12; width: parent.width - 74; height: 31.3; radius: 4
+                    x: 46; y: 12; width: parent.width - 74 - (root.draftText !== "" ? 24 : 0); height: 31.3; radius: 4
                     color: startHover.hovered ? theme.rowHover : "transparent"
                     Text {
+                        visible: root.draftText === ""
                         x: 12.7; anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Post in channel")
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: theme.onFill(hcFill2, theme.textStrong)
                     }
+                    // A saved draft: its text and "Continue your draft", as
+                    // the bottom card shows them (new posts at the top too).
+                    Row {
+                        visible: root.draftText !== ""
+                        x: 12.7; anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 12.7 - 40; spacing: 8
+                        Text {
+                            id: topDraft
+                            width: Math.min(implicitWidth, parent.width - topDraftHint.implicitWidth - 8)
+                            elide: Text.ElideRight; textFormat: Text.PlainText
+                            text: root.draftText.replace(/\s+/g, " ")
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                            color: root.th.onFill(hcFill2, root.th.brandForeground1)
+                        }
+                        Text {
+                            id: topDraftHint
+                            anchors.verticalCenter: topDraft.verticalCenter
+                            text: qsTr("Continue your draft")
+                            font.family: root.th.font; font.pixelSize: 12; font.italic: true
+                            color: root.th.onFill(hcFill2, root.th.brandForeground1)
+                        }
+                    }
                     HoverHandler { id: startHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.startPost() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Post in channel")
+                    Accessible.name: root.draftText !== "" ? qsTr("Continue your draft") : qsTr("Post in channel")
+                }
+                // Discard the draft (asks first).
+                Rectangle {
+                    id: topDiscard
+                    visible: root.draftText !== ""
+                    x: parent.width - 16 - 32; y: 12; width: 32; height: 31.3; radius: 4
+                    color: topDiscardHover.hovered ? root.th.rowHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(topDiscard, root.th.textStrong) }
+                    HoverHandler { id: topDiscardHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.discardDraftRequested() }
+                    ToolTip.visible: topDiscardHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Discard")
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Discard")
                 }
                 // The post types: Post (chosen) and Announcement.
                 Rectangle {
@@ -1611,10 +1654,67 @@ Item {
         }
     }
 
+    /// A new post's draft (its text), kept while the composer is closed:
+    /// Teams then shows "Continue your draft" in Post in channel's place.
+    property string draftText: ""
+    signal discardDraftRequested()
+    // Teams' "Continue your draft" (expand-post-compose-draft-message,
+    // Teams web 2026-12-09): a card 16 in from the posts' sides (56 tall,
+    // radius 6, shadow 8) with the pencil at (18, 18), the draft's text
+    // (14 semibold brand) at 57 and "Continue your draft" (12 italic brand)
+    // 8 after it; Discard (32 px, Delete) 16 from its end asks first.
+    FluentSurface {
+        id: draftCard
+        visible: !root.posting && !root.newestAtTop && !root.selecting && root.draftText !== ""
+        x: postButton.x; anchors.bottom: parent.bottom; anchors.bottomMargin: 25
+        width: Math.max(200, (root.compact ? root.width - 60 : list.cardW) - 32); height: 56
+        depth: 8; radius: 6; color: root.th.surface
+        FluentIcon { x: 18; y: 18; name: "edit-20"; size: 20; color: root.th.textStrong }
+        Rectangle {
+            id: hcFillDraft
+            x: 44; y: 12; width: parent.width - 44 - 56; height: 32; radius: 4
+            color: draftHover.hovered ? root.th.rowHover : "transparent"
+            Row {
+                x: 13; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                width: parent.width - 26
+                Text {
+                    id: draftLine
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, parent.width - continueLabel.implicitWidth - 8)
+                    elide: Text.ElideRight; maximumLineCount: 1
+                    textFormat: Text.PlainText
+                    text: root.draftText.replace(/\s+/g, " ")
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: root.th.onFill(hcFillDraft, root.th.brandForeground1)
+                }
+                Text {
+                    id: continueLabel
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Continue your draft")
+                    font.family: root.th.font; font.pixelSize: 12; font.italic: true
+                    color: root.th.onFill(hcFillDraft, root.th.brandForeground1)
+                }
+            }
+            HoverHandler { id: draftHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.startPost() }
+            Accessible.role: Accessible.Button
+            Accessible.name: draftLine.text + " " + continueLabel.text
+        }
+        Rectangle {
+            id: hcFillDraftX
+            x: parent.width - 16 - 32; y: 12; width: 32; height: 32; radius: 4
+            color: draftXHover.hovered ? root.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(hcFillDraftX, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            HoverHandler { id: draftXHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.discardDraftRequested() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Discard")
+        }
+    }
     // Post in channel
     Rectangle {
         id: postButton
-        visible: !root.posting && !root.newestAtTop && !root.selecting
+        visible: !root.posting && !root.newestAtTop && !root.selecting && root.draftText === ""
         x: root.compact ? 30 : root.windowed ? root.footerX + 88 : (root.width - list.cardW) / 2
         anchors.bottom: parent.bottom; anchors.bottomMargin: 25
         width: pbRow.implicitWidth + 32; height: 32; radius: theme.radius

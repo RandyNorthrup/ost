@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-14T03:38:00Z'
+updated_date: '2026-12-14T06:34:00Z'
 labels:
   - parity
   - desktop
@@ -68,4 +68,11 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Built (#522): the zero-query dropdown (zero_state_people, second line, Guest tag), the topic checkbox, and r4 as a tested function (suggested_transfer_targets) whose list stays empty as Teams'.
 
 - AC3 checked live (2026-12-14 03:37 UTC, #522): OST as ost-test1 (testpc1 WSL, Echo test call) opened Transfer the call with Teams' zero-query people (alias second lines, Guest tags), as Teams 26304 for the same account; Teams 26334 (ost-test2) matched, its Suggested list stays empty even with a chat in Favorites, and its two checkboxes (Ring back, Include a call topic) are disabled until a pick. Teams lists its whole zero-query list rather than "up to 3", so OST does too. Transfer holds first, as before.
+
+- AC #1 (call bar agent, 2026-12-13): Teams desktop measured while holding a 1:1 call, by the calls agent: 26304 on testpc1 (ost-test1 holding OST) and 26334 on testpc2 (ost-test2 holding a Teams call, CDP rects at 1008 and 1400 px).
+  - Held bar (26334): Mic | Camera (off, options off) | Share (off) | Dial pad, Consult, Transfer (off) | More (usable), then Resume (outlined secondary text button, play glyph, 106 x 32 at y 46 in a 60 px bar), then Leave. No Hold, and no Chat or People: hold removes them, not overflow (still absent at 1400 px, not in More). 26304 also shows Copilot (off) for ost-test1, whose account has it.
+  - More while held: every item greyed (Record, Transcribe, Captions, RTT, View, Join info, Settings) but "Get more apps and agents"; no Park Call.
+  - Not held: Mic | Camera | Share | Chat | People | Dial pad | Hold | Consult | Transfer | More, Leave (26334, ost-test2 without Copilot).
+  - So Teams desktop, like Teams on the web, takes Hold off the bar while held (AC #1's "Hold stays, disabled" is the spec's, not what Teams does).
+- OST changes (branch task-0622-hold-bar): Resume drawn with the layout's "button" template (BarTextButton with an icon: Fluent's secondary button, 14/600, 31.33 tall; NeutralBackground1 #292929 in dark, not #1F1F1F); Chat and People hidden on a held 1:1 call; More's apps button usable on hold; Copilot on a 1:1 call's bar with ECS meetingCollaboration.isGroupCallSupportedInCopilot (Teams' shouldEnableMeetingCollabButton). ubar test a_held_one_to_one_call_as_teams.
 <!-- SECTION:NOTES:END -->

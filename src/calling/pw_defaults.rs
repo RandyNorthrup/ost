@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The system's default audio endpoints from PipeWire's "default" metadata
 //! (`default.audio.source` / `default.audio.sink`), by their descriptions:
 //! the names cpal's PipeWire host lists, so the in-call device picker can

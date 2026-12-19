@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # no-test-support.sh ARTIFACT...: fail if any release artifact carries teams-cli's
 # test-support code: the integration flows' mock-services route, whose environment
 # names (OST_MOCK_SERVICES, OST_MOCK_SERVICES_CA) are compiled only into test-support

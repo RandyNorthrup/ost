@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Native Teams chat API (chatsvcagg / chat service)
 //!
 //! Uses the Skype token with `Authentication: skypetoken={token}` header,
@@ -271,34 +274,14 @@ pub fn thread_meeting(properties: &serde_json::Value) -> Option<ThreadMeeting> {
 
 /// A meeting chat's meeting (`GET /v1/threads/{id}`).
 pub async fn chat_meeting(client: &TeamsClient, thread: &str) -> Result<Option<ThreadMeeting>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(thread)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Thread reply")?;
+    let v = super::thread_read::thread_view(client, thread).await?;
     Ok(v.get("properties").and_then(thread_meeting))
 }
 
 /// The call going on in a chat, from its thread's liveness entry
 /// (`GET /v1/threads/{id}`): Teams joins it by its id.
 pub async fn thread_live_call(client: &TeamsClient, thread: &str) -> Result<Option<LiveCall>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(thread)
-    );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Thread reply")?;
+    let v = super::thread_read::thread_view(client, thread).await?;
     let properties: std::collections::HashMap<String, serde_json::Value> = v
         .get("properties")
         .and_then(|p| serde_json::from_value(p.clone()).ok())
@@ -384,6 +367,31 @@ struct NativeMessage {
     from: Option<String>,
     #[serde(default)]
     properties: Option<serde_json::Value>,
+}
+
+/// A chat row's preview of its last message: [`list_preview`], none for an
+/// empty text that isn't a system line, cut to 77 bytes and "..." past 80.
+/// The flag is `list_preview`'s (shown in italics).
+pub fn row_preview(
+    content: &str,
+    messagetype: &str,
+    properties: Option<&serde_json::Value>,
+) -> (Option<String>, bool) {
+    let (text, system) = list_preview(content, messagetype, properties);
+    let preview = Some(text).filter(|t| !t.is_empty() || system).map(|text| {
+        if text.len() > 80 {
+            let end = text
+                .char_indices()
+                .map(|(i, _)| i)
+                .take_while(|&i| i <= 77)
+                .last()
+                .unwrap_or(0);
+            format!("{}...", &text[..end])
+        } else {
+            text
+        }
+    });
+    (preview, system)
 }
 
 /// A chat's last message as the chat list previews it (Teams' messaging
@@ -800,7 +808,11 @@ fn kept_names_path() -> Option<std::path::PathBuf> {
     #[cfg(test)]
     let dir = net_tests::KEPT_NAMES_DIR.with(|d| d.borrow().clone());
     #[cfg(not(test))]
-    let dir = crate::config::Config::config_dir().ok();
+    let dir = {
+        // (A start first clears what was set aside too long ago: TASK-0886.)
+        crate::auth::kept_aside::at_start();
+        crate::config::Config::config_dir().ok()
+    };
     dir.map(|d| d.join("chat-names.json"))
 }
 
@@ -886,6 +898,78 @@ fn save_kept_names(path: &std::path::Path, me: &str, chats: &[(String, String)])
         Err(e) => tracing::debug!("chat names not kept: {e}"),
     }
 }
+
+/// Members read for a group chat outside the chat list's own reads (the
+/// chat opened, its details shown): kept for its name and member line, and
+/// saved with the next list read (TASK-0868: named chats' members are read
+/// only then).
+fn note_title_members(thread: &str, members: &[String]) {
+    if members.is_empty()
+        || !thread.starts_with("19:")
+        || !thread.ends_with("@thread.v2")
+        || thread.starts_with("19:meeting_")
+    {
+        return;
+    }
+    let roster = ROSTER_VERSIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|r| r.get(thread).cloned())
+        .unwrap_or_default();
+    TITLE_MEMBERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(thread.to_string(), (roster, members.to_vec()));
+    TITLE_MEMBERS_NOTED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Untitled group chats' members read at most this many at a time for
+/// their names, with `TITLE_READ_GAP` between (8 a second at most).
+const TITLE_READS_AT_ONCE: usize = 4;
+const TITLE_READ_GAP: std::time::Duration = std::time::Duration::from_millis(500);
+/// The longest wait the chat service asks for that the names' reads wait
+/// out (as the gate itself does); a longer one leaves them for later.
+const TITLE_HOLD_WAITED: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Group chats whose member read for their name found no members, or
+/// was refused (HTTP 4xx other than 429: a chat you left stays listed), by
+/// chat: the roster version it was read at and when (TASK-0880). The chat
+/// list doesn't read them again while the roster is the same, for
+/// `TITLE_MISSING_TTL`.
+type MissingMembers = std::collections::HashMap<String, (String, std::time::Instant)>;
+static TITLE_MEMBERS_MISSING: std::sync::Mutex<Option<MissingMembers>> =
+    std::sync::Mutex::new(None);
+const TITLE_MISSING_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Whether a member read for a chat's name answered for now: it found no
+/// members, or the service refused it (not a throttle, a server error or
+/// a failed connection, which are asked again at the next list read).
+fn members_missing(read: &Result<Vec<String>>) -> bool {
+    match read {
+        Ok(m) => m.is_empty(),
+        Err(e) => e
+            .chain()
+            .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+            .is_some_and(|h| (400..500).contains(&h.status) && h.status != 429),
+    }
+}
+
+/// The last list read left some untitled chats' members unread (the chat
+/// service asked to wait): the next list read names them.
+static TITLES_LEFT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the last chat list read left untitled chats unnamed for now
+/// (the chat service asked to wait): another list read, once it's over,
+/// names them.
+pub fn chat_names_left() -> bool {
+    TITLES_LEFT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Members were noted since the kept names were last saved.
+static TITLE_MEMBERS_NOTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Remove the kept chat names (signing out).
 pub fn forget_kept_names() {
@@ -1190,12 +1274,18 @@ fn batch_names(
     out
 }
 
-/// The generated names of the group chats `chats` (id, roster version)
-/// that have none of their own. Chats whose members can't be read are left
-/// out.
+/// The names made from members for the group chats `read` (id, roster
+/// version: the untitled ones, named after their members) and `known` (the
+/// named ones, whose member line go-to shows under their topic). An
+/// untitled chat's members are read when they aren't kept for its roster
+/// version; a named chat's never are: they come from what was kept (a read
+/// when the chat was opened, TASK-0868), so a first sign-in doesn't read
+/// every group chat's thread at once. Chats whose members aren't known are
+/// left out.
 async fn generated_titles(
     client: &TeamsClient,
-    chats: &[(String, String)],
+    read: &[(String, String)],
+    known: &[(String, String)],
     me: &str,
 ) -> std::collections::HashMap<String, String> {
     let kept = kept_names_path();
@@ -1209,7 +1299,10 @@ async fn generated_titles(
     let mut need: Vec<(String, String)> = Vec::new();
     {
         let cache = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
-        for (id, roster) in chats {
+        let missing = TITLE_MEMBERS_MISSING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for (id, roster) in read {
             match cache
                 .as_ref()
                 .and_then(|c| c.get(id))
@@ -1218,48 +1311,93 @@ async fn generated_titles(
                 Some((_, m)) => {
                     members.insert(id.clone(), m.clone());
                 }
+                // (Read lately and found none: not again yet.)
+                None if missing
+                    .as_ref()
+                    .and_then(|m| m.get(id))
+                    .is_some_and(|(r, at)| r == roster && at.elapsed() < TITLE_MISSING_TTL) => {}
                 None => need.push((id.clone(), roster.clone())),
             }
         }
-    }
-    // A few at a time; the chat service throttles the burst of requests
-    // at start (429), so those are asked again after a pause.
-    let read_members = !need.is_empty();
-    for attempt in 0..3 {
-        if need.is_empty() {
-            break;
-        }
-        if attempt > 0 {
-            tokio::time::sleep(std::time::Duration::from_secs(3 * attempt)).await;
-        }
-        let mut again = Vec::new();
-        for chunk in need.chunks(4) {
-            let read = futures::future::join_all(
-                chunk.iter().map(|(id, _)| thread_member_ids(client, id)),
-            )
-            .await;
-            let mut cache = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
-            let cache = cache.get_or_insert_with(Default::default);
-            for ((id, roster), m) in chunk.iter().zip(read) {
-                match m {
-                    Ok(m) if !m.is_empty() => {
-                        cache.insert(id.clone(), (roster.clone(), m.clone()));
-                        members.insert(id.clone(), m);
-                    }
-                    Ok(_) => {}
-                    Err(e) if super::client::is_throttled(&e) => {
-                        again.push((id.clone(), roster.clone()))
-                    }
-                    Err(e) => tracing::debug!("chat members for its name: {e:#}"),
-                }
+        // (Named chats: whatever was kept, whichever roster it was read for.)
+        for (id, _) in known {
+            if let Some((_, m)) = cache.as_ref().and_then(|c| c.get(id)) {
+                members.insert(id.clone(), m.clone());
             }
         }
-        need = again;
     }
+    let chats: Vec<(String, String)> = [read, known].concat();
+    let chats = chats.as_slice();
+    // A few at a time, in the list's order (the rows shown first), paced
+    // (TASK-0868: a first sign-in read 115 threads within a minute, and the
+    // chat service held every call for over two minutes). A short wait the
+    // service asks for is waited out and the throttled reads asked again
+    // once; while a longer one runs, the rest are left for a later list
+    // read (TITLES_LEFT).
+    let read_members = !need.is_empty();
+    let gate = client.chat_service_url();
+    let mut queue: std::collections::VecDeque<(String, String)> = need.into_iter().collect();
+    let mut asked_again: std::collections::HashSet<String> = Default::default();
+    let mut left = 0;
+    let mut first = true;
+    while !queue.is_empty() {
+        if !first {
+            tokio::time::sleep(TITLE_READ_GAP).await;
+        }
+        first = false;
+        let hold = super::client::chat_gate::remaining(&gate);
+        if hold > TITLE_HOLD_WAITED {
+            left += queue.len();
+            break;
+        }
+        client.wait_for_chat_gate().await;
+        let chunk: Vec<(String, String)> = queue
+            .drain(..queue.len().min(TITLE_READS_AT_ONCE))
+            .collect();
+        let read =
+            futures::future::join_all(chunk.iter().map(|(id, _)| thread_member_ids(client, id)))
+                .await;
+        let mut cache = TITLE_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = cache.get_or_insert_with(Default::default);
+        let mut missing = TITLE_MEMBERS_MISSING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let missing = missing.get_or_insert_with(Default::default);
+        for ((id, roster), m) in chunk.into_iter().zip(read) {
+            if members_missing(&m) {
+                missing.insert(id.clone(), (roster.clone(), std::time::Instant::now()));
+            } else if m.is_ok() {
+                missing.remove(&id);
+            }
+            match m {
+                Ok(m) if !m.is_empty() => {
+                    cache.insert(id.clone(), (roster, m.clone()));
+                    members.insert(id, m);
+                }
+                Ok(_) => {}
+                Err(e) if super::client::is_throttled(&e) => {
+                    if asked_again.insert(id.clone()) {
+                        queue.push_front((id, roster));
+                    } else {
+                        left += 1;
+                    }
+                }
+                Err(e) => tracing::debug!("chat members for its name: {e:#}"),
+            }
+        }
+    }
+    if left > 0 {
+        tracing::info!(
+            left,
+            "chat names left for a later list read (the chat service asked to wait)"
+        );
+    }
+    TITLES_LEFT.store(left > 0, std::sync::atomic::Ordering::SeqCst);
     // Their short profiles (one request per 50 people not known lately).
     let wanted: Vec<String> = members.values().flatten().cloned().collect();
     let read_profiles = fetch_title_profiles(client, &wanted).await;
-    if (read_members || read_profiles)
+    let noted = TITLE_MEMBERS_NOTED.swap(false, std::sync::atomic::Ordering::SeqCst);
+    if (read_members || read_profiles || noted)
         && let Some(path) = &kept
     {
         crate::auth::save_in_session(session, || save_kept_names(path, me, chats));
@@ -1467,13 +1605,50 @@ pub(crate) fn html_escape(text: &str) -> String {
 }
 
 /// A thread's members' MRIs (lowercase), from the chat service.
+/// Group chats' own pictures as their threads last said (the stored
+/// image's address), by thread.
+static THREAD_PICTURES: std::sync::Mutex<
+    Option<std::collections::HashMap<String, Option<String>>>,
+> = std::sync::Mutex::new(None);
+
+/// Told when a group chat's thread is first read, and whenever its own
+/// picture changes (the app checks the chat's picture again).
+static THREAD_PICTURE_HOOK: std::sync::OnceLock<PictureHook> = std::sync::OnceLock::new();
+
+type PictureHook = Box<dyn Fn(&str) + Send + Sync>;
+
+/// Set what [`THREAD_PICTURE_HOOK`] calls (once).
+pub fn on_thread_picture_changed(f: impl Fn(&str) + Send + Sync + 'static) {
+    let _ = THREAD_PICTURE_HOOK.set(Box::new(f));
+}
+
+fn remember_thread_picture(thread: &str, picture: Option<String>) {
+    let changed = {
+        let mut m = THREAD_PICTURES.lock().unwrap_or_else(|e| e.into_inner());
+        let m = m.get_or_insert_with(Default::default);
+        // (The first time a thread is read counts as a change: the app
+        // checks it against the picture it has on disk.)
+        m.insert(thread.to_string(), picture.clone()) != Some(picture)
+    };
+    if changed && let Some(hook) = THREAD_PICTURE_HOOK.get() {
+        hook(thread);
+    }
+}
+
+/// A group chat's own picture (the stored image's address), when it has
+/// one; [`thread_member_ids`] reads it.
+pub fn thread_picture(thread: &str) -> Option<String> {
+    THREAD_PICTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(thread).cloned().flatten())
+}
+
 pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {
-    let url = format!(
-        "{}/v1/threads/{}?view=msnp24Equivalent",
-        client.chat_service_url(),
-        super::path_segment(thread)
-    );
-    let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
+    // (One read shared with the thread's other readers asking meanwhile:
+    // a chat's open asked for it three times at once, TASK-0881.)
+    let v = super::thread_read::thread_view(client, thread).await?;
     let ids: Vec<String> = v
         .get("members")
         .and_then(|m| m.as_array())
@@ -1487,6 +1662,15 @@ pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec
         .collect();
     tracing::debug!(thread, members = ids.len(), "chat members read");
     remember_members(thread, ids.clone());
+    note_title_members(thread, &ids);
+    // A group chat's own picture (Teams' Change profile picture): its
+    // `picture` property names the stored image ("URL@{address}").
+    let picture = v
+        .pointer("/properties/picture")
+        .and_then(|p| p.as_str())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.rsplit('@').next().unwrap_or(p).to_string());
+    remember_thread_picture(thread, picture);
     // The thread's `cfet` (the chat list's conversations leave it out).
     let cfet = v.pointer("/properties/cfet").is_some_and(|c| {
         c.as_bool()
@@ -1619,6 +1803,32 @@ pub struct Member {
     /// person is not sharing their email in Teams.").
     #[serde(default)]
     pub mail_private: bool,
+    /// Someone from outside the organization, whom Teams' people labels
+    /// mark "(External)": federated, an extended-directory contact, or on
+    /// Teams free or Skype (Teams' shouldAddExternalTag).
+    #[serde(default)]
+    pub external: bool,
+}
+
+/// Whether a short-profile record is someone Teams labels "(External)"
+/// (shouldAddExternalTag: isFederated, or the type or user type
+/// Federated, OrgContact, PendingOrgContact, ExtendedDirectoryUser,
+/// TflConsumer or SkypeConsumer).
+pub fn is_external_record(r: &serde_json::Value) -> bool {
+    const EXTERNAL: [&str; 6] = [
+        "federated",
+        "orgcontact",
+        "pendingorgcontact",
+        "extendeddirectoryuser",
+        "tflconsumer",
+        "skypeconsumer",
+    ];
+    r["isFederated"].as_bool() == Some(true)
+        || ["type", "userType"].iter().any(|k| {
+            r[*k]
+                .as_str()
+                .is_some_and(|t| EXTERNAL.contains(&t.to_ascii_lowercase().as_str()))
+        })
 }
 
 /// A chat's members with their names and e-mail addresses, us included and
@@ -1668,6 +1878,11 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
             private.insert(mri.clone());
         }
     }
+    let external: std::collections::HashSet<String> = records
+        .iter()
+        .filter(|r| is_external_record(r))
+        .filter_map(|r| r["mri"].as_str().map(str::to_ascii_lowercase))
+        .collect();
     let profiles: std::collections::HashMap<String, (String, String)> = records
         .iter()
         .filter_map(|p| {
@@ -1692,6 +1907,9 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
     for mri in ids {
         let mut m = Member {
             me: mri == me,
+            // (A personal account's client labels people its own way.)
+            external: !client.is_personal()
+                && (external.contains(&mri) || crate::identity::is_consumer_mri(&mri)),
             ..Default::default()
         };
         if let Some((name, mail)) = profiles.get(&mri) {
@@ -1770,6 +1988,54 @@ pub async fn ensure_one_on_one_chat(client: &TeamsClient, me: &str, other: &str)
     let id_of = |m: &str| crate::identity::work_object_id(m).unwrap_or(m).to_string();
     let id = super::directory::one_on_one_chat_id(&id_of(me), &id_of(other));
     ensure_unique_chat(client, &id, me, other, Some("2")).await
+}
+
+/// `teams-cli chat-with`: the 1:1 chat with `who`, found or created as
+/// Teams does (TASK-0822); prints its id.
+pub async fn chat_with(who: &str) -> Result<()> {
+    let client = TeamsClient::new().await?;
+    println!("{}", chat_with_client(&client, who).await?);
+    Ok(())
+}
+
+/// The 1:1 chat with `who` (a work account's mail address or sign-in name,
+/// or its `8:orgid:<object id>` MRI), found or created as Teams does
+/// (`ensure_one_on_one_chat`); its id. Yourself, or someone the directory
+/// doesn't have, is refused before any chat request.
+pub async fn chat_with_client(client: &TeamsClient, who: &str) -> Result<String> {
+    let me = client
+        .self_mri()
+        .context("No signed-in account (run teams-cli login)")?;
+    let who = who.trim();
+    let other = if let Some(oid) = crate::identity::work_object_id(who) {
+        anyhow::ensure!(
+            crate::identity::is_guid(oid),
+            "{who} isn't a work account's MRI (8:orgid:<object id>)"
+        );
+        format!("8:orgid:{}", oid.to_ascii_lowercase())
+    } else if who.contains('@') {
+        anyhow::ensure!(
+            !client.is_personal(),
+            "Teams free has no directory to look {who} up in: give their MRI"
+        );
+        let oid = super::directory::user_id_by_mail(client, who)
+            .await
+            .with_context(|| format!("Can't find {who} in your organisation's directory"))?;
+        anyhow::ensure!(
+            crate::identity::is_guid(&oid),
+            "The directory gave {who} an id that isn't an object id"
+        );
+        format!("8:orgid:{}", oid.to_ascii_lowercase())
+    } else {
+        anyhow::bail!(
+            "Give a mail address (someone@example.com) or a work account's MRI (8:orgid:<object id>), not {who:?}"
+        );
+    };
+    anyhow::ensure!(
+        !other.eq_ignore_ascii_case(&me),
+        "That's you: a 1:1 chat is with someone else"
+    );
+    ensure_one_on_one_chat(client, &me, &other).await
 }
 
 /// Make sure the 1:1 chat `id` between `me` and `other` (a person or a
@@ -2049,6 +2315,25 @@ fn thread_id_from_reply(location: Option<&str>, body: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let id = v.get("id")?.as_str()?;
     valid(id).then(|| id.to_string())
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod external_label_tests {
+    use super::is_external_record;
+    use serde_json::json;
+
+    #[test]
+    fn external_people_are_teams_labels() {
+        assert!(is_external_record(&json!({"isFederated": true})));
+        assert!(is_external_record(&json!({"type": "Federated"})));
+        assert!(is_external_record(&json!({"userType": "TflConsumer"})));
+        assert!(is_external_record(&json!({"userType": "OrgContact"})));
+        assert!(!is_external_record(
+            &json!({"type": "ADUser", "userType": "Member"})
+        ));
+        assert!(!is_external_record(&json!({"userType": "Guest"})));
+    }
 }
 
 #[cfg(test)]
@@ -2477,6 +2762,10 @@ pub struct ChatInfo {
     /// from the chat sync's members; go-to matches a chat's members on it).
     pub member_title: String,
     pub member_names: Vec<String>,
+    /// How many members `member_names` was read from (a group chat's or a
+    /// meeting chat's roster; 0 for other chats). Fewer names than this:
+    /// some members' profiles aren't known (their names are left out).
+    pub member_count: usize,
     /// A group chat with nobody in it but you.
     pub alone: bool,
     /// You left it (Teams' go-to leaves those out but lists the meeting
@@ -2881,15 +3170,19 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     );
     // (A meeting chat whose roster changed since the sync listed its
     // members makes the next sync due.)
-    super::chat_sync::note_meeting_rosters(conversations.iter().filter_map(|c| {
-        let id = c.id.as_deref().filter(|id| id.starts_with("19:meeting_"))?;
-        let p = c.thread_properties.as_ref()?;
-        let v = p
-            .extra
-            .get("rosterVersion")
-            .or_else(|| p.extra.get("version"))?;
-        Some((id.to_string(), v.to_string()))
-    }));
+    super::chat_sync::note_meeting_rosters(
+        &me,
+        client.session(),
+        conversations.iter().filter_map(|c| {
+            let id = c.id.as_deref().filter(|id| id.starts_with("19:meeting_"))?;
+            let p = c.thread_properties.as_ref()?;
+            let v = p
+                .extra
+                .get("rosterVersion")
+                .or_else(|| p.extra.get("version"))?;
+            Some((id.to_string(), v.to_string()))
+        }),
+    );
     let backrooms = super::chat_sync::meeting_kinds(client, &meeting_ids).await;
     // Meeting chats' members as the chat sync listed them (Teams names a
     // meeting chat's roster from its sync, for up to 50 members), with
@@ -2974,12 +3267,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         .collect();
     let untitled_ids: std::collections::HashSet<&str> =
         untitled.iter().map(|(u, _)| u.as_str()).collect();
-    let titles = generated_titles(
-        client,
-        &[untitled.as_slice(), named_groups.as_slice()].concat(),
-        &me,
-    )
-    .await;
+    let titles = generated_titles(client, &untitled, &named_groups, &me).await;
     let mut chats = Vec::new();
     for (i, conv) in conversations.iter().enumerate() {
         let id = conv.id.as_deref().unwrap_or("").to_string();
@@ -3000,6 +3288,18 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         let unread = raw_convs
             .get(i)
             .is_some_and(|c| super::messages::is_unread(c, &me));
+        // (The read position as this list knew it: a chat opens with it if
+        // another device has read further since, TASK-0770.)
+        if let Some(p) = raw_convs.get(i).and_then(|c| {
+            super::messages::read_position(
+                c.pointer("/properties/consumptionhorizon")
+                    .and_then(|h| h.as_str()),
+                c.pointer("/properties/consumptionHorizonBookmark")
+                    .and_then(|h| h.as_str()),
+            )
+        }) {
+            super::messages::remember_read_position(&id, p);
+        }
         // OST_DEBUG_UNREAD=1: each chat's read state and what decided it
         // (TASK-0707: comparing OST's unread chats with Teams').
         if std::env::var_os("OST_DEBUG_UNREAD").is_some()
@@ -3123,25 +3423,12 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .or(msg.compose_time.as_deref())
                 .map(String::from);
             let sender = msg.im_display_name.clone();
-            let (text, system) = list_preview(
+            let (preview, system) = row_preview(
                 msg.content.as_deref().unwrap_or_default(),
                 msg.messagetype.as_deref().unwrap_or_default(),
                 msg.properties.as_ref(),
             );
             preview_system = system;
-            let preview = Some(text).filter(|t| !t.is_empty() || system).map(|text| {
-                if text.len() > 80 {
-                    let end = text
-                        .char_indices()
-                        .map(|(i, _)| i)
-                        .take_while(|&i| i <= 77)
-                        .last()
-                        .unwrap_or(0);
-                    format!("{}...", &text[..end])
-                } else {
-                    text
-                }
-            });
             (time, sender, preview)
         } else {
             (None, None, None)
@@ -3171,12 +3458,12 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .unwrap_or(0)
         };
         let group_chat = is_group && !id.starts_with("19:meeting_") && id.ends_with("@thread.v2");
-        let member_names = if group_chat {
-            title_member_names(&members)
+        let (member_names, member_count) = if group_chat {
+            (title_member_names(&members), members.len())
         } else if let Some(m) = meeting_members.get(&id) {
-            title_member_names(m)
+            (title_member_names(m), m.len())
         } else {
-            Vec::new()
+            (Vec::new(), 0)
         };
         let alone = group_chat && members.len() == 1 && members[0].eq_ignore_ascii_case(&me);
         chats.push(ChatInfo {
@@ -3194,6 +3481,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 String::new()
             },
             member_names,
+            member_count,
             alone,
             left: conv
                 .thread_properties

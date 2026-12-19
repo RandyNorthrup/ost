@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Which calls are this device's (other_device.rs), apart from the
 //! CallBackend QObject's invokables, so it's measured and unit-tested:
 //! the other-device banner and Join's "on another device" check leave

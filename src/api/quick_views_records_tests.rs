@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Mentions and reminders from records shaped the other way: activity as
 //! JSON text, read flags as booleans, replies in channels and spaces with
 //! their post's context as text, and records with no thread.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Which window a window share is showing, for Teams' sharer border around
 //! it (TASK-0626). Teams frames the shared window with its own border
 //! window (ScreenBorderWindow, 2 px of yellow over the window's visible

@@ -1,6 +1,6 @@
 [package]
 name = "teams-cli"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "Lightweight CLI client for Microsoft Teams"
 license = "MIT"
@@ -86,9 +86,11 @@ futures = "0.3"
 # WebSocket (Trouter)
 # native-tls: the WebSockets' TLS settings (trouter::websocket::tls_connector)
 native-tls = "0.2"
+# Async TLS for TURN over TLS to Teams' media relays (`turns:…:443`).
+tokio-native-tls = "0.3"
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
 uuid = { version = "1", features = ["v4"] }
-jiff = "=1.0.3"
+jiff = "=1.1.1"
 iana-time-zone = "0.1"
 regex = "1"
 unicode-width = "0.2"
@@ -157,6 +159,12 @@ opt-level = 3
 # Segmentation and compositing run on every camera frame: keep them fast in
 # debug builds too.
 [profile.dev.package.ost-vfx]
+opt-level = 3
+# A camera sending MJPEG (most USB webcams at 720p) is decoded on every
+# frame.
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.zune-core]
 opt-level = 3
 [profile.dev.package.tract-core]
 opt-level = 3

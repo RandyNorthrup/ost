@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Presence API for Microsoft Teams
 
 use anyhow::{Context, Result, bail};
@@ -424,6 +427,17 @@ fn last_success() -> &'static std::sync::Mutex<Option<std::time::Instant>> {
     static T: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
         std::sync::OnceLock::new();
     T.get_or_init(Default::default)
+}
+
+/// Forget the endpoint published (its id, when): the Trouter session tests
+/// all run under the one kept chat endpoint id
+/// (`registrar::messaging_endpoint_id`), so the second to connect would
+/// otherwise find it published moments ago and send nothing.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn forget_published_endpoint() {
+    *last_success().lock().unwrap() = None;
+    state().send_modify(|s| s.epid = None);
 }
 
 /// The machine was locked or unlocked (logind), as Teams' host reports it.

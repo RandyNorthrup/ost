@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! [`TeamsClient`]'s requests against the local HTTPS test server: which
 //! token each service gets and how, what an error answer becomes, and the
 //! media store's two-step uploads.
@@ -701,6 +704,102 @@ async fn a_chat_service_429_holds_back_every_caller() {
     chat_gate::note(&b, 200, None);
     chat_gate::note(&b, 429, Some(Duration::from_secs(1)));
     assert!(chat_gate::remaining(&b) > Duration::from_secs(25));
+}
+
+// Issue #671 (Randy's 0.6.0): a 429 asking for 180 s held every chat GET
+// that long, and opening a chat then failed at once as "Chat GET <url>
+// failed", its cause past the status bar's 200 characters. The gate now
+// holds at most Teams' 144 s, and the error shows its cause first, the
+// URL's ids redacted.
+#[tokio::test]
+async fn issue_671_a_long_throttle_is_capped_and_a_refused_open_shows_why() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let list = CHAT.to_string();
+    let open = format!(
+        "{CHAT}/19%3A6d498bd5-0ea3-48c9-8c67-071cff52b49f_b4f409f5-e27b-4061-9648-49d387757906%40unq.gbl.spaces/messages"
+    );
+    server.on("GET", &list, |_| {
+        Reply::text(429, "slow down").header("retry-after", "180")
+    });
+    server.json("GET", &open, 200, json!({ "messages": [] }));
+    assert!(client.chat_get(&list).await.is_err());
+    let left = chat_gate::remaining(&open);
+    assert!(
+        left <= Duration::from_secs(144) && left > Duration::from_secs(140),
+        "{left:?}"
+    );
+    // A chat opened meanwhile: refused, nothing sent, and its error says
+    // why before where.
+    let e = client.chat_get(&open).await.unwrap_err();
+    assert!(server.requests_to(&open).is_empty());
+    // The user is told why in words; the log keeps where.
+    let shown = display_error(&e, 200);
+    assert!(
+        shown.starts_with("The service is busy (too many requests) and asked to wait 2 min 2"),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("conversations") && !shown.contains("6d498bd5"),
+        "{shown}"
+    );
+    let logged = error_detail(&e, 200);
+    assert!(logged.contains("/conversations/19:…/messages"), "{logged}");
+    assert!(!logged.contains("6d498bd5"), "{logged}");
+}
+
+// A gate a test closed goes with its server: another test's server given
+// the same port later found a 144 s hold and was refused (#694's CI).
+#[tokio::test]
+async fn a_test_servers_gates_go_with_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(144)));
+    assert!(chat_gate::remaining(&base) > Duration::from_secs(140));
+    chat_gate::forget_test_server(server.address());
+    assert!(chat_gate::remaining(&base).is_zero());
+}
+
+// A gate is its test server's alone, also when the next server on the
+// thread gets the port the first one freed, and whether or not the first
+// one's gates were forgotten: api::files' channel upload test was refused
+// as throttled on #662's CI by a hold another test had left on the port its
+// server was then given.
+#[tokio::test]
+async fn a_gate_is_one_test_servers_alone() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(144)));
+    assert!(chat_gate::remaining(&base) > Duration::from_secs(140));
+    // Another server on this thread at the same address (as one given the
+    // freed port sets it): its gate is open.
+    let ca = reqwest::Certificate::from_pem(server.ca_pem()).unwrap();
+    crate::auth::token_hosts::test_route::set(Some((server.address(), ca)));
+    assert!(chat_gate::remaining(&base).is_zero());
+}
+
+// Issue #671: background loops (the chat list, unread states, Activity)
+// wait for a closed gate to open, and a moment more, instead of being
+// refused at once and asking again every second or two through the hold.
+#[tokio::test]
+async fn background_work_waits_for_a_closed_gate_then_goes_on() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let base = client.chat_service_url();
+    chat_gate::note(&base, 429, Some(Duration::from_secs(1)));
+    assert!(!chat_gate::remaining(&base).is_zero());
+    let started = std::time::Instant::now();
+    client.wait_for_chat_gate().await;
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(1_200), "{waited:?}");
+    assert!(waited < Duration::from_secs(4), "{waited:?}");
+    assert!(chat_gate::remaining(&base).is_zero());
+    // An open gate doesn't wait.
+    let started = std::time::Instant::now();
+    client.wait_for_chat_gate().await;
+    assert!(started.elapsed() < Duration::from_millis(100));
 }
 
 // A wait of two seconds or less is waited out, and an answer opens the

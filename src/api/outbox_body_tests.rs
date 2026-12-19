@@ -1,5 +1,9 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The POST body for what the other tests don't send: pictures with their
-//! blur hashes, a Loop component, and an app's message back.
+//! blur hashes, a Loop component, an app's message back, and a legacy
+//! channel's posts and replies.
 
 use super::*;
 
@@ -36,6 +40,7 @@ fn chat_message() -> Outgoing {
         loop_component: None,
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
+        in_channel: false,
     }
 }
 
@@ -80,4 +85,30 @@ fn an_apps_message_back_is_plain_text_kept_from_bots() {
     let b = post_body(&o);
     assert_eq!(b["messagetype"], "Text");
     assert_eq!(b["properties"]["skipfanouttobots"], true);
+}
+
+#[test]
+fn a_listed_legacy_channel_gets_the_channel_fields() {
+    // A legacy team's channel id ends like a group chat's; only the
+    // desktop's mark (from the teams list) makes it a channel.
+    let mut o = chat_message();
+    o.conversation_id = "19:legacy@thread.skype".into();
+    o.subject = "OST test subheading".into();
+    o.reply_permission = "AuthorAndOwners".into();
+    let b = post_body(&o);
+    assert!(b["properties"].get("subject").is_none(), "a group chat's");
+    assert!(b.get("postType").is_none());
+
+    o.in_channel = true;
+    let b = post_body(&o);
+    assert_eq!(b["properties"]["subject"], "OST test subheading");
+    assert_eq!(b["properties"]["replyPermission"], "AuthorAndOwners");
+    assert_eq!(b["postType"], "Standard");
+
+    // Its replies name the channel and the thread, as a modern channel's.
+    o.conversation_id = "19:legacy@thread.skype;messageid=1794312901896".into();
+    let b = post_body(&o);
+    assert_eq!(b["conversationid"], "19:legacy@thread.skype");
+    assert_eq!(b["replyChainId"], "1794312901896");
+    assert!(b.get("postType").is_none());
 }

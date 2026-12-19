@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What OST's Loop page host needs from OST (docs/spec/loop-host.md): the
 //! host's settings for Loop (Teams' fluid settings from ECS, the user, the
 //! audience), the tokens Loop's page container asks the host for, and

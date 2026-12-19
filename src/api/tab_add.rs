@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Adding a tab, as Teams desktop does it (docs/spec/add-a-tab.md):
 //! the "+" picker (Teams' in-context Store with the Tab capability), the
 //! Website tab's configuration, and the chat service thread properties
@@ -223,6 +226,12 @@ fn str_at(t: &serde_json::Value, p: &str) -> String {
 /// or a channel post's ([`meeting_post`]: the message's own properties).
 pub async fn thread_properties(client: &TeamsClient, thread_id: &str) -> Result<serde_json::Value> {
     check_thread(thread_id)?;
+    // (A thread's: the read its other readers share, TASK-0881: a chat's
+    // open read it for its tabs besides its pins and members.)
+    if meeting_post(thread_id).is_none() {
+        let v = super::thread_read::thread_view(client, thread_id).await?;
+        return Ok(v.get("properties").cloned().unwrap_or_default());
+    }
     let url = format!(
         "{}?view=msnp24Equivalent",
         properties_path(client, thread_id)

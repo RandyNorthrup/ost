@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A link's preview from Teams' URL preview service, as compose gets it:
 //! `url_preview <url>`.
 use teams_cli::api::client::TeamsClient;

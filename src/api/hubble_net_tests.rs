@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An AugLoop session against the test WebSocket server (test_support):
 //! the messages Stream's panels send and how the answers are read.
 

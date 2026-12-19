@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Check that every release package carries OST's licence and third-party
 # notices, and list the licence files each one holds (the release
 # workflow runs it on all the files it is about to publish):

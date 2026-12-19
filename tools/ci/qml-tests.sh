@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # The QML unit tests: every tst_*.qml in the repository (desktop/tests and
 # anywhere else; target/, vendor/, .git and node_modules aside), each run
 # on its own by Qt's qmltestrunner, offscreen with Qt Quick's software
@@ -24,7 +26,13 @@ fi
 
 list=$(mktemp)
 out=$(mktemp)
+# The Rust backends' QML stand-ins (TASK-0818): a com.ost.desktop module made
+# from desktop/src's bridges, so a test can make a ChatBackend or a Backend.
+# Remade on every run, in target/ (git ignores it).
 trap 'rm -f "$list" "$out"' EXIT
+rm -rf target/qml-test-mocks
+python3 tools/lint/backend_qmltypes.py --mocks target/qml-test-mocks
+mocks=$PWD/target/qml-test-mocks
 if [ $# -gt 0 ]; then
   printf '%s\n' "$@" > "$list"
 else
@@ -42,7 +50,7 @@ failed=0
 while IFS= read -r f; do
   echo "== $f"
   set +e
-  timeout 120 "$runner" -input "$f" -o -,txt > "$out" 2>&1
+  timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1
   status=$?
   set -e
   cat "$out"

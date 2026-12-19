@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
@@ -715,33 +718,32 @@ Rectangle {
         { kind: "slash", name: "brb", status: "BeRightBack", desc: qsTr("Set your status to be right back"), done: qsTr("Your status is being set to be right back") },
         { kind: "slash", name: "offline", status: "Offline", desc: qsTr("Set your status to appear offline"), done: qsTr("Your status is being set to offline") }
     ]
-    /// The apps with compose commands: yours, then Teams' suggestions
-    /// (appHostBackend's compose-apps lists), loaded once the list opens.
-    property var slashInstalled: []
-    property var slashSuggested: []
+    /// The apps the / list offers: yours, then the ones your organization
+    /// features for you (appHostBackend's slash list, in Teams' order),
+    /// loaded once the list opens.
+    property var slashApps: []
     property bool slashAppsAsked: false
     function loadSlashApps() {
         if (slashAppsAsked) return
         slashAppsAsked = true
-        root.ahb.composeAppRequest("list", "slash-apps", JSON.stringify({ conversation: "" }))
-        root.ahb.composeAppRequest("suggested", "slash-apps-suggested", JSON.stringify({ conversation: "" }))
+        root.ahb.composeAppRequest("slash", "slash-apps", JSON.stringify({}))
     }
     Connections {
         target: root.ahb
         function onComposeAppReply(id, json) {
-            if (id !== "slash-apps" && id !== "slash-apps-suggested") return
+            if (id !== "slash-apps") return
             let r = {}
             try { r = JSON.parse(json) } catch (e) {}
             if (!r.apps) { root.slashAppsAsked = false; return }
-            if (id === "slash-apps") root.slashInstalled = r.apps; else root.slashSuggested = r.apps
+            root.slashApps = r.apps
         }
     }
     readonly property bool slashOn: !gotoOn && !slashCmd && !slashDone && field.text.charAt(0) === "/"
     readonly property var slashMatches: {
         if (!slashOn) return []
-        // (Teams describes only the suggested apps, in italics.)
-        const apps = slashInstalled.filter(a => a.commandBox).map(a => ({ kind: "slash", name: a.name, app: a, desc: "" }))
-            .concat(slashSuggested.map(a => ({ kind: "slash", name: a.name, app: a, suggested: true, desc: a.short || "" })))
+        // (Each app with its short description, as Teams 26304 lists them,
+        // testpc1 2026-12-11; the featured ones in italics.)
+        const apps = slashApps.map(a => ({ kind: "slash", name: a.name, app: a, suggested: !!a.featured, desc: a.short || "" }))
         return TitleNav.slashMatches(field.text, slashBuiltins, apps).concat([{ kind: "moreapps", title: qsTr("More apps") }])
     }
     /// /chat or /call while it asks for its person (and /chat its message).
@@ -849,9 +851,10 @@ Rectangle {
         }
     }
     readonly property var gotoAffinity: { try { return JSON.parse(chatBackend.gotoAffinityJson || "{}") } catch (e) { return {} } }
-    readonly property var gotoLocal: {
-        if (!gotoOn) return []
-        const q = field.text.toLowerCase().replace(/\s+/g, " ").trim()
+    readonly property var gotoLocal: gotoOn ? gotoRowsFor(field.text) : []
+    /// The go-to list for `text` (also the compose box's /goto list).
+    function gotoRowsFor(text) {
+        const q = String(text || "").toLowerCase().replace(/\s+/g, " ").trim()
         const words = q ? q.split(" ") : []
         const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
         const fits = t => { var p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }

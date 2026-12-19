@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
@@ -56,6 +60,9 @@ import QtQuick.Window
 // are stops but can't be picked (Fluent's disabledFocusable).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file). Not
+    /// `th`: views built on this one (or making one) keep their own `th`.
+    readonly property Theme fluentTheme: theme
     property var items: []
     signal picked(int index)
     signal subPicked(int index, int subIndex)
@@ -171,7 +178,7 @@ Popup {
         : (items || []).reduce((h, m, i) => h + rowHeightOf(m) + (i > 0 ? rowSpacing : 0), 0)
     /// The pointer is over the menu (for menus that open on hover).
     readonly property bool hovered: surfaceHover.hovered
-    background: FluentSurface { depth: 16; radius: 4; color: root.darkCallout ? theme.hc("#1B1A19", "#000000") : theme.menu; HoverHandler { id: surfaceHover } }
+    background: FluentSurface { depth: 16; radius: 4; color: root.darkCallout ? root.fluentTheme.hc("#1B1A19", "#000000") : root.fluentTheme.menu; HoverHandler { id: surfaceHover } }
     // advanceWidth() is a call, not a property: a menu measured before
     // OST Sans finished loading kept the fallback font's narrower widths and
     // elided its labels. Measure again each time the menu opens.
@@ -200,15 +207,18 @@ Popup {
             return Math.ceil(w)
         }
     }
-    FontMetrics { id: metrics; font.family: theme.font; font.pixelSize: theme.base }
-    FontMetrics { id: keyMetrics; font.family: theme.font; font.pixelSize: theme.small }
-    FontMetrics { id: pillMetrics; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold }
+    FontMetrics { id: metrics; font.family: root.fluentTheme.font; font.pixelSize: root.fluentTheme.base }
+    FontMetrics { id: keyMetrics; font.family: root.fluentTheme.font; font.pixelSize: root.fluentTheme.small }
+    FontMetrics { id: pillMetrics; font.family: root.fluentTheme.font; font.pixelSize: 12; font.weight: Font.DemiBold }
     // The open submenu: beside the list (overlapping our padding), its
     // list's top level with the row's top, as Teams' View menu opens them.
     property int subIndex: -1
     /// Take the keyboard while open (see above); false leaves the keys
     /// (and the focus) where they are.
     property bool keyboardNavigation: true
+    // keyboard-group: the menu keeps the keyboard for its rows and its header's
+    // keyItems: the arrows, Home and End move the current row (keyPressed), and
+    // Enter or Space activate it (activate); no row is a Tab stop of its own.
     focus: keyboardNavigation
     /// The keyboard's row (the pointer's too), and on a split row its part
     /// ("chevron": the submenu part).
@@ -431,7 +441,8 @@ Popup {
         toFirstStop()
         focusRing = false
         if (!ownerMenu) {
-            const w = (root.parent && root.parent.Window.window) || (contentItem && contentItem.Window.window)
+            const pw = root.parent ? root.parent.Window.window : null
+            const w = pw || (contentItem ? contentItem.Window.window : null)
             const a = w ? w.activeFocusItem : null
             restoreFocusItem = a && !owns(a) ? a : null
             openerFocusItem = openerItem()
@@ -561,7 +572,7 @@ Popup {
     function openBy(item, x, y, w, h) {
         built = true
         // (Rows just made are laid out now, so placing counts them.)
-        contentItem.forceLayout()
+        rowsColumn.forceLayout()
         const ov = overlayOf(item)
         if (!ov) { anchorBox = null; open(); return }
         const p = item.mapToItem(ov, x, y)
@@ -646,8 +657,8 @@ Popup {
         property int rowIndex: -1
         property Item rowItem: null
         width: 24; height: 23.33; radius: 4
-        color: zph.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: zpb.icon; size: 20; color: theme.onFill(zpb, zph.hovered ? theme.text : theme.textStrong) }
+        color: zph.hovered ? root.fluentTheme.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: zpb.icon; size: 20; color: root.fluentTheme.onFill(zpb, zph.hovered ? root.fluentTheme.text : root.fluentTheme.textStrong) }
         HoverHandler { id: zph; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.hoverRow(zpb.rowIndex, zpb.rowItem, zpb.part) }
         TapHandler { onTapped: { root.current = zpb.rowIndex; root.currentPart = zpb.part; root.zoomPicked(zpb.part) } }
         // The keyboard's outline around the button.
@@ -655,7 +666,7 @@ Popup {
             visible: root.focusRing && root.keysHere && root.current === zpb.rowIndex && root.currentPart === zpb.part
             x: -2; y: -2; width: parent.width + 4; height: parent.height + 4
             radius: 4; color: "transparent"
-            border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+            border.width: 2; border.color: root.fluentTheme.dark || root.fluentTheme.highContrast ? "#FFFFFF" : "#000000"
         }
         ToolTip.visible: zph.hovered; ToolTip.delay: 500; ToolTip.text: zpb.label
         activeFocusOnTab: false
@@ -665,6 +676,7 @@ Popup {
         Accessible.onPressAction: root.zoomPicked(zpb.part)
     }
     contentItem: Column {
+        id: rowsColumn
         spacing: root.rowSpacing
         focus: true
         // The menu's keys come first: a window's Shortcut (Escape) doesn't
@@ -687,7 +699,7 @@ Popup {
         Item {
             visible: !!root.header
             width: root.width - 2 * root.padding; height: root.separatorHeight
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -root.padding; width: root.width; height: 1; color: theme.divider }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -root.padding; width: root.width; height: 1; color: root.fluentTheme.divider }
         }
         Repeater {
             id: rowsRepeater
@@ -720,7 +732,7 @@ Popup {
                 ToolTip.delay: 1000
                 ToolTip.text: row.modelData.title || ""
                 readonly property bool on: modelData.enabled !== false && !modelData.heading && !modelData.group
-                readonly property color ink: !on ? theme.disabled : modelData.danger ? theme.redForeground1 : root.darkCallout ? theme.hc("#F3F2F1", "#FFFFFF") : mh.hovered ? theme.text : theme.textStrong
+                readonly property color ink: !on ? root.fluentTheme.disabled : modelData.danger ? root.fluentTheme.redForeground1 : root.darkCallout ? root.fluentTheme.hc("#F3F2F1", "#FFFFFF") : mh.hovered ? root.fluentTheme.text : root.fluentTheme.textStrong
                 width: root.width - 2 * root.padding
                 // A divider takes 1 px plus 4 above and below (the column's
                 // 2 px gaps count towards those).
@@ -731,7 +743,7 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                     // One physical pixel (Teams' 0.67 CSS px at 150 %); thinner
                     // vanishes at a fractional y on a 100 % display.
-                    x: -root.padding; width: root.width; height: root.viewStyle ? Math.max(0.67, 1 / Screen.devicePixelRatio) : 1; color: theme.divider
+                    x: -root.padding; width: root.width; height: root.viewStyle ? Math.max(0.67, 1 / Screen.devicePixelRatio) : 1; color: root.fluentTheme.divider
                 }
                 // A group's heading (Teams' Controls: "Allow all
                 // participants to:", 12/600 #616161, 32 tall, 8 px in).
@@ -740,8 +752,8 @@ Popup {
                     x: 8; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: row.modelData.heading || ""
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                    color: theme.textSecondary
+                    font.family: root.fluentTheme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                    color: root.fluentTheme.textSecondary
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
                 }
@@ -752,8 +764,8 @@ Popup {
                     x: 8; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: row.modelData.group || ""
-                    font.family: theme.font; font.pixelSize: theme.base
-                    color: theme.text
+                    font.family: root.fluentTheme.font; font.pixelSize: root.fluentTheme.base
+                    color: root.fluentTheme.text
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
                 }
@@ -761,26 +773,26 @@ Popup {
                     id: hcFill1
                     visible: !row.modelData.separator && !row.modelData.heading && !row.modelData.group
                     anchors.fill: parent; radius: root.darkCallout ? 2 : root.fabric ? 0 : 4
-                    color: (mh.hovered || (root.subIndex === row.index && (row.modelData.outlined || (!!row.modelData.submenu && !!root.subMenu && root.subMenu.visible)))) && row.on && !row.modelData.toggle && !row.modelData.split && !row.modelData.zoom ? (root.darkCallout ? theme.hc("#323130", "#1AEBFF") : row.modelData.danger ? theme.redBackground1 : theme.menuHover) : "transparent"
+                    color: (mh.hovered || (root.subIndex === row.index && (row.modelData.outlined || (!!row.modelData.submenu && !!root.subMenu && root.subMenu.visible)))) && row.on && !row.modelData.toggle && !row.modelData.split && !row.modelData.zoom ? (root.darkCallout ? root.fluentTheme.hc("#323130", "#1AEBFF") : row.modelData.danger ? root.fluentTheme.redBackground1 : root.fluentTheme.menuHover) : "transparent"
                     border.width: row.modelData.outlined ? 0.67 : 0
-                    border.color: theme.hc("#BDBDBD", "#FFFFFF")
+                    border.color: root.fluentTheme.hc("#BDBDBD", "#FFFFFF")
                     // A split row: the label part and the chevron part
                     // highlight on their own (Fluent's MenuSplitGroup).
                     Rectangle {
                         visible: !!row.modelData.split
                         width: parent.width - 31; height: parent.height; radius: 4
-                        color: mh.hovered && !splitHover.hovered && row.on ? theme.menuHover : "transparent"
+                        color: mh.hovered && !splitHover.hovered && row.on ? root.fluentTheme.menuHover : "transparent"
                     }
                     Rectangle {
                         id: splitPart
                         visible: !!row.modelData.split
                         anchors.right: parent.right
                         width: 31; height: parent.height; radius: 4
-                        color: (splitHover.hovered || root.subIndex === row.index) && row.on ? theme.menuHover : "transparent"
-                        Rectangle { width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: theme.divider }
+                        color: (splitHover.hovered || root.subIndex === row.index) && row.on ? root.fluentTheme.menuHover : "transparent"
+                        Rectangle { width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: root.fluentTheme.divider }
                         FluentIcon {
                             anchors.centerIn: parent; anchors.horizontalCenterOffset: 0.5
-                            name: "chevron-right-" + root.splitChevronSize; size: root.splitChevronSize; color: theme.onFill(hcFill1, row.ink)
+                            name: "chevron-right-" + root.splitChevronSize; size: root.splitChevronSize; color: root.fluentTheme.onFill(hcFill1, row.ink)
                         }
                         HoverHandler {
                             id: splitHover; cursorShape: row.on ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -799,20 +811,20 @@ Popup {
                         width: (chevronPart ? 31 : row.modelData.split ? parent.width - 31 : parent.width) + 4
                         height: parent.height + 4
                         radius: 4; color: "transparent"
-                        border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+                        border.width: 2; border.color: root.fluentTheme.dark || root.fluentTheme.highContrast ? "#FFFFFF" : "#000000"
                     }
                     // A switch row's track and knob.
                     Rectangle {
                         visible: !!row.modelData.toggle
                         x: 8; y: 8; width: 40; height: 20; radius: 10
-                        color: row.modelData.checked ? (mh.hovered ? theme.brandHover : theme.checkedFill) : "transparent"
-                        border.color: row.modelData.checked ? "transparent" : (mh.hovered ? theme.text : theme.textStrong)
+                        color: row.modelData.checked ? (mh.hovered ? root.fluentTheme.brandHover : root.fluentTheme.checkedFill) : "transparent"
+                        border.color: row.modelData.checked ? "transparent" : (mh.hovered ? root.fluentTheme.text : root.fluentTheme.textStrong)
                         border.width: 0.67
                         Rectangle {
                             width: 14; height: 14; radius: 7
                             anchors.verticalCenter: parent.verticalCenter
                             x: row.modelData.checked ? parent.width - width - 3 : 3
-                            color: row.modelData.checked ? theme.hc("white", "#1AEBFF") : (mh.hovered ? theme.text : theme.textStrong)
+                            color: row.modelData.checked ? root.fluentTheme.hc("white", "#1AEBFF") : (mh.hovered ? root.fluentTheme.text : root.fluentTheme.textStrong)
                         }
                     }
                     // A picture in the icon's place: a person's, a chat's or a
@@ -837,8 +849,8 @@ Popup {
                         name: row.modelData.icon || ""
                         // Teams' new-controls menus turn a hovered row's
                         // glyph brand (Fluent's MenuItem icon hover).
-                        color: theme.onFill(hcFill1, row.modelData.iconColor ? row.modelData.iconColor
-                                            : row.modelData.checked || (root.newStyle && mh.hovered && row.on) ? theme.brand : row.ink)
+                        color: root.fluentTheme.onFill(hcFill1, row.modelData.iconColor ? row.modelData.iconColor
+                                            : row.modelData.checked || (root.newStyle && mh.hovered && row.on) ? root.fluentTheme.brand : row.ink)
                     }
                     // An app's row: its icon (Teams' More actions ▸ app
                     // actions), fetched and kept by the backend.
@@ -851,24 +863,24 @@ Popup {
                     FluentIcon {
                         visible: !root.viewStyle && (!row.modelData.icon || root.checkColumn || root.radioColumn) && !row.modelData.toggle && row.modelData.checked === true
                         x: root.radioColumn ? 6 : 8; anchors.verticalCenter: parent.verticalCenter; size: 16
-                        name: "checkmark-12"; color: theme.onFill(hcFill1, row.ink)
+                        name: "checkmark-12"; color: root.fluentTheme.onFill(hcFill1, row.ink)
                     }
                     // An icon at the row's end (Teams' Start reordering
                     // carries the accessibility figure, 8 from the edge).
                     FluentIcon {
                         visible: !!row.modelData.endIcon
                         anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; size: 20
-                        name: row.modelData.endIcon || ""; color: theme.onFill(hcFill1, row.ink)
+                        name: row.modelData.endIcon || ""; color: root.fluentTheme.onFill(hcFill1, row.ink)
                     }
                     FluentIcon {
                         visible: row.modelData.endCheck === true
                         anchors.right: parent.right; anchors.rightMargin: 6; y: 8.67; size: 16
-                        name: "view-check-16"; color: theme.onFill(hcFill1, row.ink)
+                        name: "view-check-16"; color: root.fluentTheme.onFill(hcFill1, row.ink)
                     }
                     FluentIcon {
                         visible: root.viewStyle && !row.modelData.toggle && row.modelData.checked === true
                         anchors.right: parent.right; anchors.rightMargin: 6; y: 8; size: 16
-                        name: "view-check-16"; color: theme.onFill(hcFill1, row.ink)
+                        name: "view-check-16"; color: root.fluentTheme.onFill(hcFill1, row.ink)
                     }
                     // A category's tag: its fill and outline glyphs at 30.
                     Item {
@@ -883,8 +895,8 @@ Popup {
                         anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: row.modelData.secondary || ""
-                        font.family: theme.font; font.pixelSize: theme.small
-                        color: theme.onFill(hcFill1, row.on ? theme.textSecondary : theme.disabled)
+                        font.family: root.fluentTheme.font; font.pixelSize: root.fluentTheme.small
+                        color: root.fluentTheme.onFill(hcFill1, row.on ? root.fluentTheme.textSecondary : root.fluentTheme.disabled)
                     }
                     // A zoom row's buttons and level (see the top).
                     Row {
@@ -896,8 +908,8 @@ Popup {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: "(" + (row.modelData.percent || 100) + ")%"
-                            font.family: theme.font; font.pixelSize: theme.base; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: theme.onFill(hcFill1, theme.textStrong)
+                            font.family: root.fluentTheme.font; font.pixelSize: root.fluentTheme.base; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            color: root.fluentTheme.onFill(hcFill1, root.fluentTheme.textStrong)
                             Accessible.role: Accessible.StaticText
                             Accessible.name: qsTr("Zoom %1%").arg(row.modelData.percent || 100)
                         }
@@ -915,8 +927,8 @@ Popup {
                         lineHeight: root.wrapLabels ? 20 : 1; lineHeightMode: root.wrapLabels ? Text.FixedHeight : Text.ProportionalHeight
                         textFormat: Text.PlainText
                         text: row.modelData.label || ""
-                        font.family: theme.font; font.pixelSize: theme.base
-                        color: theme.onFill(hcFill1, row.modelData.toggle ? theme.text : row.ink)
+                        font.family: root.fluentTheme.font; font.pixelSize: root.fluentTheme.base
+                        color: root.fluentTheme.onFill(hcFill1, row.modelData.toggle ? root.fluentTheme.text : row.ink)
                     }
                     // A colour dot before the chevron (OneDrive's Folder color).
                     Rectangle {
@@ -929,7 +941,7 @@ Popup {
                     FluentIcon {
                         visible: (!!row.modelData.chevron || !!row.modelData.submenu || !!row.modelData.flyout) && row.modelData.chevron !== false && !row.modelData.split
                         anchors.right: parent.right; anchors.rightMargin: root.chevronMargin; anchors.verticalCenter: parent.verticalCenter
-                        name: root.viewStyle ? "view-chevron-16" : "chevron-right-" + root.chevronSize; size: root.chevronSize; color: theme.onFill(hcFill1, row.ink)
+                        name: root.viewStyle ? "view-chevron-16" : "chevron-right-" + root.chevronSize; size: root.chevronSize; color: root.fluentTheme.onFill(hcFill1, row.ink)
                     }
                     // An item's badge at the row's end (`pill`: Teams' "Try it"
                     // on Customize view, a Fluent medium Badge: 20 tall,
@@ -940,8 +952,8 @@ Popup {
                         anchors.right: parent.right; anchors.rightMargin: root.keysMargin
                         anchors.verticalCenter: parent.verticalCenter
                         width: pillText.implicitWidth + 12; height: 20; radius: 10
-                        color: theme.brandFill
-                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: row.modelData.pill || ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(pillBadge, "white") }
+                        color: root.fluentTheme.brandFill
+                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: row.modelData.pill || ""; font.family: root.fluentTheme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.fluentTheme.onFill(pillBadge, "white") }
                     }
                     Text {
                         id: keysText
@@ -950,8 +962,8 @@ Popup {
                         anchors.rightMargin: row.modelData.split ? 31 + 8.6 : root.keysMargin + (row.modelData.endCheck !== undefined ? 22 : 0)
                         textFormat: Text.PlainText
                         text: row.modelData.keys || ""
-                        font.family: theme.font; font.pixelSize: theme.small
-                        color: theme.onFill(hcFill1, row.on ? theme.textSecondary : theme.disabled)
+                        font.family: root.fluentTheme.font; font.pixelSize: root.fluentTheme.small
+                        color: root.fluentTheme.onFill(hcFill1, row.on ? root.fluentTheme.textSecondary : root.fluentTheme.disabled)
                     }
                     HoverHandler {
                         id: mh; cursorShape: row.on ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -969,15 +981,15 @@ Popup {
                         contentItem: Text {
                             textFormat: Text.PlainText
                             text: row.modelData.tip || ""
-                            font.family: theme.font; font.pixelSize: 12
+                            font.family: root.fluentTheme.font; font.pixelSize: 12
                             lineHeight: 16; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            color: root.fluentTheme.text
                         }
                         background: Item {
-                            FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: theme.surface }
+                            FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: root.fluentTheme.surface }
                             Rectangle {
                                 width: 8.48; height: 8.48; rotation: 45
-                                color: theme.surface
+                                color: root.fluentTheme.surface
                                 x: row.menu.tipBelow ? rowTip.implicitWidth / 2 - width / 2 : -width / 2
                                 y: row.menu.tipBelow ? -height / 2 : rowTip.implicitHeight / 2 - height / 2
                             }

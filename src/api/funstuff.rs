@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' fun picker content: GIFs (GIPHY) and stickers (Tenor), served by
 //! the middle tier's input-extension commands (services-giphy 757304):
 //! `POST {mt}/beta/commands/com.microsoft.teamspace.inputextension.{giphy|

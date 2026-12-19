@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The meeting-wide actions of Teams' People pane "More actions" menu, and
 //! the state they change, as Teams' calling stack does them:
 //!

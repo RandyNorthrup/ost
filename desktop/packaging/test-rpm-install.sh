@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Install OST's .rpm packages with dnf (Fedora) or zypper (openSUSE) and
 # check that they run, on the distribution they were built for (as root, in
 # its container):

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -18,6 +22,8 @@ import QtQuick.Controls.Basic
 //   and Close.
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string mode: "team"
     property var channel: ({})
     property string teamId: ""
@@ -69,7 +75,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     modal: true; focus: true; width: 600; padding: 24
     height: allShared ? 162 : mode === "team" ? 599 : 300
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     contentItem: Item {
         Text {
@@ -79,8 +85,8 @@ Popup {
             text: dlg.allShared ? qsTr("The %1 channel is already shared with all the teams you own.").arg(dlg.channel.name || "")
                 : dlg.mode === "team" ? qsTr("Share the %1 channel. Start by sending an invite to a team owner.").arg(dlg.channel.name || "")
                 : qsTr("Share the %1 channel").arg(dlg.channel.name || "")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
+            color: dlg.th.text
         }
         Text {
             id: guidance
@@ -88,8 +94,8 @@ Popup {
             x: 1; y: heading.y + heading.height + 8; width: 550; wrapMode: Text.Wrap
             textFormat: Text.StyledText
             text: qsTr("This person will accept the invite on behalf of their team. If the person is outside your org, type their email address.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2201215\">" + qsTr("What’s shared with the invite?") + "</a>"
-            linkColor: theme.brandForeground1
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+            linkColor: dlg.th.brandForeground1
+            font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.text
             onLinkActivated: l => backend.openExternal(l)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
@@ -99,19 +105,19 @@ Popup {
             x: 1; y: guidance.y + guidance.height + 12; width: 551; spacing: 4
             Rectangle {
                 width: parent.width; height: 32; radius: 4
-                color: theme.pick("#F0F0F0", "#141414", "#000000")
-                Rectangle { visible: picker.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+                color: dlg.th.pick("#F0F0F0", "#141414", "#000000")
+                Rectangle { visible: picker.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
                 TextInput {
                     id: picker
                     x: 12; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                    font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text; clip: true
                     readOnly: !!dlg.picked
                     text: dlg.picked ? dlg.picked.name : ""
                     onTextEdited: { dlg.results = []; debounce.restart() }
-                    Text { visible: !picker.text; text: qsTr("Type a name or email of a team owner"); font: picker.font; color: theme.textSecondary }
+                    Text { visible: !picker.text; text: qsTr("Type a name or email of a team owner"); font: picker.font; color: dlg.th.textSecondary }
                     Accessible.name: qsTr("Type a name or email of a team owner")
                 }
-                FluentIcon { visible: !!dlg.picked; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "dismiss-20"; color: theme.textSecondary
+                FluentIcon { visible: !!dlg.picked; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "dismiss-20"; color: dlg.th.textSecondary
                     TapHandler { onTapped: { dlg.picked = null; picker.text = ""; picker.forceActiveFocus() } } }
             }
             Repeater {
@@ -120,12 +126,12 @@ Popup {
                     id: row
                     required property var modelData
                     width: parent.width; height: 50; radius: 4
-                    color: rh.hovered ? theme.menuHover : "transparent"
+                    color: rh.hovered ? dlg.th.menuHover : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: row.modelData.name || ""; photoId: row.modelData.mri || "" }
                     Column {
                         x: 60; anchors.verticalCenter: parent.verticalCenter
-                        Text { textFormat: Text.PlainText; text: row.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(row, theme.text) }
-                        Text { textFormat: Text.PlainText; text: row.modelData.detail || row.modelData.mail || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(row, theme.textSecondary) }
+                        Text { textFormat: Text.PlainText; text: row.modelData.name || ""; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(row, dlg.th.text) }
+                        Text { textFormat: Text.PlainText; text: row.modelData.detail || row.modelData.mail || ""; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(row, dlg.th.textSecondary) }
                     }
                     HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { dlg.picked = row.modelData; dlg.results = [] } }
@@ -142,7 +148,7 @@ Popup {
             accessibleName: qsTr("Select a team")
             onPicked: code => dlg.ownTeam = code
         }
-        Text { visible: !!dlg.error; anchors.bottom: buttons.top; anchors.bottomMargin: 8; x: 1; width: 551; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: dlg.error; font.family: theme.font; font.pixelSize: 12; color: theme.redForeground3 }
+        Text { visible: !!dlg.error; anchors.bottom: buttons.top; anchors.bottomMargin: 8; x: 1; width: 551; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: dlg.error; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.redForeground3 }
         Row {
             id: buttons
             anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -162,9 +168,9 @@ Popup {
         property bool primary: false
         signal clicked()
         width: Math.max(96, sbText.implicitWidth + 24); height: 31.3; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (sbh.hovered ? theme.brandHover : theme.brandFill) : (sbh.hovered ? theme.menuHover : theme.surface)
-        border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
-        Text { id: sbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sb, !sb.enabled ? theme.disabled : sb.primary ? theme.textOnBrand : theme.text) }
+        color: !enabled ? dlg.th.bgDisabled : primary ? (sbh.hovered ? dlg.th.brandHover : dlg.th.brandFill) : (sbh.hovered ? dlg.th.menuHover : dlg.th.surface)
+        border.color: primary || !enabled ? "transparent" : dlg.th.stroke; border.width: 0.67
+        Text { id: sbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.text; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(sb, !sb.enabled ? dlg.th.disabled : sb.primary ? dlg.th.textOnBrand : dlg.th.text) }
         HoverHandler { id: sbh; enabled: sb.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: sb.enabled; onTapped: sb.clicked() }
         Accessible.role: Accessible.Button

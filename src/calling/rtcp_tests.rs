@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Report blocks in sender and receiver reports, and the parser's edges.
 
 use super::*;

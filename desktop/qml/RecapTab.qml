@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A chat's Recap tab (chattabs.recap), which Teams draws itself (no
@@ -22,6 +26,8 @@ import QtQuick
 //   bold) 24 under it and its text (14/20) 8 under that, centred in 600.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// A meeting chat (Teams' intelligent recap) or another chat.
     property bool meeting: false
     /// The meeting has an attendance report (its Shared files' Attendance).
@@ -30,7 +36,7 @@ Rectangle {
     /// a chat).
     property string when: ""
     signal openAttendance()
-    color: theme.pane
+    color: root.th.pane
     property string pill: "AI summary"
     function pillForTest(p) { pill = p }
     function moreForTest() { more.openMenu() }
@@ -48,7 +54,7 @@ Rectangle {
             Image {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: es.pictureSize; height: es.pictureSize; sourceSize: Qt.size(es.pictureSize * 2, es.pictureSize * 2)
-                source: "../assets/illustrations/" + es.picture + (theme.dark || theme.highContrast ? "-d-" : "-l-") + "standard.svg"
+                source: "../assets/illustrations/" + es.picture + (root.th.dark || root.th.highContrast ? "-d-" : "-l-") + "standard.svg"
             }
             Item { width: 1; height: 24 }
             Text {
@@ -56,7 +62,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: es.title
                 lineHeight: 22.86; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
             Item { width: 1; height: es.pictureSize === 256 ? 10 : 8 }
@@ -65,7 +71,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: es.body
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             }
         }
     }
@@ -94,15 +100,15 @@ Rectangle {
                 visible: !!root.when
                 x: 12; anchors.verticalCenter: parent.verticalCenter; height: 20; verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
-                text: root.when; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                text: root.when; font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             }
             Rectangle {
                 id: more
                 anchors.right: parent.right; anchors.rightMargin: 20; y: 9
                 width: 32; height: 30; radius: 4
-                color: moreHover.hovered || moreMenu.opened ? theme.menuHover : "transparent"
+                color: moreHover.hovered || moreMenu.opened ? root.th.menuHover : "transparent"
                 function openMenu() { moreMenu.x = more.width - moreMenu.implicitWidth; moreMenu.y = more.height + 5; moreMenu.open() }
-                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(more, theme.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(more, root.th.textStrong) }
                 HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: more.openMenu() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("More options")
@@ -123,20 +129,20 @@ Rectangle {
                 id: filesCard
                 visible: root.hasAttendance
                 width: parent.width; height: visible ? 90 : 0; radius: 8
-                color: theme.surface
+                color: root.th.surface
                 Text {
                     x: 17; y: 13; height: 20
                     verticalAlignment: Text.AlignVCenter
                     text: qsTr("Shared files")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
                     Accessible.role: Accessible.Heading; Accessible.name: text
                 }
                 Rectangle {
                     id: attendanceItem
                     x: 16; y: 43
                     width: Math.min(399, parent.width - 32); height: 32; radius: 4
-                    color: attHover.hovered ? theme.menuHover : theme.surface
-                    border.width: 1; border.color: theme.pick("#F0F0F0", "#333333", "#FFFFFF")
+                    color: attHover.hovered ? root.th.menuHover : root.th.surface
+                    border.width: 1; border.color: root.th.pick("#F0F0F0", "#333333", "#FFFFFF")
                     Image {
                         x: 11; anchors.verticalCenter: parent.verticalCenter
                         width: 20; height: 20; sourceSize: Qt.size(40, 40)
@@ -145,7 +151,7 @@ Rectangle {
                     Text {
                         x: 45; anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Attendance")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.text
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                     }
                     HoverHandler { id: attHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.openAttendance() }
@@ -156,7 +162,7 @@ Rectangle {
             Rectangle {
                 width: parent.width
                 height: parent.height - (filesCard.visible ? filesCard.height + parent.spacing : 0)
-                radius: 8; color: theme.surface
+                radius: 8; color: root.th.surface
                 Row {
                     x: 13; y: 13; spacing: 8
                     Accessible.role: Accessible.PageTabList
@@ -170,16 +176,16 @@ Rectangle {
                             // Its width holds the semibold name (Teams keeps
                             // a hidden bold copy).
                             width: boldWidth.advanceWidth + 22; height: 32; radius: 15
-                            TextMetrics { id: boldWidth; text: pillItem.label; font.family: theme.font; font.pixelSize: 13; font.weight: Font.DemiBold }
-                            color: sel ? theme.brandTint : pillHover.hovered ? theme.menuHover : theme.surface
-                            border.width: 1; border.color: sel ? theme.pick("#444791", "#7F85F5", "#1AEBFF") : theme.stroke
+                            TextMetrics { id: boldWidth; text: pillItem.label; font.family: root.th.font; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            color: sel ? root.th.brandTint : pillHover.hovered ? root.th.menuHover : root.th.surface
+                            border.width: 1; border.color: sel ? root.th.pick("#444791", "#7F85F5", "#1AEBFF") : root.th.stroke
                             Text {
                                 id: pillText
                                 anchors.centerIn: parent
                                 textFormat: Text.PlainText
                                 text: pillItem.label
-                                font.family: theme.font; font.pixelSize: 13; font.weight: pillItem.sel ? Font.DemiBold : Font.Normal
-                                color: theme.onFill(pillItem, pillItem.sel ? theme.brandForeground1 : theme.textStrong)
+                                font.family: root.th.font; font.pixelSize: 13; font.weight: pillItem.sel ? Font.DemiBold : Font.Normal
+                                color: root.th.onFill(pillItem, pillItem.sel ? root.th.brandForeground1 : root.th.textStrong)
                             }
                             HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.pill = pillItem.modelData }
@@ -188,7 +194,7 @@ Rectangle {
                         }
                     }
                 }
-                Rectangle { y: 57; x: 1; width: parent.width - 2; height: 1; color: theme.divider }
+                Rectangle { y: 57; x: 1; width: parent.width - 2; height: 1; color: root.th.divider }
                 EmptyState {
                     anchors { top: parent.top; topMargin: 58; left: parent.left; right: parent.right; bottom: parent.bottom }
                     picture: root.pill === "Mentions" ? "tag" : "meeting-notes"

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Better Together: a Teams phone paired with the desktop
 //! (Settings ▸ Devices ▸ Manage devices), as Teams does it. Read from
 //! Teams' bundles (its TransportConnectionHandler, TransportCommandRouter

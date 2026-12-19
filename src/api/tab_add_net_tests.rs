@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Adding, renaming and removing tabs against the local test server
 //! (src/test_support.rs): the chat service's thread properties, the middle
 //! tier's app lists and Graph's sharing links, as Teams sends them.

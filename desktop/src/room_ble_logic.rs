@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Room audio's and the proximity checks' Bluetooth decisions
 //! (room_ble.rs), apart from the system bus I/O that runs them, so they're
 //! measured and unit-tested: who wants a scan and when the scan task

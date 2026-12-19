@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Maintainer: Randy Northrup <randy.northrup@gmail.com>
 #
 # Kept in https://github.com/RandyNorthrup/ost as
@@ -5,7 +8,7 @@
 # sha256sums for each release and pushes it here.
 
 pkgname=ost
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc='Native Linux desktop client for Microsoft Teams: chat, channels, calls and meetings, calendar and files (unofficial)'
 arch=('x86_64')
@@ -74,6 +77,7 @@ package() {
   cd "$pkgname-$pkgver"
   local id=io.github.RandyNorthrup.ost
   install -Dm755 target/release/ost-desktop "$pkgdir/usr/bin/ost-desktop"
+  install -Dm755 target/release/libost-websso.so "$pkgdir/usr/lib/ost-desktop/libost-websso.so"
   install -Dm755 target/release/teams-cli "$pkgdir/usr/bin/teams-cli"
   install -Dm644 "desktop/packaging/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
   install -Dm644 "desktop/packaging/$id.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/$id.png"
@@ -87,4 +91,8 @@ package() {
     desktop/packaging/install-hfp-calls.sh \
     desktop/packaging/ost-hfp-calls.dbus.conf \
     desktop/packaging/ost-hfp-calls.wireplumber.conf
+  # Headset call buttons: the logged-in user's access to Telephony HID
+  # devices only (udev reloads its rules itself; replug the headset).
+  install -Dm644 desktop/packaging/udev/70-ost-hid-telephony.rules "$pkgdir/usr/lib/udev/rules.d/70-ost-hid-telephony.rules"
+  install -Dm755 desktop/packaging/udev/ost-hid-telephony "$pkgdir/usr/lib/udev/ost-hid-telephony"
 }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Contacts for the People app, as Teams' People app shows them: your
 //! contacts (All contacts), the ones you marked as favorites, and your
 //! contact categories.

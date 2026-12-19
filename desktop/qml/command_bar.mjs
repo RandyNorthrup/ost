@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A command bar's overflow (Outlook's event page bar, Fluent's priority
 // overflow): which of its items go under its "…" when the bar is too narrow.
 

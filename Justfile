@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Teams CLI - Justfile
 
 # List available recipes
@@ -44,6 +47,11 @@ notices:
 # Fail if the third-party notices are out of date (as CI does)
 notices-check:
     python3 desktop/third_party_notices.py --check
+
+# Write the Flatpak's crate sources (desktop/packaging/flatpak/cargo-sources.json, generated, not committed)
+# from Cargo.lock, before building the Flatpak by hand; release.yml runs the same script
+flatpak-sources:
+    sh desktop/packaging/flatpak/cargo-sources.sh
 
 # Run every linter CI runs: Clippy, then qmllint, clang-format and clang-tidy, ESLint, ShellCheck and Ruff
 # (tools/lint/lint.sh; ESLint needs `npm ci --prefix tools/lint` once)

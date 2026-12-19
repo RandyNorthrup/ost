@@ -48,14 +48,21 @@ coverage of OST, so both are left out:
   and tarball (built from the .deb build), the Flatpak manifest and the
   AUR PKGBUILD. A feature that ever reaches a release build is app code and
   stays measured.
+- A program built only with such a feature is test code as a whole:
+  [`tools/mock-services`](../../tools/mock-services/main.rs), the
+  integration flows' mock services (`ost-mock-services`, a `[[bin]]` with
+  `required-features = ["test-support"]`). `COVERAGE_TEST_CODE` leaves its
+  folder out by name, and `coverage_off.py` checks both ways: every Rust
+  file outside the measured sources that the pattern leaves out must belong
+  to a `[[bin]]` whose `required-features` are all test-only features.
 - Files that hold only tests are left out by name (`COVERAGE_TEST_CODE`):
   the `*_tests.rs` files, the engine's test server (`src/test_support.rs`),
   the desktop's call-slot lint (`desktop/src/call_slot_scopes.rs`, a
   test-only module) and the QML cache key (`desktop/src/qml_cache_key.rs`:
   build.rs's own code, compiled into the desktop only for the tests that
   recompute it), and the test harness's own checks
-  (`desktop/src/net_guard_test.rs`, `desktop/src/video_item_test.rs`:
-  `test-harness` builds only). The same check fails on a test-only module in a file
+  (`desktop/src/net_guard_test.rs`, `desktop/src/video_item_test.rs`,
+  `desktop/src/websso_redirect_test.rs`: `test-harness` builds only). The same check fails on a test-only module in a file
   of its own (`#[cfg(test)] mod x;`) that the pattern doesn't match.
 
 It runs on every push to `main`, every Monday, by hand, and on pull
@@ -75,7 +82,7 @@ RUSTFLAGS="--cfg ost_coverage" RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx \
 LLVM_COV=/usr/bin/llvm-cov-21 LLVM_PROFDATA=/usr/bin/llvm-profdata-21 \
 cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only \
-  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$'
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test)\.rs$'
 ```
 
 ## Branch coverage
@@ -114,7 +121,7 @@ Run it locally with a nightly that has the `llvm-tools` component:
 RUSTFLAGS="--cfg ost_coverage" \
 cargo +nightly llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --branch --summary-only \
-  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$'
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test)\.rs$'
 ```
 
 ## Testing network code
@@ -157,7 +164,21 @@ directory of their own (their sockets in its `run/`, never a desktop
 session's), and adds what the tests use:
 
 - a camera: SPA's `videotestsrc` as a PipeWire Video/Source node in the
-  Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`).
+  Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`);
+- the desktop portal's Camera interface on that bus
+  ([`tools/coverage/mock_portal.py`](../../tools/coverage/mock_portal.py)):
+  access granted, and a PipeWire remote to the server above. The Coverage
+  job runs the camera tests twice, straight from PipeWire and with
+  `OST_CAMERA_PORTAL=1` through the portal (as the Flatpak does).
+  Its host app registry (`org.freedesktop.host.portal.Registry.Register`,
+  what `ashpd::register_host_app` calls) takes OST's app ID,
+  `io.github.RandyNorthrup.ost`, once per bus connection and before any
+  portal call, as xdg-desktop-portal does; another ID, a second
+  registration or a late one is an error. Started with
+  `OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1`, it refuses Camera calls from a
+  connection that hasn't registered, so a missing registration fails the
+  test. [`tools/coverage/test_mock_portal.py`](../../tools/coverage/test_mock_portal.py)
+  checks those rules in the Coverage job.
 
 The tests that need them are in `*_fixture_tests.rs` modules
 (`fixture_tests` in the test names) and are `#[ignore]`d, with the reason
@@ -193,10 +214,23 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   (`signed_in_config`): example.test addresses, placeholder ids, and tokens
   that say `ost-mock-…-not-a-real-token`. No real tenant, person or token
   is in any flow.
+- **Teams' push channel.** The mock services include a mock Trouter
+  (`tools/mock-services/trouter.rs`): the negotiate and socket.io session
+  replies, then the socket itself, its frames as captured from OST's own
+  socket and Teams' (cited in the file): `trouter.connected`, one
+  `trouter.message_loss` per tag (a socket.io client gets no stored
+  notifications at a reconnect, even under the same endpoint id), acks of
+  the activity reports, echoed heartbeats. A flow's `push <secs> <file>`
+  step has it send a notification (`{"path": "messaging", "body": …}`) as
+  Trouter does, an HTTP request on the socket, and fails unless the app
+  confirms its delivery (200) in time.
 - **The route.** In a `test-support` build only (compiled in, not switched
   by an environment variable alone), `OST_MOCK_SERVICES` (a loopback
   address) and `OST_MOCK_SERVICES_CA` point every shared HTTP client at the
-  mock services, trusting only their authority. Any other client goes
+  mock services, trusting only their authority; WebSockets
+  (`trouter::websocket::connect_with_timeout`) go there too, over TLS with
+  the built-in roots off and only that authority added, certificates still
+  checked against the host asked for. Any other client goes
   through a proxy that doesn't exist, so it fails rather than reaching the
   network. No release has the route: CI unpacks every package and fails
   if any file names `OST_MOCK_SERVICES` (`tools/ci/no-test-support.sh`,
@@ -208,10 +242,54 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   works through the steps, and quits the app through its harness. Steps
   drive the app with harness commands (`rc js …`), wait for log lines,
   check values the app shows (`expect … == <JSON>`) and check the requests
-  the services got (`request`). Any miss fails the flow, and any failed
-  flow fails the job.
-- **Flows so far:** Settings' read receipts (read, then changed and saved)
-  and the calendar's week (Graph's calendarView, its events shown).
+  the services got (`request`; `norequest` for one that must not be sent,
+  `nolog` for a log line that must not appear). `rc watch <backend>
+  <signal>,…` logs a backend's signals (an action's answer) for a wait.
+  Any miss fails the flow, and any failed flow fails the job; the job
+  keeps each failed flow's app log, the mock services' log, the requests
+  they got and the pushes they sent (the `flow-logs` artifact, 7 days).
+- **Starts.** `restart` quits the app through its harness and starts it
+  again on the same profile and mock services, as a user reopening it, so
+  a flow can check what one start keeps for the next. `phase <name>`
+  changes the services' answers from then on: a route that names that
+  phase (`"phase": "<name>"`) answers in place of the others for its
+  method and prefix, as when something changed while the app was closed.
+  A route that names a header (`"header": {"name": …, "value": …}`)
+  answers only requests with it (Teams' sync token, say). `samequery
+  <METHOD> <url> <name>` checks that every such request had the same
+  value for that query parameter (Trouter's endpoint id across a
+  restart), and a flow's `log <targets>` adds to the app's log for it.
+- **Time.** Each flow names its own limit (`timeout <secs>`, its first
+  step; 120 s when it names none) and fails past it. The workflow gives
+  all the flows 10 minutes together (`run.py --budget 600`): a flow that
+  would start after that fails instead. The job's summary reports the time
+  spent building and running them.
+- **Files.** The app's downloads go to the flow's own folder
+  (`XDG_DOWNLOAD_DIR`), and `{work}` in a step names that folder, so a
+  flow can check a downloaded file's bytes or upload one. Graph's JSON
+  batching (`$batch`) is answered request by request from a `batch`
+  route.
+- **One build.** The unit tests are built with the same features as the
+  flows' app (`COVERAGE_FEATURES` adds `teams-cli/test-support` and
+  `ost-desktop/test-harness`, test code by the rule above), so the app and
+  `ost-mock-services` compile only their own binaries on top of the tests'
+  build instead of a second build of everything.
+- **Flows so far:** Settings' read receipts (read, then changed and saved);
+  the calendar's week (Graph's calendarView, its events shown); and
+  OneDrive and Files: every OneDrive view (My files and a folder in it,
+  Home, Shared with you and by you, Favorites, Photos and videos,
+  Meetings, People, Libraries, the recycle bin), the actions on a file
+  (new folder, rename, delete, favorite, restore and delete for good,
+  download, upload, who has access, a new link) and a channel's Files tab;
+  and chats: the chat list, a chat opened and read, a message sent, pushes
+  on the push channel (a new message in the open chat, one in another chat
+  that turns it unread, someone typing) and the open chat's menus (a
+  reaction, Pin, Rename, Mute, Delete); a chat the chat service fails to
+  load (issue #671: its pane says why, and the app-wide error line stays
+  down); and a chat made for you while OST was closed (TASK-0707): at the
+  next start, the push channel's report of lost pushes, the chat sync
+  read from the token the last start kept, the new chat's first page read
+  and the chat shown unread, under the same push endpoint.
 
 ## Left out of the measurement
 
@@ -259,7 +337,6 @@ summary, and the branch job does the same for branches. Quote both.
 | `desktop/src/window_tool.rs` | 27 | The `WindowTool` QML item: asks the compositor (through Qt's native window) whether its window is shown and places it in a layer-shell layer. |
 | `desktop/src/key_typer.rs` | 20 | The `KeyTyper` QML item: sends real key events into its own window. |
 | `src/calling/call_test.rs` | 1,169 | The Test call: a real call to Microsoft's echo service (live Trouter session and media relays). Its parsing is tested. |
-| `src/calling/camera_pw.rs` | 1,325 | Cameras through PipeWire and the Camera portal. |
 | `src/calling/camera.rs` | 852 | V4L2 camera capture and the camera list. |
 | `src/calling/camera_controls.rs` | 361 | V4L2 camera controls (zoom, pan, exposure ioctls). |
 | `src/calling/content_camera.rs` | 136 | Frames from a real camera for the content camera. |

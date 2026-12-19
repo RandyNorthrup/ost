@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! ost-mock-services: Microsoft's services as OST's integration flows need
 //! them (docs/testing/coverage.md, "Integration coverage"). Built only with
 //! teams-cli's `test-support` feature, which no release has.
@@ -15,9 +18,21 @@
 //!
 //! routes.json: `[{"method": "GET", "prefix": "https://…", "status": 200,
 //! "json": …}]`, or `"text"` for a text body, or `"file"` (relative to
-//! routes.json) for a JSON body kept in a file of its own. The first route
-//! whose method and URL prefix match answers (the latest added wins, as in
-//! the unit tests' MockServer, so routes.json lists general routes first).
+//! routes.json) for a JSON body kept in a file of its own, or `"batch"` for
+//! Graph's JSON batching (`$batch`): `[{"url": "<text in a request's url>",
+//! "status": 200, "json": …}]`, each request in the batch answered by the
+//! first entry whose text its `url` has (404 when none has).
+//!
+//! The route whose method and URL prefix match answers; of several for
+//! the same method and prefix, the latest listed whose conditions hold (so
+//! routes.json lists general routes first). A route with `"header":
+//! {"name": "…", "value": "…"}` answers only a request with that header
+//! (Teams' sync token, say), and one with `"phase": "<name>"` only once the
+//! flow has entered that phase (run.py's `phase <name>`: the file
+//! `<state-dir>/phase-<name>`, as when something changed while the app was
+//! closed).
+
+mod trouter;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -48,24 +63,57 @@ fn serve(routes: &Path, dir: &Path) -> Result<()> {
     .context("routes.json")?;
     let base = routes.parent().unwrap_or(Path::new("."));
     let server = MockServer::start();
+    // Teams' push channel (Trouter) first: a flow's route for the same
+    // address wins.
+    std::fs::create_dir_all(dir.join("push"))?;
+    trouter::install(&server, dir);
+    // The routes for each method and prefix, in order, each with the header
+    // it needs (if any) and its answer.
+    let mut groups: Vec<(RouteKey, Vec<(Condition, Answer)>)> = Vec::new();
     for r in &list {
         let method = r["method"].as_str().context("a route's method")?;
         let prefix = r["prefix"].as_str().context("a route's prefix")?;
-        let status = r["status"].as_u64().unwrap_or(200) as u16;
-        if let Some(file) = r["file"].as_str() {
-            let body =
-                std::fs::read_to_string(base.join(file)).with_context(|| file.to_string())?;
-            server.json(method, prefix, status, serde_json::from_str(&body)?);
-        } else if let Some(text) = r["text"].as_str() {
-            let text = text.to_string();
-            server.on(method, prefix, move |_| {
-                teams_cli::test_support::Reply::text(status, &text)
-            });
-        } else {
-            server.json(method, prefix, status, r["json"].clone());
+        let header = match r.get("header") {
+            Some(h) => Some((
+                h["name"]
+                    .as_str()
+                    .context("a route's header name")?
+                    .to_ascii_lowercase(),
+                h["value"]
+                    .as_str()
+                    .context("a route's header value")?
+                    .to_string(),
+            )),
+            None => None,
+        };
+        let phase = match r.get("phase") {
+            Some(p) => Some(dir.join(format!("phase-{}", p.as_str().context("a route's phase")?))),
+            None => None,
+        };
+        let header = Condition { header, phase };
+        let answer = answer(r, base)?;
+        let key = (method.to_string(), prefix.to_string());
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, v)) => v.push((header, answer)),
+            None => groups.push((key, vec![(header, answer)])),
         }
     }
-    std::fs::create_dir_all(dir)?;
+    for ((method, prefix), routes) in groups {
+        server.on(&method, &prefix, move |req| {
+            // The latest route whose header and phase (if it names them) hold.
+            routes
+                .iter()
+                .rev()
+                .find(|(when, _)| when.holds(req))
+                .map(|(_, answer)| answer(req))
+                .unwrap_or_else(|| {
+                    teams_cli::test_support::Reply::text(
+                        404,
+                        &format!("no mock for {} {} with these headers", req.method, req.url),
+                    )
+                })
+        });
+    }
     std::fs::write(dir.join("ca.pem"), server.ca_pem())?;
     std::fs::write(dir.join("addr"), server.address().to_string())?;
     let stop: PathBuf = dir.join("stop");
@@ -88,6 +136,81 @@ fn serve(routes: &Path, dir: &Path) -> Result<()> {
         serde_json::to_string_pretty(&requests)?,
     )?;
     Ok(())
+}
+
+/// When a route answers: a request with this header, once the flow is in
+/// this phase (its file exists).
+struct Condition {
+    header: Option<(String, String)>,
+    phase: Option<PathBuf>,
+}
+
+impl Condition {
+    fn holds(&self, req: &teams_cli::test_support::Request) -> bool {
+        self.header
+            .as_ref()
+            .is_none_or(|(name, value)| req.header(name) == Some(value.as_str()))
+            && self.phase.as_ref().is_none_or(|p| p.exists())
+    }
+}
+
+/// A route's method and URL prefix.
+type RouteKey = (String, String);
+
+/// A route's answer to a request.
+type Answer =
+    Box<dyn Fn(&teams_cli::test_support::Request) -> teams_cli::test_support::Reply + Send + Sync>;
+
+/// The answer routes.json gives for route `r` (`json`, `text`, `file` or
+/// `batch`, with its `status`); `base` is routes.json's folder.
+fn answer(r: &Value, base: &Path) -> Result<Answer> {
+    use teams_cli::test_support::Reply;
+    let status = r["status"].as_u64().unwrap_or(200) as u16;
+    Ok(if let Some(entries) = r["batch"].as_array() {
+        let entries = entries.clone();
+        Box::new(move |req| {
+            let batch = serde_json::from_slice(&req.body).unwrap_or_default();
+            Reply::json(status, batch_reply(&entries, &batch))
+        })
+    } else if let Some(file) = r["file"].as_str() {
+        let body = std::fs::read_to_string(base.join(file)).with_context(|| file.to_string())?;
+        let json: Value = serde_json::from_str(&body)?;
+        Box::new(move |_| Reply::json(status, json.clone()))
+    } else if let Some(text) = r["text"].as_str() {
+        let text = text.to_string();
+        Box::new(move |_| Reply::text(status, &text))
+    } else {
+        let json = r["json"].clone();
+        Box::new(move |_| Reply::json(status, json.clone()))
+    })
+}
+
+/// Graph's answer to a JSON batch (`{"requests": [{"id", "url", …}]}`):
+/// each request's response from the first of `entries` whose `url` text
+/// its address has, in the requests' order.
+fn batch_reply(entries: &[Value], batch: &Value) -> Value {
+    let responses: Vec<Value> = batch["requests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let url = r["url"].as_str().unwrap_or_default();
+            match entries
+                .iter()
+                .find(|e| e["url"].as_str().is_some_and(|u| url.contains(u)))
+            {
+                Some(e) => serde_json::json!({
+                    "id": r["id"], "status": e["status"].as_u64().unwrap_or(200),
+                    "body": e["json"],
+                }),
+                None => serde_json::json!({
+                    "id": r["id"], "status": 404,
+                    "body": {"error": {"code": "itemNotFound", "message": format!("no mock for {url}")}},
+                }),
+            }
+        })
+        .collect();
+    serde_json::json!({ "responses": responses })
 }
 
 fn seed() -> Result<()> {

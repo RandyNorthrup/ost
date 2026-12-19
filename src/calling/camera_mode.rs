@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Which of a camera's own modes (format, size, frame rate) to capture in.
 //!
 //! A camera only delivers the modes it lists. Asking for anything else

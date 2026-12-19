@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A website tab's address: the host, port and path checks the other
 //! tests don't reach.
 

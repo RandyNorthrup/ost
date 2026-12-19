@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Files domain's decisions, apart from its Qt glue (backend_files.rs),
 //! so they're unit-tested.
 

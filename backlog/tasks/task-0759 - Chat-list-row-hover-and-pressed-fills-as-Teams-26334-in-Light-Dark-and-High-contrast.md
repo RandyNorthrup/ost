@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T08:47:00Z'
-updated_date: '2026-12-14T00:15:00Z'
+updated_date: '2026-12-15T08:10:00Z'
 labels:
   - parity
   - desktop
@@ -31,10 +31,10 @@ OST today (ChatList.qml): rows hover in theme.rowHover (#EBEBEB Light, darker th
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Chat list rows hover and press in Teams' fills (Light #FCFCFC / #FAFAFA on the pane, Dark rgba(36,36,36,0.8) / 0.5, High contrast #1AEBFF with black text), checked on chat, channel, team, community, quick view, See more and See all channels rows
-- [ ] #2 See all channels hovers in a 24-tall box with its label where Teams draws it
-- [ ] #3 Section header rows hover as Teams does (measure it first)
-- [ ] #4 Compared side by side with Teams desktop 26334 on testpc2 in Light, Dark and High contrast
+- [ ] #1 See all channels hovers in a 24-tall box with its label where Teams draws it
+- [ ] #2 Section header rows hover as Teams does (measure it first)
+- [ ] #3 Chat list rows hover and press in the reference Teams build's fills (26304: Light #FCFCFC / #FAFAFA on the #F5F5F5 pane, Dark #232323 / #202020 on the #1A1A1A pane, High contrast #1AEBFF with black text), checked as real pixels on chat, channel, team, community, quick view, See more and See all channels rows
+- [ ] #4 Compared side by side with the reference Teams build (26304) on testpc2 in Light, Dark and High contrast
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -49,4 +49,11 @@ Built so far: every chat list tree row (chat, channel, team, community, link, Se
   - channel row, community row and See more: rest #F5F5F5, hover #FCFCFC.
   - These are Teams 26334's Light values (#FCFCFC and #FAFAFA on #F5F5F5).
   - Still to do: team and quick view rows (the sample point fell on the chevron, and the quick views weren't in the screen band), See all channels, Dark and High contrast, and Teams' section header hover (#3).
+
+- Real pixels, 2026-12-15 (Teams desktop 26334 on testpc2, page screenshots with a CDP mouse):
+  - Dark: a read chat row is #1A1A1A at rest, #232323 hovered and #202020 pressed. The 0.8 / 0.5 #242424 read from the styles gives #222222 and #1F1F1F, 1 darker, so the Dark tokens are now Teams' solid #232323 and #202020 (Theme.listRowHover / listRowPressed). The criterion is reworded to the real values.
+  - High contrast: #000000 at rest, #1AEBFF hovered and pressed. OST's tokens already match.
+  - Still to check as real pixels in OST: Dark and High contrast after this change, and team, quick view and See all channels rows in each theme.
+
+- Correction (2026-12-15 08:10 UTC): the 04:42–04:44 UTC Dark and High contrast pixels came from Teams 26304, which Teams' updater rolled testpc2 back to at 04:39:28 UTC. 26304 is now the reference build. The 0.8 / 0.5 #242424 from 26334's styles (on its #121212 pane) was 26334's; 26304's are the solid #232323 / #202020 on #1A1A1A.
 <!-- SECTION:NOTES:END -->

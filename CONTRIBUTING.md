@@ -135,7 +135,30 @@ after fixing findings `just lint-qml-baseline` lowers it (with Ubuntu
 analysis qmllint cuts short fails too: Qt 6.10/6.11's qmllint silently stops
 at a `let` or `const` in a function nested in a QML function or binding (an
 arrow callback), so declare those with `var`, or move the function into a
-`.pragma library` .js/.mjs file.
+`.pragma library` .js/.mjs file. An Item made into a button with a
+TapHandler or a MouseArea, rather than a Control, must work by keyboard too:
+Tab focus (`activeFocusOnTab`), Enter and Space, and an `Accessible.role` and
+`Accessible.name` ([tools/lint/qml_keyboard.py](tools/lint/qml_keyboard.py);
+its [per-file baseline](tools/lint/qml-keyboard-baseline.json) may only
+shrink: a file above it fails, one below it gets a notice, and `--update`
+lowers it). A decorative or pointer-only one says so
+with `// keyboard: <why>` on or above its handler. CI also starts the app (offscreen, with a
+fresh profile) and fails on any Qt or QML warning or error at start-up that
+main doesn't have ([tools/perf/startup-warnings.txt](tools/perf/startup-warnings.txt),
+which may only shrink), so a type that won't load or an import cycle that
+stops Main.qml can't merge.
+
+Every source file starts with its copyright and licence, in the file's
+comment syntax, after a `#!` line if there is one:
+
+```
+SPDX-FileCopyrightText: Copyright the OST contributors
+SPDX-License-Identifier: MIT
+```
+
+CI's Lint job fails on a source file without them, and
+`python3 tools/ci/spdx_headers.py --fix` adds them. Third-party code under
+`vendor/` and `desktop/vendor/` keeps its own notices.
 
 - `cargo fmt --all` (rustfmt defaults) and
   `cargo clippy --workspace --all-targets -- -D warnings` must be clean; CI
@@ -193,6 +216,12 @@ commits and pull request.
   allowed licences, and the notices regenerated.
 - Describe what changed, why, and how you tested it; include screenshots for
   UI changes.
+- A change users will notice gets a changelog entry as a file of its own,
+  `changelog.d/<pull request or task>.<added|changed|fixed|security|removed>.md`
+  ([changelog.d](changelog.d/README.md)), not a line in CHANGELOG.md, whose
+  Unreleased section CI keeps empty: every pull request editing the same
+  spot conflicted with all the others. A release assembles the fragments
+  ([releasing](docs/releasing.md)).
 - Contributions are licensed under the project's [MIT License](LICENSE).
 - Sign off your commits ([below](#developer-certificate-of-origin)).
 
@@ -216,8 +245,9 @@ an automated review; a pull request merges when:
   tests; new dependencies follow the
   [dependency policy](SECURITY.md#dependency-policy); a change to a
   [trust boundary](docs/security/threat-model.md) updates the threat model;
-- the documentation and the CHANGELOG are updated where users will notice
-  the change.
+- the documentation is updated, and a changelog fragment added
+  ([changelog.d](changelog.d/README.md)), where users will notice the
+  change.
 
 ## Developer Certificate of Origin
 

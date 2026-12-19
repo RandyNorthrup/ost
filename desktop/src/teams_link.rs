@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams links handed to OST from outside the app (TASK-0369): the
 //! browser's "Join on the Teams app" (Teams' launcher page hands the
 //! desktop an `msteams:` link), a link on the command line, or one a

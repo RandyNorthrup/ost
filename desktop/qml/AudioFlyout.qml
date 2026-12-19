@@ -1,7 +1,11 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
+import com.ost.desktop
 
 // Teams' in-call audio options (audio-button-configure-popover, measured on
 // winpc), opened from the Mic chevron: "Speaker" with the output devices as
@@ -60,31 +64,31 @@ Popup {
     readonly property bool showEffects: mode === ""
     property bool spatialOn: false
     onOpened: {
-        spatialCapable = callBackend.spatialAudioCapable()
-        spatialOn = settingsBackend.setting("spatialAudio") === "true"
-        musicMode = settingsBackend.setting("musicMode") === "on"
-        musicInFlyout = settingsBackend.setting("musicModeInFlyout") === "on"
-        noiseSuppression = settingsBackend.setting("noiseSuppression") !== "off"
-        devices = JSON.parse(callBackend.audioDevices())
+        spatialCapable = Backends.call.spatialAudioCapable()
+        spatialOn = Backends.settings.setting("spatialAudio") === "true"
+        musicMode = Backends.settings.setting("musicMode") === "on"
+        musicInFlyout = Backends.settings.setting("musicModeInFlyout") === "on"
+        noiseSuppression = Backends.settings.setting("noiseSuppression") !== "off"
+        devices = JSON.parse(Backends.call.audioDevices())
         // A saved device that isn't connected: the default is in use.
-        mic = (devices.inputs || []).indexOf(settingsBackend.setting("micDevice")) >= 0 ? settingsBackend.setting("micDevice") : ""
-        speaker = (devices.outputs || []).indexOf(settingsBackend.setting("speakerDevice")) >= 0 ? settingsBackend.setting("speakerDevice") : ""
-        volume = callBackend.speakerVolume()
+        mic = (devices.inputs || []).indexOf(Backends.settings.setting("micDevice")) >= 0 ? Backends.settings.setting("micDevice") : ""
+        speaker = (devices.outputs || []).indexOf(Backends.settings.setting("speakerDevice")) >= 0 ? Backends.settings.setting("speakerDevice") : ""
+        volume = Backends.call.speakerVolume()
         flick.contentY = 0
     }
     function spatialRowForTest() {
         const p = spatialItem.mapToItem(col, 0, 0)
         const d = micDivider.mapToItem(col, 0, 0)
-        return { usable: spatialItem.usable, on: spatialItem.shownOn, capable: root.spatialCapable, oneToOne: root.oneToOne, setting: settingsBackend.setting("spatialAudio"), y: p.y, h: spatialItem.height,
+        return { usable: spatialItem.usable, on: spatialItem.shownOn, capable: root.spatialCapable, oneToOne: root.oneToOne, setting: Backends.settings.setting("spatialAudio"), y: p.y, h: spatialItem.height,
                  dividerGap: p.y - d.y - micDivider.height }
     }
     function toggleSpatialForTest() {
         if (!spatialItem.usable) return
         root.spatialOn = !root.spatialOn
-        settingsBackend.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
+        Backends.settings.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
     }
     // The meter follows the microphone while the flyout is open.
-    Timer { running: root.opened; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : callBackend.micLevel() }
+    Timer { running: root.opened; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : Backends.call.micLevel() }
 
     Flickable {
         id: flick
@@ -105,7 +109,7 @@ Popup {
                     required property var modelData
                     name: modelData
                     chosen: (root.speaker || root.devices.defaultOutput || "") === modelData
-                    onPicked: { root.speaker = modelData; settingsBackend.setSetting("speakerDevice", modelData) }
+                    onPicked: { root.speaker = modelData; Backends.settings.setSetting("speakerDevice", modelData) }
                 }
             }
             // Volume: the speaker button, then a 233 px track with a 16 px thumb.
@@ -126,7 +130,7 @@ Popup {
                             if (root.callMutesSpeaker) { root.speakerMuteToggled(); return }
                             if (root.volume > 0) { root.volumeBeforeMute = root.volume; root.volume = 0 }
                             else root.volume = root.volumeBeforeMute > 0 ? root.volumeBeforeMute : 50
-                            callBackend.setSpeakerVolume(root.volume)
+                            Backends.call.setSpeakerVolume(root.volume)
                         }
                     }
                     Accessible.role: Accessible.Button
@@ -149,7 +153,7 @@ Popup {
                         cursorShape: Qt.PointingHandCursor
                         function setFrom(mx) {
                             root.volume = Math.round(Math.max(0, Math.min(1, (mx - slider.trackX) / slider.trackW)) * 100)
-                            callBackend.setSpeakerVolume(root.volume)
+                            Backends.call.setSpeakerVolume(root.volume)
                         }
                         onPressed: m => setFrom(m.x)
                         onPositionChanged: m => { if (pressed) setFrom(m.x) }
@@ -171,7 +175,7 @@ Popup {
                     required property var modelData
                     name: modelData
                     chosen: (root.mic || root.devices.defaultInput || "") === modelData
-                    onPicked: { root.mic = modelData; settingsBackend.setSetting("micDevice", modelData) }
+                    onPicked: { root.mic = modelData; Backends.settings.setSetting("micDevice", modelData) }
                 }
             }
             // The mic button (mute) and Teams' 17-bar level meter.
@@ -249,7 +253,7 @@ Popup {
                     enabled: spatialItem.usable
                     onTapped: {
                         root.spatialOn = !root.spatialOn
-                        settingsBackend.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
+                        Backends.settings.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
                     }
                 }
                 Accessible.role: Accessible.CheckBox
@@ -283,7 +287,7 @@ Popup {
                 TapHandler {
                     onTapped: {
                         root.noiseSuppression = !root.noiseSuppression
-                        callBackend.setNoiseSuppression(root.noiseSuppression)
+                        Backends.call.setNoiseSuppression(root.noiseSuppression)
                     }
                 }
                 Accessible.role: Accessible.CheckBox
@@ -327,10 +331,10 @@ Popup {
                             // As the pane: music mode on turns noise
                             // suppression off; off brings it back.
                             const on = !root.musicMode
-                            if (on) { settingsBackend.setSetting("noiseSuppressionBeforeMusic", root.noiseSuppression ? "on" : "off"); root.noiseSuppression = false; callBackend.setNoiseSuppression(false) }
+                            if (on) { Backends.settings.setSetting("noiseSuppressionBeforeMusic", root.noiseSuppression ? "on" : "off"); root.noiseSuppression = false; Backends.call.setNoiseSuppression(false) }
                             root.musicMode = on
-                            callBackend.setMusicMode(on, settingsBackend.setting("musicModeEcho") !== "off")
-                            if (!on) { root.noiseSuppression = settingsBackend.setting("noiseSuppressionBeforeMusic") !== "off"; callBackend.setNoiseSuppression(root.noiseSuppression) }
+                            Backends.call.setMusicMode(on, Backends.settings.setting("musicModeEcho") !== "off")
+                            if (!on) { root.noiseSuppression = Backends.settings.setting("noiseSuppressionBeforeMusic") !== "off"; Backends.call.setNoiseSuppression(root.noiseSuppression) }
                         }
                     }
                     Accessible.role: Accessible.CheckBox

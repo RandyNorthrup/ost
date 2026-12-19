@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Outgoing 1:1 calls to Teams users, with WebRTC (DTLS-SRTP) audio.
 //!
 //! The call is created on the conversation service with our offer, the
@@ -5350,7 +5353,40 @@ impl MeetingLink {
 /// A new call's callback tag (`…/x<tag>/callAgent/…`): its events carry it
 /// as `callTag`, so they can't be taken for another call's.
 pub fn new_call_tag() -> String {
-    uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+    let tag = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
+    note_call_tag(&tag);
+    tag
+}
+
+/// The callback tags this process gave its calls ([`new_call_tag`], and an
+/// answered call's, made from its call id).
+fn issued_call_tags() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static TAGS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    TAGS.get_or_init(Default::default)
+}
+
+/// Forgets the calls' callback tags given out so far (signing out: an
+/// account's late call events aren't the next one's).
+pub fn forget_call_tags() {
+    if let Ok(mut t) = issued_call_tags().lock() {
+        t.clear();
+    }
+}
+
+/// Notes `tag` as one of this process's calls' callback tags.
+pub fn note_call_tag(tag: &str) {
+    if let Ok(mut t) = issued_call_tags().lock() {
+        t.insert(tag.to_string());
+    }
+}
+
+/// Whether this process gave a call the callback tag `tag`. The chat
+/// socket's endpoint is kept across runs (TASK-0707), so Trouter can bring
+/// a previous run's call events (OST quit or crashed in a call) to this one:
+/// a tag it never gave isn't one of its calls.
+pub fn call_tag_issued(tag: &str) -> bool {
+    issued_call_tags().lock().is_ok_and(|t| t.contains(tag))
 }
 
 /// Join a Teams meeting (a breakout room is one too). Resolves once the
@@ -5893,6 +5929,9 @@ async fn start_tagged(
     } else {
         local.offer_sdp()
     };
+    // Logged (and dumped) as it goes, so a call the service turns down at
+    // once still shows what we offered.
+    super::incoming::debug_dump("sdp-call-offer", &offer);
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
     // Into the conversation we kept: as the participant we are there.
     let participant_id = match &target {
@@ -6320,7 +6359,6 @@ async fn start_tagged(
     // and hang-up); a callback re-registration on it is not something the
     // web client does.
 
-    super::incoming::debug_dump("sdp-call-offer", &offer);
     super::incoming::debug_dump("sdp-call-answer", &acceptance.sdp);
     // TASK-0342 research: the processor's choice for our camera
     // (X-H264UC is 122) when a meeting offer puts it first. Any other call
@@ -6343,6 +6381,12 @@ async fn start_tagged(
     } else {
         WebRtcOffer::parse(&acceptance.sdp)
     };
+    if let Some(answer) = &parsed {
+        local.take_answered_twcc(answer);
+    }
+    // What we keep of our offer for re-answers: without the transport-wide
+    // extension when the answer dropped it.
+    let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
     // Preheated or joined without audio: held from the first frame (as
     // set_held below).
     local.start_held = preheat || without_audio;
@@ -6354,7 +6398,7 @@ async fn start_tagged(
             Some(answer) => match WebRtcAudioSession::start_as_offerer(local, answer.clone()).await
             {
                 Ok(m) => {
-                    m.set_local_sdp(&offer);
+                    m.set_local_sdp(&kept_offer);
                     // A 1:1 call's data line, when the callee took ours.
                     if !meeting_media {
                         m.open_answered_data_line(&offer, &acceptance.sdp);
@@ -6616,6 +6660,18 @@ async fn start_tagged(
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    /// Only the tags this process gave its calls are its calls' (TASK-0707:
+    /// a kept chat endpoint can bring an earlier run's call events).
+    #[test]
+    fn a_call_tag_this_run_never_gave_out_isnt_issued() {
+        use super::{call_tag_issued, new_call_tag, note_call_tag};
+        let tag = new_call_tag();
+        assert!(call_tag_issued(&tag));
+        assert!(!call_tag_issued("0123456789ab"));
+        note_call_tag("fedcba987654");
+        assert!(call_tag_issued("fedcba987654"));
+    }
+
     #[test]
     fn a_join_reply_settles_as_the_session_stands() {
         use super::super::content_sharing::Session;

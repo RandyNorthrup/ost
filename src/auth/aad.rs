@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Minimal Azure AD (Microsoft identity platform) client for a public client.
 //!
 //! Teams needs exactly two OAuth2 grants: the device authorization grant

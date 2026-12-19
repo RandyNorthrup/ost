@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // QML remote-picture lint (TASK-0583).
 //
 // Qt's Image, AnimatedImage and BorderImage load an http(s) source through
@@ -41,7 +44,8 @@ export const CHECKED = [
   "photoFor",
   "fileThumbnail",
 ];
-const CHECKED_CALL = new RegExp(`^backend\\.(?:${CHECKED.join("|")})\\s*\\(`);
+// (The backend as Main.qml names it, or typed through the Backends singleton.)
+const CHECKED_CALL = new RegExp(`^(?:backend|Backends\\.core)\\.(?:${CHECKED.join("|")})\\s*\\(`);
 const LOCAL_LEAD = /^(\.\.?\/|qrc:|image:\/\/|file:\/\/|data:|assets\/)/i;
 const REMOTE = /^\s*(https?:|\/\/)/i;
 const ALLOW = new Map(REMOTE_IMAGE_ALLOW.map((e) => [`${e.file}#${e.id}`, e]));
@@ -122,7 +126,7 @@ export function classifyBranch(b) {
   }
   // A remote literal anywhere else in it (`root.cdn + "x"` aside, which
   // is dynamic) is still remote.
-  if (/["'`]\s*https?:\/\//i.test(b.replace(/backend\.\w+\s*\((?:[^()]|\([^()]*\))*\)/g, ""))) return "remote";
+  if (/["'`]\s*https?:\/\//i.test(b.replace(/(?:backend|Backends\.core)\.\w+\s*\((?:[^()]|\([^()]*\))*\)/g, ""))) return "remote";
   return "dynamic";
 }
 

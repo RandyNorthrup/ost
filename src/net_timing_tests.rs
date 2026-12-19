@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The timing lines, with debug logging on for [`TARGET`], against the
 //! local HTTPS test server.
 

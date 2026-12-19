@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // WebAuthDialog.qml's view of a WebAuthn request (Qt WebEngine's
 // QWebEngineWebAuthUxRequest, which Qt shows no dialog for; issue #402,
 // TASK-0723). Tested by desktop/tests/web_auth.test.mjs.
@@ -86,4 +89,23 @@ export function primaryCall(v, account, pin) {
         default:
             return null;
     }
+}
+
+// Whoever follows the dialogs' states: WebAuthDialog.qml reports each one
+// it shows (shown), and only a test harness build listens (HarnessTimers.qml,
+// which release builds don't have, answers the dialog in an end-to-end
+// security key run). One module instance serves every QML file in the
+// app, so the listener set here hears every dialog. Without one, shown()
+// does nothing.
+let watcher = null;
+
+/// Follow every dialog's states: `fn(dialog)` for each one shown (null:
+/// stop).
+export function watch(fn) {
+    watcher = typeof fn === "function" ? fn : null;
+}
+
+/// `dialog` shows a new state.
+export function shown(dialog) {
+    if (watcher) watcher(dialog);
 }

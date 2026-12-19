@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Trouter v4 WebSocket push notification client
 //!
 //! Connects to Microsoft Teams' Trouter service to receive real-time
@@ -189,6 +192,9 @@ impl PublishedEndpoints {
             *CURRENT_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = Some(c.clone());
             // A call waiting for the push channel goes on now.
             ENDPOINT_PUBLISHED.notify_waiters();
+            // Calls can come now: the media relays' token is fetched (if
+            // not kept already), so the first call doesn't wait for it.
+            crate::calling::relays::prefetch();
         }
         if let Some(b) = &better_together {
             *BETTER_TOGETHER.lock().unwrap_or_else(|e| e.into_inner()) = Some(b.clone());
@@ -596,7 +602,15 @@ where
     } else {
         session::WORK_HOST
     };
-    let (session, epid) = session::negotiate_at(&http, skype_token_str, host).await?;
+    // (As the kept endpoint, so what Trouter stored while OST was away is
+    // delivered now; registrar::messaging_endpoint_id.)
+    let (session, epid) = session::negotiate_with(
+        &http,
+        skype_token_str,
+        host,
+        registrar::messaging_endpoint_id(),
+    )
+    .await?;
 
     // 2. Get socket.io session ID (authenticated via X-Skypetoken header)
     let session_id = session::get_session_id(&session, skype_token_str, &epid).await?;
@@ -720,6 +734,9 @@ where
     crate::event_hub::publish(crate::event_hub::EventKind::Connected, String::new());
 
     let mut cdl_reregistered = false;
+    // The message losses this socket has told and acknowledged
+    // (`<tag>-<etag>`), as Teams' Trouter manager keeps them.
+    let mut losses_seen = std::collections::HashSet::<String>::new();
     let disconnect_reason = loop {
         tokio::select! {
             frame = ws.recv_live(READ_IDLE) => {
@@ -747,6 +764,31 @@ where
                                         tracing::warn!("CDL re-registration failed: {:#}", e);
                                     }
                                 });
+                            }
+                        }
+                        // Pushes lost while away (TASK-0707): told once per
+                        // flow tag (the app reads those flows again), then
+                        // acknowledged as Teams does
+                        // (`trouter.processed_message_loss`), or Trouter
+                        // keeps saying it.
+                        if frame.text.contains("trouter.message_loss") {
+                            let dropped = dropped_indicators(&frame.text);
+                            if !dropped.is_empty() {
+                                let new: Vec<&str> = dropped
+                                    .iter()
+                                    .filter(|(tag, etag)| losses_seen.insert(format!("{tag}-{etag}")))
+                                    .map(|(tag, _)| tag.as_str())
+                                    .collect();
+                                if !new.is_empty() {
+                                    tracing::info!(tags = ?new, "pushes may have been lost while away");
+                                    crate::event_hub::publish(
+                                        crate::event_hub::EventKind::MessageLoss,
+                                        serde_json::json!({ "tags": new }).to_string(),
+                                    );
+                                }
+                                if let Err(e) = ws.send_text(&processed_message_loss(&dropped)).await {
+                                    tracing::warn!("message loss acknowledgement failed: {:#}", e);
+                                }
                             }
                         }
                         // socket.io ack of a user.activity report: "6:::<id>+[...]".
@@ -872,6 +914,47 @@ where
         DisconnectReason::Shutdown => Ok(DisconnectReason::Shutdown),
         DisconnectReason::Error(e) => Err(e),
     }
+}
+
+/// A `trouter.message_loss` frame's dropped indicators: (`tag`, `etag`)
+/// for each flow whose pushes may be lost ("" is presence's).
+fn dropped_indicators(frame: &str) -> Vec<(String, String)> {
+    let Some(json) = frame
+        .strip_prefix("5:")
+        .and_then(|rest| rest.find("::").map(|i| &rest[i + 2..]))
+    else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    v.pointer("/args/0/droppedIndicators")
+        .and_then(|d| d.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|d| {
+            Some((
+                d.get("tag")?.as_str()?.to_string(),
+                d.get("etag")?.as_str().unwrap_or_default().to_string(),
+            ))
+        })
+        .collect()
+}
+
+/// Teams' acknowledgement of a message loss once it has read the flows
+/// again (its Trouter manager's `sendProcessedDroppedIndicators`).
+fn processed_message_loss(dropped: &[(String, String)]) -> String {
+    let indicators: Vec<serde_json::Value> = dropped
+        .iter()
+        .map(|(tag, etag)| serde_json::json!({ "tag": tag, "etag": etag }))
+        .collect();
+    format!(
+        "5:::{}",
+        serde_json::json!({
+            "name": "trouter.processed_message_loss",
+            "args": [{ "droppedIndicators": indicators }]
+        })
+    )
 }
 
 /// This socket's Better Together endpoint, once registered: (the
@@ -2081,6 +2164,40 @@ mod data_frame_tests {
             .unwrap_err();
         assert!(format!("{err:#}").contains("registrar"), "{err:#}");
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod message_loss_tests {
+    use super::{dropped_indicators, processed_message_loss};
+
+    /// Trouter's loss report (as OST's socket gets it, 2026-12-15) and the
+    /// acknowledgement Teams sends back for it.
+    #[test]
+    fn a_message_loss_is_read_and_acknowledged_as_teams_does() {
+        let frame = r#"5:2::{"name":"trouter.message_loss","args":[{"droppedIndicators":[{"tag":"","etag":"2026-12-15T08:28:26.1003448Z"},{"tag":"messaging","etag":"2026-12-15T08:28:26.1004133Z"},{"tag":"tps","etag":"2026-12-15T08:28:26.1004500Z"}]}]}"#;
+        let d = dropped_indicators(frame);
+        assert_eq!(
+            d.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(),
+            ["", "messaging", "tps"]
+        );
+        assert_eq!(d[1].1, "2026-12-15T08:28:26.1004133Z");
+        let ack = processed_message_loss(&d);
+        let body: serde_json::Value =
+            serde_json::from_str(ack.strip_prefix("5:::").unwrap()).unwrap();
+        assert_eq!(body["name"], "trouter.processed_message_loss");
+        assert_eq!(body["args"][0]["droppedIndicators"][1]["tag"], "messaging");
+        assert_eq!(
+            body["args"][0]["droppedIndicators"][1]["etag"],
+            "2026-12-15T08:28:26.1004133Z"
+        );
+        // Nothing to read in a report without indicators, or another event.
+        assert!(dropped_indicators(r#"5:9::{"name":"trouter.message_loss"}"#).is_empty());
+        assert!(
+            dropped_indicators(r#"5:1::{"name":"trouter.connected","args":[{"ttl":1}]}"#)
+                .is_empty()
+        );
     }
 }
 

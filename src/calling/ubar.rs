@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The call window's control bar, built as Teams desktop builds its
 //! "unified bar" (module 414673, docs/spec/call-and-meeting-window.md §1):
 //! not from a fixed list but from the calling service's layout config.
@@ -923,6 +926,10 @@ pub struct Facts {
     /// Copilot in meetings for this user (a Copilot licence; Teams'
     /// shouldEnableMeetingCollabButton with useAIFeatureLicense).
     pub copilot: bool,
+    /// Copilot in 1:1 calls too (ECS meetingCollaboration.
+    /// isGroupCallSupportedInCopilot, on for the test tenant: Teams 26304
+    /// shows Copilot on a 1:1 call's bar).
+    pub copilot_calls: bool,
     /// Someone else shares and can be controlled from here (their
     /// AvailableAck came: Teams' ScreensharingControlButton).
     pub can_take_control: bool,
@@ -1122,6 +1129,11 @@ impl Facts {
 
     /// Why Teams disables `control` (shown, with `flags` from its preset),
     /// if it does: [`ForceDisabled`]'s order.
+    /// You hold a 1:1 call (its bar has no Chat or People then).
+    fn holding_one_to_one(&self) -> bool {
+        self.p2p && self.on_hold
+    }
+
     pub fn force_disabled(&self, flags: StateFlags) -> Option<ForceDisabled> {
         if (self.on_hold || self.remote_hold) && !flags.on_hold {
             Some(ForceDisabled::OnHold)
@@ -1222,8 +1234,13 @@ impl Facts {
             "CallTransferButtonV2" | "CallConsultativeTransferButtonV2" => {
                 self.p2p && !self.voicemail
             }
-            "ChatButton" => !self.pstn && !self.echo && !self.voicemail,
-            "RosterButton" => !self.echo && !self.voicemail,
+            // A 1:1 call you hold has no Chat or People (Teams 26304 and
+            // 26334, measured 2026-12-13 at 1008 and 1400 px: they leave
+            // the bar and aren't in More; back once resumed).
+            "ChatButton" => {
+                !self.pstn && !self.echo && !self.voicemail && !self.holding_one_to_one()
+            }
+            "RosterButton" => !self.echo && !self.voicemail && !self.holding_one_to_one(),
             "ViewModeButton" | "ShareButton" | "CallButton" | "DialpadButton" => true,
             // Teams' shouldShowCamera / shouldShowMicrophone: not when the
             // meeting policy blocks audio and video over IP.
@@ -1237,8 +1254,10 @@ impl Facts {
             "ReactionButton" => !self.p2p && self.reactions,
             // Not for town halls (Teams' isTownhall hides Controls).
             "OrganizerControlButton" => self.organizer && !self.town_hall,
-            // Copilot: meetings and group calls (not 1:1 calls), licensed.
-            "MeetingCollabButton" => self.copilot && !self.p2p,
+            // Copilot: meetings and group calls, licensed; 1:1 calls with
+            // isGroupCallSupportedInCopilot (Teams'
+            // shouldEnableMeetingCollabButton).
+            "MeetingCollabButton" => self.copilot && (!self.p2p || self.copilot_calls),
             // Private meetings and scheduled channel meetings: Teams'
             // `(!isAdhocMeeting || enableMeetingNotesInMeetNowCall &&
             // !isChannelMeeting) && (isPrivateMeeting || channel notes)`, so
@@ -1432,7 +1451,16 @@ pub fn arrange(
         facts.personal,
         layout_for(facts.p2p, facts.pstn, facts.consult, facts.streaming),
     );
-    let reason = |n: &str| facts.force_disabled(flags.get(n).copied().unwrap_or_default());
+    // (More's "Get more apps and agents" stays usable on hold: Teams
+    // 26334, 2026-12-13, a held 1:1 call's More greys every other item.)
+    let reason = |n: &str| {
+        let r = facts.force_disabled(flags.get(n).copied().unwrap_or_default());
+        if n == "MeetingAppsAddButton" && r == Some(ForceDisabled::OnHold) {
+            None
+        } else {
+            r
+        }
+    };
     let mut disabled: std::collections::BTreeMap<String, ForceDisabled> = layout
         .middle
         .iter()
@@ -2599,6 +2627,86 @@ mod tests {
             5000.0,
         );
         assert_eq!(held.end, ["ResumeButton", "CallButton"]);
+    }
+
+    /// A 1:1 call you hold, as Teams 26304 shows it (testpc1, 2026-12-13,
+    /// ost-test1 holding OST): Mic (and its audio options), Chat, More,
+    /// Resume and Leave stay usable (`isOnHold`); Camera, Share, Copilot,
+    /// Dial pad, Consult, Transfer and People are disabled; Hold gives way
+    /// to Resume. Copilot is on a 1:1 call's bar with
+    /// isGroupCallSupportedInCopilot.
+    #[test]
+    fn a_held_one_to_one_call_as_teams() {
+        let call = Facts {
+            p2p: true,
+            centered: true,
+            copilot: true,
+            copilot_calls: true,
+            ..Default::default()
+        };
+        let w = |_: &str| 56.0;
+        let live = arrange(&call, &w, 17.0, 5000.0);
+        assert!(live.bar.contains(&"MeetingCollabButton".to_string()));
+        assert!(live.bar.contains(&"HoldButton".to_string()));
+        assert!(live.disabled.is_empty());
+        let held = arrange(
+            &Facts {
+                on_hold: true,
+                ..call.clone()
+            },
+            &w,
+            17.0,
+            5000.0,
+        );
+        assert!(!held.bar.contains(&"HoldButton".to_string()));
+        assert_eq!(held.end, ["ResumeButton", "CallButton"]);
+        for off in [
+            "VideoButton",
+            "ShareButton",
+            "MeetingCollabButton",
+            "DialpadButton",
+            "CallConsultativeTransferButtonV2",
+            "CallTransferButtonV2",
+        ] {
+            assert_eq!(
+                held.disabled.get(off),
+                Some(&ForceDisabled::OnHold),
+                "{off}"
+            );
+        }
+        for on in [
+            "MicrophoneButton",
+            "MoreButton",
+            "ResumeButton",
+            "CallButton",
+        ] {
+            assert_eq!(held.disabled.get(on), None, "{on}");
+        }
+        // Chat and People leave (not into More); back once resumed.
+        for gone in ["ChatButton", "RosterButton"] {
+            assert!(live.bar.contains(&gone.to_string()), "{gone}");
+            assert!(!held.bar.contains(&gone.to_string()), "{gone}");
+            assert!(!held.overflowed.contains(&gone.to_string()), "{gone}");
+        }
+        // More greys its items but "Get more apps and agents".
+        assert_eq!(
+            held.disabled.get("ViewModeButton"),
+            Some(&ForceDisabled::OnHold)
+        );
+        let in_more = more_names(&held).concat();
+        assert!(in_more.contains(&"MeetingAppsAddButton".to_string()));
+        assert_eq!(held.disabled.get("MeetingAppsAddButton"), None);
+        // Without the flag (or a licence) a 1:1 call has no Copilot.
+        let plain = arrange(
+            &Facts {
+                copilot_calls: false,
+                ..call.clone()
+            },
+            &w,
+            17.0,
+            5000.0,
+        );
+        assert!(!plain.bar.contains(&"MeetingCollabButton".to_string()));
     }
 
     #[test]

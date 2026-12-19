@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import "message_date.mjs" as MessageDate
 import "markdown_safe.mjs" as MarkdownSafe
@@ -196,6 +199,22 @@ QtObject {
     /// "Nov 20, 8:23 PM - 9:02 PM" (the end's date left out on the same
     /// day), <DateRange>, <DateTime>, <Date>; the year only when not this
     /// year's.
+    /// Activity's items from the chat backend (`cb`: its activityJson and
+    /// teamsJson, read here so a binding follows both), a private
+    /// channel's team filled in from your teams: its thread doesn't name
+    /// it, and Teams shows "Team > Channel".
+    function activityItems(cb) {
+        var json = cb ? cb.activityJson : "", teamsJson = cb ? cb.teamsJson : ""
+        var items = json ? JSON.parse(json) : []
+        var lacking = function (i) { return !!i.channel && !i.context && !!i.thread_id }
+        if (!items.some(lacking)) return items
+        var teams = teamsJson ? JSON.parse(teamsJson) : []
+        return items.map(function (i) {
+            if (!lacking(i)) return i
+            var t = teams.find(function (t) { return (t.channels || []).some(function (c) { return c.id === i.thread_id }) })
+            return t ? Object.assign({}, i, { context: t.name }) : i
+        })
+    }
     function activityPlace(s) {
         s = String(s || "")
         if (!/<Dat(.+?)>(.+?)<[/]Dat\1>/.test(s)) return s
@@ -335,13 +354,15 @@ QtObject {
     readonly property color input: pick("#FFFFFF", "#292929", "#000000")          // compose box
     readonly property color selected: pick("#FFFFFF", "#242424", "#1AEBFF")       // the open row in a pane
     readonly property color rowHover: pick("#EBEBEB", "#2E2E2E", "#1AEBFF")
-    /// Teams 26334's tree row fills (fui-TreeItemLayout, the chat list's
-    /// rows; testpc2 2026-12-12): hover and pressed lighten the pane in
-    /// Light (white at 0.7 and 0.5: #FCFCFC and #FAFAFA on #F5F5F5) and
-    /// tint it in Dark (#242424 at 0.8 and 0.5); High contrast fills them
-    /// in Highlight. The open row is `selected`.
-    readonly property color listRowHover: pick("#B3FFFFFF", "#CC242424", hcHighlight)
-    readonly property color listRowPressed: pick("#80FFFFFF", "#80242424", hcHighlight)
+    /// Teams' tree row fills (fui-TreeItemLayout, the chat list's rows):
+    /// hover and pressed lighten the pane in Light (white at 0.7 and 0.5:
+    /// #FCFCFC and #FAFAFA on #F5F5F5; 26334, testpc2 2026-12-12). In Dark
+    /// they are #232323 and #202020 on the #1A1A1A pane, as Teams 26304 (the
+    /// reference build since Teams rolled 26334 back) shows them on screen
+    /// (2026-12-15). High contrast fills them in Highlight. The open row is
+    /// `selected`.
+    readonly property color listRowHover: pick("#B3FFFFFF", "#232323", hcHighlight)
+    readonly property color listRowPressed: pick("#80FFFFFF", "#202020", hcHighlight)
     function listRowFill(isSelected, hovered, pressed) { return isSelected ? selected : pressed ? listRowPressed : hovered ? listRowHover : "transparent" }
     // Teams' New meeting controls (measured on winpc in light, dark and
     // High contrast, 2026-11-16): a hovered bar button or More grid item,
@@ -395,6 +416,11 @@ QtObject {
     readonly property color icon: pick("#424242", "#D6D6D6", "#FFFFFF")
     // High contrast: a white badge with black text (Teams, measured).
     readonly property color badge: highContrast ? "#FFFFFF" : "#C4314B"
+    // The app bar's count badges (Teams 26304's fui-CounterBadge on Chat,
+    // rgb(218,59,1), measured on winpc 2026-12-17; Fluent's
+    // colorPaletteDarkOrangeBackground3, the same in its light and dark
+    // themes). The chat list's own counts and unread dots are brand.
+    readonly property color railBadge: highContrast ? "#FFFFFF" : "#DA3B01"
     readonly property color danger: pick("#C4314B", "#E37D80", "#FFFFFF")
     readonly property color redForeground1: pick("#BC2F32", "#E37D80", "#FFFFFF")  // colorPaletteRedForeground1 (failed sends)
     readonly property color redForeground3: pick("#D13438", "#E37D80", "#FFFFFF")  // colorPaletteRedForeground3 (required marks)

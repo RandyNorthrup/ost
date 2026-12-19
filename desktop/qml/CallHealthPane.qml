@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -15,6 +19,8 @@ import QtQuick.Controls.Basic
 // Values are "--" when there's nothing or the media is off.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// {values: {data-tid: {value, enabled}}} (callBackend.callHealthJson).
     property var health: ({})
     /// The page shown: "" (root) or a category.
@@ -22,10 +28,10 @@ Rectangle {
     property string updatedAt: ""
     signal closed()
     signal refresh()
-    color: theme.pane
+    color: root.th.pane
     function pageForTest(p) { page = p }
 
-    onHealthChanged: updatedAt = theme.longTime(new Date())
+    onHealthChanged: updatedAt = root.th.longTime(new Date())
     onVisibleChanged: if (visible) { page = ""; refresh() }
     Timer { interval: 15000; repeat: true; running: root.visible; onTriggered: root.refresh() }
 
@@ -111,8 +117,8 @@ Rectangle {
         property string tip
         signal clicked()
         width: 32; height: 31.33; radius: 4
-        color: ibh.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: ib.glyph; color: theme.onFill(ib, theme.textStrong) }
+        color: ibh.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: ib.glyph; color: root.th.onFill(ib, root.th.textStrong) }
         HoverHandler { id: ibh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
         ToolTip.visible: ibh.hovered && ib.tip.length > 0
@@ -137,8 +143,8 @@ Rectangle {
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: root.current ? root.current.title : qsTr("Call health")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -147,7 +153,7 @@ Rectangle {
             icon: "dismiss-16"; glyph: 16; tip: qsTr("Close call health pane")
             onClicked: root.closed()
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
     }
 
     Flickable {
@@ -170,11 +176,11 @@ Rectangle {
                 x: 5; width: parent.width - 5
                 wrapMode: Text.Wrap
                 textFormat: Text.StyledText
-                linkColor: theme.brandLink
+                linkColor: root.th.brandLink
                 text: qsTr("Your call is receiving data. Most metrics refresh every 15 seconds.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2270219\">" + qsTr("Learn more") + "</a>"
-                font.family: theme.font; font.pixelSize: 12
+                font.family: root.th.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
                 onLinkActivated: link => backend.openExternal(link)
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
@@ -183,8 +189,8 @@ Rectangle {
                 x: 5; height: 16
                 textFormat: Text.PlainText
                 text: qsTr("Last updated at: %1").arg(root.updatedAt)
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.text
             }
             Item { width: 1; height: 10 }
             Repeater {
@@ -197,7 +203,7 @@ Rectangle {
                     Rectangle {
                         width: parent.width
                         height: (cat.off ? 48.33 : 42) + cat.modelData.root.length * 23 + 8
-                        color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
+                        color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000")
                         Row {
                             x: 10; y: 14
                             Text {
@@ -205,8 +211,8 @@ Rectangle {
                                 height: 20; verticalAlignment: Text.AlignVCenter
                                 textFormat: Text.PlainText
                                 text: cat.modelData.title
-                                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                                color: theme.text
+                                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                color: root.th.text
                             }
                         }
                         IconButton {
@@ -223,8 +229,8 @@ Rectangle {
                                     height: 23
                                     textFormat: Text.PlainText
                                     text: modelData[0] + ": " + root.val(modelData[1])
-                                    font.family: theme.font; font.pixelSize: 14
-                                    color: theme.text
+                                    font.family: root.th.font; font.pixelSize: 14
+                                    color: root.th.text
                                 }
                             }
                         }
@@ -234,19 +240,19 @@ Rectangle {
                     Item { width: 1; height: 2 }
                     Rectangle {
                         width: parent.width; height: 41.33
-                        color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
+                        color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000")
                         Rectangle {
                             id: hcFill1
                             x: 10; y: 5; width: parent.width - 20; height: 31.33; radius: 4
-                            color: vmh.hovered ? theme.menuHover : "transparent"
+                            color: vmh.hovered ? root.th.menuHover : "transparent"
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: qsTr("View more %1 data").arg(cat.modelData.title.toLowerCase())
-                                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                                color: theme.onFill(hcFill1, theme.textStrong)
+                                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                color: root.th.onFill(hcFill1, root.th.textStrong)
                             }
-                            FluentIcon { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+                            FluentIcon { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
                             HoverHandler { id: vmh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { root.page = cat.modelData.name; flick.contentY = 0; root.refresh() } }
                             Accessible.role: Accessible.Button
@@ -272,14 +278,14 @@ Rectangle {
                     required property var modelData
                     readonly property bool on: root.metricOn(modelData[1])
                     width: parent.width; height: 73.33
-                    color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
+                    color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000")
                     Text {
                         id: tileTitle
                         x: 10; y: 12; height: 23.33 - 8
                         textFormat: Text.PlainText
                         text: tile.modelData[0]
-                        font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                        color: root.th.text
                     }
                     IconButton {
                         x: 10 + tileTitle.implicitWidth; y: 4
@@ -291,8 +297,8 @@ Rectangle {
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
                         text: root.val(tile.modelData[1])
-                        font.family: theme.font; font.pixelSize: 16
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 16
+                        color: root.th.text
                     }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: tile.modelData[0] + ": " + root.val(tile.modelData[1])

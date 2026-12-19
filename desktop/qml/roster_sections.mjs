@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The meeting People pane's sections and order, as Teams builds them
 // (TASK-0603; Teams 26304's calling-roster bundle: the partial roster
 // 320296 `Hg`, its not-in-call sections 111319, the sort 978369 `Eb`, the

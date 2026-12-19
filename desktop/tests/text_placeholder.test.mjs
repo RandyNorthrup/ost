@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Text boxes' placeholders while an input method composes (TASK-0789):
 // `node --test desktop/tests/`. Teams' Fluent inputs hide the placeholder
 // as soon as there is composed (preedit) text, before it is committed

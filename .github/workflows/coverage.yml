@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Statement coverage of the Rust code's unit tests (CONTRIBUTING.md "Test":
 # the target is 80%): the engine (teams-cli), the desktop backend
 # (ost-desktop) and the video effects (ost-vfx), with the same features CI
@@ -61,11 +64,22 @@ env:
   # Files that are test code: the tests kept in files of their own, the
   # engine's test harness, the desktop's call-slot lint (a test), and the
   # QML cache key (build.rs's, compiled into the desktop for its tests only),
-  # and the test harness's own checks (net_guard_test, video_item_test:
-  # test-harness builds only, a feature no release enables).
-  COVERAGE_TEST_CODE: '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$'
+  # the test harness's own checks (net_guard_test, video_item_test,
+  # websso_redirect_test: test-harness builds only, a feature no release
+  # enables), and the integration flows' mock services (tools/mock-services:
+  # a program built only with test-support; tools/lint/coverage_off.py checks
+  # that).
+  COVERAGE_TEST_CODE: '(_tests|/src/test_support|/tools/mock-services/[^/]+|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test)\.rs$'
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
-  COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast
+  # The unit tests and the integration flows' app share one build: the
+  # same features for both (the test harness and teams-cli's test-support,
+  # code no release enables and the measurement leaves out as test code,
+  # docs/testing/coverage.md), so the app's build reuses every crate the
+  # tests' build compiled.
+  COVERAGE_FEATURES: teams-cli/audio,teams-cli/video,teams-cli/screencast,teams-cli/test-support,ost-desktop/test-harness
+  # The same set as teams-cli's alone (dev-hooks is what test-harness turns
+  # on), for building ost-mock-services in that build too.
+  MOCK_FEATURES: audio,video,screencast,test-support,dev-hooks
   # The lowest line coverage (percent, to 0.1) the run passes with, on the
   # app-code figure with COVERAGE_IGNORE's files left out: raise it as
   # coverage grows, never lower it to pass.
@@ -74,7 +88,7 @@ env:
   # or the Qt thread with a signed-in account, each listed with its size
   # and reason in docs/testing/coverage.md. The run reports the app-code
   # figure with none of these left out too.
-  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|hfp_calls|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|camera_pw|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
+  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|hfp_calls|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
   # Branch coverage's nightly, dated so a run is reproducible and a new
   # nightly can't break it unnoticed; move it forward by hand with
   # sanitizers.yml's and fuzz.yml's.
@@ -102,6 +116,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies and LLVM 21's tools
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends llvm-21
       # The device fixtures' packages (tools/coverage/fixtures.sh), kept
@@ -114,7 +129,9 @@ jobs:
         run: |
           mkdir -p fixture-debs/partial
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
+      - name: Self-test the mock portal's app registration
+        run: python3 -I tools/coverage/test_mock_portal.py
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage
@@ -130,8 +147,14 @@ jobs:
           # The device tests (fixture_tests) on their own, against
           # tools/coverage/fixtures.sh's PipeWire camera on a private session
           # bus, which no other test sees; their coverage adds to the rest.
-          eval "$(sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
+          # Its mock portal refuses camera requests from a connection that
+          # hasn't named OST first, as KDE's does in effect (TASK-0819).
+          eval "$(OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
           cargo llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --no-report -- fixture_tests
+          # Again, the cameras reached through the desktop portal (as in the
+          # Flatpak): the fixtures' mock Camera portal.
+          OST_CAMERA_PORTAL=1 cargo llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --no-report -- fixture_tests
           sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
       # The integration flows (tools/coverage/flows; docs/testing/coverage.md,
@@ -143,8 +166,9 @@ jobs:
       - name: Integration flows
         run: |
           start=$(date +%s)
-          CARGO_TARGET_DIR=target/mock cargo build --locked -p teams-cli --features test-support --bin ost-mock-services
-          app="cargo llvm-cov run --no-report --locked -p ost-desktop --bin ost-desktop --features ost-desktop/test-harness,teams-cli/test-support,$COVERAGE_FEATURES --"
+          # (in the tests' build: only the binaries themselves compile here)
+          cargo llvm-cov run --no-report --locked -p teams-cli --bin ost-mock-services --features "$MOCK_FEATURES" -- --help || true
+          app="cargo llvm-cov run --no-report --locked -p ost-desktop --bin ost-desktop --features $COVERAGE_FEATURES --"
           $app --version
           # The release check (tools/ci/no-test-support.sh) must find this
           # build's test-support code.
@@ -152,10 +176,22 @@ jobs:
             echo "::error::tools/ci/no-test-support.sh passed a test-support build"; exit 1
           fi
           built=$(date +%s)
-          python3 tools/coverage/flows/run.py --app "$app" --mock target/mock/debug/ost-mock-services \
-            --work "$RUNNER_TEMP/flows" tools/coverage/flows/settings tools/coverage/flows/calendar
+          python3 tools/coverage/flows/run.py --app "$app" --mock target/llvm-cov-target/debug/ost-mock-services \
+            --work "$RUNNER_TEMP/flows" --budget 600 tools/coverage/flows/settings tools/coverage/flows/calendar tools/coverage/flows/files tools/coverage/flows/chat tools/coverage/flows/chat_load tools/coverage/flows/chat-cold tools/coverage/flows/chat_push_apply
           end=$(date +%s)
           echo "Integration flows: $((end - start)) s in all, $((built - start)) s of it building, $((end - built)) s running the flows" | tee -a "$GITHUB_STEP_SUMMARY"
+      # A failed flow's logs and what the mock services got (synthetic data
+      # only: the flows' fake account, ids and tokens).
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flow-logs
+          path: |
+            ${{ runner.temp }}/flows/*/app.log
+            ${{ runner.temp }}/flows/*/mock.log
+            ${{ runner.temp }}/flows/*/mock/requests.json
+            ${{ runner.temp }}/flows/*/mock/trouter.jsonl
+          retention-days: 7
       # The report needs the packages again: without them it covers only the
       # root package's (teams-cli's) files and leaves the desktop out.
       - name: Coverage summary
@@ -223,6 +259,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies and nightly Rust with its LLVM tools
         run: |
+          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"
@@ -243,7 +280,7 @@ jobs:
         run: |
           mkdir -p fixture-debs/partial
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage-branch
@@ -261,8 +298,10 @@ jobs:
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- --skip fixture_tests
           # The device tests on their own against the fixtures (as the line job).
-          eval "$(sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
+          eval "$(OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 sh tools/coverage/fixtures.sh start "$RUNNER_TEMP/fixtures")"
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- fixture_tests
+          OST_CAMERA_PORTAL=1 cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
             --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report -- fixture_tests
           sh tools/coverage/fixtures.sh stop "$RUNNER_TEMP/fixtures"
           cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE|$COVERAGE_TEST_CODE" --lcov --output-path branch-lcov.info

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Print what Substrate answers for the new chat form's typed search, and
 //! how OST arranges it (debugging aid; names and kinds only):
 //! `cargo run --example newchat_probe -- '<query>'`.

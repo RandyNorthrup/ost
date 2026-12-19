@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Which views of a media-store (AMS) object OST can read, with each
 //! reply's status, type and size (debugging aid; prints no secrets):
 //! `cargo run --example ams_probe -- <object id> [view …]`.

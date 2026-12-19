@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A camera's own controls (V4L2), for Teams' Settings ▸ Devices ▸ Video
 //! settings ▸ "Automatically adjust camera controls" and "Open camera
 //! settings".

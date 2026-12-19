@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Create or upload's new files, as Teams' Files apps make them
 //! (TASK-0638, docs/spec/file-actions.md "Create or upload"). Measured in
 //! Teams 26304 on testpc1 (2026-12-09):

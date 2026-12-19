@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -19,6 +22,8 @@ import QtQuick.Controls.Basic
 //   at 26, its text at 61), which opens the Store's Add agents.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     onAboutToShow: inside.active = true
     property string teamId: ""
     property string teamThread: ""
@@ -36,7 +41,7 @@ Popup {
     padding: 0
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
 
     /// A private or shared channel lists its own roster after its
     /// contributors (a standard one the team's).
@@ -68,16 +73,16 @@ Popup {
 
     component Heading: Text {
         x: 19; height: 16
-        font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+        font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
         lineHeight: 16; lineHeightMode: Text.FixedHeight
-        color: theme.textSecondary
+        color: root.th.textSecondary
     }
     component Row45: Rectangle {
         id: r45
         property alias hovered: r45Hover.hovered
         signal tapped()
         x: 7; width: 242; height: 45; radius: 4
-        color: r45Hover.hovered ? theme.menuHover : "transparent"
+        color: r45Hover.hovered ? root.th.menuHover : "transparent"
         HoverHandler { id: r45Hover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: r45.tapped() }
     }
@@ -107,8 +112,8 @@ Popup {
                     id: seeAllLink
                     x: 20; y: 95; height: 20
                     text: qsTr("See all")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: seeAllHover.hovered ? theme.brandHover : theme.brand
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: seeAllHover.hovered ? root.th.brandHover : root.th.brand
                     font.underline: seeAllHover.hovered
                     HoverHandler { id: seeAllHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.close(); root.seeAll() } }
@@ -127,7 +132,7 @@ Popup {
                             onTapped: { root.close(); root.openBot(modelData.id) }
                             Image { x: 12; y: 7; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { backend.emoticonsVersion; return backend.appPicture(botRow.modelData.icon || "") }
                                 asynchronous: true; fillMode: Image.PreserveAspectFit }
-                            Text { x: 54; y: 13; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: botRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                            Text { x: 54; y: 13; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: botRow.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: modelData.name || ""
                         }
@@ -139,23 +144,23 @@ Popup {
                     y: teamsHead.y + 20
                     onTapped: { root.close(); root.seeAll() }
                     Avatar { x: 12; y: 7; size: 32; square: true; squareRadius: 4; name: root.teamName; photoId: root.teamId ? "team:" + root.teamId : "" }
-                    Text { x: 54; y: 7; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.teamName; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                    Text { x: 54; y: 7; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.teamName; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
                     Row {
                         x: 54; y: 25; spacing: 5
-                        Text { id: membersText; textFormat: Text.PlainText; text: qsTr("%n members", "", root.teamPeople); font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                        Rectangle { anchors.verticalCenter: membersText.verticalCenter; width: 1; height: 10; color: theme.divider }
-                        FluentIcon { anchors.verticalCenter: membersText.verticalCenter; name: "home-20"; size: 12; color: theme.textSecondary }
+                        Text { id: membersText; textFormat: Text.PlainText; text: qsTr("%n members", "", root.teamPeople); font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
+                        Rectangle { anchors.verticalCenter: membersText.verticalCenter; width: 1; height: 10; color: root.th.divider }
+                        FluentIcon { anchors.verticalCenter: membersText.verticalCenter; name: "home-20"; size: 12; color: root.th.textSecondary }
                     }
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: root.teamName
                 }
-                Rectangle { id: line; x: 17; y: teamRow.y + teamRow.height + 7; width: 221; height: 1; color: theme.divider }
+                Rectangle { id: line; x: 17; y: teamRow.y + teamRow.height + 7; width: 221; height: 1; color: root.th.divider }
                 Rectangle {
                     id: addAgentsRow
                     x: 3; y: line.y + 6; width: 249; height: 32; radius: 4
-                    color: addHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { x: 23; anchors.verticalCenter: parent.verticalCenter; name: "bot-add-20"; size: 16; color: theme.onFill(addAgentsRow, theme.textStrong) }
-                    Text { x: 58; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add agents"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(addAgentsRow, theme.textStrong) }
+                    color: addHover.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { x: 23; anchors.verticalCenter: parent.verticalCenter; name: "bot-add-20"; size: 16; color: root.th.onFill(addAgentsRow, root.th.textStrong) }
+                    Text { x: 58; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add agents"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(addAgentsRow, root.th.textStrong) }
                     HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.close(); root.addAgents() } }
                     Accessible.role: Accessible.Button

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The calendar pane's groups, the work plan and the weather against the
 //! local test server ([`crate::test_support::MockServer`]): what Outlook
 //! on the web, its REST API and its GraphQL gateway are sent, and how

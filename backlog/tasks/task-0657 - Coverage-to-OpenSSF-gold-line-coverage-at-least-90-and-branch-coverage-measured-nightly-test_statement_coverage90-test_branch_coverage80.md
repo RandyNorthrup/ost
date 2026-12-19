@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-14T06:10:00Z'
+updated_date: '2026-12-18T22:19:00Z'
 labels:
   - testing
   - openssf
@@ -80,4 +80,22 @@ Built so far (#563): one PR for the coverage tests of #412, #413, #414, #416 and
 Built so far (#564): device fixtures, phase 1's pilot. tools/coverage/fixtures.sh starts a private D-Bus session bus, PipeWire and WirePlumber with a videotestsrc camera; camera_pw's fixture tests run against it in the Coverage jobs (cached packages, every other test run apart with --skip fixture_tests): camera_pw 42.45% to 84.39% of lines, still left out until it clears the measured bar.
 
 Built so far (#565): integration coverage, phase 2a. In test-support builds only, the shared HTTP clients can be routed to ost-mock-services (OST_MOCK_SERVICES, loopback, its own authority only); the Coverage job runs the app offscreen under cargo llvm-cov against it through tools/coverage/flows (settings' read receipts, the calendar's week), each flow failing on any miss. Code behind features no release enables (test-support, test-harness, dev-hooks, fuzzing) counts as test code. A release check unpacks every package and fails on the route's names.
+
+Built so far (#589): the integration flows share the unit tests' build (one feature set, COVERAGE_FEATURES with teams-cli/test-support and ost-desktop/test-harness; ost-mock-services built in the same llvm-cov target), so the Coverage job no longer builds everything twice.
+
+Built so far (#625): device fixtures, batch 2. A mock Camera portal (tools/coverage/mock_portal.py) on the fixtures' bus; the camera tests also run through it (OST_CAMERA_PORTAL=1, as the Flatpak), and camera_pw.rs comes back into the measurement, over the bar.
+
+Built so far (#625, also): the mock portal's host app registry (org.freedesktop.host.portal.Registry.Register, as xdg-desktop-portal: once per connection, before any portal call, OST's app ID only). With OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 a Camera call without registration is refused, for TASK-0819 to switch on; tools/coverage/test_mock_portal.py checks the rules in the Coverage job.
+
+Built so far (#517): call-handler extraction 3, own_server_mute. Keeping a rosterUpdate that comes before the join (CallSlot::keep_early_roster), the ones the joined call replays (early_rosters_for) and when the meeting's mute counts toward Teams' alert (alerts_muted_remotely) are tested functions; own_server_mute and replay_early_rosters move verbatim to backend_calling.rs as Qt glue. Live check: a Teams meeting's organizer muted OST and OST unmuted itself.
+
+Built so far (#626): the mock services program (tools/mock-services, built only with test-support) is left out as test code, as the test-only feature rule says; coverage_off.py checks that every left-out Rust file outside the measured sources belongs to a [[bin]] built only with test-only features. Main's figures move from 88.46% to 88.52% measured and 71.31% to 71.34% all (85 uncovered lines no longer counted).
+
+Built so far (#634): phase 2b part 1, the OneDrive and Files integration flow (tools/coverage/flows/files): every OneDrive view through backend.rs's drive_place and backend_files.rs (folder, Home, Shared, Favorites, Photos, Meetings, People, Libraries, recycle bin) and the file actions (restore, purge, new folder, rename, delete, favorite, download with its bytes checked, upload, Downloads, share info and link, a channel's Files tab), each change checked to end without an error. run.py: per-flow timeout and a 600 s budget; downloads in the flow's folder; the harness's watch command; Graph $batch in the mock services. A deliberately broken check failed the Coverage job once (run 49493051542) and was removed.
+
+Built so far (#660): phase 2b part 1, the chat integration flow (tools/coverage/flows/chat) with a mock Trouter (tools/mock-services/trouter.rs, frames as captured from OST's socket and Teams'): chat list, open and read, send, pushes (new message in the open chat, unread in another, typing) and the menus (reaction, Pin, Rename, Mute, Delete), each action checked to succeed. WebSockets reach the mock services in test-support builds only (loopback, the mock authority only, verification on; services_from tested). run.py: push, norequest, nolog. A deliberately broken check failed the Coverage job once (run 49604114248) and was removed. Held for the v0.6.0 tag (token_hosts.rs).
+
+Built so far (#665): call-handler extraction 4, room_incoming. When a room call auto-exits (the invitation's meeting kind, else the chat's meeting type, else the chat's rule), when its meeting ends and whether the room accepts or rings are tested functions (room_auto_exit, room_meeting_end, room_accepts in backend_calling_logic.rs); room_incoming moves verbatim to backend_calling.rs. Live check 2026-12-15 16:50-16:59 UTC on testpc2 (OST Test Room in room mode, Teams 26304 as test2): a 1:1 call rang on the console (no salt), title OST Test 2; a Meet now Request to join connected with title Meeting with OST Test 2 and the chat meeting's end, auto exit off as for a meeting not ad hoc.
+
+Built so far (#748): phase 2b part 2, the cold-start chat flow (tools/coverage/flows/chat-cold), the cold case of #486 end to end: a first start keeps the clean sync's token, a group chat is made while OST is closed (the mock's phase routes), OST restarts on the same profile, the mock Trouter reports message_loss, OST reads the delta from the kept token (x-ms-synctoken header routes) and the new chat's first page, and the chat shows unread, still unread after its read-back; the token advances, a quiet chat's page isn't read, and Trouter's endpoint id stays the same across the restart. run.py gains restart, phase, samequery and log steps; the mock's routes can name a header or a phase; a failed flow's logs are uploaded (flow-logs). Broken-on-purpose run 50390285104 failed on exactly the broken check.
 <!-- SECTION:NOTES:END -->

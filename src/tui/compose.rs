@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Compose box: text input with formatting toolbar and send button.
 
 use ratatui::{

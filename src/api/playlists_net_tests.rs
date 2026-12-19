@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Playlists' SharePoint and Graph requests against the local test server.
 
 use super::*;

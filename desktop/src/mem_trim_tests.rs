@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 use super::*;
 
 #[test]
@@ -26,6 +29,33 @@ fn one_trim_at_a_time() {
         assert!(std::time::Instant::now() < end, "the trim never finished");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+}
+
+/// A working-set trim is asked for again only once the process holds the
+/// given amount more than it settled at after the last one (read once,
+/// 45 s after it), never before a first, and not from the trim's own low
+/// point (linuxlt 2026-12-13: measuring from it trimmed every 15 s).
+#[test]
+fn trims_again_only_after_growth_past_the_settled_size() {
+    let t = 1_000_000;
+    assert_eq!(
+        retrim(0, t, 0.0, 500.0, 16.0),
+        Retrim::Wait,
+        "no working-set trim yet"
+    );
+    // The trim left 192 MB; 15 and 30 s later a quiet OST is back at 206.
+    assert_eq!(retrim(t, t + 15_000, 0.0, 206.0, 16.0), Retrim::Wait);
+    assert_eq!(retrim(t, t + 30_000, 0.0, 206.0, 16.0), Retrim::Wait);
+    // 45 s after it, the size it settled at is noted.
+    assert_eq!(
+        retrim(t, t + 45_000, 0.0, 207.0, 16.0),
+        Retrim::Settle(207.0)
+    );
+    // Then only a burst (a message: 298 MB) trims again, not idle drift.
+    assert_eq!(retrim(t, t + 60_000, 207.0, 222.9, 16.0), Retrim::Wait);
+    assert_eq!(retrim(t, t + 60_000, 207.0, 223.0, 16.0), Retrim::Trim);
+    assert_eq!(retrim(t, t + 75_000, 207.0, 298.0, 16.0), Retrim::Trim);
+    assert_eq!(retrim(t, t + 75_000, 207.0, 150.0, 16.0), Retrim::Wait);
 }
 
 /// Memory in use counts large blocks, which glibc maps on their own, as

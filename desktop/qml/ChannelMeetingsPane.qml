@@ -1,6 +1,10 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' channel Meetings pane (View meetings in the channel header's
 // meeting menu and its ··· menu; measured in Teams on the web as OST Test 2,
@@ -79,9 +83,9 @@ Rectangle {
         const r = range()
         const arg = { organizer: organizer ? organizer.mri : "", gen: generation, pane: instanceKey }
         if (r) { arg.from = r[0].getTime(); arg.to = r[1].getTime() }
-        chatBackend.channelAction("channel-meetings", teamId, channelId, JSON.stringify(arg))
+        Backends.chat.channelAction("channel-meetings", teamId, channelId, JSON.stringify(arg))
         // The team's members once per channel, not on every filter change.
-        if (!roster.length) chatBackend.channelAction("channel-organizers", teamId, channelId, "")
+        if (!roster.length) Backends.chat.channelAction("channel-organizers", teamId, channelId, "")
     }
     onVisibleChanged: if (visible) load()
     onChannelIdChanged: { dateKey = ""; organizer = null; meetings = []; roster = []; if (visible) load() }
@@ -89,10 +93,10 @@ Rectangle {
     onCustomGenChanged: if (visible) load()
     onOrganizerChanged: if (visible) load()
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
             let r = {}
-            try { r = JSON.parse(chatBackend.channelActionResult || "{}") } catch (e) { return }
+            try { r = JSON.parse(Backends.chat.channelActionResult || "{}") } catch (e) { return }
             if (r.channel !== pane.channelId) return
             if (r.op === "channel-organizers" && r.ok && r.data) pane.roster = r.data.people || []
             if (r.op !== "channel-meetings") return
@@ -126,7 +130,7 @@ Rectangle {
     /// calendar says isOrganizer for every member).
     function isMine(m) {
         const mri = String(m.organizer_mri || "").toLowerCase()
-        return !!mri && mri === String(backend.userMri || "").toLowerCase()
+        return !!mri && mri === String(Backends.core.userMri || "").toLowerCase()
     }
     // "{organizer} invited you": the person who set the meeting up (a
     // group calendar names the team as its organizer), none for your own.
@@ -144,7 +148,7 @@ Rectangle {
     }
     function invitedBy(m) {
         const mri = String(m.organizer_mri || "").toLowerCase()
-        if (mri && mri === String(backend.userMri || "").toLowerCase()) return ""
+        if (mri && mri === String(Backends.core.userMri || "").toLowerCase()) return ""
         const p = mri ? pane.roster.find(x => String(x.mri || "").toLowerCase() === mri) : null
         const name = p ? p.name : (!mri && !m.is_organizer ? m.organizer_name : "")
         return name ? qsTr("%1 invited you").arg(name) : ""
@@ -154,7 +158,7 @@ Rectangle {
     /// clipboard held only the meetup-join URL, no HTML).
     function copyLink(m) {
         if (!m || !m.join_url) return
-        backend.copyHtml("", m.join_url)
+        Backends.core.copyHtml("", m.join_url)
     }
     function timeText(m) {
         const s = new Date(m.start), e = new Date(m.end)
@@ -359,10 +363,10 @@ Rectangle {
         onOpened: { who.text = ""; who.forceActiveFocus() }
         readonly property var people: {
             const q = who.text.trim().toLowerCase()
-            const me = String(backend.userMri || "").toLowerCase()
+            const me = String(Backends.core.userMri || "").toLowerCase()
             if (!q) return pane.roster.filter(p => String(p.mri || "").toLowerCase() !== me)
             try {
-                const r = JSON.parse(chatBackend.findPeopleJson || "{}")
+                const r = JSON.parse(Backends.chat.findPeopleJson || "{}")
                 return r.keyword && r.keyword.toLowerCase() === q ? r.people || [] : []
             } catch (e) { return [] }
         }
@@ -387,7 +391,7 @@ Rectangle {
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Filter by person")
             }
-            Timer { id: whoTimer; interval: 250; onTriggered: chatBackend.findPeople(pane.channelId, who.text) }
+            Timer { id: whoTimer; interval: 250; onTriggered: Backends.chat.findPeople(pane.channelId, who.text) }
         }
         ListView {
             id: personList
@@ -401,7 +405,7 @@ Rectangle {
                     id: personRow
                     required property var modelData
                     required property int index
-                    readonly property bool me: String(modelData.mri || "").toLowerCase() === String(backend.userMri || "").toLowerCase()
+                    readonly property bool me: String(modelData.mri || "").toLowerCase() === String(Backends.core.userMri || "").toLowerCase()
                     width: 222; height: 50; radius: 4
                     color: personHover.hovered || (personList.currentIndex === index && who.text.trim() !== "") ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: personRow.modelData.name || ""; photoId: personRow.modelData.mri || "" }

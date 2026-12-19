@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! RFC 3339 times as Teams' services write them: the shapes accepted and
 //! every way one isn't.
 

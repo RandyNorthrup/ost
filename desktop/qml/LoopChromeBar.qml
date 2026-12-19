@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -16,6 +20,8 @@ import QtQuick.Controls.Basic
 // - See who has access: LoopAccessPopover.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The component's name and its link.
     property string title: ""
     property string link: ""
@@ -98,7 +104,7 @@ Item {
         id: titleButton
         y: (parent.height - height) / 2
         width: titleRow.implicitWidth + 4; height: 28; radius: 4
-        color: titleHover.hovered ? theme.rowHover : "transparent"
+        color: titleHover.hovered ? root.th.rowHover : "transparent"
         Row {
             id: titleRow
             x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 8
@@ -117,7 +123,7 @@ Item {
                 Rectangle {
                     anchors.fill: parent; radius: 4
                     visible: appIcon.shown === "skeleton"
-                    color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
+                    color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                     SequentialAnimation on opacity { running: parent.visible; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
                 }
                 Image {
@@ -132,7 +138,7 @@ Item {
                 Image {
                     anchors.fill: parent; sourceSize: Qt.size(40, 40)
                     visible: appIcon.shown === "logo" || appIcon.shown === "outline"
-                    source: visible ? root.loopGlyph(appIcon.shown === "logo" ? "FFXLoopIcon" : "FFXLoopOutline", theme.disabled) : ""
+                    source: visible ? root.loopGlyph(appIcon.shown === "logo" ? "FFXLoopIcon" : "FFXLoopOutline", root.th.disabled) : ""
                 }
             }
             Text {
@@ -141,7 +147,7 @@ Item {
                 textFormat: Text.PlainText
                 text: root.title
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(titleButton, theme.textStrong)
+                font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(titleButton, root.th.textStrong)
             }
         }
         HoverHandler { id: titleHover; cursorShape: Qt.PointingHandCursor }
@@ -170,17 +176,17 @@ Item {
             const want = (locationsButton.width - width) / 2
             return w ? Math.max(-at, Math.min(want, w.width - at - width)) : want
         }
-        background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 8; color: root.th.surface }
         contentItem: Column {
             spacing: 0
             Column {
                 width: parent.width; topPadding: 6; bottomPadding: 9.3; leftPadding: 12; rightPadding: 12
-                Text { text: qsTr("Shared locations for"); lineHeight: 16; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                Text { text: qsTr("Shared locations for"); lineHeight: 16; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
                 Text {
                     width: parent.width - 24; wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: root.title; font.underline: true
-                    lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
+                    lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { locations.close(); if (root.link) backend.openExternal(root.link) } }
                     Accessible.role: Accessible.Link; Accessible.name: qsTr("Shared locations for") + " " + root.title
@@ -188,23 +194,23 @@ Item {
             }
             Rectangle {
                 width: parent.width; height: placesColumn.implicitHeight + 8 + 8
-                color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
                 Column {
                     id: placesColumn
                     y: 4; width: parent.width
-                    Text { x: 12; height: 36; verticalAlignment: Text.AlignVCenter; text: qsTr("Open component in"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                    Text { x: 12; height: 36; verticalAlignment: Text.AlignVCenter; text: qsTr("Open component in"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
                     Repeater {
                         model: root.places || []
                         Rectangle {
                             id: place
                             required property var modelData
                             width: placesColumn.width; height: 44; radius: 4
-                            color: placeHover.hovered ? theme.rowHover : "transparent"
-                            FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: root.placeIcon(place.modelData); size: 20; color: theme.onFill(place, theme.textSecondary) }
+                            color: placeHover.hovered ? root.th.rowHover : "transparent"
+                            FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: root.placeIcon(place.modelData); size: 20; color: root.th.onFill(place, root.th.textSecondary) }
                             Column {
                                 x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 56
-                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.placeTitle(place.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(place, theme.text) }
-                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.placeSubtitle(place.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(place, theme.textSecondary) }
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.placeTitle(place.modelData); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(place, root.th.text) }
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.placeSubtitle(place.modelData); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(place, root.th.textSecondary) }
                             }
                             HoverHandler { id: placeHover; cursorShape: place.modelData.url ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             TapHandler { enabled: !!place.modelData.url; onTapped: { locations.close(); backend.openExternal(place.modelData.url) } }
@@ -218,11 +224,11 @@ Item {
                 id: workspaceButton
                 visible: root.workspaceUrl !== ""
                 width: parent.width; height: 33.3; radius: 6
-                color: wsHover.hovered ? theme.rowHover : "transparent"
+                color: wsHover.hovered ? root.th.rowHover : "transparent"
                 Row {
                     x: 12.7; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: wsHover.hovered ? "layer-diagonal-add-20-filled" : "layer-diagonal-add-20"; size: 20; color: wsHover.hovered ? theme.brand : theme.onFill(workspaceButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Add to %1 workspace").arg("Loop"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(workspaceButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: wsHover.hovered ? "layer-diagonal-add-20-filled" : "layer-diagonal-add-20"; size: 20; color: wsHover.hovered ? root.th.brand : root.th.onFill(workspaceButton, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Add to %1 workspace").arg("Loop"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(workspaceButton, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 }
                 HoverHandler { id: wsHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { locations.close(); backend.openExternal(root.workspaceUrl) } }
@@ -239,8 +245,8 @@ Item {
         property string tip
         signal clicked()
         width: 32; height: 31.3; radius: 6
-        color: cbh.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: theme.onFill(cb, theme.textSecondary) }
+        color: cbh.hovered ? root.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: root.th.onFill(cb, root.th.textSecondary) }
         HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.clicked() }
         ToolTip.visible: cbh.hovered; ToolTip.text: tip; ToolTip.delay: 500

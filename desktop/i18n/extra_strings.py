@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Teams' text from its other bundles (developer side of TASK-0233).
 
 Some of what Teams shows keeps its translations outside Teams' main string

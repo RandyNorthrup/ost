@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST engine: Teams protocol, auth, messaging, calling and media.
 //!
 //! The `teams-cli` binary and the desktop app are both thin front ends over

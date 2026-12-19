@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A custom summary from Copilot's hub (`custom_summary`) over the local
 //! test server's WebSocket: the handshake, then the chat call; the
 //! summary streamed in deltas (pings answered), cleaned of reference

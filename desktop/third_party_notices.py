@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Write OST's third-party notices, with every licence text they need:
 
 - desktop/THIRD-PARTY-NOTICES.md: OST desktop (ost-desktop). Settings ▸
@@ -346,6 +348,7 @@ def assets_section():
         ("OST Sans, a modified Selawik (fonts/OFL.txt)", ASSETS / "fonts" / "OFL.txt"),
         ("OST Sans's changes from Selawik (fonts/FONTLOG.txt)", ASSETS / "fonts" / "FONTLOG.txt"),
         ("Cascadia Code (fonts/CASCADIA-LICENSE.txt)", ASSETS / "fonts" / "CASCADIA-LICENSE.txt"),
+        ("FAST, whose colour recipes src/meeting_palette.rs ports (LICENSE-fast)", ASSETS / "LICENSE-fast"),
     ]:
         out += ["", f"### {title}", ""] + fence(path.read_text())
     return out

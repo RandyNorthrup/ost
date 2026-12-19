@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
@@ -97,7 +100,7 @@ Window {
             // Closed (hidden) players are destroyed, not left behind
             // with their reply handler and media player (review C-9).
             const p = audioPlayer
-            p.closing.connect(() => { if (win.audioPlayer === p) win.audioPlayer = null; p.destroy() })
+            p.dismissed.connect(() => { if (win.audioPlayer === p) win.audioPlayer = null; p.destroy() })
             audioPlayer.x = win.x + Math.round((win.width - audioPlayer.width) / 2) + 200
             audioPlayer.y = win.y + Math.round((win.height - audioPlayer.height) / 2) - 80
         }

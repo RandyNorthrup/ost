@@ -4,7 +4,7 @@ title: 'Chat list: community and quick view names stop before the hovered ···
 status: To Do
 assignee: []
 created_date: '2026-12-13T20:35:00Z'
-updated_date: '2026-12-14T00:17:00Z'
+updated_date: '2026-12-15T04:56:00Z'
 labels:
   - parity
   - desktop
@@ -25,7 +25,7 @@ Chat rows already stop the name 10 before the ··· on hover.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A long community name and a long quick view label elide before the hovered ··· (and its badge) in Light, Dark and High contrast, at the narrowest list width
+- [x] #1 A long community name and a long quick view label elide before the hovered ··· (and its badge) in Light, Dark and High contrast, at the narrowest list width
 - [ ] #2 A quick view's New badge never runs under the ··· or the count badge
 - [x] #3 Team and channel names elide before the hovered ··· as well
 - [x] #4 With message previews on, a long preview line ends before the hovered ··· (found in the same review, item 3)
@@ -48,4 +48,6 @@ Chat rows already stop the name 10 before the ··· on hover.
 - Still open: #1 in Dark and High contrast (the limits don't depend on the theme, but the check ran in Light only); the New badge's measured gap (#2, #5).
 
 Built so far: every chat list row's text (chat name and two-line preview, community, team, channel, Copilot and quick view labels, and a quick view's New badge) ends before the hovered ··· at Teams 26334's measured place: 10 before it on one-line rows, 8 on two-line rows. The two-line ··· sits 12 from the row's end, and a call's sound-wave takes the time stamp's place. --chat-overlap-check checks it all: 0 failures on this branch, 15 with main's limits. Left: the check in Dark and High contrast, and Teams' New badge gap, unmeasured until a quick view shows a New badge (the badge ends with the text area meanwhile).
+
+- 2026-12-15 04:50 UTC: --chat-overlap-check in Dark and in High contrast (--theme=dark / --theme=highContrast, list at 280, testpc2 WSL as OST Test 2): 0 failures in each. With Light (2026-12-13), #1 holds.
 <!-- SECTION:NOTES:END -->

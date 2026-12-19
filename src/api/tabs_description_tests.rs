@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An app's description with blank lines between blocks, a backslash
 //! before something that isn't punctuation, links missing their closing
 //! parenthesis, and marks with nothing between them.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST desktop: a native Qt 6 / QML client on the OST engine.
 
 // Coverage runs (.github/workflows/coverage.yml) set `ost_coverage` and
@@ -29,6 +32,7 @@ mod launcher_badge;
 mod link_gate;
 mod lock_watch;
 mod loopback_ws;
+mod meeting_palette;
 mod mem_trim;
 #[cfg(feature = "test-harness")]
 mod net_guard_test;
@@ -50,6 +54,10 @@ mod video_effects;
 mod video_item;
 #[cfg(feature = "test-harness")]
 mod video_item_test;
+mod video_pace;
+mod web_sso;
+#[cfg(feature = "test-harness")]
+mod websso_redirect_test;
 mod window_tool;
 mod work_location;
 
@@ -61,6 +69,8 @@ unsafe extern "C" {
     /// sets it (src/webengine.cpp; Qt WebEngine itself is loaded when a web
     /// page is first shown).
     fn ost_webengine_initialize();
+    /// Opaque windows ask for no alpha channel (src/native.cpp, TASK-0860).
+    fn ost_opaque_surfaces();
     /// Qt WebEngine's libraries opened on the calling thread (its QML
     /// plugin, at Qt's QML path), ahead of the silent renewal; true once
     /// they are (src/webengine.cpp).
@@ -76,6 +86,9 @@ unsafe extern "C" {
     /// Quitting, after the QML engine went and before the application
     /// goes: the web views still there are deleted; returns how many.
     fn ost_quit_web_finish() -> core::ffi::c_int;
+    // src/native.cpp: SIGTERM, SIGINT and SIGHUP end the event loop as
+    // Quit does (TASK-0864); false if the pipe couldn't be made.
+    fn ost_quit_on_signals() -> bool;
     /// Development: load QML from a directory (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_dev_qml_dir(engine: *mut core::ffi::c_void, dir: *const core::ffi::c_char);
@@ -453,6 +466,32 @@ fn use_own_qml_cache() {
     unsafe { std::env::set_var("QML_DISK_CACHE_PATH", &dir) };
 }
 
+/// Qt Quick's scene graph without its depth buffer (`QSG_NO_DEPTH_BUFFER=1`), unless the user set
+/// the variable themselves: any value is theirs. (Qt reads any non-empty value, "0" too, as "no
+/// depth buffer", and an empty one as unset, so `QSG_NO_DEPTH_BUFFER=` keeps Qt's depth buffer.) With the depth buffer, a Rectangle
+/// whose `border` has been read (by OST's own code, an inspector or the QML debugger) is drawn as
+/// an opaque (0,0,0,0) box, black, whenever its colour goes fully transparent: QTBUG-137166,
+/// reproduced on Qt 6.10.2, 6.11.2 and 6.12.1 (TASK-0877). Without it that can't happen, and it
+/// cost nothing measurable: frame pacing, chat switches, startup and CPU on linuxlt's Intel GPU and
+/// on llvmpipe, where it used ~7% less CPU (TASK-0877's ABBA runs, 2026-12-18 and 19). The value to
+/// set, or None to leave the environment as it is.
+fn qsg_depth_buffer_default(user_set: Option<&std::ffi::OsStr>) -> Option<&'static str> {
+    match user_set {
+        Some(_) => None,
+        None => Some("1"),
+    }
+}
+
+/// Applies [`qsg_depth_buffer_default`]. Called first in `main`, before any other thread and before
+/// Qt reads it (the scene graph renderer, when the first window renders).
+fn use_no_depth_buffer() {
+    if let Some(v) = qsg_depth_buffer_default(std::env::var_os("QSG_NO_DEPTH_BUFFER").as_deref()) {
+        // SAFETY: called first thing in `main`, before any other thread exists to read the
+        // environment (as use_own_qml_cache).
+        unsafe { std::env::set_var("QSG_NO_DEPTH_BUFFER", v) };
+    }
+}
+
 /// Whether `dir` is a folder [`use_own_qml_cache`] chooses: a key folder
 /// under `root` (16 hex digits), any build's.
 fn is_own_qml_cache(root: &std::path::Path, dir: &std::path::Path) -> bool {
@@ -492,6 +531,22 @@ fn remove_other_qml_caches() {
         });
     if let Err(e) = spawned {
         tracing::warn!("QML cache sweep not started: {e}");
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod no_depth_buffer_tests {
+    use std::ffi::OsStr;
+
+    /// OST turns the scene graph's depth buffer off (QTBUG-137166, TASK-0877), but a value the
+    /// user set, any value, is left alone (an empty one is how they keep Qt's depth buffer).
+    #[test]
+    fn the_depth_buffer_is_off_unless_the_user_chose() {
+        assert_eq!(crate::qsg_depth_buffer_default(None), Some("1"));
+        assert_eq!(crate::qsg_depth_buffer_default(Some(OsStr::new("0"))), None);
+        assert_eq!(crate::qsg_depth_buffer_default(Some(OsStr::new("1"))), None);
+        assert_eq!(crate::qsg_depth_buffer_default(Some(OsStr::new(""))), None);
     }
 }
 
@@ -956,10 +1011,17 @@ fn main() {
     teams_cli::api::client::use_desktop_wording();
     prepare_private_folders();
     use_own_qml_cache();
+    use_no_depth_buffer();
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // A harness run's calendar changes reach OST test accounts only
+    // (TASK-0841); never in a normal build.
+    teams_cli::api::harness_guard::set_harness_run(teams_cli::api::harness_guard::harness_flags(
+        cfg!(feature = "test-harness"),
+        &args,
+    ));
     let check_web = args.iter().any(|a| a == CHECK_WEB_FLAG);
     // Release builds: the test harness's flags aren't there to take.
     #[cfg(not(feature = "test-harness"))]
@@ -989,6 +1051,8 @@ fn main() {
     // them: the test tooling drives OST's pages through
     // QTWEBENGINE_REMOTE_DEBUGGING). Logged once the log is open.
     let mut ignored_env = Vec::new();
+    #[cfg(feature = "test-harness")]
+    let mut sso_redirect_servers = None;
     {
         let env = webengine_env(
             cfg!(feature = "test-harness"),
@@ -1011,6 +1075,18 @@ fn main() {
             ));
         }
         let mut flags = env.chromium_flags;
+        // --websso-redirect-test: its servers' sockets, and Chromium's own
+        // host mapping to them (test-harness builds; TASK-0773).
+        #[cfg(feature = "test-harness")]
+        if args.iter().any(|a| a == websso_redirect_test::FLAG) {
+            match websso_redirect_test::bind() {
+                Ok((servers, extra)) => {
+                    flags = format!("{flags} {extra}").trim().to_string();
+                    sso_redirect_servers = Some(servers);
+                }
+                Err(e) => eprintln!("WEBSSOREDIRECT FAIL no sockets: {e}"),
+            }
+        }
         // Teams' video filter app runs in a view nobody looks at (and keeps
         // running while OST's main window is hidden): Chromium must not
         // slow its timers or rendering then. The flags are process-wide,
@@ -1099,6 +1175,12 @@ fn main() {
     // first or not), for diagnostics and audits (TASK-0520).
     tracing::info!(target: "ost_tls", "TLS: {}", teams_cli::tls::summary());
     backend::apply_policy_at_start();
+    // Unsandboxed, OST names itself to xdg-desktop-portal before any portal
+    // request (once, as the registry allows; each portal path waits for it):
+    // KDE's camera portal cancels an app it can't name (TASK-0819).
+    if !check_web {
+        backend::runtime().spawn(teams_cli::calling::global_shortcuts::register_host_app());
+    }
 
     // Qt's and QML's messages lose credentials as OST's logs do.
     // SAFETY: no arguments; installs ost_qt_message (thread-safe, as Qt's
@@ -1111,7 +1193,20 @@ fn main() {
     // SAFETY: no arguments; on the main thread, once, before the
     // QGuiApplication exists, as the graphics API must be chosen.
     unsafe { ost_webengine_initialize() };
+    // Before the application: OST's windows commit no alpha channel (only
+    // its see-through overlays ask for one), so no compositor shows the
+    // desktop through them (TASK-0860).
+    // SAFETY: no arguments; on the main thread, once, before the
+    // QGuiApplication exists, as Qt wants the default surface format set.
+    unsafe { ost_opaque_surfaces() };
     let mut app = QGuiApplication::new();
+    // A logout, systemctl stop or kill quits as Quit does: the teardown
+    // below runs, so Qt WebEngine ends its zygote and renderers first
+    // (TASK-0864).
+    // SAFETY: on the main (GUI) thread, the application just made.
+    if !app.is_null() && !unsafe { ost_quit_on_signals() } {
+        tracing::warn!("quit on SIGTERM: no pipe; a signal ends OST without its teardown");
+    }
     // Wayland compositors match windows to io.github.RandyNorthrup.ost.desktop
     // by app id, which is how the window gets the OST icon.
     QGuiApplication::set_desktop_file_name(&QString::from("io.github.RandyNorthrup.ost"));
@@ -1138,6 +1233,7 @@ fn main() {
             || a.starts_with("--video-item-")
             || a.starts_with("--net-guard-test")
             || a == "--glue-test"
+            || a == "--quit-signal-test"
             || a == CHECK_WEB_FLAG
     }) {
         backend::prefetch_overview();
@@ -1150,12 +1246,20 @@ fn main() {
         unsafe { ost_enable_qml_debugging() };
     }
     #[cfg(feature = "test-harness")]
+    if let Some(servers) = sso_redirect_servers.take() {
+        websso_redirect_test::serve(servers);
+    }
+    #[cfg(feature = "test-harness")]
     let video_test = video_item_test::start(&args);
     #[cfg(feature = "test-harness")]
     let guard_test = net_guard_test::start(&args);
     // --glue-test: the C++ glue QML calls, on their own (TASK-0591).
     #[cfg(feature = "test-harness")]
     let glue_test = args.iter().any(|a| a == "--glue-test");
+    // --quit-signal-test: --check-web's page, staying open, so a SIGTERM
+    // can be checked to quit through the teardown below (TASK-0864).
+    #[cfg(feature = "test-harness")]
+    let quit_signal_test = args.iter().any(|a| a == "--quit-signal-test");
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // OST_QML_DIR (development, test-harness builds only): QML from a
@@ -1245,7 +1349,7 @@ fn main() {
                 &cxx_qt_lib::QByteArray::from(include_str!("glue_test.qml")),
                 &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/GlueTest.qml"),
             );
-        } else if check_web {
+        } else if check_web || quit_signal_test {
             load_check_web(engine.as_mut());
         } else {
             engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
@@ -1538,6 +1642,7 @@ mod tests {
             (&["--nav-test"][..], "--nav-test"),
             (&["--cal-test", "--cal-page-steps=cv.x()"], "--cal-test"),
             (&["--loop-test"], "--loop-test"),
+            (&["--quit-signal-test"], "--quit-signal-test"),
             (&["/tmp/shot.png"], "/tmp/shot.png"),
             (&["--room", "--shots=/tmp"], "--shots=/tmp"),
             (&["--tray"], "--tray"),

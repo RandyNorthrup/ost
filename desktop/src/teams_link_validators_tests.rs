@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What a Teams link may name: chat and channel ids, message ids, people's
 //! addresses, SharePoint file addresses.
 

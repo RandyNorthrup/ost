@@ -1,6 +1,10 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // The Calls app's Intelligent call delegation pane (Teams 26304's
 // calls-main-app CallsTabPAOnboardingContainer and its summary pane), the
@@ -51,8 +55,8 @@ Item {
     function go(st) { step = st; saveFailed = false; const i = steps.indexOf(st); if (i > reached) reached = i }
     function reset() { step = completed || on ? "summary" : "splash"; reached = 0; added = []; removed = []; saveFailed = false; enabling = ""; vipSaves = [] }
 
-    function set(patch) { settingsBackend.changeSetting("mt", "attendant", JSON.stringify(patch)) }
-    function markCompleted() { settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ callingUserSettings: { paOnboardingCompleted: true } })) }
+    function set(patch) { Backends.settings.changeSetting("mt", "attendant", JSON.stringify(patch)) }
+    function markCompleted() { Backends.settings.changeSetting("prop", "userPersonalSettings", JSON.stringify({ callingUserSettings: { paOnboardingCompleted: true } })) }
     function screening(kind, v) {
         if (kind === "external") set({ enableInboundFederatedCalls: v === "automatic", enableInboundPSTNCalls: v === "automatic", enableManualExternalCalls: v !== "automatic" })
         else set({ enableInboundInternalCalls: v === "automatic", enableManualInternalCalls: v !== "automatic" })
@@ -65,18 +69,18 @@ Item {
     // The enabling save's own body: other attendant saves (a screening
     // choice still on its way) neither finish nor fail it.
     readonly property string enableBody: JSON.stringify({ isEnabled: true })
-    function enable(then) { saveFailed = false; enabling = then; settingsBackend.changeSetting("mt", "attendant", enableBody) }
+    function enable(then) { saveFailed = false; enabling = then; Backends.settings.changeSetting("mt", "attendant", enableBody) }
     function enableNow() { enable("confirm") }
     function enableAndComplete() { enable("congrats") }
     function enableAndTest() { enable("test") }
     Connections {
-        target: settingsBackend
+        target: Backends.settings
         function onSettingSaved(name, value) {
             if (name !== "attendant" || value !== root.enableBody || !root.enabling) return
             const then = root.enabling
             root.enabling = ""
             root.markCompleted()
-            if (then === "test") callBackend.callPersonalAttendant()
+            if (then === "test") Backends.call.callPersonalAttendant()
             root.step = then === "confirm" ? "confirm" : "congrats"
         }
         function onSettingFailed(name, value) {
@@ -97,7 +101,7 @@ Item {
     })
     readonly property var languages: {
         let codes = []
-        try { codes = JSON.parse(backend.ecsSetting("calling", "personalAttendantSupportedLanguages") || "[]") } catch (e) {}
+        try { codes = JSON.parse(Backends.core.ecsSetting("calling", "personalAttendantSupportedLanguages") || "[]") } catch (e) {}
         if (!Array.isArray(codes) || !codes.length) codes = ["ar-SA", "zh-CN", "zh-TW", "cs-CZ", "da-DK", "nl-NL", "en-AU", "en-GB", "en-US", "fi-FI", "fr-CA", "fr-FR", "de-DE", "el-GR", "hi-IN", "id-ID", "it-IT", "ja-JP", "ko-KR", "nb-NO", "pl-PL", "pt-BR", "ru-RU", "es-ES", "es-US", "sv-SE", "th-TH", "tr-TR"]
         return codes.filter(c => !!languageNames[c]).map(c => ({ code: c, name: languageNames[c] }))
     }
@@ -109,13 +113,13 @@ Item {
     property var vips: []
     property var added: []
     property var removed: []
-    readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    readonly property var names: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
     // The names of people picked here (from the search result), for the
     // rows of additions not saved yet.
     property var pickedNames: ({})
     function nameOf(m) { return names[m] || pickedNames[m] || "" }
     readonly property var shownVips: vips.filter(m => removed.indexOf(m) < 0).concat(added.filter(m => vips.indexOf(m) < 0 && removed.indexOf(m) < 0))
-    function loadVips() { chatBackend.channelAction("people-list", "", "", JSON.stringify({ list: "priority" })) }
+    function loadVips() { Backends.chat.channelAction("people-list", "", "", JSON.stringify({ list: "priority" })) }
     // Teams' Exemptions Continue: the error hides, the button says "Saving
     // your settings" while every addition and removal is saved, and only
     // when all of them succeeded does Review settings come; otherwise "We
@@ -132,7 +136,7 @@ Item {
         if (!ops.length) { go("review"); return }
         vipFailed = false
         vipSaves = ops.map(o => o[0] + "|" + o[1])
-        if (!dryForTest) ops.forEach(o => chatBackend.channelAction(o[0], "", "", JSON.stringify({ list: "priority", mri: o[1] })))
+        if (!dryForTest) ops.forEach(o => Backends.chat.channelAction(o[0], "", "", JSON.stringify({ list: "priority", mri: o[1] })))
     }
     function vipSaved(r) {
         if (r.ok) loadVips()
@@ -145,13 +149,13 @@ Item {
         else go("review")
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "people-list" && r.ok && r.data && r.data.list === "priority") {
                 root.vips = r.data.mris || []
                 const want = root.vips.filter(m => !root.names[m])
-                if (want.length) backend.resolveNames(JSON.stringify(want))
+                if (want.length) Backends.core.resolveNames(JSON.stringify(want))
             } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.list === "priority") root.vipSaved(r)
         }
     }
@@ -393,13 +397,13 @@ Item {
                         Text { visible: !vipField.text; text: qsTr("Add people"); color: root.th.textTertiary; font: vipField.font }
                         Accessible.name: qsTr("Add people")
                     }
-                    Timer { id: vipDelay; interval: 300; onTriggered: chatBackend.searchPeople(vipField.text.trim()) }
+                    Timer { id: vipDelay; interval: 300; onTriggered: Backends.chat.searchPeople(vipField.text.trim()) }
                 }
                 Column {
                     visible: vipField.text.trim().length > 1
                     width: parent.width
                     Repeater {
-                        model: { const p = chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []; return p.slice(0, 5) }
+                        model: { const p = Backends.chat.peopleJson ? JSON.parse(Backends.chat.peopleJson) : []; return p.slice(0, 5) }
                         Rectangle {
                             id: hcVipHit
                             required property var modelData

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! List the catalog's apps that unfurl links (input extensions with
 //! `messageHandlers` domains) with your entitlement state, and the ECS
 //! settings link unfurling and suggested replies read (debugging aid):

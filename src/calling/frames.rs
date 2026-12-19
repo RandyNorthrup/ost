@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The latest decoded video frame of each stream ("remote", "self"),
 //! shared between the media threads that produce them and the UI that
 //! draws them. Each publish bumps a sequence number so a drawer knows

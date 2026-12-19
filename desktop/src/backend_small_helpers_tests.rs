@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Small backend helpers: your presence for the header, the policy's
 //! refusal of the signed-in account, the system's zone, Edge on the PATH.
 
@@ -46,4 +49,19 @@ fn the_systems_zone_and_edge_are_found_or_not() {
     if let Some(e) = edge_command() {
         assert!(e.starts_with("microsoft-edge"), "{e}");
     }
+}
+
+/// TASK-0707: with the chat endpoint kept across runs, a call event tagged
+/// by an earlier run's call is dropped before it can touch this run's calls;
+/// this run's calls' tagged events and untagged events go on.
+#[test]
+fn a_call_event_from_an_earlier_run_is_dropped() {
+    let ours = teams_cli::calling::outgoing::new_call_tag();
+    assert!(!event_of_another_run(Some(&ours)));
+    assert!(event_of_another_run(Some("0123456789ab")));
+    assert!(!event_of_another_run(None));
+    let json = format!(r#"{{"callAgentPath":"conversation/conversationEnd/","callTag":"{ours}"}}"#);
+    assert!(!event_of_another_run(event_call_tag(&json).as_deref()));
+    let old = r#"{"callAgentPath":"conversation/conversationEnd/","callTag":"0123456789ab"}"#;
+    assert!(event_of_another_run(event_call_tag(old).as_deref()));
 }

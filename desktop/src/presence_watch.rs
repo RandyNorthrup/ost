@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Whom the minute presence poll keeps up to date: the 1:1 chats' people,
 //! you, and the people views asked about lately (`load_presences`:
 //! channel posts' authors, people cards), the most recently asked first.

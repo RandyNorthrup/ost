@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams' message grouping (desktop/qml/message_group.mjs, TASK-0615).
 // `node --test desktop/tests/`.
 import { test } from "node:test";

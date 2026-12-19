@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
@@ -31,6 +34,8 @@ import QtMultimedia
 //   pointer was there when it appeared) holds it only 2 s.
 Window {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     title: qsTr("OST notifications")
     // Not the main window's transient: Qt moves a transient to its parent's
     // screen, so a banner followed the main window to another monitor;
@@ -102,7 +107,7 @@ Window {
     /// Settings ▸ Notifications ▸ Size: Compact.
     property bool compact: false
     readonly property bool leftSide: corner.endsWith("L")
-    readonly property color fill: theme.hc("#444791", "#FFFFFF")
+    readonly property color fill: root.th.hc("#444791", "#FFFFFF")
     /// The app's icon and name in the header (Teams' own there).
     readonly property string appName: "OST"
 
@@ -416,7 +421,7 @@ Window {
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: root.appName
-            font.family: theme.font; font.pixelSize: 12
+            font.family: root.th.font; font.pixelSize: 12
             color: "white"
         }
         UrgentBadge { visible: hd.urgent; x: appTitle.x + appTitle.implicitWidth + 8; y: 14 }
@@ -427,8 +432,8 @@ Window {
     component UrgentBadge: Rectangle {
         id: hcFill1
         width: 16; height: 16; radius: 8
-        color: theme.hc("white", "#000000")
-        FluentIcon { anchors.centerIn: parent; name: "important-20-filled"; size: 12; color: theme.onFill(hcFill1, theme.hc("#D13438", "#FFFFFF")) }
+        color: root.th.hc("white", "#000000")
+        FluentIcon { anchors.centerIn: parent; name: "important-20-filled"; size: 12; color: root.th.onFill(hcFill1, root.th.hc("#D13438", "#FFFFFF")) }
     }
 
     // A transparent header button (Fluent's medium 32 x 31.3, small 24 x
@@ -465,18 +470,18 @@ Window {
             // Teams: before the button, level with its top.
             x: -width - 4; y: 0
             padding: 4
-            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: Rectangle {
                 id: hcFill2
                 implicitWidth: settingsText.implicitWidth + 46; implicitHeight: 32
                 radius: 4
-                color: settingsHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "settings-20"; size: 20; color: theme.onFill(hcFill2, theme.text) }
+                color: settingsHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "settings-20"; size: 20; color: root.th.onFill(hcFill2, root.th.text) }
                 Text {
                     id: settingsText
                     x: 36; anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Go to Notification settings")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, root.th.text)
                 }
                 HoverHandler { id: settingsHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea { anchors.fill: parent; onClicked: { moreMenu.close(); root.openSettings() } }
@@ -502,7 +507,7 @@ Window {
             // 138 x 32 for four reactions.
             x: rb.width - width; y: rb.height
             padding: 0
-            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: Row {
                 leftPadding: 4.67; rightPadding: 5.33; topPadding: 0.67; height: 32
                 Repeater {
@@ -516,7 +521,7 @@ Window {
                         required property var modelData
                         readonly property string key: typeof modelData === "string" ? modelData : (modelData.key || modelData.id || "")
                         width: 32; height: 31.33; radius: 4
-                        color: emoHover.hovered ? theme.menuHover : "transparent"
+                        color: emoHover.hovered ? root.th.menuHover : "transparent"
                         Emoticon { anchors.centerIn: parent; size: 20; key: parent.key }
                         HoverHandler { id: emoHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea { anchors.fill: parent; onClicked: { reactMenu.close(); rb.reacted(parent.key) } }
@@ -543,8 +548,8 @@ Window {
             id: hcFill3
             visible: !!toast && toast.kind === "test"
             anchors.fill: parent; radius: width / 2
-            color: theme.hc("white", "#000000")
-            FluentIcon { anchors.centerIn: parent; name: "alert-20"; size: Math.round(parent.width / 2); color: theme.onFill(hcFill3, theme.brandFill) }
+            color: root.th.hc("white", "#000000")
+            FluentIcon { anchors.centerIn: parent; name: "alert-20"; size: Math.round(parent.width / 2); color: root.th.onFill(hcFill3, root.th.brandFill) }
         }
     }
 
@@ -555,14 +560,14 @@ Window {
         property alias input: field
         signal sent()
         height: 32; radius: 4
-        color: theme.hc("#383966", "#FFFFFF")
+        color: root.th.hc("#383966", "#FFFFFF")
         TextInput {
             id: field
             x: 12.67; width: parent.width - 12.67 - 34; height: parent.height
             verticalAlignment: TextInput.AlignVCenter
             clip: true
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.onFill(qr, "white"); selectionColor: theme.hc("#7579EB", "#1AEBFF"); selectedTextColor: theme.hc("white", "#000000")
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.onFill(qr, "white"); selectionColor: root.th.hc("#7579EB", "#1AEBFF"); selectedTextColor: root.th.hc("white", "#000000")
             // (Focus inside the banner never asks for the keyboard by
             // itself: only a click here or Ctrl+Alt+T does.)
             Keys.onReturnPressed: event => { if (!(event.modifiers & Qt.ShiftModifier)) qr.send() }
@@ -571,7 +576,7 @@ Window {
                 visible: !field.text.length
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Send a quick reply")
-                font: field.font; color: theme.onFill(qr, "white")
+                font: field.font; color: root.th.onFill(qr, "white")
             }
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Send a quick reply")
@@ -633,7 +638,7 @@ Window {
                     textFormat: Text.PlainText
                     text: sc.toast ? sc.toast.title : ""
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: "white"
                 }
                 Text {
@@ -643,7 +648,7 @@ Window {
                     textFormat: Text.PlainText
                     text: sc.toast ? (sc.toast.subtitle || "") : ""
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     color: "white"
                 }
                 Text {
@@ -655,7 +660,7 @@ Window {
                     maximumLineCount: sc.toast && sc.toast.subtitle ? 1 : 2
                     elide: Text.ElideRight
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     color: "white"
                 }
             }
@@ -680,7 +685,7 @@ Window {
                     textFormat: Text.PlainText
                     text: sc.toast ? (sc.replying ? (sc.toast.text || "") : sc.toast.title) : ""
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; font.weight: sc.replying ? Font.Normal : Font.DemiBold
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: sc.replying ? Font.Normal : Font.DemiBold
                     color: "white"
                 }
                 Row {
@@ -701,7 +706,7 @@ Window {
                     textFormat: Text.PlainText
                     text: sc.toast ? (sc.toast.subtitle || sc.toast.text || "") : ""
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     color: "white"
                 }
                 // Teams' Reply (small outline button) while the card is held.
@@ -711,12 +716,12 @@ Window {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     width: replyRow.implicitWidth + 17.33; height: 23.33; radius: 4
                     color: "transparent"
-                    border.width: 1; border.color: replyHover.hovered ? theme.hc("white", "#1AEBFF") : Qt.rgba(1, 1, 1, 0.2)
+                    border.width: 1; border.color: replyHover.hovered ? root.th.hc("white", "#1AEBFF") : Qt.rgba(1, 1, 1, 0.2)
                     Row {
                         id: replyRow
                         anchors.centerIn: parent; spacing: 4
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-reply-20"; size: 20; color: "white" }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Reply"); font.family: theme.font; font.pixelSize: 12; color: "white" }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Reply"); font.family: root.th.font; font.pixelSize: 12; color: "white" }
                     }
                     HoverHandler { id: replyHover; cursorShape: Qt.PointingHandCursor }
                     MouseArea { anchors.fill: parent; onClicked: { sc.replying = true; root.takeKeys(compactReply.input) } }
@@ -788,7 +793,7 @@ Window {
                 textFormat: Text.PlainText
                 text: mc.toast ? mc.toast.title : ""
                 elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: "white"
             }
             Text {
@@ -799,7 +804,7 @@ Window {
                 text: mc.toast ? (mc.toast.text || "") : ""
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14
+                font.family: root.th.font; font.pixelSize: 14
                 color: "white"
             }
             Actions { visible: !root.compact; x: 16; y: 210; width: 328; toast: mc.toast; onPicked: id => mc.act(id) }
@@ -815,7 +820,7 @@ Window {
                     textFormat: Text.PlainText
                     text: mc.toast ? mc.toast.title : ""
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: "white"
                 }
                 Row {
@@ -832,7 +837,7 @@ Window {
                 text: mc.toast ? (mc.toast.text || "") : ""
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14
+                font.family: root.th.font; font.pixelSize: 14
                 color: "white"
             }
             Actions { visible: root.compact; x: 16; y: 86; width: 332; toast: mc.toast; onPicked: id => mc.act(id) }
@@ -855,7 +860,7 @@ Window {
                 readonly property bool primary: index === 0
                 width: (acts.width - acts.spacing * (acts.list.length - 1)) / Math.max(1, acts.list.length)
                 height: 32; radius: 4
-                color: primary ? (abMouse.pressed ? theme.hc("#C5CBFA", "#1AEBFF") : abHover.hovered ? theme.hc("#E8EBFA", "#1AEBFF") : theme.hc("white", "#000000"))
+                color: primary ? (abMouse.pressed ? root.th.hc("#C5CBFA", "#1AEBFF") : abHover.hovered ? root.th.hc("#E8EBFA", "#1AEBFF") : root.th.hc("white", "#000000"))
                                : (abMouse.pressed ? Qt.rgba(0, 0, 0, 0.3) : abHover.hovered ? Qt.rgba(0, 0, 0, 0.1) : "transparent")
                 border.width: 1; border.color: "white"
                 Row {
@@ -863,14 +868,14 @@ Window {
                     FluentIcon {
                         anchors.verticalCenter: parent.verticalCenter
                         name: ab.modelData.id === "join" ? "video-20" : "chat-20"
-                        size: 20; color: theme.onFill(ab, ab.primary ? theme.hc("#242424", "#FFFFFF") : "white")
+                        size: 20; color: root.th.onFill(ab, ab.primary ? root.th.hc("#242424", "#FFFFFF") : "white")
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: ab.modelData.label
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.onFill(ab, ab.primary ? theme.hc("#242424", "#FFFFFF") : "white")
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.onFill(ab, ab.primary ? root.th.hc("#242424", "#FFFFFF") : "white")
                     }
                 }
                 HoverHandler { id: abHover; cursorShape: Qt.PointingHandCursor }
@@ -970,7 +975,7 @@ Window {
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
                         text: cc.header ? cc.header.title : ""; elide: Text.ElideRight
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         color: "white"
                     }
                     Text {
@@ -978,7 +983,7 @@ Window {
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
                         text: cc.header ? cc.header.name : ""; elide: Text.ElideRight
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: "white"
                     }
                 }
@@ -1001,7 +1006,7 @@ Window {
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: cc.peer; elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: "white"
             }
             Text {
@@ -1011,7 +1016,7 @@ Window {
                 textFormat: Text.PlainText
                 text: cc.line  // Teams says it for video calls too
                 elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14
+                font.family: root.th.font; font.pixelSize: 14
                 color: "white"
             }
 
@@ -1024,7 +1029,7 @@ Window {
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: cc.peer; elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     color: "white"
                 }
                 Row {
@@ -1042,7 +1047,7 @@ Window {
                 textFormat: Text.PlainText
                 text: cc.line  // Teams says it for video calls too
                 elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14
+                font.family: root.th.font; font.pixelSize: 14
                 color: "white"
             }
 
@@ -1071,9 +1076,9 @@ Window {
         property bool decline: false
         signal clicked()
         width: 102.67; height: 32; radius: 4
-        color: decline ? (cbMouse.pressed ? theme.hc("#A4262C", "#1AEBFF") : cbHover.hovered ? theme.hc("#BC2F32", "#1AEBFF") : theme.hc("#D13438", "#000000"))
-                       : (cbMouse.pressed ? theme.hc("#383966", "#1AEBFF") : cbHover.hovered ? theme.hc("#4F52B2", "#1AEBFF") : theme.hc("#5B5FC7", "#FFFFFF"))
-        FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: theme.onFill(cb, "white") }
+        color: decline ? (cbMouse.pressed ? root.th.hc("#A4262C", "#1AEBFF") : cbHover.hovered ? root.th.hc("#BC2F32", "#1AEBFF") : root.th.hc("#D13438", "#000000"))
+                       : (cbMouse.pressed ? root.th.hc("#383966", "#1AEBFF") : cbHover.hovered ? root.th.hc("#4F52B2", "#1AEBFF") : root.th.hc("#5B5FC7", "#FFFFFF"))
+        FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: root.th.onFill(cb, "white") }
         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
         MouseArea { id: cbMouse; anchors.fill: parent; onClicked: cb.clicked() }
         Accessible.role: Accessible.Button

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -33,6 +37,8 @@ import QtQuick.Controls.Basic
 // and discard it?" (No, go back / Yes, discard).
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string kind: "scratch"
     property string page: "form"
     property bool isPublic: false
@@ -132,15 +138,15 @@ Popup {
     modal: true; width: 600; height: 600; padding: 24
     closePolicy: Popup.CloseOnEscape
     onAboutToHide: { discard.close(); namingMenu.close() }
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
+    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
 
     component Label: Row {
         property string text
         property bool required: false
         spacing: 4
-        Text { textFormat: Text.PlainText; text: parent.text; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
-        Text { visible: parent.required; text: "*"; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.redForeground3 }
+        Text { textFormat: Text.PlainText; text: parent.text; font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
+        Text { visible: parent.required; text: "*"; font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.redForeground3 }
     }
     component Btn: Rectangle {
         id: btn
@@ -148,9 +154,9 @@ Popup {
         property bool primary: false
         signal clicked()
         width: Math.max(96, btnText.implicitWidth + 24.67); height: 31.3; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
-        border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
-        Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text) }
+        color: !enabled ? dlg.th.bgDisabled : primary ? (btnHover.hovered ? dlg.th.brandHover : dlg.th.brandFill) : (btnHover.hovered ? dlg.th.menuHover : dlg.th.surface)
+        border.color: primary || !enabled ? "transparent" : dlg.th.stroke; border.width: 0.67
+        Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(btn, !btn.enabled ? dlg.th.disabled : btn.primary ? dlg.th.textOnBrand : dlg.th.text) }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }
         Accessible.role: Accessible.Button
@@ -160,8 +166,8 @@ Popup {
         id: hcFill1
         signal clicked()
         x: 518.7; y: 0; width: 32; height: 31.3; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: closeHover.hovered ? dlg.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dlg.th.onFill(hcFill1, dlg.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: parent.clicked() }
         Accessible.role: Accessible.Button
@@ -169,17 +175,17 @@ Popup {
     }
     component Title: Text {
         width: 510.7; wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+        font.family: dlg.th.font; font.pixelSize: 18; font.weight: Font.Bold
         lineHeight: 28; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        color: dlg.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
     component Link: Text {
         id: link
         property string url
-        font.family: theme.font; font.pixelSize: 13; lineHeight: 20; lineHeightMode: Text.FixedHeight
-        color: theme.brandForeground1
+        font.family: dlg.th.font; font.pixelSize: 13; lineHeight: 20; lineHeightMode: Text.FixedHeight
+        color: dlg.th.brandForeground1
         HoverHandler { id: linkHover; cursorShape: Qt.PointingHandCursor }
         font.underline: linkHover.hovered
         TapHandler { onTapped: backend.openExternal(link.url) }
@@ -207,11 +213,11 @@ Popup {
         Row {
             visible: form.scratch
             y: dlg.fromPage ? 40 : 37.3
-            Text { text: qsTr("You're creating a team from scratch.") + " "; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { text: qsTr("You're creating a team from scratch.") + " "; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text }
             Text {
                 text: qsTr("More create team options")
-                font.family: theme.font; font.pixelSize: 14; font.underline: true
-                color: theme.brandForeground1
+                font.family: dlg.th.font; font.pixelSize: 14; font.underline: true
+                color: dlg.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { dlg.close(); dlg.moreOptions() } }
                 Accessible.role: Accessible.Link
@@ -238,43 +244,43 @@ Popup {
                 Label { text: qsTr("Team name"); required: true }
                 Rectangle {
                     y: 20; width: parent.width; height: 32; radius: 4
-                    color: theme.inputFilled
+                    color: dlg.th.inputFilled
                     // Teams' Required: a #D13438 outline, its error glyph and
                     // the message (12/16 #BC2F32) 2 under the field; what
                     // follows moves down 18.
-                    border.color: dlg.nameError ? theme.pick("#D13438", "#DC626D", "#FFFFFF") : "transparent"; border.width: 0.67
-                    FluentIcon { visible: dlg.nameError; x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 16; color: theme.pick("#D13438", "#DC626D", "#FFFFFF") }
-                    Text { visible: dlg.nameError; y: 34; text: qsTr("Required"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.pick("#BC2F32", "#DC626D", "#FFFFFF") }
+                    border.color: dlg.nameError ? dlg.th.pick("#D13438", "#DC626D", "#FFFFFF") : "transparent"; border.width: 0.67
+                    FluentIcon { visible: dlg.nameError; x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 16; color: dlg.th.pick("#D13438", "#DC626D", "#FFFFFF") }
+                    Text { visible: dlg.nameError; y: 34; text: qsTr("Required"); font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.pick("#BC2F32", "#DC626D", "#FFFFFF") }
                     TextInput {
                         id: nameField
                         onActiveFocusChanged: if (!activeFocus) dlg.nameTouched = true
                         x: 12; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
                         maximumLength: 256
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
                         clip: true; selectByMouse: true
-                        Text { visible: !nameField.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Give your team a name"); font: nameField.font; color: theme.textSecondary }
+                        Text { visible: !nameField.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Give your team a name"); font: nameField.font; color: dlg.th.textSecondary }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Team name")
                     }
-                    FluentIcon { visible: dlg.nameOk && !dlg.nameError; x: parent.width - 32; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-circle-20"; size: 20; color: theme.textSecondary }
-                    Rectangle { visible: nameField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+                    FluentIcon { visible: dlg.nameOk && !dlg.nameError; x: parent.width - 32; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-circle-20"; size: 20; color: dlg.th.textSecondary }
+                    Rectangle { visible: nameField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
                 }
                 Label { y: (form.scratch ? 71 : form.clone ? 66 : 71) + fieldCol.shift; text: qsTr("Description") }
                 Rectangle {
                     y: (form.scratch ? 71 : form.clone ? 66 : 71) + 20 + fieldCol.shift
                     width: parent.width; height: 78; radius: 4
-                    color: theme.inputFilled; border.color: theme.transparentStroke
+                    color: dlg.th.inputFilled; border.color: dlg.th.transparentStroke
                     TextEdit {
                         id: descField
                         x: 12; y: 6; width: parent.width - 24; height: parent.height - 12
                         wrapMode: TextEdit.Wrap
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
                         clip: true; selectByMouse: true
-                        Text { visible: !descField.text; text: qsTr("Let people know what this team is all about"); font: descField.font; color: theme.textSecondary }
+                        Text { visible: !descField.text; text: qsTr("Let people know what this team is all about"); font: descField.font; color: dlg.th.textSecondary }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Description")
                     }
-                    Rectangle { visible: descField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+                    Rectangle { visible: descField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
                 }
                 // Team type (scratch, template): a button to the type page.
                 Label { visible: !form.clone; y: 188 + fieldCol.shift; text: qsTr("Team type") }
@@ -282,12 +288,12 @@ Popup {
                     id: typeButton
                     visible: !form.clone
                     y: 216 + fieldCol.shift; width: 102.9; height: 31.3; radius: 4
-                    color: typeHover.hovered ? theme.menuHover : theme.surface
-                    border.color: theme.stroke; border.width: 0.67
+                    color: typeHover.hovered ? dlg.th.menuHover : dlg.th.surface
+                    border.color: dlg.th.stroke; border.width: 0.67
                     Row {
                         anchors.centerIn: parent; spacing: 6
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: dlg.isPublic ? "globe-20" : "lock-closed-20"; size: 20; color: theme.onFill(typeButton, theme.text) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: dlg.isPublic ? qsTr("Public") : qsTr("Private"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(typeButton, theme.text) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: dlg.isPublic ? "globe-20" : "lock-closed-20"; size: 20; color: dlg.th.onFill(typeButton, dlg.th.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: dlg.isPublic ? qsTr("Public") : qsTr("Private"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(typeButton, dlg.th.text) }
                     }
                     HoverHandler { id: typeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.page = "type" }
@@ -305,7 +311,7 @@ Popup {
                     Rectangle {
                         width: 20; height: 20; radius: 4
                         color: "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "info-12"; size: 12; color: theme.textStrong }
+                        FluentIcon { anchors.centerIn: parent; name: "info-12"; size: 12; color: dlg.th.textStrong }
                         HoverHandler { id: infoHover }
                         ToolTip.visible: infoHover.hovered
                         ToolTip.text: qsTr("We create the first channel for you. It'll have basic controls and use the team description, if you added one.")
@@ -316,12 +322,12 @@ Popup {
                 Rectangle {
                     visible: form.scratch
                     y: 286.3 + fieldCol.shift; width: parent.width; height: 32; radius: 4
-                    color: theme.inputFilled; border.color: theme.transparentStroke
+                    color: dlg.th.inputFilled; border.color: dlg.th.transparentStroke
                     TextInput {
                         id: firstField
                         x: 12; width: 501.3; anchors.verticalCenter: parent.verticalCenter
                         maximumLength: 50
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
                         clip: true; selectByMouse: true
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("First channel name")
@@ -329,8 +335,8 @@ Popup {
                     Rectangle {
                         id: namingButton
                         x: 516; y: 4.3; width: 24; height: 23.3; radius: 4
-                        color: namingHover.hovered || namingMenu.opened ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: theme.onFill(namingButton, theme.textStrong) }
+                        color: namingHover.hovered || namingMenu.opened ? dlg.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: dlg.th.onFill(namingButton, dlg.th.textStrong) }
                         HoverHandler { id: namingHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: namingMenu.open() }
                         Accessible.role: Accessible.Button
@@ -342,7 +348,7 @@ Popup {
                             onPicked: firstField.text = "General"
                         }
                     }
-                    Rectangle { visible: firstField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+                    Rectangle { visible: firstField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
                 }
                 // Add Channel Agent (scratch, when offered): Fluent's
                 // checkbox (16 px box 8.7 in, the label 14/20 at 36.7) with
@@ -355,17 +361,17 @@ Popup {
                     Rectangle {
                         id: agentBox
                         x: 8.7; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 2
-                        color: dlg.addAgent ? theme.hc(theme.brand, theme.hcHighlight) : "transparent"
+                        color: dlg.addAgent ? dlg.th.hc(dlg.th.brand, dlg.th.hcHighlight) : "transparent"
                         border.width: dlg.addAgent ? 0 : 1
-                        border.color: theme.pick("#616161", "#D6D6D6", "#FFFFFF")
-                        FluentIcon { visible: dlg.addAgent; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(agentBox, "white") }
+                        border.color: dlg.th.pick("#616161", "#D6D6D6", "#FFFFFF")
+                        FluentIcon { visible: dlg.addAgent; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: dlg.th.onFill(agentBox, "white") }
                     }
                     Text {
                         id: agentLabel
                         x: 36.7; anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Add Channel Agent")
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: dlg.th.text
                     }
                     MouseArea {
                         width: agentLabel.x + agentLabel.implicitWidth; height: parent.height
@@ -376,8 +382,8 @@ Popup {
                         id: agentInfo
                         x: agentLabel.x + agentLabel.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter
                         width: 24; height: 24; radius: 4
-                        color: agentInfoHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "info-16"; size: 16; color: theme.onFill(agentInfo, theme.textStrong) }
+                        color: agentInfoHover.hovered ? dlg.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "info-16"; size: 16; color: dlg.th.onFill(agentInfo, dlg.th.textStrong) }
                         HoverHandler { id: agentInfoHover }
                         ToolTip.visible: agentInfoHover.hovered
                         ToolTip.text: qsTr("Keeps your plans on track and gets your team the answers it needs. It creates status reports, schedules meetings, and more.")
@@ -393,11 +399,11 @@ Popup {
                     id: hcFill2
                     visible: dlg.kind === "template"
                     y: 262.3 + fieldCol.shift; width: 170.9; height: 31.3; radius: 4
-                    color: customHover.hovered ? theme.menuHover : "transparent"
+                    color: customHover.hovered ? dlg.th.menuHover : "transparent"
                     Row {
                         anchors.centerIn: parent; spacing: 6
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize channels"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.brand) }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: theme.onFill(hcFill2, theme.brand) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize channels"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill2, dlg.th.brand) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: dlg.th.onFill(hcFill2, dlg.th.brand) }
                     }
                     HoverHandler { id: customHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { customRepeater.model = dlg.channelNames.slice(); dlg.page = "customize" } }
@@ -405,7 +411,7 @@ Popup {
                     Accessible.name: qsTr("Customize channels")
                 }
                 // Clone: privacy and what to copy.
-                Text { visible: form.clone; y: 178 + fieldCol.shift; text: qsTr("Privacy"); font.family: theme.font; font.pixelSize: 14; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { visible: form.clone; y: 178 + fieldCol.shift; text: qsTr("Privacy"); font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
                 Dropdown {
                     visible: form.clone
                     y: 204.7 + fieldCol.shift; width: 536.7; height: 30
@@ -418,16 +424,16 @@ Popup {
                     visible: form.clone
                     y: 262.8 + fieldCol.shift; width: parent.width; wrapMode: Text.Wrap
                     text: qsTr("Choose what you'd like to include from the original team")
-                    font.family: theme.font; font.pixelSize: 21; font.weight: Font.Bold
+                    font.family: dlg.th.font; font.pixelSize: 21; font.weight: Font.Bold
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: dlg.th.text
                 }
                 Text {
                     visible: form.clone
                     y: 330.2 + fieldCol.shift; width: parent.width; wrapMode: Text.Wrap
                     text: qsTr("Copy apps, settings, and channels over to your new team. Your existing team won't be changed.")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: dlg.th.text
                 }
                 Repeater {
                     model: form.clone ? [
@@ -445,11 +451,11 @@ Popup {
                         Rectangle {
                             id: hcFill3
                             x: 8; y: 10; width: 16; height: 16; radius: 2
-                            color: cb.on && !cb.modelData.fixed ? theme.brand : "transparent"
-                            border.color: cb.modelData.fixed ? theme.disabled : cb.on ? theme.brand : theme.textSecondary; border.width: 0.67
-                            FluentIcon { visible: cb.on; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: theme.onFill(hcFill3, cb.modelData.fixed ? theme.disabled : "white") }
+                            color: cb.on && !cb.modelData.fixed ? dlg.th.brand : "transparent"
+                            border.color: cb.modelData.fixed ? dlg.th.disabled : cb.on ? dlg.th.brand : dlg.th.textSecondary; border.width: 0.67
+                            FluentIcon { visible: cb.on; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: dlg.th.onFill(hcFill3, cb.modelData.fixed ? dlg.th.disabled : "white") }
                         }
-                        Text { id: cbText; x: 36; y: 8; textFormat: Text.PlainText; text: cb.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: cb.modelData.fixed ? theme.disabled : theme.text }
+                        Text { id: cbText; x: 36; y: 8; textFormat: Text.PlainText; text: cb.modelData.label; font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: cb.modelData.fixed ? dlg.th.disabled : dlg.th.text }
                         HoverHandler { enabled: !cb.modelData.fixed; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             enabled: !cb.modelData.fixed
@@ -481,7 +487,7 @@ Popup {
         visible: dlg.page === "type"
         anchors.fill: parent
         Title { y: 0.7; text: qsTr("What kind of team will this be?") }
-        Text { y: 36.7; text: qsTr("Privacy"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { y: 36.7; text: qsTr("Privacy"); font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
         Repeater {
             model: [[false, qsTr("Private"), qsTr("People need permission to join"), "team-type-private.svg"], [true, qsTr("Public"), qsTr("Anyone in your org can join"), "team-type-public.svg"]]
             Rectangle {
@@ -490,11 +496,11 @@ Popup {
                 required property int index
                 readonly property bool chosen: dlg.isPublic === modelData[0]
                 y: 62.7 + index * 77; width: 550.7; height: 75; radius: 4
-                color: chosen || cardHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : theme.surface
-                border.color: theme.stroke; border.width: 0.67
+                color: chosen || cardHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : dlg.th.surface
+                border.color: dlg.th.stroke; border.width: 0.67
                 Image { x: 12.7; y: 12.7; width: 48; height: 48; source: "../assets/illustrations/" + card.modelData[3]; sourceSize: Qt.size(96, 96) }
-                Text { x: 72.7; y: 18.1; textFormat: Text.PlainText; text: card.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, theme.text) }
-                Text { x: 72.7; y: 39.1; textFormat: Text.PlainText; text: card.modelData[2]; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(card, theme.text) }
+                Text { x: 72.7; y: 18.1; textFormat: Text.PlainText; text: card.modelData[1]; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.onFill(card, dlg.th.text) }
+                Text { x: 72.7; y: 39.1; textFormat: Text.PlainText; text: card.modelData[2]; font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.onFill(card, dlg.th.text) }
                 HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { dlg.isPublic = card.modelData[0]; dlg.page = "form" } }
                 Accessible.role: Accessible.Button
@@ -505,11 +511,11 @@ Popup {
         Rectangle {
             id: hcFill4
             y: 520; width: 96; height: 31.3; radius: 4
-            color: backHover.hovered ? theme.menuHover : "transparent"
+            color: backHover.hovered ? dlg.th.menuHover : "transparent"
             Row {
                 anchors.centerIn: parent; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill4, theme.textStrong) }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.textStrong) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-left-20"; size: 20; color: dlg.th.onFill(hcFill4, dlg.th.textStrong) }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill4, dlg.th.textStrong) }
             }
             HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dlg.page = "form" }
@@ -524,7 +530,7 @@ Popup {
         anchors.fill: parent
         Title { y: 0.7; text: qsTr("Customize channels") }
         CloseButton { onClicked: dlg.tryClose() }
-        Text { y: 40; text: qsTr("Rename a channel to customize it for your team."); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { y: 40; text: qsTr("Rename a channel to customize it for your team."); font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
         Repeater {
             id: customRepeater
             model: []
@@ -539,14 +545,14 @@ Popup {
                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                     text: chRow.modelData
                     readOnly: chRow.general
-                    font.family: theme.font; font.pixelSize: 14
-                    color: chRow.general ? theme.disabled : theme.text
+                    font.family: dlg.th.font; font.pixelSize: 14
+                    color: chRow.general ? dlg.th.disabled : dlg.th.text
                     clip: true; selectByMouse: true
                     onTextEdited: { const n = customRepeater.model.slice(); n[chRow.index] = text; customRepeater.model = n; chInput.forceActiveFocus(); chInput.cursorPosition = text.length }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: chRow.modelData
                 }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: chInput.activeFocus ? 2 : 0.67; color: chInput.activeFocus ? theme.brand : chRow.general ? theme.divider : theme.textSecondary }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: chInput.activeFocus ? 2 : 0.67; color: chInput.activeFocus ? dlg.th.brand : chRow.general ? dlg.th.divider : dlg.th.textSecondary }
             }
         }
         Row {
@@ -564,14 +570,14 @@ Popup {
         modal: true; width: 400; padding: 24
         height: 154
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.2) }
         Text {
             y: 0.7; width: 350.7; wrapMode: Text.Wrap
             text: qsTr("Do you want to stop creating this team and discard it?")
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: dlg.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         Row {
             anchors.right: parent.right; y: 74; spacing: 8
