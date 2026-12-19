@@ -763,10 +763,19 @@ impl OutgoingCall {
                     details["propertyBag"] =
                         serde_json::json!({ "participantScreening": { "value": screening } });
                 }
-                Some((
-                    id,
-                    serde_json::json!({ "state": "active", "details": details }),
-                ))
+                let mut entry = serde_json::json!({ "state": "active", "details": details });
+                // Their meeting role, where the list gives one (Teams reads
+                // `meetingRoles`, the first is theirs): what a roster push
+                // would say, for a call that gets none (TASK-0876).
+                if let Some(role) = p
+                    .get("meetingRoles")
+                    .and_then(|r| r.get(0))
+                    .and_then(|r| r.as_str())
+                    .filter(|r| !r.is_empty() && !r.eq_ignore_ascii_case("none"))
+                {
+                    entry["meetingRole"] = serde_json::json!(role.to_ascii_lowercase());
+                }
+                Some((id, entry))
             })
             .collect();
         let event = serde_json::json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": by_mri } });
@@ -6861,6 +6870,32 @@ mod tests {
     }
 
     use super::*;
+
+    /// TASK-0876: a participant list's meeting roles (Teams reads
+    /// `meetingRoles`; the first is theirs) reach the roster, for a call
+    /// that gets no roster pushes.
+    #[test]
+    fn a_participant_lists_meeting_roles_reach_the_roster() {
+        let reply = serde_json::json!({ "response": { "participants": [
+            { "id": "8:orgid:Ann", "displayName": "Ann", "meetingRoles": ["Presenter"] },
+            { "id": "8:orgid:bo", "displayName": "Bo", "meetingRoles": [] },
+            { "id": "8:orgid:cy", "displayName": "Cy", "meetingRoles": ["none"] },
+            { "id": "8:orgid:di", "displayName": "Di" } ] } });
+        let people = OutgoingCall::participants_from(&reply);
+        let roles: Vec<(&str, &str)> = people
+            .iter()
+            .map(|p| (p.id.as_str(), p.role.as_str()))
+            .collect();
+        assert_eq!(
+            roles,
+            [
+                ("8:orgid:ann", "presenter"),
+                ("8:orgid:bo", ""),
+                ("8:orgid:cy", ""),
+                ("8:orgid:di", "")
+            ]
+        );
+    }
 
     #[test]
     fn a_property_updates_result_says_whether_it_took() {
