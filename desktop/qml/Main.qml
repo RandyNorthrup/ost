@@ -5251,7 +5251,7 @@ Window {
                         const esc = s => theme.esc(s || "")
                         const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
                         // (Its text as the bot gave it, not the masked view's: Codex.)
-                        const sent = JSON.parse(chatBackend.itemAsSent(ctx(""), "", JSON.stringify(action0)) || "{}")
+                        const sent = JSON.parse(Backends.chat.itemAsSent(ctx(""), "", JSON.stringify(action0)) || "{}")
                         chatBackend.sendThreadReply(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>', "[]", "", false)
                         return
                     }
@@ -5708,7 +5708,7 @@ Window {
                 const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
                 // (Its text as the bot gave it, not the masked view's: Codex.)
                 const ctx = JSON.stringify({ thread_id: chatBackend.currentChatId, server_message_id: m.id, client_message_id: m.client_message_id || "", bot_mri: m.sender_mri, app_id: m.sender_app || "", message_type: "Text" })
-                const sent = JSON.parse(chatBackend.itemAsSent(ctx, "", JSON.stringify(action0)) || "{}")
+                const sent = JSON.parse(Backends.chat.itemAsSent(ctx, "", JSON.stringify(action0)) || "{}")
                 const html = '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>'
                 if (conversation.isChannel) chatBackend.sendThreadReply(chatBackend.currentChatId, m.root_id || m.id, html, "[]", "", false)
                 else chatBackend.sendRich(html)

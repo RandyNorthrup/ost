@@ -2014,7 +2014,7 @@ fn a_reduced_recorder_seen_while_joining_is_asked_about_once_the_call_is_stored(
     assert!(wait.contains("COMPLIANCE_CALL_WAIT"));
     // Asked again while the call is out of the slot for a request of its
     // own (measured live 2026-12-17: the lookup went silent), never dropped.
-    assert!(wait.contains("stored && fetch_compliance_of(&qt, bots).await"));
+    assert!(wait.contains("stored && fetch_compliance_of(&qt, bots, 0).await"));
     assert!(wait.contains("until_asked(COMPLIANCE_CALL_WAIT, COMPLIANCE_CALL_POLL,"));
     let at = src.find("async fn fetch_compliance_of(").unwrap();
     let fetch = &src[at..];
@@ -2026,12 +2026,15 @@ fn a_reduced_recorder_seen_while_joining_is_asked_about_once_the_call_is_stored(
         )
     );
     // Every lookup goes through the waiting one (seed_roster's, a held
-    // call's and a held main meeting's included).
+    // call's and a held main meeting's included), but the bounded retry
+    // after a failed one (retry_compliance_of, for the same call).
     assert_eq!(
         src.matches("fetch_compliance_of(").count(),
-        2,
-        "only its definition and fetch_compliance_of_call"
+        3,
+        "only its definition, fetch_compliance_of_call and retry_compliance_of"
     );
+    let at = src.find("fn retry_compliance_of(").unwrap();
+    assert!(src[at..at + 1400].contains("fetch_compliance_of(&qt, bots, attempt + 1).await;"));
 }
 
 /// The recorder lookup's call out of its slot for a moment (a request of its
@@ -3512,6 +3515,17 @@ fn text_styled_unseen_inside_a_name_doesnt_hide_it() {
             "{html}: {out}"
         );
     }
+    // A colour set on one element and the background behind it on an
+    // ancestor are read together (Codex security review).
+    let html = "<p>Hi <span style=\"color:#fff;background-color:#000\">Ann<span style=\"color:#000\">X</span> Lee</span></p>";
+    let out = across_html(html, &names, &[], "Attendee", true);
+    assert!(
+        out.contains("Attendee") && !out.contains("Ann") && !out.contains("Lee"),
+        "{out}"
+    );
+    // ...and its own background over the ancestor's shows it.
+    let html = "<p>Hi <span style=\"background-color:#000\">Ann<span style=\"color:#000;background-color:#fff\">X</span> Lee</span></p>";
+    assert_eq!(across_html(html, &names, &[], "Attendee", true), html);
     // A colour drawn as it is (Qt's "#AARRGGBB" opaque) is text like any other.
     let html = "<p>Hi Ann<span style=\"color:#ff000000\">X</span> Lee</p>";
     assert_eq!(across_html(html, &names, &[], "Attendee", true), html);
@@ -4235,7 +4249,7 @@ fn an_im_back_goes_as_the_bot_gave_it() {
             .count(),
         2
     );
-    assert!(conversation.contains("chatBackend.itemAsSent(JSON.stringify(root.cardTarget(m))"));
+    assert!(conversation.contains("root.chats.itemAsSent(JSON.stringify(root.cardTarget(m))"));
     for card in [
         include_str!("../qml/HeroCard.qml"),
         include_str!("../qml/ListCard.qml"),
@@ -4243,7 +4257,44 @@ fn an_im_back_goes_as_the_bot_gave_it() {
         assert!(card.contains("else if (t === \"imback\") card.imBack(b)"));
     }
     let main = include_str!("../qml/Main.qml");
-    assert_eq!(main.matches("chatBackend.itemAsSent(").count(), 2);
+    assert_eq!(main.matches("Backends.chat.itemAsSent(").count(), 2);
     assert!(!main.contains("esc(action.text)"));
     forget();
+}
+
+/// A reduced recorder's participant-list lookup that fails (a timeout, a
+/// 503) is forgotten as asked and tried again a few times while its call
+/// is still the one shown, not left asked about with no answer (Codex).
+#[test]
+fn a_failed_recorder_lookup_is_tried_again() {
+    use crate::backend::{COMPLIANCE_ASKED, compliance_retry_delay, forget_compliance_asked};
+    assert!(compliance_retry_delay(0).is_some());
+    assert!(compliance_retry_delay(2).is_some());
+    assert!(compliance_retry_delay(3).is_none(), "bounded");
+    *COMPLIANCE_ASKED.lock().unwrap() = ("call-a".into(), vec!["28:bot1".into(), "28:bot2".into()]);
+    forget_compliance_asked("call-b", &["28:bot1".to_string()]);
+    assert_eq!(
+        COMPLIANCE_ASKED.lock().unwrap().1.len(),
+        2,
+        "another call's"
+    );
+    forget_compliance_asked("call-a", &["28:bot1".to_string()]);
+    assert_eq!(
+        COMPLIANCE_ASKED.lock().unwrap().1,
+        vec!["28:bot2".to_string()]
+    );
+    *COMPLIANCE_ASKED.lock().unwrap() = (String::new(), Vec::new());
+    let src = include_str!("backend.rs");
+    let at = src.find("async fn fetch_compliance_of(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert_eq!(
+        body.matches("retry_compliance_of(").count(),
+        2,
+        "both failures retry"
+    );
+    let at = src.find("fn retry_compliance_of(").unwrap();
+    let retry = &src[at..at + 1400];
+    assert!(retry.contains("forget_compliance_asked(&call, &bots);"));
+    assert!(retry.contains("compliance_call_key(&slot).as_deref() == Some(call.as_str())"));
 }

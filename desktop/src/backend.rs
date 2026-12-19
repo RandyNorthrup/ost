@@ -13423,7 +13423,7 @@ async fn fetch_compliance_of_call(
                     (None, None, _) => false,
                 }
             };
-            stored && fetch_compliance_of(&qt, bots).await
+            stored && fetch_compliance_of(&qt, bots, 0).await
         }
     })
     .await;
@@ -13466,9 +13466,59 @@ where
 /// form) and publish the recording state it gives (AC #6). Once per bot
 /// per call; the list's own answer is logged as keys only. False when no
 /// call is in the slot to ask now (fetch_compliance_of_call tries again).
+/// How long to wait before asking the participant list again after try
+/// `attempt` (from 0) failed (a timeout, a 503): a few times, then not
+/// (Codex).
+fn compliance_retry_delay(attempt: usize) -> Option<std::time::Duration> {
+    [2u64, 5, 15]
+        .get(attempt)
+        .map(|s| std::time::Duration::from_secs(*s))
+}
+
+/// `bots` not asked about for call `call` after all (its lookup failed):
+/// a later roster update, or the retry, asks again.
+fn forget_compliance_asked(call: &str, bots: &[String]) {
+    let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked.0 == call {
+        asked.1.retain(|b| !bots.contains(b));
+    }
+}
+
+/// After a failed lookup (try `attempt`): `bots` forgotten as asked, and
+/// asked about again after a while if call `call` is still the one in the
+/// slot (a bounded retry: compliance_retry_delay; Codex).
+fn retry_compliance_of(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    bots: Vec<String>,
+    call: String,
+    attempt: usize,
+) {
+    forget_compliance_asked(&call, &bots);
+    let Some(delay) = compliance_retry_delay(attempt) else {
+        tracing::info!(
+            bots = bots.len(),
+            "compliance: the participant list failed; no more tries"
+        );
+        return;
+    };
+    let qt = qt.clone();
+    runtime().spawn(async move {
+        tokio::time::sleep(delay).await;
+        let same = {
+            let slot = call_slot().lock().await;
+            compliance_call_key(&slot).as_deref() == Some(call.as_str())
+        };
+        if same {
+            fetch_compliance_of(&qt, bots, attempt + 1).await;
+        }
+    });
+}
+
+/// (`attempt`: how many lookups for these bots failed before this one.)
 async fn fetch_compliance_of(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     bots: Vec<String>,
+    attempt: usize,
 ) -> bool {
     // (An answered call's operations need the account's call auth.)
     let auth = if call_slot().lock().await.outgoing.is_none() {
@@ -13509,6 +13559,8 @@ async fn fetch_compliance_of(
             Ok(r) => (r, new, call_generation(), call),
             Err(e) => {
                 tracing::info!("compliance: no participant list: {}", short_error(&e));
+                drop(asked);
+                retry_compliance_of(qt, new, call, attempt);
                 return true;
             }
         }
@@ -13549,7 +13601,10 @@ async fn fetch_compliance_of(
                     route_compliance_answer(&qt, found, generation, &call).await;
                 }
             }
-            Err(e) => tracing::info!("compliance: participant list: {}", short_error(&e)),
+            Err(e) => {
+                tracing::info!("compliance: participant list: {}", short_error(&e));
+                retry_compliance_of(&qt, bots, call, attempt);
+            }
         }
     });
     true
