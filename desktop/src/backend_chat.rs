@@ -3862,10 +3862,15 @@ impl qobject::ChatBackend {
         SMART_REPLIES_PUSHED.fetch_add(1, Ordering::SeqCst);
         let json = serde_json::to_string(&api::smart_replies::parse(&set))
             .unwrap_or_else(|_| "null".into());
-        self.smart_replies_ready(
+        // (A pushed suggestion can name someone the chat's meeting hides,
+        // as a read one can: TASK-0642's sweep.)
+        let json = identity_mask::scrub_chat_json(&chat_id, &json);
+        let (chat, set) = (
             QString::from(chat_id.as_str()),
             QString::from(json.as_str()),
         );
+        // identity_mask: masked above
+        self.smart_replies_ready(chat, set);
     }
 
     /// Read the open chat's suggested replies (on opening it, TASK-0879);
