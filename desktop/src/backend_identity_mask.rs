@@ -884,15 +884,15 @@ fn mark(c: char) -> bool {
         })
 }
 
-/// Whether an opening `tag`'s style draws its text unseen, as Qt's rich
-/// text reads it: a colour with no alpha (Qt reads "#AARRGGBB", so
-/// "#00……" is transparent), or a colour the same as its own background.
-/// (The sanitizer keeps only hex and rgb() colours and a font size of 8 px
-/// or more.)
-fn drawn_unseen(tag: &str) -> bool {
+/// An opening `tag`'s own text colour and background, as Qt's rich text
+/// reads them, each as "#aarrggbb" (Qt reads 8-digit hex as "#AARRGGBB";
+/// "#rgb", "#rrggbb" and rgb() are opaque): None where it sets none. (The
+/// sanitizer keeps only hex and rgb() colours and a font size of 8 px or
+/// more.)
+fn tag_colors(tag: &str) -> (Option<String>, Option<String>) {
     let lower = tag.to_ascii_lowercase();
     let Some(at) = lower.find("style=\"") else {
-        return false;
+        return (None, None);
     };
     let style = &lower[at + 7..];
     let style = &style[..style.find('"').unwrap_or(style.len())];
@@ -902,7 +902,6 @@ fn drawn_unseen(tag: &str) -> bool {
             (k.trim() == key).then(|| v.trim().to_string())
         })
     };
-    // As one form: "#rrggbb" (opaque) or "#aarrggbb".
     let norm = |v: &str| -> Option<String> {
         if let Some(rgb) = v.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
             let c: Vec<u8> = rgb
@@ -922,12 +921,18 @@ fn drawn_unseen(tag: &str) -> bool {
             _ => None,
         }
     };
-    let color = value("color").and_then(|v| norm(&v));
-    if color.as_deref().is_some_and(|c| c.starts_with("#00")) {
-        return true;
-    }
-    let background = value("background-color").and_then(|v| norm(&v));
-    color.is_some() && color == background
+    (
+        value("color").and_then(|v| norm(&v)),
+        value("background-color").and_then(|v| norm(&v)),
+    )
+}
+
+/// Whether text in colour `color` on background `background` (each as its
+/// nearest element sets it: tag_colors through the open tags) is drawn
+/// unseen: a colour with no alpha, or the same as what is behind it
+/// (Codex security review).
+fn drawn_unseen(color: Option<&str>, background: Option<&str>) -> bool {
+    color.is_some_and(|c| c.starts_with("#00")) || (color.is_some() && color == background)
 }
 
 /// A character the view draws as nothing (a soft hyphen, a zero-width
@@ -974,7 +979,11 @@ fn across_html(
     // the same as its background): its tag name and how deep in it we are;
     // its text is left out, as a character drawn as nothing is (Codex
     // security review).
-    let mut unseen: Option<(String, usize)> = None;
+    // The open elements' colours: each one's tag name, its text colour and
+    // the background behind it (its own, else its nearest ancestor's), so
+    // a colour set on one element and a background on another are read
+    // together (Codex security review).
+    let mut colors: Vec<(String, Option<String>, Option<String>)> = Vec::new();
     while i < html.len() {
         if tags && b[i] == b'<' {
             let end = html[i..].find('>').map_or(html.len(), |e| i + e + 1);
@@ -989,28 +998,31 @@ fn across_html(
                 .collect::<String>()
                 .to_ascii_lowercase();
             let void = tag.ends_with("/>") || name == "br" || name == "hr" || name == "img";
-            match unseen.as_mut() {
-                Some((n, depth)) if *n == name && !void => {
-                    if closing {
-                        *depth -= 1;
-                    } else {
-                        *depth += 1;
-                    }
-                    if *depth == 0 {
-                        unseen = None;
-                    }
+            if closing {
+                if let Some(at) = colors.iter().rposition(|(n, _, _)| *n == name) {
+                    colors.truncate(at);
                 }
-                Some(_) => {}
-                None if !closing && !void && drawn_unseen(tag) => unseen = Some((name.clone(), 1)),
-                None => {}
+            } else if !void && !name.is_empty() {
+                let (own_color, own_back) = tag_colors(tag);
+                let (color, back) = colors
+                    .last()
+                    .map(|(_, c, b)| (c.clone(), b.clone()))
+                    .unwrap_or_default();
+                colors.push((name.clone(), own_color.or(color), own_back.or(back)));
             }
-            if unseen.is_none() && BREAKS.contains(&name.as_str()) {
+            let unseen = colors
+                .last()
+                .is_some_and(|(_, c, b)| drawn_unseen(c.as_deref(), b.as_deref()));
+            if !unseen && BREAKS.contains(&name.as_str()) {
                 push(&mut shown, ' ', i, i);
             }
             i = end;
             continue;
         }
-        if unseen.is_some() {
+        if colors
+            .last()
+            .is_some_and(|(_, c, b)| drawn_unseen(c.as_deref(), b.as_deref()))
+        {
             i += html[i..].chars().next().map_or(1, char::len_utf8);
             continue;
         }
