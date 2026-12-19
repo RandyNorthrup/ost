@@ -432,3 +432,50 @@ fn an_i420_frame_scales_each_plane_on_its_own() {
     assert!(u.iter().all(|&p| p == 100));
     assert!(v.iter().all(|&p| p == 200));
 }
+
+#[test]
+fn one_to_one_camera_keeps_the_fixed_rate_while_the_estimate_is_at_its_start() {
+    let mut cap = EstimateCap::new(true);
+    // The estimate stuck at its 608 kbit/s start: (608 - 64) * 0.85 is
+    // about 462 kbit/s, below the fixed 600.
+    for _ in 0..3 {
+        assert_eq!(cap.apply(SEND_KBPS, 608_000), SEND_KBPS);
+    }
+    // No estimate at all: the fixed rate too.
+    assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
+}
+
+#[test]
+fn one_to_one_camera_follows_the_estimate_once_it_has_been_above_the_floor() {
+    let mut cap = EstimateCap::new(true);
+    assert_eq!(cap.apply(SEND_KBPS, 608_000), SEND_KBPS);
+    // 1 Mbit/s: (1000 - 64) * 0.85 = 795 kbit/s, above 600; the camera's
+    // own target still bounds it.
+    assert_eq!(cap.apply(SEND_KBPS, 1_000_000), SEND_KBPS);
+    // Back down: now it follows, below the fixed rate.
+    assert_eq!(cap.apply(SEND_KBPS, 608_000), 462);
+    assert_eq!(cap.apply(SEND_KBPS, 300_000), 200);
+    // The cap never goes under 50 kbit/s.
+    assert_eq!(cap.apply(SEND_KBPS, 70_000), 50);
+    // A higher target (a share) is bounded by the estimate once above.
+    assert_eq!(cap.apply(1500, 1_000_000), 795);
+}
+
+#[test]
+fn one_to_one_screen_share_keeps_its_rate_while_the_estimate_is_stuck() {
+    let mut cap = EstimateCap::new(true);
+    // A share (1500 kbit/s) is application-limited and never lifts the estimate off its start.
+    for _ in 0..3 {
+        assert_eq!(cap.apply(1500, 608_000), 1500);
+    }
+    // Above its own rate (about 1.8 Mbit/s): it follows the estimate.
+    assert_eq!(cap.apply(1500, 2_000_000), 1500);
+    assert_eq!(cap.apply(1500, 1_000_000), 795);
+}
+
+#[test]
+fn meeting_camera_follows_the_estimate_from_the_start() {
+    let mut cap = EstimateCap::new(false);
+    assert_eq!(cap.apply(SEND_KBPS, 608_000), 462);
+    assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
+}

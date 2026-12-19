@@ -1353,6 +1353,60 @@ fn capture_format(device: Option<&str>) -> (u32, u32, u32) {
     }
 }
 
+/// What a send-side estimate (bit/s; 0 when none) leaves for video, in
+/// kbit/s, after audio and packet overhead.
+fn video_kbps_of(bps: u64) -> u32 {
+    (((bps as f64 - 64_000.0) * 0.85) / 1000.0).max(50.0) as u32
+}
+
+/// The estimate's cap on a sender's bitrate. A meeting follows it from the
+/// start. A 1:1 call starts from the estimate's own start value, which a
+/// sender sending below its target never lifts (so the cap would be about
+/// 463 kbit/s): there a sender keeps its own rate, as on main, until the
+/// estimate has been above that rate, and from then on the cap follows
+/// the estimate, down as well.
+pub(crate) struct EstimateCap {
+    /// Waiting for the estimate to rise above the sender's own rate (1:1
+    /// calls).
+    floored: bool,
+}
+
+impl EstimateCap {
+    /// The cap for a sender with `control`: floored in a 1:1 call, as the
+    /// call's own controls say (every sender in a call has one).
+    pub(crate) fn for_sender(control: Option<&SendControl>) -> Self {
+        Self::new(control.is_some_and(|c| c.one_to_one))
+    }
+
+    fn new(one_to_one: bool) -> Self {
+        Self {
+            floored: one_to_one,
+        }
+    }
+
+    /// Whether a sender whose own rate is `kbps` goes by the call's
+    /// estimate (`bps`; 0: none) yet: in a meeting whenever there is one,
+    /// in a 1:1 call once the estimate has left more than `kbps` for video,
+    /// and from then on (down as well).
+    pub(crate) fn follows(&mut self, kbps: u32, bps: u64) -> bool {
+        if bps == 0 || (self.floored && video_kbps_of(bps) <= kbps) {
+            return false;
+        }
+        self.floored = false;
+        true
+    }
+
+    /// `kbps` as the estimate caps it for this sender (`follows`).
+    #[cfg(test)]
+    pub(crate) fn apply(&mut self, kbps: u32, bps: u64) -> u32 {
+        if self.follows(kbps, bps) {
+            kbps.min(video_kbps_of(bps))
+        } else {
+            kbps
+        }
+    }
+}
+
 const CAMERA: SendConfig = SendConfig {
     fps: SEND_FPS,
     kbps: SEND_KBPS,
@@ -1401,9 +1455,20 @@ pub struct SendControl {
     /// What the peer's negotiated H.264 level takes, if that is less than
     /// we would send.
     ceiling: std::sync::Mutex<Option<SendLimits>>,
+    /// A 1:1 call (no media processor): the sender keeps its own rate
+    /// until the send-side estimate has been above it (`EstimateCap`).
+    one_to_one: bool,
 }
 
 impl SendControl {
+    /// A call's control for one of its senders; `meeting` as the call is.
+    pub fn for_call(meeting: bool) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            one_to_one: !meeting,
+            ..Self::default()
+        })
+    }
+
     pub fn set(&self, l: SendLimits) {
         *self.limits.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
     }
@@ -1805,7 +1870,9 @@ impl Drop for VideoSender {
     }
 }
 
-/// Where a sender's RTP goes: the channel, its payload type and line.
+/// Where a sender's RTP goes: the channel, its payload type and line, and
+/// the call's send-side estimate when it has one (its own: another call,
+/// a held one say, has its own).
 struct RtpOut {
     tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     pt: u8,
@@ -2314,9 +2381,14 @@ fn send_loop(
                 .estimate(std::time::Instant::now())
         })
     };
+    // A 1:1 call goes by its estimate only once it has been above this
+    // sender's own rate (EstimateCap, #640).
+    let mut estimate_cap = EstimateCap::for_sender(control.as_deref());
     // Without an estimate the size the configured rate suits from the
     // start (no extra encoder a moment into the call).
-    let start = rates(&cfg, false, estimate_now(), None, &others_now());
+    let first = estimate_now()
+        .filter(|(bps, _)| estimate_cap.follows(rates(&cfg, false, None, None, &[]).kbps, *bps));
+    let start = rates(&cfg, false, first, None, &others_now());
     let mut scaler = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
     let mut stats = SendStats::default();
     let mut logged = std::time::Instant::now();
@@ -2327,7 +2399,12 @@ fn send_loop(
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get());
         let motion = cfg.health == super::call_health::Kind::ShareSend && screen_motion();
-        let estimate = estimate_now();
+        // A 1:1 call goes without its estimate until the estimate has been
+        // above what this sender sends without one (#640): until then the
+        // camera keeps main's rate, and the scaler sizes it to that.
+        let estimate = estimate_now().filter(|(bps, _)| {
+            estimate_cap.follows(rates(&cfg, motion, None, limits, &[]).kbps, *bps)
+        });
         let Rates {
             fps,
             kbps,

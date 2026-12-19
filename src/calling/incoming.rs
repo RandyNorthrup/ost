@@ -578,6 +578,7 @@ async fn send_reanswer(
                 let video = cfg!(feature = "video") && parsed.video.is_some();
                 local.receive_video = video;
                 local.camera_on = video && camera;
+                local.take_offered_twcc(&parsed);
                 let sdp = local.answer_sdp_with(&parsed, video);
                 moved = Some((local, parsed, None));
                 sdp
@@ -2796,6 +2797,7 @@ async fn answer_webrtc(
     local.receive_video = video;
     // Our video line sends from the start only when the camera starts on.
     local.camera_on = video && with_video;
+    local.take_offered_twcc(&offer);
     let sdp = local.answer_sdp_with(&offer, video);
     debug_dump("sdp-answer", &sdp);
     match &me {

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --content-camera-test
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -18,7 +18,7 @@ QtObject {
     property list<QtObject> timers: [
 
     Timer {
-        running: ccamTest.status === Loader.Ready
+        running: Qt.application.arguments.some(a => a.startsWith("--content-camera-test")) && ccamTest.status === Loader.Ready
         interval: 1000; repeat: true
         property int step: 0
         property int found: 0
