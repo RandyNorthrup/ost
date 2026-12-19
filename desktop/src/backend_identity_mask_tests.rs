@@ -4478,6 +4478,13 @@ fn sweep_suggested_replies_are_masked_and_dropped_on_a_masking_change() {
     assert!(
         chat[at..at + 1800].contains("let json = identity_mask::scrub_chat_json(&chat, &json);")
     );
+    // A pushed set too (TASK-0879).
+    let at = chat
+        .find("pub(super) fn on_pushed_suggested_replies(")
+        .unwrap();
+    assert!(
+        chat[at..at + 1400].contains("let json = identity_mask::scrub_chat_json(&chat_id, &json);")
+    );
     assert!(PEOPLE_SIGNALS.contains(&"smart_replies_ready"));
     let conversation = include_str!("../qml/Conversation.qml");
     let at = conversation
