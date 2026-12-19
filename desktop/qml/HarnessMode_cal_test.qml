@@ -109,7 +109,7 @@ QtObject {
                 if (arg("cal-view")) needCalendar().view = arg("cal-view")
                 // --cal-cancel looks in the whole week: a weekend meeting isn't in the work week
                 // view, the default (live 2026-12-19: Sunday's meetings were never found).
-                else if (arg("cal-cancel")) needCalendar().view = "week"
+                else if (arg("cal-cancel")) needCalendar().view = CalTestEvents.LOOKUP_VIEW
                 if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00"))
             } else if (args.indexOf("--cal-card-test") >= 0 && arg("cal-card-join") && step >= 7 && step <= 16) {
                 // --cal-card-join=<subject> (with --cal-card-test): that

@@ -8,6 +8,11 @@
 // subject (the v0.6.0 release check, 2026-12-15: a second "OST calendar
 // test" meeting made a working cancel read as a silent one).
 
+/// The calendar view a harness lookup uses: the whole week. The calendar's
+/// default, the work week, leaves the weekend out, so a meeting for tomorrow
+/// made on a Saturday is never in it (live, 2026-12-19).
+export const LOOKUP_VIEW = "week";
+
 /// A subject unique to a run: `base` and the run's UTC time to the second
 /// ("… 20261219T092000Z").
 export function runSubject(base, now) {
