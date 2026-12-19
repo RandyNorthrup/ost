@@ -2667,10 +2667,22 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
     if bot.is_empty() || bot.len() > 64 {
         return None;
     }
-    for id in [
+    let ids = [
         format!("19:{me}_{bot}@unq.gbl.spaces"),
         format!("19:{bot}_{me}@unq.gbl.spaces"),
-    ] {
+    ];
+    // (Once the chat list was read, it says which of the two exists, and
+    // a bot with no chat listed has none: a fresh account read both ids of
+    // every bot in its app bar, each answered 404; TASK-0893. The block
+    // itself is read from that chat's thread alone.)
+    let ids: Vec<String> = if listed(client, &ids[0]).is_some() {
+        ids.into_iter()
+            .filter(|id| listed(client, id).flatten().is_some())
+            .collect()
+    } else {
+        ids.into()
+    };
+    for id in ids {
         let url = format!(
             "{}/v1/threads/{}?view=msnp24Equivalent",
             client.chat_service_url(),
@@ -3628,7 +3640,50 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // Teams' Most recent order (checked on winpc 2026-11-15: an empty Meet
     // now chat joined after a one-on-one's last message lists above it).
     chats.sort_by(|a, b| b.activity_ms.cmp(&a.activity_ms));
+    note_listed(client, &chats);
     Ok(chats)
+}
+
+/// The chats the last list read named, each with whether messaging is
+/// turned off in it (a blocked bot's chat), for what would otherwise read
+/// a chat's thread to learn it ([`bot_chat`], TASK-0893). None until a
+/// list was read.
+type Listed = std::collections::HashMap<String, std::collections::HashMap<String, bool>>;
+static LISTED: std::sync::RwLock<Option<Listed>> = std::sync::RwLock::new(None);
+
+/// Whose list: the account (and, in tests, the test server).
+fn lister(client: &TeamsClient) -> String {
+    let k = client.self_mri().unwrap_or_default().to_ascii_lowercase();
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+        return format!("{k}@{addr}#{id}");
+    }
+    k
+}
+
+fn note_listed(client: &TeamsClient, chats: &[ChatInfo]) {
+    LISTED
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(
+            lister(client),
+            chats
+                .iter()
+                .map(|c| (c.id.to_ascii_lowercase(), c.messaging_disabled))
+                .collect(),
+        );
+}
+
+/// Whether the last list read named `chat_id`, and if so whether messaging
+/// is off in it; None when no list was read yet.
+fn listed(client: &TeamsClient, chat_id: &str) -> Option<Option<bool>> {
+    LISTED
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(&lister(client)))
+        .map(|m| m.get(&chat_id.to_ascii_lowercase()).copied())
 }
 
 /// Read messages from a specific chat thread and return structured data.

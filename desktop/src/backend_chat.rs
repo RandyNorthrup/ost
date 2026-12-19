@@ -2732,6 +2732,25 @@ impl qobject::ChatBackend {
         with_core(|b| b.toast_with(&tr("A reminder has been set."), "", "success", "reminders"));
     }
 
+    /// Read the Activity feed for pushes once their burst is in: a second
+    /// after the first (TASK-0893: a fresh start's feed pushes read it three
+    /// more times within three seconds of its own read). One read waits at
+    /// a time; pushes meanwhile are read by it.
+    pub(super) fn load_activity_soon(self: Pin<&mut Self>) {
+        static PENDING: AtomicBool = AtomicBool::new(false);
+        if PENDING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(ACTIVITY_PUSH_WAIT).await;
+            let _ = qt.queue(|this| {
+                PENDING.store(false, Ordering::SeqCst);
+                this.load_activity();
+            });
+        });
+    }
+
     pub fn load_activity(self: Pin<&mut Self>) {
         // (One read of the feed at a time: the notifications that come
         // while one waits or runs are read once more after it. Codex on
@@ -6304,7 +6323,11 @@ impl qobject::ChatBackend {
         let mut list_changed = !applied.is_empty() || settled_rows;
         // New notifications: refresh Activity (and its badge).
         if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
-            CHAT.with(|b| b.load_activity());
+            self.as_mut().load_activity_soon();
+        }
+        // (A stream a push names exists now: read it again, TASK-0893.)
+        for id in ids.iter().filter(|i| i.starts_with("48:")) {
+            api::quick_views::stream_changed(id);
         }
         // Followed threads, Saved or Mentions changed: the list's Quick
         // views recount.
@@ -12681,6 +12704,10 @@ pub(super) struct ListReadPlan {
 pub(super) const LIST_READ_QUIET_MS: u64 = 2_000;
 pub(super) const LIST_READ_MAX_WAIT_MS: u64 = 10_000;
 pub(super) const LIST_READ_GAP_SOON_MS: u64 = 10_000;
+
+/// How long the Activity feed's read waits after a push names it, for the
+/// rest of the burst (TASK-0893).
+const ACTIVITY_PUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 pub(super) const LIST_READ_GAP_LATER_MS: u64 = 30_000;
 
 impl ListReadPlan {

@@ -135,6 +135,8 @@ pub async fn set_saved(
             &serde_json::json!({ "s": if save { 1 } else { 0 }, "mid": mid }),
         )
         .await?;
+    // (The saved stream exists now: TASK-0893.)
+    super::quick_views::streams_may_exist();
     Ok(())
 }
 
@@ -257,6 +259,8 @@ async fn put_rc_metadata(
     client
         .chat_request(reqwest::Method::PUT, &url, &body(mid))
         .await?;
+    // (A reminder's or a follow's stream exists now: TASK-0893.)
+    super::quick_views::streams_may_exist();
     Ok(())
 }
 
