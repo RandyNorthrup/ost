@@ -3,10 +3,11 @@ id: TASK-0725
 title: >-
   Activity banners worded and badged as Teams 26304 toasts: account header,
   avatar badges, toast headlines
-status: To Do
+status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-12T02:18:00Z'
+updated_date: '2026-12-19T11:21:00Z'
 labels:
   - parity
   - desktop
@@ -31,4 +32,5 @@ Teams words its toasts in its shared worker toast resolvers (X1t/JUt/vTe/GJ/r1t)
 - [ ] #2 Reaction and mention banners carry Teams' avatar badge (the reaction glyph, the mention mark), and the photo is never drawn over by initials
 - [ ] #3 Each activity type's banner headline and place line read as Teams' toast for it (replies in a thread, team and channel @mentions, chat reactions), checked side by side
 - [ ] #4 Unit tests cover the toast wording per activity type
+- [ ] #5 Settled with a Teams re-check (the toast watcher started before each post, and OST Test 2's Channel settings › Notifications for OST Test Team read): whether Teams desktop 26334 banners an @person and an @team channel mention to OST Test 2 at all; OST banners them only if Teams does (2026-12-19: Teams showed none for either while OST showed both; until settled OST's banner behaviour for them is unchanged)
 <!-- AC:END -->
