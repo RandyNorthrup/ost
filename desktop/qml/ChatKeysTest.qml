@@ -1050,7 +1050,9 @@ Item {
     // decline (OST Test 2 or 3): the chat is listed, then the meeting is
     // declined and the chat leaves the list. cancel (ost-test1): cancels it.
     readonly property string meetingPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-meeting-check=")); return a ? a.split("=")[1] : "" }
-    readonly property string meetingSubject: "OST declined meeting check"
+    // (--chat-meeting-subject=<subject>: another test meeting; TASK-0890's
+    // RSVP check uses its own.)
+    readonly property string meetingSubject: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-meeting-subject=")); return a ? a.slice("--chat-meeting-subject=".length) : "OST declined meeting check" }
     property var md: ({})
     property string ms: "start"
     property int msDeadline: 0
@@ -1080,7 +1082,10 @@ Item {
             if (s === 0) { root.refs.kRail.current = "chat"; return }
             if (s < 4) return
             root.loadCal()
-            root.msGo(root.meetingPhase === "schedule" ? "made?" : root.meetingPhase === "decline" ? "find" : "cancel")
+            // (rsvp-decline / rsvp-accept, TASK-0890: answer the meeting and
+            // stop; a restart then shows what the next sync makes of it.)
+            root.msGo(root.meetingPhase === "schedule" ? "made?" : root.meetingPhase === "decline" ? "find"
+                      : root.meetingPhase.startsWith("rsvp-") ? "rsvp" : "cancel")
             return
         }
         if (root.ms === "made?") {
@@ -1128,6 +1133,23 @@ Item {
             root.shot("meeting-before")
             Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: "decline", send: true, note: "" }))
             root.msGo("declined", 200)
+            return
+        }
+        if (root.ms === "rsvp") {
+            if (s % 6 === 0) root.loadCal()
+            const ev = root.testMeeting()
+            if (!ev) return
+            if (!root.md.sent) {
+                const response = root.meetingPhase.slice(5)
+                root.log("rsvp:", response, "event response before:", ev.response, "chat:", root.meetingChat(ev))
+                Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: response, send: true, note: "" }))
+                root.md = Object.assign({}, root.md, { sent: true })
+                return
+            }
+            if (!root.md.done_respond) return
+            root.check("answered " + root.meetingPhase.slice(5), root.md.done_respond === "ok")
+            if (root.md.done_respond !== "ok") root.log(root.md.done_respond)
+            finish()
             return
         }
         if (root.ms === "declined") {
