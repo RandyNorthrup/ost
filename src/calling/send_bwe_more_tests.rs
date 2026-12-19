@@ -100,6 +100,32 @@ fn a_calls_estimate_settles_after_its_first_feedback() {
     assert!(s.settled(at + SETTLE));
 }
 
+/// Feedback that reports only losses cuts the estimate the senders read
+/// at once, not only at the next packet that arrived.
+#[test]
+fn feedback_of_losses_only_cuts_the_estimate_at_once() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    for i in 0..24u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(i * 10));
+    }
+    let at = t0 + Duration::from_millis(300);
+    s.on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    let before = s.bps();
+    // The next 20 all lost: no packet to match, the loss controller cuts.
+    assert_eq!(
+        s.on_rtcp(&feedback(5, 20, &[20], &[]), at + Duration::from_secs(2)),
+        None
+    );
+    assert!(s.bps() < before * 3 / 4, "{} after {before}", s.bps());
+    assert_eq!(
+        s.estimate(at + Duration::from_secs(2)).map(|e| e.0),
+        Some(s.bps())
+    );
+}
+
 /// A peer that agreed to transport-wide feedback but sends none: SETTLE
 /// after the first packet the call has no estimate; feedback brings it
 /// back.
