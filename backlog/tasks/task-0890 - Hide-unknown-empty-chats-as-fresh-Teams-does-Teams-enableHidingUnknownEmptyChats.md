@@ -4,7 +4,7 @@ title: Don't list chats with no last message, as Teams' chat list rule does
 status: In Progress
 assignee: []
 created_date: '2026-12-18T22:17:00Z'
-updated_date: '2026-12-19T12:50:00Z'
+updated_date: '2026-12-19T16:06:00Z'
 labels:
   - parity
   - desktop
@@ -27,7 +27,7 @@ OST lists 'chats nothing has been said in' (api::chat's unlisted leaves out only
 <!-- AC:BEGIN -->
 - [x] #1 --chat-badge-check logs the id and section of every chat a section's badge counts, so a count can be compared with Teams chat by chat
 - [x] #2 Teams' exceptions to the rule (Sd(e.id), I_(e) and the flag t in the same check) are confirmed by one more read-only pass over the bundle chunk that defines them, and recorded here
-- [ ] #3 OST doesn't list a chat whose last message is empty after the quiet-chat fill, except Teams' exceptions, with tests: an empty chat with nothing kept isn't listed; an empty chat with a kept message (pushed or from the delta) is listed; each exception is listed; a chat is listed again once a message comes
+- [x] #3 OST doesn't list a chat whose last message is empty after the quiet-chat fill, except Teams' exceptions, with tests: an empty chat with nothing kept isn't listed; an empty chat with a kept message (pushed or from the delta) is listed; each exception is listed; a chat is listed again once a message comes
 - [ ] #4 Re-measured against fresh Teams web and Teams desktop for OST Test 2: the same chats listed, and TASK-0707 AC #3's Chats badge the same as fresh Teams'
 - [ ] #5 Meeting chats Teams leaves out aren't listed in OST either: a declined meeting's chat by Teams' RSVP rule (its v1/v2 modes: Declined and not unhidden since its history was hidden), from the chat's own or the CSA sync's RSVP, with tests: declined and never unhidden, someone posting after the decline, unhidden, accepted/tentative/none
 <!-- AC:END -->
@@ -50,4 +50,6 @@ Built so far (PR to follow): AC #1 and #2 done; AC #3 and #5 built with their un
   - The start-up delta works: each of the four restarts read 'chat sync read (meeting chat kinds) delta=true'.
   - OST's decline went out (respond ok=true). The harness step then timed out, since a declined meeting leaves the calendar (Outlook moves it to Deleted Items); fixed so the step waits only for the answer once it's sent.
   - Badge: OST 29, Teams web's folded Chats 27, at 12:24, 12:31 and 12:33. Teams' 27 bold chats are all among OST's 29; the two extras aren't in Teams web's rows at all, so Teams leaves them out of the list rather than muting them. Their cause is a task of its own.
+
+Built so far (#767, 2026-12-19): rule 1 (a chat with no last message isn't listed, Teams' exceptions kept, a chat you opened or made this sign-in listed), with its unit tests and the chat-empty flow in the Coverage job: AC #3. Rule 3 (Teams' declined-meeting condition, the RSVP and unhide time from the CSA sync, synced at each start and every 30 minutes as Teams does, an old kept file synced clean once), with its unit and net tests: AC #5's declined part; AC #5 stays open for the meeting chats Teams leaves out that aren't declined. Open: AC #4 (the badge, 29 against 27) and the live check that CSA's delta carries an RSVP-only change (membership blocked it on 2026-12-19).
 <!-- SECTION:NOTES:END -->
