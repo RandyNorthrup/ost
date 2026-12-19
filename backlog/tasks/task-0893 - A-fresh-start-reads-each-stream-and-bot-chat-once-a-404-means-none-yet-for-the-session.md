@@ -3,9 +3,11 @@ id: TASK-0893
 title: >-
   A fresh start reads each stream and bot chat once: a 404 means none yet, for
   the session
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-19T01:26:00Z'
+updated_date: '2026-12-19T01:30:00Z'
 labels:
   - performance
   - 0.6.1

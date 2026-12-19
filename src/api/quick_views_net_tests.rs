@@ -243,3 +243,30 @@ async fn reminders_say_which_messages_you_saved() {
     server.json("GET", &stream("48:reminders"), 500, json!({}));
     assert!(reminders(&client, 0).await.is_err());
 }
+
+/// TASK-0893: a stream that answered 404 (none yet) is empty for the rest
+/// of the session with no further request; a push naming it, or saving,
+/// following or a reminder here, reads it again.
+#[tokio::test]
+async fn a_missing_stream_is_asked_once_until_it_may_exist() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("GET", &stream("48:saved"), 404, json!({}));
+    server.json("GET", &stream("48:threads"), 404, json!({}));
+    let reads = |conv: &str| server.requests_to(&stream(conv)).len();
+    assert!(saved(&client).await.unwrap().is_empty());
+    assert!(saved(&client).await.unwrap().is_empty());
+    assert!(followed(&client).await.unwrap().is_empty());
+    assert!(followed(&client).await.unwrap().is_empty());
+    assert_eq!((reads("48:saved"), reads("48:threads")), (1, 1));
+    // A push names 48:saved: it alone is read again.
+    stream_changed("48:saved");
+    saved(&client).await.unwrap();
+    followed(&client).await.unwrap();
+    assert_eq!((reads("48:saved"), reads("48:threads")), (2, 1));
+    // Something saved, followed or reminded here: every stream again.
+    streams_may_exist();
+    saved(&client).await.unwrap();
+    followed(&client).await.unwrap();
+    assert_eq!((reads("48:saved"), reads("48:threads")), (3, 2));
+}

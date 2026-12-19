@@ -519,7 +519,52 @@ pub fn mark_saved(
     }
 }
 
+/// The streams (`48:saved`, `48:threads`, …) that answered 404 this
+/// session, by account: someone who has never saved, followed or been
+/// mentioned has none yet. Read as empty with no request until a push
+/// names the stream (it exists then: [`stream_changed`]). TASK-0893: a
+/// fresh sign-in asked each of four missing streams twice within its first
+/// seconds.
+static MISSING: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
+    std::sync::Mutex::new(None);
+
+/// Whose stream: the account and the stream (and, in tests, the test
+/// server, so tests at once don't share what's missing).
+fn missing_key(client: &TeamsClient, conv: &str) -> String {
+    let k = format!("{} {conv}", client.self_mri().unwrap_or_default());
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+        return format!("{k}@{addr}#{id}");
+    }
+    k
+}
+
+/// Saved, followed or reminded here (a reply chain's metadata written):
+/// the streams may exist now, so every one is read again.
+pub fn streams_may_exist() {
+    MISSING.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
+/// A push named `conv` (a `48:` stream): it exists now, and the next read
+/// asks the service.
+pub fn stream_changed(conv: &str) {
+    if let Some(set) = MISSING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let tail = format!(" {conv}");
+        set.retain(|k| !(k.ends_with(&tail) || k.contains(&format!("{tail}@"))));
+    }
+}
+
 async fn read(client: &TeamsClient, conv: &str) -> Result<serde_json::Value> {
+    let key = missing_key(client, conv);
+    let empty = || serde_json::json!({ "messages": [] });
+    if MISSING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(&key))
+    {
+        return Ok(empty());
+    }
     let url = format!(
         "{}/v1/users/ME/conversations/{conv}/messages?view=msnp24Equivalent&pageSize=100",
         client.chat_service_url()
@@ -527,8 +572,16 @@ async fn read(client: &TeamsClient, conv: &str) -> Result<serde_json::Value> {
     match client.chat_get(&url).await {
         Ok(r) => Ok(r.json().await?),
         // Someone who has never saved (or followed) anything has no such
-        // stream yet: the chat service answers 404, and the list is empty.
-        Err(e) if is_missing(&e) => Ok(serde_json::json!({ "messages": [] })),
+        // stream yet: the chat service answers 404, and the list is empty
+        // (and stays so, unread, until a push names it).
+        Err(e) if is_missing(&e) => {
+            MISSING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(Default::default)
+                .insert(key);
+            Ok(empty())
+        }
         Err(e) => Err(e),
     }
 }
