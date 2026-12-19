@@ -657,10 +657,6 @@ pub mod qobject {
         /// The window gained focus: mark the open chat read.
         #[qinvokable]
         fn mark_current_read(self: Pin<&mut ChatBackend>);
-        /// Re-check how far the other person has read the open chat, and
-        /// update the Seen marks.
-        #[qinvokable]
-        fn refresh_receipts(self: Pin<&mut ChatBackend>);
         /// Open (or start) the 1:1 chat with a person by object id.
         #[qinvokable]
         fn open_chat_with(self: Pin<&mut ChatBackend>, oid: &QString, name: &QString);
@@ -12633,54 +12629,6 @@ impl qobject::ChatBackend {
             serde_json::to_string(&mentions).unwrap_or_default()
         };
         self.enqueue_with(chat_id, html, mentions);
-    }
-
-    pub fn refresh_receipts(self: Pin<&mut Self>) {
-        let chat_id = self.rust().current_chat_id.to_string();
-        if chat_id.is_empty() {
-            return;
-        }
-        let shown = self.rust().messages_raw.clone();
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let horizon = async {
-                let client = TeamsClient::new().await?;
-                api::messages::peer_read_horizon(&client, &chat_id).await
-            }
-            .await;
-            let horizon = match horizon {
-                Ok(h) => h,
-                Err(e) => {
-                    tracing::debug!("read horizons unavailable: {}", short_error(&e));
-                    return;
-                }
-            };
-            let Ok(mut timeline) = serde_json::from_str::<Vec<api::messages::MessageView>>(&shown)
-            else {
-                return;
-            };
-            api::messages::apply_seen(&mut timeline, horizon);
-            let Ok(json) = serde_json::to_string(&timeline) else {
-                return;
-            };
-            if json == shown {
-                return;
-            }
-            tracing::info!("read receipts changed");
-            let _ = qt.queue(move |mut this| {
-                // The kept timeline too: a message shown from a push
-                // redraws from it (TASK-0546).
-                if let Some(t) = server_timelines().lock().unwrap().get_mut(&chat_id) {
-                    api::messages::apply_seen(t, horizon);
-                }
-                // Only if the same chat is still open and unchanged meanwhile.
-                if this.rust().current_chat_id.to_string() == chat_id
-                    && this.rust().messages_raw == shown
-                {
-                    this.as_mut().show_messages(&json);
-                }
-            });
-        });
     }
 }
 

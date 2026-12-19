@@ -5326,17 +5326,8 @@ Window {
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
         onOpenDraft: (id, name) => { chatList.draftsOpen = false; chatBackend.selectChat(id, name) }
     }
-    // While your newest message in the open chat is still unread, re-check
-    // the other person's read horizon now and then (push covers most cases).
-    Timer {
-        interval: 20000; repeat: true
-        running: backend.windowActive && chatBackend.currentChatId.length > 0 && rail.current === "chat" && (() => {
-            var msgs = chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
-            var mine = msgs.filter(m => m.mine && m.kind === "message")
-            return mine.length > 0 && !mine[mine.length - 1].seen
-        })()
-        onTriggered: chatBackend.refreshReceipts()
-    }
+    // (Read receipts come from the push: the open chat applies them as Teams
+    // does, and reads no horizon on a timer; TASK-0907.)
     LazyView {
         id: settingsHolder
         shown: rail.current === "settings"

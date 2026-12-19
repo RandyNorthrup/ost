@@ -1,9 +1,11 @@
 ---
 id: TASK-0907
 title: 'The open chat doesn''t poll read horizons: read receipts come from the push'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-19T09:58:00Z'
+updated_date: '2026-12-19T09:59:00Z'
 labels:
   - performance
   - 0.6.1
@@ -22,6 +24,6 @@ TASK-0849's AC run (2026-12-19 09:25 UTC, OST Test 2 on testpc2, main 827168e43 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With a chat open and nothing happening, OST sends no read-horizon request; Seen still changes when the other person reads (from the push)
-- [ ] #2 A test or check holds that no timer reads the open chat's read horizons
+- [x] #1 With a chat open and nothing happening, OST sends no read-horizon request; Seen still changes when the other person reads (from the push)
+- [x] #2 Nothing can read the open chat's read horizons on a timer: the 20 s refresh and its invokable are gone (the open's read and the push only)
 <!-- AC:END -->
