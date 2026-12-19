@@ -964,7 +964,10 @@ const NO_PEOPLE: [&str; 154] = [
 ];
 
 /// Signals that can name a meeting's people: masked where they're emitted.
-const PEOPLE_SIGNALS: [&str; 7] = [
+const PEOPLE_SIGNALS: [&str; 8] = [
+    // An avatar's name looked up by its id (person_name refuses a hidden
+    // person's).
+    "person_name_ready",
     "chat_bubble",
     // A chat's Shared tab (who shared each item; the name fields' audit).
     "drive_action_done",
@@ -3612,7 +3615,11 @@ fn every_people_view_is_republished_from_what_was_read() {
 /// The QML that keeps what a signal naming people brought (an answer, a
 /// bubble) and doesn't let go of it on a masking change: none of a
 /// meeting's people, by why.
-const SIGNAL_RECEIVERS: [(&str, &str); 33] = [
+const SIGNAL_RECEIVERS: [(&str, &str); 34] = [
+    (
+        "Avatar.qml",
+        "a name looked up by the avatar's id: person_name refuses a hidden person's, and a hidden person's id is a token",
+    ),
     ("AttachMenu.qml", "the attach menu's files"),
     ("AudioRecapPlayer.qml", "a recap's audio stream"),
     ("CloudAttach.qml", "files"),
@@ -3920,7 +3927,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML file that copies a name-like value, and how it stays as the
 /// meeting allows (every_qml_copy_of_names_is_classified).
-const QML_NAME_COPIES: [(&str, QmlCopy); 77] = [
+const QML_NAME_COPIES: [(&str, QmlCopy); 78] = [
     (
         "ActivityView.qml",
         NotMeeting("a filter's sender you chose"),
@@ -3928,6 +3935,12 @@ const QML_NAME_COPIES: [(&str, QmlCopy); 77] = [
     (
         "AddMembersDialog.qml",
         NotMeeting("a team's or channel's members"),
+    ),
+    (
+        "Avatar.qml",
+        Reloaded(
+            "a name looked up by the avatar's id from the session's names; a hidden person's id is a token, so none is found",
+        ),
     ),
     (
         "AdmitSuspectedDialog.qml",

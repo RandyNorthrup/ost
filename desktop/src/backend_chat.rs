@@ -12988,60 +12988,6 @@ mod reach_tests;
 #[path = "backend_chat_upload_tests.rs"]
 mod upload_tests;
 
-#[cfg(test)]
-#[cfg_attr(ost_coverage, coverage(off))]
-mod picture_prefetch_tests {
-    use super::*;
-
-    // TASK-0853: the pictures asked for ahead are the ones the rows and the
-    // message avatars ask for.
-    #[test]
-    fn prefetched_pictures_are_the_rows_and_senders() {
-        let p = "8:orgid:4287e791-1b98-4963-8b94-281c50472683";
-        assert_eq!(
-            chat_picture_id(
-                &json!({"id": "19:a_b@unq.gbl.spaces", "name": "Ann Lee", "peerMri": p})
-            ),
-            Some((p.to_string(), "Ann Lee".to_string()))
-        );
-        assert_eq!(
-            chat_picture_id(&json!({"id": "19:g@thread.v2", "name": "Crew", "isGroup": true})),
-            Some(("chat:19:g@thread.v2".to_string(), "Crew".to_string()))
-        );
-        // a meeting's chat keeps its glyph; a channel or a row without a
-        // person has no picture to ask for
-        assert_eq!(
-            chat_picture_id(&json!({"id": "19:meeting_x@thread.v2", "isGroup": true})),
-            None
-        );
-        assert_eq!(
-            chat_picture_id(
-                &json!({"id": "19:g@thread.v2", "isGroup": true, "meeting": {"id": "m"}})
-            ),
-            None
-        );
-        assert_eq!(chat_picture_id(&json!({"id": "19:c@thread.tacv2"})), None);
-        let msgs = json!([
-            {"sender_mri": p, "sender": "Ann Lee"},
-            {"sender_mri": "28:bot", "sender": "Bot"},
-            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000001", "sender": "Bo", "sender_app": "x"},
-            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000002", "sender": "Cy"}
-        ])
-        .to_string();
-        assert_eq!(
-            message_senders(&msgs),
-            vec![
-                (
-                    "8:orgid:00000000-0000-0000-0000-000000000002".to_string(),
-                    "Cy".to_string()
-                ),
-                (p.to_string(), "Ann Lee".to_string())
-            ]
-        );
-        assert!(message_senders("not json").is_empty());
-    }
-}
-
 /// Every card action and value in a stored message (`raw`) with its masked
 /// view (`masked`, the same message as the view masked it): (shown, sent)
 /// pairs, for card_from_store. An action is a whole object whose `type`
@@ -13135,4 +13081,58 @@ pub(super) fn card_restored(
         }
     }
     (action, inputs)
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod picture_prefetch_tests {
+    use super::*;
+
+    // TASK-0853: the pictures asked for ahead are the ones the rows and the
+    // message avatars ask for.
+    #[test]
+    fn prefetched_pictures_are_the_rows_and_senders() {
+        let p = "8:orgid:4287e791-1b98-4963-8b94-281c50472683";
+        assert_eq!(
+            chat_picture_id(
+                &json!({"id": "19:a_b@unq.gbl.spaces", "name": "Ann Lee", "peerMri": p})
+            ),
+            Some((p.to_string(), "Ann Lee".to_string()))
+        );
+        assert_eq!(
+            chat_picture_id(&json!({"id": "19:g@thread.v2", "name": "Crew", "isGroup": true})),
+            Some(("chat:19:g@thread.v2".to_string(), "Crew".to_string()))
+        );
+        // a meeting's chat keeps its glyph; a channel or a row without a
+        // person has no picture to ask for
+        assert_eq!(
+            chat_picture_id(&json!({"id": "19:meeting_x@thread.v2", "isGroup": true})),
+            None
+        );
+        assert_eq!(
+            chat_picture_id(
+                &json!({"id": "19:g@thread.v2", "isGroup": true, "meeting": {"id": "m"}})
+            ),
+            None
+        );
+        assert_eq!(chat_picture_id(&json!({"id": "19:c@thread.tacv2"})), None);
+        let msgs = json!([
+            {"sender_mri": p, "sender": "Ann Lee"},
+            {"sender_mri": "28:bot", "sender": "Bot"},
+            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000001", "sender": "Bo", "sender_app": "x"},
+            {"sender_mri": "8:orgid:00000000-0000-0000-0000-000000000002", "sender": "Cy"}
+        ])
+        .to_string();
+        assert_eq!(
+            message_senders(&msgs),
+            vec![
+                (
+                    "8:orgid:00000000-0000-0000-0000-000000000002".to_string(),
+                    "Cy".to_string()
+                ),
+                (p.to_string(), "Ann Lee".to_string())
+            ]
+        );
+        assert!(message_senders("not json").is_empty());
+    }
 }

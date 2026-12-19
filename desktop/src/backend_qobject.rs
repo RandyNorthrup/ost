@@ -3150,6 +3150,11 @@ impl qobject::Backend {
         let Some(mri) = person_mri(&asked) else {
             return QString::default();
         };
+        // No name for a person the meeting masks for you (TASK-0642): an
+        // avatar's lookup by id is refused as their card and photo are.
+        if crate::backend::identity_mask::current().identity_hidden(&mri) {
+            return QString::default();
+        }
         if let Some(n) = api::messages::cached_name(&mri) {
             return QString::from(n.as_str());
         }
@@ -3172,6 +3177,7 @@ impl qobject::Backend {
                             .remove(&mri)
                             .unwrap_or_default();
                         for id in waiting {
+                            // identity_mask: person_name refuses a hidden person
                             this.as_mut().person_name_ready(
                                 QString::from(id.as_str()),
                                 QString::from(n.as_str()),
@@ -3186,6 +3192,7 @@ impl qobject::Backend {
 
     pub fn known_person_name(&self, id: &QString) -> QString {
         person_mri(&id.to_string())
+            .filter(|mri| !crate::backend::identity_mask::current().identity_hidden(mri))
             .and_then(|mri| api::messages::cached_name(&mri))
             .map(|n| QString::from(n.as_str()))
             .unwrap_or_default()
