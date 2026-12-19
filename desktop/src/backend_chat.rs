@@ -6436,12 +6436,10 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| {
                 this.as_mut().apply_roamed(&page);
                 let chat = chat.filter(|id| *id == this.rust().current_chat_id.to_string());
-                let windows = &this.rust().thread_windows;
-                list.retain(|s| {
-                    chat_logic::displayed(&s.conversation, chat.as_deref(), windows, |c| {
-                        this.is_channel_conversation(c)
-                    })
+                let channels = chat_logic::window_channels(&this.rust().thread_windows, |c| {
+                    this.is_channel_conversation(c)
                 });
+                list.retain(|s| chat_logic::displayed(&s.conversation, chat.as_deref(), &channels));
                 let revision = this
                     .as_mut()
                     .rust_mut()
@@ -6479,7 +6477,7 @@ impl qobject::ChatBackend {
         chat: &str,
         list: &[api::scheduled::Scheduled],
     ) {
-        let json = chat_logic::scheduled_json(list, Some(chat), &[], |_| false);
+        let json = chat_logic::scheduled_json(list, Some(chat), &[]);
         if self.rust().scheduled_json.to_string() != json {
             self.as_mut()
                 .set_scheduled_json(QString::from(json.as_str()));
@@ -6492,9 +6490,10 @@ impl qobject::ChatBackend {
         mut self: Pin<&mut Self>,
         list: &[api::scheduled::Scheduled],
     ) {
-        let json = chat_logic::scheduled_json(list, None, &self.rust().thread_windows, |c| {
+        let channels = chat_logic::window_channels(&self.rust().thread_windows, |c| {
             self.is_channel_conversation(c)
         });
+        let json = chat_logic::scheduled_json(list, None, &channels);
         if self.rust().window_scheduled_json.to_string() != json {
             self.as_mut()
                 .set_window_scheduled_json(QString::from(json.as_str()));
