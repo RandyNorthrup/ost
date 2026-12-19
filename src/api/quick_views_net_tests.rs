@@ -273,4 +273,19 @@ async fn a_missing_stream_is_asked_once_until_it_may_exist() {
     assert_eq!((reads("48:saved"), reads("48:threads")), (3, 2));
     saved(&client).await.unwrap();
     assert_eq!(reads("48:saved"), 4);
+    // A follow's metadata written (Codex on #764: set_following writes its
+    // own): the followed threads are asked again.
+    let conv = format!("{CONVS}19%3Afollow-net0893%40thread.v2");
+    server.json("PUT", &format!("{conv}/rcmetadata/100"), 200, json!({}));
+    server.json(
+        "PUT",
+        &format!("{conv}/messages/100/properties"),
+        200,
+        json!({}),
+    );
+    crate::api::msgactions::set_following(&client, "19:follow-net0893@thread.v2", "100", true)
+        .await
+        .unwrap();
+    followed(&client).await.unwrap();
+    assert_eq!(reads("48:threads"), 3);
 }

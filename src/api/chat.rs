@@ -3047,19 +3047,23 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // brought up to date from the first page as it's read.)
     // (Kept in place and brought up to date there; only the chats the
     // first page doesn't hold are copied into the list.)
-    static OLDER: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>, usize)>> =
-        std::sync::Mutex::new(None);
-    let fresh = OLDER
+    // (With whether they were all of them, the slices' cap not reached:
+    // Codex on #764.)
+    type Older = (std::time::Instant, Vec<serde_json::Value>, usize, bool);
+    static OLDER: std::sync::Mutex<Option<Older>> = std::sync::Mutex::new(None);
+    let kept_whole = OLDER
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .is_some_and(|(at, _, _)| at.elapsed() < std::time::Duration::from_secs(600));
+        .filter(|(at, ..)| at.elapsed() < std::time::Duration::from_secs(600))
+        .map(|(.., whole)| *whole);
+    let fresh = kept_whole.is_some();
     // A slice that failed isn't kept: this list shows what was read, and
     // the next load reads them all again.
     let mut failed = false;
     // (Whether every slice was read: what the list leaves out is known not
     // to exist only then; TASK-0893's bot chats, Codex on #764.)
-    let mut whole_list = true;
+    let mut whole_list = kept_whole.unwrap_or(true);
     if !fresh {
         let mut back = raw
             .pointer("/_metadata/backwardLink")
@@ -3100,7 +3104,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         }
         whole_list = !failed && back.is_empty();
         *OLDER.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((std::time::Instant::now(), older, pages));
+            Some((std::time::Instant::now(), older, pages, whole_list));
     }
     let (extra, pages) = {
         let mut kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
@@ -3110,7 +3114,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             .map(Vec::as_slice)
             .unwrap_or_default();
         match kept.as_mut() {
-            Some((_, older, pages)) => {
+            Some((_, older, pages, _)) => {
                 refresh_older(older, first);
                 let mut seen: std::collections::HashSet<&str> = first
                     .iter()

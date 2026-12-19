@@ -562,6 +562,16 @@ pub fn streams_may_exist(client: &TeamsClient) {
         .insert(who, std::time::Instant::now());
 }
 
+/// `client` is sending a request other than a read of `url`, or its answer
+/// came: a reply chain's metadata written (`…/rcmetadata/…`: a save, a
+/// follow, a reminder) may make a stream, so [`streams_may_exist`] (Codex
+/// on #764: a follow wrote its metadata without the helper that said so).
+pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
+    if method != reqwest::Method::GET && url.contains("/rcmetadata/") {
+        streams_may_exist(client);
+    }
+}
+
 /// When something here last may have made a stream, by account
 /// ([`streams_may_exist`]).
 type MadeAt = std::collections::HashMap<String, std::time::Instant>;
