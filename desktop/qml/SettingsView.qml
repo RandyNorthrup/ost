@@ -623,9 +623,10 @@ Rectangle {
         // never bold; otherwise transparent with a NeutralForeground2 label.
         // Keyboard: Tab reaches the open page, Up / Down move the focus
         // between pages and wrap, Home / End go to the first and last
-        // (settings_tabs.mjs), Enter or Space opens the focused page; the
-        // focus ring is 2 px just outside the page (black, white in Dark
-        // and High contrast).
+        // (settings_tabs.mjs), Enter or Space opens the focused page and
+        // takes the focus to its first control (Teams 26334: Enter on Chats
+        // and channels focused its first setting); the focus ring is 2 px
+        // just outside the page (black, white in Dark and High contrast).
         component NavItem: Rectangle {
             id: ni
             property var def
@@ -661,7 +662,7 @@ Rectangle {
             Keys.onPressed: e => {
                 const k = e.key === Qt.Key_Down ? "down" : e.key === Qt.Key_Up ? "up" : e.key === Qt.Key_Home ? "home" : e.key === Qt.Key_End ? "end" : ""
                 if (k) { nav.moveFocus(ni, k); e.accepted = true }
-                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { if (!e.isAutoRepeat) ni.select(); e.accepted = true }
+                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { if (!e.isAutoRepeat) { ni.select(); nav.focusPage() } e.accepted = true }
             }
             Accessible.role: Accessible.PageTab
             Accessible.name: def.label
@@ -675,6 +676,13 @@ Rectangle {
             for (let i = 0; i < navPages.count; i++) { const it = navPages.itemAt(i); if (it && it.visible) out.push(it) }
             if (aboutNav.visible) out.push(aboutNav)
             return out
+        }
+        /// The opened page's first control takes the focus (once the page
+        /// has been laid out).
+        function focusPage() { Qt.callLater(nav.focusPageNow) }
+        function focusPageNow() {
+            const f = root.firstFocusable(pageCol)
+            if (f) f.forceActiveFocus(Qt.TabFocusReason)
         }
         function moveFocus(from, key) {
             const items = navItems()
@@ -6564,7 +6572,10 @@ Rectangle {
     function tabsStateForTest() {
         const tabs = nav.navItems(), i = Window.window ? tabs.indexOf(Window.window.activeFocusItem) : -1
         const tab = i >= 0 ? tabs[i] : null
-        return { focused: tab ? tab.def.label : "", page: page, ring: tab ? tab.ringShown : false }
+        let up = Window.window ? Window.window.activeFocusItem : null
+        while (up && up !== pageCol) up = up.parent
+        const inPage = up === pageCol
+        return { focused: tab ? tab.def.label : "", page: page, ring: tab ? tab.ringShown : false, inPage: inPage }
     }
     function greetingDialogForTest() { return greetingDialog }
     /// Each visible card on the page: [y in the window, height, first text].
