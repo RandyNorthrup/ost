@@ -1,9 +1,11 @@
 ---
 id: TASK-0666
 title: 'QML: type the theme so ~17,000 bindings compile to C++ (start-up, any Qt)'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
+updated_date: '2026-12-19T15:05:00Z'
 labels:
   - performance
   - qml
@@ -44,3 +46,36 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
 - [ ] #4 Light, dark, classic, high-contrast and zoom changes still restyle every surface live, including call windows with their own theme (visual check of the main surfaces)
 - [ ] #5 Landed as one change after the parity wave's open QML PRs have merged, coordinated so no open PR is left conflicting
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Prototype: tools/qml/type_theme.py types the theme per file (a typed root alias `readonly property Theme th: theme`, unqualified `theme.` -> `th.`, `var`/`QtObject` holders of the theme -> `Theme`); apply it to Main.qml, TitleBar.qml (ChatList already typed).
+2. Count qmllint --compiler warning theme findings before/after (on a box or GitHub).
+3. Measure cold start to chat list / interactive with ost_bench on linuxlt (QUIET 14:35-15:50 UTC 2026-12-19), prototype against main, Qt 6.10 (and 6.12 if its build is there); record here.
+4. Gain real: full change via the generator at a quiet-queue moment the coordinator picks, with a lint check (type_theme.py --check) and the "how to resolve" line in the brief first. Gain negligible: report before generating.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- AC #1 prototype measured (2026-12-19 14:35-14:42 UTC, linuxlt QUIET, ost-test1 in profile spatest, release + test-harness builds made on winpc: main 85636c87f (sha256 675077f4a68c) against the prototype d73fe32ca (bcaf464cda1d: Main.qml's and webAppsProfile's theme holders typed Theme, TitleBar.qml's 152 bare theme. reads through a typed th; ChatList was typed already), tools/perf/ost_bench.py --mode cold --suite chats, 8 rounds, order alternating, page cache dropped before each launch, Qt 6.10 (distro)):
+  - startup_cold_chatlist: base median 1942 ms (1929-1953 without round 1's 4544, the first launch after the copy), prototype 1914 ms (1886-1941); paired by round (2-8) the prototype was faster in 6 of 7, by 20.6 ms on average.
+  - startup_cold_interactive: base 1958, prototype 1930 ms (median).
+  - qml_ready (first frame): base 984, prototype 967 ms (median; 941-975 against 972-1001).
+  - Qt 6.12: open (no Qt 6.12 test-harness build exists today; #432's AppImage has no harness).
+- Scope of the full change: 218 of 852 QML files already have the typed th; 118 still read theme. bare, plus untyped holders (TitleBar's and Conversation's property var th, Main's appTheme QtObject).
+
+- 2026-12-19 15:00 UTC, the prototype compiled almost nothing more. Checked with Qt 6.10.2 qmlcachegen --dump-aot-stats as the build compiles the module (aqt Qt 6.9.3/6.10.2 under ~/.cache/ost-agents/ci/0666, logged in installed-tools.md):
+  - TitleBar went from 707 to 717 bindings compiled.
+  - A bare `th.` compiles only on the root object. From a nested object it is still "Cannot access value for name th". So the 20 ms above is not from compiled bindings.
+  - The fix is the TASK-0782 convention `<root id>.th.`: TitleBar compiles 789 (+82).
+- Colours stay uncompiled: Theme's properties can be shadowed, so qmlsc reads them as QVariant (2728 of the ~5400 theme reads are colours).
+  - `final` on them gives TitleBar 870 (+163) on Qt 6.10+.
+  - Qt 6.9.3 cannot parse `final` ("Unexpected token `reserved word'"), and 6.9 is the minimum. A separate task, gated on the minimum moving to 6.10, will be filed once gh is back (coordinator).
+- Step 1 (coordinator 2026-12-19): the generator writes `<root id>.th.` and passes `theme` on as `<root id>.th`. It refuses unsafe files.
+  - Applied to Main, TitleBar, Conversation, ComposeBox, FormatBar, Avatar, PresenceBadge and FilterMarks. FilterMarks got pragma ComponentBehavior: Bound; both of its delegates already had required modelData.
+  - lint.sh qml runs type_theme.py --check against tools/qml/theme-untyped.txt, 105 files, which may only shrink.
+  - Compiled bindings (Qt 6.10.2): TitleBar 707->789, Conversation 1875->2037, ComposeBox 935->1006, FormatBar 101->110, Avatar 79->82, PresenceBadge 15->15, FilterMarks 7->8; Main 1310 either way. That is +328 in all.
+  - qmllint unqualified for these files: 1716->456. The baseline was lowered with qmllint 6.10.2.
+<!-- SECTION:NOTES:END -->
