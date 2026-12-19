@@ -1243,13 +1243,6 @@ impl qobject::Backend {
                     push.unread_conversation_ids(&me)
                 };
                 tracing::info!(chats = ids.len(), new = unread.len(), "chat push");
-                // (The new messages it carries whole: the open chat's are
-                // shown from it, TASK-0546.)
-                let whole: Vec<_> = push
-                    .whole_messages()
-                    .into_iter()
-                    .filter(|w| !w.messages.is_empty())
-                    .collect();
                 // (Its new messages for the list's rows, files too, and the
                 // edits, deletes and reactions rows settle from: TASK-0882.)
                 let rows: Vec<_> = push
@@ -1263,12 +1256,14 @@ impl qobject::Backend {
                 // list needs a read, TASK-0849.)
                 let changes = push.list_changes();
                 let horizons = push.conversation_horizons();
+                // (What it says of each chat's messages: the open chat's are
+                // applied in place, TASK-0849.)
+                let events = push.chat_events();
                 let _ = qt.queue(move |mut this| {
                     this.as_mut().on_chat_push(
                         ids,
                         unread,
-                        whole,
-                        (rows, edits),
+                        (events, rows, edits),
                         changes,
                         horizons,
                         arrived,

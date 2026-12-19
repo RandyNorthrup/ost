@@ -1512,6 +1512,8 @@ pub struct ChatRust {
     /// one at a time, a burst of pushes folding into one more (TASK-0457).
     pub(super) messages_load: Option<(String, u64)>,
     pub(super) messages_load_again: bool,
+    /// The one asked for meanwhile was a full read (not the page alone).
+    pub(super) messages_load_again_full: bool,
     pub(super) messages_load_seq: u64,
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
@@ -3028,6 +3030,8 @@ impl qobject::ChatBackend {
         reply_chain: &QString,
         save: bool,
     ) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&thread_id.to_string());
         let (conv, id, chain) = (
             thread_id.to_string(),
             message_id.to_string(),
@@ -3075,6 +3079,8 @@ impl qobject::ChatBackend {
         reply_chain: &QString,
         due_ms: f64,
     ) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&thread_id.to_string());
         let (conv, id, chain, due) = (
             thread_id.to_string(),
             message_id.to_string(),
@@ -3123,6 +3129,8 @@ impl qobject::ChatBackend {
         message_id: &QString,
         reply_chain: &QString,
     ) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&thread_id.to_string());
         let (conv, id, chain) = (
             thread_id.to_string(),
             message_id.to_string(),
@@ -3155,6 +3163,8 @@ impl qobject::ChatBackend {
         message_id: &QString,
         reply_chain: &QString,
     ) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&thread_id.to_string());
         let (conv, id, chain) = (
             thread_id.to_string(),
             message_id.to_string(),
@@ -5222,6 +5232,8 @@ impl qobject::ChatBackend {
     }
 
     pub fn set_thread_following(self: Pin<&mut Self>, root_id: &QString, follow: bool) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&self.rust().current_chat_id.to_string());
         let id = root_id.to_string();
         let at = id.clone();
         self.message_action(&at, move |client, chat| {
@@ -5686,49 +5698,90 @@ impl qobject::ChatBackend {
         });
     }
 
-    /// Show the open chat's new messages a push carried whole (`messages`,
-    /// as the service lists them; the push arrived at `arrived`) from the
-    /// push, as Teams does, instead of fetching the chat again (TASK-0546):
-    /// parsed and their pictures fetched off the GUI thread, then added to
-    /// its timeline, drawn and kept on disk, and the chat marked read as a
-    /// load would. If they can't be (a message a page would show
-    /// differently, no timeline yet) and the push said nothing else
-    /// (`complete`, so no fetch was made for it), the chat is fetched.
-    pub(super) fn show_from_push(
+    /// What a push says of the open chat's messages, applied in place
+    /// (TASK-0849): `messages` new and changed messages carried whole (each
+    /// with its version), `receipts` read receipts. Nothing is read, unless
+    /// a message isn't one a page shows as it came (its page is read again)
+    /// or the chat's read horizons weren't read yet (they are, alone).
+    pub(super) fn apply_from_push(
         self: Pin<&mut Self>,
         chat_id: String,
         messages: Vec<serde_json::Value>,
-        complete: bool,
+        receipts: Vec<teams_cli::event_hub::Receipt>,
         arrived: std::time::Instant,
     ) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let views = pushed_views(&chat_id, messages).await;
+            let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
+            let new_messages = !messages.is_empty();
+            let views = if messages.is_empty() {
+                Some(Vec::new())
+            } else {
+                pushed_views(&chat_id, messages).await
+            };
+            // The Seen rule the receipts moved, from the chat's horizons as
+            // last read (read now when they weren't).
+            let mut seen = None;
+            for r in &receipts {
+                seen = api::messages::seen_after_receipt(
+                    &chat_id,
+                    &r.user,
+                    &r.horizon,
+                    r.visibility_time,
+                );
+                if seen.is_none() {
+                    break;
+                }
+            }
+            if !receipts.is_empty() && seen.is_none() {
+                note_unapplied(&["read receipt before the horizons were read".to_string()]);
+                if let Ok(client) = TeamsClient::new().await {
+                    seen = retry_throttled(|| api::messages::peer_read_horizon(&client, &chat_id))
+                        .await
+                        .ok();
+                }
+            }
+            if let Some(Some(rule)) = seen
+                && let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id)
+            {
+                x.seen = Some(rule);
+            }
             let _ = qt.queue(move |mut this| {
-                // (Another chat opened meanwhile: it loads its own.)
                 if this.rust().current_chat_id.to_string() != chat_id {
                     return;
                 }
-                let newest = views
-                    .as_deref()
-                    .and_then(|v| show_pushed(&chat_id, v, arrived));
-                let Some(newest) = newest else {
-                    if complete {
-                        this.as_mut().reload_messages();
-                    }
+                let Some(views) = views else {
+                    note_unapplied(&["a message a page doesn't show as it came".to_string()]);
+                    this.as_mut().reload_messages_page();
                     return;
                 };
-                this.as_mut().publish_open_timeline();
-                let owner = my_mri().unwrap_or_default();
-                keep_shown_on_disk(owner, &chat_id);
-                if newest.is_some() {
+                let views: Vec<_> = views.into_iter().zip(versions).collect();
+                // (A pinned message changed: the banner and Pinned show its
+                // text from the pins' own read, read again; Codex on #726.)
+                let pin_changed = {
+                    let pins = pinned_order().lock().unwrap();
+                    pins.0 == chat_id && views.iter().any(|(v, _)| pins.1.contains(&v.id))
+                };
+                let Some((changed, newest)) = apply_pushed_to_open(&chat_id, &views, seen, arrived)
+                else {
+                    return;
+                };
+                if changed {
+                    this.as_mut().publish_open_timeline();
+                    keep_shown_on_disk(my_mri().unwrap_or_default(), &chat_id);
+                }
+                if pin_changed {
+                    this.as_mut().reload_messages();
+                }
+                if new_messages && newest.is_some() {
                     this.as_mut().rust_mut().newest_message_id = newest;
                     this.as_mut().mark_current_read();
                 }
                 tracing::info!(
-                    messages = views.as_ref().map_or(0, Vec::len),
+                    messages = views.len(),
+                    receipts = receipts.len(),
                     ms = arrived.elapsed().as_millis() as u64,
-                    "shown from the push"
+                    "applied from the push"
                 );
             });
         });
@@ -5737,14 +5790,17 @@ impl qobject::ChatBackend {
     /// Pushed chat events: `ids` the conversations they changed, `unread`
     /// those of them that got a new message from someone else, and `whole`
     /// the new messages the push carried whole, by chat (the open chat's
-    /// are shown from the push, `show_from_push`: when that is all it said
+    /// are applied from the push, `apply_from_push`: when that is all it said
     /// about the chat, it isn't fetched again). The push came at `arrived`.
     pub(super) fn on_chat_push(
         mut self: Pin<&mut Self>,
         ids: Vec<String>,
         unread: Vec<String>,
-        whole: Vec<teams_cli::event_hub::WholeMessages>,
-        (rows, edits): (
+        // (What the push says of each chat's messages: the open chat's
+        // applied in place, TASK-0849; the rows' new messages and message
+        // changes, TASK-0882.)
+        (events, rows, edits): (
+            Vec<teams_cli::event_hub::ChatEvents>,
             Vec<teams_cli::event_hub::WholeMessages>,
             Vec<teams_cli::event_hub::MessageChange>,
         ),
@@ -5886,11 +5942,28 @@ impl qobject::ChatBackend {
         push_stats()
             .settled
             .fetch_add(settled as u64, Ordering::Relaxed);
-        let mut shown_whole = false;
-        if let Some(w) = whole.into_iter().find(|w| w.conversation_id == current) {
-            shown_whole = w.complete;
-            self.as_mut()
-                .show_from_push(current.clone(), w.messages, w.complete, arrived);
+        // The open chat: what the push says of its messages applied in
+        // place, as Teams does (new, edited, deleted and reacted messages,
+        // files, read receipts; it reads nothing for them); what it can't
+        // apply reads the newest page again, the rest kept (TASK-0849).
+        let mut open_applied = false;
+        let mut open_page_again = false;
+        let mut open_full = false;
+        if let Some(e) = events.into_iter().find(|e| e.conversation_id == current) {
+            if e.full {
+                // (A pin, a thread update, history removed: what the full
+                // read's other parts bring; Codex on #726.)
+                open_full = true;
+            } else if e.unapplied.is_empty() {
+                open_applied = true;
+                if !e.messages.is_empty() || !e.receipts.is_empty() {
+                    self.as_mut()
+                        .apply_from_push(current.clone(), e.messages, e.receipts, arrived);
+                }
+            } else {
+                note_unapplied(&e.unapplied);
+                open_page_again = true;
+            }
         }
         let mut list_changed = !applied.is_empty() || settled_rows;
         // New notifications: refresh Activity (and its badge).
@@ -5937,8 +6010,12 @@ impl qobject::ChatBackend {
             // A thread's push names "<channel>;messageid=<post>": the open
             // channel shows its replies (and, in the Threads layout, their
             // counts and replies also sent to the channel).
-            if id == current || id.split(';').next() == Some(current.as_str()) {
-                reload |= !(shown_whole && id == current);
+            if id == current && open_full {
+                reload = true;
+            } else if id == current && (open_applied || open_page_again) {
+                // (Applied in place, or its page read again below.)
+            } else if id == current || id.split(';').next() == Some(current.as_str()) {
+                reload = true;
             } else if unread.contains(&id) {
                 list_changed |= self.as_mut().rust_mut().unread.insert(id);
             } else if id.starts_with("19:")
@@ -5957,6 +6034,8 @@ impl qobject::ChatBackend {
         }
         if reload {
             self.as_mut().reload_messages();
+        } else if open_page_again {
+            self.as_mut().reload_messages_page();
         }
         if list_changed {
             self.as_mut().publish_chats();
@@ -7993,6 +8072,8 @@ impl qobject::ChatBackend {
     }
 
     pub fn set_message_saved(mut self: Pin<&mut Self>, message_id: &QString, save: bool) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&self.rust().current_chat_id.to_string());
         let (chat_id, id) = (
             self.chat_of(&message_id.to_string()),
             message_id.to_string(),
@@ -8051,6 +8132,8 @@ impl qobject::ChatBackend {
     }
 
     pub fn set_message_pinned(mut self: Pin<&mut Self>, message_id: &QString, pin: bool) {
+        // (A page-only read mustn't bring back the old state, TASK-0849.)
+        forget_open_extras(&self.rust().current_chat_id.to_string());
         let (chat_id, id) = (
             self.chat_of(&message_id.to_string()),
             message_id.to_string(),
@@ -8548,9 +8631,25 @@ impl qobject::ChatBackend {
         self.start_messages_load(chat_id);
     }
 
+    /// Read the open chat's newest page again, the rest kept from its last
+    /// full read (TASK-0849: a push it couldn't apply in place, or pushes
+    /// that may have been missed while the push channel reconnected).
+    pub(super) fn reload_messages_page(self: Pin<&mut Self>) {
+        let chat_id = self.rust().current_chat_id.to_string();
+        if chat_id.is_empty() {
+            return;
+        }
+        self.start_messages_load_as(chat_id, true);
+    }
+
     /// Load a chat's messages into the open chat's (applied only while it
     /// is the open one).
-    pub(super) fn start_messages_load(mut self: Pin<&mut Self>, chat_id: String) {
+    pub(super) fn start_messages_load(self: Pin<&mut Self>, chat_id: String) {
+        self.start_messages_load_as(chat_id, false);
+    }
+
+    /// [`start_messages_load`], `page_only` reading the newest page alone.
+    fn start_messages_load_as(mut self: Pin<&mut Self>, chat_id: String, page_only: bool) {
         if self
             .rust()
             .messages_load
@@ -8558,6 +8657,9 @@ impl qobject::ChatBackend {
             .is_some_and(|(c, _)| *c == chat_id)
         {
             self.as_mut().rust_mut().messages_load_again = true;
+            if !page_only {
+                self.as_mut().rust_mut().messages_load_again_full = true;
+            }
             crate::open_timing::mark("reload: folded into the load running", 0.0, 0);
             return;
         }
@@ -8565,12 +8667,13 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().messages_load_seq = seq;
         self.as_mut().rust_mut().messages_load = Some((chat_id.clone(), seq));
         self.as_mut().rust_mut().messages_load_again = false;
+        self.as_mut().rust_mut().messages_load_again_full = false;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
         crate::open_timing::mark("reload: spawn", 0.0, 0);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
-            let result = load_messages(chat_id, tombstones).await;
+            let result = load_messages(chat_id, tombstones, page_only).await;
             tracing::info!(ok = result.is_ok(), "messages loaded");
             crate::open_timing::mark("load: done", 0.0, 0);
             let _ = qt.queue(move |mut this| {
@@ -8581,12 +8684,16 @@ impl qobject::ChatBackend {
                 }
                 this.as_mut().rust_mut().messages_load = None;
                 let again = std::mem::take(&mut this.as_mut().rust_mut().messages_load_again);
+                let again_full =
+                    std::mem::take(&mut this.as_mut().rust_mut().messages_load_again_full);
                 // Ignore a late answer for a chat the user has already left.
                 if this.rust().current_chat_id.to_string() != wanted {
                     return;
                 }
-                if again {
+                if again_full {
                     this.as_mut().reload_messages();
+                } else if again {
+                    this.as_mut().reload_messages_page();
                 }
                 if std::mem::take(&mut this.as_mut().rust_mut().scheduled_after_load) {
                     this.as_mut().load_scheduled();
@@ -12098,7 +12205,8 @@ pub(super) fn note_push_stats() {
         own_read_echo = take(&s.echo),
         conversation = take(&s.conversation),
         thread = take(&s.thread),
-        message = take(&s.message),
+        // (Not `message`: tracing's own field, the event's text.)
+        new_message = take(&s.message),
         settled = take(&s.settled),
         list_reads = take(&s.list_reads),
         unread_checks = take(&s.unread_checks),
@@ -12119,6 +12227,27 @@ pub(super) enum ListRead {
     /// the push didn't carry whole from anyone, you included, a call
     /// starting or ending), and a channel's or a thread's change as before.
     Soon,
+}
+
+/// A pushed message's version (the chat service counts each change of a
+/// message): an older one than one applied changes nothing (TASK-0849).
+fn message_version(m: &serde_json::Value) -> Option<u64> {
+    let v = m.get("version")?;
+    v.as_u64()
+        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+}
+
+/// Log, once per kind and session, what the open chat couldn't apply from
+/// a push (its page is read again; TASK-0849).
+fn note_unapplied(kinds: &[String]) {
+    static SEEN: std::sync::Mutex<Option<HashSet<String>>> = std::sync::Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let seen = seen.get_or_insert_with(Default::default);
+    for k in kinds {
+        if seen.insert(k.clone()) {
+            tracing::debug!(kind = %k, "open chat: a push not applied in place, its page read again");
+        }
+    }
 }
 
 /// One refresh at a time (issue #671): a call while one waits for the

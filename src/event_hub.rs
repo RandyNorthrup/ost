@@ -214,6 +214,12 @@ impl ChatPush {
         whole_messages_in(&self.events)
     }
 
+    /// What the push says about each chat's messages, for an open chat to
+    /// apply in place as Teams does ([`ChatEvents`], TASK-0849).
+    pub fn chat_events(&self) -> Vec<ChatEvents> {
+        chat_events_in(&self.events)
+    }
+
     /// [`list_changes`]: what each chat's events change of its row, but
     /// for the message changes a client settles itself
     /// ([`Self::message_changes`]).
@@ -413,6 +419,185 @@ pub struct WholeMessages {
     pub messages: Vec<Value>,
     /// Nothing else in the push is about this chat.
     pub complete: bool,
+}
+
+/// What a push says about one chat's messages (TASK-0849: Teams applies
+/// edits, deletes, reactions, files and read receipts from the push and
+/// reads nothing; OST read the open chat again for each, six requests a
+/// time). `messages` are new and changed messages carried whole (each the
+/// message as a page lists it: an edit's new content, a delete's empty one,
+/// a reaction's `properties.emotions`), in the push's order; `receipts` the
+/// read receipts. `unapplied` names what an open chat can't apply from the
+/// push (its page is read again): a system event, a call, a card, a
+/// message without its content.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChatEvents {
+    pub conversation_id: String,
+    pub messages: Vec<Value>,
+    pub receipts: Vec<Receipt>,
+    pub unapplied: Vec<String>,
+    /// Something a page alone doesn't bring changed (the chat is read in
+    /// full): a pin (`ThreadActivity/PinnedItemsUpdate`, the thread's pins
+    /// are read with it), a thread update (its topic, members, pins), your
+    /// history removed (`properties.clearHistoryTime`).
+    pub full: bool,
+}
+
+/// A member's read receipt (`ThreadActivity/MemberConsumptionHorizonUpdate`,
+/// its content `{"user", "consumptionhorizon", "messageVisibilityTime"}`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Receipt {
+    pub user: String,
+    /// "{arrival ms};{time};{client message id}".
+    pub horizon: String,
+    /// None when the receipt doesn't say (Teams free's leave it out).
+    pub visibility_time: Option<u64>,
+}
+
+/// Message types an open chat applies from a push: text, rich text and a
+/// file (a page lists each the same way).
+const CARRIED_MESSAGE_TYPES: [&str; 4] = [
+    "Text",
+    "RichText",
+    "RichText/Html",
+    "RichText/Media_GenericFile",
+];
+
+/// A NewMessage or MessageUpdate carrying its message whole: a numbered id,
+/// a carried type, its sender and content. A delete carries no content
+/// (the chat service gives a deleted message with `deletetime` and none:
+/// TASK-0849's 2026-12-17 21:38 UTC re-measure read the page again for
+/// each of the sender's deletes); its id is what it says. Skype's edit form
+/// (a new message naming the old one, `skypeeditedid`) isn't carried.
+fn carried_message(ev: &Value) -> Option<&Value> {
+    let r = ev.get("resource")?;
+    let text = |k: &str| r.get(k).and_then(Value::as_str);
+    let numbered =
+        text("id").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()));
+    let deleted = r.get("deletetime").is_some() || r.pointer("/properties/deletetime").is_some();
+    // (Skype's edit form is a new message naming the one it edits; the
+    // service's update of a message may name it too: its deletes do,
+    // TASK-0849's 2026-12-18 23:55 UTC re-measure.)
+    let skype_edit = ev.get("resourceType").and_then(Value::as_str) == Some("NewMessage")
+        && r.get("skypeeditedid").is_some();
+    (CARRIED_MESSAGE_TYPES.contains(&text("messagetype").unwrap_or_default())
+        && numbered
+        && (deleted || text("from").is_some_and(|f| !f.is_empty()))
+        && (deleted || text("content").is_some())
+        && !skype_edit
+        && text("conversationLink").is_none_or(|l| !l.contains(";messageid=")))
+    .then_some(r)
+}
+
+/// A pushed message's field names (its resource's, and its properties'),
+/// whether its id is numbered: no values.
+fn shape_of(ev: &Value) -> String {
+    let names = |v: Option<&Value>| {
+        let mut k: Vec<&str> = v
+            .and_then(Value::as_object)
+            .map(|o| o.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        k.sort_unstable();
+        k.join(",")
+    };
+    let r = ev.get("resource");
+    let numbered = r
+        .and_then(|r| r.get("id"))
+        .and_then(Value::as_str)
+        .is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()));
+    format!(
+        "numbered id {numbered}; keys {}; properties {}",
+        names(r),
+        names(r.and_then(|r| r.get("properties")))
+    )
+}
+
+/// A read receipt's member, horizon and visibility time.
+fn receipt_of(ev: &Value) -> Option<Receipt> {
+    let content = ev.pointer("/resource/content")?.as_str()?;
+    let v: Value = serde_json::from_str(content).ok()?;
+    let user = v.get("user")?.as_str()?.to_ascii_lowercase();
+    let horizon = v.get("consumptionhorizon")?.as_str()?.to_string();
+    let visibility_time = v.get("messageVisibilityTime").and_then(|t| {
+        t.as_u64()
+            .or_else(|| t.as_str().and_then(|s| s.parse().ok()))
+    });
+    (!user.is_empty() && !horizon.is_empty()).then_some(Receipt {
+        user,
+        horizon,
+        visibility_time,
+    })
+}
+
+/// [`ChatPush::chat_events`]: one entry per chat the push names. A
+/// conversation update (a read horizon, a hide, a mute) changes nothing
+/// shown; one removing your history, a thread update and a pin read the
+/// chat in full (`full`).
+fn chat_events_in(events: &[Value]) -> Vec<ChatEvents> {
+    let mut out: Vec<ChatEvents> = Vec::new();
+    for ev in events {
+        if is_control(ev) {
+            continue;
+        }
+        let Some(id) = event_conversation_id(ev).filter(|i| is_chat_conversation(i)) else {
+            continue;
+        };
+        let i = match out.iter().position(|c| c.conversation_id == id) {
+            Some(i) => i,
+            None => {
+                out.push(ChatEvents {
+                    conversation_id: id,
+                    ..Default::default()
+                });
+                out.len() - 1
+            }
+        };
+        let kind = ev
+            .get("resourceType")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let mtype = ev
+            .pointer("/resource/messagetype")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        // (Your read horizon, a hide, a mute: nothing shown changes.)
+        if kind.eq_ignore_ascii_case("ConversationUpdate") {
+            if ev
+                .pointer("/resource/properties/clearHistoryTime")
+                .is_some()
+            {
+                out[i].full = true;
+            }
+            continue;
+        }
+        if kind.eq_ignore_ascii_case("ThreadUpdate")
+            || mtype.eq_ignore_ascii_case("ThreadActivity/PinnedItemsUpdate")
+        {
+            out[i].full = true;
+            continue;
+        }
+        let message =
+            kind.eq_ignore_ascii_case("NewMessage") || kind.eq_ignore_ascii_case("MessageUpdate");
+        if message && mtype.eq_ignore_ascii_case("ThreadActivity/MemberConsumptionHorizonUpdate") {
+            match receipt_of(ev) {
+                Some(r) => out[i].receipts.push(r),
+                None => out[i]
+                    .unapplied
+                    .push(format!("{kind} {mtype} (no receipt)")),
+            }
+        } else if let Some(r) = carried_message(ev).filter(|_| message) {
+            out[i].messages.push(r.clone());
+        } else if message && CARRIED_MESSAGE_TYPES.contains(&mtype) {
+            // (What it carries, by name only: the run's log tells why a
+            // message of a carried type wasn't applied in place.)
+            out[i]
+                .unapplied
+                .push(format!("{kind} {mtype} ({})", shape_of(ev)));
+        } else {
+            out[i].unapplied.push(format!("{kind} {mtype}"));
+        }
+    }
+    out
 }
 
 /// Message types shown from a push without a fetch: a person's (or bot's)
@@ -1217,6 +1402,124 @@ mod tests {
         assert!(
             conversation_ids(r#"{"resourceType":"UserPresence","resource":{"id":"x"}}"#).is_empty()
         );
+    }
+
+    /// TASK-0849: what an open chat applies from a push in place (Teams
+    /// reads nothing for these) and what makes it read its page again.
+    #[test]
+    fn a_push_says_what_an_open_chat_applies_in_place() {
+        let link = "https://x/v1/users/ME/conversations/19:o_p@unq.gbl.spaces";
+        let msg = |kind: &str, id: &str, extra: &str| {
+            format!(
+                r#"{{"resourceType":"{kind}","resource":{{"id":"{id}","messagetype":"RichText/Html","from":"https://x/v1/users/ME/contacts/8:orgid:o","content":"<p>x</p>","conversationLink":"{link}","originalarrivaltime":"2026-12-17T15:00:00.000Z"{extra}}}}}"#
+            )
+        };
+        let edit = msg(
+            "MessageUpdate",
+            "101",
+            r#","properties":{"edittime":"1797520000000"}"#,
+        );
+        // (A delete as the chat service gives it: no content, and naming
+        // the message it deletes, skypeeditedid.)
+        let delete = msg(
+            "MessageUpdate",
+            "102",
+            r#","skypeeditedid":"c102","properties":{"deletetime":"1797520000001"}"#,
+        )
+        .replace(r#""content":"<p>x</p>","#, "");
+        assert!(!delete.contains("content"));
+        let reaction = msg(
+            "MessageUpdate",
+            "103",
+            r#","properties":{"emotions":[{"key":"like","users":[{"mri":"8:orgid:p","time":1}]}]}"#,
+        );
+        let new = msg("NewMessage", "104", "");
+        let file =
+            msg("NewMessage", "105", "").replace("RichText/Html", "RichText/Media_GenericFile");
+        let receipt = format!(
+            r#"{{"resourceType":"NewMessage","resource":{{"messagetype":"ThreadActivity/MemberConsumptionHorizonUpdate","conversationLink":"{link}","content":"{{\"user\":\"8:orgid:P\",\"consumptionhorizon\":\"104;1797520000002;c104\",\"messageVisibilityTime\":1700000000000,\"version\":5}}"}}}}"#
+        );
+        let echo = r#"{"resourceType":"ConversationUpdate","resource":{"id":"19:o_p@unq.gbl.spaces","properties":{"consumptionhorizon":"104;2;c104"}}}"#;
+        let typing = format!(
+            r#"{{"resourceType":"NewMessage","resource":{{"messagetype":"Control/Typing","conversationLink":"{link}"}}}}"#
+        );
+        let push = format!(
+            r#"{{"eventMessages":[{edit},{delete},{reaction},{new},{file},{receipt},{echo},{typing}]}}"#
+        );
+        let events = ChatPush::parse(&push).chat_events();
+        assert_eq!(events.len(), 1);
+        let e = &events[0];
+        assert_eq!(e.conversation_id, "19:o_p@unq.gbl.spaces");
+        assert!(e.unapplied.is_empty(), "{:?}", e.unapplied);
+        let ids: Vec<&str> = e
+            .messages
+            .iter()
+            .map(|m| m["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["101", "102", "103", "104", "105"]);
+        assert_eq!(
+            e.receipts,
+            [Receipt {
+                user: "8:orgid:p".into(),
+                horizon: "104;1797520000002;c104".into(),
+                visibility_time: Some(1700000000000)
+            }]
+        );
+        // An echo alone (your own read pushed back) or a thread's update:
+        // nothing to apply, nothing to read.
+        let alone = ChatPush::parse(echo).chat_events();
+        assert!(
+            alone[0].messages.is_empty()
+                && alone[0].receipts.is_empty()
+                && alone[0].unapplied.is_empty()
+        );
+        // What an open chat can't apply: a call, Skype's edit form, a
+        // message without its content, a receipt without its horizon.
+        let call = msg("NewMessage", "106", "").replace("RichText/Html", "Event/Call");
+        let skype_edit = msg("NewMessage", "107", r#","skypeeditedid":"c101""#);
+        let bare = r#"{"resourceType":"MessageUpdate","resource":{"id":"108","messagetype":"RichText/Html","conversationLink":"https://x/v1/users/ME/conversations/19:o_p@unq.gbl.spaces"}}"#;
+        let no_horizon = format!(
+            r#"{{"resourceType":"NewMessage","resource":{{"messagetype":"ThreadActivity/MemberConsumptionHorizonUpdate","conversationLink":"{link}","content":"{{}}"}}}}"#
+        );
+        for (what, ev) in [
+            ("a call", call),
+            ("Skype's edit", skype_edit),
+            ("no content", bare.to_string()),
+            ("no horizon", no_horizon),
+        ] {
+            let e = ChatPush::parse(&ev).chat_events();
+            assert_eq!(e[0].unapplied.len(), 1, "{what}");
+            assert!(
+                e[0].messages.is_empty() && e[0].receipts.is_empty(),
+                "{what}"
+            );
+        }
+        // (A message of a carried type says what it carries, by name.)
+        assert_eq!(
+            ChatPush::parse(bare).chat_events()[0].unapplied,
+            [
+                "MessageUpdate RichText/Html (numbered id true; keys conversationLink,id,messagetype; properties )"
+            ]
+        );
+        // What a page alone doesn't bring: read in full (Codex on #726).
+        let pin = format!(
+            r#"{{"resourceType":"NewMessage","resource":{{"messagetype":"ThreadActivity/PinnedItemsUpdate","conversationLink":"{link}","content":"<p/>"}}}}"#
+        );
+        let thread = r#"{"resourceType":"ThreadUpdate","resourceLink":"https://x/v1/threads/19:o_p@unq.gbl.spaces","resource":{}}"#;
+        let cleared = r#"{"resourceType":"ConversationUpdate","resource":{"id":"19:o_p@unq.gbl.spaces","properties":{"clearHistoryTime":"1797520000000"}}}"#;
+        for (what, ev) in [
+            ("a pin", pin),
+            ("a thread update", thread.to_string()),
+            ("history removed", cleared.to_string()),
+        ] {
+            let e = ChatPush::parse(&ev).chat_events();
+            assert!(e[0].full, "{what}");
+        }
+        assert!(!ChatPush::parse(echo).chat_events()[0].full);
+        // Channels and streams aren't chats.
+        let channel =
+            msg("MessageUpdate", "109", "").replace("19:o_p@unq.gbl.spaces", "19:c@thread.tacv2");
+        assert!(ChatPush::parse(&channel).chat_events().is_empty());
     }
 
     /// TASK-0849: what a push changed of each conversation, for whether a
