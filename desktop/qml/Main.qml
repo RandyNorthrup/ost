@@ -74,7 +74,7 @@ Window {
         id: webAppsProfile
         /// The app's theme, for the dialogs the web views show (OST's
         /// WebAuthn dialog, issue #402).
-        readonly property QtObject theme: window.appTheme
+        readonly property Theme theme: window.appTheme
         // (WebProfile.qml, made by its address on first use: Qt WebEngine
         // is loaded only once a web page is first shown; TASK-0492. A child
         // of the window, so the quit closes it in order: src/webengine.cpp.)
@@ -151,7 +151,7 @@ Window {
         zoom: window.zoom
     }
     // The app's theme (call windows keep their own, see callsDark).
-    readonly property QtObject appTheme: theme
+    readonly property Theme appTheme: theme
     /// The call backend (Rust registers it), for this window's new code.
     readonly property var calls: callBackend
     /// Teams' "Always use dark theme for calls and meetings" (its
