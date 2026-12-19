@@ -1224,9 +1224,31 @@ use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
 
-/// Suggested-reply sets pushed so far (TASK-0879): a read's answer counts
-/// only if none came while it was on its way (Codex on #740).
-static SMART_REPLIES_PUSHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Suggested-reply sets pushed so far, by chat (TASK-0879): a read's
+/// answer counts only if none came for its chat while it was on its way
+/// (Codex on #740; another chat's push doesn't outdate it).
+static SMART_REPLIES_PUSHED: std::sync::Mutex<Option<HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// How many suggested-reply sets have been pushed for `chat`.
+pub(super) fn smart_replies_pushed(chat: &str) -> u64 {
+    SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat).copied())
+        .unwrap_or(0)
+}
+
+/// A suggested-reply set was pushed for `chat`.
+pub(super) fn note_smart_replies_pushed(chat: &str) {
+    *SMART_REPLIES_PUSHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(chat.to_string())
+        .or_insert(0) += 1;
+}
 
 /// Whether a read asked when `asked` sets had been pushed still stands now
 /// that `now` have.
@@ -3837,7 +3859,7 @@ impl qobject::ChatBackend {
         }
         // (A read of them on its way began before this set: its answer is
         // older, and doesn't replace it; Codex on #740.)
-        SMART_REPLIES_PUSHED.fetch_add(1, Ordering::SeqCst);
+        note_smart_replies_pushed(&chat_id);
         let json = serde_json::to_string(&api::smart_replies::parse(&set))
             .unwrap_or_else(|_| "null".into());
         // (A pushed suggestion can name someone the chat's meeting hides,
@@ -3859,7 +3881,7 @@ impl qobject::ChatBackend {
             return;
         }
         let qt = self.qt_thread();
-        let pushed = SMART_REPLIES_PUSHED.load(Ordering::SeqCst);
+        let pushed = smart_replies_pushed(&chat);
         runtime().spawn(async move {
             let set = match TeamsClient::new().await {
                 Ok(client) => api::smart_replies::for_chat(&client, &chat)
@@ -3872,7 +3894,7 @@ impl qobject::ChatBackend {
             };
             let json = serde_json::to_string(&set).unwrap_or_else(|_| "null".into());
             let _ = qt.queue(move |mut this| {
-                if !read_answer_still_current(pushed, SMART_REPLIES_PUSHED.load(Ordering::SeqCst)) {
+                if !read_answer_still_current(pushed, smart_replies_pushed(&chat)) {
                     return;
                 }
                 // (A suggestion can name someone the chat's meeting hides:
