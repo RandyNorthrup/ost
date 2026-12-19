@@ -188,6 +188,37 @@ Everything below is in userPersonalSettings unless marked local.
   - Meeting chat: chatSettings.meetingChatNotificationFor{Accepted,Tentative}Meetings.
 - **Calendar:** userGraphSettings.{app id}.{toastSettings,activityGenerationSettings}.privateMeeting….
 
+### Notifications and activity: the dropdown rows' layout (measured 2026-12-19)
+
+Teams 26334.1703.5459.7547 on testpc2, over CDP: the page at 1600, at 984 by emulation and by
+really resizing the window to 1000 x 800 (the same rows), then the width emulated from 720 to
+1600 with every change of layout found to 1 px (TASK-0670, `desktop/qml/settings_rows.mjs`).
+
+- The layouts follow the width of the page's area, Teams' `slot-container` size container (the
+  window less the 68 px app bar and the pages list), not the window's. At a 1280 wide window
+  the list widens from 320 to 380, the area narrows from 891 to 832 and the rows don't change.
+- **Missed activity emails, Chat message notifications, @Mentions, Replies, Likes and
+  reactions, Reminders, Meeting chat notifications, Calendar:** from an area 768 wide the
+  dropdown (250 x 32) sits at the row's end, beside the label (rows padded 15 56 15 20, or
+  18 56 18 0 inside a card). Narrower, the row wraps: the dropdown goes 6 under the label, 40
+  in from the row's start (where the label starts after the icon), and stretches to the row's
+  end, which then pads 8. At 984 (cards 594) a card row's dropdown runs 61 to 585 (524 wide)
+  and the rows inside a card end theirs 10 in from the card's edge (@Mentions 520 wide, the
+  meeting chat and Calendar rows 527). Rows grow from 64 to 90 (cards) and 70 to 96 (rows in a
+  card); the tentative meeting row's value fits on one line, so it's 96 too.
+- **Dismiss notifications after this amount of time:** its 294 px dropdown sits at the row's
+  end (67 in from the card's edge) from an area 834 wide, and 10 under the label below that.
+- **The dropdowns** (Fluent's outline Dropdown): 250 x 32 with a 1 px border, #D1D1D1 with a
+  #616161 bottom (Dark #666666 and #ADADAD, High contrast white), radius 4, on white (Dark
+  #292929, High contrast black); the value 14/20 12 in, a 20 px chevron 10 from the end. The
+  listbox: white (Dark #292929, High contrast black), radius 4, padding 4, Fluent's shadow16;
+  options 32 tall, radius 4, the chosen one's 16 px check 6 in.
+- **Sound:** a grid of the checkbox's 32, two equal columns and Preview's 32, in a row 62
+  narrower than the card. Labels wrap in their column (234 at 984, 472 at 1600). The dropdown
+  is as wide as its column up to 250, and ends 45 in from the card's edge. Only an area
+  narrower than 420 (a window under 768) puts it under the label.
+
+
 ## App permissions (measured 2026-11-13)
 
 - One card (790 wide, a 0.67 #F0F0F0 edge, radius 8): the shield at 18.7, 22.7, "App
