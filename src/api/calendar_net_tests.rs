@@ -1225,6 +1225,74 @@ async fn with_the_browser_sign_in_answers_go_to_teams_calendar_service_first() {
 }
 
 #[tokio::test]
+async fn an_answer_the_service_may_have_taken_isnt_sent_again_through_outlook() {
+    let server = MockServer::start();
+    let client = web(&server);
+    server.json(
+        "POST",
+        &format!("{OWA}RespondToCalendarEvent"),
+        200,
+        owa_ok(),
+    );
+    // The request reaches the service and the connection drops before its
+    // answer (a timeout or a lost connection, as OST sees it).
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::hang_up()
+    });
+    let ev = RsvpTarget {
+        id: "AAkA-b_c".into(),
+        ical_uid: "040000008200E00074C5B7101A82E008".into(),
+        event_type: "singleInstance".into(),
+        start_utc: "2026-12-01T18:00:00Z".into(),
+    };
+    // The event has the answer already: done, and Outlook isn't asked.
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/"),
+        200,
+        json!({"responseStatus": {"response": "accepted", "time": "2026-12-01T17:00:00Z"}}),
+    );
+    respond(&client, &ev, "Accept", true, "").await.unwrap();
+    let g = one(&server, "GET", &format!("{GRAPH}/me/events/"));
+    assert_eq!(g.path(), "/v1.0/me/events/AAkA-b_c");
+    assert_eq!(g.query("$select").as_deref(), Some("responseStatus"));
+    // It hasn't: the error stands, and Outlook still isn't asked (a second
+    // answer would mail the organizer twice).
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/"),
+        200,
+        json!({"responseStatus": {"response": "notResponded"}}),
+    );
+    let err = respond(&client, &ev, "Decline", true, "")
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("may not have been sent"),
+        "{err:#}"
+    );
+    // Follow can't be told from a tentative answer there: the error, no
+    // reading.
+    let reads = server.requests_to(&format!("{GRAPH}/me/events/")).len();
+    assert!(respond(&client, &ev, "Follow", true, "").await.is_err());
+    assert_eq!(
+        server.requests_to(&format!("{GRAPH}/me/events/")).len(),
+        reads
+    );
+    assert_eq!(
+        server
+            .requests_to(&format!("{MT}/v2.0/me/calendars/events/"))
+            .len(),
+        3
+    );
+    assert!(
+        server
+            .requests_to(&format!("{OWA}RespondToCalendarEvent"))
+            .is_empty()
+    );
+}
+
+#[tokio::test]
 async fn answers_and_proposals_through_outlook() {
     let server = MockServer::start();
     let client = web(&server);

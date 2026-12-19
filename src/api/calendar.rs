@@ -2673,15 +2673,30 @@ async fn respond_with_time(
         // the meeting chat's RSVP state (TASK-0899): that first; Outlook's
         // request (the hosted calendar's) when it can't take the answer, for
         // an event without an iCalUId, and for a proposed time.
+        // Outlook answers only after the service's definite no (an HTTP
+        // error status) or when nothing was sent. A request that got no answer (a timeout, a lost
+        // connection) may have been applied, and Outlook answering again
+        // would send the organizer a second response: the event's own
+        // answer says whether it was, else the error stands.
         if proposed.is_none() && ical_uid_ok(&ev.ical_uid) {
-            match respond_mt(client, ev, response, send_response, note).await {
-                Ok(()) => {
+            match respond_mt_outcome(client, ev, response, send_response, note).await {
+                Ok(MtAnswer::Taken) => {
                     tracing::info!(response, "answered through Teams' calendar service");
                     return Ok(());
                 }
-                Err(err) => tracing::warn!(
-                    "Teams' calendar service didn't take the answer ({err:#}); answering through Outlook"
+                Ok(MtAnswer::Refused(why) | MtAnswer::NotSent(why)) => tracing::warn!(
+                    "Teams' calendar service didn't take the answer ({why}); answering through Outlook"
                 ),
+                Err(err) => {
+                    if answered_as(client, ev, response).await {
+                        tracing::info!(
+                            response,
+                            "Teams' calendar service didn't confirm the answer, but the event has it"
+                        );
+                        return Ok(());
+                    }
+                    return Err(err.context("Your response may not have been sent"));
+                }
             }
         }
         let id = event_path_id(&ev.id)?;
@@ -2821,6 +2836,55 @@ async fn respond_mt(
     send_response: bool,
     note: &str,
 ) -> Result<()> {
+    match respond_mt_outcome(client, ev, response, send_response, note).await? {
+        MtAnswer::Taken => Ok(()),
+        MtAnswer::Refused(why) | MtAnswer::NotSent(why) => bail!("{why}"),
+    }
+}
+
+/// How Teams' calendar service took an answer: taken; refused with an HTTP
+/// error status (its status and reason); or not sent at all (no token for
+/// it). A request that got no answer is the `Err` of
+/// [`respond_mt_outcome`].
+#[derive(Debug, PartialEq, Eq)]
+enum MtAnswer {
+    Taken,
+    Refused(String),
+    NotSent(String),
+}
+
+/// Whether the event's own answer (Graph's responseStatus) is already
+/// `response`: after a request that got no answer. Follow can't be told
+/// from a tentative answer there: never.
+async fn answered_as(client: &TeamsClient, ev: &RsvpTarget, response: &str) -> bool {
+    let want = match response {
+        "Accept" => "accepted",
+        "Tentative" => "tentativelyAccepted",
+        "Decline" => "declined",
+        _ => return false,
+    };
+    let Ok(id) = event_path_id(&ev.id) else {
+        return false;
+    };
+    let Ok(r) = client
+        .graph_get(&format!("/me/events/{id}?$select=responseStatus"))
+        .await
+    else {
+        return false;
+    };
+    let v: serde_json::Value = r.json().await.unwrap_or_default();
+    v.pointer("/responseStatus/response")
+        .and_then(|r| r.as_str())
+        == Some(want)
+}
+
+async fn respond_mt_outcome(
+    client: &TeamsClient,
+    ev: &RsvpTarget,
+    response: &str,
+    send_response: bool,
+    note: &str,
+) -> Result<MtAnswer> {
     let (kind, attendance) = match response {
         "Accept" => ("Accept", "None"),
         "Tentative" => ("TentativelyAccept", "None"),
@@ -2842,7 +2906,11 @@ async fn respond_mt(
     let start = event_instant(&ev.start_utc)
         .map(|d| crate::clock::format(d, "%Y-%m-%dT%H:%M:%S.000Z"))
         .unwrap_or_default();
-    let (base, token) = crate::api::tabs::middle_tier(client).await?;
+    // (Nothing sent yet: the service's address or token unknown.)
+    let (base, token) = match crate::api::tabs::middle_tier(client).await {
+        Ok(t) => t,
+        Err(err) => return Ok(MtAnswer::NotSent(format!("{err:#}"))),
+    };
     let url = crate::auth::token_hosts::service_url(
         &base,
         crate::auth::token_hosts::Audience::Teams,
@@ -2858,7 +2926,7 @@ async fn respond_mt(
         .await?;
     let status = r.status();
     if !status.is_success() {
-        bail!(
+        return Ok(MtAnswer::Refused(format!(
             "{status}: {}",
             r.text()
                 .await
@@ -2866,9 +2934,9 @@ async fn respond_mt(
                 .chars()
                 .take(300)
                 .collect::<String>()
-        );
+        )));
     }
-    Ok(())
+    Ok(MtAnswer::Taken)
 }
 
 fn respond_body(
