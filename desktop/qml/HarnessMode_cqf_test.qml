@@ -25,7 +25,7 @@ QtObject {
     // is closed unsent) and the thank-you; or with =good, Good and the
     // thank-you. CQF lines; pictures -cqf-*.png.
     Timer {
-        running: Qt.application.arguments.some(a => a.startsWith("--cqf-test")) && callBackend.callState === "ended" || step > 0
+        running: Qt.application.arguments.some(a => a.startsWith("--cqf-test")) && (callBackend.callState === "ended" || step > 0)
         interval: 2000; repeat: true
         property int step: 0
         onTriggered: {

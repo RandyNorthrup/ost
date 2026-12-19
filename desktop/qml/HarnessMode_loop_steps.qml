@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --loop-test
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -20,7 +20,7 @@ QtObject {
     // Steps from the file OST_LOOP_STEPS names: one JS snippet a line, or
     // "SHOT name", or "INSERT command"; one every 5 s.
     Timer {
-        running: loopTest.status === Loader.Ready
+        running: Qt.application.arguments.indexOf("--loop-test") >= 0 && loopTest.status === Loader.Ready
         interval: 5000; repeat: true
         property var steps: null
         property int i: 0

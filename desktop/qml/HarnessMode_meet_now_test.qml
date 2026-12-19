@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --meet-now-test
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -34,7 +34,7 @@ QtObject {
             if (c && !harness.testOnlyChat(c)) { harness.refuse("--meet-now-chat " + chatName + ": not all its members are OST test accounts"); return null }
             return c
         }
-        running: chosen !== null
+        running: wanted && chosen !== null
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {

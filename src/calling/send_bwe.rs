@@ -191,6 +191,14 @@ impl SendSide {
         }
     }
 
+    /// This call's estimate (bit/s): the start rate until feedback comes.
+    pub fn bps(&self) -> u64 {
+        self.estimator
+            .delay_bps
+            .min(self.estimator.loss_bps)
+            .clamp(MIN_BPS, MAX_BPS) as u64
+    }
+
     /// Give an RTP packet (no extensions yet, as ours are built) its
     /// transport-wide sequence number and remember when it went.
     pub fn stamp(&mut self, rtp: &mut Vec<u8>, now: Instant) {
