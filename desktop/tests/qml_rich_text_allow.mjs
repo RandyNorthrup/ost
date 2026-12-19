@@ -190,7 +190,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "PostThread.qml", id: "dee0551312", why: "every outside string in it is escaped in QML first" }, // win.postSubject ? theme.markText(win.postSubject, win.markFor(postItem
   { file: "PostThread.qml", id: "4738be4990", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { if (!rep.callRow) return "" const m = rep.modelData, s = m.call_seco
   // PreJoin.qml
-  { file: "PreJoin.qml", id: "05e9ebcf44", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
+  { file: "PreJoin.qml", id: "f285339665", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
   { file: "PreJoin.qml", id: "b79c1cb78c", why: "only OST's own escaped translations and a fixed link name; the ECS link opens from code, never from the markup" },
   // PreMeetingConsentDialog.qml
   { file: "PreMeetingConsentDialog.qml", id: "69117de53f", why: "the meeting's consent Markdown goes through theme.safeMarkdown; otherwise OST's own translations as plain text" },
