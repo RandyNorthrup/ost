@@ -40,6 +40,9 @@ const TREND_GAIN: f64 = 4.0;
 const SMOOTHING: f64 = 0.9;
 /// How long send history is kept for matching feedback.
 const HISTORY: Duration = Duration::from_secs(5);
+/// How long after the first feedback the estimate is taken as settled
+/// (from its start rate towards what the uplink takes).
+const SETTLE: Duration = Duration::from_secs(5);
 /// Probing: the first cluster's rate (times the start), a cluster's least
 /// packets and length, the padding each packet carries (RTP padding is at
 /// most 255 bytes), how long to wait for its feedback, when an answer is
@@ -170,6 +173,14 @@ pub struct SendSide {
     next_seq: u64,
     history: BTreeMap<u64, Sent>,
     estimator: Estimator,
+    /// This call's estimate (bit/s), and when its first feedback came.
+    bps: f64,
+    first_feedback: Option<Instant>,
+    /// When the first packet went (feedback is expected after it).
+    first_sent: Option<Instant>,
+    /// What each of the call's video senders (camera, shared screen) would
+    /// send now, kbit/s by its SSRC: they split the estimate between them.
+    video_wants: BTreeMap<u32, u32>,
     prober: Prober,
 }
 
@@ -187,16 +198,54 @@ impl SendSide {
             next_seq: 1,
             history: BTreeMap::new(),
             estimator: Estimator::new(START_BPS),
+            bps: START_BPS,
+            first_feedback: None,
+            first_sent: None,
+            video_wants: BTreeMap::new(),
             prober: Prober::default(),
         }
     }
 
+    /// Video sender `ssrc` would send `kbps` (0: it stopped).
+    pub fn want_video(&mut self, ssrc: u32, kbps: u32) {
+        if kbps == 0 {
+            self.video_wants.remove(&ssrc);
+        } else {
+            self.video_wants.insert(ssrc, kbps);
+        }
+    }
+
+    /// What the call's video senders other than `ssrc` would send.
+    pub fn other_video(&self, ssrc: u32) -> Vec<u32> {
+        self.video_wants
+            .iter()
+            .filter(|(s, _)| **s != ssrc)
+            .map(|(_, k)| *k)
+            .collect()
+    }
+
+    /// The estimate as a sender goes by it: (bit/s, settled), or None when
+    /// SETTLE has passed since the first packet without any feedback (a
+    /// peer that agreed to transport-wide feedback but doesn't send it:
+    /// the call has no estimate).
+    pub fn estimate(&self, now: Instant) -> Option<(u64, bool)> {
+        let silent = self.first_feedback.is_none()
+            && self
+                .first_sent
+                .is_some_and(|t| now.saturating_duration_since(t) >= SETTLE);
+        (!silent).then(|| (self.bps(), self.settled(now)))
+    }
+
     /// This call's estimate (bit/s): the start rate until feedback comes.
     pub fn bps(&self) -> u64 {
-        self.estimator
-            .delay_bps
-            .min(self.estimator.loss_bps)
-            .clamp(MIN_BPS, MAX_BPS) as u64
+        self.bps as u64
+    }
+
+    /// Whether the estimate has had SETTLE of feedback to move from its
+    /// start rate to what the uplink takes.
+    pub fn settled(&self, now: Instant) -> bool {
+        self.first_feedback
+            .is_some_and(|t| now.saturating_duration_since(t) >= SETTLE)
     }
 
     /// Give an RTP packet (no extensions yet, as ours are built) its
@@ -216,6 +265,7 @@ impl SendSide {
     }
 
     fn stamp_as(&mut self, rtp: &mut Vec<u8>, now: Instant, probe: Option<u32>) {
+        self.first_sent.get_or_insert(now);
         let seq = self.next_seq;
         self.next_seq += 1;
         if add_extension(rtp, self.id, seq as u16) {
@@ -250,8 +300,8 @@ impl SendSide {
         bytes as f64 * 8.0
     }
 
-    /// This call's estimate (bit/s).
-    fn estimate(&self) -> f64 {
+    /// This call's estimate (bit/s), from the estimator.
+    fn estimate_bps(&self) -> f64 {
         self.estimator
             .delay_bps
             .min(self.estimator.loss_bps)
@@ -273,7 +323,7 @@ impl SendSide {
             // No answer in time: given up.
             self.prober.pending = None;
         }
-        let estimate = self.estimate();
+        let estimate = self.estimate_bps();
         let limited = self.sent_bps(now) < ALR_RATIO * estimate;
         let alr_since = if limited {
             *self.prober.alr_since.get_or_insert(now)
@@ -396,7 +446,7 @@ impl SendSide {
     /// Feed a decrypted RTCP compound packet; returns the new estimate
     /// when it held transport-wide feedback.
     pub fn on_rtcp(&mut self, rtcp: &[u8], now: Instant) -> Option<f64> {
-        let before = self.estimate();
+        let before = self.estimate_bps();
         let (got, want) = feedback_counts(rtcp);
         if want > 0 {
             self.estimator.loss(got, want, now);
@@ -427,13 +477,15 @@ impl SendSide {
                 self.estimator.probe(bps);
                 tracing::debug!(
                     kbps = (bps / 1000.0) as u64,
-                    estimate_kbps = (self.estimate() / 1000.0) as u64,
+                    estimate_kbps = (self.estimate_bps() / 1000.0) as u64,
                     "bandwidth probe result"
                 );
-                updated = Some(self.estimate());
+                updated = Some(self.estimate_bps());
             }
         }
         if let Some(b) = updated {
+            self.bps = b;
+            self.first_feedback.get_or_insert(now);
             self.note_drop(before, b, now);
             CURRENT.store(b as u64, Ordering::Relaxed);
         }
@@ -822,6 +874,19 @@ pub fn feedback_counts(rtcp: &[u8]) -> (usize, usize) {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_video_sender_sees_the_others_wants() {
+        let mut s = SendSide::default();
+        assert!(s.other_video(1).is_empty());
+        s.want_video(1, 2500);
+        s.want_video(2, 1500);
+        assert_eq!(s.other_video(1), vec![1500]);
+        assert_eq!(s.other_video(2), vec![2500]);
+        // A sender that stops leaves the budget to the rest.
+        s.want_video(2, 0);
+        assert!(s.other_video(1).is_empty());
+    }
 
     #[test]
     fn extension_is_added_as_teams_reads_it() {
