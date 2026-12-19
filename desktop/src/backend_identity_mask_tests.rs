@@ -4334,8 +4334,21 @@ fn a_failed_recorder_lookup_is_tried_again() {
     let body = &body[..body.find("\n}\n").unwrap()];
     assert_eq!(
         body.matches("retry_compliance_of(").count(),
-        2,
-        "both failures retry"
+        3,
+        "both failures retry, and a reply that leaves a bot unresolved"
+    );
+    assert!(body.contains("let missing = unresolved_compliance_bots(&bots, &found,"));
+    // A bot the answer resolves isn't asked again; one it leaves out is,
+    // unless it left meanwhile.
+    use crate::backend::unresolved_compliance_bots;
+    let bots = vec!["28:a".to_string(), "28:b".to_string(), "28:c".to_string()];
+    let found = vec![teams_cli::calling::compliance::ComplianceRecording {
+        bot: "28:a".into(),
+        ..Default::default()
+    }];
+    assert_eq!(
+        unresolved_compliance_bots(&bots, &found, |b| b == "28:c"),
+        vec!["28:b".to_string()]
     );
     let at = src.find("fn retry_compliance_of(").unwrap();
     let retry = &src[at..at + 1400];
