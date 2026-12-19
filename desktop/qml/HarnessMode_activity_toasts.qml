@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: --activity-toasts --banner-watch
+// harness-flags: --activity-toasts --banner-watch --act-root
 //
 // A test-harness mode (TASK-0866's layout), measurement only (the shell
 // agent's TASK-0725 run, 2026-12-19; not for main). HarnessTimers.qml makes
@@ -128,6 +128,52 @@ QtObject {
         function onChannelActionResultChanged() {
             const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "team-roster") actToasts.roster = r.ok ? ((r.data || {}).members || []) : []
+        }
+    },
+    // --act-root (run as OST Test 2, with --banner-watch): the General
+    // channel's notification setting as the service has it (Teams' Channel
+    // settings › Notifications: teamsJson's notify), then a post in OST
+    // Test Team > General for OST Test 3's reply (phase D), deleted 200 s
+    // later and checked gone (ACTROOT lines).
+    Timer {
+        id: actRoot
+        running: Qt.application.arguments.indexOf("--act-root") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
+        interval: 1000; repeat: true
+        property string phase: "start"
+        property real phaseAt: 0
+        property var general: null
+        property var w: null
+        property string sentId: ""
+        readonly property string mark: "OST notification check (test accounts only; deleted right away) R"
+        function log(...a) { console.warn("ACTROOT", new Date().toISOString(), ...a.map(x => typeof x === "string" ? x : JSON.stringify(x))) }
+        function go(p) { phase = p; phaseAt = Date.now() }
+        function since() { return (Date.now() - phaseAt) / 1000 }
+        onTriggered: {
+            if (phase === "start") {
+                const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team") || null
+                general = team ? (team.channels.find(ch => ch.name === "General") || null) : null
+                log("team", team ? team.id : null, "general", general ? general.id : null, "notify", general ? (general.notify || "(none: the default)") : null,
+                    "all channels", team ? team.channels.map(ch => ch.name + "=" + (ch.notify || "-")) : [])
+                if (!general) { go("done"); return }
+                w = window.openChannelWindow(general.id); go("open"); return
+            }
+            if (phase === "open") {
+                if (since() < 6) return
+                chatBackend.sendChannelPost(general.id, "<p>" + mark + "</p>", "[]", "{}"); log("posted"); go("sent"); return
+            }
+            if (phase === "sent") {
+                const m = (w ? w.messages : []).find(x => x.mine && !x.deleted && /^[0-9]+$/.test(String(x.id)) && (x.text || "").indexOf(mark) >= 0)
+                if (m) { sentId = String(m.id); log("sent", sentId); go("hold"); return }
+                if (since() > 40) { log("not seen sent in 40 s"); go("done") }
+                return
+            }
+            if (phase === "hold") { if (since() < 200) return; chatBackend.deleteMessage(sentId); log("deleted", sentId); go("check"); return }
+            if (phase === "check") {
+                if (since() < 6) return
+                const m = (w ? w.messages : []).find(x => String(x.id) === sentId)
+                log("gone", !m || !!m.deleted); go("done"); return
+            }
+            if (phase === "done") { log("done"); stop() }
         }
     },
     // --banner-watch=<dir> (run as OST Test 2): every banner OST is asked to
