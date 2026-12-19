@@ -2588,6 +2588,21 @@ mod group_chat_tests {
             assert!(!declined_meeting_hidden(Some(r), 0, 0), "{r}");
         }
         assert!(!declined_meeting_hidden(None, 0, 0));
+        // The chat's own unhide time and the sync's RSVP, each on its own:
+        // unhidden in Teams after the kept sync, the chat stays shown.
+        let (r, u) = super::merge_rsvp(None, Some(500), Some(("Declined".into(), 0)));
+        assert_eq!((r.as_deref(), u), (Some("Declined"), 500));
+        assert!(!declined_meeting_hidden(r.as_deref(), u, 0));
+        // The later unhide time wins either way; the chat's own RSVP first.
+        assert_eq!(
+            super::merge_rsvp(
+                Some("Accepted".into()),
+                Some(5),
+                Some(("Declined".into(), 9))
+            ),
+            (Some("Accepted".into()), 9)
+        );
+        assert_eq!(super::merge_rsvp(None, None, None), (None, 0));
     }
 
     #[test]
@@ -3014,21 +3029,31 @@ fn meeting_rsvp(
     id: &str,
     properties: Option<&std::collections::HashMap<String, serde_json::Value>>,
 ) -> (Option<String>, i64) {
-    let own = properties.and_then(|p| {
-        let rsvp = p
-            .get("meetingInfo")
-            .and_then(|m| match m {
-                serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(s).ok(),
-                v => Some(v.clone()),
-            })
-            .and_then(|m| m["rsvpStatus"].as_str().map(str::to_string))?;
-        let unhide = p
-            .get("lastMeetingUnhideTime")
-            .map_or(0, super::chat_sync::time_ms);
-        Some((Some(rsvp), unhide))
-    });
-    own.or_else(|| super::chat_sync::meeting_rsvp(id).map(|(r, u)| (Some(r), u)))
-        .unwrap_or((None, 0))
+    let rsvp = properties
+        .and_then(|p| p.get("meetingInfo"))
+        .and_then(|m| match m {
+            serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(s).ok(),
+            v => Some(v.clone()),
+        })
+        .and_then(|m| m["rsvpStatus"].as_str().map(str::to_string));
+    let unhide = properties
+        .and_then(|p| p.get("lastMeetingUnhideTime"))
+        .map(super::chat_sync::time_ms);
+    merge_rsvp(rsvp, unhide, super::chat_sync::meeting_rsvp(id))
+}
+
+/// A meeting chat's RSVP and unhide time from its own properties (`rsvp`,
+/// `unhide`) and the kept sync's (`synced`), each on its own: the RSVP the
+/// chat's own, else the sync's; the unhide time the later of the two (it
+/// only moves forward, and a sync kept from before you unhid the chat in
+/// Teams mustn't keep it hidden: Codex on #767).
+fn merge_rsvp(
+    rsvp: Option<String>,
+    unhide: Option<i64>,
+    synced: Option<(String, i64)>,
+) -> (Option<String>, i64) {
+    let (synced_rsvp, synced_unhide) = synced.map_or((None, 0), |(r, u)| (Some(r), u));
+    (rsvp.or(synced_rsvp), unhide.unwrap_or(0).max(synced_unhide))
 }
 
 /// Whether a chat you hid stays hidden: hidden at `hidden_ms` and its last
