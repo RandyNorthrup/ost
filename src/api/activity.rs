@@ -1496,6 +1496,25 @@ pub fn banner_wanted(
     }
 }
 
+/// Where a banner says an activity happened, as Teams' toast words it
+/// (its toast resolvers, not the feed's rows): a reaction in a chat is in
+/// "Chat with <who reacted>" (Teams desktop 26334.1703.5459.7547 on
+/// testpc2, 2026-12-19, and 26304 on 2026-12-12: "Chat with OST Test 3",
+/// where the feed says "In chat with you"); a channel's is "Team > Channel";
+/// anything else keeps the feed's place. `actor_shown`: the reactor's name
+/// as the banner may show it (identity_mask's, in a meeting that hides
+/// names).
+pub fn toast_place(item: &ActivityItem, actor_shown: &str) -> String {
+    if item.kind == "reaction" && item.thread_type == "chat" && !actor_shown.is_empty() {
+        return crate::i18n::tr_id("Chat with %1", "activity:k7dq4zo7i").replace("%1", actor_shown);
+    }
+    if item.channel.is_empty() {
+        item.context.clone()
+    } else {
+        format!("{} > {}", item.context, item.channel)
+    }
+}
+
 /// "In chat with you" for chats, the channel or team name otherwise.
 fn in_where(thread_type: &str, topic: &str) -> String {
     match thread_type {
@@ -1633,6 +1652,46 @@ mod tests {
         ));
     }
     use super::*;
+
+    #[test]
+    fn a_banner_names_a_chat_reaction_chat_with_whoever_reacted() {
+        // Teams 26334's toast for OST Test 3's like in the 1:1 chat: "Chat with OST Test 3"
+        // (the feed row: "In chat with you").
+        let like = ActivityItem {
+            kind: "reaction".into(),
+            title: "OST Test 3 reacted to your message".into(),
+            context: "In chat with you".into(),
+            thread_type: "chat".into(),
+            actor_name: "OST Test 3".into(),
+            reaction: "yes".into(),
+            ..Default::default()
+        };
+        assert_eq!(toast_place(&like, "OST Test 3"), "Chat with OST Test 3");
+        // In a channel it's Team > Channel, as the feed's.
+        let in_channel = ActivityItem {
+            thread_type: "space".into(),
+            context: "OST Test Team".into(),
+            channel: "General".into(),
+            ..like.clone()
+        };
+        assert_eq!(
+            toast_place(&in_channel, "OST Test 3"),
+            "OST Test Team > General"
+        );
+        // Other chat activity keeps the feed's place until Teams' toast for it is read; so does a
+        // reaction whose reactor isn't named.
+        let reply = ActivityItem {
+            kind: "reply".into(),
+            ..like.clone()
+        };
+        assert_eq!(toast_place(&reply, "OST Test 3"), "In chat with you");
+        assert_eq!(toast_place(&like, ""), "In chat with you");
+        // The name is the one the banner may show (a meeting that hides who's who).
+        assert_eq!(
+            toast_place(&like, "Participant 2"),
+            "Chat with Participant 2"
+        );
+    }
 
     #[test]
     fn a_second_reaction_or_reply_on_the_same_item_is_new_for_a_banner() {

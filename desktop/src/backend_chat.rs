@@ -2923,11 +2923,8 @@ impl qobject::ChatBackend {
                 &it.preview,
             )
             .2;
-            let place = if it.channel.is_empty() {
-                it.context.clone()
-            } else {
-                format!("{} > {}", it.context, it.channel)
-            };
+            // (Teams' toast's place, not the feed row's: TASK-0725.)
+            let place = api::activity::toast_place(it, &actor_name);
             let preview = if prefs.previews {
                 preview_shown
                     .chars()
@@ -2952,6 +2949,9 @@ impl qobject::ChatBackend {
                     "title": title, "subtitle": subtitle, "text": text,
                     "view": format!("activity:{}", it.id),
                     "senderMri": actor_mri, "senderName": actor_name,
+                    // A reaction's emoticon (Teams' badge on the picture);
+                    // none on a redacted banner.
+                    "reaction": if decision == Toast::Redacted || it.kind != "reaction" { "" } else { it.reaction.as_str() },
                     "seconds": prefs.seconds,
                     "silent": silent,
                     "sound": prefs.sound_file,
