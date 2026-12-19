@@ -983,6 +983,7 @@ async fn an_events_page_reads_its_series_and_channel_organizer() {
     assert_eq!(d["teams_organizer"]["address"], "olive@x.test");
     assert_eq!(d["teams_organizer"]["mri"], format!("8:orgid:{organizer}"));
     assert_eq!(d["conference_id"], "998877");
+    assert_eq!(d["teams_thread"], "19:chan@thread.tacv2");
     assert_eq!(d["reminder"], -1);
     assert_eq!(d["response_requested"], false);
     assert_eq!(d["hide_attendees"], true);

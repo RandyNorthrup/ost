@@ -10,6 +10,7 @@ import "local_date.mjs" as LocalDate
 import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
 import "rsvp_day.mjs" as RsvpDay
+import "meeting_join.mjs" as MeetingJoin
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -205,24 +206,37 @@ Item {
     }
     readonly property var storedTabNames: (backend.personalAccount ? [["Details", qsTr("Details")]]
         : !existing ? [["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
+        // (An invitation's page beside Activity, Teams 26304 on testpc2,
+        // cal32: Chat, Shared, Details, Recap, Meeting Whiteboard, then +1
+        // with Q&A and Add a tab.)
+        : inviteTabs ? [["Chat", qsTr("Chat")], ["Shared", qsTr("Shared")], ["Details", qsTr("Details")], ["Recap", qsTr("Recap")],
+                        ["Meeting Whiteboard", qsTr("Meeting Whiteboard")], ["Q&A", qsTr("Q&A")]]
         : meetingTabs && readOnly ? [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Recap", qsTr("Recap")], ["Meeting Whiteboard", qsTr("Meeting Whiteboard")], ["Q&A", qsTr("Q&A")]]
         : [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
             .concat(meetingTabs ? [["Recap", qsTr("Recap")], ["Attendance", qsTr("Attendance")], ["Meeting Whiteboard", qsTr("Meeting Whiteboard")],
                                    ["Breakout rooms", qsTr("Breakout rooms")], ["Q&A", qsTr("Q&A")]] : []))
-        .concat(meetingTabs ? addedTabs.map(t => [t.id, t.name]) : [])
+        .concat(meetingTabs || inviteTabs ? addedTabs.map(t => [t.id, t.name]) : [])
     readonly property bool meetingTabs: existing && !!channel && !outlookPage && !!event.join_url
+    /// An invitation's page beside Activity (a Teams meeting someone else
+    /// set up): the meeting's tabs, from its chat (meetingThread).
+    readonly property bool inviteTabs: teamsPage && readOnly && !channel && !!event.join_url && !!meetingThread && !backend.personalAccount
     /// A channel meeting's added tabs (Teams' "+" keeps them on the
     /// meeting's channel post: api::tab_add::meeting_post), as
     /// api::tab_add::chat_tabs lists them.
     property var addedTabs: []
     /// Where they live: "<channel>;messageid=<post>".
-    readonly property string tabHome: meetingTabs && !!event.channel_id && !!event.channel_message_id ? event.channel_id + ";messageid=" + event.channel_message_id : ""
-    /// Teams' "+" (Add a tab) after the tabs: the organizer's page.
-    readonly property bool canAddTab: !!tabHome && !readOnly && !backend.personalAccount
+    /// (An invitation's: the meeting's chat.)
+    readonly property string tabHome: meetingTabs && !!event.channel_id && !!event.channel_message_id ? event.channel_id + ";messageid=" + event.channel_message_id
+        : inviteTabs ? meetingThread : ""
+    /// Teams' "+" (Add a tab) after the tabs: the organizer's page, and an
+    /// invitation's beside Activity (cal32).
+    readonly property bool canAddTab: !!tabHome && (!readOnly || inviteTabs) && !backend.personalAccount
     /// "+" picked: Teams' Add a tab picker for the meeting (CalendarView
     /// opens it).
     signal addTabRequested(string home)
     function loadAddedTabs() { if (tabHome) calendarCall("meetingTabs", { home: tabHome }) }
+    // (An invitation's chat is known once its detail is read.)
+    onTabHomeChanged: if (inviteTabs) loadAddedTabs()
     /// The tab "+" just added: it opens once listed, as Teams opens it.
     property string pendingAddedTab: ""
     onAddedTabsChanged: {
@@ -1279,7 +1293,8 @@ Item {
             FormButton {
                 visible: !!root.primaryKind && (root.primaryKind !== "join" || (!!root.event.join_url && !(root.teamsPage && root.event.is_cancelled)))
                 primary: true; label: root.primaryLabel; enabledState: root.primaryEnabled
-                icon: ({ join: "video-20", send: "send-20", save: "save-20" })[root.primaryKind] || ""
+                // (Join without its camera on the page beside Activity: cal32.)
+                icon: root.teamsPage && root.primaryKind === "join" ? "" : ({ join: "video-20", send: "send-20", save: "save-20" })[root.primaryKind] || ""
                 onClicked: root.primaryAction()
             }
             // (In a window of its own the window closes it: Teams 26334's
@@ -3354,7 +3369,9 @@ Item {
     // meeting's Recap, its attendance report, its whiteboard, breakout
     // rooms and Q&A, for the meeting its channel post holds.)
     readonly property string organizerOid: String((detail && detail.teams_organizer && detail.teams_organizer.mri) || (mode === "edit" ? me.mri || "" : "")).replace(/^8:orgid:/, "")
-    readonly property string meetingThread: event.channel_id || ""
+    // (Another meeting's: its chat, from its Teams properties, else its
+    // join link.)
+    readonly property string meetingThread: event.channel_id || (detail && detail.teams_thread) || MeetingJoin.joinThread(event.join_url)
     readonly property string meetingMessage: event.channel_message_id || ""
     /// Teams' meeting id for apps: base64 "0#<thread>#<post>".
     readonly property string meetingIdB64: meetingThread ? Qt.btoa("0#" + meetingThread + "#" + (meetingMessage || "0")) : ""
@@ -3405,10 +3422,23 @@ Item {
     TabAboutDialog { id: meetingTabAbout }
     Rectangle {
         id: meetingTabPage
-        visible: root.meetingTabs && ["Recap", "Attendance", "Meeting Whiteboard", "Breakout rooms", "Q&A"].indexOf(root.tab) >= 0
+        visible: (root.meetingTabs || root.inviteTabs) && ["Shared", "Recap", "Attendance", "Meeting Whiteboard", "Breakout rooms", "Q&A"].indexOf(root.tab) >= 0
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         z: 10
         color: theme.surface
+        // (An invitation's Shared: what its chat shared, as a chat's Shared
+        // tab lists it.)
+        Loader {
+            anchors.fill: parent
+            active: meetingTabPage.visible && root.tab === "Shared" && !!root.meetingThread
+            sourceComponent: ChatSharedTab {
+                ui: theme; mainApi: backend; filesApi: filesBackend; chatApi: chatBackend
+                chatId: root.meetingThread
+                canUpload: false
+                shown: true
+                onGoToMessage: root.openChat()
+            }
+        }
         Loader {
             anchors.fill: parent
             active: meetingTabPage.visible && root.tab === "Recap"
@@ -3639,7 +3669,7 @@ Item {
                     Column {
                         id: ogroup
                         required property var modelData
-                        readonly property var members: root.trackList.filter(p => root.responseKey(p.response) === modelData.key)
+                        readonly property var members: root.trackList.concat(root.trackRoomList).filter(p => root.responseKey(p.response) === modelData.key)
                         property bool open: true
                         visible: members.length > 0
                         width: parent.width
@@ -3658,11 +3688,20 @@ Item {
                                 id: oPerson
                                 required property var modelData
                                 width: parent.width; height: 44
-                                Avatar { x: 14; y: 1; size: 32; name: oPerson.modelData.name || oPerson.modelData.address; colorful: true; photoId: oPerson.modelData.address ? "mail:" + oPerson.modelData.address : "" }
-                                Text { x: 54; y: 0; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: oPerson.modelData.name || oPerson.modelData.address; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                                Text { x: 54; y: 18; height: 16; verticalAlignment: Text.AlignVCenter; text: oPerson.modelData.kind === "optional" ? qsTr("Optional") : qsTr("Required"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                                Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("Open Profile Card for %1, Status: %2").arg(oPerson.modelData.name || oPerson.modelData.address).arg(oPerson.modelData.kind === "optional" ? qsTr("Optional") : qsTr("Required"))
+                                readonly property bool room: oPerson.modelData.kind === "resource"
+                                Avatar { visible: !oPerson.room; x: 14; y: 1; size: 32; name: oPerson.modelData.name || oPerson.modelData.address; colorful: true; photoId: oPerson.modelData.address ? "mail:" + oPerson.modelData.address : "" }
+                                // (A room: its door on a brand circle, its name
+                                // alone beside it: cal30.)
+                                Rectangle {
+                                    visible: oPerson.room
+                                    x: 14; y: 1; width: 32; height: 32; radius: 16; color: oPerson.modelData.ring || "transparent"
+                                    FluentIcon { anchors.centerIn: parent; name: "door-20"; size: 16; color: oPerson.modelData.door || "transparent" }
+                                }
+                                Text { x: 54; y: oPerson.room ? 7 : 0; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: oPerson.modelData.name || oPerson.modelData.address; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                                Text { visible: !oPerson.room; x: 54; y: 18; height: 16; verticalAlignment: Text.AlignVCenter; text: oPerson.modelData.kind === "optional" ? qsTr("Optional") : qsTr("Required"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                                Accessible.role: oPerson.room ? Accessible.StaticText : Accessible.Button
+                                Accessible.name: oPerson.room ? (oPerson.modelData.name || oPerson.modelData.address) + ", " + oPerson.modelData.status
+                                    : qsTr("Open Profile Card for %1, Status: %2").arg(oPerson.modelData.name || oPerson.modelData.address).arg(oPerson.modelData.kind === "optional" ? qsTr("Optional") : qsTr("Required"))
                             }
                         }
                     }
@@ -3748,12 +3787,14 @@ Item {
     /// Teams' Tracking order: accepted, tentative, declined, no response,
     /// unknown.
     function trackSorted(list) {
-        const rank = r => ({ accepted: 2, tentativelyAccepted: 3, declined: 4, notResponded: 5 })[r] || 6
+        const rank = r => ({ accepted: 2, tentativelyAccepted: 3, declined: 4, notResponded: 5, none: 5 })[r] || 6
         return list.map((p, i) => ({ p: p, i: i })).sort((a, b) => rank(a.p.response) - rank(b.p.response) || a.i - b.i).map(x => x.p)
     }
-    /// An answer as Teams' Tracking words it.
+    /// An answer as Teams' Tracking words it (Graph's "none" is no answer
+    /// yet too: "No response", cal32).
     function trackAnswer(r) {
-        return ({ accepted: qsTr("Accepted"), tentativelyAccepted: qsTr("Tentative"), declined: qsTr("Declined"), notResponded: qsTr("No response", "calendar:k65z5m1zz") })[r] || qsTr("Unknown")
+        return ({ accepted: qsTr("Accepted"), tentativelyAccepted: qsTr("Tentative"), declined: qsTr("Declined"), notResponded: qsTr("No response", "calendar:k65z5m1zz"),
+                  none: qsTr("No response", "calendar:k65z5m1zz") })[r] || qsTr("Unknown")
     }
     function responseKey(r) { return ["accepted", "tentativelyAccepted", "declined", "following"].indexOf(r) >= 0 ? r : "none" }
     /// Tracking's people as Outlook lists them (searched, sorted).
@@ -3762,6 +3803,16 @@ Item {
         let l = trackPeople.filter(p => !q || (p.name || "").toLowerCase().indexOf(q) >= 0 || (p.address || "").toLowerCase().indexOf(q) >= 0)
         if (trackSort) l = l.slice().sort((a, b) => trackSort * (a.name || a.address || "").localeCompare(b.name || b.address || ""))
         return l
+    }
+    /// The rooms Outlook's Tracking lists with the people, under their
+    /// answers (Teams 26304 on testpc2, cal30: "Accepted: 1", OST Test
+    /// Room), searched alike.
+    /// (Each with its picture's colours and its answer's words, for the
+    /// row.)
+    readonly property var trackRoomList: {
+        const q = trackQuery.trim().toLowerCase()
+        return trackRooms.filter(p => !q || (p.name || "").toLowerCase().indexOf(q) >= 0 || (p.address || "").toLowerCase().indexOf(q) >= 0)
+            .map(p => Object.assign({}, p, { ring: th.pick("#5B5FC7", "#5B5FC7", "#FFFF00"), door: th.pick("#FFFFFF", "#FFFFFF", "#000000"), status: trackStatus(p) }))
     }
     /// When the invitation went out (Outlook's "Sent on …"; the event's
     /// createdDateTime).
