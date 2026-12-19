@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-19T15:05:00Z'
+updated_date: '2026-12-19T15:43:00Z'
 labels:
   - performance
   - qml
@@ -69,7 +69,7 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
 - 2026-12-19 15:00 UTC, the prototype compiled almost nothing more. Checked with Qt 6.10.2 qmlcachegen --dump-aot-stats as the build compiles the module (aqt Qt 6.9.3/6.10.2 under ~/.cache/ost-agents/ci/0666, logged in installed-tools.md):
   - TitleBar went from 707 to 717 bindings compiled.
   - A bare `th.` compiles only on the root object. From a nested object it is still "Cannot access value for name th". So the 20 ms above is not from compiled bindings.
-  - The fix is the TASK-0782 convention `<root id>.th.`: TitleBar compiles 789 (+82).
+  - The fix is the convention AppRail.qml and ChatList.qml already follow, `<root id>.th.`: TitleBar compiles 789 (+82).
 - Colours stay uncompiled: Theme's properties can be shadowed, so qmlsc reads them as QVariant (2728 of the ~5400 theme reads are colours).
   - `final` on them gives TitleBar 870 (+163) on Qt 6.10+.
   - Qt 6.9.3 cannot parse `final` ("Unexpected token `reserved word'"), and 6.9 is the minimum. A separate task, gated on the minimum moving to 6.10, will be filed once gh is back (coordinator).
