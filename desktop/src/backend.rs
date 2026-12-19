@@ -11767,6 +11767,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let event = serde_json::from_str::<serde_json::Value>(json).ok();
             if let (Some((c, _, _)), Some(event)) = (slot.held_main.as_mut(), event.as_ref()) {
                 c.note_reduced_bots(event);
+                // Its capability updates (Allow reactions, attendee
+                // restrictions, the lock...): kept with it, so the way back
+                // shows the meeting as it allows things now (TASK-0897).
+                if c.apply_capability(event) {
+                    tracing::info!("the held main meeting's capability changed");
+                }
             }
             let recorders = event
                 .as_ref()
@@ -11790,6 +11796,20 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 let mut held = calling::held_main_compliance();
                 if let Some(v) = held_compliance_rejoins(&tag, &recorders, &reduced, &held) {
                     *held = v;
+                }
+            }
+            // Your own role changing while it's held (a demotion, a
+            // promotion): kept with it, so you come back as it has you now,
+            // and its masking with you (TASK-0904, Codex).
+            if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
+                let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());
+                if !mine.is_empty() {
+                    let _ = qt.queue(move |mut this| {
+                        teams_cli::calling::roster::apply(
+                            &mut this.as_mut().rust_mut().held_self,
+                            mine,
+                        );
+                    });
                 }
             }
             if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
@@ -13595,8 +13615,32 @@ async fn members_with_presence(thread: &str) -> anyhow::Result<String> {
     Ok(serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))
 }
 
+/// Your role in a resumed meeting's people list (`people`), if it gives one.
+fn resumed_role(people: &[teams_cli::calling::roster::Participant], me: &str) -> Option<String> {
+    people
+        .iter()
+        .find(|p| !me.is_empty() && p.id.eq_ignore_ascii_case(me))
+        .map(|p| p.role.clone())
+        .filter(|r| !r.is_empty())
+}
+
+/// Your own entries in a held main meeting's roster update (`delta`): kept
+/// with it (held_self), so the role you come back with is its newest.
+fn held_main_roster_self(
+    delta: Vec<teams_cli::calling::roster::Participant>,
+    me: &str,
+) -> Vec<teams_cli::calling::roster::Participant> {
+    delta
+        .into_iter()
+        .filter(|p| !me.is_empty() && p.id.eq_ignore_ascii_case(me))
+        .collect()
+}
+
 /// A resumed meeting's people: who's in it now (its join-time roster is
-/// stale), then you as it knew you before the hold (your role).
+/// stale), then you as it knew you while it was held (your role: the one
+/// you left with, or a newer one it sent meanwhile, held_main_roster_self),
+/// unless the list itself gives your role (a newer one is never
+/// overwritten by the kept one; TASK-0904, Codex).
 async fn resume_roster(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call: &outgoing::OutgoingCall,
@@ -13607,9 +13651,13 @@ async fn resume_roster(
     });
     tracing::info!(count = people.len(), "resumed roster");
     let _ = qt.queue(move |mut this| {
+        let me = core_user_mri();
+        let listed_role = resumed_role(&people, &me);
         this.as_mut().apply_roster(people);
         let mine = std::mem::take(&mut this.as_mut().rust_mut().held_self);
-        this.as_mut().apply_roster(mine);
+        if listed_role.is_none() {
+            this.as_mut().apply_roster(mine);
+        }
     });
 }
 
