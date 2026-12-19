@@ -3174,7 +3174,11 @@ mod overuse_tests {
         let (mut p, start) = (Pacer::default(), Instant::now());
         (0..n)
             .filter(|&i| {
-                let late = if i % 2 == 0 { jitter * 2 } else { Duration::ZERO };
+                let late = if i % 2 == 0 {
+                    jitter * 2
+                } else {
+                    Duration::ZERO
+                };
                 p.admit(start + every * i + late, fps)
             })
             .count() as u32
