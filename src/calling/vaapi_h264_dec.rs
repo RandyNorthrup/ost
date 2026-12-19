@@ -724,6 +724,37 @@ impl SliceHeader {
 }
 
 /// The first parts of a slice header: enough to find its PPS.
+/// The most pictures one access unit may start: one as WebRTC and Teams
+/// send, a second for an odd sender. Each is decoded and held for output
+/// until the whole unit is through, so without a bound a peer could pack
+/// many compressible IDR pictures under one timestamp (the depacketizer
+/// takes up to 4 MiB a unit) and have them held as full pictures at once.
+pub(crate) const MAX_PICTURES_PER_UNIT: usize = 2;
+
+/// How many pictures an Annex B chunk starts: its slices that begin at
+/// macroblock 0.
+pub(crate) fn pictures_in(data: &[u8]) -> usize {
+    split_annexb(data)
+        .into_iter()
+        .filter(|nal| nal.len() > 1 && matches!(nal[0] & 0x1f, 1 | 5))
+        .filter(|nal| {
+            // first_mb_in_slice, the slice header's first field (a few
+            // bytes are enough to read it).
+            let head = unescape(&nal[..nal.len().min(8)]);
+            Bits::new(&head, 8).ue() == Some(0)
+        })
+        .count()
+}
+
+/// An access unit that starts more pictures than MAX_PICTURES_PER_UNIT is
+/// refused before anything is decoded.
+pub(crate) fn check_unit(data: &[u8]) -> Result<(), Error> {
+    if pictures_in(data) > MAX_PICTURES_PER_UNIT {
+        return Err(Error::Broken("too many pictures in one access unit"));
+    }
+    Ok(())
+}
+
 pub(crate) fn slice_pps_id(rbsp: &[u8]) -> Option<u8> {
     let mut r = Bits::new(rbsp, 8);
     r.ue()?;
@@ -1896,6 +1927,7 @@ impl Decoder {
     /// Decode a chunk of Annex B data (normally one access unit): the
     /// pictures that are ready, in output order.
     pub fn decode(&mut self, data: &[u8]) -> Result<Vec<Picture>, Error> {
+        check_unit(data)?;
         let r = self.decode_nals(data);
         let unread = std::mem::take(&mut self.unread);
         match r {

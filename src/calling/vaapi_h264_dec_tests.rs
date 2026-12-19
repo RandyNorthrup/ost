@@ -814,6 +814,31 @@ fn the_decoder_gives_a_failed_pictures_surface_back() {
     assert!(!dec.decode(&aus[0]).unwrap().is_empty() || dec.synced());
 }
 
+/// A peer can't make one access unit expand into many decoded pictures
+/// held at once: a unit starting more than MAX_PICTURES_PER_UNIT pictures
+/// is refused before it is decoded.
+#[test]
+fn one_access_unit_starts_at_most_two_pictures() {
+    // Slices as NAL units: an IDR starting a picture (first_mb_in_slice 0,
+    // ue "1"), and slices further into one (first_mb 1, ue "010").
+    let starts = [0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21];
+    let further = [0, 0, 0, 1, 0x65, 0x48, 0x84, 0x21];
+    let params = [0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce];
+    let unit = |parts: &[&[u8]]| parts.concat();
+    // One picture in three slices, with its parameter sets: one.
+    let one = unit(&[&params[..], &starts, &further, &further]);
+    assert_eq!(pictures_in(&one), 1);
+    assert!(check_unit(&one).is_ok());
+    assert!(check_unit(&unit(&[&starts[..], &further, &starts])).is_ok());
+    // Three whole pictures under one timestamp: refused.
+    let three = unit(&[&params[..], &starts, &starts, &starts]);
+    assert_eq!(pictures_in(&three), 3);
+    assert!(matches!(check_unit(&three), Err(Error::Broken(_))));
+    // A P picture starts one too (NAL type 1); other units don't.
+    assert_eq!(pictures_in(&[0, 0, 1, 0x41, 0x9a, 0, 0, 1, 0x06, 0x80]), 1);
+    assert_eq!(pictures_in(&[]), 0);
+}
+
 /// A peer can't make the decoder hold large parameter sets: a PPS NAL unit
 /// beyond what one can be isn't kept (and drops the id's old one), so the
 /// 256 ids hold at most 256 KiB.
