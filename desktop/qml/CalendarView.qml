@@ -563,6 +563,13 @@ Item {
         if (e) openPage(e, scope || "")
         return !!e
     }
+    /// The event page of the event with this id (harness --cal-cancel,
+    /// TASK-0835: by id, not by a subject two events may share).
+    function pageByIdForTest(id, scope) {
+        const e = root.events.find(x => x.id === id)
+        if (e) openPage(e, scope || "")
+        return !!e
+    }
     function respondForTest(response, series, note) { details.respond(response, series, note) }
     function monthDebug() { return { events: root.events.length, shown: root.shown.length, start: root.iso(root.start), days: root.days, weeks: root.monthWeeks, laid: monthArea.weeksLaid.map(w => w.bars.length), cellH: monthArea.cellH, rows: monthArea.rowsPerCell } }
     readonly property alias formForTest: formLoader.item
