@@ -1160,6 +1160,71 @@ async fn a_personal_accounts_answer_goes_to_its_middle_tier() {
 }
 
 #[tokio::test]
+async fn with_the_browser_sign_in_answers_go_to_teams_calendar_service_first() {
+    let server = MockServer::start();
+    let client = web(&server);
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/mailboxSettings/timeZone"),
+        200,
+        json!({"value": "Pacific Standard Time"}),
+    );
+    server.json(
+        "POST",
+        &format!("{OWA}RespondToCalendarEvent"),
+        200,
+        owa_ok(),
+    );
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::status(204)
+    });
+    let ev = RsvpTarget {
+        id: "AAkA-b_c".into(),
+        ical_uid: "040000008200E00074C5B7101A82E008".into(),
+        event_type: "singleInstance".into(),
+        start_utc: "2026-12-01T18:00:00Z".into(),
+    };
+    // Teams' calendar service answers: Outlook isn't asked.
+    respond(&client, &ev, "Accept", true, " ok ").await.unwrap();
+    let r = one(&server, "PUT", &format!("{MT}/v2.0/me/calendars/events/"));
+    assert_eq!(
+        r.path(),
+        "/api/mt/amer/v2.0/me/calendars/events/040000008200E00074C5B7101A82E008/respond"
+    );
+    assert_eq!(
+        r.json(),
+        json!({"responseType": "Accept", "sendResponse": true, "comment": "ok", "attendance": "None"})
+    );
+    assert!(
+        server
+            .requests_to(&format!("{OWA}RespondToCalendarEvent"))
+            .is_empty()
+    );
+
+    // The service refusing it: Outlook answers instead.
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::status(500)
+    });
+    respond(&client, &ev, "Follow", false, "").await.unwrap();
+    let b = owa_json(&one(
+        &server,
+        "POST",
+        &format!("{OWA}RespondToCalendarEvent"),
+    ));
+    assert_eq!(b["Body"]["EventId"]["Id"], "AAkA/b+c");
+    assert_eq!(b["Body"]["Response"], "Tentative");
+    assert_eq!(b["Body"]["Attendance"], 3);
+    assert_eq!(
+        server
+            .requests_to(&format!("{MT}/v2.0/me/calendars/events/"))
+            .last()
+            .unwrap()
+            .json()["attendance"],
+        "Follow"
+    );
+}
+
+#[tokio::test]
 async fn answers_and_proposals_through_outlook() {
     let server = MockServer::start();
     let client = web(&server);

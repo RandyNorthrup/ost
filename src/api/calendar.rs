@@ -2629,6 +2629,22 @@ async fn respond_with_time(
         return personal_respond(client, &ev.id, response, send_response, note).await;
     }
     if crate::auth::oauth::browser_sign_in() {
+        // Teams 26334's own pages (the one beside Activity, the meeting
+        // chat's) answer through its calendar service, which also updates
+        // the meeting chat's RSVP state (TASK-0899): that first; Outlook's
+        // request (the hosted calendar's) when it can't take the answer, for
+        // an event without an iCalUId, and for a proposed time.
+        if proposed.is_none() && ical_uid_ok(&ev.ical_uid) {
+            match respond_mt(client, ev, response, send_response, note).await {
+                Ok(()) => {
+                    tracing::info!(response, "answered through Teams' calendar service");
+                    return Ok(());
+                }
+                Err(err) => tracing::warn!(
+                    "Teams' calendar service didn't take the answer ({err:#}); answering through Outlook"
+                ),
+            }
+        }
         let id = event_path_id(&ev.id)?;
         let tz = mailbox_time_zone().await;
         let mut body = respond_body(
