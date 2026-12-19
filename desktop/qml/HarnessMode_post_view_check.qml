@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --post-view-check
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -29,7 +29,7 @@ QtObject {
     // left) and logs and pictures the tombstone it leaves (… after).
     Timer {
         readonly property string mode: { const a = Qt.application.arguments.find(a => a === "--post-view-check" || a.startsWith("--post-view-check=")); return a === undefined ? "" : a === "--post-view-check" ? "view" : a.slice(18) }
-        running: mode.length > 0 && backend.signedIn && chatBackend.teamsJson.length > 2
+        running: Qt.application.arguments.some(a => a === "--post-view-check" || a.startsWith("--post-view-check=")) && mode.length > 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2000; repeat: true
         property int step: 0
         property int waited: 0

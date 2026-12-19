@@ -7,6 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T06:24:00Z'
+updated_date: '2026-12-18T22:34:00Z'
 labels:
   - parity
   - desktop
@@ -23,7 +24,25 @@ Measured 2026-12-17 06:15-06:23 UTC on testpc2 (Teams 26304.1215.5447.8183, OST 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The RSVP popover's day view opens at the hour before now, as Teams', and a meeting you haven't answered has Teams' hatched edge
+- [x] #1 The RSVP popover's day view opens half an hour before the meeting (today's too), as Teams', and a meeting you haven't answered has Teams' hatched edge
 - [ ] #2 An invitation's page beside Activity has Teams' command bar (Category after Show as), tabs (Chat, Shared, Details, Recap, the rest under +n) and Tracking pane, checked side by side
-- [ ] #3 The organizer's page shows the room chip with its availability and removes it as Teams does (the update sent), checked live
+- [x] #3 The organizer's page shows the room chip with its availability and removes it as Teams does (the update sent), checked live
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (cal-room-chip, 2026-12-17; measured in cal30/cal30b on testpc2, Teams 26304):
+- AC #3: Outlook's page lists all its places as chips (OutlookPlaceChip): a room's with its 28 px #5B5FC7 circle (14 px door), name 12/16 and free/busy 10/14 ('Available' #0E700E Light, #54B054 Dark and High contrast), any other place's with its name at 15; the pill #FFFFFF / #292929 with a #E0E0E0 / #525252 edge; a 20 px remove x 8 after the text, 11 from the end; chips 4 apart. High contrast checked against Teams' own shell (black app bar, yellow Tracking avatar): the hosted form keeps the dark chip there. A removed room goes into Outlook's update (RemovedResources and the remaining Resources); Teams' own request is still to be captured (its x answers only a trusted click; a synthetic one opens the room's card: 'Available all day • Meeting room for 6 people', Overview / Details).
+- AC #1: the RSVP day view of a meeting today starts an hour before the popover opened; Light: the view #FAFAFA, the invitation #E8EBFA with a 4 px brand edge hatched while unanswered or tentative, the day's other events #F0F0F0 with a #616161 edge (Dark and High contrast to measure).
+- AC #2 (part): on the page beside Activity an invitation's Show as works (saved at once) and Category ▾ follows it. Still to build: the tabs (Chat, Shared, Details, Recap, +n) and the Tracking pane, from the cal31 measurement.
+
+cal32 (testpc2, Teams 26304, 2026-12-18 18:30-18:45 UTC; test3 invites test2; Light, Dark, High contrast):
+- AC #1: Teams starts the day view half an hour before the meeting, today's too: opened at 10:33 AM Pacific, a 12:30 PM invitation's view starts at 12 PM with now out of sight above (the earlier 'an hour before now' had the meeting half an hour before now). The events' grid is 253.47 of the 320.47 view (52 for the hours, a 15 px scroll gutter); events share all of it but its last 16 px (two side by side 118.73 apart, one 237.47); a tile's text 8 in and 12 narrower, its lines 18 apart: the title wrapped over what the place and someone else's organizer leave, all in the title's colour; another event's title #616161. Teams shows the day's other events only once the calendar has loaded (its first open showed the invitation alone). Built in rsvp_day.mjs (cal-room-chip).
+- AC #2, measured, still to build: the tabs Chat, Shared, Details (selected), Recap, Meeting Whiteboard, +1 (its menu: Q&A), Add a tab; +1 14 px #616161 / #ADADAD / white, Add a tab 14/600 #424242 / #D6D6D6 / white (OST: Chat, Details, Scheduling Assistant). The title 18/700 #242424 / white, whole at 445 px (OST elides it). Join without an icon, 96 wide. Tracking: 32 px photos, an attendee who hasn't answered 'No response' (OST: 'Unknown'). An updated invitation's new time in a yellow banner, the old one struck through.
+- AC #3: OST's side wasn't captured in cal32 (the runner put the chip meetings on Saturday 12-19, outside the Work week the harness loaded); Teams' side and its removal request as in cal30/cal31.
+
+cal33 (testpc2, OST only, 2026-12-18 21:10-21:24 UTC; #728's build of a8751942c; test accounts, all deleted after):
+- AC #3 checked live: the room chip's page opened in Light, Dark and High contrast (OST Test Room, Available, 162 wide; Teams' 164), side by side with cal30's Teams captures; OST's removal sent the update (Graph after: the room gone from the attendees and the place, Microsoft Teams Meeting left). Still different, for the next pull request: Teams' room glyph is a filled door (OST: door-20's outline), and Teams' Tracking lists the room under Accepted (OST lists the people only).
+- AC #1 checked live: Activity's RSVP popover for a 3:30 PM invitation starts at 3 PM, the invitation (unanswered, hatched) and the busy block side by side. From the side by side with cal32, built after it: the hour labels centred over the hours' column just under their line (Teams' glyphs 5 px below it), dashed half-hour lines (3 on, 2 off), a tile's lines cut at a word without an ellipsis, a 1 px white outline in High contrast.
+<!-- SECTION:NOTES:END -->

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --send-test
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -19,7 +19,7 @@ QtObject {
 
     // A settled capture of the failed message, once its icons have loaded.
     Timer {
-        running: harness.sendTestLast.indexOf("failed") === 0; interval: 2500
+        running: harness.sendTestText.length > 0 && harness.sendTestLast.indexOf("failed") === 0; interval: 2500
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             window.contentItem.grabToImage(r => r.saveToFile(dir + "send-failed-settled.png"))

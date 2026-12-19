@@ -1191,6 +1191,8 @@ pub fn hub_summary(profile: &str) -> Option<serde_json::Value> {
 /// The desktop's chat list as last shown, kept for its next start
 /// (`chat-list.json` in this profile's config folder; TASK-0491).
 pub fn kept_chat_list_path() -> Option<PathBuf> {
+    // (A start first clears what was set aside too long ago: TASK-0886.)
+    crate::auth::kept_aside::at_start();
     Config::config_dir().ok().map(|d| d.join("chat-list.json"))
 }
 
