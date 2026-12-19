@@ -64,7 +64,8 @@ fn the_joined_call_replays_only_its_own_early_rosters_still_fresh() {
 }
 
 /// TASK-0876: a meeting's roster push watch. Pushes in time end it at
-/// once; missing ones have the participant list read at once and every
+/// once; missing ones have the call's links registered again once (Teams'
+/// UpdateConversationLinks) and the participant list read at once and every
 /// ROSTER_REREAD until they come, or until the call goes, and never after.
 #[tokio::test(start_paused = true)]
 async fn a_roster_push_watch_reads_the_list_only_while_pushes_are_missing() {
@@ -74,12 +75,18 @@ async fn a_roster_push_watch_reads_the_list_only_while_pushes_are_missing() {
     let read = || async move {
         counted.fetch_add(1, SeqCst);
     };
+    let registered = AtomicU32::new(0);
+    let again = &registered;
+    let register = || async move {
+        again.fetch_add(1, SeqCst);
+    };
     // In time: nothing is read.
     assert_eq!(
-        roster_push_watch(|| true, || true, read).await,
+        roster_push_watch(|| true, || true, register, read).await,
         PushWatchEnd::Pushed
     );
     assert_eq!(reads.load(SeqCst), 0);
+    assert_eq!(registered.load(SeqCst), 0);
     // Missing for 25 s: read at 3, 13 and 23 s, then the pushes come.
     let start = tokio::time::Instant::now();
     let end = roster_push_watch(|| start.elapsed() >= Duration::from_secs(25), || true, read).await;
@@ -92,6 +99,7 @@ async fn a_roster_push_watch_reads_the_list_only_while_pushes_are_missing() {
     let end = roster_push_watch(
         || false,
         || !gone.load(SeqCst),
+        register,
         || async move {
             leaving.store(true, SeqCst);
         },
@@ -100,10 +108,11 @@ async fn a_roster_push_watch_reads_the_list_only_while_pushes_are_missing() {
     assert_eq!(end, PushWatchEnd::CallGone(1));
     // Gone before the wait is up: nothing is read or said.
     assert_eq!(
-        roster_push_watch(|| false, || false, read).await,
+        roster_push_watch(|| false, || false, register, read).await,
         PushWatchEnd::CallGone(0)
     );
     assert_eq!(reads.load(SeqCst), 3);
+    assert_eq!(registered.load(SeqCst), 2);
 }
 
 /// TASK-0876: each call's roster pushes are counted by its tag before the

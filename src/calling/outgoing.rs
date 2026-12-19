@@ -92,6 +92,11 @@ pub struct OutgoingCall {
     /// The conversation's updateMeetingSettings link (Lock the meeting,
     /// attendee mic and camera).
     settings_link: Option<String>,
+    /// The conversation's notificationLinks link, and the callbacks the
+    /// join registered (its `roster` and `links`): where and what Teams'
+    /// UpdateConversationLinks registers again (TASK-0876).
+    notification_link: Option<String>,
+    registered: serde_json::Value,
     /// The conversation's joinMeetingGroup and leaveMeetingGroup links
     /// (Interpreter's language groups).
     group_links: (Option<String>, Option<String>),
@@ -720,6 +725,31 @@ impl OutgoingCall {
         Ok(async move {
             let reply = cc_post(&http, &token, &link, &body, "Participants").await?;
             Ok(Self::participants_from(&reply))
+        })
+    }
+
+    /// Teams' UpdateConversationLinks (calling-pluginless
+    /// sendToUpdateConversationLinks, Teams 26304): our participant and the
+    /// callbacks the join registered (the roster's and the conversation's),
+    /// registered again at the conversation's notificationLinks link. Sent
+    /// once when a meeting's roster pushes are missing (TASK-0876);
+    /// prepared as participants_request is.
+    pub fn update_conversation_links_request(
+        &self,
+    ) -> Result<impl std::future::Future<Output = Result<()>> + Send + 'static + use<>> {
+        let link = self
+            .notification_link
+            .clone()
+            .context("No notification link for this call")?;
+        let body = serde_json::json!({
+            "participants": { "from": self.me.0 },
+            "roster": self.registered["roster"],
+            "links": self.registered["links"],
+        });
+        let (http, token) = (self.http.clone(), self.skype_token());
+        Ok(async move {
+            cc_post(&http, &token, &link, &body, "UpdateConversationLinks").await?;
+            Ok(())
         })
     }
 
@@ -6610,6 +6640,8 @@ async fn start_tagged(
         properties_link,
         role_link,
         settings_link,
+        notification_link: conversation_link(&created.response_body, "notificationLinks"),
+        registered: created.registered.clone(),
         group_links: (
             conversation_link(&created.response_body, "joinMeetingGroup"),
             conversation_link(&created.response_body, "leaveMeetingGroup"),
