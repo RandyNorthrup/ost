@@ -1853,7 +1853,7 @@ Window {
                         width: parent.width - 48 - 20
                         Item {
                             width: parent.width; height: 20
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Room audio"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: win.hcLobby ? "#000000" : (win.connecting || win.lobby) && !roomCard.selected ? theme.disabled : theme.textStrong }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Room audio"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: win.hcLobby && !roomCard.selected ? "#000000" : (win.connecting || win.lobby) && !roomCard.selected ? theme.disabled : theme.textStrong }
                             // Teams' "(suggested)" tag, at the title row's end.
                             Text {
                                 visible: win.roomSuggested
