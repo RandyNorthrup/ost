@@ -3363,15 +3363,15 @@ impl OutgoingCall {
         self.media.as_ref().and_then(|w| w.cancel_reoffer())
     }
 
-    /// Our re-offer waiting for its answer: its version and what it changes.
+    /// Our re-offer waiting for its answer: its token and what it changes.
     pub fn pending_reoffer(&self) -> Option<(u64, super::webrtc_audio::Reoffer)> {
         self.media.as_ref().and_then(|w| w.pending_reoffer())
     }
 
-    /// No answer came to our re-offer `version` in time: dropped as
+    /// No answer came to our re-offer `token` in time: dropped as
     /// refused (what it was for), unless answered or replaced meanwhile.
-    pub fn expire_reoffer(&self, version: u64) -> Option<super::webrtc_audio::Reoffer> {
-        self.media.as_ref().and_then(|w| w.expire_reoffer(version))
+    pub fn expire_reoffer(&self, token: u64) -> Option<super::webrtc_audio::Reoffer> {
+        self.media.as_ref().and_then(|w| w.expire_reoffer(token))
     }
 
     /// The other side refused our re-offer for glare: it goes again once

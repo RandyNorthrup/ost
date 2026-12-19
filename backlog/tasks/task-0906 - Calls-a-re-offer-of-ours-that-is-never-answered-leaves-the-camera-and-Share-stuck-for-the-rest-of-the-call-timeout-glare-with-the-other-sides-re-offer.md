@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-19T09:34:00Z'
-updated_date: '2026-12-19T10:40:00Z'
+updated_date: '2026-12-19T11:15:00Z'
 labels:
   - calls
   - video
@@ -47,6 +47,11 @@ Found in the 2026-12-19 08:45 UTC live check of #652 (leg DESK: Teams desktop 26
   - Every re-offer (MediaCall::offer_media_op, plus spatial audio's) gets a 35 s watch (watch_reoffer). If it's still unanswered then, reoffer_timed_out drops it as refused, lets go of a share capture that waited for it, and shows what a refusal shows: "The call didn't take your camera" or "... your screen". The camera and Share then work again.
   - After we answer their re-offer, resend_after_glare sends ours again. A glare refusal does the same: at once if their re-offer comes, otherwise after 2 s. After 3 tries it's given up as refused.
   - A refused camera no longer turns Share off (refusal_stops_sharing).
+- Codex review of dbd3736e6, three findings, all fixed:
+  - **Session-bound watches:** a watch is bound to a re-offer token that is never reused, so a new media session, whose versions start over, can't have its re-offer dropped by an old timer.
+  - **Changes held behind a glare resend:** while a change dropped by glare waits to go again, other changes wait for it (reoffer refuses, as it does while one waits for its answer). An answer then resets only the glare count, so a share can't be silently abandoned for a camera change.
+  - **Capture released:** a glare resend of a share that fails to go out lets go of its waiting capture on that call.
+- A held call also drops a change that glare deferred, so it can't turn the camera back on after the hold.
 - Not matched exactly:
   - The text shown is OST's existing refusal text. Teams' strings for a camera that doesn't start ("We couldn't start video", "Couldn't turn on your camera") weren't traced to this path.
   - A late answer that arrives while a newer re-offer of ours waits is taken as that one's answer, as Teams' FSM would take it.
