@@ -268,6 +268,10 @@ pub mod qobject {
         #[qproperty(bool, signed_in)]
         /// The machine is offline (NetworkManager): Teams' offline banner.
         #[qproperty(bool, network_offline)]
+        /// No tray icon could be shown (no StatusNotifierItem host): closing
+        /// the window then quits, as there'd be no way back or to Quit
+        /// (TASK-0839).
+        #[qproperty(bool, tray_missing)]
         #[qproperty(QString, user_name)]
         #[qproperty(QString, user_mail)]
         #[qproperty(QString, org_name)]
@@ -1665,6 +1669,7 @@ pub struct BackendRust {
     busy: bool,
     signed_in: bool,
     network_offline: bool,
+    tray_missing: bool,
     user_name: QString,
     user_mail: QString,
     org_name: QString,

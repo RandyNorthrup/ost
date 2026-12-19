@@ -1561,6 +1561,9 @@ impl qobject::Backend {
                 .get_or_init(|| async {
                     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                     let handle = crate::tray::spawn(crate::tray::OstTray::new(tx)).await;
+                    // (No tray host: closing the window quits instead.)
+                    let missing = handle.is_none();
+                    let _ = qt.queue(move |this| this.set_tray_missing(missing));
                     // The tray's requests, done on the Qt thread.
                     tokio::spawn(async move {
                         while let Some(action) = rx.recv().await {

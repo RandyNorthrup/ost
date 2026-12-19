@@ -40,6 +40,16 @@ style, not Fluent.
   instance never starts.
 - Left-clicking the tray icon opens and raises the main window.
 
+## Signed out
+
+Read from Teams 26334.1703.5459.7547 on testpc1 as ost-test1, 2026-12-19 (TASK-0839).
+- **Signing out** from the account menu asks first: "Sign out of Teams". The dialog reads: "We'll sign you out and remove any offline data, including message drafts." It offers a tip on multiple accounts and Add another account | Cancel | Sign out.
+- **Afterwards**, Teams' main window ("Microsoft Teams") shows the account picker.
+- **The notification-area icon stays** while signed out: Teams' logo with no presence badge.
+- **Its right-click menu, signed out**: Open Teams | (a line) | Help › | Quit Teams.
+- **Closing the signed-out window** (its X) doesn't quit. The window goes, Teams' processes keep running (checked 10 s and 30 s later), and the icon stays in the notification area. Open Teams brings the window back, and Quit Teams ends it.
+- **The Help › submenu's items signed out** weren't opened in that run.
+
 ## OST mapping (Linux)
 - **Tray**: a StatusNotifierItem through Qt's platform tray, the same menu, and the
   OST logo with the presence badge.
@@ -49,3 +59,5 @@ style, not Fluent.
   Desktop opens. OST has no separate web logs, so it has no zip and no "Downloading web logs..." banner.
 - **Single instance**: a socket in `$XDG_RUNTIME_DIR`. A second launch tells the first
   to raise its window, then exits.
+- **Signed out** (TASK-0839): the tray shows OST's logo with no badge, and its menu is Open OST | Help › Collect Support Files | Quit OST. Teams' signed-out Help items are still to be read, so OST's signed-in ones stand in. Closing the window hides it there, as when signed in. Signing out switches the signed-in tray to this one, and signing in switches it back.
+- **No tray host** (no StatusNotifierItem watcher, e.g. GNOME without the AppIndicator extension): there's nothing to come back to or quit from, so closing the window quits. This is `desktop/qml/lifecycle.mjs` and the backend's `trayMissing`.
