@@ -109,7 +109,7 @@
   },
   "desktop/qml/Avatar.qml": {
    "missing-property": 2,
-   "unqualified": 43
+   "unqualified": 10
   },
   "desktop/qml/AvatarCreate.qml": {
    "unqualified": 10
@@ -311,7 +311,7 @@
   },
   "desktop/qml/ComposeBox.qml": {
    "missing-property": 4,
-   "unqualified": 469,
+   "unqualified": 100,
    "use-proper-function": 3
   },
   "desktop/qml/ConfirmDialog.qml": {
@@ -342,7 +342,7 @@
   },
   "desktop/qml/Conversation.qml": {
    "missing-property": 58,
-   "unqualified": 782
+   "unqualified": 251
   },
   "desktop/qml/CopilotHistoryPane.qml": {
    "unqualified": 17
@@ -474,7 +474,7 @@
    "unqualified": 4
   },
   "desktop/qml/FilterMarks.qml": {
-   "unqualified": 6
+   "unqualified": 1
   },
   "desktop/qml/FindPane.qml": {
    "missing-property": 1,
@@ -487,7 +487,7 @@
    "unqualified": 1
   },
   "desktop/qml/FormatBar.qml": {
-   "unqualified": 94
+   "unqualified": 49
   },
   "desktop/qml/ForwardCard.qml": {
    "unqualified": 1
@@ -812,7 +812,7 @@
    "unqualified": 13
   },
   "desktop/qml/PresenceBadge.qml": {
-   "unqualified": 6
+   "unqualified": 1
   },
   "desktop/qml/PressedLine.qml": {
    "unqualified": 1
@@ -1062,7 +1062,7 @@
   },
   "desktop/qml/TitleBar.qml": {
    "missing-property": 1,
-   "unqualified": 316
+   "unqualified": 43
   },
   "desktop/qml/TranscriptPane.qml": {
    "unqualified": 60
