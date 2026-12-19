@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import "post_body.mjs" as Body
 
 QtObject {
@@ -113,12 +114,26 @@ QtObject {
         const done = Object.assign({}, root.cardRefreshed); done[key] = true; root.cardRefreshed = done
         root.chatApi.cardInvoke(root.requestOp(key, true, content), JSON.stringify(root.cardTarget(m, postId)), JSON.stringify(r.action), "{}", true)
     }
+    // A meeting's masking changed (TASK-0642): the cards bots sent back
+    // were shown as the masking was, so they go (the message's own card
+    // shows as it allows now) with the answers under them, and an answer to
+    // a request made before the change is let go (Codex).
+    property int maskedBefore: 0
+    readonly property Connections masking: Connections {
+        target: Backends.chat
+        function onMaskingGenerationChanged() {
+            root.cardOverrides = ({}); root.cardFooters = ({})
+            root.overrideSources = Object.create(null)
+            root.maskedBefore = root.requestSeq
+        }
+    }
     readonly property Connections replies: Connections {
         target: root.chatApi
         function onCardInvokeDone(op, result, error) {
             if (!op.startsWith(root.cardInvokeTag)) return
             const req = root.pendingRequests[op] || null
             delete root.pendingRequests[op]
+            if (req && req.seq <= root.maskedBefore) return
             let key = op.slice(root.cardInvokeTag.length)
             key = key.slice(key.indexOf("|") + 1)
             const refresh = key.startsWith("refresh:")

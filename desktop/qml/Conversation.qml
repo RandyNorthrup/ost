@@ -1707,12 +1707,9 @@ Rectangle {
         target: chatBackend
         // A meeting's masking changed (TASK-0642): a window of its own asks
         // for its members again, through the masking (Codex).
-        // (Cards bots sent back were shown as the masking was: they go,
-        // and the message's own card shows as it allows now.)
+        // (Cards bots sent back and the answers under them: BotCardActions
+        // lets them go.)
         function onMaskingGenerationChanged() {
-            root.cardOverrides = ({})
-            // (And the bots' answers shown under them: Codex.)
-            root.cardFooters = ({})
             // A quote waiting in the compose box: as the message shows now,
             // or gone (Codex).
             if (root.quoting) {
