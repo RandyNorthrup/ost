@@ -6417,10 +6417,18 @@ impl qobject::ChatBackend {
         self.load_scheduled_for(None);
     }
 
-    fn load_scheduled_for(self: Pin<&mut Self>, chat: Option<String>) {
+    fn load_scheduled_for(mut self: Pin<&mut Self>, chat: Option<String>) {
         if chat.is_none() && self.rust().thread_windows.is_empty() {
             return;
         }
+        // From now on this load supersedes the ones still on their way (their
+        // pages and their pictures' downloads), so a refresh that fails
+        // leaves nothing older to publish (Codex on #504).
+        let revision = self
+            .as_mut()
+            .rust_mut()
+            .scheduled_loads
+            .publish(chat.is_some());
         let me = my_mri().unwrap_or_default();
         let name = core_user_name();
         let qt = self.qt_thread();
@@ -6435,17 +6443,20 @@ impl qobject::ChatBackend {
             let mut list = api::scheduled::scheduled_from(&page, &me, &name);
             let _ = qt.queue(move |mut this| {
                 this.as_mut().apply_roamed(&page);
-                let chat = chat.filter(|id| *id == this.rust().current_chat_id.to_string());
-                let channels = chat_logic::window_channels(&this.rust().thread_windows, |c| {
-                    this.is_channel_conversation(c)
-                });
+                let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
+                let chat = chat
+                    .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
+                let channels = if windows {
+                    chat_logic::window_channels(&this.rust().thread_windows, |c| {
+                        this.is_channel_conversation(c)
+                    })
+                } else {
+                    Vec::new()
+                };
                 list.retain(|s| chat_logic::displayed(&s.conversation, chat.as_deref(), &channels));
-                let revision = this
-                    .as_mut()
-                    .rust_mut()
-                    .scheduled_loads
-                    .publish(chat.is_some());
-                this.as_mut().show_window_scheduled(&list);
+                if windows {
+                    this.as_mut().show_window_scheduled(&list);
+                }
                 if let Some(id) = &chat {
                     this.as_mut().show_chat_scheduled(id, &list);
                 }
@@ -6456,12 +6467,12 @@ impl qobject::ChatBackend {
                 runtime().spawn(async move {
                     chat_logic::localize_scheduled(&client, &mut list).await;
                     let _ = qt.queue(move |mut this| {
-                        let latest = this.rust().scheduled_loads;
-                        if latest.windows == revision.windows {
+                        let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
+                        if windows {
                             this.as_mut().show_window_scheduled(&list);
                         }
                         if let Some(id) = chat
-                            && latest.chat == revision.chat
+                            && chat_current
                             && this.rust().current_chat_id.to_string() == id
                         {
                             this.as_mut().show_chat_scheduled(&id, &list);

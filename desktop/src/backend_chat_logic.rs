@@ -21,12 +21,20 @@ pub(super) struct ScheduledLoads {
 }
 
 impl ScheduledLoads {
+    /// A load starts: it supersedes the earlier loads' window publications,
+    /// and the open chat's too when it loads the chat. Its revision.
     pub(super) fn publish(&mut self, chat: bool) -> Self {
         self.windows += 1;
         if chat {
             self.chat += 1;
         }
         *self
+    }
+
+    /// Whether the load that started at `revision` still publishes the
+    /// windows' list and the open chat's: (windows, chat).
+    pub(super) fn current(self, revision: Self) -> (bool, bool) {
+        (self.windows == revision.windows, self.chat == revision.chat)
     }
 }
 
@@ -352,7 +360,14 @@ mod tests {
         let windows = loads.publish(false);
         assert_eq!(first.chat, windows.chat);
         assert_ne!(first.windows, windows.windows);
-        assert_ne!(first.chat, loads.publish(true).chat);
+        // A load started later supersedes from its start, before its page
+        // arrives (Codex on #504): a window-only one the windows' part, a
+        // chat's one both.
+        assert_eq!(loads.current(first), (false, true));
+        assert_eq!(loads.current(windows), (true, true));
+        loads.publish(true);
+        assert_eq!(loads.current(first), (false, false));
+        assert_eq!(loads.current(windows), (false, false));
     }
 
     #[tokio::test]
