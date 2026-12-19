@@ -37,6 +37,7 @@ QtObject {
         property string done: ""
         // --cal-cancel: the id of the event whose page it opened (TASK-0835).
         property string cancelId: ""
+        property int cancelWaits: 0
         property int deletedAt: 0
         property bool liveDialogShot: false
         property int liveOpenedAt: 0
@@ -386,11 +387,14 @@ QtObject {
                 // event page's Cancel meeting, for the event with that id, else the only one with
                 // that subject. Two or more with the subject and no id: it names them and stops
                 // rather than pick one (TASK-0835). The check after follows the opened event's id.
+                // An event in another week needs --cal-date=<its day>; that week's events load a few
+                // seconds after the switch, so it waits up to 30 s for the event to show.
                 const evs = JSON.parse(calendarBackend.calendarJson || "[]")
                 const want = arg("cal-cancel-id"), subj = arg("cal-cancel"), ch = subj.endsWith("#channel")
                 const found = want ? { event: evs.find(e => e.id === want) || null, ids: [want], ambiguous: false }
                     : CalTestEvents.bySubject(ch ? evs.filter(e => !!e.channel_id) : evs, ch ? subj.slice(0, -8) : subj)
                 if (found.ambiguous) { console.warn("CALTEST cancel ambiguous", found.ids.length, found.ids.join(" ")); Qt.quit() }
+                else if (!found.event && calTest.cancelWaits < 10) { calTest.cancelWaits++; return }
                 else {
                     calTest.cancelId = found.event ? found.event.id : ""
                     console.warn("CALTEST cancel page", !!calTest.cancelId && needCalendar().pageByIdForTest(calTest.cancelId), "id", calTest.cancelId)

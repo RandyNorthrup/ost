@@ -29,6 +29,7 @@ QtObject {
         interval: 4000
         property int step: 0
         property string subject: ""
+        property int waits: 0
         repeat: true
         onTriggered: {
             if (step === 0) {
@@ -40,6 +41,10 @@ QtObject {
                 backend.createEvent(subject, s.toISOString().replace(/\.\d+Z$/, "Z"), e.toISOString().replace(/\.\d+Z$/, "Z"), "", true)
             } else if (step === 2) {
                 const ev = CalTestEvents.bySubject(JSON.parse(calendarBackend.calendarJson || "[]"), subject).event
+                // (Tomorrow can be next week, whose events load after the switch above: wait for
+                // the meeting up to 40 s more before saying it wasn't made. Live 2026-12-19, a
+                // Saturday: it was made, and step 2 came too early.)
+                if (!ev && waits < 10) { waits++; return }
                 console.warn("CALENDAR created", !!ev, "teams link", !!(ev && ev.join_url), "status", backend.statusText, "id", ev ? ev.id : "", "subject", subject)
                 window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-cal.png")); Qt.quit() })
             }
