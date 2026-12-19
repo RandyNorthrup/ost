@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-19T10:09:00Z'
+updated_date: '2026-12-19T10:10:00Z'
 labels:
   - performance
   - 0.6.1
@@ -30,3 +30,9 @@ TASK-0849's AC run (2026-12-19 09:25 UTC, OST Test 2 on testpc2, main 827168e43 
 - [ ] #3 An explicit sign-out removes the kept slices with the other kept files (TASK-0886's rules), and another account's are never used
 - [ ] #4 A test or coverage flow counts a warm start's chat-list requests, and covers a chat changed while OST was closed
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Also at start (the same run): the list's first read cost three requests. CSA's /api/v1/teams/users/ME/conversations?view=mychats and the aggregator's /api/v2/users/ME/conversations?view=mychats were each followed by the next leg within 150 ms (list_chats_data falls through on an error; teams_cli::api::chat wasn't logged at debug, so the statuses aren't in the log), and the chat service's answered. Find out why the first two fail for OST Test 2, and ask only the leg that answers (or Teams' CSA delta, teams/users/me/updates, with TASK-0902).
+<!-- SECTION:NOTES:END -->
