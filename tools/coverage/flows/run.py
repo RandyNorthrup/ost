@@ -30,6 +30,9 @@ Each flow is a directory with:
                  norequest <METHOD> <url prefix>
                                         checked once the app has quit: no such request was
                                         sent
+                 requests <METHOD> <url prefix> <==|<=|>=> <N>
+                                        checked once the app has quit: how many such
+                                        requests were sent (TASK-0849: request counts)
                  nolog <regex>          checked once the app has quit: no line of the app's
                                         log matches it
                  phase <name>           the mock services' routes for that phase answer from now
@@ -100,6 +103,7 @@ class Flow:
         self.mock_proc = self.app_proc = None
         self.wanted = []
         self.unwanted = []
+        self.counted = []
         self.unlogged = []
         self.same = []
         self.pushes = 0
@@ -348,6 +352,11 @@ class Flow:
                     self.wanted.append(rest.split(" ", 2))
                 elif word == "norequest":
                     self.unwanted.append(rest.split(" ", 1))
+                elif word == "requests":
+                    method, prefix, op, n = rest.split(" ")
+                    if op not in ("==", "<=", ">="):
+                        raise FlowFailed(f"requests: unknown comparison {op!r}")
+                    self.counted.append((method, prefix, op, int(n)))
                 elif word == "nolog":
                     self.unlogged.append(rest)
                 elif word == "phase":
@@ -404,6 +413,10 @@ class Flow:
                 raise FlowFailed(
                     f"samequery: {method} {prefix} sent {len(values)} times with {name}={sorted(set(values))}"
                 )
+        for method, prefix, op, n in self.counted:
+            got = sum(1 for r in sent if r["method"] == method and r["url"].startswith(prefix))
+            if not {"==": got == n, "<=": got <= n, ">=": got >= n}[op]:
+                raise FlowFailed(f"requests: {got} {method} {prefix} sent, wanted {op} {n}")
         for regex in self.unlogged:
             pat = re.compile(regex)
             hit = next((line for line in self.lines() if pat.search(line)), None)

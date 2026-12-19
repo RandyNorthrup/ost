@@ -1,0 +1,35 @@
+# The open chat applies what a push says of its messages in place, as Teams
+# 26304 does (TASK-0849: in a 5-minute scripted burst Teams read nothing for
+# edits, deletes, reactions, a file or read receipts; OST read the open chat
+# again for each, six requests a time). Each push here changes what the chat
+# shows, and none reads the chat's page, read horizons or rcmetadata again:
+# the open's own read is the only one (and one page read for the card,
+# which it can't apply).
+timeout 150
+expect 30 chatList.chats.some(c => c.name === "Flow check group") == true
+rc js chatBackend.selectChat("19:flowgroup@thread.v2", "Flow check group")
+expect 15 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text) == ["Flow check: group hello","Flow check: a reply"]
+# An edit.
+push 20 push-edit.json
+expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => [m.text, m.edited]) == [["Flow check: group hello",false],["Flow check: a reply, edited",true]]
+# A reaction (like: Teams' client key "yes"), then removed.
+push 20 push-react.json
+expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.reactions.map(r => [r.key, r.count])) == [[["yes",1]],[]]
+push 20 push-unreact.json
+expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.reactions.length) == [0,0]
+# A read receipt and your own read's echo: nothing to show differently.
+push 20 push-receipt.json
+push 20 push-echo.json
+# A delete.
+push 20 push-delete.json
+expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text) == ["Flow check: group hello"]
+# A file.
+push 20 push-file.json
+expect 10 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.files.length) == [0,1]
+# What it can't apply from a push (a card has parts a page adds): the
+# newest page alone is read again, not its read horizons or rcmetadata.
+push 20 push-card.json
+sleep 3
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowgroup%40thread.v2/consumptionhorizons == 1
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/rcmetadata == 1
