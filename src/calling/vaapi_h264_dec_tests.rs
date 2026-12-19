@@ -551,6 +551,26 @@ fn decoding_starts_at_an_i_picture_that_is_not_idr() {
     assert_same("from picture 10", &got, &reference[10..]);
 }
 
+/// After a loss (pictures 3 to 9 missing, as the depacketizer drops the
+/// P pictures it can't complete) the decode loop resets the decoder, and
+/// the I picture at 10 that isn't IDR starts it again. Without the reset,
+/// the decoder is still synced and refuses picture 10 for the gap in
+/// frame_num.
+#[test]
+fn a_reset_after_a_loss_starts_again_at_the_next_i_picture() {
+    let Some(mut dec) = gpu() else { return };
+    let aus = fixture("i_pictures.h264");
+    let reference = soft(&aus);
+    for au in &aus[..3] {
+        dec.decode(au).unwrap();
+    }
+    assert!(dec.synced());
+    dec.reset();
+    let got = hard(&mut dec, &aus[10..]).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(dec.synced());
+    assert_same("from picture 10 after a loss", &got, &reference[10..]);
+}
+
 /// Each picture's first slice header of `aus`, with the stream's SPS.
 fn headers(aus: &[Vec<u8>]) -> (Sps, Vec<SliceHeader>) {
     let (mut sps, mut pps) = (None, None);

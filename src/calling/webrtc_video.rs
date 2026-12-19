@@ -771,6 +771,14 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                 Output::Lost => {
                     received.lost += 1;
                     want.store(true, Ordering::Relaxed);
+                    // Pictures went missing: the GPU starts again at the
+                    // next IDR or I picture, as OpenH264 does (the P
+                    // pictures after the loss would leave a gap in
+                    // frame_num, and a stream that allows none would then
+                    // refuse the I picture that recovers it).
+                    if let Some(g) = gpu.as_mut() {
+                        gpu_lost(g);
+                    }
                 }
                 Output::AccessUnit(au, idr) => {
                     received.units += 1;
@@ -878,6 +886,17 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
         }
         received.maybe_log(key, &reorder.counts);
     }
+}
+
+/// The stream lost pictures: the GPU decoder waits for the next IDR or I
+/// picture (its parameter sets kept).
+#[cfg(all(feature = "video", target_os = "linux"))]
+fn gpu_lost(g: &mut GpuDecoder) {
+    g.reset();
+}
+#[cfg(not(all(feature = "video", target_os = "linux")))]
+fn gpu_lost(g: &mut GpuDecoder) {
+    match *g {}
 }
 
 /// Whether the GPU decoder has a picture to decode from (an IDR or I
