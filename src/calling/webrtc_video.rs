@@ -2277,6 +2277,12 @@ impl Cadence {
                 }
                 _ => self.seen = Some((own, now)),
             }
+            // Faster at once: frames are let through at the limit, so the
+            // encoder is set up for the limit again straight away (one new
+            // encoder, not one per step as the rate climbs back).
+            if self.rate.is_some_and(|r| own > r) {
+                self.rate = None;
+            }
         }
     }
 
@@ -3738,6 +3744,19 @@ mod bitrate_tests {
         assert_eq!(c.camera_fps(30), 25);
         // Never over the limit.
         assert_eq!(c.camera_fps(15), 15);
+        // Faster again: at the limit at once, not 2 s later (frames are
+        // let through at the limit meanwhile). Settled at 15 first.
+        let (mut c, mut t) = (Cadence::default(), Instant::now());
+        for _ in 0..40 {
+            t += Duration::from_millis(67);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 15);
+        for _ in 0..5 {
+            t += Duration::from_millis(34);
+            c.note(t, 1);
+        }
+        assert_eq!(c.camera_fps(30), 30);
         // A stall or a slow moment at 30 fps isn't a slower camera: the
         // rate it sends at stays (no new encoder, no keyframe).
         let (mut c, mut t) = (Cadence::default(), Instant::now());
