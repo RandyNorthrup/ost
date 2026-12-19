@@ -267,11 +267,247 @@ fn outlooks_url_encoded_body_is_read() {
         HeaderValue::from_static("%7B%22Body%22%3A%7B%22To%22%3A%5B%7B%22EmailAddress%22%3A%22z%40example.com%22%7D%5D%7D%7D"),
     );
     assert_eq!(
-        non_test_addresses(&request_json(&h, None)),
+        non_test_addresses(&request_json(&h, Body::Bytes(None)).unwrap()),
         vec!["z@example.com".to_string()]
     );
-    assert_eq!(request_json(&none(), Some(b"{\"a\":1}")), json!({ "a": 1 }));
-    assert_eq!(request_json(&none(), Some(b"not json")), Value::Null);
+    // (An upload's file body beside the header: the header is what names people.)
+    assert!(request_json(&h, Body::Bytes(Some(b"\x89PNG"))).is_some());
+    assert_eq!(
+        request_json(&none(), Body::Bytes(Some(b"{\"a\":1}"))),
+        Some(json!({ "a": 1 }))
+    );
+    assert_eq!(request_json(&none(), Body::Bytes(None)), Some(Value::Null));
+    assert_eq!(
+        request_json(&none(), Body::Bytes(Some(b" \n"))),
+        Some(Value::Null)
+    );
+    // Bodies that can't be read: not JSON, a stream, a header that isn't JSON.
+    assert_eq!(request_json(&none(), Body::Bytes(Some(b"not json"))), None);
+    assert_eq!(request_json(&none(), Body::Stream), None);
+    let mut bad = HeaderMap::new();
+    bad.insert(
+        "x-owa-urlpostdata",
+        HeaderValue::from_static("%7Bnot%20json"),
+    );
+    assert_eq!(request_json(&bad, Body::Bytes(None)), None);
+}
+
+#[test]
+fn an_address_under_any_key_counts() {
+    // (Fail closed: a key the list doesn't know still names a person when
+    // its string reads as a mail address.)
+    let body = json!({ "to": "someone@example.com", "SmtpAddress": "y@example.com",
+        "Recipients": { "Primary": "x@example.com" }, "ok": "ost-test2@scnetsolutions.com",
+        "thread": "19:meeting_x@thread.v2", "joinUrl": "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0",
+        "note": "write to a@example.com",
+        "space": "48:notes@unq.gbl.spaces" });
+    let mut got = non_test_addresses(&body);
+    got.sort();
+    assert_eq!(
+        got,
+        ["someone@example.com", "x@example.com", "y@example.com"]
+    );
+}
+
+#[tokio::test]
+async fn a_body_that_cant_be_read_is_refused() {
+    let mt = url("https://teams.microsoft.com/api/mt/amer/v2.0/me/calendars/events");
+    let owa =
+        url("https://outlook.office.com/owa/service.svc?action=CreateCalendarEvent&app=Calendar");
+    let meeting = url("https://graph.microsoft.com/v1.0/me/onlineMeetings");
+    let chat = url("https://graph.microsoft.com/v1.0/chats/19:a@thread.v2/messages");
+    harness_run_in_tests(true);
+    for (u, body) in [
+        (
+            &mt,
+            Body::Bytes(Some(b"attendee=someone@example.com".as_slice())),
+        ),
+        (&owa, Body::Stream),
+        (
+            &meeting,
+            Body::Bytes(Some(b"participants=someone@example.com".as_slice())),
+        ),
+    ] {
+        let e = check_from(&Method::POST, u, &none(), body, false)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("couldn't be read"), "{u}: {e}");
+    }
+    // Not a calendar's: untouched whatever its body.
+    assert!(
+        check_from(&Method::POST, &chat, &none(), Body::Stream, false)
+            .await
+            .is_ok()
+    );
+    // A normal run: untouched.
+    harness_run_in_tests(false);
+    assert!(
+        check_from(&Method::POST, &mt, &none(), Body::Stream, true)
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn the_calendar_codes_unrecognised_changes_are_still_checked() {
+    // (The middle tier's private meeting, which the classifier doesn't
+    // place: from the calendar code, a change naming anyone is held to
+    // the rule; one naming no one goes through; reads stay reads.)
+    let private = url(
+        "https://teams.microsoft.com/api/mt/amer/beta/me/calendarEvents/privateMeeting/schedulingService/create",
+    );
+    let names = serde_json::to_vec(&json!({ "meetingType": "Scheduled",
+        "attendees": [{ "address": "someone@example.com" }] }))
+    .unwrap();
+    let plain =
+        serde_json::to_vec(&json!({ "isStreamEnabled": false, "meetingType": "Scheduled" }))
+            .unwrap();
+    let schedules = url("https://teams.microsoft.com/api/mt/amer/v2.0/me/calendars/schedules");
+    let lookup =
+        serde_json::to_vec(&json!({ "attendees": [{ "address": "someone@example.com" }] }))
+            .unwrap();
+    harness_run_in_tests(true);
+    let e = check_from(
+        &Method::POST,
+        &private,
+        &none(),
+        Body::Bytes(Some(&names)),
+        true,
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("aren't OST test accounts"), "{e}");
+    assert!(
+        check_from(
+            &Method::POST,
+            &private,
+            &none(),
+            Body::Bytes(Some(&plain)),
+            true
+        )
+        .await
+        .is_ok()
+    );
+    assert!(
+        check_from(
+            &Method::PUT,
+            &schedules,
+            &none(),
+            Body::Bytes(Some(&lookup)),
+            true
+        )
+        .await
+        .is_ok()
+    );
+    // Graph's other writes (not the calendar code's) pass as before.
+    assert!(
+        check_from(
+            &Method::POST,
+            &private,
+            &none(),
+            Body::Bytes(Some(&names)),
+            false
+        )
+        .await
+        .is_ok()
+    );
+    harness_run_in_tests(false);
+}
+
+#[test]
+fn people_named_by_id_are_collected() {
+    // A middle-tier event (organizer and attendees with MRIs), a Graph
+    // Teams meeting's participants (directory ids), and ids that aren't
+    // people: a thread, a meeting, a join link, a bot, the event's own id.
+    let body = json!({
+        "objectId": "AAMkAGI2",
+        "meetingId": "9c1d0f3e-7b2a-4c1e-8f00-0a1b2c3d4e5f",
+        "threadId": "19:meeting_x@thread.v2",
+        "joinUrl": "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0",
+        "organizer": { "address": "ost-test1@scnetsolutions.com", "mri": "8:orgid:11111111-1111-4111-8111-111111111111" },
+        "attendees": [
+            { "address": "ost-test2@scnetsolutions.com", "mri": "8:orgid:22222222-2222-4222-8222-222222222222" },
+            { "mri": "8:live:.cid.abc123", "name": "Someone" },
+            { "mri": "28:a-bot" }
+        ],
+        "participants": { "attendees": [{ "upn": "ost-test3@scnetsolutions.com",
+            "identity": { "user": { "id": "33333333-3333-4333-8333-333333333333" } } }] }
+    });
+    assert_eq!(
+        person_ids(&body),
+        [
+            "33333333-3333-4333-8333-333333333333",
+            "8:live:.cid.abc123",
+            "8:orgid:11111111-1111-4111-8111-111111111111",
+            "8:orgid:22222222-2222-4222-8222-222222222222",
+        ]
+    );
+}
+
+#[test]
+fn a_person_named_by_a_non_test_mri_is_refused() {
+    let me_id = "11111111-1111-4111-8111-111111111111";
+    let me = crate::identity::AccountIdentity::work(
+        me_id,
+        None,
+        None,
+        Some("ost-test1@scnetsolutions.com".into()),
+    );
+    let found: std::collections::HashMap<String, String> = [
+        (
+            "22222222-2222-4222-8222-222222222222",
+            "ost-test2@scnetsolutions.com",
+        ),
+        (
+            "44444444-4444-4444-8444-444444444444",
+            "someone@example.com",
+        ),
+    ]
+    .into_iter()
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .collect();
+    let decide_ids = |ids: &[&str], me: Option<&crate::identity::AccountIdentity>| {
+        let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+        decide("x", &Value::Null, Ok(&id_people_from(&ids, me, &found)))
+    };
+    // You (from your sign-in) and a test account the directory names: allowed.
+    assert!(
+        decide_ids(
+            &[
+                &format!("8:orgid:{me_id}"),
+                "8:orgid:22222222-2222-4222-8222-222222222222"
+            ],
+            Some(&me)
+        )
+        .is_ok()
+    );
+    assert!(decide_ids(&["22222222-2222-4222-8222-222222222222"], Some(&me)).is_ok());
+    // Someone else by MRI or directory id, someone the directory doesn't
+    // name, someone's personal MRI: refused.
+    for ids in [
+        &["8:orgid:44444444-4444-4444-8444-444444444444"][..],
+        &["44444444-4444-4444-8444-444444444444"],
+        &["8:orgid:55555555-5555-4555-8555-555555555555"],
+        &["8:live:.cid.abc123"],
+        &["8:teamsvisitor:abc"],
+    ] {
+        let e = decide_ids(ids, Some(&me)).unwrap_err().to_string();
+        assert!(e.contains("aren't OST test accounts"), "{ids:?}: {e}");
+    }
+    // Your own MRI when your sign-in isn't a test account's: refused.
+    let real = crate::identity::AccountIdentity::work(
+        me_id,
+        None,
+        None,
+        Some("someone@example.com".into()),
+    );
+    assert!(decide_ids(&[&format!("8:orgid:{me_id}")], Some(&real)).is_err());
+    assert_eq!(
+        id_person(&format!("8:orgid:{}", me_id.to_uppercase()), Some(&me)),
+        IdPerson::Me("ost-test1@scnetsolutions.com".into())
+    );
 }
 
 #[test]
