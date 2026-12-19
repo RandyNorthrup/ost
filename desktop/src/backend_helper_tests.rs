@@ -1949,3 +1949,11 @@ fn urgent_reminders_stop_when_that_message_is_read_or_seen() {
     assert!(chat::urgent_reminder_due(None, true, false, true));
     assert!(!chat::urgent_reminder_due(None, false, false, false));
 }
+
+/// Codex on #740: a suggested-reply read answers only if no set was pushed
+/// while it was on its way (the pushed set is newer).
+#[test]
+fn a_suggested_reply_read_yields_to_a_set_pushed_meanwhile() {
+    assert!(chat::read_answer_still_current(3, 3));
+    assert!(!chat::read_answer_still_current(3, 4));
+}
