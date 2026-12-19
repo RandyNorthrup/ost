@@ -1544,8 +1544,6 @@ mod tests {
         assert!(ChatPush::parse(&channel).chat_events().is_empty());
     }
 
-    /// TASK-0849: what a push changed of each conversation, for whether a
-    /// client's chat list needs a read.
     /// TASK-0879: the suggested replies a conversation update carries.
     #[test]
     fn a_conversation_update_carries_its_suggested_replies() {
@@ -1562,6 +1560,8 @@ mod tests {
         assert!(ChatPush::parse(echo).suggested_replies().is_empty());
     }
 
+    /// TASK-0849: what a push changed of each conversation, for whether a
+    /// client's chat list needs a read.
     #[test]
     fn a_push_says_what_it_changed_of_each_conversation() {
         let changes = |json: &str| ChatPush::parse(json).list_changes();
