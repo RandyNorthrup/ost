@@ -1445,6 +1445,27 @@ pub struct SendLimits {
     pub max_fs: u32,
     pub max_kbps: u32,
     pub max_fps: u32,
+    /// The macroblocks a second the peer's level takes (0: no such limit):
+    /// a smaller frame than `max_fs` may go at more frames a second
+    /// (`fps_at`).
+    pub max_mbps: u32,
+}
+
+impl SendLimits {
+    /// The frame rate these limits take at frames of `fs` macroblocks: the
+    /// level's macroblocks a second at that size, where the level (not an
+    /// explicit max-fps) is what holds `max_fps` down.
+    fn fps_at(&self, fs: u32) -> u32 {
+        let largest = (SEND_W / 16) * (SEND_H / 16);
+        if self.max_mbps == 0 {
+            return self.max_fps;
+        }
+        let at_most = (self.max_mbps / self.max_fs.clamp(1, largest)).clamp(1, SEND_FPS);
+        if self.max_fps < at_most {
+            return self.max_fps;
+        }
+        (self.max_mbps / fs.clamp(1, largest)).clamp(1, SEND_FPS)
+    }
 }
 
 /// The latest limits, shared between the media control plane and the
@@ -1485,11 +1506,17 @@ impl SendControl {
         let asked = *self.limits.lock().unwrap_or_else(|e| e.into_inner());
         let ceiling = *self.ceiling.lock().unwrap_or_else(|e| e.into_inner());
         match (asked, ceiling) {
-            (Some(a), Some(c)) => Some(SendLimits {
-                max_fs: a.max_fs.min(c.max_fs),
-                max_kbps: a.max_kbps.min(c.max_kbps),
-                max_fps: a.max_fps.min(c.max_fps),
-            }),
+            (Some(a), Some(c)) => {
+                // The frame rate the level takes at the size asked for,
+                // not at the largest frame it takes.
+                let max_fs = a.max_fs.min(c.max_fs);
+                Some(SendLimits {
+                    max_fs,
+                    max_kbps: a.max_kbps.min(c.max_kbps),
+                    max_fps: a.max_fps.min(c.fps_at(max_fs)),
+                    max_mbps: c.max_mbps,
+                })
+            }
             (a, c) => a.or(c),
         }
     }
@@ -1546,6 +1573,7 @@ pub fn negotiated_limits(profile: &str, fmtp: &str) -> Option<SendLimits> {
         max_fs: fs,
         max_kbps: u32::MAX,
         max_fps: fps,
+        max_mbps: mbps,
     })
 }
 
@@ -1566,6 +1594,7 @@ pub fn parse_layer(layer: &str) -> Option<(SendLimits, bool)> {
             max_fs: field("max-fs")? as u32,
             max_kbps: field("max-br")? as u32,
             max_fps: ((field("max-fps")? / 100.0).round() as u32).max(1),
+            max_mbps: 0,
         },
         field("KeyFrame").is_some_and(|k| k >= 1.0),
     ))
@@ -2926,7 +2955,8 @@ mod tests {
             SendLimits {
                 max_fs: 405,
                 max_kbps: 291,
-                max_fps: 15
+                max_fps: 15,
+                max_mbps: 0,
             }
         );
         assert!(key);
@@ -3468,6 +3498,7 @@ mod overuse_tests {
             max_fs: 8160,
             max_kbps: 1000,
             max_fps: 30,
+            max_mbps: 0,
         });
         let got = c.get().unwrap();
         assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (1620, 1000, 25));
@@ -3475,12 +3506,32 @@ mod overuse_tests {
             max_fs: 405,
             max_kbps: 291,
             max_fps: 15,
+            max_mbps: 0,
         });
         let got = c.get().unwrap();
         assert_eq!((got.max_fs, got.max_kbps, got.max_fps), (405, 291, 15));
         // A later answer at a higher level lifts the ceiling.
         c.set_ceiling(None);
         assert_eq!(c.get().map(|l| l.max_fs), Some(405));
+
+        // A level whose macroblocks a second hold its largest frame to
+        // 11 fps (3.0 raised to 720p frames) takes 30 at the 920-macroblock
+        // layer a meeting asks for: 27600 of its 40500 a second.
+        let c = SendControl::default();
+        c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600"));
+        assert_eq!(c.get().map(|l| l.max_fps), Some(11));
+        let layer = SendLimits {
+            max_fs: 920,
+            max_kbps: 586,
+            max_fps: 30,
+            max_mbps: 0,
+        };
+        c.set(layer);
+        let got = c.get().unwrap();
+        assert_eq!((got.max_fs, got.max_fps), (920, 30));
+        // An explicit max-fps holds at any size.
+        c.set_ceiling(negotiated_limits("42e01f", "max-fps=1500"));
+        assert_eq!(c.get().unwrap().max_fps, 15);
     }
 
     #[test]
@@ -3519,6 +3570,7 @@ mod bitrate_tests {
             max_fs: 920,
             max_kbps: 300,
             max_fps: 30,
+            max_mbps: 0,
         };
         // A 1:1 call without an estimate: the old 600 kbit/s, which the
         // scaler goes by too.
@@ -3575,6 +3627,7 @@ mod bitrate_tests {
             max_fs: 8160,
             max_kbps: 300,
             max_fps: 10,
+            max_mbps: 0,
         };
         let screen = rates(&share, false, estimate, Some(layer), &[2500]);
         assert_eq!((screen.kbps, screen.want), (300, 300));
