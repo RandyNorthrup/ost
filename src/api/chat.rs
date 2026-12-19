@@ -3575,9 +3575,19 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         );
         // OST_DEBUG_UNREAD=1: a meeting chat's list decisions (TASK-0890's
         // live RSVP check).
+        // (With the thread's creator and the chat's alerts property, for
+        // Teams' meeting-chat mute rule: TASK-0890's follow-up.)
         if id.contains("meeting_") && std::env::var_os("OST_DEBUG_UNREAD").is_some() {
+            let creator = conv
+                .thread_properties
+                .as_ref()
+                .and_then(|p| p.extra.get("creator"))
+                .and_then(|c| c.as_str())
+                .unwrap_or_default();
+            let alerts = conv.properties.as_ref().and_then(|p| p.get("alerts"));
             tracing::info!(
-                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} declined_hidden={declined_hidden} no_last={no_last}"
+                "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} declined_hidden={declined_hidden} no_last={no_last} creator_is_me={} alerts={alerts:?}",
+                !creator.is_empty() && creator.eq_ignore_ascii_case(&me)
             );
         }
         chats.push(ChatInfo {
