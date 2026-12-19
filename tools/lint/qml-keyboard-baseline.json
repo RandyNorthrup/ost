@@ -172,7 +172,6 @@
  "desktop/qml/MembersView.qml": 5,
  "desktop/qml/MentionsView.qml": 4,
  "desktop/qml/MessageHost.qml": 1,
- "desktop/qml/MessagesLoadError.qml": 1,
  "desktop/qml/MobileAppDialog.qml": 2,
  "desktop/qml/ModeratorsDialog.qml": 3,
  "desktop/qml/MtmaHub.qml": 10,
