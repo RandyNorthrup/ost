@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-// harness-flags: always
+// harness-flags: --avatar-timing
 //
 // A test-harness mode (TASK-0866), moved out of HarnessTimers.qml. Only
 // test-harness builds have it (desktop/build.rs). HarnessTimers.qml makes
@@ -26,7 +26,7 @@ QtObject {
     // request). Quits after <seconds>.
     Timer {
         readonly property int secs: parseInt((Qt.application.arguments.find(a => a.startsWith("--avatar-timing=")) || "--avatar-timing=0").slice(16)) || 0
-        running: secs > 0
+        running: Qt.application.arguments.some(a => a.startsWith("--avatar-timing=")) && secs > 0
         interval: 16; repeat: true
         property real started: 0
         property string last: ""
