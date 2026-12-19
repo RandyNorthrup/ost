@@ -3,11 +3,11 @@ id: TASK-0876
 title: >-
   Calls: a call that gets no roster pushes (first join to a new meeting, slow
   preheat) shows no recording notice; detect and recover
-status: To Do
+status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-17T17:18:00Z'
-updated_date: '2026-12-17T17:19:00Z'
+updated_date: '2026-12-19T12:13:00Z'
 labels:
   - calling
   - compliance
@@ -32,9 +32,20 @@ Fix direction to evaluate (the coordinator's): if no pushed rosterUpdate arrives
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A call whose roster pushes don't arrive within N seconds of the join is detected and logged (the call, the wait, what was missing)
+- [x] #1 A call whose roster pushes don't arrive within N seconds of the join is detected and logged (the call, the wait, what was missing)
 - [ ] #2 On detection OST recovers the roster (participants and their states) and the push delivery for that call, without a rejoin the user sees
 - [ ] #3 A compliance recorder in such a call shows Teams' recording notice and indicator once recovered
 - [ ] #4 Tested with a forced slow preheat in the test harness
 - [ ] #5 Live: the first join to a freshly created meeting repeated several times with the recorder (ost-test4, test-infra's recorder VM); how often pushes go missing and how often recovery shows the notice, recorded here
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (2026-12-19, partial PR):
+- Detection (AC #1): a joined meeting's pushed rosterUpdates are counted per call tag at the top of on_call_event, before any routing, so the preheat's count too. If none has come 3 s after the join (healthy joins had theirs within about 0.5 s of the join answer), OST logs it with the call, the wait and what can't be had without pushes (joins and leaves, roles, mutes, streams, a compliance recorder's state).
+- Push recovery, as Teams does (part of AC #2): Teams' calling stack (calling-pluginless in Teams 26304) registers a conversation's callbacks again with UpdateConversationLinks. That is a POST to the conversation's notificationLinks link with our participant, the roster's callback and the conversation's links, exactly as the join registered them. OST keeps what its join registered and that link, and sends the request once on detection. Teams has no explicit missing-push detection: it sends this request as its 2700 s conversation keep-alive (less 10-20% jitter) and when its Trouter URL changes. OST did neither; that's its own task (the conversation keep-alive, filed 2026-12-19).
+- Participants while pushes are missing (part of AC #2): the participant list (getAllParticipants "call") is read again at once and every 10 s, only while pushes stay missing and it's still the call. Its changes are applied: who joined, who left (only from a list that names you, the whole call) and whose role changed (the list's meetingRoles, now read). roster::list_changes. Mutes, streams and a recorder's state can't be had that way.
+- Tests: roster list_changes, the list's meetingRoles, Teams' request body (net test), and the watch on a paused clock (pushes in time, late, the call gone; one re-registration; reads only while missing). This is a forced no-push test, not a harness run with a slow preheat (AC #4).
+- Open: AC #2/#3, whether the re-registration brings the pushes and the recorder's notice back; AC #4's harness run; AC #5's live repeats with the recorder VM. All need a recorder slot. The request shape is to be re-checked against Teams 26334's calling chunk before merging. The compliance notice is only as good as the roster pushes reaching OST.
+<!-- SECTION:NOTES:END -->
