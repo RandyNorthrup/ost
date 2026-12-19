@@ -3,10 +3,10 @@ id: TASK-0884
 title: >-
   Branded meeting: Teams' Dark and High contrast pre-join, the branded lobby and
   the footer's info icon, as Teams
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-18T16:48:00Z'
-updated_date: '2026-12-19T02:08:00Z'
+updated_date: '2026-12-19T02:09:00Z'
 labels:
   - meetings
   - parity
@@ -26,9 +26,9 @@ TASK-0780 made OST's pre-join draw a meeting's Teams Premium theme, checked live
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Teams 26304's branded pre-join in Dark and High contrast and its branded lobby are recorded live: background layers, colours, logo, and the footer's info icon and what it opens
-- [ ] #2 OST's branded pre-join in Dark and High contrast and its branded lobby match Teams side by side at 1184 and 1008 wide
-- [ ] #3 A meeting without a theme still shows OST's unthemed pre-join and lobby as before
+- [x] #1 Teams 26304's branded pre-join in Dark and High contrast and its branded lobby are recorded live: background layers, colours, logo, and the footer's info icon and what it opens
+- [x] #2 OST's branded pre-join in Dark and High contrast and its branded lobby match Teams side by side at 1184 and 1008 wide
+- [x] #3 A meeting without a theme still shows OST's unthemed pre-join and lobby as before
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -59,4 +59,20 @@ TASK-0780 made OST's pre-join draw a meeting's Teams Premium theme, checked live
 - s38 confirm look, 2026-12-19 02:00-02:07 UTC, Light, Teams 26334.1703.5459.7547 on testpc2 against this branch's harness (4c8752d11).
   - Exactly as Teams': the note (264 x 58 at 609, 618; 12/16 px text #242424; "Learn more" #247A7A) and the info button (610.14, 682 at 1184; 522.14, 682 at 1008). The footer text's rows are the same (ink 690-701 in both).
   - One difference: "Need help?" sat 8 px right of Teams' (ink 542-601 against 534-593). Teams draws it at the left of a 76.3 px box (the text, then 16.3 to spare) that is centred, or 20 left of centre beside the info button. The same 8 px shows without a theme (s37 High contrast: Teams 554-613, OST 562-621, and at 1008 466-525 against 474-533). OST now places the text at that box's left in the wide layout.
+
+- Closed 2026-12-19, agreed with the coordinator. Every theme item was confirmed live against Teams 26334.1703.5459.7547 (s36-s38): the Dark layers and shades, High contrast with no theme and no logo and the block closing up, the info button and its note, and the branded lobby's layers. AC #1 says 26304; testpc2's Teams had updated itself to 26334 by then, and the brief now takes whatever version Teams installs, recorded with each comparison.
+- The branded lobby's theme matches (OST's lobby is the same window with the same theme layers). Teams 26334 also keeps the account card and footer while waiting, which is a lobby change, not a theme one; it is tracked separately with an unthemed 26334 readout.
+- AC #3: without a theme nothing changes except the footer link. "Need help?" moved 2 px up and 8 px left, to Teams 26334's place, which is the same with or without a theme. Its on-screen check without a theme is part of that unthemed readout.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A themed meeting's pre-join now matches Teams 26334 in Dark and High contrast, and shows Teams' branding disclaimer. Checked live side by side on 2026-12-18/19 (s36, s37, s38; Teams 26334.1703.5459.7547).
+
+- Dark: the theme's dark picture under Teams' rgb(20, 20, 20)-to-clear (70%) gradient. The footer band takes the background's colour (#F5F5F5 / #1F1F1F).
+- High contrast with a theme: no picture and no logo at all. The centred block closes up by 57 px (title and panels 28.5 higher), with Teams' High contrast colours. "Change" uses the system link yellow.
+- Branding disclaimer: Fluent's InfoButton after "Need help?" (24 x 24, "information"). It opens Teams' note "Custom images aren't reviewed by Microsoft. Learn more": 264 x 58, 12/16 px, the link in the accent foreground. "Learn more" opens ECS brandingDisclaimerLearnMoreLink (Teams' default otherwise) in the system browser through openExternal. Escape closes only the note.
+- Footer link: "Need help?" at the left of Teams' 76.3 px link box, 2 px higher, as Teams 26334 places it with or without a theme.
+- Tests: JS 519/519, qmllint clean. Live: the note, the info button, the layers and the shades match Teams' measurements exactly.
+<!-- SECTION:FINAL_SUMMARY:END -->
