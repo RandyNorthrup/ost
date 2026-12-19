@@ -54,6 +54,9 @@ const DELTA_EVERY: Duration = Duration::from_secs(60);
 /// How long the communities a sync named stand before the list asks
 /// again (Teams' engageCommunitySyncIntervalInMs, 600000 in production).
 const COMMUNITIES_EVERY: Duration = Duration::from_secs(600);
+/// How often a chat list read syncs again for a meeting chat the kept syncs
+/// have as Declined, so one accepted in Teams since is listed again.
+const RSVP_EVERY: Duration = Duration::from_secs(600);
 /// The first wait after a refused sync that named no `Retry-After`.
 const BACKOFF_FIRST: Duration = Duration::from_secs(5);
 /// The longest wait after refused syncs.
@@ -547,13 +550,22 @@ fn backoff(failures: u32, retry_after: Option<Duration>) -> Duration {
 }
 
 /// Whether a sync is due for these titled meeting chats: one of them no
-/// sync has been asked about yet, no refused sync's wait is running, and
-/// the last sync is a minute old.
+/// sync has been asked about yet (or, every [`RSVP_EVERY`], one the kept
+/// syncs have as Declined, whose RSVP may have changed in Teams since:
+/// Codex on #767), no refused sync's wait is running, and the last sync is
+/// a minute old.
 fn due(s: &SyncState, wanted: &[String], now: Instant) -> bool {
+    let declined = || {
+        wanted
+            .iter()
+            .any(|id| s.rsvp.get(id).is_some_and(|(r, _)| r == "Declined"))
+            && s.synced_at.is_none_or(|at| now >= at + RSVP_EVERY)
+    };
     if wanted
         .iter()
         .all(|id| s.kinds.contains_key(id) || s.asked.contains(id))
         && s.stale_rosters.is_empty()
+        && !declined()
     {
         return false;
     }
@@ -1109,6 +1121,31 @@ mod tests {
         let (_, none) =
             kinds_from(&serde_json::json!({"chats": [], "metadata": {"syncToken": ""}}));
         assert_eq!(none, None);
+    }
+
+    // Codex on #767: a meeting chat the kept syncs have as Declined makes
+    // a chat list read sync again every RSVP_EVERY, though its kind is
+    // known, so an RSVP changed in Teams since (accepted) comes in.
+    #[test]
+    fn a_declined_meeting_chat_is_synced_again_for_its_rsvp() {
+        let now = Instant::now();
+        let id = "19:meeting_declined@thread.v2".to_string();
+        let mut s = SyncState::default();
+        s.kinds.insert(id.clone(), String::new());
+        s.synced_at = Some(now);
+        assert!(!due(&s, std::slice::from_ref(&id), now));
+        s.rsvp.insert(id.clone(), ("Declined".into(), 0));
+        // Not before RSVP_EVERY…
+        assert!(!due(
+            &s,
+            std::slice::from_ref(&id),
+            now + Duration::from_secs(60)
+        ));
+        // …then due.
+        assert!(due(&s, std::slice::from_ref(&id), now + RSVP_EVERY));
+        // Accepted: not again.
+        s.rsvp.insert(id.clone(), ("Accepted".into(), 0));
+        assert!(!due(&s, std::slice::from_ref(&id), now + RSVP_EVERY));
     }
 
     #[test]
