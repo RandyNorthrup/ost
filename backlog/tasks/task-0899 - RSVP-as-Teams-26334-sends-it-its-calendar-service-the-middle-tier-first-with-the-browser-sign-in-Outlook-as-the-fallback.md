@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T05:29:00Z'
+updated_date: '2026-12-19T11:59:00Z'
 labels:
   - desktop
   - parity
@@ -26,7 +27,14 @@ What it changes for people: Teams' meeting chat shows its RSVP state from the ch
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With the browser sign-in, Accept, Tentative, Decline and Follow from Teams-style surfaces (the page beside Activity, the meeting chat, the calendar card) go through the middle tier's respond first, Outlook's RespondToCalendarEvent only when it fails; proposing a new time stays on Outlook (then Graph)
-- [ ] #2 Network tests cover the order: the middle tier answered, the middle tier failing and Outlook answering, an event without an iCalUId going straight to Outlook
+- [x] #1 With the browser sign-in, Accept, Tentative, Decline and Follow from Teams-style surfaces (the page beside Activity, the meeting chat, the calendar card) go through the middle tier's respond first, Outlook's RespondToCalendarEvent only when it fails; proposing a new time stays on Outlook (then Graph)
+- [x] #2 Network tests cover the order: the middle tier answered, the middle tier failing and Outlook answering, an event without an iCalUId going straight to Outlook
 - [ ] #3 Checked live with test accounts: the organizer sees the answer, and the meeting chat's userMeetingInfo (the chat service's delta) changes as when Teams answers
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built on cal-rsvp-mt (#770): the browser sign-in answers through the calendar service first; Outlook only after its HTTP error status or when nothing was sent (no token), for an event without an iCalUId, and for a proposed time. A request that got no answer counts only if the event's responseStatus says this answer was given since (30 s allowed for the clocks); otherwise the error stands, so the organizer never gets a second response. Network tests for each case.
+Live (cal36, testpc2, 2026-12-19 11:40-11:54 UTC, test accounts, deleted after): OST (a harness build with #770) answered test3's invitation as test2 from Activity's page, RSVP popover, Accept: its log says 'answered through Teams' calendar service'; Graph as test3 then had OST Test 2 accepted. The meeting chat's userMeetingInfo isn't checked: no OST hook reads it (AC #3's second half still open).
+<!-- SECTION:NOTES:END -->
