@@ -674,6 +674,13 @@ impl Text<'_> {
         // (Codex security review).
         let unbidi = without_bidi(s);
         let s = unbidi.as_deref().unwrap_or(s);
+        // Text colours and backgrounds go too: text drawn unseen inside a
+        // name (a colour with no alpha, the same as its background, or as
+        // the surface the view draws it on, a bubble in some theme, that no
+        // HTML here says) is drawn in the view's colours instead, so the
+        // text matched is the text shown (Codex security review; TASK-0904).
+        let uncoloured = if html { without_colors(s) } else { None };
+        let s = uncoloured.as_deref().unwrap_or(s);
         // A mention of a hidden person, whatever its name's length or the
         // text around it (no word edges in CJK): the mention's own text
         // (Codex).
@@ -906,62 +913,60 @@ fn mark(c: char) -> bool {
         })
 }
 
-/// An opening `tag`'s own text colour and background, as Qt's rich text
-/// reads them, each as "#aarrggbb" (Qt reads 8-digit hex as "#AARRGGBB";
-/// "#rgb", "#rrggbb" and rgb() are opaque): None where it sets none. (The
-/// sanitizer keeps only hex and rgb() colours and a font size of 8 px or
-/// more.)
-fn tag_colors(tag: &str) -> (Option<String>, Option<String>) {
-    let lower = tag.to_ascii_lowercase();
-    let Some(at) = lower.find("style=\"") else {
-        return (None, None);
-    };
-    let style = &lower[at + 7..];
-    let style = &style[..style.find('"').unwrap_or(style.len())];
-    let value = |key: &str| {
-        style.split(';').find_map(|d| {
-            let (k, v) = d.split_once(':')?;
-            (k.trim() == key).then(|| v.trim().to_string())
-        })
-    };
-    let norm = |v: &str| -> Option<String> {
-        if let Some(rgb) = v.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
-            let c: Vec<u8> = rgb
-                .split(',')
-                .filter_map(|n| n.trim().parse().ok())
-                .collect();
-            return (c.len() == 3).then(|| format!("#ff{:02x}{:02x}{:02x}", c[0], c[1], c[2]));
-        }
-        let hex = v.strip_prefix('#')?;
-        match hex.len() {
-            3 => Some(format!(
-                "#ff{}",
-                hex.chars().flat_map(|c| [c, c]).collect::<String>()
-            )),
-            6 => Some(format!("#ff{hex}")),
-            8 => Some(format!("#{hex}")),
-            _ => None,
-        }
-    };
-    (
-        value("color").and_then(|v| norm(&v)),
-        value("background-color").and_then(|v| norm(&v)),
-    )
-}
-
-/// Whether text in colour `color` on background `background` (each as its
-/// nearest element sets it: tag_colors through the open tags) is drawn
-/// unseen: a colour with no alpha, or the same as what is behind it
-/// (Codex security review).
-fn drawn_unseen(color: Option<&str>, background: Option<&str>) -> bool {
-    color.is_some_and(|c| c.starts_with("#00")) || (color.is_some() && color == background)
-}
-
 /// Whether `c` is an explicit bidi control or mark (an embedding, override
 /// or isolate, LRM, RLM, ALM): what makes text drawn in another order than
 /// it is stored.
 fn bidi_control(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{61c}')
+}
+
+/// `html` without the text colours and backgrounds its tags' style
+/// attributes set (`color`, `background-color`, `background`; an attribute
+/// left with nothing goes), or None when they set none: drawn in the view's
+/// own colours, on its own surface. Text between tags stays as it is.
+fn without_colors(html: &str) -> Option<String> {
+    if !html.contains("style=") && !html.contains("STYLE=") && !html.contains("Style=") {
+        return None;
+    }
+    let mut out = String::with_capacity(html.len());
+    let mut changed = false;
+    let mut rest = html;
+    while let Some(open) = rest.find('<') {
+        let Some(close) = rest[open..].find('>').map(|c| open + c) else {
+            break;
+        };
+        out.push_str(&rest[..open]);
+        let tag = &rest[open..close];
+        match tag.to_ascii_lowercase().find(" style=\"") {
+            Some(at) => {
+                let start = at + " style=\"".len();
+                let len = tag[start..].find('"').unwrap_or(tag.len() - start);
+                let kept: Vec<&str> = tag[start..start + len]
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|d| {
+                        let key = d.split(':').next().unwrap_or_default().trim();
+                        let colour = ["color", "background-color", "background"]
+                            .iter()
+                            .any(|k| key.eq_ignore_ascii_case(k));
+                        changed |= colour;
+                        !colour && !d.is_empty()
+                    })
+                    .collect();
+                out.push_str(&tag[..at]);
+                if !kept.is_empty() {
+                    out.push_str(" style=\"");
+                    out.push_str(&kept.join("; "));
+                    out.push('"');
+                }
+                out.push_str(tag.get(start + len + 1..).unwrap_or_default());
+            }
+            None => out.push_str(tag),
+        }
+        rest = &rest[close..];
+    }
+    out.push_str(rest);
+    changed.then_some(out)
 }
 
 /// `s` without its explicit bidi controls and marks (the characters and
@@ -1030,20 +1035,11 @@ fn across_html(
     }
     let b = html.as_bytes();
     let mut i = 0;
-    // An element whose text is drawn invisibly (its colour transparent, or
-    // the same as its background): its tag name and how deep in it we are;
-    // its text is left out, as a character drawn as nothing is (Codex
-    // security review).
-    // The open elements' colours: each one's tag name, its text colour and
-    // the background behind it (its own, else its nearest ancestor's), so
-    // a colour set on one element and a background on another are read
-    // together (Codex security review).
-    let mut colors: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+    // (Text colours and backgrounds are gone by now, without_colors: text
+    // is drawn in the view's colours, so none of it is drawn unseen.)
     while i < html.len() {
         if tags && b[i] == b'<' {
             let end = html[i..].find('>').map_or(html.len(), |e| i + e + 1);
-            let tag = &html[i..end];
-            let closing = tag.starts_with("</");
             // A line break or a block's edge is drawn as a break: read as a
             // space, so a name split by one is still found (Codex).
             let name: String = html[i + 1..]
@@ -1052,33 +1048,10 @@ fn across_html(
                 .take_while(char::is_ascii_alphanumeric)
                 .collect::<String>()
                 .to_ascii_lowercase();
-            let void = tag.ends_with("/>") || name == "br" || name == "hr" || name == "img";
-            if closing {
-                if let Some(at) = colors.iter().rposition(|(n, _, _)| *n == name) {
-                    colors.truncate(at);
-                }
-            } else if !void && !name.is_empty() {
-                let (own_color, own_back) = tag_colors(tag);
-                let (color, back) = colors
-                    .last()
-                    .map(|(_, c, b)| (c.clone(), b.clone()))
-                    .unwrap_or_default();
-                colors.push((name.clone(), own_color.or(color), own_back.or(back)));
-            }
-            let unseen = colors
-                .last()
-                .is_some_and(|(_, c, b)| drawn_unseen(c.as_deref(), b.as_deref()));
-            if !unseen && BREAKS.contains(&name.as_str()) {
+            if BREAKS.contains(&name.as_str()) {
                 push(&mut shown, ' ', i, i);
             }
             i = end;
-            continue;
-        }
-        if colors
-            .last()
-            .is_some_and(|(_, c, b)| drawn_unseen(c.as_deref(), b.as_deref()))
-        {
-            i += html[i..].chars().next().map_or(1, char::len_utf8);
             continue;
         }
         // Every character reference as the view reads it, numeric and

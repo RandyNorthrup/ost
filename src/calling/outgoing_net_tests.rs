@@ -2928,3 +2928,27 @@ fn a_recorder_back_while_preheated_loses_its_departure() {
         "28:rec": { "details": { "displayName": "" }, "state": "active" } } } }));
     assert!(d.joined_compliance()[0].active());
 }
+
+/// A meeting held for a breakout room takes its capability updates (Allow
+/// reactions turned off there) and comes back with them (TASK-0897).
+#[test]
+fn a_held_meeting_takes_its_capability_updates_and_comes_back_with_them() {
+    let mut c = call();
+    let update = |allowed: bool| {
+        serde_json::json!({ "callAgentPath": "conversation/conversationUpdate/",
+            "body": { "conversationUpdate": { "meetingDetails": { "meetingCapability": {
+                "allowTeamsMeetingReactions": allowed, "attendeeRestrictions": 4 } } } } })
+    };
+    assert!(c.apply_capability(&update(true)));
+    c.set_held(true);
+    assert!(c.apply_capability(&update(false)));
+    c.set_held(false);
+    assert!(!c.is_held());
+    assert_eq!(c.capability().reactions, Some(false));
+    assert_eq!(c.capability().attendee_restrictions, 4);
+    // An update that leaves Allow reactions out keeps it.
+    c.apply_capability(&serde_json::json!({ "body": { "conversationUpdate": {
+        "meetingDetails": { "meetingCapability": { "lockMeeting": true } } } } }));
+    assert!(c.capability().locked);
+    assert_eq!(c.capability().reactions, Some(false));
+}
